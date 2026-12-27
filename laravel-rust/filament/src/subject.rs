@@ -10,11 +10,11 @@ use crate::Context;
 use crate::forms::CallbackFuture;
 use crate::tree::lock;
 
-type Instance = Arc<dyn Any + Send + Sync>;
+pub(crate) type Instance = Arc<dyn Any + Send + Sync>;
 type Resolver = Arc<dyn Fn(Context) -> CallbackFuture<Option<Instance>> + Send + Sync>;
 
-/// A trusted type and optional object shared by forms, layout components and custom fields.
-/// Subject neither fills fields nor persists their state.
+/// A trusted type and optional object shared by schemas and components. Entries read
+/// a [`Value`] subject by name. A subject neither fills fields nor persists their state.
 #[derive(Clone)]
 pub struct Subject(Arc<Configuration>);
 
@@ -25,16 +25,19 @@ impl Subject {
         Self(Arc::new(Configuration {
             subject_type: Some(TypeId::of::<M>()),
             resolver_type: None,
+            dynamic: false,
             resolve: None,
         }))
     }
 
-    /// Explicitly stops inheritance of both type and instance.
+    /// Stops inheritance of both type and instance, for `without_subject()`.
+    #[doc(hidden)]
     #[must_use]
     pub fn none() -> Self {
         Self(Arc::new(Configuration {
             subject_type: None,
             resolver_type: None,
+            dynamic: false,
             resolve: None,
         }))
     }
@@ -51,11 +54,30 @@ impl Subject {
     {
         let configuration = Arc::make_mut(&mut self.0);
         configuration.resolver_type = Some(TypeId::of::<M>());
+        configuration.dynamic = true;
         configuration.resolve = Some(Arc::new(move |context| {
             let future = resolve(context);
             Box::pin(async move { Ok(Some(Arc::new(future.await?) as Instance)) })
         }));
         self
+    }
+
+    pub(crate) fn resolves_instance(&self) -> bool {
+        self.0.dynamic && self.0.subject_type == self.0.resolver_type
+    }
+
+    pub(crate) async fn refresh(&self, context: &Context) -> laravel::Result<()> {
+        let scope = context.subject.as_ref().expect("bound edit subject");
+        if lock(&scope.instance).revision > 0 {
+            return Ok(());
+        }
+        let resolve = self.0.resolve.as_ref().expect("edit subject resolver");
+        let value = resolve(context.with_subject(None)).await?;
+        let mut current = lock(&scope.instance);
+        current.value = value;
+        current.resolution += 1;
+        context.memo().forget();
+        Ok(())
     }
 
     #[cfg(feature = "database")]
@@ -110,10 +132,9 @@ impl Subject {
                 _ => false,
             };
             if same
-                && (self.0.resolve.is_none()
-                    || parent_same
-                        && kept.parent_version == parent_version
-                        && kept.container == context.container())
+                && parent_same
+                && kept.container == context.container()
+                && (self.0.resolve.is_none() || kept.parent_version == parent_version)
             {
                 // Explicit replacements survive state changes. Resolvers can depend on item order.
                 if self.0.resolve.is_none()
@@ -163,6 +184,21 @@ impl Subject {
     }
 }
 
+impl From<Value> for Subject {
+    fn from(value: Value) -> Self {
+        let instance: Instance = Arc::new(value);
+        Self(Arc::new(Configuration {
+            subject_type: Some(TypeId::of::<Value>()),
+            resolver_type: Some(TypeId::of::<Value>()),
+            dynamic: false,
+            resolve: Some(Arc::new(move |_| {
+                let instance = Arc::clone(&instance);
+                Box::pin(async move { Ok(Some(instance)) })
+            })),
+        }))
+    }
+}
+
 impl fmt::Debug for Subject {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
@@ -176,6 +212,7 @@ impl fmt::Debug for Subject {
 struct Configuration {
     subject_type: Option<TypeId>,
     resolver_type: Option<TypeId>,
+    dynamic: bool,
     resolve: Option<Resolver>,
 }
 
@@ -228,10 +265,32 @@ pub(crate) type Replacement = Arc<Pending>;
 impl Context {
     #[cfg(feature = "database")]
     pub(crate) fn for_record<M: Send + Sync + 'static>(&self, instance: Option<M>) -> Self {
-        self.with_subject(Some(Arc::new(Scope {
+        self.for_instance(
+            TypeId::of::<M>(),
+            instance.map(|instance| Arc::new(instance) as Instance),
+        )
+    }
+
+    // A scoped re-read refreshes the current subject, not a child. The owner still
+    // publishes the same pending replacement only after the write succeeds.
+    #[cfg(feature = "database")]
+    pub(crate) fn with_fresh_record<M: Send + Sync + 'static>(mut self, model: M) -> Self {
+        self.subject = Some(Arc::new(Scope {
             subject_type: TypeId::of::<M>(),
             instance: Mutex::new(InstanceState {
-                value: instance.map(|instance| Arc::new(instance) as Instance),
+                value: Some(Arc::new(model)),
+                ..InstanceState::default()
+            }),
+            parent: self.subject.as_ref().and_then(|scope| scope.parent.clone()),
+        }));
+        self
+    }
+
+    pub(crate) fn for_instance(&self, subject_type: TypeId, value: Option<Instance>) -> Self {
+        self.with_subject(Some(Arc::new(Scope {
+            subject_type,
+            instance: Mutex::new(InstanceState {
+                value,
                 ..InstanceState::default()
             }),
             parent: self.subject.clone(),
@@ -254,6 +313,12 @@ impl Context {
         self.subject.as_ref().map(|scope| scope.subject_type)
     }
 
+    pub(crate) fn has_subject(&self) -> bool {
+        self.subject
+            .as_ref()
+            .is_some_and(|scope| lock(&scope.instance).value.is_some())
+    }
+
     /// The nearest resolved instance, or `None` when none is bound. Asking
     /// for another subject type is a developer error. Shared ownership keeps
     /// the instance available across asynchronous callbacks without copying it.
@@ -271,18 +336,21 @@ impl Context {
             ));
         }
 
-        let replacement = self
-            .replacement
-            .as_ref()
-            .and_then(|replacement| lock(&replacement.0).clone());
-        replacement
-            .or_else(|| lock(&scope.instance).value.clone())
+        self.subject_instance()
             .map(|instance| {
                 instance
                     .downcast::<M>()
                     .map_err(|_| laravel::Error::msg("the bound instance has an invalid type"))
             })
             .transpose()
+    }
+
+    pub(crate) fn subject_instance(&self) -> Option<Instance> {
+        let scope = self.subject.as_ref()?;
+        self.replacement
+            .as_ref()
+            .and_then(|replacement| lock(&replacement.0).clone())
+            .or_else(|| lock(&scope.instance).value.clone())
     }
 
     /// Replaces this scope's instance after application code writes it. Only

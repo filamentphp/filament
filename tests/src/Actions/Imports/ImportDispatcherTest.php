@@ -189,7 +189,7 @@ it('does not record rejected import forms or unauthorized submissions', function
         ->set('canImport', $authorized)
         ->call('callMountedAction');
 
-    if ($errors) {
+    if ($errors !== []) {
         $page->assertHasFormErrors($errors);
     }
 
@@ -269,6 +269,9 @@ class ImportDispatchPage extends Actions
 {
     public bool $canImport = true;
 
+    /**
+     * @return array<ImportAction>
+     */
     protected function getHeaderActions(): array
     {
         return [
@@ -284,6 +287,9 @@ class DispatchPostImporter extends Importer
 {
     protected static ?string $model = Post::class;
 
+    /**
+     * @return array<ImportColumn>
+     */
     public static function getColumns(): array
     {
         return [
@@ -297,6 +303,9 @@ class DispatchPostImporter extends Importer
         return app(Post::class);
     }
 
+    /**
+     * @return array<TextInput>
+     */
     public static function getOptionsFormComponents(): array
     {
         return [TextInput::make('mode')->default('append')->required()->in(['append', 'replace'])];
@@ -342,7 +351,9 @@ class ImportFakeProbeJob implements ShouldQueue
     use InteractsWithQueue;
     use Queueable;
 
-    public function __construct(public string $title) {}
+    public function __construct(
+        public string $title,
+    ) {}
 
     public function handle(): void
     {

@@ -262,6 +262,9 @@ class ReturnTypeAccessTestComponent extends UnexposedTestBaseComponent
         return Schema::make();
     }
 
+    /**
+     * @return array<Schema>
+     */
     public function arraySchema(): array
     {
         static::$executionCount++;

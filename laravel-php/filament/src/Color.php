@@ -2,6 +2,9 @@
 
 namespace Filament;
 
+use BackedEnum;
+use LogicException;
+
 enum Color: string
 {
     case Gray = 'gray';
@@ -32,4 +35,18 @@ enum Color: string
     case Zinc = 'zinc';
     case Neutral = 'neutral';
     case Stone = 'stone';
+
+    /** @internal */
+    public static function resolveName(mixed $color, string $component): string
+    {
+        if ($color instanceof BackedEnum) {
+            $color = $color->value;
+        }
+
+        if (! is_string($color) || ! preg_match('/^[a-z][a-z0-9-]*$/D', $color)) {
+            throw new LogicException(sprintf('Unsupported %s color [%s].', $component, var_export($color, true)));
+        }
+
+        return $color;
+    }
 }

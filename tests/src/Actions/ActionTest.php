@@ -2820,6 +2820,28 @@ describe('unmounting actions', function (): void {
     });
 });
 describe('extra modal footer actions', function (): void {
+    it('keeps modal actions on their own parent when cloning after resolution', function (): void {
+        $first = Post::factory()->create();
+        $second = Post::factory()->create();
+        $parent = Action::make('parent')
+            ->livewire(new class extends Component {})
+            ->record($first)
+            ->registerModalActions([Action::make('registered')])
+            ->extraModalFooterActions([Action::make('footer'), ActionGroup::make([Action::make('grouped')])]);
+
+        $originals = $parent->getModalActions();
+        $clone = $parent->getClone()->record($second);
+
+        foreach (['registered', 'footer', 'grouped'] as $name) {
+            $child = $clone->getModalAction($name);
+
+            expect($child->getParentAction())->toBe($clone)
+                ->and($child->getRecord())->toBeSameModel($second)
+                ->and($originals[$name]->getParentAction())->toBe($parent)
+                ->and($originals[$name]->getRecord())->toBeSameModel($first);
+        }
+    });
+
     it('can mount an action that has a group in `extraModalFooterActions()`', function (): void {
         livewire(Actions::class)
             ->mountAction('withGroupedExtraActions')
@@ -2972,6 +2994,9 @@ class AuthorizationFeedbackUrlActions extends Actions
 
     public bool $shouldPostToUrl = false;
 
+    /**
+     * @return array<Action>
+     */
     protected function getHeaderActions(): array
     {
         return [$this->downloadAction()];
@@ -3032,6 +3057,9 @@ class RestoredActions extends Actions
         $this->getMountedAction(0)->mergeArguments($arguments);
     }
 
+    /**
+     * @return array<Action>
+     */
     protected function getHeaderActions(): array
     {
         return [
@@ -3046,7 +3074,7 @@ class RestoredActions extends Actions
                 ->authorize(function (): Response {
                     $this->authorizationCount++;
 
-                    return in_array($this->restriction, ['unauthorized', 'notification', 'tooltip']) ? Response::deny('Access revoked') : Response::allow();
+                    return in_array($this->restriction, ['unauthorized', 'notification', 'tooltip'], true) ? Response::deny('Access revoked') : Response::allow();
                 })
                 ->authorizationNotification(fn (): bool => $this->restriction === 'notification')
                 ->authorizationTooltip(fn (): bool => $this->restriction === 'tooltip')
@@ -3077,7 +3105,7 @@ class RestoredActions extends Actions
                     TextInput::make('note'),
                     Select::make('choice')
                         ->options(['restricted' => 'Restricted option'])
-                        ->afterStateUpdated(fn (?string $state) => ($state === 'unauthorized') ? $this->restriction = $state : null),
+                        ->afterStateUpdated(fn (?string $state): ?string => ($state === 'unauthorized') ? $this->restriction = $state : null),
                 ])
                 ->extraModalFooterActions([
                     Action::make('footer')->action(fn () => $this->dispatch('child-called')),
@@ -3162,6 +3190,9 @@ class RestoredFormComponentActions extends Component implements HasActions, HasS
 
 class ReplacedMountedActions extends Actions
 {
+    /**
+     * @return array<Action>
+     */
     protected function getHeaderActions(): array
     {
         return [
@@ -3191,6 +3222,9 @@ class FormLifecycleActions extends Actions
 {
     public array $observedState = [];
 
+    /**
+     * @return array<Action>
+     */
     protected function getHeaderActions(): array
     {
         return [
@@ -3316,6 +3350,9 @@ class MethodNamedActions extends Actions
 {
     public int $postId;
 
+    /**
+     * @return array<Action>
+     */
     protected function getHeaderActions(): array
     {
         return [

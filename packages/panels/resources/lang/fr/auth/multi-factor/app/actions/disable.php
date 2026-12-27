@@ -36,6 +36,8 @@ return [
 
                     'invalid' => 'Le code que vous avez entré est invalide.',
 
+                    'rate_limited' => 'Trop de tentatives. Veuillez réessayer plus tard.',
+
                 ],
 
             ],
@@ -49,6 +51,8 @@ return [
                 'messages' => [
 
                     'invalid' => 'Le code de récupération que vous avez entré est invalide.',
+
+                    'rate_limited' => 'Trop de tentatives. Veuillez réessayer plus tard.',
 
                 ],
 

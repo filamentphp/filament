@@ -1,5 +1,5 @@
 {
-    "description": "Section collapse settings are independent, replaceable fixed/callback/expression props; collapsed body and slot fields still fill, validate and submit.",
+    "description": "Section collapse settings are replaceable fixed/callback/expression props, collapsed() makes a section collapsible unless collapsible() was set, and collapsed body and slot fields still fill, validate and submit.",
     "steps": [
         {
             "request": {
@@ -24,7 +24,7 @@
                                         "state": {
                                             "mode": "closed",
                                             "name": "Filled Ada",
-                                            "header.note": "Header",
+                                            "afterHeader.note": "Header",
                                             "footer.note": "Footer"
                                         }
                                     },
@@ -41,16 +41,16 @@
                                                 "description": null,
                                                 "collapsible": true,
                                                 "collapsed": true,
-                                                "collapsePersistenceKey": "billing"
+                                                "persistCollapsed": true
                                             },
                                             "schema": [
                                                 {
                                                     "$etc": true,
-                                                    "key": "collapse.fixed.header",
+                                                    "key": "collapse.fixed.afterHeader",
                                                     "schema": [
                                                         {
                                                             "$etc": true,
-                                                            "key": "collapse.fixed.header.note"
+                                                            "key": "collapse.fixed.afterHeader.note"
                                                         }
                                                     ]
                                                 },
@@ -96,9 +96,10 @@
                                         {
                                             "type": "section",
                                             "props": {
-                                                "heading": "Empty",
+                                                "heading": "Implied",
                                                 "description": null,
-                                                "collapsePersistenceKey": ""
+                                                "collapsible": true,
+                                                "collapsed": true
                                             }
                                         },
                                         {
@@ -109,7 +110,7 @@
                                                 "description": null,
                                                 "collapsible": true,
                                                 "collapsed": true,
-                                                "collapsePersistenceKey": "dynamic"
+                                                "persistCollapsed": true
                                             },
                                             "expressions": {
                                                 "collapsible": {
@@ -124,20 +125,10 @@
                                                         { "value": "closed" }
                                                     ]
                                                 },
-                                                "collapsePersistenceKey": {
-                                                    "if": [
-                                                        {
-                                                            "eq": [
-                                                                {
-                                                                    "state": "mode"
-                                                                },
-                                                                {
-                                                                    "value": "closed"
-                                                                }
-                                                            ]
-                                                        },
-                                                        { "value": "dynamic" },
-                                                        { "value": null }
+                                                "persistCollapsed": {
+                                                    "eq": [
+                                                        { "state": "mode" },
+                                                        { "value": "closed" }
                                                     ]
                                                 }
                                             }
@@ -150,7 +141,7 @@
                                                 "description": null,
                                                 "collapsible": true,
                                                 "collapsed": true,
-                                                "collapsePersistenceKey": "dynamic"
+                                                "persistCollapsed": true
                                             }
                                         },
                                         {
@@ -181,7 +172,7 @@
                     "state": {
                         "mode": "open",
                         "name": "Grace",
-                        "header.note": "Header edit",
+                        "afterHeader.note": "Header edit",
                         "footer.note": "Footer edit"
                     }
                 }
@@ -205,7 +196,7 @@
                                 "description": null,
                                 "collapsible": false,
                                 "collapsed": false,
-                                "collapsePersistenceKey": null
+                                "persistCollapsed": false
                             }
                         },
                         {
@@ -216,7 +207,7 @@
                                 "description": null,
                                 "collapsible": false,
                                 "collapsed": false,
-                                "collapsePersistenceKey": null
+                                "persistCollapsed": false
                             }
                         },
                         {
@@ -241,7 +232,7 @@
                     "state": {
                         "mode": "closed",
                         "name": "",
-                        "header.note": "",
+                        "afterHeader.note": "",
                         "footer.note": ""
                     }
                 }
@@ -252,7 +243,7 @@
                     "result": null,
                     "errors": {
                         "name": "$any",
-                        "header.note": "$any",
+                        "afterHeader.note": "$any",
                         "footer.note": "$any"
                     }
                 }
@@ -268,7 +259,7 @@
                     "state": {
                         "mode": "closed",
                         "name": "Grace",
-                        "header.note": "Header edit",
+                        "afterHeader.note": "Header edit",
                         "footer.note": "Footer edit"
                     }
                 }
@@ -294,7 +285,7 @@
                                 "key": "collapse.received",
                                 "props": {
                                     "$etc": true,
-                                    "content": "footer.note: \"Footer edit\", header.note: \"Header edit\", mode: \"closed\", name: \"Grace\""
+                                    "content": "afterHeader.note: \"Header edit\", footer.note: \"Footer edit\", mode: \"closed\", name: \"Grace\""
                                 }
                             }
                         ]

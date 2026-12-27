@@ -174,6 +174,8 @@ export default function fileUploadFormComponent({
 
         isEditorOpenedForAspectRatio: false,
 
+        isEditorTrapActive: false,
+
         isProcessingFiles: false,
 
         editingFile: {},
@@ -519,10 +521,6 @@ export default function fileUploadFormComponent({
                     return
                 }
 
-                if (!this.shouldUpdateState) {
-                    return
-                }
-
                 if (this.state === undefined) {
                     return
                 }
@@ -534,6 +532,44 @@ export default function fileUploadFormComponent({
                         file.startsWith('livewire-file:'),
                     ).length
                 ) {
+                    this.lastState = null
+
+                    return
+                }
+
+                // A file that FilePond refused or could not upload never gets a server ID.
+                const hasFailed = (file) =>
+                    file.origin === FilePond.FileOrigin.INPUT &&
+                    [
+                        FilePond.FileStatus.LOAD_ERROR,
+                        FilePond.FileStatus.PROCESSING_ERROR,
+                    ].includes(file.status)
+
+                // Replacing a stored file updates the state before its replacement
+                // starts uploading. Keep files that do not have a server ID yet.
+                const shouldUpdateFiles = () =>
+                    this.shouldUpdateState &&
+                    !this.pond
+                        .getFiles()
+                        .some(
+                            (file) =>
+                                file.origin === FilePond.FileOrigin.INPUT &&
+                                !file.serverId &&
+                                !hasFailed(file),
+                        )
+
+                // Keep failed files in the field, so their error messages stay visible.
+                const updateFiles = (files) => {
+                    this.pond.files = [
+                        ...files,
+                        ...this.pond
+                            .getFiles()
+                            .filter(hasFailed)
+                            .map(({ source }) => ({ source })),
+                    ]
+                }
+
+                if (!shouldUpdateFiles()) {
                     this.lastState = null
 
                     return
@@ -573,18 +609,28 @@ export default function fileUploadFormComponent({
                         ]),
                     )
 
-                    this.pond.files = this.buildPondFiles()
+                    updateFiles(this.buildPondFiles())
 
                     return
                 }
 
                 const files = await this.getFiles()
 
-                if (isDestroyed || !this.pond) {
+                if (
+                    isDestroyed ||
+                    !this.pond ||
+                    newState !== JSON.stringify(this.state)
+                ) {
                     return
                 }
 
-                this.pond.files = files
+                if (!shouldUpdateFiles()) {
+                    this.lastState = null
+
+                    return
+                }
+
+                updateFiles(files)
             })
 
             this.pond.on('reorderfiles', async (files) => {
@@ -936,6 +982,7 @@ export default function fileUploadFormComponent({
             this.editingFileId = null
 
             this.isEditorOpen = false
+            this.isEditorTrapActive = false
 
             this.destroyEditor()
         },
@@ -1041,21 +1088,38 @@ export default function fileUploadFormComponent({
 
                 this.initEditor()
 
+                const editor = this.editor
                 const reader = new FileReader()
 
                 reader.onload = (event) => {
-                    if (isDestroyed) {
+                    if (isDestroyed || this.editor !== editor) {
                         return
                     }
 
                     this.isEditorOpen = true
 
+                    // Wait for Alpine's `x-show` to reveal the editor before trapping focus.
+                    requestAnimationFrame(() =>
+                        requestAnimationFrame(() => {
+                            if (
+                                isDestroyed ||
+                                this.editor !== editor ||
+                                !this.isEditorOpen ||
+                                !this.$el.isConnected
+                            ) {
+                                return
+                            }
+
+                            this.isEditorTrapActive = true
+                        }),
+                    )
+
                     setTimeout(() => {
-                        if (isDestroyed) {
+                        if (isDestroyed || this.editor !== editor) {
                             return
                         }
 
-                        this.editor.replace(event.target.result)
+                        editor.replace(event.target.result)
                     }, 200)
                 }
 

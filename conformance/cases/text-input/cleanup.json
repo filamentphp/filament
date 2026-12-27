@@ -1,0 +1,92 @@
+{
+    "description": "Strip exact strings before trimming, validate the cleaned text, count code points or digits and keep password spaces. A contextual phone pattern and custom messages use ordinary validation.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/text-inputs",
+                "json": {
+                    "component": "cleanup",
+                    "method": "submit",
+                    "state": {
+                        "symbol": "e\u0301",
+                        "amount": "$123",
+                        "phone": "12-34"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "errors": {
+                        "symbol": "Use one character.",
+                        "amount": "The amount field must be 4 digits.",
+                        "phone": "Check the phone number."
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/text-inputs",
+                "json": {
+                    "component": "cleanup",
+                    "method": "submit",
+                    "state": {
+                        "symbol": "é",
+                        "amount": "$1,200.00000000000001",
+                        "phone": "123"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": { "$etc": true, "errors": { "amount": "$any" } }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/text-inputs",
+                "json": {
+                    "component": "cleanup",
+                    "method": "submit",
+                    "state": {
+                        "symbol": "🙂",
+                        "amount": "$ 1,200 ",
+                        "phone": "12-34",
+                        "password": " secret ",
+                        "note": "USD  USD",
+                        "groups": []
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "submitted": {
+                        "state": "$any",
+                        "schema": [
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            {
+                                "$etc": true,
+                                "props": {
+                                    "$etc": true,
+                                    "content": "amount: \"1200\", groups: [], note: null, password: \" secret \", phone: \"1234\", symbol: \"🙂\""
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        }
+    ]
+}

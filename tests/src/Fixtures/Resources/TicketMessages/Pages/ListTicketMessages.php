@@ -12,6 +12,9 @@ class ListTicketMessages extends ListRecords
 {
     protected static string $resource = TicketMessageResource::class;
 
+    /**
+     * @return array<CreateAction>
+     */
     protected function getHeaderActions(): array
     {
         return [

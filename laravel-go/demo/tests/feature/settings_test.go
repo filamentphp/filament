@@ -21,9 +21,10 @@ func submit(client *laraveltest.Client, state map[string]any) *webtest.Response 
 }
 
 func TestTheSettingsSaveAndShowTheirNewValues(t *testing.T) {
-	client := tests.New(t)
+	client := tests.AsAdmin(t)
 
 	client.Get(settingsPage).AssertOK().
+		AssertProp("page.schema.0.schema.0.key", "settings.presence").
 		AssertProp("page.schema.0.props.state.site_name", "Filament Demo").
 		AssertProp("page.schema.0.props.state.contact_by", "email").
 		AssertProp("page.schema.0.props.state.mail_authentication", "password")
@@ -85,11 +86,12 @@ func TestTheSettingsSaveAndShowTheirNewValues(t *testing.T) {
 			"mail_authentication": "token",
 			"mail_secret":         "",
 		}).
-		AssertProp("page.schema.0.schema.3.schema.0.props.optionLabels", map[string]any{"3": "Grace Hopper"}).
-		AssertProp("page.schema.0.schema.5.schema.1.key", "settings.billing.company_name")
+		AssertProp("page.schema.0.schema.4.schema.0.props.optionLabels", map[string]any{"3": "Grace Hopper"}).
+		AssertProp("page.schema.0.schema.6.schema.1.key", "settings.billing.company_name")
 
 	// Empty optional fields save as nothing.
 	submit(client, map[string]any{
+		"members":       []string{},
 		"site_name":     "Acme",
 		"support_email": "",
 		"contact_by":    nil,
@@ -106,22 +108,24 @@ func TestTheSettingsSaveAndShowTheirNewValues(t *testing.T) {
 }
 
 func TestEachAppHasItsOwnSettings(t *testing.T) {
-	first := tests.New(t)
+	first := tests.AsAdmin(t)
 
 	submit(first, map[string]any{
+		"members":    []string{},
 		"site_name":  "Changed",
 		"contact_by": nil,
 		"country":    "fr",
 	}).AssertJSONMissingPath("errors")
 
 	first.Get(settingsPage).AssertProp("page.schema.0.props.state.site_name", "Changed")
-	tests.New(t).Get(settingsPage).AssertProp("page.schema.0.props.state.site_name", "Filament Demo")
+	tests.AsAdmin(t).Get(settingsPage).AssertProp("page.schema.0.props.state.site_name", "Filament Demo")
 }
 
 func TestTheSettingsReportEachInvalidField(t *testing.T) {
-	client := tests.New(t)
+	client := tests.AsAdmin(t)
 
 	errors := submit(client, map[string]any{
+		"members":       []string{},
 		"site_name":     "",
 		"support_email": "not-an-email",
 		"satisfaction":  9,
@@ -142,12 +146,12 @@ func TestTheSettingsReportEachInvalidField(t *testing.T) {
 		t.Errorf("got the errors %v", errors)
 	}
 
-	submit(client, map[string]any{"site_name": "Acme", "contact_by": nil}).
+	submit(client, map[string]any{"site_name": "Acme", "contact_by": nil, "members": []string{}}).
 		AssertJSONPath("errors", map[string]any{"country": "The country field is required."})
 }
 
 func TestChangingTheCountryClearsTheCityAndRendersItsCities(t *testing.T) {
-	client := tests.New(t)
+	client := tests.AsAdmin(t)
 	update := func(state map[string]any) map[string]any {
 		return map[string]any{"component": "settings", "method": "afterStateUpdated", "state": state, "updated": []string{"country"}}
 	}
@@ -160,17 +164,17 @@ func TestChangingTheCountryClearsTheCityAndRendersItsCities(t *testing.T) {
 	})).
 		AssertOK().
 		AssertJSONPath("state", map[string]any{"city": nil}).
-		AssertJSONPath("schema.2.schema.1.props.options", []map[string]any{
+		AssertJSONPath("schema.3.schema.1.props.options", []map[string]any{
 			{"value": "Chicago", "label": "Chicago"},
 			{"value": "New York", "label": "New York"},
 			{"value": "San Francisco", "label": "San Francisco"},
 		})
 
-	client.PostJSON(settingsMethods, update(nil)).AssertOK().AssertJSONPath("schema.2.schema.1.props.options", []any{})
+	client.PostJSON(settingsMethods, update(nil)).AssertOK().AssertJSONPath("schema.3.schema.1.props.options", []any{})
 }
 
 func TestTheOwnerSearchFindsPeople(t *testing.T) {
-	client := tests.New(t)
+	client := tests.AsAdmin(t)
 
 	client.PostJSON(settingsMethods, map[string]any{"component": "settings.owner", "method": "search", "arguments": map[string]any{"search": "GRACE"}}).
 		AssertOK().
@@ -180,7 +184,7 @@ func TestTheOwnerSearchFindsPeople(t *testing.T) {
 }
 
 func TestAMemberIsAddedAndTheBillingFieldsFollowTheBillingType(t *testing.T) {
-	client := tests.New(t)
+	client := tests.AsAdmin(t)
 	state := func(billingType any) map[string]any {
 		return map[string]any{
 			"site_name": "Filament Demo", "support_email": nil, "satisfaction": nil, "country": nil, "city": nil, "owner": nil, "tags": []string{},
@@ -207,5 +211,5 @@ func TestAMemberIsAddedAndTheBillingFieldsFollowTheBillingType(t *testing.T) {
 		"component": "settings", "method": "afterStateUpdated", "state": state("company"), "updated": []string{"billing_type"},
 	}).AssertOK().
 		AssertJSONPath("state", map[string]any{"company_name": "", "vat_number": ""}).
-		AssertJSONPath("schema.5.schema.1.props.label", "Company name")
+		AssertJSONPath("schema.6.schema.1.props.label", "Company name")
 }

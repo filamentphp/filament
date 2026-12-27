@@ -295,7 +295,7 @@ trait HasState
 
     public function formatStateUsing(?Closure $callback): static
     {
-        $this->afterStateHydrated(fn (Component $component) => $component->state($component->evaluate($callback)));
+        $this->afterStateHydrated(static fn (Component $component) => $component->state($component->evaluate($callback)));
 
         return $this;
     }
@@ -327,7 +327,7 @@ trait HasState
      */
     public function dehydrateState(array &$state, bool $isDehydrated = true): void
     {
-        if (! ($isDehydrated && $this->isDehydrated())) {
+        if (! $isDehydrated || ! $this->isDehydrated()) {
             $statePath = $this->hasStatePath() ? $this->getStatePath() : null;
             $isStatePathDehydrated = filled($statePath) && $this->getRootContainer()->hasDehydratedComponent($statePath);
 

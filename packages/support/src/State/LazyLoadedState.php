@@ -16,7 +16,7 @@ class LazyLoadedState
      */
     public function render(array $components): array
     {
-        if (! $components) {
+        if ($components === []) {
             return [];
         }
 

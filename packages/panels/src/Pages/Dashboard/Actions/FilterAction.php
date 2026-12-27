@@ -23,7 +23,7 @@ class FilterAction extends Action
 
         $this->label(__('filament-panels::pages/dashboard.actions.filter.label'));
 
-        $this->modalHeading(fn (): string => __('filament-panels::pages/dashboard.actions.filter.modal.heading'));
+        $this->modalHeading(static fn (): string => __('filament-panels::pages/dashboard.actions.filter.modal.heading'));
 
         $this->modalSubmitActionLabel(__('filament-panels::pages/dashboard.actions.filter.modal.actions.apply.label'));
 
@@ -31,7 +31,7 @@ class FilterAction extends Action
 
         $this->defaultColor('gray');
 
-        $this->fillForm(function (Component $livewire): ?array {
+        $this->fillForm(static function (Component $livewire): ?array {
             if (! property_exists($livewire, 'filters')) {
                 throw new LogicException('The [' . $livewire::class . '] page must implement the [' . Dashboard\Concerns\HasFilters::class . '] trait.');
             }
@@ -39,14 +39,14 @@ class FilterAction extends Action
             return $livewire->filters;
         });
 
-        $this->action(function (array $data, Component $livewire): void {
+        $this->action(static function (FilterAction $action, array $data, Component $livewire): void {
             if (! property_exists($livewire, 'filters')) {
                 return;
             }
 
             $livewire->filters = $data;
 
-            $this->success();
+            $action->success();
         });
 
         $this->slideOver();

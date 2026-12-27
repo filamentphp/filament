@@ -1,5 +1,6 @@
 <?php
 
+use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Components\Flex;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Concerns\InteractsWithSchemas;
@@ -64,6 +65,17 @@ describe('alignment', function (): void {
         $flex = Flex::make([])->alignBetween();
 
         expect($flex->getAlignment())->toBe(Alignment::Between);
+    });
+
+    it('evaluates alignment conditions on the cloned `Flex`', function (): void {
+        $condition = static fn (Flex $component): bool => $component->getFromBreakpoint() === 'md';
+        $flex = Flex::make([])->alignEnd($condition)->verticallyAlignCenter($condition);
+        $clone = $flex->getClone()->from('md');
+
+        expect($clone->getAlignment())->toBe(Alignment::End)
+            ->and($clone->getVerticalAlignment())->toBe(VerticalAlignment::Center)
+            ->and($flex->getAlignment())->toBeNull()
+            ->and($flex->getVerticalAlignment())->toBeNull();
     });
 });
 
@@ -151,6 +163,61 @@ describe('rendering', function (): void {
         expect($flex->toEmbeddedHtml())->toContain("filamentSchemaComponent({$configuration})");
     })->with([false, true]);
 
+    it('wraps a child with a client-side visibility condition in a disabled `<fieldset>`', function (): void {
+        $flex = Flex::make([
+            TextInput::make('hidden')->required()->hiddenJs('isHidden'),
+            TextInput::make('visible')->required()->visibleJs('isVisible')->grow(false),
+        ]);
+
+        Schema::make(livewire(RenderFlex::class)->instance())
+            ->components([$flex])
+            ->getComponents();
+
+        expect($flex->toEmbeddedHtml())
+            ->toMatch('/<fieldset\s+disabled\s+role="none"\s+[^>]*x-bind:disabled="! \(! \(isHidden\)\)"\s+x-cloak\s+[^>]*class="fi-growable fi-sc-visibility-fieldset"/')
+            ->toMatch('/<fieldset\s+disabled\s+role="none"\s+[^>]*x-bind:disabled="! \(isVisible\)"\s+x-cloak\s+[^>]*class="fi-sc-visibility-fieldset"/');
+    });
+
+    it('does not wrap a child without a client-side visibility condition in a `<fieldset>`', function (): void {
+        $flex = Flex::make([TextInput::make('name')->required()]);
+
+        Schema::make(livewire(RenderFlex::class)->instance())
+            ->components([$flex])
+            ->getComponents();
+
+        expect($flex->toEmbeddedHtml())
+            ->toContain('class="fi-growable"')
+            ->not->toContain('<fieldset');
+    });
+
+    it('renders an empty container for a hidden child without evaluating `grow()`', function (): void {
+        $flex = Flex::make([
+            TextInput::make('name')->hidden()->grow(static fn () => throw new Exception('Evaluated `grow()` on a hidden child.')),
+        ]);
+
+        Schema::make(livewire(RenderFlex::class)->instance())
+            ->components([$flex])
+            ->getComponents();
+
+        expect($flex->toEmbeddedHtml())
+            ->toMatch('/<div\s+wire:partial="schema-component::[^"]+"\s+[^>]*class="fi-hidden"\s*>\s*<\/div>/')
+            ->not->toContain('<input');
+    });
+
+    it('does not apply grid layout to its children', function (): void {
+        $flex = Flex::make([
+            TextInput::make('name')->columnOrder(2)->gridContainer()->grow(false),
+        ]);
+
+        Schema::make(livewire(RenderFlex::class)->instance())
+            ->components([$flex])
+            ->getComponents();
+
+        expect($flex->toEmbeddedHtml())
+            ->not->toContain('fi-grid-col')
+            ->not->toContain('fi-grid-ctn');
+    });
+
     it('can render', function (): void {
         livewire(RenderFlex::class)->assertSuccessful();
     });
@@ -201,6 +268,28 @@ it('keeps Blade exposed methods bound to their fields when `Flex` children are r
         ->assertSeeIn('[data-blade-method=first] output', 'data.first: General café')
         ->assertScript("{$state}.first", 'General café')
         ->assertScript("{$state}.second", 'Named café')
+        ->assertNoSmoke()
+        ->assertNoAccessibilityIssues();
+
+    $page->inDarkMode()->assertNoAccessibilityIssues();
+});
+
+it('only validates a required child natively while it is visible', function (): void {
+    $this->actingAs(User::factory()->create());
+
+    $page = visit('/flex-browser-test');
+
+    $page->assertMissing('[data-testid=vat-number]')
+        ->click('[data-testid=save]')
+        ->assertSee('Submissions: 1')
+        ->click('[data-testid=is-company]')
+        ->assertVisible('[data-testid=vat-number]')
+        ->click('[data-testid=save]')
+        ->assertPresent('[data-testid=vat-number]:focus')
+        ->fill('[data-testid=vat-number]', 'FR123')
+        ->click('[data-testid=save]')
+        ->assertSee('Submissions: 2')
+        ->assertEnabled('[data-testid=vat-number]')
         ->assertNoSmoke()
         ->assertNoAccessibilityIssues();
 

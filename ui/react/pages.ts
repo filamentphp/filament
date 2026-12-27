@@ -1,17 +1,15 @@
 /// <reference path="./virtual-components.d.ts" />
 import type { ResolvedComponent } from '@inertiajs/react'
 
-import { ownValue } from '../core/object'
+import type { Notification, Panel } from '../core/contract'
 import type { ComponentRenderer } from './components'
-
-// Filament's Inertia pages, which the server renders as `filament/<Name>`.
-const pages: Record<string, () => Promise<{ default: ResolvedComponent }>> = {
-    'filament/Page': () => import('./pages/page'),
-}
+import { redirectWithNotifications } from './notification-queue'
+import type { Realtime } from './realtime'
 
 interface PageObject {
     url: string
     props: Record<string, unknown>
+    flash?: Record<string, unknown>
 }
 
 // The CSS the current document loaded: the app's, or one panel's theme.
@@ -45,6 +43,8 @@ export function createPageResolver(
          * registers them.
          */
         components?: Record<string, ComponentRenderer<never>>
+        /** Create a shared private-channel client when a component receives real-time updates. */
+        realtime?: Realtime
     } = {},
 ) {
     return async (
@@ -57,15 +57,22 @@ export function createPageResolver(
             loadedCss ??= css
 
             if (css !== loadedCss) {
-                window.location.assign(page.url)
+                const panel = page.props.panel as Panel | undefined
+                const flash = page.flash?.filamentNotifications as
+                    Notification[] | undefined
+                redirectWithNotifications(
+                    page.url,
+                    flash?.map((message) => ({
+                        ...message,
+                        scope: panel?.databaseNotifications?.scope,
+                    })),
+                )
 
                 return new Promise<never>(() => {})
             }
         }
 
-        const filamentPage = ownValue(pages, name)
-
-        if (!filamentPage) {
+        if (name !== 'filament/Page') {
             return resolveAppPage(name)
         }
 
@@ -74,12 +81,15 @@ export function createPageResolver(
             { registerComponents },
             { components: packageComponents },
             { default: component },
+            { configureRealtime },
         ] = await Promise.all([
             import('./components'),
             import('virtual:filament/components'),
-            filamentPage(),
+            import('./pages/page'),
+            import('./realtime'),
         ])
 
+        configureRealtime(options.realtime)
         registerComponents(packageComponents)
         registerComponents(options.components ?? {})
 

@@ -189,7 +189,7 @@
                                                             }
                                                         @endphp
 
-                                                        {{ (clone $action)->extraAttributes($actionAttributes) }}
+                                                        {{ $action->getClone()->extraAttributes($actionAttributes) }}
                                                     @endforeach
                                                 </div>
                                             @endif

@@ -2,7 +2,9 @@
 
 namespace Filament;
 
+use Closure;
 use Filament\Expression\Operand;
+use Illuminate\Contracts\Support\Htmlable;
 use InvalidArgumentException;
 
 /**
@@ -28,6 +30,11 @@ class Expression extends Operand
     {
         if ($value instanceof Operand) {
             throw new InvalidArgumentException('Expression results must be literal JSON values, not operands or expressions.');
+        }
+
+        // Preserve rich text in value-to-text maps before JSON turns `HtmlString` into an empty object.
+        if (is_array($value)) {
+            $value = array_map(static fn (mixed $item): mixed => $item instanceof Htmlable ? Html::content($item) : $item, $value);
         }
 
         return new Operand('value', literal: self::normalize($value));
@@ -121,7 +128,18 @@ class Expression extends Operand
      */
     public function orIfNull(string $fallback): self
     {
-        $result = static fn (Operand $operand): Operand => $operand->operation === 'value' && $operand->literal === null ? self::value($fallback) : $operand;
+        return $this->mapResults(static fn (mixed $value): mixed => $value ?? $fallback);
+    }
+
+    /**
+     * @internal
+     *
+     * @param  Closure(mixed): mixed  $map
+     * @return self<mixed>
+     */
+    public function mapResults(Closure $map): self
+    {
+        $result = static fn (Operand $operand): Operand => $operand->operation === 'value' ? self::value($map($operand->literal)) : $operand;
 
         return match ($this->operation) {
             'if' => new self('if', arguments: [$this->arguments[0], $result($this->arguments[1]), $result($this->arguments[2])]),

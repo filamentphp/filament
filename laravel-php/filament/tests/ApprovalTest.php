@@ -1,0 +1,668 @@
+<?php
+
+namespace Approvals;
+
+use Filament\Actions\Action;
+use Filament\Actions\ActionApi;
+use Filament\Actions\ActionFailed;
+use Filament\Actions\ActionInterrupted;
+use Filament\Actions\ActionReceipt;
+use Filament\Actions\Approval;
+use Filament\Actions\Approvals;
+use Filament\Actions\DeleteAction;
+use Filament\Actions\StaleRecord;
+use Filament\Facades\FilamentHistory;
+use Filament\Forms\Components\TextInput;
+use Filament\History\Tracking;
+use Filament\Http\JsonApi;
+use Filament\Page;
+use Filament\Panel;
+use Filament\Resources\Attribute;
+use Filament\Resources\Pages\Page as ResourcePage;
+use Filament\Resources\Resource;
+use Filament\Schemas\Components\Modal;
+use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Timeline;
+use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Foundation\Auth\User as Authenticatable;
+use Illuminate\Support\Facades\DB;
+use LogicException;
+use Symfony\Component\HttpKernel\Exception\HttpException;
+
+class Member extends Authenticatable
+{
+    protected $table = 'approval_members';
+
+    protected $guarded = [];
+
+    public $timestamps = false;
+}
+
+class Order extends Model
+{
+    public $timestamps = false;
+}
+
+class ArchivedOrder extends Order {}
+
+class Refund
+{
+    public bool $declined = false;
+
+    public bool $reportFailure = false;
+
+    public function __invoke(Order $record, array $data, Action $action): void
+    {
+        if ($this->reportFailure) {
+            $action->failure('Payment declined.');
+
+            return;
+        }
+
+        $record->increment('refunded', $data['amount']);
+
+        abort_if(config('testing.refundConflict'), 409, 'The payment has already been refunded.');
+
+        if ($this->declined) {
+            throw new ActionFailed('Payment declined.');
+        }
+    }
+}
+
+class HaltExport
+{
+    public function __invoke(Action $action): void
+    {
+        $action->halt(false);
+    }
+}
+
+class RefuseExport
+{
+    public function __invoke(): void
+    {
+        abort(403);
+    }
+}
+
+class PagedApprovals extends Approvals
+{
+    protected const int PAGE_SIZE = 2;
+}
+
+class SyncOrder
+{
+    public function __invoke(Action $action, Order $record): ActionReceipt
+    {
+        return $action->accept();
+    }
+}
+
+beforeEach(function (): void {
+    $this->case = json_decode(file_get_contents(__DIR__ . '/../../../conformance/approval-rounds.json'), true, flags: JSON_THROW_ON_ERROR);
+    (require __DIR__ . '/../database/migrations/2026_12_22_000000_create_filament_approval_rounds_table.php')->up();
+    (require __DIR__ . '/../database/migrations/2026_12_21_000000_create_filament_action_receipts_table.php')->up();
+    DB::statement('create table orders (id integer primary key, refunded integer default 0)');
+    DB::table('orders')->insert([['id' => $this->case['target']], ['id' => $this->case['otherTarget']]]);
+    config(['auth.providers.users.model' => Member::class]);
+    DB::statement('create table approval_members (id integer primary key, name text, support integer default 0, manager integer default 0, hidesAmounts integer default 0)');
+    $this->requester = Member::create(['id' => 7, 'name' => $this->case['names']['requester'], 'support' => true]);
+    $this->reviewer = Member::create(['id' => 8, 'name' => $this->case['names']['reviewer'], 'manager' => true]);
+    $this->stranger = Member::create(['id' => 9, 'name' => 'Lee Park']);
+    $this->actingAs($this->requester);
+    $this->app->singleton(Refund::class);
+    $this->review = Approval::make()
+        ->authorizeRequestUsing(static fn (Member $user): bool => (bool) $user->support)
+        ->authorizeDecisionUsing(static fn (Member $user): bool => (bool) $user->manager);
+    $this->standalone = Approval::make('refund')
+        ->authorizeRequestUsing(static fn (Member $user): bool => (bool) $user->support)
+        ->authorizeDecisionUsing(static fn (Member $user): bool => (bool) $user->manager);
+    $this->orders = Resource::make(Order::class)->actions([
+        Action::make('refund')->requiresApproval($this->review)->retryable()
+            ->authorizeResultUsing(static fn (): bool => true)->action(Refund::class),
+        Action::make('bulkRefund')->requiresApproval($this->review)->action(Refund::class),
+    ]);
+    $this->refund = $this->orders->getAction('refund');
+});
+
+it('matches a modal request to mapped HTTP input and checks approval on replay', function (): void {
+    $orders = Resource::make(Order::class)->api()->attributes([Attribute::make('refunded')])
+        ->authorizeRecordUsing(static fn (): bool => ! config('testing.hideOrder'))->actions([
+            Action::make('refund')->requiresApproval($this->review)
+                ->schema([TextInput::make('amount')->required()])
+                ->api(static fn (ActionApi $api) => $api->input(['refund_amount' => 'amount']))
+                ->retryable()->authorizeResultUsing(static fn (): bool => true)->action(Refund::class),
+        ]);
+    $refund = $orders->getAction('refund')->subject(Order::findOrFail(42));
+    Panel::make('staff')->resources([$orders])->pages([Page::make('support')->content([$refund])])->openApi()->register();
+    $meta = json_decode(json_encode($this->getJson('/api/staff/openapi.json')->assertOk()->getData()->paths->{'/api/staff/orders/{key}/actions/refund'}->post->requestBody->content->{JsonApi::MEDIA_TYPE}->schema->properties->meta), true);
+    expect($meta['required'])->toBe(['input', 'requestId', 'approvalId'])
+        ->and($meta['properties']['approvalId'])->toBe(['type' => 'string', 'format' => 'uuid']);
+    $this->postJson('/staff/support', [
+        'component' => 'refund', 'method' => 'applySurface',
+        'arguments' => ['surface' => 'modal', 'key' => 'modal', 'mount' => (object) [], 'request' => [
+            'component' => 'form', 'method' => 'submit', 'state' => ['amount' => '50'], 'arguments' => (object) [],
+        ]],
+    ])->assertOk()->assertJsonPath('result.outcome', 'cancel')->assertJsonPath('notifications.0.title', 'Approval requested');
+    $id = DB::table('filament_approval_rounds')->sole()->id;
+    $post = fn (string $amount, string $requestId = 'same-refund', int $order = 42) => $this->postJson("/api/staff/orders/{$order}/actions/refund", ['meta' => [
+        'input' => ['refund_amount' => $amount], 'approvalId' => $id, 'requestId' => $requestId,
+    ]], ['Content-Type' => JsonApi::MEDIA_TYPE, 'Accept' => JsonApi::MEDIA_TYPE]);
+    $post('50')->assertConflict()->assertExactJson($this->case['awaitingApproval']);
+    $this->actingAs($this->reviewer);
+    $refund->findApproval($id)->approve();
+    $this->actingAs($this->requester);
+    $post('50', order: 43)->assertConflict()->assertJsonPath('meta.outcome', 'rejected');
+    $post('500', 'changed-refund')->assertConflict()->assertJsonPath('meta.outcome', 'rejected');
+    expect(DB::table('filament_action_receipts')->sole()->outcome)->toBe('failure');
+    $post('50', 'changed-refund')->assertConflict()->assertJsonMissingPath('meta.outcome');
+    $post('50')->assertOk()->assertJsonPath('meta.outcome', 'success');
+    $post('50')->assertOk()->assertJsonPath('meta.outcome', 'success');
+    config(['testing.hideOrder' => true]);
+    $post('50')->assertForbidden();
+    config(['testing.hideOrder' => false]);
+    $this->requester->support = false;
+    $post('50')->assertForbidden();
+    expect(DB::table('orders')->sum('refunded'))->toBe(50);
+});
+
+it('shows the API outcome alongside the decision', function (bool $retryable): void {
+    $orders = Resource::make(Order::class)->api()->attributes([Attribute::make('refunded')])->actions([
+        Action::make('refund')->requiresApproval($this->review)
+            ->schema([TextInput::make('amount')->required()])
+            ->api(static fn (ActionApi $api) => $api->resultUsing(static function (Action $action): void {
+                $action->partialSuccess('Refunded without a receipt email.');
+            }))
+            ->retryable($retryable)->authorizeResultUsing(static fn (): bool => true)->action(Refund::class),
+    ]);
+    $refund = $orders->getAction('refund')->subject(Order::findOrFail(42));
+    Panel::make('staff')->resources([$orders])->pages([Page::make('support')->content([$refund])])->register();
+    $this->postJson('/staff/support', [
+        'component' => 'refund', 'method' => 'applySurface',
+        'arguments' => ['surface' => 'modal', 'key' => 'modal', 'mount' => (object) [], 'request' => [
+            'component' => 'form', 'method' => 'submit', 'state' => ['amount' => '50'], 'arguments' => (object) [],
+        ]],
+    ])->assertOk();
+    $id = DB::table('filament_approval_rounds')->sole()->id;
+    $this->actingAs($this->reviewer);
+    $refund->findApproval($id)->approve();
+    $this->actingAs($this->requester);
+    $this->postJson('/api/staff/orders/42/actions/refund', ['meta' => [
+        'input' => ['amount' => '50'], 'approvalId' => $id, ...($retryable ? ['requestId' => 'refund'] : []),
+    ]], ['Content-Type' => JsonApi::MEDIA_TYPE, 'Accept' => JsonApi::MEDIA_TYPE])->assertOk()->assertJsonPath('meta.outcome', 'partialSuccess');
+    expect(DB::table('filament_approval_rounds')->sole())->toMatchArray(['decision' => 'approved', 'outcome' => 'partialSuccess']);
+})->with([false, true]);
+
+it('does not report a conflict from the handler as a refusal to start', function (): void {
+    $orders = Resource::make(Order::class)->api()->attributes([Attribute::make('refunded')])->actions([
+        Action::make('refund')->requiresApproval($this->review)->schema([TextInput::make('amount')])->api()->action(Refund::class),
+    ]);
+    Panel::make('staff')->resources([$orders])->pages([Page::make('support')])->register();
+    $this->get('/staff/support', ['X-Inertia' => 'true'])->assertOk();
+    $request = $orders->getAction('refund')->requestApproval(42, ['amount' => '50']);
+    $this->actingAs($this->reviewer);
+    $request->approve();
+
+    config(['testing.refundConflict' => true]);
+    $this->actingAs($this->requester)->postJson('/api/staff/orders/42/actions/refund', ['meta' => [
+        'input' => ['amount' => '50'], 'approvalId' => $request->id,
+    ]], ['Content-Type' => JsonApi::MEDIA_TYPE, 'Accept' => JsonApi::MEDIA_TYPE])->assertConflict()->assertJsonMissingPath('meta.outcome');
+    expect(DB::table('filament_approval_rounds')->sole())->toMatchArray(['decision' => 'approved', 'outcome' => 'failure']);
+});
+
+it('rejects a closure handler when binding an action that requires approval', function (): void {
+    $this->orders->actions([Action::make('refund')->requiresApproval($this->review)->action(static fn () => null)])->getAction('refund');
+})->throws(LogicException::class, 'Action [refund] needs a handler class to require approval.');
+
+it('keeps standalone decisions separate from execution and preserves earlier rounds', function (): void {
+    expect(fn () => Action::make('budget')->requiresApproval(Approval::make('budget')))->toThrow(LogicException::class);
+    $first = $this->standalone->request(42, $this->case['input']);
+    expect($first->getRequesterId())->toBe('7')->and($first->getReviewerId())->toBeNull();
+    $this->requester->manager = true;
+    expect(fn () => $first->approve())->toThrow(AuthorizationException::class, 'Someone else needs to review your request.');
+    $this->requester->manager = false;
+    $this->actingAs($this->reviewer);
+    expect(fn () => $this->standalone->request(42))->toThrow(AuthorizationException::class);
+    $first->requestChanges('Check the amount.');
+    expect(fn () => $first->approve())->toThrow(HttpException::class);
+    $this->actingAs($this->requester);
+    expect($first->getReviewerId())->toBe('8');
+    $second = $this->standalone->request(42, $this->case['revision'], previous: $first);
+    $this->actingAs($this->reviewer);
+    $this->standalone->find($second->id)->reject();
+    $original = DB::table('filament_approval_rounds')->find($first->id);
+    expect($original->decision)->toBe('changesRequested')
+        ->and($original->explanation)->toBe('Check the amount.')
+        ->and($original->superseded_at)->not->toBeNull()
+        ->and(DB::table('filament_approval_rounds')->find($second->id)->decision)->toBe('rejected');
+});
+
+it('reports the decision and runs against the record version the requester saw', function (): void {
+    $orders = Resource::make(Order::class)->readIdentifierUsing(static fn (Order $record): int => $record->refunded)->actions([
+        Action::make('refund')->requiresApproval($this->review)->requiresReadIdentifier()->action(Refund::class),
+        Action::make('retryableRefund')->requiresApproval($this->review)->requiresReadIdentifier()->retryable()
+            ->authorizeResultUsing(static fn (): bool => true)->action(Refund::class),
+    ]);
+    $refund = $orders->getAction('refund');
+    $request = $refund->requestApproval(42, $this->case['input'], readIdentifier: $orders->getReadIdentifier(Order::findOrFail(42)));
+    $retry = $orders->getAction('retryableRefund');
+    $retryRequest = $retry->requestApproval(42, $this->case['input'], readIdentifier: $orders->getReadIdentifier(Order::findOrFail(42)));
+    expect($request->getStatus())->toBe('pending')->and($request->getDecidedAt())->toBeNull();
+    $this->actingAs($this->reviewer);
+    $refund->findApproval($request->id)->approve('Within policy.');
+    $retry->findApproval($retryRequest->id)->approve();
+    $this->actingAs($this->stranger);
+    expect(fn () => $request->getStatus())->toThrow(AuthorizationException::class)
+        ->and(fn () => $request->getReviewerId())->toThrow(AuthorizationException::class);
+    $this->actingAs($this->requester);
+    expect($request->getStatus())->toBe('approved')
+        ->and($request->getExplanation())->toBe('Within policy.')
+        ->and($request->getDecidedAt())->not->toBeNull()
+        ->and($request->isSuperseded())->toBeFalse();
+    $retry->attempt(42, $this->case['input'], $this->case['requestId'], approval: $retryRequest);
+    // The first refund changed the record version, but the second approval kept its own.
+    expect(fn () => $refund->run(42, $this->case['input'], approval: $request))->toThrow(StaleRecord::class)
+        ->and(DB::table('orders')->sum('refunded'))->toBe(50);
+});
+
+it('requires the current approved round for one exact execution', function (): void {
+    ['target' => $key, 'input' => $data, 'revision' => $revision] = $this->case;
+    $action = $this->refund;
+    (require __DIR__ . '/../database/migrations/2026_01_01_000000_create_filament_history_table.php')->up();
+    FilamentHistory::observe(Order::class, Tracking::make()->fields(['refunded']));
+    $first = $action->requestApproval($key, $data);
+    expect(fn () => $action->run($key, $data))->toThrow(HttpException::class)
+        ->and(fn () => $action->run($key, $data, approval: $first))->toThrow(HttpException::class);
+    $this->actingAs($this->reviewer);
+    $first->approve($this->case['explanation']);
+    expect(fn () => $action->run($key, $data, approval: $first))->toThrow(HttpException::class);
+    $this->actingAs($this->requester);
+    expect(fn () => $action->run($key, $revision, approval: $first))->toThrow(HttpException::class)
+        ->and(fn () => $action->run($this->case['otherTarget'], $data, approval: $first))->toThrow(HttpException::class);
+    expect(fn () => $action->requestApproval($this->case['otherTarget'], $revision, previous: $first))->toThrow(HttpException::class);
+    $second = $action->requestApproval($key, $revision, previous: $first);
+    expect(fn () => $action->run($key, $data, approval: $first))->toThrow(HttpException::class);
+    $this->actingAs($this->reviewer);
+    $second->approve();
+    $this->actingAs($this->requester);
+    $action->run($key, array_reverse($revision, true), approval: $second);
+    expect(fn () => $action->run($key, $revision, approval: $second))->toThrow(HttpException::class)
+        ->and(DB::table('orders')->sum('refunded'))->toBe(500);
+    $change = json_decode(DB::table('filament_history')->sole()->payload, true);
+    expect($change)->toMatchArray(['source' => 'approval', 'group' => $second->id])
+        ->and($change['performedBy'])->toMatchArray(['kind' => 'user', 'name' => '7']);
+});
+
+it('rechecks approval and access for duplicate attempts and result reads', function (): void {
+    ['target' => $key, 'input' => $data, 'requestId' => $requestId] = $this->case;
+    $action = $this->refund;
+    $approval = $action->requestApproval($key, $data);
+    $attempt = static fn () => $action->attempt($key, $data, $requestId, approval: $approval);
+    expect($attempt)->toThrow(HttpException::class)->and(DB::table('filament_action_receipts')->count())->toBe(0);
+    $this->actingAs($this->reviewer);
+    $approval->approve();
+    $this->actingAs($this->requester);
+    expect($attempt()->outcome)->toBe('success')->and($attempt()->outcome)->toBe('success');
+    expect(fn () => $action->attempt($key, $data, 'another-refund', approval: $approval))->toThrow(HttpException::class, 'This approval is no longer available.')
+        ->and(DB::table('filament_action_receipts')->count())->toBe(1);
+    $this->requester->support = false;
+    expect($attempt)->toThrow(AuthorizationException::class)
+        ->and(fn () => $action->result($requestId))->toThrow(AuthorizationException::class)
+        ->and(DB::table('orders')->sum('refunded'))->toBe(50);
+});
+
+it('returns a reported failure on the receipt and the approval without retrying the handler', function (): void {
+    $approval = $this->refund->requestApproval(42, $this->case['input']);
+    $this->actingAs($this->reviewer);
+    $approval->approve();
+    $this->actingAs($this->requester);
+    app(Refund::class)->reportFailure = true;
+    $attempt = fn () => $this->refund->attempt(42, $this->case['input'], 'declined', approval: $approval);
+    expect($attempt()->outcome)->toBe('failure');
+    app(Refund::class)->reportFailure = false;
+    expect($attempt()->outcome)->toBe('failure')
+        ->and(DB::table('filament_approval_rounds')->sole()->outcome)->toBe('failure')
+        ->and(DB::table('orders')->sum('refunded'))->toBe(0);
+});
+
+it('keeps an approved decision after the payment fails', function (): void {
+    $approval = $this->refund->requestApproval(42, $this->case['input']);
+    $this->actingAs($this->reviewer);
+    $approval->approve();
+    $this->actingAs($this->requester);
+    app(Refund::class)->declined = true;
+    expect(fn () => $this->refund->run(42, $this->case['input'], approval: $approval))->toThrow(ActionFailed::class);
+    $row = DB::table('filament_approval_rounds')->find($approval->id);
+    expect($row->decision)->toBe('approved')->and($row->outcome)->toBe('failure')
+        ->and(DB::table('orders')->sum('refunded'))->toBe(0);
+});
+
+it('shows reviewers readable fields and only the listed action inputs', function (): void {
+    $orders = Resource::make(Order::class)
+        ->attributes([Attribute::make('amount')->readable(static fn (): bool => auth()->user()->manager && ! auth()->user()->hidesAmounts)])
+        ->actions([Action::make('refund')->requiresApproval($this->review->reviewableInputs(['amount', 'reason']))->action(Refund::class)]);
+    $request = $orders->getAction('refund')->requestApproval(42, [...$this->case['input'], 'card' => '4242']);
+    expect($request->getInput())->toBe(['reason' => $this->case['input']['reason']]);
+    $this->actingAs($this->stranger);
+    expect(fn () => $request->getInput())->toThrow(AuthorizationException::class);
+    $this->actingAs($this->reviewer);
+    expect($request->getInput())->toBe($this->case['input']);
+    $this->reviewer->hidesAmounts = true;
+    expect($request->getInput())->toBe(['reason' => $this->case['input']['reason']]);
+});
+
+it('does not transfer approved runs to another model with the same slug and keys', function (): void {
+    DB::statement('create table archived_orders as select * from orders');
+    $archive = Resource::make(ArchivedOrder::class)->slug('orders')->actions([
+        Action::make('refund')->requiresApproval($this->review)->action(Refund::class),
+    ]);
+    $refund = $archive->getAction('refund');
+    $input = $this->case['input'];
+    $single = $this->refund->requestApproval(42, $input);
+    $bulk = $this->refund->requestApproval($this->orders->selectRecords([42, 43]), $input);
+    $this->actingAs($this->reviewer);
+    $single->approve();
+    $bulk->approve();
+
+    $this->actingAs($this->requester);
+    expect(fn () => $refund->run(42, $input, approval: $single))->toThrow(HttpException::class)
+        ->and(fn () => $refund->runBulk($archive->selectRecords([42, 43]), $input, approval: $bulk))->toThrow(HttpException::class)
+        ->and(DB::table('archived_orders')->sum('refunded'))->toBe(0);
+});
+
+it('binds a bulk approval to the exact selection and reports each record', function (): void {
+    $action = $this->orders->getAction('bulkRefund');
+    $both = $this->orders->selectRecords([$this->case['target'], $this->case['otherTarget']]);
+    expect(fn () => $action->requestApproval($this->orders->selectRecords([999]), $this->case['input']))->toThrow(HttpException::class, 'Select at least one record.');
+    $approval = $action->requestApproval($both, $this->case['input']);
+    expect(fn () => $action->requestApproval($this->orders->selectRecords([$this->case['target']]), $this->case['revision'], previous: $approval))->toThrow(HttpException::class);
+    expect(fn () => $action->runBulk($both, $this->case['input'], approval: $approval))->toThrow(HttpException::class);
+    $this->actingAs($this->reviewer);
+    $approval->approve();
+    $this->actingAs($this->requester);
+    expect(fn () => $action->runBulk($this->orders->selectRecords([$this->case['target']]), $this->case['input'], approval: $approval))->toThrow(HttpException::class)
+        ->and(fn () => $action->runBulk($both, $this->case['revision'], approval: $approval))->toThrow(HttpException::class)
+        ->and(fn () => $action->runBulk($both, $this->case['input']))->toThrow(HttpException::class);
+    DB::table('orders')->where('id', $this->case['otherTarget'])->delete();
+    expect($action->runBulk($both, $this->case['input'], approval: $approval))->toBe([
+        ['key' => (string) $this->case['target'], 'status' => 'completed'],
+        ['key' => (string) $this->case['otherTarget'], 'status' => 'rejected'],
+    ])->and(fn () => $action->runBulk($both, $this->case['input'], approval: $approval))->toThrow(HttpException::class);
+    $row = DB::table('filament_approval_rounds')->find($approval->id);
+    expect($row->decision)->toBe('approved')->and($row->outcome)->toBe('partialSuccess')
+        ->and(DB::table('orders')->sum('refunded'))->toBe($this->case['input']['amount']);
+});
+
+it('checks `authorizeDirectRunUsing()` for each selected record', function (): void {
+    $allowed = $this->case['otherTarget'];
+    $orders = Resource::make(Order::class)->actions([
+        Action::make('refund')->requiresApproval($this->review->authorizeDirectRunUsing(static fn (Order $record): bool => $record->getKey() === $allowed))->action(Refund::class),
+    ]);
+
+    expect($orders->getAction('refund')->runBulk($orders->selectRecords([$this->case['target'], $allowed]), $this->case['input']))->toBe([
+        ['key' => (string) $this->case['target'], 'status' => 'rejected'],
+        ['key' => (string) $allowed, 'status' => 'completed'],
+    ])->and(DB::table('orders')->where('id', $allowed)->value('refunded'))->toBe($this->case['input']['amount']);
+});
+
+it('keeps a bulk approval unused when the policy refuses every record before it starts', function (): void {
+    $allowed = false;
+    $orders = Resource::make(Order::class)->authorizeResourceUsing(static fn (): bool => true)->authorizeRecordUsing(static fn (): bool => true)
+        ->authorizeDeleteUsing(static function () use (&$allowed): bool {
+            return $allowed;
+        })
+        ->actions([DeleteAction::make()->requiresApproval($this->review)]);
+    $delete = $orders->getAction('delete');
+    $approval = $delete->requestApproval($orders->selectRecords([$this->case['target']]));
+    $this->actingAs($this->reviewer);
+    $approval->approve();
+    $this->actingAs($this->requester);
+    expect($delete->runBulk($orders->selectRecords([$this->case['target']]), [], approval: $approval))->toBe([['key' => (string) $this->case['target'], 'status' => 'rejected']])
+        ->and(DB::table('filament_approval_rounds')->find($approval->id)->outcome)->toBeNull();
+    $allowed = true;
+    expect($delete->runBulk($orders->selectRecords([$this->case['target']]), [], approval: $approval))->toBe([['key' => (string) $this->case['target'], 'status' => 'completed']]);
+});
+
+it('guards built-in resource actions with the same approval', function (): void {
+    $allowed = false;
+    $delete = Resource::make(Order::class)->authorizeResourceUsing(static fn (): bool => true)->authorizeRecordUsing(static fn (): bool => true)
+        ->authorizeDeleteUsing(static function () use (&$allowed): bool {
+            return $allowed;
+        })
+        ->actions([DeleteAction::make()->requiresApproval($this->review)])->getAction('delete');
+    $approval = $delete->requestApproval($this->case['target']);
+    expect(DB::table('orders')->count())->toBe(2);
+    $this->actingAs($this->reviewer);
+    $approval->approve();
+    $this->actingAs($this->requester);
+    expect(fn () => $delete->run($this->case['target']))->toThrow(HttpException::class)
+        ->and(fn () => $delete->run($this->case['otherTarget'], approval: $approval))->toThrow(HttpException::class)
+        ->and(fn () => $delete->run($this->case['target'], approval: $approval))->toThrow(AuthorizationException::class);
+    // The policy refused the run before it started, so the approval is still unused.
+    $allowed = true;
+    $delete->run($this->case['target'], approval: $approval);
+    expect(DB::table('orders')->pluck('id')->all())->toBe([$this->case['otherTarget']]);
+});
+
+it('requires the reviewing panel’s own action even for requests without a record', function (bool $shared): void {
+    $review = $this->review->sharedAcrossPanels($shared ? $this->case['sharedPanels'] : null);
+    $app = Panel::make('app')->pages([Page::make('exports')])->actions([
+        Action::make('export')->requiresApproval($review)->action(HaltExport::class),
+    ]);
+    $staff = Panel::make('staff')->pages([Page::make('exports')])->actions([
+        Action::make('export')->requiresApproval($review->authorizeDecisionUsing(static fn (): bool => false))->action(HaltExport::class),
+    ]);
+    $app->register();
+    $staff->register();
+
+    $this->get('/app/exports', ['X-Inertia' => 'true'])->assertOk();
+    $request = $app->getAction('export')->requestApproval();
+    $this->get('/staff/exports', ['X-Inertia' => 'true'])->assertOk();
+    expect(fn () => $app->getAction('export')->requestApproval())->toThrow(HttpException::class);
+
+    $this->actingAs($this->reviewer)->get('/staff/exports', ['X-Inertia' => 'true'])->assertOk();
+    expect(fn () => $staff->getAction('export')->findApproval($request->id)->approve())->toThrow($shared ? AuthorizationException::class : HttpException::class)
+        ->and(fn () => $request->approve())->toThrow(HttpException::class);
+})->with([true, false]);
+
+it('shares decisions only between opted-in panels and keeps execution with the original panel', function (): void {
+    $order = static fn (): Order => Order::findOrFail(42);
+    $panels = $this->case['sharedPanels'];
+
+    foreach (['app' => $panels, 'staff' => array_reverse($panels), 'other' => $panels, 'local' => null] as $panel => $shared) {
+        $approval = (clone $this->review)->sharedAcrossPanels($shared)->reviewableInputs(['amount']);
+        $orders = Resource::make(Order::class)->actions([
+            Action::make('refund')->requiresApproval($approval)->schema([TextInput::make('amount')->required()])->action(Refund::class),
+        ]);
+        Panel::make($panel)->resources([$orders])->pages([Page::make('order')->content([
+            ...($panel === 'app' ? [$orders->getAction('refund')->subject($order)] : []),
+            Timeline::make()->subject($order)->sources([Approvals::forRecord($orders)]),
+        ])])->register();
+    }
+
+    $this->postJson('/app/order', ['component' => 'refund', 'method' => 'applySurface', 'arguments' => [
+        'surface' => 'modal', 'key' => 'modal', 'mount' => (object) [], 'request' => [
+            'component' => 'form', 'method' => 'submit', 'state' => ['amount' => '50'], 'arguments' => (object) [],
+        ],
+    ]])->assertOk();
+    $id = DB::table('filament_approval_rounds')->sole()->id;
+    $timeline = fn (string $panel) => $this->postJson("/{$panel}/order", ['component' => 'timeline', 'method' => 'getTimeline', 'arguments' => (object) []])->assertOk()->json('result.sources.0.entries');
+    $call = fn (string $panel, string $method) => $this->postJson("/{$panel}/order", ['component' => 'timeline', 'method' => "approvals:{$method}", 'arguments' => ['id' => $id, 'decision' => 'approve']]);
+
+    expect($timeline('staff'))->toBe([]);
+    $this->requester->manager = true;
+    $call('staff', 'decide')->assertForbidden();
+    $this->actingAs($this->reviewer);
+
+    foreach (['other', 'local'] as $panel) {
+        expect($timeline($panel))->toBe([]);
+        $call($panel, 'decide')->assertNotFound();
+    }
+    expect($timeline('staff')[0]['data']['canDecide'])->toBeTrue();
+    $call('staff', 'decide')->assertOk();
+    $this->actingAs($this->requester);
+    expect($timeline('staff')[0]['data']['canRun'])->toBeFalse();
+    $call('staff', 'run')->assertForbidden();
+    expect($timeline('app')[0]['data']['canRun'])->toBeTrue();
+    $call('app', 'run')->assertOk();
+    $call('app', 'run')->assertConflict();
+    expect(DB::table('orders')->sum('refunded'))->toBe(50);
+    $this->actingAs($this->reviewer);
+    expect($timeline('staff')[0]['data']['outcome'])->toBe('success');
+});
+
+it('lets reviewers decide and requesters run approvals from the record timeline', function (): void {
+    $order = static fn (): Order => Order::findOrFail(request()->route('record'));
+    $orders = Resource::make(Order::class)->actions([
+        Action::make('refund')->label('Refund')->requiresApproval($this->review->reviewableInputs(['amount', 'reason']))
+            ->color('danger')->modal(Modal::make()->heading('Refund this order?')->description('This returns the money.')->submitActionLabel('Issue refund')->cancelActionLabel('Go back'))
+            ->disabled(static fn (): bool => (bool) config('testing.disableRefunds'))
+            ->schema([Section::make('Refund')->schema([TextInput::make('amount')->label('Refund amount')->required()]), TextInput::make('reason')])
+            ->successNotificationTitle(static fn (): string => 'Refunded')->successRedirectUrl('/orders')->action(Refund::class),
+    ]);
+    $orders->pages(['view' => ResourcePage::route('/{record}')->headerActions([$orders->getAction('refund')->subject($order)])->content([
+        Timeline::make()->subject($order)->sources([Approvals::forRecord($orders)]),
+    ])]);
+    Panel::make('staff')->resources([$orders])->register();
+    $url = $this->get('/staff/orders/42', ['X-Inertia' => 'true'])->assertOk()->json('props.page.methodsUrl');
+    $timeline = fn () => $this->postJson($url, ['component' => 'timeline', 'method' => 'getTimeline', 'arguments' => (object) []])->assertOk()->json('result.sources');
+    $call = fn (string $method, array $arguments) => $this->postJson($url, ['component' => 'timeline', 'method' => "approvals:{$method}", 'arguments' => $arguments]);
+    $this->postJson($url, ['component' => 'headerActions.refund', 'method' => 'applySurface', 'arguments' => ['surface' => 'modal', 'key' => 'modal', 'mount' => (object) [], 'request' => [
+        'component' => 'form', 'method' => 'submit', 'state' => ['amount' => '50', 'reason' => 'Late delivery'], 'arguments' => (object) [],
+    ]]])->assertOk()->assertJsonPath('result.outcome', 'cancel');
+    $id = DB::table('filament_approval_rounds')->sole()->id;
+    ['requested' => $requested, 'approved' => $approved, 'ran' => $ran] = $this->case['timeline'];
+    expect($timeline()[0]['entries'][0]['data'])->toMatchArray($requested['requester']);
+
+    $this->actingAs($this->stranger);
+    expect($timeline()[0]['entries'])->toBe([]);
+    $call('decide', ['id' => $id, 'decision' => 'approve'])->assertForbidden();
+
+    $this->actingAs($this->reviewer);
+    expect($timeline()[0]['entries'][0]['data'])->toMatchArray($requested['reviewer']);
+    $call('decide', ['id' => $id, 'decision' => 'approve', 'explanation' => ' Within the refund policy. '])->assertOk();
+    expect($timeline()[0]['entries'][0]['data'])->toMatchArray($approved['reviewer']);
+    $call('run', ['id' => $id])->assertForbidden();
+    expect(DB::table('orders')->sum('refunded'))->toBe(0);
+
+    $this->actingAs($this->requester);
+    config(['testing.disableRefunds' => true]);
+    expect($timeline()[0]['entries'][0]['data']['canRun'])->toBeFalse();
+    $call('run', ['id' => $id])->assertForbidden();
+    config(['testing.disableRefunds' => false]);
+    expect($timeline()[0]['entries'][0]['data'])->toMatchArray($approved['requester'] + ['confirmation' => [
+        'heading' => 'Refund this order?', 'description' => 'This returns the money.',
+        'submitActionLabel' => 'Issue refund', 'cancelActionLabel' => 'Go back', 'color' => 'danger',
+    ]]);
+    $call('run', ['id' => $id])->assertOk()->assertJsonPath('notifications.0.title', 'Refunded')->assertJsonPath('result', '/orders');
+    $call('run', ['id' => $id])->assertConflict();
+    expect(DB::table('orders')->sum('refunded'))->toBe(50)
+        ->and($timeline()[0]['entries'][0]['data'])->toMatchArray($ran['requester']);
+
+    // Submitting the modal again replaces the requester's open request, but not a used one.
+    $nextSecond = now()->addSecond()->startOfSecond();
+
+    foreach (['60', '70'] as $index => $amount) {
+        $this->travelTo($nextSecond->copy()->addMilliseconds($index));
+        $this->postJson($url, ['component' => 'headerActions.refund', 'method' => 'applySurface', 'arguments' => ['surface' => 'modal', 'key' => 'modal', 'mount' => (object) [], 'request' => [
+            'component' => 'form', 'method' => 'submit', 'state' => ['amount' => $amount, 'reason' => 'Late delivery'], 'arguments' => (object) [],
+        ]]])->assertOk();
+    }
+    $entries = $timeline()[0]['entries'];
+    expect($entries[0]['occurredAt'])->toBeGreaterThan($entries[1]['occurredAt'])
+        ->and($entries[0]['data']['superseded'])->toBeFalse();
+    $rounds = DB::table('filament_approval_rounds')->orderBy('requested_at')->orderBy('id')->get();
+    $sixty = $rounds->first(static fn (object $row): bool => str_contains($row->snapshot, '"60"'));
+    $seventy = $rounds->first(static fn (object $row): bool => str_contains($row->snapshot, '"70"'));
+    expect(DB::table('filament_approval_rounds')->find($id)->superseded_at)->toBeNull()
+        ->and($sixty->superseded_at)->not->toBeNull()
+        ->and($seventy->previous_id)->toBe($sixty->id);
+
+    $this->actingAs($this->reviewer);
+    $call('decide', ['id' => $seventy->id, 'decision' => 'approve'])->assertOk();
+    $this->actingAs($this->requester);
+    app(Refund::class)->reportFailure = true;
+    $call('run', ['id' => $seventy->id])->assertOk()->assertJsonPath('result', null)->assertJsonPath('notifications.0.title', 'Payment declined.');
+    expect(collect($timeline()[0]['entries'])->firstWhere('id', $seventy->id)['data'])->toMatchArray(['status' => 'approved', 'outcome' => 'failure', 'canRun' => false]);
+});
+
+it('records accepted background work as the outcome without settling it', function (): void {
+    $sync = Resource::make(Order::class)->actions([
+        Action::make('sync')->requiresApproval($this->review)->authorizeResultUsing(static fn (): bool => true)
+            ->action(SyncOrder::class),
+    ])->getAction('sync');
+    $approval = $sync->requestApproval($this->case['target']);
+    $this->actingAs($this->reviewer);
+    $approval->approve();
+    $this->actingAs($this->requester);
+    $receipt = $sync->run($this->case['target'], approval: $approval);
+    expect($sync->result($receipt->id)->outcome)->toBe('accepted')
+        ->and(DB::table('filament_approval_rounds')->find($approval->id)->outcome)->toBe('accepted')
+        ->and(fn () => $sync->run($this->case['target'], approval: $approval))->toThrow(HttpException::class);
+    $this->requester->support = false;
+    expect(fn () => $sync->result($receipt->id))->toThrow(AuthorizationException::class);
+});
+
+it('pages the record timeline past requests the viewer cannot see', function (): void {
+    $order = static fn (): Order => Order::findOrFail(request()->route('record'));
+    $orders = Resource::make(Order::class)->actions([
+        Action::make('refund')->requiresApproval($this->review)->schema([TextInput::make('amount')])->action(Refund::class),
+    ]);
+    $orders->pages(['view' => ResourcePage::route('/{record}')->headerActions([$orders->getAction('refund')->subject($order)])->content([
+        Timeline::make()->subject($order)->sources([PagedApprovals::forRecord($orders)]),
+    ])]);
+    Panel::make('staff')->resources([$orders])->register();
+    $url = $this->get('/staff/orders/42', ['X-Inertia' => 'true'])->assertOk()->json('props.page.methodsUrl');
+    $other = Member::create(['id' => 11, 'name' => 'Kim Yu', 'support' => true]);
+
+    // Oldest first: the requester's, another requester's, then the requester's again.
+    foreach ([$this->requester, $other, $this->requester] as $index => $user) {
+        $this->actingAs($user)->postJson($url, ['component' => 'headerActions.refund', 'method' => 'applySurface', 'arguments' => ['surface' => 'modal', 'key' => 'modal', 'mount' => (object) [], 'request' => [
+            'component' => 'form', 'method' => 'submit', 'state' => ['amount' => (string) $index], 'arguments' => (object) [],
+        ]]])->assertOk();
+        DB::table('filament_approval_rounds')->where('requested_at', '>', now()->subHour())->update(['requested_at' => now()->subDays(3 - $index)]);
+    }
+
+    $source = $this->actingAs($this->requester)->postJson($url, ['component' => 'timeline', 'method' => 'getTimeline', 'arguments' => (object) []])
+        ->assertOk()->json('result.sources.0');
+    expect($source['entries'])->toHaveCount(2)->and($source['nextCursor'])->toBeNull();
+});
+
+it('records a halted approved run as its outcome', function (): void {
+    $export = Resource::make(Order::class)->actions([Action::make('export')->requiresApproval($this->review)->action(HaltExport::class)])->getAction('export');
+    $approval = $export->requestApproval();
+    $this->actingAs($this->reviewer);
+    $approval->approve();
+    $this->actingAs($this->requester);
+    expect(fn () => $export->run(approval: $approval))->toThrow(ActionInterrupted::class)
+        ->and(DB::table('filament_approval_rounds')->find($approval->id)->outcome)->toBe('halt');
+
+    $refuse = Resource::make(Order::class)->actions([Action::make('refuse')->requiresApproval($this->review)->action(RefuseExport::class)])->getAction('refuse');
+    $approval = $refuse->requestApproval();
+    $this->actingAs($this->reviewer);
+    $approval->approve();
+    $this->actingAs($this->requester);
+    expect(fn () => $refuse->run(approval: $approval))->toThrow(HttpException::class)
+        ->and(DB::table('filament_approval_rounds')->find($approval->id)->outcome)->toBe('failure');
+});
+
+it('hides requests for a page subject outside the resource query', function (): void {
+    $order = static fn (): Order => Order::findOrFail(request()->route('record'));
+    $orders = Resource::make(Order::class)->modifyQueryUsing(static fn ($query) => $query->where('refunded', '<', 100))->actions([
+        Action::make('refund')->requiresApproval($this->review)->schema([TextInput::make('amount')])->action(Refund::class),
+    ]);
+    $orders->pages(['view' => ResourcePage::route('/{record}')->headerActions([$orders->getAction('refund')->subject($order)])->content([
+        Timeline::make()->subject($order)->sources([Approvals::forRecord($orders)]),
+    ])]);
+    Panel::make('staff')->resources([$orders])->register();
+    $url = $this->get('/staff/orders/42', ['X-Inertia' => 'true'])->assertOk()->json('props.page.methodsUrl');
+    $this->postJson($url, ['component' => 'headerActions.refund', 'method' => 'applySurface', 'arguments' => ['surface' => 'modal', 'key' => 'modal', 'mount' => (object) [], 'request' => [
+        'component' => 'form', 'method' => 'submit', 'state' => ['amount' => '50'], 'arguments' => (object) [],
+    ]]])->assertOk();
+    $this->actingAs($this->reviewer);
+    $timeline = fn (): array => $this->postJson($url, ['component' => 'timeline', 'method' => 'getTimeline', 'arguments' => (object) []])->assertOk()->json('result.sources');
+    expect($timeline()[0]['entries'])->toHaveCount(1);
+    DB::table('orders')->where('id', 42)->update(['refunded' => 500]);
+    expect($timeline())->toBe([]);
+});

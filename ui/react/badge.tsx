@@ -8,7 +8,7 @@ export type BadgeProps = Omit<ComponentProps<'span'>, 'color'> & {
     color?: string
 }
 
-const badgeColors: ColorMap = {
+export const badgeColors: ColorMap = {
     authored: 'background-color',
     light: [
         {

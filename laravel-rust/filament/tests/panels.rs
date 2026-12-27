@@ -2,25 +2,125 @@
 
 mod common;
 
+use filament::actions::{Action, ActionGroup};
 use filament::forms::{Form, Select, TextInput};
-use filament::schema::{Component, Text};
-use filament::{Context, Page, Panel, Subject};
+use filament::navigation::NavigationGroup;
+use filament::notifications::Notification;
+use filament::schemas::{Method, Section, Text};
+use filament::{Context, Heroicon, Page, Panel, Schema, Subject};
 use laravel::cookie::EncryptCookies;
+use laravel::http::client::Attachment;
 use laravel::http::middleware::PreventRequestForgery;
 use laravel::http::{Middleware, MiddlewareGroup, Next, Request, Response, middleware};
 use laravel::inertia;
 use laravel::session::StartSession;
 use laravel::testing::prelude::*;
+use serde_json::Value;
 
-use common::Submission;
+use common::{Submission, Submitted};
 
 fn pages() -> [Page; 2] {
     [
         Page::new("dashboard").title("Dashboard"),
         Page::new("settings")
             .title("Settings")
-            .schema([Text::new("Hello")]),
+            .content([Text::new("Hello")]),
     ]
+}
+
+#[laravel::test]
+async fn page_headers_keep_content_keys_and_only_dispatch_the_visible_actions() {
+    let export = |result: &'static str| {
+        Action::new("export").action(Method::write(move |_: Context, _: Value| async move {
+            Ok(result)
+        }))
+    };
+    let reports = Page::new("reports")
+        .header_actions([ActionGroup::new("tools").actions([export("Header")])])
+        .content([export("Content")]);
+    let custom = Page::new("summary")
+        .heading("Summary")
+        .header_actions([export("Hidden")])
+        .header(Schema::new((Text::new("Quarterly reports"), export("Custom"))).columns(2));
+    let simple = Page::simple("join").header([export("Hidden")]);
+    let app = common::app([Panel::new("admin").pages([reports, custom, simple])]);
+    app.get("/admin/reports")
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals(
+            "page.headerActions.0.schema.0.key",
+            "headerActions.tools.export",
+        )
+        .equals("page.schema.0.key", "export");
+    app.get("/admin/summary")
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals("page.heading", "Summary")
+        .equals("page.headerLayout.columns.lg", 2)
+        .equals("page.header.1.key", "header.export");
+    let call = |path: &str, key: &str| {
+        app.post(path)
+            .json(common::call(key, "action", json!({}), json!({})))
+    };
+    call("/admin/reports", "headerActions.tools.export")
+        .await
+        .assert_ok()
+        .assert_json_path("result", "Header");
+    call("/admin/reports", "export")
+        .await
+        .assert_ok()
+        .assert_json_path("result", "Content");
+    call("/admin/summary", "header.export")
+        .await
+        .assert_ok()
+        .assert_json_path("result", "Custom");
+    call("/admin/summary", "headerActions.export")
+        .await
+        .assert_not_found();
+    call("/admin/join", "header.export")
+        .await
+        .assert_not_found();
+}
+
+#[laravel::test]
+async fn popups_cross_a_redirect_without_replaying_on_reload() {
+    #[middleware]
+    async fn publish(request: Request, next: Next) -> laravel::Result<Response> {
+        if request.header("x-publish").is_some() {
+            Notification::new()
+                .id("post")
+                .title("Published")
+                .persistent(true)
+                .send(&request)?;
+        }
+        Ok(next.run(request).await)
+    }
+
+    let app = common::app([Panel::new("admin")
+        .middleware(publish)
+        .notification_duration(8500)
+        .pages(pages())]);
+    let redirect = app.get("/admin").header("x-publish", "1").await;
+    redirect.assert_redirect_to("/admin/dashboard");
+    let page = app
+        .get("/admin/dashboard")
+        .header("x-inertia", "true")
+        .with_cookies_from(&redirect)
+        .await;
+    page.assert_ok()
+        .assert_json_path("props.panel.notifications.duration", 8500)
+        .assert_json_path(
+            "flash.filamentNotifications.0",
+            json!({"id":"post", "title":"Published", "persistent":true}),
+        );
+    app.get("/admin/dashboard")
+        .header("x-inertia", "true")
+        .with_cookies_from(&page)
+        .await
+        .assert_ok()
+        .assert_json_missing_path("flash.filamentNotifications");
 }
 
 #[laravel::test]
@@ -30,6 +130,36 @@ async fn a_panel_redirects_to_its_first_page() {
     app.get("/admin")
         .await
         .assert_redirect_to("/admin/dashboard");
+}
+
+#[laravel::test]
+async fn simple_pages_only_appear_in_navigation_when_registered() {
+    let app = common::app([Panel::new("admin").pages([
+        Page::simple("onboarding"),
+        Page::new("dashboard"),
+        Page::simple("welcome").register_navigation(true),
+    ])]);
+
+    app.get("/admin")
+        .await
+        .assert_redirect_to("/admin/dashboard");
+    app.get("/admin/dashboard")
+        .await
+        .assert_inertia()
+        .missing("page.simple")
+        .equals("panel.navigation.0.items.0.url", "/admin/dashboard")
+        .equals("panel.navigation.0.items.1.url", "/admin/welcome")
+        .missing("panel.navigation.0.items.2");
+    app.get("/admin/welcome")
+        .await
+        .assert_inertia()
+        .equals("page.simple", true)
+        .equals("panel.navigation.0.items.1.active", true);
+    app.get("/admin/onboarding")
+        .await
+        .assert_inertia()
+        .equals("page.simple", true)
+        .equals("page.schema", json!([]));
 }
 
 #[laravel::test]
@@ -44,7 +174,7 @@ async fn a_panel_path_gets_a_leading_slash_and_loses_a_trailing_one() {
         .assert_ok()
         .assert_inertia()
         .equals("panel.path", "/backend")
-        .equals("panel.navigation.1.url", "/backend/settings");
+        .equals("panel.navigation.0.items.1.url", "/backend/settings");
 }
 
 #[laravel::test]
@@ -57,7 +187,7 @@ async fn a_panel_at_the_root_has_no_double_slashes() {
         .assert_ok()
         .assert_inertia()
         .equals("panel.path", "/")
-        .equals("panel.navigation.0.url", "/dashboard");
+        .equals("panel.navigation.0.items.0.url", "/dashboard");
 
     let app = common::app([Panel::new("admin").path("").pages(pages())]);
 
@@ -78,22 +208,148 @@ async fn a_panel_page_sends_its_panel_and_navigation() {
         .equals("panel.brandName", "Acme")
         .equals(
             "panel.navigation",
-            json!([
+            json!([{ "items": [
                 { "label": "Dashboard", "url": "/admin/dashboard", "active": false },
                 { "label": "Settings", "url": "/admin/settings", "active": true },
-            ]),
+            ] }]),
         )
-        .equals("page.title", "Settings");
+        .equals("page.title", "Settings")
+        .equals("page.heading", "Settings");
 }
 
 #[laravel::test]
-async fn a_page_title_defaults_to_its_slug() {
-    let app = common::app([Panel::new("admin").pages([Page::new("reports")])]);
+async fn a_panel_has_a_default_dashboard_and_the_app_name_as_its_brand_name() {
+    let app = common::app([Panel::new("admin")]);
 
+    app.get("/admin")
+        .await
+        .assert_redirect_to("/admin/dashboard");
+    app.get("/admin/dashboard")
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals(
+            "panel",
+            json!({
+                "id": "admin",
+                "path": "/admin",
+                "brandName": "Laravel",
+                "navigation": [{ "items": [
+                    { "label": "Dashboard", "url": "/admin/dashboard", "active": true },
+                ] }],
+            }),
+        )
+        .equals(
+            "page",
+            json!({
+                "title": "Dashboard",
+                "heading": "Dashboard",
+                "methodsUrl": "/admin/dashboard",
+                "schema": [],
+            }),
+        );
+}
+
+#[laravel::test]
+async fn a_page_title_defaults_to_its_slug_as_a_headline() {
+    let app = common::app([Panel::new("admin").pages([Page::new("weekly-reports")])]);
+
+    app.get("/admin/weekly-reports")
+        .await
+        .assert_inertia()
+        .equals("page.title", "Weekly Reports")
+        .equals("page.heading", "Weekly Reports")
+        .equals("panel.navigation.0.items.0.label", "Weekly Reports");
+}
+
+#[laravel::test]
+async fn a_panel_sorts_groups_and_hides_navigation_items_and_sends_page_headings() {
+    let app = common::configure([
+        Panel::new("admin").brand_name("").pages([
+            Page::new("site-settings")
+                .title("")
+                .heading("")
+                .navigation_label("")
+                .navigation_group("Settings")
+                .navigation_icon("heroicon-o-cog")
+                .active_navigation_icon("heroicon-s-cog"),
+            Page::new("billing")
+                .navigation_group("Settings")
+                .navigation_sort(-2),
+            Page::new("reports")
+                .navigation_label("All reports")
+                .navigation_icon(Heroicon::ChartBar)
+                .active_navigation_icon("")
+                .navigation_group("")
+                .navigation_sort(2),
+            Page::new("audit").register_navigation(false),
+            Page::new("home")
+                .title("Overview")
+                .heading("Welcome back")
+                .subheading("Here is what changed.")
+                .navigation_sort(1),
+            Page::new("help").subheading("").navigation_icon(""),
+        ]),
+        Panel::new("staff").pages([
+            Page::new("audit").register_navigation(false),
+            Page::new("reports"),
+        ]),
+        Panel::new("hidden").pages([Page::new("audit").register_navigation(false)]),
+    ])
+    .with_env("APP_NAME", "Acme")
+    .create();
+
+    app.get("/admin/site-settings")
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals("panel.brandName", "Acme")
+        .equals("page.title", "Site Settings")
+        .equals("page.heading", "Site Settings")
+        .missing("page.subheading")
+        .equals(
+            "panel.navigation",
+            json!([
+                { "items": [
+                    { "label": "Help", "url": "/admin/help", "active": false },
+                    { "label": "Overview", "url": "/admin/home", "active": false },
+                    { "label": "All reports", "url": "/admin/reports", "icon": "heroicon-chart-bar", "active": false },
+                ] },
+                { "label": "Settings", "items": [
+                    { "label": "Billing", "url": "/admin/billing", "active": false },
+                    { "label": "Site Settings", "url": "/admin/site-settings", "icon": "heroicon-s-cog", "active": true },
+                ] },
+            ]),
+        );
+
+    app.get("/admin/home")
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals("page.title", "Overview")
+        .equals("page.heading", "Welcome back")
+        .equals("page.subheading", "Here is what changed.")
+        .equals("panel.navigation.1.items.1.icon", "heroicon-o-cog");
+    // A page left out of the navigation is still served, and the panel's path redirects to the
+    // first navigation item, or the first page when every page is left out.
+    app.get("/admin/audit")
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals("page.title", "Audit");
+    // Empty strings count as unset.
     app.get("/admin/reports")
         .await
         .assert_inertia()
-        .equals("page.title", "reports");
+        .equals("panel.navigation.0.items.2.icon", "heroicon-chart-bar");
+    app.get("/admin/help")
+        .await
+        .assert_inertia()
+        .missing("page.subheading")
+        .missing("panel.navigation.0.items.0.icon");
+    app.get("/admin").await.assert_redirect_to("/admin/help");
+    app.get("/staff").await.assert_redirect_to("/staff/reports");
+    app.get("/hidden").await.assert_redirect_to("/hidden/audit");
 }
 
 #[laravel::test]
@@ -142,6 +398,70 @@ struct RoutedPageQuery {
 }
 
 #[laravel::test]
+async fn direct_submissions_use_the_absolute_key_and_redirect_with_the_original_query() {
+    let submitted = Submitted::default();
+    let app = common::app([Panel::new("admin").pages([
+        Page::new("preferences").content((
+            Form::new("other").submit_directly(true).hidden(true),
+            Section::new("Project")
+                .key("projet + été")
+                .schema([submitted
+                    .form()
+                    .submit_directly(true)
+                    .schema([TextInput::new("code").required(true).min_length(4)])]),
+        )),
+        Page::simple("edit").content([Form::new("settings")
+            .submit_directly(true)
+            .submit_directly(false)]),
+    ])]);
+    let url = "/admin/preferences?record=project%2F42&filters%5B%5D=open&filters%5B%5D=mine";
+    let key = "projet%20%2B%20%C3%A9t%C3%A9.settings";
+    let large = "x".repeat(260 * 1024);
+    app.post(url)
+        .header("X-Filament-Form", key)
+        .form([("code", large.as_str()), ("other", large.as_str())])
+        .attach("file", Attachment::from_data("file", "test.txt"))
+        .await
+        .assert_status(413);
+    app.get(url)
+        .await
+        .assert_inertia()
+        .component("filament/Page")
+        .missing("page.simple")
+        .equals("page.methodsUrl", url)
+        .equals("page.schema.1.schema.0.props.submitDirectly", true);
+    for invalid in ["other", "settings", "missing", ""] {
+        app.post(url)
+            .header("X-Filament-Form", invalid)
+            .json(json!({"code": "secret"}))
+            .await
+            .assert_not_found();
+    }
+    app.post(url)
+        .from(url)
+        .header("X-Filament-Form", key)
+        .header("X-Inertia", "true")
+        .form([("code", "abc")])
+        .await
+        .assert_redirect_back_with_errors(&["code"])
+        .assert_session_missing("_old_input");
+    assert!(submitted.get().is_none());
+    app.post(url)
+        .header("X-Inertia", "true")
+        .header("X-Filament-Form", key)
+        .form([("code", "secret"), ("form", "other")])
+        .await
+        .assert_redirect_to(url);
+    assert_eq!(submitted.get(), Some(json!({"code":"secret"})));
+    app.get("/admin/edit")
+        .await
+        .assert_inertia()
+        .missing("page.submitUrl")
+        .missing("page.schema.0.props.submitDirectly")
+        .equals("page.methodsUrl", "/admin/edit");
+}
+
+#[laravel::test]
 async fn a_panel_preserves_page_query_inputs_for_method_record_resolution() {
     let subject = Subject::of::<RoutedRecord>().resolve_using(|context: Context| async move {
         let query: RoutedPageQuery = context.request().query().await?;
@@ -153,18 +473,16 @@ async fn a_panel_preserves_page_query_inputs_for_method_record_resolution() {
     let app = common::app([Panel::new("admin")
         .path("staff")
         .pages([
-            Page::new("edit").schema([Form::new("form").subject(subject).schema([
-                Component::from(TextInput::new("title")),
-                Text::new("")
-                    .content(|context: Context| async move {
-                        Ok(context
-                            .subject::<RoutedRecord>()?
-                            .expect("record")
-                            .id
-                            .clone())
-                    })
-                    .into(),
-            ])]),
+            Page::new("edit").content([Form::new("form").subject(subject).schema((
+                TextInput::new("title"),
+                Text::new(|context: Context| async move {
+                    Ok(context
+                        .subject::<RoutedRecord>()?
+                        .expect("record")
+                        .id
+                        .clone())
+                }),
+            ))]),
         ])]);
     let url = "/staff/edit?record=project%2F42&filters%5B%5D=open&filters%5B%5D=mine";
     app.get(url)
@@ -188,7 +506,7 @@ async fn a_panel_runs_its_middleware_on_every_route() {
     let app = common::app([Panel::new("admin")
         .middleware(require_pass)
         .pages([
-            Page::new("settings").schema([Form::new("settings").schema([Select::new("country")
+            Page::new("settings").content([Form::new("settings").schema([Select::new("country")
                 .options([("fr", "France")])
                 .live(true)])]),
         ])]);
@@ -269,7 +587,7 @@ async fn a_panel_replaces_only_its_base_group_and_retains_additions_and_native_p
         .middleware_group(MiddlewareGroup::new().with(deny_host))
         .middleware_group(group)
         .middleware(MiddlewareTrace("second"))
-        .pages([Page::new("settings").schema([Form::new("settings")
+        .pages([Page::new("settings").content([Form::new("settings")
             .fill_using(|context: Context| async move {
                 Ok(json!({ "name": context.request().session()?.get::<String>("staff.name").unwrap_or_else(|| "Initial".to_owned()) }))
             })
@@ -328,7 +646,7 @@ async fn a_panel_replaces_only_its_base_group_and_retains_additions_and_native_p
         .header("sec-fetch-site", "cross-site")
         .json(body.clone())
         .await
-        .assert_status(419);
+        .assert_status(403);
     let submitted = app
         .post("/staff/settings")
         .header("x-pass", "1")
@@ -358,4 +676,92 @@ async fn a_panel_replaces_only_its_base_group_and_retains_additions_and_native_p
         .json(json!({ "padding": "x".repeat(512 * 1024) }))
         .await
         .assert_status(413);
+}
+
+#[laravel::test]
+async fn each_navigation_groups_call_adds_to_the_registered_groups() {
+    let app = common::app([Panel::new("admin")
+        .navigation_groups(["Reports"])
+        .navigation_groups([NavigationGroup::new("Settings").icon(Heroicon::OutlinedCog6Tooth)])
+        .pages([
+            Page::new("billing").navigation_group("Settings"),
+            Page::new("weekly").navigation_group("Reports"),
+        ])]);
+
+    app.get("/admin").await.assert_redirect_to("/admin/weekly");
+    app.get("/admin/billing").await.assert_inertia().equals(
+        "panel.navigation",
+        json!([
+            { "label": "Reports", "items": [
+                { "label": "Weekly", "url": "/admin/weekly", "active": false },
+            ] },
+            { "label": "Settings", "icon": "heroicon-o-cog-6-tooth", "items": [
+                { "label": "Billing", "url": "/admin/billing", "active": true },
+            ] },
+        ]),
+    );
+}
+
+#[laravel::test]
+async fn pages_get_their_error_notifications_by_status_code_outside_debug_mode() {
+    let app = common::configure([
+        Panel::new("admin")
+            .register_error_notification("An error occurred", |_: Context| async {
+                Ok("Please try again.".to_owned())
+            })
+            .register_error_notification_for(404, "Record not found", "It may have been deleted.")
+            .hidden_error_notification(403)
+            .disabled_error_notification(503)
+            .pages([
+                Page::new("dashboard"),
+                Page::new("reports")
+                    .register_error_notification_for(404, "Report missing", "")
+                    .disabled_error_notification(403),
+                Page::new("audit").error_notifications(false),
+            ]),
+        Panel::new("office").error_notifications(false),
+    ])
+    .with_env("APP_DEBUG", "false")
+    .create();
+    let visit = async |url: &str| app.get(url).header("x-inertia", "true").await;
+
+    visit("/admin/dashboard").await.assert_json_path(
+        "props.page.errorNotifications",
+        json!({
+            "": {"title": "An error occurred", "body": "Please try again."},
+            "403": {"hidden": true},
+            "404": {"title": "Record not found", "body": "It may have been deleted."},
+            "419": {"title": "This page has expired", "body": "Reload the page to continue."},
+            "503": {"disabled": true},
+        }),
+    );
+    visit("/admin/reports")
+        .await
+        .assert_json_path(
+            "props.page.errorNotifications.404",
+            json!({"title": "Report missing"}),
+        )
+        .assert_json_path(
+            "props.page.errorNotifications.403",
+            json!({"disabled": true}),
+        )
+        .assert_json_path(
+            "props.page.errorNotifications.503",
+            json!({"disabled": true}),
+        );
+    visit("/admin/audit")
+        .await
+        .assert_json_missing_path("props.page.errorNotifications");
+    visit("/office/dashboard")
+        .await
+        .assert_json_missing_path("props.page.errorNotifications");
+}
+
+#[laravel::test]
+async fn debug_mode_leaves_out_error_notifications() {
+    common::app([Panel::new("admin")])
+        .get("/admin/dashboard")
+        .header("x-inertia", "true")
+        .await
+        .assert_json_missing_path("props.page.errorNotifications");
 }

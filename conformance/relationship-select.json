@@ -1,0 +1,47 @@
+{
+    "users": [
+        {
+            "id": 1,
+            "name": "Ada",
+            "email": "ada@example.test",
+            "allowed": true
+        },
+        {
+            "id": 2,
+            "name": "Grace",
+            "email": "navy@example.test",
+            "allowed": true
+        },
+        {
+            "id": 3,
+            "name": "Eve",
+            "email": "navy-denied@example.test",
+            "allowed": false
+        }
+    ],
+    "tags": [
+        { "id": 1, "name": "Amber", "allowed": true, "active": true },
+        { "id": 2, "name": "Blue", "allowed": true, "active": true },
+        { "id": 3, "name": "Coral", "allowed": true, "active": true },
+        { "id": 4, "name": "Denied", "allowed": false, "active": true },
+        { "id": 5, "name": "Expired", "allowed": true, "active": false }
+    ],
+    "limit": 2,
+    "preload": ["3", "2"],
+    "preloadNextPage": ["1"],
+    "search": "navy",
+    "results": [{ "value": "2", "label": "Grace (navy@example.test)" }],
+    "pivotData": { "role": "editor" },
+    "optionForm": { "create": "Lin", "edit": "Lina" },
+    "create": { "author_id": "1", "tags": ["1", "2"] },
+    "edit": { "author_id": "2", "tags": ["2", "3"] },
+    "clear": { "author_id": null, "tags": [] },
+    "protectedTags": [4, 5],
+    "invalid": [
+        { "author_id": "3", "tags": ["2"] },
+        { "author_id": "99", "tags": ["2"] },
+        { "author_id": "2", "tags": ["1", "4"] },
+        { "author_id": "2", "tags": ["1", "5"] },
+        { "author_id": "2", "tags": ["1", "99"] }
+    ]
+}

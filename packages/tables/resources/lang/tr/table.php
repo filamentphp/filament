@@ -87,8 +87,8 @@ return [
         'text' => [
 
             'actions' => [
-                'collapse_list' => ':count kayıt az göster',
-                'expand_list' => ':count kayıt daha göster',
+                'collapse_list' => ':count kayıt daha az göster',
+                'expand_list' => ':count kayıt daha fazla göster',
             ],
 
             'more_list_items' => 've :count daha',
@@ -286,12 +286,12 @@ return [
 
     'selection_indicator' => [
 
-        'selected_count' => '1 kayıt seçildi|:count kayıt seçildi',
+        'selected_count' => ':count kayıt seçildi',
 
         'actions' => [
 
             'select_all' => [
-                'label' => 'Tüm :count kaydı seç ',
+                'label' => 'Tüm :count kaydı seç',
             ],
 
             'deselect_all' => [

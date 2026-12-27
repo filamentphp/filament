@@ -1,0 +1,197 @@
+<?php
+
+namespace Filament\Resources;
+
+use Filament\Context;
+use Filament\Resources\Filters\BaseFilter;
+use Filament\Tables\Enums\PaginationMode;
+use Illuminate\Contracts\Encryption\DecryptException;
+use Illuminate\Contracts\Pagination\CursorPaginator;
+use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Contracts\Pagination\Paginator;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Query\Builder as QueryBuilder;
+use Illuminate\Pagination\Cursor;
+use Illuminate\Support\Facades\Crypt;
+use LogicException;
+
+/** @internal */
+class ListSelection
+{
+    /** @var array<string, array<string, true>> */
+    public array $columnInputs = [];
+
+    /** @var array<string, array{string, string, string}> */
+    public array $aggregates = [];
+
+    private string $cursorScope;
+
+    /**
+     * @param  array<string, Attribute>  $attributes
+     * @param  array<string, BaseFilter>  $filters
+     * @param  array<string, scalar | array<array-key, mixed>>  $values
+     * @param  array<string, mixed>  $appliedFilters
+     * @param  array<string, mixed>  $filterDrafts
+     * @param  array<string, list<array<string, mixed>>>  $filterForms
+     * @param  list<string>  $sorts
+     * @param  'asc' | 'desc'  $direction
+     * @param  non-empty-list<positive-int>  $pageOptions
+     * @param  array<string, BaseFilter>  $sourceFilters
+     */
+    public function __construct(
+        public array $attributes,
+        public array $filters,
+        public array $values,
+        public array $sorts,
+        public ?string $sort,
+        public string $direction,
+        public array $pageOptions,
+        public int $perPage,
+        public array $sourceFilters,
+        public array $appliedFilters,
+        public array $filterForms,
+        public array $filterDrafts,
+        public PaginationMode $paginationMode,
+    ) {}
+
+    /** @param Builder<Model> $query */
+    public static function restrictToKeys(Builder $query, QueryBuilder $keys, PaginationMode $mode): void
+    {
+        $model = $query->getModel();
+        $key = $model->getQualifiedKeyName();
+
+        if ($mode === PaginationMode::Default) {
+            $query->whereIn($key, $keys);
+
+            return;
+        }
+
+        // Probe the scope for each candidate instead of collecting all its keys before the page limit.
+        $alias = str_ends_with(strtolower($model->getTable()), 'filament_keys') ? 'filament_scope' : 'filament_keys';
+        $query->whereExists($keys->newQuery()->fromSub($keys, $alias)->whereColumn($alias . '.' . $model->getKeyName(), $key));
+    }
+
+    /** @param array<array-key, mixed> $source */
+    public function resolveCursor(array $source, int $page, ?string $cursor): ?Cursor
+    {
+        if ($this->paginationMode !== PaginationMode::Cursor) {
+            if ($cursor !== null) {
+                throw new InvalidSelection('cursor');
+            }
+
+            return null;
+        }
+
+        if ($page !== 1) {
+            throw new InvalidSelection('page');
+        }
+
+        $filters = $this->values;
+        ksort($filters);
+        $user = Context::currentUser();
+        $this->cursorScope = hash('sha256', serialize([
+            $source, request()->route('filamentPanel'), app(Context::class, ['request' => request()])->getTenantIdentity(),
+            $user === null ? null : [$user::class, $user->getAuthIdentifier()],
+            $this->sort, $this->direction, $this->perPage, $filters,
+        ]));
+
+        if ($cursor === null) {
+            return null;
+        }
+
+        try {
+            $encoded = Cursor::fromEncoded($cursor);
+            $token = $encoded?->toArray()['token'] ?? null;
+
+            if (! is_string($token) || ($encoded->encode() !== $cursor)) {
+                throw new InvalidSelection('cursor');
+            }
+
+            $payload = json_decode(Crypt::decryptString($token), true);
+        } catch (DecryptException) {
+            throw new InvalidSelection('cursor');
+        }
+
+        if (! is_array($payload) || (($payload['scope'] ?? null) !== $this->cursorScope) || ! is_string($payload['position'] ?? null)) {
+            throw new InvalidSelection('cursor');
+        }
+
+        $position = Cursor::fromEncoded($payload['position']);
+
+        if (($position === null) || ($position->pointsToNextItems() !== $encoded->pointsToNextItems())) {
+            throw new InvalidSelection('cursor');
+        }
+
+        return $position;
+    }
+
+    /** @return ($cursor is null ? null : Cursor) */
+    public function protectCursor(?Cursor $cursor): ?Cursor
+    {
+        if ($cursor === null) {
+            return null;
+        }
+
+        $token = Crypt::encryptString(json_encode(['scope' => $this->cursorScope, 'position' => $cursor->encode()], JSON_THROW_ON_ERROR));
+
+        return new Cursor(['token' => $token], $cursor->pointsToNextItems());
+    }
+
+    /**
+     * @param Paginator<*, *> | CursorPaginator<*, *> $results
+     * @return array<string, bool | int | string | null>
+     */
+    public static function pagination(Paginator | CursorPaginator $results): array
+    {
+        if ($results instanceof CursorPaginator) {
+            return ['perPage' => $results->perPage(), 'previousCursor' => $results->previousCursor()?->encode(), 'nextCursor' => $results->nextCursor()?->encode()];
+        }
+
+        return [
+            'page' => $results->currentPage(), 'perPage' => $results->perPage(),
+            ...($results instanceof LengthAwarePaginator ? ['total' => $results->total()] : ['hasMore' => $results->hasMorePages()]),
+        ];
+    }
+
+    /** @return array<string, bool | int | string | null> */
+    public function customPagination(mixed $results): array
+    {
+        $mode = match (true) {
+            $results instanceof CursorPaginator => PaginationMode::Cursor,
+            $results instanceof LengthAwarePaginator => PaginationMode::Default,
+            $results instanceof Paginator => PaginationMode::Simple,
+            default => null,
+        };
+
+        if ($mode !== $this->paginationMode) {
+            throw new LogicException('Return a keyed paginator matching the pagination mode.');
+        }
+
+        if ($results instanceof CursorPaginator) {
+            return ['perPage' => $results->perPage(), 'previousCursor' => $this->protectCursor($results->previousCursor())?->encode(), 'nextCursor' => $this->protectCursor($results->nextCursor())?->encode()];
+        }
+
+        return self::pagination($results);
+    }
+
+    /** @return list<string> */
+    public function getSearchableAttributes(): array
+    {
+        return array_keys(array_filter($this->attributes, static fn (Attribute $attribute): bool => $attribute->isSearchable()));
+    }
+
+    public function recordFor(Record $record, ?string $column = null): Record
+    {
+        if (! $this->columnInputs) {
+            return $record;
+        }
+
+        $inputs = $column === null ? [] : ($this->columnInputs[$column] ?? []);
+
+        return app(Record::class, [
+            'key' => $record->key,
+            'attributes' => array_intersect_key($record->attributes, $this->attributes + $inputs),
+        ]);
+    }
+}

@@ -94,7 +94,7 @@ class ColorResolver {
             this.observer.observe(this.document.documentElement, {
                 subtree: true,
                 attributes: true,
-                attributeFilter: ['class', 'style', 'data-theme', 'data-aside'],
+                attributeFilter: ['class', 'style', 'data-theme'],
             })
             this.scheme.addEventListener('change', this.refresh)
             this.forcedColors.addEventListener('change', this.refresh)

@@ -25,6 +25,9 @@ it('derives a default map from visible and default-enabled columns without bindi
 it('uses the calling subclass and its overridden `getVisibleColumns()` through inherited `test()`', function (): void {
     $exporter = new class(app(Export::class), [], []) extends RowTestExporter
     {
+        /**
+         * @return array<ExportColumn>
+         */
         public static function getVisibleColumns(): array
         {
             return [ExportColumn::make('email')];
@@ -55,6 +58,9 @@ it('does not evaluate selection callbacks for an explicit map including `[]`', f
     }, during: function () use ($columnMap, $expected): void {
         $exporter = new class(app(Export::class), [], []) extends RowTestExporter
         {
+            /**
+             * @return array<ExportColumn>
+             */
             public static function getColumns(): array
             {
                 return [ExportColumn::make('name')
@@ -194,6 +200,9 @@ it('propagates the original exception while resolving the exporter', function ()
 
 class RowTestExporter extends Exporter
 {
+    /**
+     * @return array<ExportColumn>
+     */
     public static function getColumns(): array
     {
         return [

@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
 	gocmp "github.com/google/go-cmp/cmp"
 )
 
@@ -240,7 +242,7 @@ func TestFormStateJSONKeepsObjectsNullAndSubmissionDTOConversions(t *testing.T) 
 	if err := json.Unmarshal([]byte("null"), empty); err != nil || empty.All() != nil {
 		t.Fatalf("decoding null did not preserve a nil map: %v", err)
 	}
-	newPage(t, filament.NewText("outside").Content(func(ctx *filament.Context) (string, error) {
+	newPage(t, schemas.NewText("outside").Content(func(ctx *filament.Context) (string, error) {
 		if ctx.State == nil || ctx.State.All() == nil || len(ctx.State.All()) != 0 {
 			t.Fatal("a callback outside a form did not receive an empty state object")
 		}
@@ -277,11 +279,11 @@ func TestFormStateJSONKeepsObjectsNullAndSubmissionDTOConversions(t *testing.T) 
 		t.Fatalf("encoding changed the original native scalar to %T(%v)", got, got)
 	}
 	var submitted *filament.FormState
-	client := newRawInputPage(t, filament.NewForm("form").
+	client := newRawInputPage(t, forms.NewForm("form").
 		SubmitUsing(func(_ *filament.Context, values *filament.FormState) error {
 			submitted = values
 			return nil
-		}).Schema([]filament.Component{filament.NewTextInput("name")}))
+		}).Schema([]filament.Component{forms.NewTextInput("name")}))
 	assertSubmitted(t, submit(client, map[string]any{"name": "Ada"}))
 	if submitted == nil || submitted.String("name") != "Ada" {
 		t.Fatal("an opaque state submission DTO did not decode")
@@ -318,7 +320,7 @@ func TestInvalidStateValuesReachJSONErrorsWithoutPanicking(t *testing.T) {
 			if _, err := json.Marshal(state.All()); err == nil {
 				t.Fatal("an invalid All snapshot encoded without an error")
 			}
-			client := newRawInputPage(t, filament.NewForm("form").Schema([]filament.Component{
+			client := newRawInputPage(t, forms.NewForm("form").Schema([]filament.Component{
 				newStateValueField("value").AfterStateUpdated(func(ctx *filament.Context) error {
 					ctx.Set("value", values)
 					return nil
@@ -354,14 +356,14 @@ func TestScopedHooksShareExplicitWritesButNotMutableInputsOldValuesOrSettings(t 
 
 		return ctx.String("marker"), nil
 	})
-	client := newRawInputPage(t, filament.NewForm("form").
+	client := newRawInputPage(t, forms.NewForm("form").
 		FillUsing(func(*filament.Context) (any, error) {
 			return map[string]any{"scope": map[string]any{"locked": "protected"}}, nil
 		}).
 		Schema([]filament.Component{
-			filament.NewTextInput("root"),
-			filament.NewTextInput("summary"),
-			filament.NewSection("Scoped").StatePath("scope").Schema([]filament.Component{
+			forms.NewTextInput("root"),
+			forms.NewTextInput("summary"),
+			schemas.NewSection("Scoped").StatePath("scope").Schema([]filament.Component{
 				newStateValueField("value").Key("first").AfterStateUpdated(func(ctx *filament.Context) error {
 					ctx.Get("value").(map[string]any)["name"] = "get mutation"
 					ctx.State.All()["scope"].(map[string]any)["value"].(map[string]any)["name"] = "all mutation"
@@ -400,8 +402,8 @@ func TestScopedHooksShareExplicitWritesButNotMutableInputsOldValuesOrSettings(t 
 				}),
 				newStateValueField("from_old"),
 				newStateValueField("list"),
-				filament.NewTextInput("marker"),
-				filament.NewTextInput("locked").Disabled(true),
+				forms.NewTextInput("marker"),
+				forms.NewTextInput("locked").Disabled(true),
 			}),
 		}))
 	client.PostJSON(methodsURL, map[string]any{

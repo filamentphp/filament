@@ -1,21 +1,59 @@
+use std::sync::{Arc, Mutex};
+
 use filament::forms::{Form, TextInput};
 use filament::persistence::{ModelPersistence, Operation};
-use filament::schema::{Component, Text};
-use filament::{Context, Page};
+use filament::schemas::{Component, Section, Text};
+use filament::{Context, Page, Subject};
+use laravel::db::{self, values};
 use laravel::model::model;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
-#[model]
-#[derive(Default)]
-struct Article {
-    id: u64,
-    title: String,
-    secret: String,
+db::migrations!(pub(super) fn migrations = "tests/fixtures/persistence");
+
+#[model(table = "persisted_articles")]
+pub(super) struct Article {
+    pub(super) id: u64,
+    pub(super) title: String,
+    pub(super) owner: String,
+}
+
+pub(super) async fn seed() -> laravel::Result<()> {
+    db::table("persisted_articles")
+        .insert(values! { id: 7, title: "Original", owner: "not for the browser" })
+        .await?;
+    Ok(())
 }
 
 #[derive(Deserialize)]
 struct Input {
     headline: String,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+struct Project {
+    headline: String,
+    summary: String,
+}
+
+pub(super) fn manual_edit() -> Page {
+    let project = Arc::new(Mutex::new(Project {
+        headline: "Original".to_owned(),
+        summary: "Initial".to_owned(),
+    }));
+    let read = Arc::clone(&project);
+    Page::new("manual-edit").content([Form::new("project")
+        .subject(Subject::of::<Project>().resolve_using(move |_| {
+            let project = read.lock().expect("project").clone();
+            async move { Ok(project) }
+        }))
+        .subject_key("projects.7")
+        .protect_against_conflicts(true)
+        .fill_using(|context| async move { Ok(context.subject::<Project>()?.as_deref().cloned()) })
+        .schema([TextInput::new("headline"), TextInput::new("summary")])
+        .submit_using(move |_, data: Project| {
+            *project.lock().expect("project") = data;
+            async { Ok(()) }
+        })])
 }
 
 fn mapping() -> ModelPersistence<Article> {
@@ -26,15 +64,16 @@ fn mapping() -> ModelPersistence<Article> {
             }
             Ok(())
         })
-        // The shared fixture checks custom-write and subject protocol semantics;
-        // `tests/persistence.rs` exercises real native database writes.
         .save_using(|context: Context, input: Input| async move {
-            Ok(Article {
-                id: context.subject::<Article>()?.map_or(10, |record| record.id),
-                title: input.headline,
-                secret: "not for the browser".to_owned(),
-                ..Default::default()
-            })
+            if let Some(article) = context.subject::<Article>()? {
+                let mut article = Article::clone(&article);
+                article.update().title(input.headline).await?;
+                return Ok(article);
+            }
+            db::table("persisted_articles")
+                .insert(values! { id: 10, title: input.headline, owner: "not for the browser" })
+                .await?;
+            Article::find_or_fail(10).await
         })
 }
 
@@ -44,28 +83,45 @@ fn fields() -> Vec<Component> {
             .attribute(Article::title)
             .required(true)
             .into(),
-        Text::new("")
-            .content(|context: Context| async move {
-                Ok(context
-                    .subject::<Article>()?
-                    .map_or_else(|| "new".to_owned(), |record| record.id.to_string()))
-            })
-            .into(),
+        Text::new(|context: Context| async move {
+            Ok(context
+                .subject::<Article>()?
+                .map_or_else(|| "new".to_owned(), |record| record.id.to_string()))
+        })
+        .into(),
     ]
 }
 
 pub(super) fn page() -> Page {
-    Page::new("persistence").schema([
+    let article =
+        Subject::of::<Article>().resolve_using(|_| async { Article::find_or_fail(7).await });
+    Page::new("persistence").content([
         Form::new("create").persistence(mapping()).schema(fields()),
         Form::new("edit")
-            .persistence(mapping().record_using(|_| async {
-                Ok(Article {
-                    id: 7,
-                    title: "Original".to_owned(),
-                    secret: "not for the browser".to_owned(),
-                    ..Default::default()
-                })
-            }))
+            .subject(article.clone())
+            .persistence(mapping())
+            .protect_against_conflicts(true)
+            .schema(fields()),
+        Form::new("details")
+            .subject(article)
+            .persistence(mapping())
+            .protect_against_conflicts(true)
+            .schema((
+                TextInput::new("mode").submitted(false),
+                TextInput::new("confirmation")
+                    .required(true)
+                    .live(true)
+                    .submitted(false),
+                Section::new("Details").schema(|context: Context| async move {
+                    if context.get_string("mode").as_deref() == Some("edit") {
+                        return Ok(vec![TextInput::new("headline").attribute(Article::title)]);
+                    }
+                    Ok(Vec::new())
+                }),
+            )),
+        Form::new("direct")
+            .submit_directly(true)
+            .persistence(mapping())
             .schema(fields()),
     ])
 }

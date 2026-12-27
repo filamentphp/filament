@@ -30,7 +30,7 @@ class DetachBulkAction extends BulkAction
 
         $this->label(__('filament-actions::detach.multiple.label'));
 
-        $this->modalHeading(fn (): string => __('filament-actions::detach.multiple.modal.heading', ['label' => $this->getTitleCasePluralModelLabel()]));
+        $this->modalHeading(static fn (DetachBulkAction $action): string => __('filament-actions::detach.multiple.modal.heading', ['label' => $action->getTitleCasePluralModelLabel()]));
 
         $this->modalSubmitActionLabel(__('filament-actions::detach.multiple.modal.actions.detach.label'));
 
@@ -44,8 +44,8 @@ class DetachBulkAction extends BulkAction
 
         $this->modalIcon(FilamentIcon::resolve(ActionsIconAlias::DETACH_ACTION_MODAL) ?? Heroicon::OutlinedXMark);
 
-        $this->action(function (): void {
-            $this->process(function (DetachBulkAction $action, EloquentCollection | Collection | LazyCollection $records, Table $table): void {
+        $this->action(static function (DetachBulkAction $action): void {
+            $action->process(static function (DetachBulkAction $action, EloquentCollection | Collection | LazyCollection $records, Table $table): void {
                 /** @var BelongsToMany $relationship */
                 $relationship = $table->getRelationship();
 
@@ -107,7 +107,7 @@ class DetachBulkAction extends BulkAction
                 $isFirstException = true;
 
                 $records->each(
-                    function (Model $record) use ($action, &$isFirstException, $relationship, $relationshipPivotAccessor, $table): void {
+                    static function (Model $record) use ($action, &$isFirstException, $relationship, $relationshipPivotAccessor, $table): void {
                         try {
                             $pivot = $record->getRelationValue($relationshipPivotAccessor);
 

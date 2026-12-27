@@ -2,20 +2,59 @@
 
 namespace Filament;
 
+use BackedEnum;
+use Filament\Actions\Concerns\HasActions;
+use Filament\Auth\Pages\AuthPage;
+use Filament\Http\AuthenticatePanel;
+use Filament\Http\IdentifyTenant;
 use Filament\Http\MethodController;
 use Filament\Http\PageController;
+use Filament\Http\SchemaController;
+use Filament\Http\SetUpPanel;
+use Filament\Navigation\NavigationGroup;
+use Filament\Notifications\Notification;
+use Filament\Panel\Concerns\CanBeInspected;
+use Filament\Panel\Concerns\HasAuth;
+use Filament\Panel\Concerns\HasDataSources;
+use Filament\Panel\Concerns\HasErrorNotifications;
+use Filament\Panel\Concerns\HasNotifications;
+use Filament\Panel\Concerns\HasPlugins;
+use Filament\Panel\Concerns\HasProfile;
+use Filament\Panel\Concerns\HasResourceApi;
+use Filament\Panel\Concerns\HasTenancy;
+use Filament\Panel\Concerns\HasTenantMenu;
+use Filament\Resources\Pages\Page as ResourcePage;
+use Filament\Resources\Resource;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 use Inertia\Response;
 use LogicException;
+use Symfony\Component\HttpFoundation\Response as HttpResponse;
+use UnitEnum;
 
 class Panel
 {
+    use CanBeInspected;
+    use HasActions;
+    use HasAuth;
+    use HasDataSources;
+    use HasErrorNotifications;
+    use HasNotifications;
+    use HasPlugins;
+    use HasProfile;
+    use HasResourceApi;
+    use HasTenancy;
+    use HasTenantMenu;
+
     protected string $path;
 
-    protected string $brandName;
+    protected ?string $brandName = null;
+
+    /** @var array<string, int | string> */
+    protected array $notifications = [];
 
     protected string $viteTheme = 'node_modules/@filament-hq/ui/core/theme.css';
 
@@ -27,16 +66,41 @@ class Panel
     /** @var list<Page> */
     protected array $pages;
 
-    public function __construct(protected string $id)
-    {
+    /** @var array<string, Resources\Resource> */
+    protected array $resources = [];
+
+    /** @var list<Schema> */
+    protected array $embeddableSchemas = [];
+
+    /** @var array<string | int, NavigationGroup | string> */
+    protected array $navigationGroups = [];
+
+    public function __construct(
+        protected string $id,
+    ) {
         $this->path = '/' . trim($id, '/');
-        $this->brandName = $id;
-        $this->pages = [Page::make('dashboard')->title('Dashboard')];
+        $this->pages([Page::make('dashboard')]);
     }
 
     public static function make(string $id): static
     {
         return app(static::class, ['id' => $id]);
+    }
+
+    public function getId(): string
+    {
+        return $this->id;
+    }
+
+    /** @internal */
+    public static function fromRequest(Request $request): self
+    {
+        /** @var string $id */
+        $id = $request->route('filamentPanel');
+        /** @var self $panel */
+        $panel = app('filament.panels.' . $id);
+
+        return $panel;
     }
 
     public function path(string $path): static
@@ -46,9 +110,38 @@ class Panel
         return $this;
     }
 
-    public function brandName(string $brandName): static
+    public function brandName(?string $brandName): static
     {
         $this->brandName = $brandName;
+
+        return $this;
+    }
+
+    public function notificationDuration(int $milliseconds): static
+    {
+        if ($milliseconds < 1 || $milliseconds > 2147483647) {
+            throw new LogicException('Invalid notification duration.');
+        }
+
+        $this->notifications['duration'] = $milliseconds;
+
+        return $this;
+    }
+
+    public function notificationsAlignment(Alignment $alignment): static
+    {
+        if (in_array($alignment, [Alignment::Between, Alignment::Justify], true)) {
+            throw new LogicException('Invalid notification alignment.');
+        }
+
+        $this->notifications['alignment'] = $alignment->value;
+
+        return $this;
+    }
+
+    public function notificationsVerticalAlignment(VerticalAlignment $alignment): static
+    {
+        $this->notifications['verticalAlignment'] = $alignment->value;
 
         return $this;
     }
@@ -75,12 +168,97 @@ class Panel
         return $this;
     }
 
-    /** @param list<Page | class-string<Page>> $pages */
-    public function pages(array $pages): static
+    /** @param list<Schema> $schemas */
+    public function embeddableSchemas(array $schemas): static
     {
-        $this->pages = array_map(static fn (Page | string $page): Page => is_string($page) ? app($page) : $page, $pages);
+        $this->embeddableSchemas = $schemas;
 
         return $this;
+    }
+
+    /**
+     * Replaces the panel's pages. Inside a plugin's `register()`, replaces that plugin's pages instead.
+     *
+     * @param  list<Page | class-string<Page>>  $pages
+     */
+    public function pages(array $pages): static
+    {
+        $pages = array_map(static function (Page | string $page): Page {
+            if (is_string($page) && ! is_a($page, AuthPage::class, true)) {
+                $page = app($page);
+            }
+
+            if ($page instanceof ResourcePage) {
+                throw new LogicException('Register resource pages on their resource.');
+            }
+
+            if (is_string($page) || $page instanceof AuthPage) {
+                throw new LogicException('Register account pages using their authentication methods instead of `pages()`.');
+            }
+
+            return $page;
+        }, $pages);
+
+        if ($this->registeringPlugin !== null) {
+            $this->pluginPages[$this->registeringPlugin] = $pages;
+        } else {
+            $this->pages = $pages;
+        }
+
+        return $this;
+    }
+
+    /** @param list<Resources\Resource | class-string<Resources\Resource>> $resources */
+    public function resources(array $resources): static
+    {
+        foreach ($resources as $resource) {
+            $resource = is_string($resource) ? app($resource) : $resource;
+            $slug = $resource->getSlug();
+
+            if (isset($this->resources[$slug])) {
+                throw new LogicException("Panel [{$this->id}] has more than one resource with the slug [{$slug}].");
+            }
+
+            $resource->registerOnPanel($this, $slug);
+            $this->resources[$slug] = $resource;
+            $this->registerResourceApi($slug, $resource);
+            $this->registerResourceDataSource($slug, $resource);
+        }
+
+        return $this;
+    }
+
+    /** @internal */
+    final public function hasRegisteredResource(Resource $resource): bool
+    {
+        return ($this->resources[$resource->getSlug()] ?? null) === $resource;
+    }
+
+    /**
+     * @template TResource of Resources\Resource
+     *
+     * @param  string | class-string<TResource>  $slug
+     * @return ($slug is class-string<TResource> ? TResource : Resources\Resource)
+     */
+    public function getResource(string $slug): Resources\Resource
+    {
+        if (is_subclass_of($slug, Resources\Resource::class)) {
+            $resources = array_filter($this->resources, static fn (Resources\Resource $resource): bool => $resource::class === $slug);
+
+            if (count($resources) !== 1) {
+                throw new LogicException("Panel [{$this->id}] needs exactly one resource of class [{$slug}]. Look it up by slug instead.");
+            }
+
+            $slug = array_key_first($resources);
+        }
+
+        $resource = $this->resources[$slug] ?? throw new LogicException("Panel [{$this->id}] has no resource with the slug [{$slug}].");
+
+        if ($resource->getSlug() !== $slug) {
+            throw new LogicException("The slug of resource [{$slug}] changed after registration.");
+        }
+
+        return $resource;
     }
 
     public function register(): void
@@ -89,7 +267,39 @@ class Panel
             throw new LogicException("More than one panel has the ID [{$this->id}]. Give one of them another ID.");
         }
 
-        $slugs = [];
+        $slugs = $this->validateAuth();
+        $this->validateProfile($slugs);
+        $this->validateTenantPages($slugs);
+        $this->validateTenantMenu();
+
+        array_push($this->pages, ...array_merge(...array_values($this->pluginPages)));
+
+        // Register literal paths before record parameters, regardless of declaration order.
+        $recordPages = [];
+
+        foreach ($this->resources as $resource) {
+            app(Realtime::class)->registerResource($this, $resource);
+
+            foreach ($resource->getPages() as $name => $page) {
+                $page = (clone $page)->registerOnResource($resource, $name);
+
+                if (! str_contains($page->getSlug(), '{record}')) {
+                    $this->pages[] = $page;
+
+                    continue;
+                }
+
+                foreach ($recordPages as $other) {
+                    if ($page->overlaps($other)) {
+                        throw new LogicException("Resource page [{$page->getSlug()}] overlaps [{$other->getSlug()}].");
+                    }
+                }
+
+                $recordPages[] = $page;
+            }
+        }
+
+        array_push($this->pages, ...$recordPages);
 
         foreach ($this->pages as $page) {
             if (isset($slugs[$page->getSlug()])) {
@@ -100,68 +310,260 @@ class Panel
             $page->validate();
         }
 
+        $this->validateResourceApiPaths($slugs);
+
+        if ($this->resources !== [] || $this->embeddableSchemas !== []) {
+            foreach (array_keys($slugs) as $slug) {
+                if (str_starts_with((string) $slug, '_schemas/')) {
+                    throw new LogicException('The `_schemas/` prefix is reserved for embedded schemas.');
+                }
+
+                if (str_starts_with((string) $slug, '_data/')) {
+                    throw new LogicException('The `_data/` prefix is reserved for data requests.');
+                }
+            }
+        }
+
+        foreach ($this->embeddableSchemas as $schema) {
+            SchemaController::bind($schema, $this);
+        }
+
         app()->instance('filament.panels.' . $this->id, $this);
+
+        if ($this->hasTenancy()) {
+            $this->bootTenancy();
+        }
 
         if (app()->routesAreCached()) {
             return;
         }
 
-        Route::middleware([$this->middlewareGroup, ...$this->middleware])
-            ->name('filament.' . $this->id)
-            ->group(function (): void {
-                if ($this->pages !== []) {
-                    $first = $this->url($this->pages[0]);
-                    Route::get($this->path, static fn (): RedirectResponse => app(RedirectResponse::class, ['url' => $first]))->name('');
-                }
+        $this->registerResourceApiRoutes();
 
-                foreach ($this->pages as $page) {
-                    Route::get($this->url($page), PageController::class)
-                        ->defaults('filamentPanel', $this->id)
-                        ->defaults('filamentPage', $page->getSlug())
-                        ->name('.pages.' . $page->getSlug());
+        $middleware = [$this->middlewareGroup, ...($this->plugins === [] ? [] : [SetUpPanel::class]), ...$this->middleware];
 
-                    Route::post($this->url($page), MethodController::class)
-                        ->defaults('filamentPanel', $this->id)
-                        ->defaults('filamentPage', $page->getSlug())
-                        ->name('.pages.' . $page->getSlug() . '.methods');
-                }
-            });
+        if (isset($this->authPages['login'])) {
+            Route::middleware($middleware)->prefix($this->path)->name('filament.' . $this->id . '.auth.')->group($this->registerAuthRoutes(...));
+        }
+
+        if ($this->canAccessPanel !== null) {
+            $middleware[] = AuthenticatePanel::class;
+        }
+
+        if ($this->hasProfile()) {
+            Route::middleware($middleware)->prefix($this->path)->name('filament.' . $this->id . '.auth.')->group($this->registerProfileRoutes(...));
+        }
+
+        if ($registration = $this->getTenantRegistrationPage()) {
+            Route::match(['GET', 'POST'], rtrim($this->path, '/') . '/' . $registration->getSlug(), static fn (Request $request) => Panel::fromRequest($request)->tenantForm($request))
+                ->middleware($middleware)
+                ->defaults('filamentPanel', $this->id)
+                ->name("filament.{$this->id}.tenant.registration");
+        }
+
+        if ($this->getHomeUrl() === null && $this->resources === [] && $this->embeddableSchemas === []) {
+            return;
+        }
+
+        $routes = $this->tenantRoutes($middleware)->name('filament.' . $this->id);
+
+        $routes->prefix($this->tenantRoutePath($this->path))->group(function (): void {
+            foreach ($this->embeddableSchemas as $schema) {
+                SchemaController::routes($schema, $this);
+            }
+
+            foreach ($this->resources as $resource) {
+                SchemaController::routes($resource, $this);
+            }
+
+            $this->registerDataSourceRoutes();
+
+            if ($this->getHomeUrl() === null) {
+                return;
+            }
+
+            Route::get('/', static fn (Request $request): HttpResponse => Panel::fromRequest($request)->redirectToFirstPage($request))
+                ->defaults('filamentPanel', $this->id)
+                ->name($this->hasTenancy() ? '.tenant' : '.home');
+
+            if ($profile = $this->getTenantProfilePage()) {
+                Route::match(['GET', 'POST'], $profile->getSlug(), static fn (Request $request) => Panel::fromRequest($request)->tenantForm($request))
+                    ->defaults('filamentPanel', $this->id)
+                    ->name('.tenant.profile');
+            }
+
+            foreach ($this->pages as $page) {
+                $name = $page instanceof ResourcePage
+                    ? '.resources.' . $page->getResource()->getSlug() . '.' . $page->getName()
+                    : '.pages.' . $page->getSlug();
+
+                Route::get($page->getSlug(), PageController::class)
+                    ->defaults('filamentPanel', $this->id)
+                    ->defaults('filamentPage', $page->getSlug())
+                    ->name($name);
+
+                Route::post($page->getSlug(), MethodController::class)
+                    ->defaults('filamentPanel', $this->id)
+                    ->defaults('filamentPage', $page->getSlug())
+                    ->name($name . '.methods');
+            }
+        });
+
+        if ($this->hasTenancy() && $this->getHomeUrl() !== null) {
+            Route::get($this->path, static fn (Request $request): HttpResponse => Panel::fromRequest($request)->redirectToFirstPage($request))
+                ->middleware([...$middleware, IdentifyTenant::class])
+                ->defaults('filamentPanel', $this->id)
+                ->name("filament.{$this->id}.home");
+        }
+    }
+
+    public function getHomeUrl(): ?string
+    {
+        return $this->pages === [] && ! $this->hasTenantRegistration() && ! $this->hasTenantProfile() ? null : $this->currentPath();
+    }
+
+    protected function redirectToFirstPage(Request $request): HttpResponse
+    {
+        $first = $this->getNavigation()[0]['pages'][0]
+            ?? array_find($this->pages, static fn (Page $page): bool => ! ($page instanceof ResourcePage) || ($page->getName() === 'index' && $page->getResource()->canViewAny()))
+            ?? ($this->getTenantProfilePage()?->canView() ? $this->getTenantProfilePage() : null)
+            ?? abort(403);
+        $tenant = $request->attributes->get('filament.tenant');
+        $path = $tenant instanceof Model ? $this->tenantPath($tenant, $this->hasTenantDomain()) : $this->path;
+        $url = rtrim($path, '/') . '/' . $first->getSlug();
+
+        if ($this->hasTenantDomain() && ! str_starts_with($url, $request->getSchemeAndHttpHost() . '/')) {
+            return Inertia::location($url);
+        }
+
+        return app(RedirectResponse::class, ['url' => $url]);
     }
 
     public function render(Request $request, string $slug): Response
     {
-        foreach ($this->pages as $page) {
-            if ($page->getSlug() !== $slug) {
-                continue;
-            }
+        $page = $this->getPage($slug);
 
-            $methodsUrl = $this->url($page);
+        return $this->renderPage($request, $page, $this->pageUrl($request, $page), $this->getProps($page));
+    }
 
-            if (($queryString = $request->getQueryString()) !== null) {
-                $methodsUrl .= '?' . $queryString;
-            }
-
-            return Inertia::render('filament/Page', [
-                'panel' => $this->getProps($page),
-                'page' => $page->getProps(app(Context::class, ['request' => $request]), $methodsUrl),
-            ])->withViewData('filament', [
-                'theme' => $this->viteTheme,
-                'page' => 'node_modules/@filament-hq/ui/react/pages/page.tsx',
-            ]);
+    /** @internal */
+    public function pageUrl(Request $request, Page $page): string
+    {
+        if ($this->hasTenancy()) {
+            return $request->attributes->getString('filament.pageUrl');
         }
 
-        abort(404);
+        $query = $request->getQueryString() ?? '';
+        $path = $page instanceof ResourcePage ? $request->getBaseUrl() . $request->getPathInfo() : $this->url($page);
+
+        return $path . ($query === '' ? '' : '?' . $query);
+    }
+
+    /**
+     * @internal
+     *
+     * @param  array<mixed>  $parameters
+     */
+    public function resourcePageUrl(Resource $resource, string $name, array $parameters, bool $isAbsolute, ?Model $tenant): string
+    {
+        $page = array_find($this->pages, static fn (Page $page): bool => $page instanceof ResourcePage && $page->getResource() === $resource && $page->getName() === $name);
+
+        if (! $page) {
+            throw new LogicException("Resource [{$resource->getSlug()}] has no page [{$name}] on panel [{$this->id}].");
+        }
+
+        if (str_contains($page->getSlug(), '{record}')) {
+            $record = $parameters['record'] ?? null;
+            $key = match (true) {
+                $record instanceof Resources\Record => $record->key,
+                $record instanceof Model => $record->getRouteKey(),
+                default => $record,
+            };
+
+            if ((! is_int($key) && ! is_string($key)) || in_array($key, ['', '.', '..'], true) || strpbrk((string) $key, '/\\') !== false) {
+                throw new LogicException("Supply a record key for page [{$name}].");
+            }
+
+            $parameters['record'] = $key;
+        }
+
+        if ($this->hasTenancy()) {
+            $tenant ??= request()->attributes->get('filament.tenant');
+            $model = $this->getTenantModel();
+
+            if (! $model || ! $tenant instanceof $model) {
+                throw new LogicException("Supply a tenant for panel [{$this->id}].");
+            }
+
+            $slug = $this->getTenantSlugAttribute();
+            $parameters['tenant'] = $slug === null ? $tenant->getRouteKey() : $tenant->getAttribute($slug);
+            $isAbsolute = $isAbsolute || $this->hasTenantDomain();
+        }
+
+        return route("filament.{$this->id}.resources.{$resource->getSlug()}.{$name}", $parameters, $isAbsolute);
+    }
+
+    /** @param array<string, mixed> $panel */
+    protected function renderPage(Request $request, Page $page, string $url, array $panel): Response
+    {
+        if ($this->notifications !== []) {
+            $panel['notifications'] = $this->notifications;
+        }
+
+        $context = app(Context::class, ['request' => $request]);
+        $props = $page->getProps($context, $url);
+
+        if (! app()->hasDebugModeEnabled() && $page->hasErrorNotifications()) {
+            $props['errorNotifications'] = $page->getErrorNotifications();
+        }
+
+        $database = $page->isSimple() ? null : $this->getDatabaseNotifications($context);
+
+        if ($database) {
+            $panel['databaseNotifications'] = ['scope' => $database->token(), 'unreadCount' => $database->unreadCount()];
+        }
+
+        $response = Inertia::render('filament/Page', [
+            'panel' => $panel,
+            'page' => $props,
+        ])->withViewData('filament', [
+            'theme' => $this->viteTheme,
+            'page' => 'node_modules/@filament-hq/ui/react/pages/page.tsx',
+        ]);
+
+        $notifications = Notification::pull($request);
+
+        if ($database && $request->isMethod('GET') && ! $request->prefetch() && ! $request->headers->has('X-Inertia-Partial-Component')) {
+            array_push($notifications, ...$database->pullPopups());
+        }
+
+        if ($notifications !== []) {
+            $response->flash('filamentNotifications', $notifications);
+        }
+
+        return $response;
     }
 
     protected function url(Page $page): string
     {
-        return rtrim($this->path, '/') . '/' . $page->getSlug();
+        return rtrim($this->currentPath(), '/') . '/' . $page->getSlug();
+    }
+
+    private function currentPath(): string
+    {
+        $tenant = request()->attributes->get('filament.tenant');
+
+        return $this->hasTenancy() && $tenant instanceof Model ? $this->tenantPath($tenant) : $this->path;
     }
 
     public function getPage(string $slug): Page
     {
         foreach ($this->pages as $page) {
             if ($page->getSlug() === $slug) {
+                if ($page instanceof ResourcePage) {
+                    $page->getResource()->authorizeViewAny();
+                }
+
                 return $page;
             }
         }
@@ -169,18 +571,148 @@ class Panel
         abort(404);
     }
 
-    /** @return array{id: string, path: string, brandName: string, navigation: list<array{label: string, url: string, active: bool}>} */
-    public function getProps(Page $current): array
+    public function getBrandName(): string
     {
+        return filled($this->brandName) ? $this->brandName : config()->string('app.name');
+    }
+
+    /** @param array<string | int, NavigationGroup | string> | class-string<UnitEnum> $groups */
+    public function navigationGroups(array | string $groups): static
+    {
+        if (is_string($groups)) {
+            if (! enum_exists($groups)) {
+                throw new LogicException("Enum class [{$groups}] does not exist for navigation groups.");
+            }
+
+            $groups = array_combine(
+                array_map(static fn (UnitEnum $case): string => $case->name, $groups::cases()),
+                array_map(NavigationGroup::fromEnum(...), $groups::cases()),
+            );
+        }
+
+        $this->navigationGroups = [...$this->navigationGroups, ...$groups];
+
+        return $this;
+    }
+
+    /** @return array<string | int, NavigationGroup | string> */
+    public function getNavigationGroups(): array
+    {
+        return $this->navigationGroups;
+    }
+
+    /**
+     * The groups of pages in the navigation, ungrouped pages first, as Classic orders them.
+     *
+     * @return list<array{label: ?string, icon: string | BackedEnum | null, pages: non-empty-list<Page>}>
+     */
+    public function getNavigation(): array
+    {
+        $pages = array_values(array_filter($this->pages, static fn (Page $page): bool => $page->shouldRegisterNavigation() && (! ($page instanceof ResourcePage) || $page->getResource()->canViewAny())));
+        // Pages without a sort count as -1, and equal sorts keep their registration order.
+        usort($pages, static fn (Page $first, Page $second): int => ($first->getNavigationSort() ?? -1) <=> ($second->getNavigationSort() ?? -1));
+
+        $registered = $this->getNavigationGroups();
+        $groups = [];
+
+        foreach ($pages as $page) {
+            $group = $page->getNavigationGroup();
+            // Prefixed keys stay strings, so numeric labels aren't renumbered.
+            $key = 'group:' . ($group instanceof UnitEnum ? $group::class . '::' . $group->name : ($group ?? ''));
+            $groups[$key] ??= $this->resolveNavigationGroup($group, $registered);
+            $groups[$key]['pages'][] = $page;
+        }
+
+        $groups = array_values($groups);
+        // Stable, so groups with the same position keep the order of their first page.
+        usort($groups, static fn (array $first, array $second): int => $first['sort'] <=> $second['sort']);
+
+        return array_map(static fn (array $group): array => [
+            'label' => $group['label'],
+            'icon' => $group['icon'],
+            'pages' => $group['pages'],
+        ], $groups);
+    }
+
+    /**
+     * @param  array<string | int, NavigationGroup | string>  $registered
+     * @return array{label: ?string, icon: string | BackedEnum | null, sort: int, pages: list<Page>}
+     */
+    protected function resolveNavigationGroup(string | UnitEnum | null $group, array $registered): array
+    {
+        if ($group === null) {
+            return ['label' => null, 'icon' => null, 'sort' => -1, 'pages' => []];
+        }
+
+        $name = $group instanceof UnitEnum ? $group->name : $group;
+        $position = 0;
+        $match = null;
+
+        // Like Classic, a group matches a `navigationGroups()` entry by its key, a string entry, or its label.
+        foreach ($registered as $key => $entry) {
+            if ($key === $name || $entry === $name || ($entry instanceof NavigationGroup && $entry->getLabel() === $name)) {
+                $match = $entry;
+
+                break;
+            }
+
+            $position++;
+        }
+
+        $fallback = $group instanceof UnitEnum ? NavigationGroup::fromEnum($group) : NavigationGroup::make($name);
+        $resolved = $match instanceof NavigationGroup ? $match : $fallback;
+
+        if ($group instanceof UnitEnum) {
+            // Like Classic, enum groups follow the order of their cases.
+            $sort = array_search($group, $group::cases(), strict: true);
+        } else {
+            $sort = $match === null ? count($registered) : $position;
+        }
+
+        return [
+            'label' => $resolved->getLabel() ?? $name,
+            'icon' => $resolved->getIcon(),
+            'sort' => (int) $sort,
+            'pages' => [],
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    public function getProps(?Page $current, bool $showActions = true): array
+    {
+        $navigation = $current === null ? [] : array_map(fn (array $group): array => [
+            ...($group['label'] === null ? [] : ['label' => $group['label']]),
+            ...($group['icon'] === null ? [] : ['icon' => static::serializeIcon($group['icon'])]),
+            'items' => array_map(function (Page $page) use ($current): array {
+                $active = $page === $current || ($page instanceof ResourcePage && $current instanceof ResourcePage && $page->getResource() === $current->getResource());
+                $icon = $active ? $page->getActiveNavigationIcon() : $page->getNavigationIcon();
+
+                return [
+                    'label' => $page->getNavigationLabel(),
+                    'url' => $this->url($page),
+                    ...($icon === null ? [] : ['icon' => static::serializeIcon($icon)]),
+                    'active' => $active,
+                ];
+            }, $group['pages']),
+        ], $this->getNavigation());
+
+        $actions = $showActions ? array_values(array_filter([
+            $current === null || $current instanceof Auth\Pages\EditProfile ? null : $this->profileAction,
+            $this->logoutAction,
+        ])) : [];
+
         return [
             'id' => $this->id,
-            'path' => $this->path,
-            'brandName' => $this->brandName,
-            'navigation' => array_map(fn (Page $page): array => [
-                'label' => $page->getTitle(),
-                'url' => $this->url($page),
-                'active' => $page === $current,
-            ], $this->pages),
+            'path' => $this->currentPath(),
+            'brandName' => $this->getBrandName(),
+            ...$this->tenantMenuProps($current),
+            ...($actions === [] ? [] : ['actions' => Schema::render($actions, app(Context::class))]),
+            'navigation' => $navigation,
         ];
+    }
+
+    protected static function serializeIcon(string | BackedEnum $icon): string
+    {
+        return $icon instanceof BackedEnum ? (string) $icon->value : $icon;
     }
 }

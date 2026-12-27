@@ -1,0 +1,36 @@
+{
+    "description": "An explicitly keyed subject refreshes without a model or a browser-supplied identity.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/shipment",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": { "status": 200 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/shipment",
+                "json": {
+                    "method": "filament:refreshSubject",
+                    "component": "status",
+                    "arguments": { "scope": "$realtimeScope" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": {
+                        "$etc": true,
+                        "key": "status",
+                        "type": "text",
+                        "realtime": { "channel": "$any", "scope": "$any" },
+                        "props": { "$etc": true, "content": "In transit" }
+                    }
+                }
+            }
+        }
+    ]
+}

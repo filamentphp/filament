@@ -24,6 +24,8 @@ return [
 
                     'invalid' => 'Le code que vous avez entré est invalide.',
 
+                    'rate_limited' => 'Trop de tentatives. Veuillez réessayer plus tard.',
+
                 ],
 
             ],

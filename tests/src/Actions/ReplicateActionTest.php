@@ -52,6 +52,16 @@ it('can replicate a record using `ReplicateAction`', function (): void {
     ]);
 });
 
+it('keeps the replica on the cloned `ReplicateAction`', function (): void {
+    $post = Post::factory()->create();
+    $action = ReplicateAction::make()->record($post);
+    $clone = $action->getClone()->data(['title' => 'Copy']);
+    $clone->call();
+
+    expect($clone->getReplica()?->title)->toBe('Copy')
+        ->and($action->getReplica())->toBeNull();
+});
+
 it('can show success notification after replicating a record', function (): void {
     $post = Post::factory()->create(['title' => 'Test Post']);
 

@@ -1,6 +1,6 @@
 use filament::expression::{case, state, switch, when};
-use filament::forms::{Form, InputType, Repeater, Select, SelectOption, TextInput};
-use filament::schema::{Component, Section};
+use filament::forms::{Form, InputType, Repeater, Select, SelectOption, SelectOptions, TextInput};
+use filament::schemas::{Component, Presence, Section};
 use filament::{Context, Page};
 use laravel::cache;
 use laravel::time::ToSpan;
@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::filament::rating::Rating;
+use crate::models::User;
 
 /// The demo keeps its settings in the cache rather than a table of their own.
 const CACHE_KEY: &str = "admin.settings";
@@ -123,69 +124,48 @@ fn cities(country: Option<&str>) -> Vec<SelectOption> {
 pub fn page() -> Page {
     Page::new("settings")
         .title("Settings")
-        .schema([Form::new("settings")
+        .content([Form::new("settings")
             .fill_using(|_| load())
             .submit_using(|_, settings: Settings| save(settings))
-            .schema([
-                Section::new("General").schema([
-                    Component::from(
-                        TextInput::new("site_name")
-                            .label("Site name")
-                            .required(true)
-                            .max_length(255),
-                    ),
-                    Component::from(
-                        TextInput::new("support_email")
-                            .label("Support email")
-                            .email()
-                            .helper_text("Customers reply to this address."),
-                    ),
-                    Component::from(
-                        Rating::new("satisfaction")
-                            .label("Satisfaction")
-                            .helper_text("A custom field, which the demo app defines."),
-                    ),
-                ]),
+            .schema((
+                Presence::for_page().authorize_using(|_, participant: User| async move {
+                    Ok(participant.is_admin.into())
+                }),
+                Section::new("General").schema((
+                    TextInput::new("site_name")
+                        .trim(true)
+                        .required(true)
+                        .max_length(255),
+                    TextInput::new("support_email")
+                        .trim(true)
+                        .email()
+                        .helper_text("Customers reply to this address."),
+                    Rating::new("satisfaction")
+                        .helper_text("A custom field, which the demo app defines."),
+                )),
                 // The browser follows these expressions as the user types, without a request, and the
                 // server applies the same rules when it validates.
-                Section::new("Contact").schema([
-                    Component::from(
-                        Select::new("contact_by")
-                            .label("Contact by")
-                            .options([("email", "Email"), ("phone", "Phone")]),
-                    ),
-                    Component::from(
-                        TextInput::new("contact")
-                            .label(when(
-                                state("contact_by").is("phone"),
-                                "Phone number",
-                                "Email address",
-                            ))
-                            .input_type(switch(
-                                state("contact_by"),
-                                InputType::Email,
-                                [case("phone", InputType::Tel)],
-                            ))
-                            .required(state("contact_by").is_filled()),
-                    ),
-                    Component::from(
-                        TextInput::new("agency")
-                            .label("Agency")
-                            .helper_text("Fill in to add its contact."),
-                    ),
-                    Component::from(
-                        Section::new("Agency")
-                            .visible(state("agency").is_filled())
-                            .schema([Component::from(
-                                TextInput::new("agency_contact")
-                                    .label("Agency contact")
-                                    .required(true),
-                            )]),
-                    ),
-                ]),
+                Section::new("Contact").schema((
+                    Select::new("contact_by").options([("email", "Email"), ("phone", "Phone")]),
+                    TextInput::new("contact")
+                        .label(when(
+                            state("contact_by").is("phone"),
+                            "Phone number",
+                            "Email address",
+                        ))
+                        .input_type(switch(
+                            state("contact_by"),
+                            InputType::Email,
+                            [case("phone", InputType::Tel)],
+                        ))
+                        .required(state("contact_by").is_filled()),
+                    TextInput::new("agency").helper_text("Fill in to add its contact."),
+                    Section::new("Agency")
+                        .visible(state("agency").is_filled())
+                        .schema([TextInput::new("agency_contact").required(true)]),
+                )),
                 Section::new("Location").schema([
                     Select::new("country")
-                        .label("Country")
                         .placeholder("Select a country")
                         .options(COUNTRIES)
                         .searchable(true)
@@ -196,7 +176,6 @@ pub fn page() -> Page {
                             Ok(())
                         }),
                     Select::new("city")
-                        .label("City")
                         .placeholder("Select a city")
                         .options(|context: Context| async move {
                             Ok(cities(context.state().get_string("country").as_deref()))
@@ -205,9 +184,12 @@ pub fn page() -> Page {
                 ]),
                 Section::new("Ownership").schema([
                     Select::new("owner")
-                        .label("Owner")
                         .placeholder("Search for a person")
-                        .search_options_using(|_, search: String| async move {
+                        .searchable(true)
+                        .options(SelectOptions::remote(|_, search| async move {
+                            let Some(search) = search else {
+                                return Ok(Vec::new());
+                            };
                             let search = search.to_lowercase();
 
                             Ok(PEOPLE
@@ -215,8 +197,8 @@ pub fn page() -> Page {
                                 .filter(|(_, name)| name.to_lowercase().contains(&search))
                                 .map(|(id, name)| SelectOption::new(*id, *name))
                                 .collect())
-                        })
-                        .resolve_options_using(|_, values: Vec<String>| async move {
+                        }))
+                        .get_option_labels_using(|_, values: Vec<String>| async move {
                             Ok(PEOPLE
                                 .iter()
                                 .filter(|(id, _)| values.iter().any(|value| value == id))
@@ -224,7 +206,6 @@ pub fn page() -> Page {
                                 .collect())
                         }),
                     Select::new("tags")
-                        .label("Tags")
                         .multiple(true)
                         .placeholder("Select tags")
                         .options([
@@ -240,23 +221,18 @@ pub fn page() -> Page {
                         ),
                 ]),
                 Section::new("Team").schema([Repeater::new("members")
-                    .label("Members")
                     .add_action_label("Add member")
-                    .schema([
-                        Component::from(TextInput::new("name").label("Name").required(true)),
-                        Component::from(
-                            Select::new("role")
-                                .label("Role")
-                                .placeholder("Select a role")
-                                .options([("admin", "Admin"), ("editor", "Editor")]),
-                        ),
+                    .default_items(0_usize)
+                    .schema((
+                        TextInput::new("name").required(true),
+                        Select::new("role")
+                            .placeholder("Select a role")
+                            .options([("admin", "Admin"), ("editor", "Editor")]),
                         // A repeater inside each member's item.
                         Repeater::new("links")
-                            .label("Links")
                             .add_action_label("Add link")
-                            .schema([TextInput::new("url").label("URL").url().required(true)])
-                            .into(),
-                    ])]),
+                            .schema([TextInput::new("url").label("URL").url().required(true)]),
+                    ))]),
                 Section::new("Billing")
                     .description(|context: Context| async move {
                         Ok(match context.get_string("billing_type").as_deref() {
@@ -270,7 +246,6 @@ pub fn page() -> Page {
                     .schema(|context: Context| async move {
                         let mut fields = vec![Component::from(
                             Select::new("billing_type")
-                                .label("Billing type")
                                 .placeholder("Select a billing type")
                                 .options([("person", "Person"), ("company", "Company")])
                                 .live(true),
@@ -284,11 +259,7 @@ pub fn page() -> Page {
                                     .into(),
                             ),
                             Some("company") => fields.extend([
-                                Component::from(
-                                    TextInput::new("company_name")
-                                        .label("Company name")
-                                        .required(true),
-                                ),
+                                Component::from(TextInput::new("company_name").required(true)),
                                 Component::from(TextInput::new("vat_number").label("VAT number")),
                             ]),
                             _ => {}
@@ -297,27 +268,24 @@ pub fn page() -> Page {
                         Ok(fields)
                     }),
                 // The secret isn't one of the settings, so it's never filled back into the form or saved.
-                Section::new("Mail server").schema([
-                    Component::from(
-                        Select::new("mail_authentication")
-                            .label("Authentication")
-                            .options([
-                                ("password", "Password"),
-                                ("token", "API token"),
-                                ("none", "None"),
-                            ]),
-                    ),
-                    Component::from(
-                        TextInput::new("mail_secret")
-                            .label("Secret")
-                            .input_type(when(
-                                state("mail_authentication").is("token"),
-                                InputType::Text,
-                                InputType::Password,
-                            ))
-                            .revealable(true)
-                            .disabled(state("mail_authentication").is("none")),
-                    ),
-                ]),
-            ])])
+                Section::new("Mail server").schema((
+                    Select::new("mail_authentication")
+                        .label("Authentication")
+                        .options([
+                            ("password", "Password"),
+                            ("token", "API token"),
+                            ("none", "None"),
+                        ]),
+                    TextInput::new("mail_secret")
+                        .label("Secret")
+                        .input_type(when(
+                            state("mail_authentication").is("token"),
+                            InputType::Text,
+                            InputType::Password,
+                        ))
+                        .revealable(true)
+                        .disabled(state("mail_authentication").is("none"))
+                        .submitted(false),
+                )),
+            ))])
 }

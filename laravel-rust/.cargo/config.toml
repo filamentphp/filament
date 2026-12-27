@@ -1,3 +1,8 @@
 # Shares the checkout-local `laravel-rust/target` between the package and the demo.
 [build]
 target-dir = "target"
+
+# Debug builds keep every nested async state machine on the stack. A request through nested
+# modal surfaces needs about 2 MiB, the default for spawned threads such as test threads.
+[env]
+RUST_MIN_STACK = "8388608"

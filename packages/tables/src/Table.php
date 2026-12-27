@@ -98,7 +98,7 @@ class Table extends ViewComponent implements HasEmbeddedView
     {
         parent::setUp();
 
-        $this->emptyStateDescription(function (Table $table): ?string {
+        $this->emptyStateDescription(static function (Table $table): ?string {
             if (! $table->getAction('create')?->isEnabled()) {
                 return null;
             }

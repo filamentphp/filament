@@ -147,7 +147,7 @@ class ActionGroup extends ViewComponent implements Arrayable, HasEmbeddedView
         foreach ($actions as $action) {
             $action->group($this);
 
-            if ($action instanceof ActionGroup) {
+            if ($action instanceof self) {
                 $action->defaultDropdownPlacement('right-top');
 
                 $this->flatActions = [
@@ -501,7 +501,7 @@ class ActionGroup extends ViewComponent implements Arrayable, HasEmbeddedView
                 continue;
             }
 
-            if ($action instanceof ActionGroup && (! $action->hasDropdown())) {
+            if ($action instanceof self && (! $action->hasDropdown())) {
                 if (count($singleActions)) {
                     $actionLists[] = $singleActions;
                     $singleActions = [];
@@ -605,7 +605,7 @@ class ActionGroup extends ViewComponent implements Arrayable, HasEmbeddedView
             return $defaultView;
         }
 
-        throw new LogicException('Class [' . static::class . '] extends [' . ActionGroup::class . '] but does not have a [$triggerView] property defined.');
+        throw new LogicException('Class [' . static::class . '] extends [' . self::class . '] but does not have a [$triggerView] property defined.');
     }
 
     /**
@@ -780,7 +780,7 @@ class ActionGroup extends ViewComponent implements Arrayable, HasEmbeddedView
         $this->flatActions = [];
 
         foreach ($this->actions as $action) {
-            if ($action instanceof ActionGroup) {
+            if ($action instanceof self) {
                 $this->flatActions = [
                     ...$this->flatActions,
                     ...$action->getFlatActions(),

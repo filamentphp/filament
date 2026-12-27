@@ -6,7 +6,7 @@ return [
 
     'single' => [
 
-        'label' => 'Створити',
+        'label' => 'Створити :label',
 
         'modal' => [
 

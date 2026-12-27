@@ -1,9 +1,11 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
+use laravel::validation::InvalidInput;
 use serde_json::{Map, Value};
 
-use super::Form;
 use super::values::RESOLVE_LIMIT;
+use super::{Form, MAX_HOOKED_CHANGES};
 use crate::Context;
 use crate::tree::{Entry, Tree};
 
@@ -20,8 +22,14 @@ impl Form {
         key: &str,
         updated: &[String],
         old: &Map<String, Value>,
-    ) -> laravel::Result<()> {
+    ) -> laravel::Result<HashMap<String, HashSet<String>>> {
+        let mut ran = HashMap::new();
+        let mut later =
+            (updated.len() > 1).then(|| Arc::new(updated.iter().cloned().collect::<HashSet<_>>()));
         for path in updated {
+            if let Some(later) = &mut later {
+                Arc::make_mut(later).remove(path);
+            }
             // The hooks before may have changed which fields there are.
             let tree = self.tree(context, key, context.state()).await?;
             let indexes: Vec<usize> = tree.fields_at(path).map(|(index, _)| index).collect();
@@ -39,6 +47,11 @@ impl Form {
                 let entry = &tree.entries[index];
                 let field = entry.field().expect("the entry is a field");
 
+                // A collection and its children can change together. Run its hook once during bubbling.
+                if field.item_schema().is_some() {
+                    continue;
+                }
+
                 if let Some(hook) = field.after_state_updated() {
                     // Without an old value, a hook gets `null`, even for a multiple select.
                     let here = tree.at(context, index);
@@ -50,12 +63,17 @@ impl Form {
                         }
                         None => Value::Null,
                     };
-                    hook.run(here.with_old(old)).await?;
+                    let mut here = here.with_old(old);
+                    here.later_updates = later.clone();
+                    hook.run(here).await?;
+                    ran.entry(path.clone())
+                        .or_insert_with(HashSet::new)
+                        .insert(entry.key.clone().expect("a field has a key"));
                 }
             }
         }
 
-        Ok(())
+        Ok(ran)
     }
 
     /// Runs the hooks of the components around what `changed`, once each, those deepest inside
@@ -67,13 +85,22 @@ impl Form {
     /// around and how many hooked components around it are outside it, so one that ran stays
     /// run when a hook moves it, such as by adding a component before it, or replaces it with
     /// another at that level. Hooks that keep adding components with hooks around a change fail
-    /// the request.
+    /// the request. For a pending validating action, remember which of its own hooked
+    /// levels have already run, even if the action later hides the edited field.
+    ///
+    /// The form's own hooks run last, once a request, after a change inside it: `form_hook_ran`
+    /// remembers that they did.
     pub(crate) async fn run_bubbled(
         &self,
         context: &Context,
         key: &str,
         changed: &[Changed],
-    ) -> laravel::Result<()> {
+        direct: &HashMap<String, HashSet<String>>,
+        pending_action: Option<&str>,
+        form_hook_ran: &mut bool,
+    ) -> laravel::Result<Vec<usize>> {
+        let mut shared = Vec::new();
+        let mut any_change = false;
         // Each run component, as the change, which component holding it, and how many hooked
         // components outside it.
         let mut ran: Vec<(usize, usize, usize)> = Vec::new();
@@ -89,12 +116,9 @@ impl Form {
                     // Only hooked components count as levels, from the outside in, so a hook
                     // that adds, removes or replaces components inside itself doesn't shift the
                     // levels of the hooks around it, which run after it.
-                    let chain: Vec<usize> = chain
-                        .into_iter()
-                        .rev()
-                        .filter(|index| tree.entries[*index].hook().is_some())
-                        .collect();
+                    let chain: Vec<usize> = hooked_levels(&tree, chain).collect();
                     chains.push((change, start, chain));
+                    any_change = true;
                 }
             }
 
@@ -105,7 +129,18 @@ impl Form {
                 for (level, index) in chain.iter().copied().enumerate() {
                     let entry = &tree.entries[index];
 
-                    if entry.hook().is_none() || ran.contains(&(*change, *start, level)) {
+                    // A slot edit must not repeat its owner's direct hook, even if it
+                    // moved as the schema changed. A writing method is a separate change.
+                    if matches!(changed[*change], Changed::Path(_))
+                        && let (Some(path), Some(key)) = (&entry.path, &entry.key)
+                        && direct.get(path).is_some_and(|keys| keys.contains(key))
+                    {
+                        continue;
+                    }
+
+                    if ran.contains(&(*change, *start, level))
+                        || matches!(&changed[*change], Changed::Component { bubbled, .. } if bubbled.contains(&level))
+                    {
                         continue;
                     }
 
@@ -120,7 +155,14 @@ impl Form {
             }
 
             let Some(index) = next else {
-                return Ok(());
+                if any_change
+                    && !*form_hook_ran
+                    && let Some(hook) = &self.after_state_updated
+                {
+                    *form_hook_ran = true;
+                    hook.run(tree.root(context)).await?;
+                }
+                return Ok(shared);
             };
 
             // Every hook due at first runs, and a few more that the hooks' changes add.
@@ -147,6 +189,12 @@ impl Form {
                 && !disabled
                 && let Some(hook) = entry.hook()
             {
+                if let Some(action) = pending_action.and_then(|key| tree.index_of(key))
+                    && let Some(level) = hooked_levels(&tree, tree.with_ancestors(action))
+                        .position(|ancestor| ancestor == index)
+                {
+                    shared.push(level);
+                }
                 hook.run(tree.at(context, index)).await?;
             }
         }
@@ -157,8 +205,13 @@ impl Form {
 pub(crate) enum Changed {
     /// The value at a state path, which the user changed.
     Path(String),
-    /// The component at an absolute key, whose writing method ran, such as a repeater's `add`.
-    Component(String),
+    /// The writing component and its tree before the write. A method can
+    /// remove its own component, such as a delete button inside a repeater item.
+    Component {
+        tree: Arc<Tree>,
+        index: usize,
+        bubbled: Vec<usize>,
+    },
 }
 
 impl Changed {
@@ -170,20 +223,46 @@ impl Changed {
             Self::Path(path) => {
                 let mut starts = Vec::new();
 
-                for (index, _) in tree.fields_at(path) {
+                for (index, field) in tree.fields_at(path) {
                     let (hidden, disabled) = tree
                         .hidden_disabled(index, context, context.state())
                         .await?;
 
                     if !hidden && !disabled {
-                        starts.push(tree.ancestors(index));
+                        starts.push(if field.item_schema().is_some() {
+                            tree.with_ancestors(index)
+                        } else {
+                            tree.ancestors(index)
+                        });
                     }
                 }
 
                 Ok(starts)
             }
-            Self::Component(key) => Ok(tree
-                .index_of(key)
+            Self::Component {
+                tree: before,
+                index,
+                ..
+            } => Ok(before
+                .with_ancestors(*index)
+                .into_iter()
+                .find_map(|index| {
+                    let previous = &before.entries[index];
+                    if let Some(key) = &previous.key {
+                        return tree.index_of(key);
+                    }
+                    // A fixed unkeyed layout can survive losing a dynamic child. A
+                    // replacement at the same position or another item isn't that layout.
+                    let component = previous.component.as_ref()?;
+                    tree.entries.iter().position(|entry| {
+                        entry.keys == previous.keys
+                            && entry.container == previous.container
+                            && entry
+                                .component
+                                .as_ref()
+                                .is_some_and(|current| Arc::ptr_eq(&component.0, &current.0))
+                    })
+                })
                 .map(|index| tree.with_ancestors(index))
                 .into_iter()
                 .collect()),
@@ -192,8 +271,12 @@ impl Changed {
 }
 
 /// The state paths in `updated` that are the form's fields in `tree`, each once, in the place of
-/// its last change. The browser decides how long `updated` is, so this takes one pass.
-pub(crate) fn last_changes(tree: &Tree, updated: &[String]) -> Vec<String> {
+/// its last change. Reject excessive hooked changes before running any hook.
+pub(crate) fn last_changes(
+    tree: &Tree,
+    updated: &[String],
+    form_hooked: bool,
+) -> laravel::Result<Vec<String>> {
     let mut last = HashMap::new();
 
     for (position, path) in updated.iter().enumerate() {
@@ -202,12 +285,33 @@ pub(crate) fn last_changes(tree: &Tree, updated: &[String]) -> Vec<String> {
         }
     }
 
-    updated
+    // Each hook can change the schema and force another resolution.
+    let hooked = last
+        .keys()
+        .filter(|path| {
+            tree.fields_at(path)
+                .any(|(index, _)| form_hooked || tree.has_hooks(index))
+        })
+        .count();
+    if hooked > MAX_HOOKED_CHANGES {
+        return Err(InvalidInput::new()
+            .with("updated", "Too many fields changed at once.")
+            .into());
+    }
+
+    Ok(updated
         .iter()
         .enumerate()
         .filter(|(position, path)| last.get(path.as_str()) == Some(position))
         .map(|(_, path)| path.clone())
-        .collect()
+        .collect())
+}
+
+fn hooked_levels(tree: &Tree, chain: Vec<usize>) -> impl Iterator<Item = usize> {
+    chain
+        .into_iter()
+        .rev()
+        .filter(|index| tree.entries[*index].hook().is_some())
 }
 
 /// How deep inside the form the entry is.

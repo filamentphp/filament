@@ -26,10 +26,10 @@
         "pestphp/pest-plugin-laravel": "^4.0",
         "phiki/phiki": "^2.0",
         "phpstan/extension-installer": "^1.1",
-        "phpstan/phpstan": "^2.3.5 <2.4",
+        "phpstan/phpstan": "^2.4",
         "pragmarx/google2fa": "^8.0|^9.0",
         "pragmarx/google2fa-qrcode": "^3.0|^4.0",
-        "rector/rector": "^2.0",
+        "rector/rector": "^2.9.7",
         "spatie/laravel-google-fonts": "^1.5",
         "spatie/laravel-medialibrary": "^11.21",
         "spatie/laravel-settings": "^3.0",
@@ -101,11 +101,17 @@
         "test:serial:pgsql": "pest --configuration=phpunit.pgsql.xml --group=serial",
         "test:serial:sqlsrv": "pest --configuration=phpunit.sqlsrv.xml --group=serial",
         "test:all-databases": [
+            "Composer\\Config::disableProcessTimeout",
             "@test:sqlite",
+            "@test:serial:sqlite",
             "@test:mysql",
+            "@test:serial:mysql",
             "@test:mariadb",
+            "@test:serial:mariadb",
             "@test:pgsql",
-            "@test:sqlsrv"
+            "@test:serial:pgsql",
+            "@test:sqlsrv",
+            "@test:serial:sqlsrv"
         ],
         "test:phpstan": "phpstan analyse",
         "test": [

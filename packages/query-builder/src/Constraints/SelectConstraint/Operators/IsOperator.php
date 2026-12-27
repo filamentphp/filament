@@ -45,7 +45,10 @@ class IsOperator extends Operator
 
         $labels = $getLabels instanceof Closure ?
             Arr::wrap($this->evaluate($getLabels, [$valuesKey => $values])) :
-            Arr::only($constraint->getOptions(), Arr::wrap($values));
+            collect($constraint->getOptions())
+                ->mapWithKeys(fn (string | array $label, string $value): array => is_array($label) ? $label : [$value => $label])
+                ->only(Arr::wrap($values))
+                ->all();
 
         $joinedValues = Arr::join(
             $labels,

@@ -1,0 +1,130 @@
+{
+    "description": "Only the opted-in component may refresh, in its original page scope.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/record-updates",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "type": "section",
+                                    "key": "summary",
+                                    "realtime": {
+                                        "channel": "$any",
+                                        "scope": "$any"
+                                    }
+                                },
+                                {
+                                    "type": "text",
+                                    "key": "static",
+                                    "props": "$any"
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/record-updates",
+                "json": {
+                    "method": "filament:refreshSubject",
+                    "component": "summary",
+                    "arguments": { "scope": "$realtimeScope" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": {
+                        "$etc": true,
+                        "key": "summary",
+                        "type": "section",
+                        "realtime": { "channel": "$any", "scope": "$any" },
+                        "schema": [
+                            {
+                                "type": "text",
+                                "props": {
+                                    "$etc": true,
+                                    "content": "Published"
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/record-updates",
+                "json": {
+                    "method": "filament:authorizeRealtime",
+                    "component": "summary",
+                    "arguments": {
+                        "scope": "$realtimeScope",
+                        "socketId": "invalid"
+                    }
+                }
+            },
+            "response": { "status": 403 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/record-updates",
+                "json": {
+                    "method": "filament:refreshSubject",
+                    "component": "static",
+                    "arguments": { "scope": "$realtimeScope" }
+                }
+            },
+            "response": { "status": 404 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/record-updates",
+                "json": { "method": "refreshSubject", "component": "static" }
+            },
+            "response": { "status": 200, "json": { "result": "custom" } }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/record-updates?project=8",
+                "json": {
+                    "method": "filament:refreshSubject",
+                    "component": "summary",
+                    "arguments": { "scope": "$realtimeScope" }
+                }
+            },
+            "response": { "status": 404 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/record-updates",
+                "json": {
+                    "method": "filament:authorizeRealtime",
+                    "component": "summary",
+                    "arguments": { "scope": "wrong", "socketId": "42.7" }
+                }
+            },
+            "response": { "status": 404 }
+        }
+    ]
+}

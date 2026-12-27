@@ -1,0 +1,448 @@
+.fi-fo-file-upload-input-ctn {
+    @apply relative grid min-w-0 grid-cols-1;
+
+    container: fi-file-picker / inline-size;
+
+    & > [role='alert'] {
+        @apply px-3 py-2 wrap-anywhere;
+    }
+}
+
+.fi-fo-file-upload:not(.fi-fo-file-upload-avatar) .fi-fo-file-upload-input-ctn {
+    @apply rounded-fi;
+
+    background: var(--fi-control-bg);
+    outline: var(--fi-border-width) solid var(--fi-control-ring-color);
+    box-shadow: var(--fi-control-shadow);
+
+    &:has(.fi-fo-file-upload-dropzone:focus-within, [data-drag-accept]) {
+        outline-color: var(--fi-focus-ring-color);
+        box-shadow: 0 0 0 var(--fi-focus-halo-width) var(--fi-focus-halo-color);
+    }
+
+    &:has([data-drag-reject]) {
+        outline-color: var(--fi-danger-ring-color);
+    }
+}
+
+.fi-fo-file-upload[data-invalid]:not(.fi-fo-file-upload-avatar)
+    .fi-fo-file-upload-input-ctn,
+.fi-fo-file-upload.fi-fo-file-upload-avatar[data-invalid]
+    .fi-fo-file-upload-dropzone {
+    outline-color: var(--fi-danger-ring-color);
+}
+
+.fi-fo-file-upload-icon {
+    @apply rounded-fi text-fi-muted grid size-9 place-items-center;
+
+    background: var(--fi-track-fill);
+
+    & svg {
+        @apply size-5;
+    }
+}
+
+.fi-fo-file-upload-dropzone {
+    @apply rounded-fi text-fi-body text-fi-muted relative grid items-center gap-x-2.5 gap-y-0.5 px-3 py-2.5 wrap-anywhere;
+
+    grid-template-columns: auto 1fr auto auto;
+    min-height: var(--fi-control-min-height);
+
+    & .fi-fo-file-upload-icon {
+        @apply size-5 bg-transparent;
+
+        color: var(--fi-selected-indicator-color);
+    }
+
+    & .fi-fo-file-upload-limits,
+    & .fi-fo-file-upload-count {
+        @apply text-fi-caption text-pretty tabular-nums;
+    }
+
+    & .fi-fo-file-upload-count {
+        @apply text-fi-label rounded-full px-2 py-0.5;
+
+        background: var(--fi-track-fill);
+    }
+
+    @container fi-file-picker (width < 40rem) {
+        grid-template-columns: auto 1fr auto;
+
+        & .fi-fo-file-upload-limits {
+            @apply col-start-2 row-start-2;
+        }
+
+        & .fi-fo-file-upload-count {
+            @apply col-start-3 row-span-2 row-start-1;
+        }
+    }
+
+    @container fi-file-picker (width < 22rem) {
+        & .fi-fo-file-upload-drop-hint {
+            @apply hidden;
+        }
+
+        & .fi-fo-file-upload-limits {
+            @apply col-span-full;
+        }
+
+        & .fi-fo-file-upload-count {
+            @apply row-span-1;
+        }
+    }
+
+    & button {
+        @apply m-0 cursor-pointer border-0 bg-transparent p-0;
+
+        color: var(--fi-selected-indicator-color);
+        font: inherit;
+        font-weight: var(--font-weight-medium, 500);
+
+        &::after {
+            @apply absolute inset-0;
+
+            content: '';
+        }
+
+        &:hover {
+            @apply underline;
+        }
+
+        &:focus-visible {
+            outline: none;
+        }
+
+        &:disabled {
+            @apply text-fi-muted cursor-default no-underline;
+        }
+    }
+
+    &:hover:not([data-disabled]),
+    &[data-dragging] {
+        @apply text-fi-label;
+
+        background: var(--fi-hover-fill);
+    }
+
+    &[data-disabled] {
+        & .fi-fo-file-upload-icon {
+            @apply text-fi-muted;
+        }
+
+        background: var(--fi-control-disabled-bg);
+    }
+}
+
+/* Files or an error below the drop zone share the frame's bottom corners. */
+.fi-fo-file-upload-input-ctn > :not(:last-child) > .fi-fo-file-upload-dropzone {
+    @apply rounded-b-none;
+}
+
+.fi-fo-file-upload-list {
+    @apply m-0 grid list-none p-0;
+
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.fi-fo-file-upload-item {
+    @apply text-fi-text text-fi-tight flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2;
+
+    container: fi-file-item / inline-size;
+    border-top: var(--fi-border-width) solid var(--fi-divider-color);
+    background: var(--fi-surface-bg);
+
+    &:last-child {
+        @apply rounded-b-fi;
+    }
+
+    &[data-moving] {
+        outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+        box-shadow: 0 0 0 var(--fi-focus-halo-width) var(--fi-focus-halo-color);
+    }
+
+    &[data-dragging]:not([data-drag-preview]) {
+        @apply isolate;
+
+        /* Keep the surface opaque while another row slides past it. */
+        &
+            > :not(
+                .fi-fo-file-upload-item-local,
+                .fi-fo-file-upload-item-transfer
+            ),
+        &
+            > :is(
+                .fi-fo-file-upload-item-local,
+                .fi-fo-file-upload-item-transfer
+            )
+            > * {
+            opacity: var(--fi-opacity-disabled);
+        }
+    }
+
+    &[data-drag-preview] {
+        box-shadow: var(--fi-overlay-shadow);
+    }
+
+    & .fi-fo-file-upload-item-remove:hover {
+        @apply text-fi-danger;
+    }
+
+    & button,
+    & a {
+        @apply rounded-fi text-fi-label inline-flex min-h-9 min-w-9 cursor-pointer items-center justify-center border-0 bg-transparent px-1.5 py-0 no-underline;
+
+        font: inherit;
+        font-weight: var(--font-weight-medium, 500);
+
+        @media (pointer: coarse) {
+            @apply min-h-11 min-w-11;
+        }
+
+        &:hover {
+            @apply bg-fi-hover;
+        }
+
+        &:focus-visible {
+            outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+        }
+
+        &:disabled {
+            @apply cursor-default bg-transparent;
+
+            opacity: var(--fi-opacity-disabled);
+        }
+    }
+
+    & .fi-fo-file-upload-item-handle {
+        @apply text-fi-muted -ms-2 cursor-grab touch-none select-none;
+
+        &:hover,
+        &[data-open] {
+            @apply bg-fi-hover text-fi-text;
+        }
+
+        &:active {
+            @apply cursor-grabbing;
+        }
+    }
+
+    @container fi-file-picker (width < 22rem) {
+        @apply px-2;
+    }
+
+    @container fi-file-item (width < 21rem) {
+        & .fi-fo-file-upload-item-handle,
+        & .fi-fo-file-upload-item-actions > :is(a, button) {
+            @apply min-h-9 min-w-8 px-1;
+        }
+    }
+}
+
+.fi-fo-file-upload-item-actions {
+    @apply ms-auto -me-1 flex max-w-full flex-wrap items-center;
+
+    &:empty {
+        @apply hidden;
+    }
+}
+
+.fi-dropdown-panel.fi-fo-file-upload-item-menu {
+    @apply p-fi-option-list w-max min-w-36;
+
+    & [role='menuitem'] {
+        @apply rounded-fi-option p-fi-item text-fi-tight flex cursor-pointer items-center;
+
+        min-height: var(--fi-control-min-height);
+
+        &[data-highlighted] {
+            @apply bg-fi-hover;
+        }
+
+        &:focus-visible {
+            outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+        }
+
+        &[data-disabled] {
+            @apply text-fi-muted cursor-default;
+        }
+    }
+}
+
+.fi-fo-file-upload-item-info {
+    @apply relative grid min-w-0 flex-1 grid-cols-1 wrap-anywhere;
+
+    flex-basis: min(5.5rem, 100%);
+
+    & bdi {
+        font-weight: var(--font-weight-medium, 500);
+    }
+
+    & span {
+        @apply text-fi-muted text-fi-caption col-start-1 tabular-nums;
+    }
+
+    & a {
+        @apply text-fi-label underline underline-offset-2;
+    }
+
+    & [role='alert'] {
+        @apply text-fi-danger;
+    }
+
+    & progress {
+        @apply absolute start-0 top-full h-1 w-full min-w-0;
+
+        accent-color: var(--fi-selected-indicator-color);
+    }
+}
+
+.fi-fo-file-upload-item-preview {
+    @apply rounded-fi size-9 object-cover;
+}
+
+.fi-fo-file-upload-item-media {
+    @apply rounded-fi max-h-48 w-60 max-w-full;
+}
+
+.fi-fo-file-upload-item-local {
+    @apply contents;
+}
+
+.fi-fo-file-upload-item:has(> [data-text-only]) {
+    @apply py-1;
+
+    & .fi-fo-file-upload-item-info {
+        @apply flex flex-wrap items-baseline gap-x-2;
+    }
+}
+
+.fi-fo-file-upload-item-transfer {
+    @apply flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1;
+
+    /* Ghost buttons, shorter than the row's file actions and paired closely. The last one reaches into the row's padding so its label lines up with the edge. */
+    & > button {
+        @apply min-h-7 px-1.5;
+
+        @media (pointer: coarse) {
+            @apply min-h-11;
+        }
+
+        & + button {
+            @apply -ms-1.5;
+        }
+
+        &:last-child {
+            @apply -me-1.5;
+        }
+    }
+
+    .fi-fo-file-upload-item-info ~ & {
+        @apply mt-1 basis-full pt-2;
+
+        border-top: var(--fi-border-width) solid var(--fi-divider-color);
+    }
+}
+
+.fi-fo-file-upload[data-panel-layout='grid'] .fi-fo-file-upload-list {
+    @apply rounded-b-fi gap-3 p-3;
+
+    background: var(--fi-surface-bg);
+    border-top: var(--fi-border-width) solid var(--fi-divider-color);
+    grid-template-columns: repeat(auto-fill, minmax(min(16rem, 100%), 1fr));
+}
+
+/* The drag preview lives outside the field. */
+.fi-fo-file-upload-item[data-grid] {
+    @apply content-start border-0 p-0;
+
+    &:not(:has(> .fi-fo-file-upload-item-info))
+        > .fi-fo-file-upload-item-transfer {
+        @apply contents;
+    }
+
+    & .fi-fo-file-upload-item-preview,
+    & .fi-fo-file-upload-item-media {
+        @apply order-first;
+    }
+
+    & .fi-fo-file-upload-item-preview {
+        @apply mb-1 aspect-square h-auto w-full object-contain;
+
+        background: var(--fi-track-fill);
+    }
+}
+
+.fi-fo-file-upload.fi-fo-file-upload-avatar {
+    & .fi-fo-file-upload-input-ctn {
+        @apply flex flex-wrap items-center gap-x-5 gap-y-1;
+    }
+
+    & [data-slot='file-input'] {
+        @apply min-w-0 self-start;
+    }
+
+    & .fi-fo-file-upload-list {
+        @apply min-w-0 flex-1 basis-64;
+    }
+
+    & .fi-fo-file-upload-input-ctn > [role='alert'] {
+        @apply order-last basis-full p-0;
+    }
+
+    & .fi-fo-file-upload-dropzone {
+        @apply min-h-14 grid-cols-[auto_1fr_auto] gap-x-3 p-0;
+
+        outline: var(--fi-focus-width) solid transparent;
+
+        & .fi-fo-file-upload-placeholder {
+            @apply self-end;
+        }
+
+        & .fi-fo-file-upload-limits {
+            @apply col-span-1 col-start-2 row-start-2 self-start;
+        }
+
+        & .fi-fo-file-upload-count {
+            @apply col-start-3 row-span-2 row-start-1;
+        }
+
+        &:hover,
+        &[data-disabled] {
+            @apply bg-transparent;
+        }
+
+        &:focus-within,
+        &[data-dragging] {
+            outline-color: var(--fi-focus-ring-color);
+            outline-offset: var(--fi-focus-offset);
+        }
+
+        &[data-drag-reject] {
+            outline-color: var(--fi-danger-ring-color);
+        }
+    }
+
+    & .fi-fo-file-upload-dropzone .fi-fo-file-upload-icon {
+        @apply text-fi-muted row-span-2 size-14 self-start rounded-full;
+
+        background: var(--fi-track-fill);
+    }
+
+    & .fi-fo-file-upload-icon svg {
+        @apply size-6;
+    }
+
+    & .fi-fo-file-upload-item-preview {
+        @apply pointer-events-none absolute start-0 top-0 size-14 rounded-full;
+    }
+
+    & img.fi-fo-file-upload-item-preview {
+        background: var(--fi-surface-bg);
+    }
+
+    & .fi-fo-file-upload-item {
+        @apply border-0 bg-transparent p-0;
+
+        container: none;
+    }
+}

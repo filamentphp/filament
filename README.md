@@ -36,7 +36,7 @@ The [draft Filament specification](specification/README.md) describes the intend
 
 ## Contributing
 
-Please see our [contributing guide](https://filamentphp.com/docs/5.x/introduction/contributing).
+See our [contributing guide](https://filamentphp.com/docs/5.x/introduction/contributing) and [how to run checks locally](CONTRIBUTING.md).
 
 ## Need Help?
 

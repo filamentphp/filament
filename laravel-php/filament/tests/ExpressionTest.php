@@ -2,11 +2,11 @@
 
 use Filament\Context;
 use Filament\Expression;
-use Filament\Forms\State;
+use Filament\Forms\FormState;
 use Illuminate\Http\Request;
 
 it('evaluates state comparisons and membership with JSON types', function (): void {
-    $context = new Context(Request::create('/'), new State([
+    $context = new Context(Request::create('/'), new FormState([
         'count' => 1,
         'same' => 1.0,
         'choices' => ['phone', 'email'],
@@ -27,7 +27,7 @@ it('evaluates state comparisons and membership with JSON types', function (): vo
 });
 
 it('compares literal and state operands with `is()` and `isNot()`', function (): void {
-    $context = new Context(Request::create('/'), new State(['count' => 1, 'same' => 1.0, 'text' => '1']));
+    $context = new Context(Request::create('/'), new FormState(['count' => 1, 'same' => 1.0, 'text' => '1']));
 
     expect(Expression::state('count')->is(Expression::value(1.0))->evaluate($context))->toBeTrue()
         ->and(Expression::value(1)->is(Expression::state('same'))->evaluate($context))->toBeTrue()
@@ -47,7 +47,7 @@ it('rejects completed expressions as `is()` and `isNot()` arguments', function (
 });
 
 it('negates JSON membership with `isNotIn()` for scalar and list operands', function (): void {
-    $context = new Context(Request::create('/'), new State(['choices' => ['phone', 'email']]));
+    $context = new Context(Request::create('/'), new FormState(['choices' => ['phone', 'email']]));
 
     expect(Expression::value(1)->isNotIn(['1', true])->evaluate($context))->toBeTrue()
         ->and(Expression::value(1)->isNotIn([1.0])->evaluate($context))->toBeFalse()
@@ -78,7 +78,7 @@ it('compares nested objects by own keys and lists positionally in both direction
 });
 
 it('compares numbers using browser float precision', function (): void {
-    $context = new Context(Request::create('/'), new State(['large' => 9007199254740993]));
+    $context = new Context(Request::create('/'), new FormState(['large' => 9007199254740993]));
 
     expect(Expression::value(9007199254740993)->is(9007199254740992)->evaluate($context))->toBeTrue()
         ->and(Expression::state('large')->is(9007199254740992)->evaluate($context))->toBeTrue()
@@ -274,7 +274,7 @@ it('serializes every operation to the shared expression tree', function (): void
 
 it('resolves relative paths without mutating expressions reused in other containers', function (): void {
     $expression = Expression::state('../name')->is(Expression::state('/name'));
-    $state = new State(['name' => 'Root', 'contact' => ['name' => 'Contact', 'address' => []]]);
+    $state = new FormState(['name' => 'Root', 'contact' => ['name' => 'Contact', 'address' => []]]);
     $context = new Context(Request::create('/'), $state, 'contact.address');
 
     expect($expression->toArray('contact.address'))->toBe(['eq' => [['state' => 'contact.name'], ['state' => 'name']]])
@@ -321,7 +321,7 @@ it('eagerly snapshots JSON literals and preserves objects versus lists on every 
 
 it('normalizes state as browser JSON without mutating the state owner', function (): void {
     $object = (object) ['nested' => (object) ['enabled' => true]];
-    $state = new State(['object' => $object, 'method' => ExpressionTestBackedValue::Email]);
+    $state = new FormState(['object' => $object, 'method' => ExpressionTestBackedValue::Email]);
     $context = new Context(Request::create('/'), $state);
     $result = Expression::state('object')->evaluate($context);
     $result->nested->enabled = false;
@@ -346,7 +346,7 @@ it('rejects invalid JSON eagerly in literals and when read from state', function
             ->and(fn () => Expression::when(Expression::value(false)->isTrue(), then: $invalid, otherwise: null))->toThrow(JsonException::class)
             ->and(fn () => Expression::switch(Expression::value(null), cases: [[$invalid, null]], otherwise: null))->toThrow(JsonException::class)
             ->and(fn () => Expression::switch(Expression::value(null), cases: [[null, $invalid]], otherwise: null))->toThrow(JsonException::class)
-            ->and(fn () => Expression::state('invalid')->evaluate($context->at(new State(['invalid' => $invalid]))))->toThrow(JsonException::class);
+            ->and(fn () => Expression::state('invalid')->evaluate($context->at(new FormState(['invalid' => $invalid]))))->toThrow(JsonException::class);
     }
 
     expect(fn () => Expression::value(1)->isGreaterThan(INF))->toThrow(JsonException::class)

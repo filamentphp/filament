@@ -3,6 +3,14 @@
     "steps": [
         {
             "request": {
+                "method": "GET",
+                "path": "/admin/persistence",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": { "status": 200 }
+        },
+        {
+            "request": {
                 "method": "POST",
                 "path": "/admin/persistence",
                 "json": {
@@ -42,6 +50,7 @@
                 "json": {
                     "component": "edit",
                     "method": "submit",
+                    "editBaseline": "$editBaseline",
                     "state": { "headline": "Updated", "id": 10 }
                 }
             },
@@ -49,6 +58,7 @@
                 "status": 200,
                 "json": {
                     "submitted": {
+                        "editBaseline": "$any",
                         "state": { "headline": "Updated" },
                         "schema": [
                             { "$etc": true },

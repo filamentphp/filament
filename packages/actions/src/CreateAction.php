@@ -41,14 +41,14 @@ class CreateAction extends Action
     {
         parent::setUp();
 
-        $this->label(fn (): string => __('filament-actions::create.single.label', ['label' => $this->getModelLabel()]));
+        $this->label(static fn (CreateAction $action): string => __('filament-actions::create.single.label', ['label' => $action->getModelLabel()]));
 
-        $this->modalHeading(fn (): string => __('filament-actions::create.single.modal.heading', ['label' => $this->getTitleCaseModelLabel()]));
+        $this->modalHeading(static fn (CreateAction $action): string => __('filament-actions::create.single.modal.heading', ['label' => $action->getTitleCaseModelLabel()]));
 
         $this->modalSubmitActionLabel(__('filament-actions::create.single.modal.actions.create.label'));
 
-        $this->extraModalFooterActions(function (): array {
-            return $this->canCreateAnother() ? [$this->getCreateAnotherAction()] : [];
+        $this->extraModalFooterActions(static function (CreateAction $action): array {
+            return $action->canCreateAnother() ? [$action->getCreateAnotherAction()] : [];
         });
 
         $this->successNotificationTitle(__('filament-actions::create.single.notifications.created.title'));
@@ -57,17 +57,17 @@ class CreateAction extends Action
 
         $this->record(null);
 
-        $this->action(function (array $arguments, Schema $schema): void {
+        $this->action(static function (CreateAction $action, array $arguments, Schema $schema): void {
             if ($arguments['another'] ?? false) {
-                $preserveRawState = $this->evaluate($this->preserveFormDataWhenCreatingAnotherUsing, [
+                $preserveRawState = $action->evaluate($action->preserveFormDataWhenCreatingAnotherUsing, [
                     'data' => $schema->getRawState(),
                 ]) ?? [];
             }
 
-            $model = $this->getModel();
+            $model = $action->getModel();
 
-            $record = $this->process(function (array $data, HasActions & HasSchemas $livewire) use ($model): Model {
-                $relationship = $this->getRelationship();
+            $record = $action->process(static function (CreateAction $action, array $data, HasActions & HasSchemas $livewire) use ($model): Model {
+                $relationship = $action->getRelationship();
 
                 $pivotData = [];
 
@@ -106,22 +106,22 @@ class CreateAction extends Action
                 return $record;
             });
 
-            $this->record($record);
+            $action->record($record);
             $schema->model($record)->saveRelationships();
 
             if ($arguments['another'] ?? false) {
-                if ($this->shouldForceRenderAfterCreateAnother()) {
-                    $livewire = $this->getLivewire();
+                if ($action->shouldForceRenderAfterCreateAnother()) {
+                    $livewire = $action->getLivewire();
 
                     if (method_exists($livewire, 'forceRender')) {
                         $livewire->forceRender();
                     }
                 }
 
-                $this->callAfter();
-                $this->sendSuccessNotification();
+                $action->callAfter();
+                $action->sendSuccessNotification();
 
-                $this->record(null);
+                $action->record(null);
 
                 // Ensure that the form record is anonymized so that relationships aren't loaded.
                 $schema->model($model);
@@ -139,12 +139,12 @@ class CreateAction extends Action
 
                 $schema->dispatchClientSideStateReset();
 
-                $this->halt();
+                $action->halt();
 
                 return;
             }
 
-            $this->success();
+            $action->success();
         });
     }
 
@@ -154,7 +154,7 @@ class CreateAction extends Action
     public function preserveFormDataWhenCreatingAnother(array | Closure | null $fields): static
     {
         $this->preserveFormDataWhenCreatingAnotherUsing = is_array($fields) ?
-            fn (array $data): array => Arr::only($data, $fields) :
+            static fn (array $data): array => Arr::only($data, $fields) :
             $fields;
 
         return $this;
@@ -186,7 +186,7 @@ class CreateAction extends Action
      */
     public function disableCreateAnother(bool | Closure $condition = true): static
     {
-        $this->createAnother(fn (CreateAction $action): bool => ! $action->evaluate($condition));
+        $this->createAnother(static fn (CreateAction $action): bool => ! $action->evaluate($condition));
 
         return $this;
     }

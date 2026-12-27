@@ -6,4 +6,6 @@ return [
 
     'label' => 'Chargement…',
 
+    'error' => 'Chargement impossible.',
+
 ];

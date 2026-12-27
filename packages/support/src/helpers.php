@@ -28,8 +28,10 @@ use Illuminate\Support\Str;
 use Illuminate\Translation\MessageSelector;
 use Illuminate\View\ComponentAttributeBag;
 use Illuminate\View\ComponentSlot;
+use IntlChar;
 use ReflectionClass;
 use Throwable;
+use WeakMap;
 
 if (! function_exists('Filament\Support\encode_key_segments')) {
     function encode_key_segments(string ...$segments): string
@@ -86,6 +88,21 @@ if (! function_exists('Filament\Support\locale_has_pluralization')) {
     }
 }
 
+if (! function_exists('Filament\Support\lcfirst_preserving_acronyms')) {
+    /**
+     * @internal This function is only to be used internally by Filament and is subject to change at any time. Please do not use this function in your own code.
+     */
+    function lcfirst_preserving_acronyms(string $value): string
+    {
+        $secondCharacter = mb_substr($value, 1, 1, 'UTF-8');
+
+        // Keep leading acronyms like `URL` and `VAT number` intact.
+        return ($secondCharacter !== '') && IntlChar::isUUppercase($secondCharacter)
+            ? $value
+            : Str::lcfirst($value);
+    }
+}
+
 if (! function_exists('Filament\Support\ucwords_for_locale')) {
     /**
      * @internal This function is only to be used internally by Filament and is subject to change at any time. Please do not use this function in your own code.
@@ -95,7 +112,7 @@ if (! function_exists('Filament\Support\ucwords_for_locale')) {
         $language = strtolower(Str::before(str_replace('-', '_', $locale ?? app()->getLocale()), '_'));
 
         // Turkish and Azerbaijani capitalize `i` as `İ`, which `mb_strtoupper()` does not do.
-        if (in_array($language, ['az', 'tr'])) {
+        if (in_array($language, ['az', 'tr'], true)) {
             // The `Str::ucwords()` macro on older Laravel versions only separates words at spaces.
             $wordSeparators = (new ReflectionClass(Str::class))->hasMethod('ucwords') ? " \t\r\n\f\v" : ' ';
 
@@ -191,7 +208,19 @@ if (! function_exists('Filament\Support\is_app_url')) {
 
         $urlHost = parse_url($url, PHP_URL_HOST);
 
-        return (! $urlHost) || $urlHost === request()->getHost();
+        if (! $urlHost) {
+            return true;
+        }
+
+        // A table can render hundreds of links, and `getHost()` checks the trusted
+        // proxies on every call, so the host is only resolved once per request.
+        /** @var ?WeakMap<Request, string> $requestHosts */
+        static $requestHosts = null;
+        $requestHosts ??= new WeakMap;
+
+        $request = request();
+
+        return $urlHost === ($requestHosts[$request] ??= $request->getHost());
     }
 }
 

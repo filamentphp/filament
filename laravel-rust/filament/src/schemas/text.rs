@@ -1,0 +1,386 @@
+use std::borrow::Cow;
+use std::marker::PhantomData;
+use std::sync::Arc;
+
+use serde::Serialize;
+use serde_json::{Value, json};
+
+use super::{Component, CustomComponent};
+use crate::icon_size;
+use crate::props::{Prop, Props, non_empty};
+use crate::{Color, Context, FontFamily, FontWeight, HtmlString, IconPosition, IconSize, TextSize};
+
+/// Shows a paragraph of text.
+#[derive(Clone, Debug)]
+pub struct Text {
+    component: CustomComponent,
+    settings: Settings,
+}
+
+crate::component_builders!(Text);
+
+impl Text {
+    /// Creates text with the same content that [`content()`](Self::content) takes.
+    #[must_use]
+    pub fn new<Kind>(content: impl Into<TextContent<Kind>>) -> Self {
+        Self {
+            component: CustomComponent::new("text", ()),
+            settings: Settings {
+                content: content.into().0,
+                color: Color::Gray.into(),
+                size: None,
+                weight: None,
+                font_family: None,
+                badge: false.into(),
+                icon: None,
+                icon_position: None,
+                icon_size: None,
+                tooltip: None,
+                copyable: false.into(),
+                copy_message: None,
+            },
+        }
+    }
+
+    /// Sets plain text or an [`HtmlString`], or a closure that returns either from the [`Context`].
+    /// A string [`Expression`](crate::expression::Expression) follows the form's state in the browser.
+    /// Pass `""` to clear the content.
+    #[must_use]
+    pub fn content<Kind>(mut self, content: impl Into<TextContent<Kind>>) -> Self {
+        self.settings.content = content.into().0;
+        self
+    }
+
+    /// Sets the color: a [`Color`], a closure that works it out from the [`Context`],
+    /// or an [`Expression`](crate::expression::Expression) that the browser follows. Defaults to [`Color::Gray`].
+    #[must_use]
+    pub fn color(mut self, color: impl Into<Prop<Color>>) -> Self {
+        self.settings.color = color.into();
+        self
+    }
+
+    /// Sets the font size: a [`TextSize`], a closure, or an expression.
+    /// Without a size, ordinary text and badges use their shared typography defaults.
+    #[must_use]
+    pub fn size(mut self, size: impl Into<Prop<TextSize>>) -> Self {
+        self.settings.size = Some(size.into());
+        self
+    }
+
+    /// Sets the font weight: a [`FontWeight`], a closure, or an expression.
+    /// Without a weight, ordinary text and badges use their shared typography defaults.
+    #[must_use]
+    pub fn weight(mut self, weight: impl Into<Prop<FontWeight>>) -> Self {
+        self.settings.weight = Some(weight.into());
+        self
+    }
+
+    /// Sets the font family: a [`FontFamily`], a closure, or an expression.
+    /// Without a family, the text uses the panel's font.
+    #[must_use]
+    pub fn font_family(mut self, family: impl Into<Prop<FontFamily>>) -> Self {
+        self.settings.font_family = Some(family.into());
+        self
+    }
+
+    /// Sets whether the text appears as a noninteractive badge. Defaults to `false`.
+    #[must_use]
+    pub fn badge(mut self, badge: impl Into<Prop<bool>>) -> Self {
+        self.settings.badge = badge.into();
+        self
+    }
+
+    /// Sets the icon inside the badge: an icon name, such as a [`Heroicon`](crate::Heroicon),
+    /// a closure or an expression. Only a [`badge()`](Self::badge) shows it; plain text shows no
+    /// icon, as in Classic. Empty text removes it.
+    #[must_use]
+    pub fn icon(mut self, icon: impl Into<Prop<String>>) -> Self {
+        self.settings.icon = Some(icon.into());
+        self
+    }
+
+    /// Sets whether the badge's icon sits before or after the text: an [`IconPosition`], a
+    /// closure or an expression. Without a position, the icon sits before the text.
+    #[must_use]
+    pub fn icon_position(mut self, position: impl Into<Prop<IconPosition>>) -> Self {
+        self.settings.icon_position = Some(position.into());
+        self
+    }
+
+    /// Sets the badge icon's size: [`IconSize::Small`], [`IconSize::Medium`] or
+    /// [`IconSize::Large`], a closure or an expression. Rendering fails for another size.
+    #[must_use]
+    pub fn icon_size(mut self, size: impl Into<Prop<IconSize>>) -> Self {
+        self.settings.icon_size = Some(size.into());
+        self
+    }
+
+    /// Sets the tooltip shown on hover and focus: text, a closure or an expression.
+    #[must_use]
+    pub fn tooltip(mut self, tooltip: impl Into<Prop<String>>) -> Self {
+        self.settings.tooltip = Some(tooltip.into());
+        self
+    }
+
+    /// Sets whether clicking the text copies it: a `bool`, a closure or an expression.
+    /// Defaults to `false`.
+    #[must_use]
+    pub fn copyable(mut self, copyable: impl Into<Prop<bool>>) -> Self {
+        self.settings.copyable = copyable.into();
+        self
+    }
+
+    /// Sets the message shown after copying: text, a closure or an expression.
+    /// Without a message, the browser shows its default one.
+    #[must_use]
+    pub fn copy_message(mut self, message: impl Into<Prop<String>>) -> Self {
+        self.settings.copy_message = Some(message.into());
+        self
+    }
+}
+
+impl From<Text> for Component {
+    fn from(text: Text) -> Self {
+        let Text {
+            component,
+            settings,
+        } = text;
+
+        component.assert_leaf(&[]);
+
+        let component = if let Some(props) = settings.fixed() {
+            component.props(props)
+        } else {
+            let settings = Arc::new(settings);
+
+            component.props(move |context: Context| {
+                let settings = Arc::clone(&settings);
+
+                async move { settings.props(&context).await }
+            })
+        };
+
+        component.into()
+    }
+}
+
+impl From<&str> for Component {
+    fn from(text: &str) -> Self {
+        Text::new(text).into()
+    }
+}
+
+impl From<&String> for Component {
+    fn from(text: &String) -> Self {
+        text.as_str().into()
+    }
+}
+
+impl From<Cow<'_, str>> for Component {
+    fn from(text: Cow<'_, str>) -> Self {
+        text.into_owned().into()
+    }
+}
+
+impl From<String> for Component {
+    fn from(text: String) -> Self {
+        Text::new(text).into()
+    }
+}
+
+impl From<HtmlString> for Component {
+    fn from(html: HtmlString) -> Self {
+        Text::new(html).into()
+    }
+}
+
+/// A plain or HTML setting for text and legends. `Kind` is inferred.
+#[derive(Debug)]
+pub struct TextContent<Kind>(pub(super) Content, PhantomData<fn() -> Kind>);
+
+impl<T: Into<Prop<String>>> From<T> for TextContent<String> {
+    fn from(text: T) -> Self {
+        Self(Content::Plain(text.into()), PhantomData)
+    }
+}
+
+impl<T: Into<Prop<HtmlString>>> From<T> for TextContent<HtmlString> {
+    fn from(html: T) -> Self {
+        Self(Content::Html(html.into()), PhantomData)
+    }
+}
+
+#[derive(Clone, Debug)]
+pub(super) enum Content {
+    Plain(Prop<String>),
+    Html(Prop<HtmlString>),
+}
+
+impl Content {
+    pub(super) fn fixed(&self) -> Option<Value> {
+        Some(match self {
+            Self::Plain(text) => Value::String(text.value()?.clone()),
+            Self::Html(html) => json!(html.value()?),
+        })
+    }
+
+    pub(super) async fn render(
+        &self,
+        props: Props,
+        name: &str,
+        context: &Context,
+    ) -> laravel::Result<Props> {
+        match self {
+            Self::Plain(text) => props.prop(name, text, context).await,
+            Self::Html(html) => props.prop(name, html, context).await,
+        }
+    }
+}
+
+/// A text's settings, apart from those every component has.
+#[derive(Clone, Debug)]
+struct Settings {
+    content: Content,
+    color: Prop<Color>,
+    size: Option<Prop<TextSize>>,
+    weight: Option<Prop<FontWeight>>,
+    font_family: Option<Prop<FontFamily>>,
+    badge: Prop<bool>,
+    icon: Option<Prop<String>>,
+    icon_position: Option<Prop<IconPosition>>,
+    icon_size: Option<Prop<IconSize>>,
+    tooltip: Option<Prop<String>>,
+    copyable: Prop<bool>,
+    copy_message: Option<Prop<String>>,
+}
+
+impl Settings {
+    /// The icon, unless it's a fixed empty text, which is no icon.
+    fn icon(&self) -> Option<&Prop<String>> {
+        self.icon
+            .as_ref()
+            .filter(|icon| icon.value().is_none_or(|icon| !icon.is_empty()))
+    }
+
+    /// Whether the copy settings are sent: unless copying is a fixed `false`.
+    fn sends_copy(&self) -> bool {
+        self.copyable.value() != Some(&false)
+    }
+
+    /// The props when every setting is fixed. An unsupported icon size renders through
+    /// [`Settings::props`], which fails.
+    fn fixed(&self) -> Option<TextProps> {
+        #[expect(
+            clippy::option_option,
+            reason = "the outer `None` is a setting that isn't fixed, the inner one an unset setting"
+        )]
+        fn fixed<T: Clone + Send + 'static>(setting: Option<&Prop<T>>) -> Option<Option<T>> {
+            match setting {
+                Some(setting) => Some(Some(setting.value()?.clone())),
+                None => Some(None),
+            }
+        }
+
+        let icon_size = fixed(self.icon_size.as_ref())?;
+        icon_size::check_standard(&json!(icon_size), "text").ok()?;
+
+        let copy = if self.sends_copy() {
+            Some(CopyProps {
+                copyable: *self.copyable.value()?,
+                copy_message: fixed(self.copy_message.as_ref())?,
+            })
+        } else {
+            None
+        };
+
+        Some(TextProps {
+            content: self.content.fixed()?,
+            color: self.color.value()?.clone(),
+            size: fixed(self.size.as_ref())?,
+            weight: fixed(self.weight.as_ref())?,
+            badge: *self.badge.value()?,
+            font_family: fixed(self.font_family.as_ref())?,
+            icon: fixed(self.icon())?,
+            icon_position: fixed(self.icon_position.as_ref())?,
+            icon_size,
+            tooltip: fixed(self.tooltip.as_ref())?,
+            copy,
+        })
+    }
+
+    async fn props(&self, context: &Context) -> laravel::Result<Props> {
+        let props = Props::new()
+            .insert("size", None::<TextSize>)
+            .insert("weight", None::<FontWeight>);
+        let mut props = self
+            .content
+            .render(props, "content", context)
+            .await?
+            .prop("color", &self.color, context)
+            .await?
+            .prop("badge", &self.badge, context)
+            .await?;
+
+        if let Some(size) = &self.size {
+            props = props.prop("size", size, context).await?;
+        }
+        if let Some(weight) = &self.weight {
+            props = props.prop("weight", weight, context).await?;
+        }
+        if let Some(font_family) = &self.font_family {
+            props = props.prop("fontFamily", font_family, context).await?;
+        }
+        if let Some(icon) = self.icon() {
+            props = props.prop_map("icon", icon, context, non_empty).await?;
+        }
+        if let Some(icon_position) = &self.icon_position {
+            props = props.prop("iconPosition", icon_position, context).await?;
+        }
+        if let Some(icon_size) = &self.icon_size {
+            let resolved = icon_size::resolve_standard(icon_size, context, "text").await?;
+            props = props.resolved("iconSize", resolved, icon_size, context);
+        }
+        if let Some(tooltip) = &self.tooltip {
+            props = props.prop("tooltip", tooltip, context).await?;
+        }
+        if self.sends_copy() {
+            props = props.prop("copyable", &self.copyable, context).await?;
+            props = match &self.copy_message {
+                Some(message) => props.prop("copyMessage", message, context).await?,
+                None => props.insert("copyMessage", None::<String>),
+            };
+        }
+
+        Ok(props)
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct TextProps {
+    content: Value,
+    color: Color,
+    size: Option<TextSize>,
+    weight: Option<FontWeight>,
+    badge: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    font_family: Option<FontFamily>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    icon: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    icon_position: Option<IconPosition>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    icon_size: Option<IconSize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tooltip: Option<String>,
+    #[serde(flatten, skip_serializing_if = "Option::is_none")]
+    copy: Option<CopyProps>,
+}
+
+/// The copy settings, sent together once copying is configured.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CopyProps {
+    copyable: bool,
+    copy_message: Option<String>,
+}

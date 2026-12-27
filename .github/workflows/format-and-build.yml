@@ -4,6 +4,10 @@ on:
   push:
     branches:
       - 5.x
+    paths-ignore:
+      - '**/*.md'
+      - '.github/ISSUE_TEMPLATE/**'
+      - '.github/DISCUSSION_TEMPLATE/**'
 
 permissions:
   contents: read
@@ -72,7 +76,7 @@ jobs:
         with:
           php-version: 8.5
       - name: Set up Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           # Keep `.node-version` below 25: the Blade formatter's error cleanup uses recursive
           # rmdir, which Node 25 removed.
@@ -86,7 +90,11 @@ jobs:
         run: npm ci --ignore-scripts
       - name: Fix Neo UI lint and CSS issues
         working-directory: ui
-        run: npm ci --ignore-scripts && npm run lint:fix
+        # Type-aware lint resolves the stories' `@filament-hq/ui` imports through the Storybook's install.
+        run: |
+          npm ci --ignore-scripts
+          (cd storybook && npm ci --ignore-scripts && npm run postinstall)
+          npm run lint:fix
       - name: Run code style fixes
         # Prettier formats `ui/` and `conformance/` here too; Neo demos format separately below.
         run: composer cs
@@ -111,12 +119,13 @@ jobs:
         working-directory: laravel-rust
         run: |
           cargo fmt --manifest-path filament/Cargo.toml
-          cargo fmt --manifest-path demo/Cargo.toml
+          cargo fmt --all --manifest-path demo/Cargo.toml
       - name: Format Neo Laravel Go
         working-directory: laravel-go
         run: |
-          for module in filament demo; do
-            (cd "$module" && go tool -modfile=../tools/go.mod golangci-lint fmt && go tool -modfile=../tools/go.mod golangci-lint run --fix)
+          tools="$PWD/tools/go.mod"
+          for module in filament demo demo/packages/billing; do
+            (cd "$module" && go tool -modfile="$tools" golangci-lint fmt && go tool -modfile="$tools" golangci-lint run --fix)
           done
       - name: Format the Neo demo frontends
         run: |

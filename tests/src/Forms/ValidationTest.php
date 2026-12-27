@@ -1219,6 +1219,26 @@ describe('enum validation', function (): void {
 });
 
 describe('validation attributes', function (): void {
+    test('field validation attributes preserve leading acronyms and internal capitals', function (string $label, string $expected): void {
+        $field = Field::make('value')->label($label);
+
+        expect($field->getValidationAttribute())->toBe($expected);
+    })->with([
+        'trailing acronym' => ['Contract ID', 'contract ID'],
+        'leading acronym' => ['VAT number', 'VAT number'],
+        'uppercase Roman numeral' => ['AⅠ', 'AⅠ'],
+    ]);
+
+    test('single-character field labels work with `intl.use_exceptions` enabled', function (): void {
+        $previous = ini_set('intl.use_exceptions', '1');
+
+        try {
+            expect(Field::make('value')->label('X')->getValidationAttribute())->toBe('x');
+        } finally {
+            ini_set('intl.use_exceptions', $previous);
+        }
+    });
+
     test('fields with `Htmlable` labels use the default label for validation attribute', function (): void {
         $field = (new Field('user_name'))
             ->label(JsContent::make('dynamicLabel'));

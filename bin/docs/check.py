@@ -9,8 +9,10 @@ import urllib.parse
 
 repository = pathlib.Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else pathlib.Path(__file__).resolve().parents[2]
 areas = ("laravel-php", "laravel-rust", "laravel-go", "ui")
+implementations = areas[:3]
 issues = []
 pages = {}
+backend_pages = {}
 documentation = []
 link_pattern = re.compile(r"(?<!!)\[[^\]\n]*\]\((<[^>]+>|[^\s)]+)(?:\s+[\"'][^\n]*?[\"'])?\)")
 
@@ -44,6 +46,10 @@ for area in areas:
     if not files:
         issues.append(f"{area}/docs: no documentation pages found")
     documentation.extend(files)
+    if area in implementations:
+        for path in files:
+            page = path.relative_to(repository / area / "docs").as_posix()
+            backend_pages.setdefault(page, []).append(area)
 
 files = documentation + [
     path
@@ -53,6 +59,8 @@ files = documentation + [
 ]
 for path in files:
     relative = path.relative_to(repository).as_posix()
+    area = relative.split("/", 1)[0]
+    language = area.removeprefix("laravel-") if area in implementations else None
     source = path.read_text()
     if path in documentation:
         frontmatter = re.match(r"\A---[ \t]*\n(.*?)\n---[ \t]*(?:\n|$)", source, re.S)
@@ -89,6 +97,8 @@ for path in files:
             or not re.fullmatch(r"[A-Za-z_]\w*\(\)(?:\s+[A-Za-z_]\w*\(\))*", settings.get("methods", "").strip())
         ):
             issues.append(f"{relative}: invalid DynamicSetting attributes or self-closing tag")
+        elif language and settings["language"] != language:
+            issues.append(f'{relative}: DynamicSetting requires language="{language}"')
         else:
             # These are the component's documented implicit references.
             links.append("../forms/overview#field-callbacks")
@@ -115,6 +125,11 @@ for current, (relative, _, links) in pages.items():
             issues.append(f"{relative}: {href} -> missing page {target}")
         elif parsed.fragment and urllib.parse.unquote(parsed.fragment) not in pages[target][1]:
             issues.append(f"{relative}: {href} -> missing heading anchor")
+
+for page, present in sorted(backend_pages.items()):
+    for area in implementations:
+        if area not in present:
+            issues.append(f"{area}/docs/{page}: missing page that {', '.join(present)} has")
 
 for issue in issues:
     print(issue, file=sys.stderr)

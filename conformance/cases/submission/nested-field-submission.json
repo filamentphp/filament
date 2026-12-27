@@ -1,6 +1,48 @@
 {
-    "description": "What a field inside a repeater's item submits follows its own settings: `submitted(false)` leaves out a field in a section with a state path there, and an inner repeater with its items; `submitted_when_disabled()` from a closure reads the item's fields and submits the server's value, after `submit_using()`, whose closure also reads the item's fields; a repeater's `submit_using()` gets its items as a list; and a repeater that an expression hides submits the browser's items with `submitted_when_hidden(true)`.",
+    "description": "A repeater's submission respects nested field exclusions, disabled values and transformations. With hidden submission enabled, an expression-hidden repeater submits the browser's edits, while a server-hidden repeater with dynamic item schemas submits its original nested values.",
     "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/combinations",
+                "json": {
+                    "component": "nested_submission",
+                    "method": "submit",
+                    "state": {
+                        "show": "long",
+                        "note": "Edited",
+                        "rows": [],
+                        "extras": [],
+                        "tags": []
+                    },
+                    "updated": ["show", "note"]
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "errors": { "show": "$any" },
+                    "schema": [
+                        "$any",
+                        "$any",
+                        "$any",
+                        "$any",
+                        {
+                            "type": "text-entry",
+                            "props": { "$etc": true, "state": "Edited" }
+                        },
+                        {
+                            "$etc": true,
+                            "type": "text-input",
+                            "props": { "$etc": true, "name": "note" }
+                        },
+                        "$any",
+                        "$any"
+                    ]
+                }
+            }
+        },
         {
             "request": {
                 "method": "POST",
@@ -26,6 +68,11 @@
                         "rows.1.locked": "forged",
                         "extras": ["e"],
                         "extras.e.e": "extra",
+                        "teams": ["0"],
+                        "teams.0.name": "Edited",
+                        "teams.0.members": ["0"],
+                        "teams.0.members.0.name": "Edited",
+                        "note": "Edited",
                         "tags": ["t1", "t2"],
                         "tags.t1.t": "a",
                         "tags.t2.t": "b"
@@ -44,6 +91,16 @@
                             "$any",
                             "$any",
                             {
+                                "type": "text-entry",
+                                "props": { "$etc": true, "state": "Draft" }
+                            },
+                            {
+                                "$etc": true,
+                                "type": "text-input",
+                                "props": { "$etc": true, "name": "note" }
+                            },
+                            "$any",
+                            {
                                 "type": "text",
                                 "key": "nested_submission.received",
                                 "props": {
@@ -51,7 +108,7 @@
                                     "size": null,
                                     "weight": null,
                                     "badge": false,
-                                    "content": "extras.0.e: \"extra\", rows.0.code: \"keep\", rows.0.locked: \"FIRST\", rows.0.meta.kept: \"k0\", rows.0.name: \"Ada/keep\", rows.1.code: \"drop\", rows.1.meta.kept: \"k1\", rows.1.name: \"Bob/drop\", show: null, tags: \"2 items\""
+                                    "content": "extras.0.e: \"extra\", note: \"Edited\", rows.0.code: \"keep\", rows.0.locked: \"FIRST\", rows.0.meta.kept: \"k0\", rows.0.name: \"Ada/keep\", rows.1.code: \"drop\", rows.1.meta.kept: \"k1\", rows.1.name: \"Bob/drop\", show: null, tags: \"2 items\", teams.0.members.0.name: \"Ada\", teams.0.name: \"Engineering\""
                                 }
                             }
                         ]

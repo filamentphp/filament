@@ -8,6 +8,8 @@ return [
 
         'heading' => 'Notifications',
 
+        'unread_label' => 'Notification non lue',
+
         'actions' => [
 
             'clear' => [

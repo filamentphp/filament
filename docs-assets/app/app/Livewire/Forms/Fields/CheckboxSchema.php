@@ -9,6 +9,9 @@ use Filament\Schemas\Components\Group;
 
 class CheckboxSchema
 {
+    /**
+     * @return array<Group>
+     */
     public static function schema(): array
     {
         return [

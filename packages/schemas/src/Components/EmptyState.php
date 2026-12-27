@@ -62,9 +62,7 @@ class EmptyState extends Component implements HasEmbeddedView
     {
         $schema = parent::configureChildSchema($schema, $key);
 
-        if (in_array($key, [
-            static::FOOTER_SCHEMA_KEY,
-        ])) {
+        if ($key == static::FOOTER_SCHEMA_KEY) {
             $schema
                 ->inline()
                 ->embeddedInParentComponent();

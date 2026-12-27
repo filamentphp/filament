@@ -1,0 +1,26 @@
+{
+    "/api/studio/projects/{key}/actions/optional": {
+        "meta": ["input"],
+        "input": {
+            "type": "object",
+            "properties": { "name": { "type": "string", "minLength": 1, "maxLength": 80 } },
+            "required": ["name"],
+            "additionalProperties": false
+        },
+        "result": null
+    },
+    "/api/studio/projects/{key}/actions/rename": {
+        "meta": ["input", "readIdentifier"],
+        "input": {
+            "type": "object",
+            "properties": { "display_name": { "type": "string", "minLength": 1, "maxLength": 80 } },
+            "required": ["display_name"],
+            "additionalProperties": false
+        },
+        "result": {
+            "type": "object",
+            "properties": { "name": { "type": "string" } },
+            "required": ["name"]
+        }
+    }
+}

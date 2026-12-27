@@ -1,0 +1,11 @@
+/* Every tooltip, from `withTooltip()`, is a small raised card on the surface color. */
+.fi-tooltip {
+    @apply bg-fi-surface rounded-fi text-fi-tight px-3 py-2 wrap-anywhere;
+
+    max-inline-size: min(20rem, var(--available-width, 20rem));
+    color: var(--fi-text-color);
+    box-shadow: var(--fi-overlay-shadow);
+    outline: var(--fi-border-width) solid var(--fi-surface-ring-color);
+    /* It renders beside its trigger, so it doesn't take a value's font, such as monospace. */
+    font-family: var(--font-sans, ui-sans-serif, system-ui, sans-serif);
+}

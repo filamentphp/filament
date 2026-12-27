@@ -10,7 +10,7 @@ return [
 
         'modal' => [
 
-            'heading' => 'Відокремлено :label',
+            'heading' => 'Відокремити :label',
 
             'actions' => [
 

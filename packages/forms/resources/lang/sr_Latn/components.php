@@ -304,7 +304,7 @@ return [
             'svg' => [
 
                 'messages' => [
-                    'confirmation' => 'Obrađivanje SVG datoteka nije preporučljivo i može dovesti do gubitka kvaliteta kada se skalira.\nJeste li sigurni da želite nastaviti?',
+                    'confirmation' => "Obrađivanje SVG datoteka nije preporučljivo i može dovesti do gubitka kvaliteta kada se skalira.\nJeste li sigurni da želite nastaviti?",
                     'disabled' => 'Obrađivanje SVG datoteka je onemogućeno jer može dovesti do gubitka kvaliteta kada se skalira.',
                 ],
 

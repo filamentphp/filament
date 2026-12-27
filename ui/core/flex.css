@@ -1,0 +1,92 @@
+/* Stacked until the `from` breakpoint, where each one switches the variables to a row. */
+.fi-sc.fi-sc-flex {
+    --flex-direction: column;
+    --flex-items: normal;
+    --flex-justify: normal;
+    --flex-growable: 0 1 auto;
+    --flex-row-items: flex-start;
+    --flex-row-justify: flex-start;
+
+    display: flex;
+    flex-direction: var(--flex-direction);
+    align-items: var(--flex-items);
+    justify-content: var(--flex-justify);
+
+    &.fi-vertical-align-center {
+        --flex-row-items: center;
+    }
+
+    &.fi-vertical-align-end {
+        --flex-row-items: flex-end;
+    }
+
+    &.fi-align-center {
+        --flex-row-justify: center;
+    }
+
+    &.fi-align-end,
+    &.fi-align-right {
+        --flex-row-justify: flex-end;
+    }
+
+    &.fi-align-between,
+    &.fi-align-justify {
+        --flex-row-justify: space-between;
+    }
+
+    &.fi-from-default {
+        --flex-direction: row;
+        --flex-items: var(--flex-row-items);
+        --flex-justify: var(--flex-row-justify);
+        --flex-growable: 1 1 0%;
+    }
+
+    &.fi-from-sm {
+        @media (width >= 40rem) {
+            --flex-direction: row;
+            --flex-items: var(--flex-row-items);
+            --flex-justify: var(--flex-row-justify);
+            --flex-growable: 1 1 0%;
+        }
+    }
+
+    &.fi-from-md {
+        @media (width >= 48rem) {
+            --flex-direction: row;
+            --flex-items: var(--flex-row-items);
+            --flex-justify: var(--flex-row-justify);
+            --flex-growable: 1 1 0%;
+        }
+    }
+
+    &.fi-from-lg {
+        @media (width >= 64rem) {
+            --flex-direction: row;
+            --flex-items: var(--flex-row-items);
+            --flex-justify: var(--flex-row-justify);
+            --flex-growable: 1 1 0%;
+        }
+    }
+
+    &.fi-from-xl {
+        @media (width >= 80rem) {
+            --flex-direction: row;
+            --flex-items: var(--flex-row-items);
+            --flex-justify: var(--flex-row-justify);
+            --flex-growable: 1 1 0%;
+        }
+    }
+
+    &.fi-from-2xl {
+        @media (width >= 96rem) {
+            --flex-direction: row;
+            --flex-items: var(--flex-row-items);
+            --flex-justify: var(--flex-row-justify);
+            --flex-growable: 1 1 0%;
+        }
+    }
+
+    & > .fi-sc-item.fi-growable {
+        flex: var(--flex-growable);
+    }
+}

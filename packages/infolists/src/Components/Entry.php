@@ -137,7 +137,7 @@ class Entry extends Component
         foreach ($targets as $identifier => $target) {
             $entry = $this->getLivewire()->getSchemaComponent($target['entry']);
 
-            abort_unless(($entry instanceof Entry) && $entry->isStateLazyLoaded(), 403);
+            abort_unless(($entry instanceof self) && $entry->isStateLazyLoaded(), 403);
 
             $schema = $entry->getContainer();
 
@@ -298,10 +298,10 @@ class Entry extends Component
             $schema
                 ->inline()
                 ->embeddedInParentComponent()
-                ->modifyActionsUsing(fn (Action $action) => $action
+                ->modifyActionsUsing(static fn (Action $action) => $action
                     ->defaultSize(Size::Small)
                     ->defaultView(Action::LINK_VIEW))
-                ->modifyActionGroupsUsing(fn (ActionGroup $actionGroup) => $actionGroup->defaultSize(Size::Small));
+                ->modifyActionGroupsUsing(static fn (ActionGroup $actionGroup) => $actionGroup->defaultSize(Size::Small));
         }
 
         return $schema;

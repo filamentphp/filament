@@ -32,10 +32,14 @@ impl Input<'_> {
         })
     }
 
-    fn wrote(&self, path: &str) -> bool {
+    pub(super) fn wrote(&self, path: &str) -> bool {
         matches!(self, Self::State { state, .. }
             if matches!(self.last_write(path), Some(StateWrite::Explicit(_)))
                 && get_path(&state.snapshot(), path).is_some())
+    }
+
+    pub(super) fn implicit(&self, path: &str) -> bool {
+        matches!(self.last_write(path), Some(StateWrite::Implicit(_)))
     }
 
     /// A hook can reveal a mapping or rebuild a row with only its selector.
@@ -63,7 +67,7 @@ impl Input<'_> {
         if field.base().has_relationship() {
             // A hidden helper may have placed a default at this path. A partial
             // write also creates a list, but doesn't replace the browser's rows.
-            if !matches!(self.last_write(path), Some(StateWrite::Implicit(_)))
+            if !self.implicit(path)
                 && before
                     .fields_at(path)
                     .any(|(_, field)| field.base().has_relationship())
@@ -139,25 +143,28 @@ impl Input<'_> {
         }
     }
 
-    fn value(&self, field: &dyn Field, path: &str) -> Option<Value> {
-        match self {
+    fn value(&self, field: &dyn Field, path: &str) -> laravel::Result<Option<Value>> {
+        Ok(match self {
             Self::State { state, .. } => {
                 // When the parent changed, the browser's list belongs to the old
                 // owner. Load the new owner's rows before applying child writes.
-                if field.base().has_relationship()
-                    && matches!(self.last_write(path), Some(StateWrite::Implicit(_)))
-                {
-                    return None;
+                if field.base().has_relationship() && self.implicit(path) {
+                    return Ok(None);
                 }
-                let value = get_path(&state.snapshot(), path)?.clone();
+                let Some(value) = get_path(&state.snapshot(), path).cloned() else {
+                    return Ok(None);
+                };
                 if field.item_schema().is_none() {
-                    return Some(value);
+                    return Ok(Some(value));
                 }
                 // A hook may have set rows before their field appeared. Key them for child lookups.
-                let value = keyed_items(value.clone()).map_or(value, |items| {
-                    state.set(path, items.clone());
-                    items
-                });
+                let value = match written_items(field, value.clone())? {
+                    Some(items) => {
+                        state.set(path, items.clone());
+                        items
+                    }
+                    None => value,
+                };
                 Some(if field.item_identity().is_some() {
                     field.item_skeleton(&value)
                 } else {
@@ -182,7 +189,7 @@ impl Input<'_> {
                 _ if field.item_schema().is_some() => Value::Array(Vec::new()),
                 _ => value.clone(),
             }),
-        }
+        })
     }
 }
 
@@ -196,6 +203,10 @@ impl Form {
         clippy::too_many_arguments,
         reason = "protected sources normalize without reapplying fill callbacks"
     )]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "each pass reserves supplied rows and resolves defaults against the same budget"
+    )]
     async fn fill_missing(
         &self,
         context: &Context,
@@ -204,21 +215,36 @@ impl Form {
         convert: bool,
         browser: bool,
         input: Option<Input<'_>>,
-        mut source: impl FnMut(&Tree, usize, &dyn Field, &str) -> Option<Value> + Send,
+        shape: Option<&FormState>,
+        mut source: impl FnMut(&Tree, usize, &dyn Field, &str) -> laravel::Result<Option<Value>> + Send,
         protected: Option<&BTreeMap<String, Value>>,
     ) -> laravel::Result<Arc<Tree>> {
-        let form_max = self.max_items.resolve(context).await?;
-        let mut total = 0;
-        let mut helper_counts = BTreeMap::new();
+        let form_max = self.max_items_for_processing.resolve(context).await?;
+        let mut helpers = HashSet::new();
         let mut filled = Map::new();
         let mut filled_items = Vec::<String>::new();
 
         for _ in 0..RESOLVE_LIMIT {
             let state = FormState::new(values.clone());
             let tree = self.tree(context, key, &state).await?;
+            // Resolve a live schema against the draft's controls, matching rows by
+            // selector. The actual comparison values always come from the fill below.
+            let tree = if let Some(shape) = shape {
+                let controls = shape.snapshot();
+                for (_, field, path) in tree.state_fields() {
+                    if field.item_schema().is_none()
+                        && let Ok(Some(value)) = initial_value(&tree, &controls, values, path)
+                    {
+                        state.set(path, value.clone());
+                    }
+                }
+                self.tree(context, key, &state).await?
+            } else {
+                tree
+            };
             let loaded = match (convert, &self.persistence) {
                 (true, Some(persistence)) => {
-                    (persistence.load)(context.with_state(values.clone()), self.schema.clone())
+                    (persistence.load)(context.with_state(state.snapshot()), self.schema.clone())
                         .await?
                 }
                 _ => Value::Null,
@@ -230,6 +256,8 @@ impl Form {
             // the source has them.
             let mut missing = Vec::new();
             let mut replaced = HashSet::new();
+            let mut total = 0_usize;
+            let mut reserved = 0_usize;
 
             for (index, field, path) in tree.state_fields() {
                 // An earlier pass may have placed a helper's default or stripped the
@@ -238,10 +266,7 @@ impl Form {
                 if !replaced.is_empty() && within(path, &replaced) {
                     continue;
                 }
-                if field.base().has_relationship()
-                    && let Some(count) = helper_counts.remove(path)
-                {
-                    total -= count;
+                if field.base().has_relationship() && helpers.remove(path) {
                     replaced.insert(path.to_owned());
                 }
                 if replaced.contains(path) || get_path(values, path).is_none() {
@@ -250,7 +275,7 @@ impl Form {
                     let value = if from_fill {
                         get_path(&filled, path).cloned()
                     } else {
-                        source(&tree, index, field, path)
+                        source(&tree, index, field, path)?
                             .or_else(|| loaded.and_then(|values| get_path(values, path)).cloned())
                     };
                     let filling = convert || from_fill || value.is_none();
@@ -258,13 +283,16 @@ impl Form {
                     let value = if value.is_none() && self.persistence.is_some() {
                         if let Some(relationship) = &field.base().relationship {
                             relationship.load_items(&tree, index, context).await?
-                        } else if let Some(attribute) = &field.base().attribute
+                        } else if field.base().has_attribute()
                             && (field.item_schema().is_none()
                                 || convert
                                 || from_fill
                                 || tree.path_from_server(path, context, &state).await?)
                         {
-                            attribute.read(&tree.at_owner(context, index))?
+                            field
+                                .base()
+                                .read_attribute(&tree.at_owner(context, index))
+                                .await?
                         } else {
                             None
                         }
@@ -276,7 +304,17 @@ impl Form {
                         set_path(values, path, value.clone());
                     }
 
-                    missing.push((index, field, path, filling, value));
+                    // Reserve supplied rows even when a sibling's default comes first.
+                    let supplied = value
+                        .as_ref()
+                        .map_or(0, |value| field.supplied_item_count(value));
+                    reserved += supplied;
+                    missing.push((index, field, path, filling, value, supplied));
+                } else if field.item_schema().is_some()
+                    && let Some(Value::Object(items)) = get_path(values, path)
+                {
+                    // Earlier passes and restored protected state already occupy these rows.
+                    total += items.len();
                 }
             }
 
@@ -287,16 +325,29 @@ impl Form {
 
             let placed = FormState::new(values.clone());
 
-            for (index, field, path, filling, value) in missing {
+            for (index, field, path, filling, value, supplied) in missing {
+                reserved -= supplied;
                 let here = tree.at(context, index);
                 // Custom defaults already use their browser representation unless a fill
                 // callback transforms them, so preserve their existing conversion contract.
                 let normalize = filling && (value.is_some() || field.base().fill_using.is_some());
-                let mut value = fill_value(field, &here, &placed, value, filling).await?;
+                let max = if field.item_schema().is_some() {
+                    tree.max_items_for_processing_at(context, path).await?
+                } else {
+                    0
+                };
+                // Only defaults must leave room for raw supplied rows. Supplied rows
+                // themselves count after their fill callbacks may have reduced them.
+                let check_default = |count| {
+                    let total = (total + reserved).saturating_add(count);
+                    check_items(path, key, count, max, total, form_max, browser)
+                };
+                let mut value =
+                    fill_value(field, &here, &placed, value, filling, check_default).await?;
                 if filling && field.item_schema().is_some() {
                     // Keep transformed item values as the source for descendants, before
                     // the working state drops everything except their keys and identities.
-                    value = keyed(value, field.simple_item());
+                    value = keyed(field.filled_items(value)?, field.simple_item());
                     Input::overlay_items(input, field, path, &mut value);
                     set_path(&mut filled, path, value.clone());
                     filled_items.push(path.to_owned());
@@ -313,10 +364,9 @@ impl Form {
                     && let Value::Object(items) = &value
                 {
                     if self.persistence.is_some() && !field.base().has_relationship() {
-                        helper_counts.insert(path.to_owned(), items.len());
+                        helpers.insert(path.to_owned());
                     }
                     total += items.len();
-                    let max = tree.max_items_at(context, path).await?;
                     check_items(path, key, items.len(), max, total, form_max, browser)?;
                 }
 
@@ -328,9 +378,59 @@ impl Form {
         Err(unstable(key))
     }
 
+    /// Resolve the live schema using the draft's display controls, but always fill mapped
+    /// values and membership from the authorized records, not from the submitted values.
+    pub(super) async fn edit_state(
+        &self,
+        context: &Context,
+        key: &str,
+        draft: &FormState,
+        tree: &Tree,
+    ) -> laravel::Result<(FormState, Arc<Tree>)> {
+        if self.persistence.is_none() || !tree.entries.iter().any(|entry| entry.dynamic) {
+            let state = self.initial_state(context, key).await?;
+            let tree = self.tree(context, key, &state).await?;
+            return Ok((state, tree));
+        }
+        let persistence = self.persistence.as_ref().expect("persistent edit");
+        let filled =
+            (persistence.load)(context.with_state(draft.snapshot()), self.schema.clone()).await?;
+        let mut values = Map::new();
+        for (index, field, path) in tree.state_fields() {
+            if !field.base().has_attribute()
+                && field.item_schema().is_none()
+                && !tree
+                    .ancestors(index)
+                    .iter()
+                    .any(|parent| tree.entries[*parent].item.is_some())
+            {
+                set_path(&mut values, path, draft.get(path));
+            }
+        }
+        let tree = self
+            .fill_missing(
+                context,
+                key,
+                &mut values,
+                true,
+                false,
+                None,
+                Some(draft),
+                |_, _, _, path| {
+                    Ok(filled
+                        .as_object()
+                        .and_then(|values| get_path(values, path))
+                        .cloned())
+                },
+                None,
+            )
+            .await?;
+        Ok((FormState::new(collect(&tree, &values)), tree))
+    }
+
     /// The form's initial values, as [`Form::initial_state`] returns them, which a request loads
     /// once, however many times it needs them, as filling them may query the database.
-    async fn filled(
+    pub(crate) async fn filled(
         &self,
         context: &Context,
         key: &str,
@@ -372,7 +472,16 @@ impl Form {
             },
             None => Map::new(),
         };
+        self.state_from(context, key, filled).await
+    }
 
+    /// The initial state for `filled` values, with defaults for the fields they lack.
+    pub(crate) async fn state_from(
+        &self,
+        context: &Context,
+        key: &str,
+        filled: Map<String, Value>,
+    ) -> laravel::Result<FormState> {
         let mut values = Map::new();
         let tree = self
             .fill_missing(
@@ -382,7 +491,8 @@ impl Form {
                 true,
                 false,
                 None,
-                |_, _, _, path| get_path(&filled, path).cloned(),
+                None,
+                |_, _, _, path| Ok(get_path(&filled, path).cloned()),
                 None,
             )
             .await?;
@@ -435,12 +545,13 @@ impl Form {
                     false,
                     browser,
                     Some(input),
+                    None,
                     |tree, index, field, path| {
                         if field.item_schema().is_none()
                             && originals.contains_key(path)
                             && let Some(value) = get_path(&projected, path)
                         {
-                            return Some(value.clone());
+                            return Ok(Some(value.clone()));
                         }
 
                         if let Input::State { sent, .. } = input
@@ -448,16 +559,19 @@ impl Form {
                             && input.reopens(tree, index, field, path, &reopened)
                         {
                             reopened.insert(path.to_owned());
-                            return locked.get(path).cloned().or_else(|| {
-                                let mut value = Input::Flat(sent).value(field, path)?;
-                                Input::overlay_items(Some(input), field, path, &mut value);
-                                Some(value)
-                            });
+                            if let Some(value) = locked.get(path) {
+                                return Ok(Some(value.clone()));
+                            }
+                            let mut value = Input::Flat(sent).value(field, path)?;
+                            if let Some(value) = &mut value {
+                                Input::overlay_items(Some(input), field, path, value);
+                            }
+                            return Ok(value);
                         }
-                        locked
-                            .get(path)
-                            .cloned()
-                            .or_else(|| input.value(field, path))
+                        match locked.get(path) {
+                            Some(value) => Ok(Some(value.clone())),
+                            None => input.value(field, path),
+                        }
                     },
                     Some(&originals),
                 )
@@ -653,17 +767,16 @@ impl Form {
             false,
             false,
             None,
+            None,
             |_, _, _, path| {
-                let original = sources.get(path)?;
-
-                Some(
+                Ok(sources.get(path).map(|original| {
                     originals
                         .get(path)
                         .filter(|previous| *previous == original)
                         .and_then(|_| get_path(projected, path))
                         .unwrap_or(original)
-                        .clone(),
-                )
+                        .clone()
+                }))
             },
             Some(&sources),
         )
@@ -751,8 +864,8 @@ impl Form {
             let from_server = tree.path_from_server(path, context, after).await?;
 
             let items = field.to_browser(&here, after, after.get(path)).await?;
-            flatten(field, path, items.clone(), &mut held);
             let value = field.flat(items.clone());
+            held.insert(path.to_owned(), value.clone());
 
             if sent.as_ref() != Some(&value) && (sent.is_none() || !from_server) {
                 changes.insert(path.to_owned(), value);
@@ -762,7 +875,11 @@ impl Form {
                 for (key, item) in items {
                     let prefix = format!("{path}.{key}.");
                     let path = format!("{prefix}{identity}");
+                    if !tree.paths.selectors.contains_key(&path) {
+                        continue;
+                    }
                     let value = item.get(identity).cloned().unwrap_or(Value::Null);
+                    held.insert(path.clone(), value.clone());
                     if input.get(&path) != Some(&value) {
                         changes.insert(path, value);
                         replaced.push(prefix);
@@ -802,8 +919,13 @@ impl Form {
 
         for (_, field, path) in tree.fields() {
             if !tree.path_withheld(path, context, state).await? {
-                flatten(field, path, state.get(path), &mut flat);
+                flat.insert(path.to_owned(), field.flat(state.get(path)));
             }
+        }
+
+        // A visible field may share rows with a hidden field that owns their selectors.
+        for (path, selector) in &tree.paths.selectors {
+            flat.insert(path.clone(), selector.read(state));
         }
 
         Ok(flat)
@@ -816,9 +938,11 @@ async fn fill_value(
     state: &FormState,
     value: Option<Value>,
     filling: bool,
+    check: impl Fn(usize) -> laravel::Result<()>,
 ) -> laravel::Result<Value> {
     let value = match value {
         Some(value) => value,
+        None if field.item_schema().is_some() => field.default_items(context, state, check).await?,
         None => field.default(context, state).await?,
     };
 
@@ -841,7 +965,7 @@ async fn check_shared_items(
 ) -> laravel::Result<()> {
     for path in tree.shared_item_paths() {
         if let Some(Value::Object(items)) = get_path(&tree.values, path) {
-            let max = tree.max_items_at(context, path).await?;
+            let max = tree.max_items_for_processing_at(context, path).await?;
             check_items(path, key, items.len(), max, total, form_max, browser)?;
         }
     }
@@ -875,10 +999,10 @@ fn check_items(
             )
             .into()),
         () if count > max => Err(laravel::Error::msg(format!(
-            "the field `{path}` of the form `{key}` holds {count} items, more than its max_items() of {max}"
+            "the field `{path}` of the form `{key}` holds {count} items, more than its max_items_for_processing() of {max}"
         ))),
         () if total > form_max => Err(laravel::Error::msg(format!(
-            "the fields of the form `{key}` hold {total} items, more than its max_items() of {form_max}"
+            "the fields of the form `{key}` hold {total} items, more than its max_items_for_processing() of {form_max}"
         ))),
         () => Ok(()),
     }
@@ -900,7 +1024,7 @@ pub(super) fn inside(path: &str, outer: &str) -> bool {
 }
 
 /// Whether a path is one of the roots or a descendant of one.
-fn within(path: &str, roots: &HashSet<String>) -> bool {
+pub(crate) fn within(path: &str, roots: &HashSet<String>) -> bool {
     roots.contains(path)
         || path
             .match_indices('.')
@@ -977,13 +1101,33 @@ fn keyed(value: Value, simple: Option<&str>) -> Value {
     }
 }
 
+/// The keyed items for a `value` a callback set, or `None` when it's already keyed, as
+/// [`keyed_items`] says. A value that isn't made of items has the shape the field fills from.
+pub(crate) fn written_items(field: &dyn Field, value: Value) -> laravel::Result<Option<Value>> {
+    let has_only_items = match &value {
+        Value::Array(list) => {
+            list.iter().all(Value::is_string) || list.iter().all(Value::is_object)
+        }
+        Value::Object(items) => items.values().all(Value::is_object),
+        _ => true,
+    };
+
+    if has_only_items {
+        return Ok(keyed_items(value));
+    }
+
+    let items = field.filled_items(value)?;
+
+    Ok(Some(keyed_items(items.clone()).unwrap_or(items)))
+}
+
 /// A repeater's value as items keyed in order, when it isn't already: a list of item values,
 /// such as a callback sets, gets the keys `0`, `1` and so on, and an object keeps its order. An
 /// item that isn't an object is empty, and a key that can't key an item, such as one with a
 /// `.`, gets the first unused number instead, so the same value gets the same keys each time.
 /// `None` for items already keyed, a list of item keys as the browser sends it, or anything
 /// else.
-pub(crate) fn keyed_items(value: Value) -> Option<Value> {
+fn keyed_items(value: Value) -> Option<Value> {
     match value {
         Value::Array(list) if list.iter().any(|item| !item.is_string()) => {
             Some(keyed(Value::Array(list), None))

@@ -1,0 +1,119 @@
+// Package fields shares field behaviour that isn't part of the public API.
+package fields
+
+import (
+	"context"
+	"reflect"
+)
+
+// TableHeading is the label and required mark of a table column that a
+// repeater builds from one field of its item schema.
+type TableHeading struct {
+	Label    string
+	Required bool
+}
+
+// TableHeadings returns a heading for each component of schema, a
+// *filament.Schema, from its fixed label and required mark, or a problem
+// naming the first component that isn't a field or whose label or required
+// mark is a callback or expression. Package filament sets it.
+var TableHeadings func(schema any) ([]TableHeading, string)
+
+// SetOptionKey preserves the native type of a relationship key read from model metadata.
+var SetOptionKey func(option any, value string, key any)
+
+// DefaultLabelFrom changes the name used for a field's generated label.
+var DefaultLabelFrom func(field any, name string)
+
+// AttributeOptions returns the options set on attribute, a
+// *filament.Attribute: a []filament.SelectOption, a
+// func(*filament.Context) ([]filament.SelectOption, error), or a
+// filament.Expression[[]filament.SelectOption]. Without them, it returns a
+// callback inferring them from the request subject's field type. Package
+// filament sets it.
+var AttributeOptions func(attribute any) any
+
+// BindOption supplies an action's default fill and save handlers from the
+// related ModelPersistence. Resolve and selected use that model's pointer type.
+var BindOption func(action, persistence, resolve, selected any)
+
+// SelectFilterValues returns enabled keys and a context that reuses those
+// choices during comparisons. Package filters sets it when imported.
+var SelectFilterValues = func(ctx context.Context, filter any) (context.Context, []string, error) { return ctx, nil, nil }
+
+// ShareSelectFilterOptions resolves a loader shared by a list and its API
+// override only once. Package filters sets it when imported.
+var ShareSelectFilterOptions = func(ctx context.Context, source, override any) context.Context { return ctx }
+
+// MapExpressionResults replaces every result of a *filament.Expression[T],
+// including inactive branches, after decoding each result as T.
+var MapExpressionResults func(expression any, convert func(any) (any, error)) error
+
+// Remember returns what load returns, loading it once per request for key
+// while the form values in ctx, a *filament.Context, stay the same. Package
+// filament sets it.
+var Remember = func(_ context.Context, _ any, load func() (any, error)) (any, error) { return load() }
+
+// SiblingRepeaterItemStates returns field's value in each other item of the
+// repeater around it, keyed by the field's state path in that item, which
+// Context.Set takes with a leading "/". Hooks skip later edits in the batch.
+var SiblingRepeaterItemStates func(ctx context.Context, field any, skipLaterUpdates bool) map[string]any
+
+// DescribeInputUsing sets how field, a field embedding filament.FieldBase,
+// describes the value an API or agent sends, from fixed settings only. schema
+// returns its JSON Schema without its presence or null, for a field that
+// rejects a missing value or not. requiresValue reports whether a fixed
+// setting other than Required rejects a missing value, and fills whether the
+// field's default fills a missing value. A nil hook keeps the default.
+// Package filament sets it.
+var DescribeInputUsing func(field any, schema func(required bool) map[string]any, requiresValue, fills func() bool)
+
+// InspectSettingsUsing adds settings of field, a field embedding
+// filament.FieldBase, that inspection reports when a callback or expression
+// decides them. settings returns each filament.Prop[bool] by its fact name,
+// the setter's name in camel case, such as multiple. Package filament sets it.
+var InspectSettingsUsing func(field any, settings func() map[string]any)
+
+// Fills reports whether a fixed default fills a missing value, unlike nil,
+// empty text or an empty list.
+func Fills(value any) bool {
+	switch value := value.(type) {
+	case nil:
+		return false
+	case string:
+		return value != ""
+	}
+	list := reflect.ValueOf(value)
+
+	return list.Kind() != reflect.Slice || list.Len() > 0
+}
+
+// DistinctWhen adds field's distinct rule, which applies while condition, a
+// filament.Prop[bool], holds. Package filament sets it.
+var DistinctWhen func(field any, condition any)
+
+// CollectionActionUsing binds configure to the built-in button of operation on
+// collection, a field embedding filament.ItemsBase, or restores the
+// default with a nil configure. label is a *filament.Prop[string], or nil for
+// the default label, newAction makes the button's action, and configure returns a
+// replacement component, or nil to keep the action. Package filament sets it.
+var CollectionActionUsing func(collection any, operation string, label any, newAction func() any, configure func(ctx context.Context, action any) (any, error))
+
+// KeyValueSettings are the settings of a key-value field's inputs, each a
+// filament.Prop[string], or a filament.Prop[bool] for the editable ones.
+type KeyValueSettings struct {
+	KeyLabel, ValueLabel             any
+	KeyPlaceholder, ValuePlaceholder any
+	EditableKeys, EditableValues     any
+}
+
+// KeyValueSchema returns the *filament.Prop[*filament.Schema] of each row of
+// a key-value field. Package filament sets it.
+var KeyValueSchema func(settings KeyValueSettings) any
+
+// CollectionGuards gives collection, a field embedding
+// filament.ItemsBase, the checks its own methods make before deleting an
+// item, in the item's *filament.Context, and reordering items, in the
+// collection's, so saving its relationship applies them to the submitted
+// items. Package filament sets it.
+var CollectionGuards func(collection any, canDeleteItem func(itemContext context.Context) (bool, error), canReorderItems func(ctx context.Context) (bool, error))

@@ -6,6 +6,7 @@ use Closure;
 use Filament\Enums\GlobalSearchPosition;
 use Filament\GlobalSearch\Providers\Contracts\GlobalSearchProvider;
 use Filament\GlobalSearch\Providers\DefaultGlobalSearchProvider;
+use Filament\Panel;
 use Filament\Support\Enums\Platform;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Stringable;
@@ -66,11 +67,11 @@ trait HasGlobalSearch
 
     public function globalSearchFieldKeyBindingSuffix(): static
     {
-        $this->globalSearchFieldSuffix(function (): ?string {
+        $this->globalSearchFieldSuffix(static function (Panel $panel): ?string {
             $platform = Platform::detect();
-            $keyBindings = $this->getGlobalSearchKeyBindings();
+            $keyBindings = $panel->getGlobalSearchKeyBindings();
 
-            if (! $keyBindings) {
+            if ($keyBindings === []) {
                 return null;
             }
 
@@ -81,14 +82,14 @@ trait HasGlobalSearch
             return (string) str(Arr::first($keyBindings))
                 ->when(
                     $platform === Platform::Mac,
-                    fn (Stringable $string) => $string
+                    static fn (Stringable $string) => $string
                         ->replace('alt', '⌥')
                         ->replace('option', '⌥')
                         ->replace('meta', '⌘')
                         ->replace('command', '⌘')
                         ->replace('mod', '⌘')
                         ->replace('ctrl', '⌃'),
-                    fn (Stringable $string) => $string
+                    static fn (Stringable $string) => $string
                         ->replace('option', 'alt')
                         ->replace('command', 'meta')
                         ->replace('mod', 'ctrl'),

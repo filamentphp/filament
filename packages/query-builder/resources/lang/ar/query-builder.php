@@ -17,6 +17,8 @@ return [
             'block' => [
                 'label' => 'فصل (أو)',
 
+                'picker_group' => 'المنطق',
+
                 'or' => 'أو',
             ],
 

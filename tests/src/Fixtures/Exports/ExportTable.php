@@ -20,7 +20,10 @@ class ExportTable extends ExportActions implements HasTable
     {
         return $table
             ->query(Post::query())
-            ->columns([TextColumn::make('title')->searchable()->sortable()])
+            ->columns([
+                TextColumn::make('title')->searchable()->sortable(),
+                TextColumn::make('metadata_count')->counts('metadata')->sortable(),
+            ])
             ->filters([Filter::make('published')->query(static fn (Builder $query): Builder => $query->where('is_published', true))])
             ->headerActions([$this->exportAction()])
             ->bulkActions([

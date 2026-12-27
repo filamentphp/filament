@@ -196,6 +196,9 @@ class TestComponentWithMultipleForms extends Livewire
         $this->barForm->fill();
     }
 
+    /**
+     * @return array<int, string>
+     */
     protected function getForms(): array
     {
         return [
@@ -255,6 +258,9 @@ class TestComponentWithMultipleWizardForms extends Livewire
         $this->barForm->fill();
     }
 
+    /**
+     * @return array<int, string>
+     */
     protected function getForms(): array
     {
         return [
@@ -277,6 +283,9 @@ class TestComponentWithMultipleWizardForms extends Livewire
             ->statePath('barData');
     }
 
+    /**
+     * @return array<Wizard>
+     */
     protected function getSchemaForForms(): array
     {
         return [

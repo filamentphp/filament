@@ -64,6 +64,7 @@ use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Grouping\Group;
 use Filament\Tables\Table;
+use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
 use Livewire\Component;
 use stdClass;
@@ -2594,7 +2595,7 @@ class TablesDemo extends Component implements HasActions, HasSchemas, HasTable
                     }),
                 TextColumn::make('author.name'),
             ])
-            ->recordClasses(fn (Post $record) => match ($record->status) {
+            ->recordClasses(fn (Post $record): ?string => match ($record->status) {
                 'draft' => '!bg-danger-50 dark:!bg-danger-400/10',
                 'reviewing' => '!bg-warning-50 dark:!bg-warning-400/10',
                 'published' => '!bg-success-50 dark:!bg-success-400/10',
@@ -2726,7 +2727,7 @@ class TablesDemo extends Component implements HasActions, HasSchemas, HasTable
         return $this->{$this->tableConfiguration}($table);
     }
 
-    public function render()
+    public function render(): View
     {
         return view('livewire.tables');
     }

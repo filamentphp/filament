@@ -14,7 +14,7 @@ return [
 
             'file' => [
                 'label' => 'Datei',
-                'placeholder' => 'CSV Datei hochladen',
+                'placeholder' => 'CSV-Datei hochladen',
                 'rules' => [
                     'duplicate_columns' => '{0} Die Datei darf nicht mehr als einen leeren Spaltenkopf enthalten.|{1,*} Die Datei darf keine doppelten Spaltenköpfe enthalten: :columns.',
                 ],
@@ -31,7 +31,7 @@ return [
         'actions' => [
 
             'download_example' => [
-                'label' => 'Lade Beispiel CSV herunter',
+                'label' => 'Lade Beispiel-CSV herunter',
             ],
 
             'import' => [
@@ -59,7 +59,7 @@ return [
         ],
 
         'max_rows' => [
-            'title' => 'CSV Datei ist zu groß',
+            'title' => 'CSV-Datei ist zu groß',
             'body' => 'Nicht mehr als 1 Zeile auf einmal importieren.|Nicht mehr als :count Zeilen auf einmal importieren.',
         ],
 

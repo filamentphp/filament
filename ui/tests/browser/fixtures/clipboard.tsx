@@ -59,7 +59,6 @@ function Example() {
                         suffix="USD"
                         copyable={copyable}
                         copyMessage="Reference copied"
-                        copyMessageDuration={1500}
                         disabled={disabled}
                         helperText="Copy the reference to share it with your customer."
                     />
@@ -70,8 +69,6 @@ function Example() {
                     defaultValue="READ-42"
                     readOnly
                     copyable
-                    copyMessage="   "
-                    copyMessageDuration={2_147_483_648}
                 />
                 <TextInput
                     name="password"

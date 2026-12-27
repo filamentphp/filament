@@ -10,6 +10,9 @@ use Filament\Support\Icons\Heroicon;
 
 class TextInputSchema
 {
+    /**
+     * @return array<Group>
+     */
     public static function schema(): array
     {
         return [

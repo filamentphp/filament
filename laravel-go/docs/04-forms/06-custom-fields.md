@@ -4,7 +4,11 @@ title: Custom fields
 
 ## Introduction
 
-A custom field uses the same settings as built-in fields, including `Label()`, `Required()` and `Live()`. Pair a React component with a Go type implementing `Field` by embedding `FieldBase`:
+You may build your own form fields with a Go type and a React control, including fields that hold a collection of items.
+
+## Building a custom field
+
+A custom field gets the same setters as a built-in field, such as `Label()`, `Required()` and `Live()`. Pair a React component with a Go type that implements `Field` by embedding `FieldBase`:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
@@ -24,6 +28,10 @@ func New(name string) *Rating {
 	return field
 }
 
+func NewFromAttribute(attributeCase filament.HasAttribute) *Rating {
+	return filament.FromAttribute(attributeCase, New)
+}
+
 func (r *Rating) Props(*filament.Context, filament.ResolvedField) (any, error) {
 	return map[string]any{"stars": r.stars}, nil
 }
@@ -32,13 +40,14 @@ func (r *Rating) Props(*filament.Context, filament.ResolvedField) (any, error) {
 - The field embeds `FieldBase` with itself as its type parameter, so the setters it gets return the field and chain.
 - `NewFieldBase()` takes the field, the `type` of its React component, and the field's name.
 - `Props()` returns the props of the React component, besides those every field sends.
-- The `var _ filament.Field` line makes the build fail when a method's signature is wrong. Without it, a method with the wrong signature hides `FieldBase`'s, so the type stops implementing `Field`, and Filament treats it as a plain component without saying so.
+- `filament.FromAttribute()` builds the field from a [record attribute](../resources/attributes#building-components-from-attributes) with its label and rules, as the built-in `…FromAttribute()` constructors do.
+- The `var _ filament.Field` line makes the build fail when a method's signature is wrong, instead of Filament silently treating the type as a plain component.
 
-Register the React component under the same `type` and connect it to the form with `useField()`, as the [UI documentation](../../../ui/docs/03-custom-components.md#writing-a-custom-field) explains.
+Register the React component under the same `type` and connect it to the form with `useField()`, as the [UI documentation](../../../ui/docs/04-custom-fields.md#binding-a-field-to-its-state) explains.
 
 Keep each custom field in its own file, named after its type. With several panels, give the ones they share their own package under `filament/`.
 
-## Adding settings
+### Adding settings
 
 Keep each setting in a `filament.Prop`. `filament.NewProp()` accepts a fixed value, callback or expression, and panics for anything else. The setter limits what it accepts with a type constraint:
 
@@ -52,7 +61,7 @@ func (r *Rating) Stars[V int | func(ctx *filament.Context) (int, error) | filame
 
 <DynamicSetting language="go" methods="Stars()" expressions="browser" />
 
-Put the `Prop` itself in the map that `Props()` returns, as in the [introduction](#introduction). The form works out its value for the form's state. When the setting is an expression, it also sends the browser the expression, so the prop follows it as the user types:
+Put the `Prop` itself in the map that `Props()` returns, as in the [first example](#building-a-custom-field), so the browser follows its expression as the user changes the form:
 
 ```go
 import (
@@ -65,9 +74,7 @@ rating.New("satisfaction").
 	Stars(filament.When(filament.State("detailed").IsTrue(), 10, 5))
 ```
 
-Where you need the value yourself, such as to validate, `Resolve()` works it out from the `Context`.
-
-### Converting a setting's value
+Where you need the value yourself, such as to validate, `Resolve()` works it out from the `Context`. If you call an application callback directly, pass it `ctx.Clone()`.
 
 When the React component receives a converted value, wrap the setting with `filament.MapProp()`. For example, `filament.MapProp(r.note, textOrNil)` sends an empty text as `nil`. The browser receives an expression's result without the conversion, so keep to conversions the React component makes itself.
 
@@ -75,9 +82,9 @@ For a fallback, use `filament.OrIfBlank(setting, "No note")`, which applies it i
 
 When `Props()` already worked out a value from a setting, such as options it loaded, send it with `filament.ResolvedProp(value, setting)`. The browser then still follows the setting's expression.
 
-## Validating the value
+### Validating the value
 
-You may validate the field's value by implementing `ValidateState()`, which returns the message to show under the field, or `""` when the value is valid. By default, a required field needs a value that isn't blank. Overriding it replaces that check, so call `field.RequiredError()` yourself:
+Implement `ValidateState()` to return a validation message, or `""` for a valid value. This replaces the default required check, so call `field.RequiredError()` yourself:
 
 ```go
 import (
@@ -126,52 +133,111 @@ func wholeNumber(value any) (int, bool) {
 }
 ```
 
-The value comes from the browser, so check its type as well as its contents. Numbers may arrive as `json.Number`, so large IDs keep their digits.
+Check the value's type as well as its contents, since it comes from the browser. Numbers may arrive as `json.Number`.
 
-Return each message through `field.ValidationMessage()`, with the name of the check and its default message, so apps can replace it with [`ValidationMessages()`](overview#changing-built-in-validation-messages). An empty replacement keeps the default message, so the check can't be turned off by accident. It replaces each `:attribute` with `field.ValidationLabel()`, which is the field's [`ValidationAttribute()`](overview#changing-how-messages-name-a-field) when it has one, or its lowercased label. Name a check after the Laravel rule it mirrors, such as `between`. `field.RequiredError()` uses the `required` message.
+Use `field.ValidationMessage()` with a key named after the Laravel rule it mirrors, such as `between`, and a default message, so applications can replace it with [`ValidationMessages()`](validation#validation-messages). Replace placeholders other than `:attribute` yourself. `field.RequiredError()` uses the `required` key.
 
-Your custom field also takes [`Rules()`](overview#adding-validation-rules), which run after `ValidateState()` passes, against the value `SubmittedState()` returns.
+The form runs the field's [`Rules()`](validation#other-rules) after `ValidateState()` passes, against the value `SubmittedState()` returns.
 
-## Converting the value
-
-`FieldBase` gives the `Field` interface's other methods defaults that suit a field holding one value. You may implement them to hold or convert something else. Each receives the [`Context`](overview#field-callbacks), so it can resolve the field's settings. While the form fills, the default and browser conversions read the fields before this one as already converted. The submitted conversion reads the state as it was validated:
-
-- `DefaultState()` returns the value the field starts with when the form fills none. `nil` by default.
-- `BrowserState()` converts a filled value, or one a hook set, to the type the React component sends back, such as a number to the text a text input holds. It also normalizes outgoing browser state. An app's `FillUsing()` runs before it for loaded and default values, not hook-written values or old-value normalization.
-- `SubmittedState()` converts the valid value to the one the submit handler receives, such as an empty text to `nil`. An app's `SubmitUsing()` runs after it.
-
-Make `BrowserState()` idempotent: a value already in browser representation must remain unchanged when converted again. Put application-specific transformations that should run only while filling in `FillUsing()` instead.
-
-## Adding methods
-
-You may give the field methods its React component calls by implementing `Methods()`, which returns them by name. `NewMethod()` makes one that only reads, and `NewWriteMethod()` one that changes the form's state, as the [custom components documentation](../schemas/custom-components#adding-methods) explains.
-
-## Checking the setup at startup
-
-You may report mistakes in the field's setup by implementing `Problems()`, which returns each as a sentence about the field. The panel lists them when the app starts. Read fixed settings with `Prop.Value()`, whose second result is `false` for a callback or an expression:
+If your field holds a number, return `true` from `IsNumeric()`, so [`GT()`](validation#greater-than), [`LT()`](validation#less-than) and the other size comparisons compare it as a number:
 
 ```go
-func (r *Rating) Problems() []string {
+import "github.com/filamentphp/filament-laravel-go"
+
+func (r *Rating) IsNumeric(*filament.Context) (bool, error) {
+	return true, nil
+}
+```
+
+Filament skips validation of protected server values. To validate them too, such as a [file reference](file-upload) that can expire, return `true` from `ValidatesProtectedState() bool`.
+
+For a [custom file picker](upload-policies), implement `filament.UploadComponent` to declare its policy, which Filament also checks when resolving a dynamic schema.
+
+### Converting the value
+
+`FieldBase` gives the `Field` interface's other methods defaults that suit a field holding one value. You may implement them to hold or convert something else:
+
+- `DefaultState()` returns the value the field starts with when the form fills none. `nil` by default.
+- `BrowserState()` converts a filled value, or one a hook set, to the type the React component sends back, such as a number to the text a text input holds.
+- `SubmittedState()` converts the cleaned value after `ValidateState()` and before additional validation rules, such as empty text to `nil`.
+- `SubmitValue(ctx *filament.Context, value any) (any, error)` converts a scalar field's value after validation and before the field's `SubmitUsing()` callback. For example, a [boolean radio group](radio#setting-boolean-options) validates `"0"` and `"1"` and submits `false` and `true`, and a [select](select#using-typed-values) submits its chosen option's typed value.
+
+Handle unvalidated values in `SubmittedState()`. When validating one repeater item, [`Distinct()`](repeater#distinct-state-validation) also calls it on the matching fields in other items without running their `ValidateState()` or `SubmitUsing()`.
+
+Custom fields inherit [`StripCharacters()` and `Trim()`](text-input#stripping-characters). They apply to strings before `ValidateState()`, including defaults and values set in code.
+
+Use `HasStateCleanup()` to check whether either setting is configured without running its callbacks. For example, a numeric field can keep formatted text in `BrowserState()` until the server removes the formatting.
+
+Make `BrowserState()` idempotent, since Filament also runs it on values already in that type.
+
+### Supporting local repeater edits
+
+By default, a custom field needs the server to [create or clone a repeater item](repeater#editing-items-without-a-request). Implement `LocalItemSupport() filament.LocalItemSupport` only if the browser can reuse your rendering for any item, and return the zero value for unsupported settings. Set `Component` to the receiver only when rendering needs no application callbacks or server-only data, which `filament.HasCallbacks()` checks without resolving your props.
+
+For a scalar field, set `FixedDefault` to `true` only if `DefaultState()` and `BrowserState()` produce a constant default without application callbacks, since Filament sends it to the browser even when the repeater is empty.
+
+For a [collection field](#building-collection-fields) with custom defaults, override `LocalDefaultItemCount() (int, bool)`. The default, `0, true`, tells the browser to start the collection empty when it adds a surrounding item.
+
+Return `count, true` for a fixed number of empty items the browser can create. Return `0, false` for a [simple collection](repeater#simple-repeaters-with-one-field) with a positive count, or when a callback, supplied values or `FillUsing()` requires the server to build the items.
+
+If adding, cloning or deleting a sibling item changes how your field renders, return `true` from `DependsOnSiblingItems()`.
+
+### Adding server methods
+
+You may give the field methods its React component calls by implementing `Methods()`, which returns them by name. `NewMethod()` makes one that only reads, and `NewWriteMethod()` one that changes the form's state, as the [custom components documentation](../schemas/custom-components#adding-server-methods) explains.
+
+### Linking existing records
+
+To [load and save links to existing records](persistence#linking-existing-records) instead of mapping your field's name to a column, implement `Association() *filament.Association`. Return the `Association()` of a [relationship select](select#integrating-with-a-model-relationship) configured with `AuthorizeOptionUsing()`.
+
+Delegate `Props()` to the same select for its options and selected labels, and `Methods()` for server search.
+
+### Validating custom configuration
+
+You may reject invalid configuration of the field by implementing `Validate()`, which returns an error for each problem as a sentence about the field, joined with `errors.Join()`. The panel lists them when the app starts, and a request fails when a field that a `Schema()` callback returns has one. Read fixed settings with `Prop.Value()`, whose second result is `false` for a callback or an expression:
+
+```go
+import "errors"
+
+func (r *Rating) Validate() error {
 	if stars, fixed := r.stars.Value(); fixed && stars < 1 {
-		return []string{"it has Stars less than 1, which shows no stars"}
+		return errors.New("it has Stars less than 1, which shows no stars")
 	}
 
 	return nil
 }
 ```
 
-## Holding a list of items
+## Building collection fields
 
-A field whose value is a list of items, as a [repeater](repeater)'s is, implements `ItemSchema() *filament.Prop[*filament.Schema]`. Store a setting made with `filament.NewProp[*filament.Schema](schema)` or a callback returning `(*filament.Schema, error)` and return its address. The callback resolves inside each item with its current values, subject, stable `ItemKey()` and zero-based `ItemIndex()`. Startup checks inspect only fixed schemas. Return `nil` for a scalar field, or a non-nil setting with an empty schema for a collection with no child components. You may configure [columns](../schemas/overview#setting-columns) on the returned schema; they arrange each item's children, not the item list. Filament snapshots the configuration when resolving it, without cloning its components or attaching request state to it.
+For a field with a schema per item, embed `filament.CollectionBase` instead of `filament.FieldBase`, as the [repeater](repeater) does. Initialize it with `filament.NewCollectionBase(field, "tasks", name)`. It adds `Schema()`, `Simple()`, `Columns()` and `Gap()`, whose layout applies inside each item.
 
-The form then holds its items, gives them keys, and submits them as a list, as it does for the repeater. It holds at most `DefaultMaxItems` items. You may change that using the `MaxItems()` method every field has, such as in its constructor. It accepts a fixed number too. Its callback doesn't receive the form's state, so the user can't raise the limit.
+In a write method, `items := field.Items(ctx)` returns a copy of the items with their keys, which you keep when reordering. To read an existing item's fields and subject, pass `field.ItemContext(ctx, key)` to a setting's `Resolve()`.
 
-<DynamicSetting language="go" methods="MaxItems()" expressions="none" />
+To add an item, check `field.ItemsFull(ctx, items)`, append a `filament.Item` whose `Key` comes from `items.NewKey()`, then call `field.SetItems(ctx, items)`.
 
-Each item renders as a `repeater-item` node. To send props with each, such as whether the user may delete it, return them from `ItemProps()`, which works them out inside the item, so `ctx.Get()` reads its fields. Settings among them follow their expressions in the browser, as a field's own props do. The repeater sends its `deletable` and `duplicable` settings this way. Items with a record identity always send `duplicable: false`.
+To copy an item, use `field.CopyItem(ctx, item, items.NewKey())` for the new item. For an item with record identity, this clears the record selectors and gives nested items new keys.
 
-When each item holds one field and the field's value should be a flat list of that field's values, as a [simple repeater](repeater#repeating-one-field)'s is, return the field's name from `SimpleItem()` too. The form then fills each item from one value, held under that name, and submits each item as its value.
+If the field builds its own item schema, embed `filament.ItemsBase` instead, initialized with `filament.NewItemsBase(field, "tasks", name)`. It has the same item methods without the schema setters. Implement `ItemSchema() *filament.Prop[*filament.Schema]` on it, returning the address of a setting made with `filament.NewProp[*filament.Schema]()` from a schema or a callback. `nil` means a scalar field, and an empty schema still means a collection. The callback resolves inside each item with its values, subject, `ItemKey()` and zero-based `ItemIndex()`.
+
+The form submits the items as a list without their keys. A collection holds at most `filament.DefaultMaxItemsForProcessing` items. You may change that using `MaxItemsForProcessing()`, such as in the field's constructor. Its callback doesn't receive the form's state, so the user can't raise the limit.
+
+<DynamicSetting language="go" methods="MaxItemsForProcessing()" expressions="none" />
+
+If `DefaultState()` builds a list of items, call `field.CheckDefaultItems(ctx, count)` before allocating it and return any error. It checks the lowest limit for the state path and the remaining form budget.
+
+Each item renders as a `collection-item` with its key in the `item` prop. To use your own [React renderer](../../../ui/docs/03-custom-components.md#rendering-a-component), implement `ItemType() string` with its registered type, and return more props, other than `item`, from `ItemProps()`, where `ctx.Get()` reads the item's fields.
+
+By default, [targeting an item](live-updates#rendering-only-some-components-again) refreshes only that item unless the collection comes from a schema callback. Return `true` from `ShouldRenderWithItem() bool` to always refresh the whole collection field instead.
+
+A custom field must enforce its own copying rules on the server, since neither a browser item key nor a record selector grants access to a record.
+
+If each item holds one field, use `Simple()` on `CollectionBase` or return the field's name from `SimpleItem()`, and the collection fills from and submits a flat list of that field's values, as a [simple repeater](repeater#simple-repeaters-with-one-field) does. A flat list can't carry record identity or map a relationship.
+
+If the field fills from a value that isn't a list of items, convert it in `FilledItems()`, which runs after `FillUsing()` and when a hook sets a map or list with an entry that isn't an item. To submit a map instead of a list, return the names of the two fields that hold each item's key and value from `MapItem() (key, value string)`. `ctx.Get()` reads the items as `filament.Items`, and the field's `Rules()` read them by their keys, unless you convert them in `CallbackState(value any) any`.
+
+To leave an item out of the submitted value, return `false` for it from `ShouldSubmitItem()`, as the [key-value field](key-value#key-value-validation) does for blank rows. It receives the values the item's fields submit.
 
 ## Shipping a custom field in a package
 
-You may ship a custom field in its own module, for other apps to use. Put its React half in a `ui` directory beside the module's `go.mod`, as the [UI documentation](../../../ui/docs/03-custom-components.md#shipping-components-in-a-package) explains. An app then lists the module's path in its Vite plugin's `packages` option.
+You may ship a custom field in its own module, for other apps to use. Put its React half in a `ui` directory beside the module's `go.mod`, as the [UI documentation](../../../ui/docs/03-custom-components.md#shipping-components-in-a-package) explains. An app then lists the module's path in its Vite plugin's `packages` option. To add the field with resources and pages to chosen panels, bundle them in a [plugin](../panels/plugins).

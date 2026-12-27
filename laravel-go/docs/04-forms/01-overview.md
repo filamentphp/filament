@@ -4,112 +4,567 @@ title: Overview
 
 ## Introduction
 
-A form holds fields, loads their values, validates them and passes them to your submit handler. Create one with `NewForm()`, passing its [key](../schemas/overview#setting-component-keys), and add it to a page's schema:
+A form holds fields, loads their values, validates them and passes them to your submit handler. Create one with `forms.NewForm()`, passing its [key](../schemas/overview#setting-component-keys), and add it to a page's schema.
+
+This example uses the `models.User` registered with Laravel Go's authentication guard. [Require authentication](../panels/overview#protecting-a-panel) before reading the signed-in user.
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"go.laravel.com/auth"
+	"go.laravel.com/model"
 
-type settings struct {
-	SiteName     string  `json:"site_name"`
-	SupportEmail *string `json:"support_email"`
+	"app/models"
+)
+
+type Profile struct {
+	Name  string `json:"name"`
+	Email string `json:"email"`
 }
 
-func Settings() *filament.Page {
-	return filament.NewPage("settings").
-		Schema([]filament.Component{
-			filament.NewForm("settings").
-				FillUsing(func(ctx *filament.Context) (any, error) {
-					return settings{SiteName: "Acme Inc."}, nil
-				}).
-				Schema([]filament.Component{
-					filament.NewTextInput("site_name").
-						Required(true),
-					filament.NewTextInput("support_email").
-						Email(),
-				}).
-				SubmitUsing(func(ctx *filament.Context, submitted settings) error {
-					// Save `submitted`...
-					return nil
-				}),
-		})
-}
+filament.NewPage("settings").
+	Content([]filament.Component{
+		forms.NewForm("settings").
+			FillUsing(func(ctx *filament.Context) (Profile, error) {
+				user := auth.User[models.User](ctx)
+
+				return Profile{Name: user.Name, Email: user.Email}, nil
+			}).
+			Schema([]filament.Component{
+				forms.NewTextInput("name").
+					Required(true),
+				forms.NewTextInput("email").
+					Email().
+					Required(true),
+			}).
+			SubmitUsing(func(ctx *filament.Context, submitted Profile) error {
+				user := auth.User[models.User](ctx)
+				user.Name = submitted.Name
+				user.Email = submitted.Email
+
+				return model.Save(ctx, user)
+			}),
+	})
 ```
 
-For native model writes, you may opt into [persistence](persistence) instead of `FillUsing()` and `SubmitUsing()`. Each form then creates or updates its own root and mapped owned relationships. [Subjects](subjects) alone remain passive.
+To load and save a Laravel Go model instead, use [persistence](persistence). To give callbacks a record without saving it, bind a [subject](subjects).
 
 ## Adding fields
 
 Filament provides these fields:
 
 - [Text input](text-input)
+- [Textarea](textarea)
+- [Checkbox](checkbox)
+- [Toggle](toggle)
 - [Select](select)
+- [Radio](radio)
+- [File upload](file-upload)
 - [Repeater](repeater)
+- [Key-value](key-value)
+- [Hidden](hidden)
 
 You may also build your own [custom fields](custom-fields).
 
 A field's name is its [state path](../schemas/overview#nesting-state) relative to the components around it, and its [key](../schemas/overview#setting-component-keys) unless you set another.
 
-## Filling a form
+## Validating fields
 
-You may load the form's initial values each time the page renders, such as a record's attributes, using the `FillUsing()` method. The callback returns a value that encodes to a JSON object, such as a struct with a field for each form field, or `nil`:
+You may require a value using the `Required()` method. A blank value fails:
+
+<DynamicSetting language="go" methods="Required()" expressions="browser" />
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import "github.com/filamentphp/filament-laravel-go/forms"
 
-filament.NewForm("settings").
-	FillUsing(func(ctx *filament.Context) (any, error) {
+forms.NewTextInput("site_name").
+	Required(true)
+```
+
+Each field also validates its own settings, such as a text input's `MaxLength()` or a select's options.
+
+The [validation](validation) page lists every validation rule method, such as `In()`, `Unique()` and `RequiredIf()`.
+
+## Disabling or hiding a form
+
+You may disable every field inside a form using the `Disabled()` method, and hide the form using `Hidden()` or `Visible()`. A disabled form can't be submitted, and a hidden form's methods return `404`:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/forms"
+
+forms.NewForm("settings").
+	Disabled(true)
+```
+
+<DynamicSetting language="go" methods="Disabled() Hidden() Visible()" expressions="server" />
+
+### Adding extra HTML attributes to a form
+
+You may pass extra HTML attributes to the form element using the `ExtraAttributes()` method:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/forms"
+
+forms.NewForm("settings").
+	ExtraAttributes(map[string]string{"class": "max-w-xl"})
+```
+
+Calling `ExtraAttributes()` again replaces the previous attributes. Use `MergeExtraAttributes()` to add to them instead.
+
+<DynamicSetting language="go" methods="ExtraAttributes()" expressions="none" />
+
+## Setting a field's label
+
+A field's label comes from its name until you set one, so `support_email` is labelled "Support email". You may set another using the `Label()` method:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/forms"
+
+forms.NewTextInput("name").
+	Label("Full name")
+```
+
+<DynamicSetting language="go" methods="Label()" expressions="browser" />
+
+For example, change the label by account type:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
+
+forms.NewTextInput("name").
+	Label(filament.When(filament.State("type").Is("company"), "Company name", "Full name"))
+```
+
+### Hiding a field's label
+
+You may hide a field's label using the `HiddenLabel()` method. Screen readers still read it, so keep a meaningful label instead of setting an empty one:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/forms"
+
+forms.NewTextInput("name").
+	HiddenLabel(true)
+```
+
+<DynamicSetting language="go" methods="HiddenLabel()" expressions="browser" />
+
+### Displaying a field's label inline
+
+You may show a field's label beside its content instead of above it using the `InlineLabel()` method:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/forms"
+
+forms.NewTextInput("name").
+	InlineLabel(true)
+```
+
+<DynamicSetting language="go" methods="InlineLabel()" expressions="browser" />
+
+To show every label in a schema inline, call `InlineLabel(true)` on the schema. A field can opt out with `InlineLabel(false)`:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
+
+forms.NewForm("settings").
+	Schema(filament.NewSchema(
+		forms.NewTextInput("site_name"),
+		forms.NewTextInput("support_email").
+			InlineLabel(false),
+	).InlineLabel(true))
+```
+
+## Adding a hint to a field
+
+You may show a hint beside a field's label using the `Hint()` method:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/forms"
+
+forms.NewTextInput("password").
+	Hint("At least 12 characters")
+```
+
+<DynamicSetting language="go" methods="Hint() HintIcon() HintIconTooltip() HintColor()" expressions="browser" />
+
+You may add an icon with `HintIcon()`, give it a tooltip with `HintIconTooltip()`, and change the color of the hint and its icon with `HintColor()`:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
+
+forms.NewTextInput("password").
+	Hint("At least 12 characters").
+	HintIcon(filament.HeroiconInformationCircle).
+	HintIconTooltip("Use a passphrase you don't use anywhere else.").
+	HintColor(filament.ColorWarning)
+```
+
+The tooltip appears when you hover over the icon or focus it with the keyboard. You may also add [actions](../actions/overview) or action groups to the hint using `HintAction()`. Each call adds another action, and `HintActions()` adds several:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
+
+forms.NewTextInput("slug").
+	HintAction(actions.NewAction("generate"))
+```
+
+<DynamicSetting language="go" methods="HintActions()" expressions="none" />
+
+## Adding helper text
+
+You may set the text shown under a field using the `HelperText()` method. Pass an empty string to show none:
+
+<DynamicSetting language="go" methods="HelperText()" expressions="browser" />
+
+```go
+import "github.com/filamentphp/filament-laravel-go/forms"
+
+forms.NewTextInput("support_email").
+	HelperText("Customers reply to this address.")
+```
+
+## Setting the default value of a field
+
+You may set the value a field starts with when the form's fill has none using the `Default()` method:
+
+<DynamicSetting language="go" methods="Default()" expressions="server" />
+
+```go
+import "github.com/filamentphp/filament-laravel-go/forms"
+
+forms.NewTextInput("site_name").
+	Default("Acme Inc.")
+```
+
+Text inputs and textareas take a `string`, [checkboxes](checkbox) and [toggles](toggle) take a `bool`, [radio groups](radio) take a `string` or `bool`, and selects take a `string` or `[]string`. A [repeater](repeater#setting-default-items) takes its starting items and a [key-value field](key-value#setting-default-values) its starting rows. Custom fields with items don't accept a default yet. To show an existing [file upload](file-upload), fill the form with an authorized application ID.
+
+## Disabling a field
+
+You may stop the user changing a field's value using the `Disabled()` method:
+
+<DynamicSetting language="go" methods="Disabled()" expressions="browser" />
+
+```go
+import "github.com/filamentphp/filament-laravel-go/forms"
+
+forms.NewTextInput("site_name").
+	Disabled(true)
+```
+
+A disabled field keeps its initial value. It isn't submitted, its hook doesn't run, and a method can't change it.
+
+You may submit a disabled field anyway using the `SubmittedWhenDisabled()` method. The submit handler then receives the value the server has for it, not the browser's:
+
+<DynamicSetting language="go" methods="SubmittedWhenDisabled()" expressions="server" />
+
+```go
+import "github.com/filamentphp/filament-laravel-go/forms"
+
+forms.NewTextInput("slug").
+	Disabled(true).
+	SubmittedWhenDisabled(true)
+```
+
+Don't disable a field based on its own value. Read another field or the request instead.
+
+## Hiding a field
+
+You may hide a field using the `Hidden()` method, or show it using its opposite, the `Visible()` method:
+
+<DynamicSetting language="go" methods="Hidden() Visible()" expressions="browser" />
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
+
+forms.NewTextInput("company_name").
+	Visible(filament.State("type").Is("company"))
+```
+
+A hidden field isn't validated or submitted, its hook doesn't run, and its methods can't be called. A field that an expression hides is still sent to the browser, so hide what the user mustn't see with a fixed value or a callback.
+
+You may submit a hidden field anyway using the `SubmittedWhenHidden()` method:
+
+<DynamicSetting language="go" methods="SubmittedWhenHidden()" expressions="server" />
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
+
+forms.NewTextInput("company_name").
+	Visible(filament.State("type").Is("company")).
+	SubmittedWhenHidden(true)
+```
+
+A field hidden by a fixed value or a callback submits the value the server has for it, and one that an expression hides submits the browser's value. A field that is both hidden and disabled needs both methods.
+
+[Direct submission](../panels/pages#submitting-a-form-directly) omits controls that an expression hides. Use an ordinary form to keep the user's edits to those fields.
+
+## Autofocusing a field when the page loads
+
+You may focus a field when its page loads using the `Autofocus()` method. Typically, you should autofocus only the first significant field on a page:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/forms"
+
+forms.NewTextInput("name").
+	Autofocus(true)
+```
+
+<DynamicSetting language="go" methods="Autofocus()" expressions="none" />
+
+## Adding extra content to a field
+
+To add a short explanation below a label, pass the text to `BelowLabel()`:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/forms"
+
+forms.NewTextInput("company").
+	BelowLabel("Use the name on your tax records.")
+```
+
+You may use these slots alongside hints and helper text. Each accepts plain text, a [`filament.HTMLString`](../schemas/primes#rendering-html), a [list of text or components](../schemas/overview#adding-text-to-a-schema), a `*filament.Schema` or a callback returning any of these. Components may include [actions](../actions/overview) and action groups:
+
+- `AboveLabel()`
+- `BeforeLabel()`
+- `AfterLabel()`
+- `BelowLabel()`
+- `AboveContent()`
+- `BeforeContent()`
+- `AfterContent()`
+- `BelowContent()`
+- `AboveErrorMessage()`
+- `BelowErrorMessage()`
+
+Pass a string, a slice of components or a schema:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+forms.NewTextInput("name").
+	BelowContent([]filament.Component{
+		schemas.NewText("This is the user's full name."),
+		actions.NewAction("generate"),
+	})
+```
+
+<DynamicSetting language="go" methods="AboveLabel() BelowContent()" expressions="none" />
+
+To empty a slot, use its remover, such as `WithoutAfterLabel()`.
+
+The `AboveErrorMessage()` and `BelowErrorMessage()` slots show only while the field has a validation error. Avoid required inputs there, since validation runs even when the slot isn't shown.
+
+The slot callback can read the field's state using `ctx.Get()` with the field's name. Give each field in the slot a distinct name. Its value lives alongside the owner's, but the owner still controls visibility and submission and receives bubbled updates.
+
+Fields in a repeater's own slots store their values alongside the repeater. Place them in the item schema to store a value for each row instead.
+
+### Aligning extra content
+
+Use `filament.Start()`, `filament.Center()`, `filament.End()` or `filament.Between()` to align content. By default, `AfterLabel()` aligns to the end and other slots align to the start:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+forms.NewTextInput("email").
+	BelowContent(filament.Between([]filament.Component{
+		schemas.NewText("Use your work address."),
+		actions.NewAction("help").
+			Modal(schemas.NewModal().Lazy(false)).
+			Schema([]filament.Component{schemas.NewText("Your team uses this address for invoices.")}),
+	}))
+```
+
+This help dialog opens without a request. To choose the content dynamically, return the aligned schema from the slot callback.
+
+## Setting a component's HTML ID
+
+Use `ID()` to name a field's control or the outer element of a layout or text component. Use `WithoutID()` to undo it. An ID does not change the component's key or the field's name.
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+forms.NewTextInput("email").
+	ID("billing-email").
+	BelowContent([]filament.Component{
+		schemas.NewText("Use your work address.").
+			ID("email-note"),
+	}).
+	ExtraInputAttributes(map[string]string{"aria-describedby": "email-note"})
+```
+
+<DynamicSetting language="go" methods="ID()" expressions="none" />
+
+Choose unique IDs. `ID()` takes precedence over an ID in the same element's extra attributes. Within each repeater item, Filament scopes IDs and local references in `for`, `aria-describedby`, `aria-labelledby` and `aria-controls`.
+
+Filament adds `aria-describedby` references to the helper text and validation errors. Hints and other slot content do not describe the field unless you reference them explicitly. For conditional instructions, include the reference only while the instructions are present.
+
+## Adding extra HTML attributes to a field
+
+Use `ExtraAttributes()` for the field's outer element. The component's own attributes take precedence and event handlers are ignored. Use the field's settings for its value, disabled state and required state. An empty value adds an attribute without a value:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/forms"
+
+forms.NewTextInput("name").
+	ExtraAttributes(map[string]string{"title": "Text input"})
+```
+
+Calling `ExtraAttributes()` again replaces the previous attributes. Use `MergeExtraAttributes()` to combine classes and keep the latest value for each other attribute.
+
+<DynamicSetting language="go" methods="ExtraAttributes()" expressions="none" />
+
+### Adding extra HTML attributes to the input element of a field
+
+You may pass extra HTML attributes to the field's input element using the `ExtraInputAttributes()` method:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/forms"
+
+forms.NewTextInput("categories").
+	ExtraInputAttributes(map[string]string{"width": "200"})
+```
+
+<DynamicSetting language="go" methods="ExtraInputAttributes()" expressions="none" />
+
+### Adding extra HTML attributes to the field wrapper
+
+You may pass extra HTML attributes to the wrapper around the field's label and content using the `ExtraFieldWrapperAttributes()` method:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/forms"
+
+forms.NewTextInput("categories").
+	ExtraFieldWrapperAttributes(map[string]string{"class": "components-locked"})
+```
+
+<DynamicSetting language="go" methods="ExtraFieldWrapperAttributes()" expressions="none" />
+
+Use `MergeExtraInputAttributes()` and `MergeExtraFieldWrapperAttributes()` to add to earlier attributes, as with `ExtraAttributes()`.
+
+For a repeater, the outer element and wrapper share a fieldset. Input attributes apply to the Add button, or to the fieldset when there is no Add button.
+
+To change the markup, [register a custom field renderer or replace the wrapper](../../../ui/docs/04-custom-fields.md#replacing-the-field-wrapper).
+
+## Field callbacks
+
+Every callback, whether it works out a [setting](../schemas/expressions) or is a callback such as `FillUsing()` or a hook, receives one `*filament.Context` as `ctx`, followed only by its own input, such as a field's value:
+
+- `ctx` is the request's `context.Context`, so pass it to the database, the cache and `auth`, such as `auth.User[models.User](ctx)` for the signed-in user. `ctx.Request()` is the current request.
+- `ctx.SubjectType()`, `ctx.Subject[Post]()` and `ctx.ParentSubject[Post]()` are the nearest [subject](subjects).
+- `ctx.Get()`, `ctx.String()` and `ctx.Set()` read and write values relative to the component's container, such as a sibling field's name. Each leading `../` leaves one level, such as a [repeater](repeater) item, and a leading `/` starts from the form.
+- `ctx.State` is the whole form's state, read and written by absolute state path.
+- A field's own value is the callback's input where the method takes one, such as `FillUsing()`, and `ctx.Old`, in a [hook](live-updates#running-a-hook-when-a-field-changes), is its value before the change.
+
+Callbacks don't receive the current component. Don't keep `ctx` after the callback returns.
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
+
+forms.NewTextInput("slug").
+	HelperText(func(ctx *filament.Context) (string, error) {
+		return "Address: /" + ctx.String("slug"), nil
+	})
+```
+
+Callbacks may run several times per request, so keep them free of side effects. Only [hooks](live-updates#running-a-hook-when-a-field-changes) and component methods change the form's state.
+## Filling a form
+
+You may load the form's initial values, such as a record's attributes, using the `FillUsing()` method. It runs each time the page renders and returns a value that encodes to a JSON object nested by state path, such as a map or a struct, or `nil`:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
+
+forms.NewForm("settings").
+	FillUsing(func(ctx *filament.Context) (map[string]any, error) {
 		return map[string]any{"site_name": "Acme Inc."}, nil
 	})
 ```
 
-Fields without a value there use their default. A `null` in the fill, such as a `nil` pointer, counts as a value and replaces the default. To use the default, leave the key out, such as with `omitempty`.
+Fields missing from the object use their [default](#setting-the-default-value-of-a-field). A `null` value, such as a `nil` pointer, replaces the default, so leave the key out with the `omitempty` tag option.
+
+To clear a form or field's fill callback, use `FillUsing[any](nil)`. Go can't infer the return type from `nil` alone.
 
 <DynamicSetting language="go" methods="FillUsing()" expressions="none" />
 
-Each field converts its filled value to the type its React component sends back, so a select's integer ID becomes text. Returning a value that isn't an object or `nil` fails the request with a `500`.
-
 ### Changing a field's filled value
 
-You may transform a loaded or default value using the field's `FillUsing()` method. It runs before the field's built-in `BrowserState()` conversion, including when a new field or repeater item receives its default:
+You may transform a field's loaded value or default using its `FillUsing()` method, which receives the value:
 
 ```go
 import (
 	"strings"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
 )
 
-filament.NewTextInput("slug").
-	FillUsing(func(ctx *filament.Context, value any) (any, error) {
+forms.NewTextInput("slug").
+	FillUsing(func(ctx *filament.Context, value any) (string, error) {
 		text, _ := value.(string)
 
 		return strings.ToLower(strings.TrimSpace(text)), nil
 	})
 ```
 
-Return the transformed value; changes to the callback's state do not affect other fields. The callback does not run on browser input, hook or method writes, or old-value normalization. On a repeater, it transforms loaded items before they receive keys and their child fields fill. Each `FillUsing()` call replaces the previous callback.
+It doesn't run for values from the browser or hooks.
 
 <DynamicSetting language="go" methods="FillUsing()" expressions="none" />
 
-Fields fill in schema order. A callback reading a sibling sees its transformed value if that sibling has already filled, otherwise its raw loaded value or no value if it has no loaded value. Place dependencies earlier in the schema, or normalize shared source data in the form's `FillUsing()`.
+Fields fill in schema order, so a callback sees a sibling's transformed value only if the sibling comes first.
 
 ## Submitting a form
 
 <DynamicSetting language="go" methods="SubmitUsing()" expressions="none" />
 
-You may handle a valid submission using the `SubmitUsing()` method. The handler receives the `*filament.Context` and the values of the form's enabled, visible fields, nested by state path and decoded into a type, such as a struct with a `json` tag for each field. `ctx.State` holds the same values undecoded:
+You may handle a valid submission using the `SubmitUsing()` method. The handler receives the values of the form's enabled, visible fields, nested by state path and decoded into the type its second argument declares, such as a map or a struct with a `json` tag for each field:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
 
-type settings struct {
-	SiteName     string  `json:"site_name"`
-	SupportEmail *string `json:"support_email"`
-}
-
-filament.NewForm("settings").
-	SubmitUsing(func(ctx *filament.Context, submitted settings) error {
-		// Save `submitted`...
+forms.NewForm("settings").
+	SubmitUsing(func(ctx *filament.Context, data map[string]any) error {
+		// Save `data`...
 		return nil
 	})
 ```
@@ -117,30 +572,27 @@ filament.NewForm("settings").
 > [!WARNING]
 > The submitted values come from the browser, so check what the user may change from the request, as [authorizing users](../security/authorizing-users) explains.
 
-Submitting runs the hooks of any changes not yet sent, validates the values and calls the handler, in one request. The form then shows the values that `FillUsing()` loads.
+After the handler runs, the form shows the values that `FillUsing()` loads.
 
-If your handler succeeds but the form can't reload, Filament reports the error on the server and returns `savedWithoutReload: true` without form data. Reload the page before editing again. Retrying the submission could repeat the write.
+An empty text input, textarea or single select submits `null`, and an empty [multiple select](select#multi-select) submits an empty list. In a struct, use a pointer for an optional field, and for a field that may be left out of the submission, such as a hidden one; a value that doesn't fit the type fails the request with a `500`.
 
-An empty text input or single select submits `null`, so use a pointer for an optional scalar field. An empty [multiple select](select#choosing-several-options) submits an empty list, so you can use `[]string`.
-
-Hidden and disabled fields are omitted by default. Use a pointer or the `omitempty` or `omitzero` tag option for a field that may be absent. If a field is missing or its value doesn't fit your type, the request fails with a `500` that names the field. Besides pointers, interfaces such as `any` and types with their own `UnmarshalJSON` other than `time.Time` can accept `null`.
-
-Field names bind case-insensitively, and unknown members are ignored, as in `encoding/json`. If several member names match one field, each value must independently satisfy its required-field, `null` and shape rules, even when merging those values could produce a valid final object.
+You may read the [submit action's arguments](../actions/modals#customizing-the-footer), which come from the browser, with `ctx.MountArguments()`.
 
 ### Returning validation errors from the submit handler
 
-Return a `*web.InputError` to show messages under fields by state path. Other errors fail the request:
+Return a `*web.InputError` to show messages under fields by state path. Other errors, such as `web.Errorf(409, ...)`, fail the request:
 
 ```go
 import (
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
 	"go.laravel.com/validation"
 	"go.laravel.com/web"
 )
 
-filament.NewForm("settings").
-	SubmitUsing(func(ctx *filament.Context, submitted settings) error {
-		if submitted.SiteName == "admin" {
+forms.NewForm("settings").
+	SubmitUsing(func(ctx *filament.Context, data map[string]any) error {
+		if data["site_name"] == "admin" {
 			var validationErrors validation.Errors
 			validationErrors.Add("site_name", "This name is reserved.")
 
@@ -151,304 +603,162 @@ filament.NewForm("settings").
 	})
 ```
 
-For a [repeater](repeater), use zero-based positions in the submitted list. For example, `members.0.email` targets the first submitted member's email, even after reordering. Use `teams.0.members.1.email` for a nested list or `invitations.0` for the first value of a simple repeater.
+For a [repeater](repeater), use positions in the list your handler receives, starting at `0`. For example, `teams.0.members.1.email` is the second member of the first team.
 
-Filament maps these positions back to item keys. If a position is out of range or a repeater's `SubmitUsing()` changes the list, the message appears on the form instead of a potentially unrelated item. Field rules already use item keys and need no conversion.
+### Adding a header and footer
+
+Use `Header()` and `Footer()` to add text, fields, [actions](../actions/overview) or other schema components above and below the form's fields. The submit button follows the footer content. To place Cancel beside Save, [align](#aligning-extra-content) the footer:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
+
+forms.NewForm("profile").
+	Header("We send invoices to this address.").
+	Schema([]filament.Component{forms.NewTextInput("email").Email()}).
+	Footer(filament.End([]filament.Component{
+		actions.NewAction("cancel").URL("/account"),
+	}))
+```
+
+Each position accepts the same content as a [section footer](../schemas/sections#inserting-actions-and-other-components-in-the-footer-of-a-section), including a callback. Use `WithoutHeader()` or `WithoutFooter()` to remove it. A field named `note` in the header has the state path `header.note`.
 
 ### Changing the submit button's label
 
 You may set the label of the submit button using the `SubmitActionLabel()` method:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import "github.com/filamentphp/filament-laravel-go/forms"
 
-filament.NewForm("settings").
+forms.NewForm("settings").
 	SubmitActionLabel("Save settings")
 ```
 
 <DynamicSetting language="go" methods="SubmitActionLabel()" expressions="server" />
 
-The label reads the form's initial state each time the page renders, such as "Create" or "Save" for a new or an existing record.
+By default, a callback reads the form's initial state, such as to show "Create" or "Save" for a new or an existing record. Pass an empty string to remove the button when a [modal footer](../actions/modals#customizing-the-footer) submits the form instead.
 
-## Setting a field's label
+To send field values only on submission, [submit the form directly](../panels/pages#submitting-a-form-directly).
 
-A field's label comes from its name until you set one, so `support_email` is labelled "Support email". You may set another using the `Label()` method:
+### Customizing the submit action
 
-```go
-import "github.com/filamentphp/filament-laravel-go"
-
-filament.NewTextInput("name").
-	Label("Full name")
-```
-
-<DynamicSetting language="go" methods="Label()" expressions="browser" />
-
-For example, change the label by account type:
-
-```go
-import "github.com/filamentphp/filament-laravel-go"
-
-filament.NewTextInput("name").
-	Label(filament.When(filament.State("type").Is("company"), "Company name", "Full name"))
-```
-
-## Adding helper text
-
-You may set the text shown under a field using the `HelperText()` method. An empty text shows none:
-
-<DynamicSetting language="go" methods="HelperText()" expressions="browser" />
-
-```go
-import "github.com/filamentphp/filament-laravel-go"
-
-filament.NewTextInput("support_email").
-	HelperText("Customers reply to this address.")
-```
-
-## Setting the default value of a field
-
-Fields that hold one value, such as the [text input](text-input#setting-the-default-value) and the [select](select#setting-the-default-value), have a `Default()` method, which sets the value the field starts with when the form's fill has none.
-
-## Validating fields
-
-You may require a value using the `Required()` method. A blank value fails:
-
-<DynamicSetting language="go" methods="Required()" expressions="browser" />
-
-```go
-import "github.com/filamentphp/filament-laravel-go"
-
-filament.NewTextInput("site_name").
-	Required(true)
-```
-
-Each field also validates its own value, such as a text input's `MaxLength()` or a select's options. Validation runs when the form submits, and each error shows under its field, using the field's label.
-
-### Adding validation rules
-
-You may add Laravel Go validation rules, from `go.laravel.com/validation/rule`, to a field using the `Rules()` method. They run on the server when the form submits, after the field's built-in checks pass:
+Use `SubmitAction()` to customize the default [action](../actions/overview) without replacing the form's submission handler:
 
 ```go
 import (
 	"github.com/filamentphp/filament-laravel-go"
-	"go.laravel.com/validation"
-	"go.laravel.com/validation/rule"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/forms"
 )
 
-filament.NewTextInput("username").
-	Required(true).
-	MaxLength(20).
-	Rules([]validation.Rule{
-		rule.Message(rule.AlphaDash, "Use letters, numbers, dashes or underscores."),
+forms.NewForm("project").
+	SubmitActionLabel("Publish").
+	SubmitAction(func(action *actions.Action) *actions.Action {
+		return action.
+			Icon(filament.HeroiconArrowRight).
+			Color(filament.ColorSuccess).
+			RequiresConfirmation(true)
 	})
 ```
 
-Validation stops at a field's first failing check, and each field shows one message. Rules skip a blank value unless they're presence rules such as `rule.Required`. A rule that returns an error other than a `*validation.Failure`, such as a failed query, fails the request. Calling `Rules()` again replaces the previous rules; the built-in checks remain.
+The action inherits `SubmitActionLabel()` unless you set its own `Label()`. On a customized action, label callbacks run on live updates and label expressions follow changes in the browser.
 
-Rules check the field's value after its built-in conversion, such as an empty text input's `nil`, and before its `SubmitUsing()` callback. They check it within its container, the repeater item or the component with a [state path](../schemas/overview#nesting-state) around it, or the form, so `field.Other()` reads a sibling by its name, as `ctx.Get()` does:
+Each call replaces the previous customization. Pass `false` to remove the action or `true` to restore the default.
 
-```go
-import (
-	"context"
+Filament reserves the `submitAction` key in the form's schema when you customize the action.
 
-	"github.com/filamentphp/filament-laravel-go"
-	"go.laravel.com/validation"
-	"go.laravel.com/validation/rule"
-)
+### Replacing the submit button
 
-filament.NewRepeater("members").
-	Schema([]filament.Component{
-		filament.NewTextInput("email"),
-		filament.NewTextInput("confirm_email").
-			Rules([]validation.Rule{
-				rule.Func(func(ctx context.Context, field validation.Field) error {
-					if field.Value != field.Other("email").Value {
-						return field.Fail("The emails must match.")
-					}
-
-					return nil
-				}),
-			}),
-	})
-```
-
-The container includes fields that aren't [submitted](#leaving-a-field-out-of-the-submission). A disabled field or one hidden by a fixed value or callback contributes its protected server value. A field hidden by an expression retains the browser's value.
-
-The browser sends an ordered list of repeater keys and separate field values. Rules see each repeater as an object keyed by item key, so `field.Other("members.k1.email")` reads the email in item `k1`. `field.Other()` can't leave the container; read values outside it in a `Rules()` callback instead.
-
-Rules that point at another field of a Go struct, such as `rule.Same(&form.Email)`, can't be used, since the form has no struct; compare with `field.Other()` in a `rule.Func` instead. Rules don't support wildcard paths, Laravel's exclusion rules or translated messages. Use [`Submitted()`](#leaving-a-field-out-of-the-submission) and [`Validated()`](#skipping-validation-of-a-field-that-isnt-submitted) instead of exclusion rules.
-
-<DynamicSetting language="go" methods="Rules()" expressions="none" />
-
-Use a callback for conditional rules, such as Laravel's `required_if`, with `rule.When()`:
+Remove the default button and add an [action](../actions/overview) with `Submit()` to the form's schema. Pressing Enter then uses the first action in schema order that submits this form. Hiding or disabling the default action prevents Enter from triggering another action.
 
 ```go
 import (
 	"github.com/filamentphp/filament-laravel-go"
-	"go.laravel.com/validation"
-	"go.laravel.com/validation/rule"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/forms"
 )
 
-filament.NewTextInput("seats").
-	Rules(func(ctx *filament.Context) ([]validation.Rule, error) {
-		return []validation.Rule{rule.When(ctx.Get("plan") == "team", rule.Required)}, nil
-	})
+forms.NewForm("project").
+	Schema(filament.NewSchema(
+		forms.NewTextInput("name"),
+		actions.NewAction("publish").
+			Submit(),
+	)).
+	SubmitAction(false)
 ```
 
-The callback reads the form's state as the browser sent it. Read records and IDs that rules depend on from the request or the [bound record](subjects), never from the form's state, as [authorizing users](../security/authorizing-users#validating-with-the-database) explains.
+To move Publish to the header, use `Header([]filament.Component{actions.NewAction("publish").SubmitForm("project")})` instead of putting the action in `Schema()`. The form key keeps it targeting `project` even if you move the action outside the form.
 
-### Changing how messages name a field
+### Customizing submission notifications
 
-Validation messages name a field by its label, lowercased, such as "The site name field is required.". You may name it otherwise using the `ValidationAttribute()` method, which changes the built-in checks' messages and those of its rules, but not the label shown:
-
-<DynamicSetting language="go" methods="ValidationAttribute()" expressions="server" />
+A form shows a "Saved" [notification](../notifications/overview) after a successful submission. Use `SuccessNotificationTitle()` to change its title and `FailureNotificationTitle()` to add a notification when validation fails or a failure has no reason. Field errors stay beside their fields:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import "github.com/filamentphp/filament-laravel-go/forms"
 
-filament.NewTextInput("username").
-	Required(true).
-	ValidationAttribute("login name")
+forms.NewForm("profile").
+	SuccessNotificationTitle("Profile saved").
+	FailureNotificationTitle("Could not save your profile")
 ```
 
-An empty username now shows "The login name field is required."
+<DynamicSetting language="go" methods="SuccessNotificationTitle() FailureNotificationTitle()" expressions="server" />
 
-### Changing built-in validation messages
-
-You may replace the messages of a field's built-in checks using the `ValidationMessages()` method. Each `:attribute` becomes the field's name in messages:
-
-<DynamicSetting language="go" methods="ValidationMessages()" expressions="server" />
-
-```go
-import "github.com/filamentphp/filament-laravel-go"
-
-filament.NewTextInput("nickname").
-	Required(true).
-	ValidationMessages(map[string]string{"required": "We need your :attribute."})
-```
-
-The keys are the checks, named after the Laravel rule each mirrors: `required`; a text input's `string`, `max_length`, `email`, `url` and `tel`; a [numeric or integer input](text-input#accepting-numbers)'s `numeric`, `integer`, `between`, `significant_digits`, `min_value`, `max_value` and `step`; a select's `in` and `max_items`; and `list` for a repeater whose value isn't a list. `max_length`, `max_items`, `significant_digits` and `max_value` replace `:max` with the limit, `min_value` replaces `:min`, `between` replaces both, and `step` replaces `:step` and `:min`, the minimum the steps count from. A [custom field](custom-fields#validating-the-value) names its own. An empty message, or one of only whitespace, keeps the built-in message, so the check still fails. Calling `ValidationMessages()` again replaces the previous messages.
-
-Rules carry their own messages, such as `rule.Message(rule.AlphaDash, "...")` or a rule's `.Message()` method, so `ValidationMessages()` doesn't change them.
-
-### Skipping validation of a field that isn't submitted
-
-A field that isn't [submitted](#leaving-a-field-out-of-the-submission) still validates, such as a password confirmation. You may skip all its validation, built-in checks and rules alike, by passing `false` to the `Validated()` method:
+To add a body or change its appearance, pass a notification to `SuccessNotification()` or `FailureNotification()` without calling `Send()`. The form supplies the success or danger status unless you set one. The last notification or title setting for each outcome wins:
 
 ```go
 import (
 	"github.com/filamentphp/filament-laravel-go"
-	"go.laravel.com/validation"
-	"go.laravel.com/validation/rule"
+	"github.com/filamentphp/filament-laravel-go/forms"
 )
 
-filament.NewTextInput("token").
-	Submitted(false).
-	Validated(false).
-	Rules([]validation.Rule{rule.Min(10)})
+forms.NewForm("profile").
+	SuccessNotification(filament.NewNotification().
+		Title("Profile saved").
+		Body("Your changes are live."))
 ```
 
-<DynamicSetting language="go" methods="Validated()" expressions="server" />
+<DynamicSetting language="go" methods="SuccessNotification() FailureNotification()" expressions="none" />
 
-`Validated(false)` can't skip validation of a submitted browser value. [Disabled](#disabling-a-field) and [hidden](#hiding-a-field) fields skip validation by default. If you opt into submitting them, Filament validates browser values but skips protected server values. A [repeater](repeater) that skips validation skips the fields inside its items too.
+Use `WithoutSuccessNotification()` to show no notification. A blank title from `SuccessNotificationTitle()` shows none either. Forms that submit directly have no success notification by default.
 
-## Disabling a field
+Callbacks and expressions read the initial form state. To describe the submitted data, [send a notification](../notifications/overview#sending-a-notification) from the submit handler and call `WithoutSuccessNotification()`.
 
-You may stop the user changing a field's value using the `Disabled()` method:
-
-<DynamicSetting language="go" methods="Disabled()" expressions="browser" />
-
-```go
-import "github.com/filamentphp/filament-laravel-go"
-
-filament.NewTextInput("site_name").
-	Disabled(true)
-```
-
-A disabled field keeps its initial value, or its default when the fill has none. It isn't submitted, its hook doesn't run, and a method can't change it.
-
-You may submit a disabled field anyway using the `SubmittedWhenDisabled()` method. The submit handler then receives the value the server has for it, not the browser's, so it isn't validated:
-
-<DynamicSetting language="go" methods="SubmittedWhenDisabled()" expressions="server" />
-
-```go
-import "github.com/filamentphp/filament-laravel-go"
-
-filament.NewTextInput("slug").
-	Disabled(true).
-	SubmittedWhenDisabled(true)
-```
-
-When a field that isn't disabled shares its [state path](../schemas/overview#nesting-state), such as a variant shown in its place, the path holds the browser's value instead, which is validated.
-
-Do not make a field's protection depend on its own editable value. For example, disabling a status only when it is `approved` can alternate between accepting browser input and restoring the server value. Use an independent controlling field or authorized server state. Browser input that does not settle within 32 passes fails with `422` on `state`; a cycle introduced by a hook or writing method is a server error.
-
-## Hiding a field
-
-You may hide a field using the `Hidden()` method, or show it using its opposite, the `Visible()` method:
-
-<DynamicSetting language="go" methods="Hidden() Visible()" expressions="browser" />
-
-```go
-import "github.com/filamentphp/filament-laravel-go"
-
-filament.NewTextInput("company_name").
-	Visible(filament.State("type").Is("company"))
-```
-
-A hidden field isn't validated or submitted, its hook doesn't run, and its methods can't be called. It keeps its place, so it shows there again. A field that an expression hides is still sent to the browser, so hide what the user mustn't see with a fixed value or a callback.
-
-You may submit a hidden field anyway using the `SubmittedWhenHidden()` method:
-
-<DynamicSetting language="go" methods="SubmittedWhenHidden()" expressions="server" />
-
-```go
-import "github.com/filamentphp/filament-laravel-go"
-
-filament.NewTextInput("company_name").
-	Visible(filament.State("type").Is("company")).
-	SubmittedWhenHidden(true)
-```
-
-A field hidden by a fixed value or a callback submits its initial value, as a disabled field does. Hooks and submit handlers read the restored values after protection settles. Only a field that an expression hides keeps the browser's value, since the user can show it again, so that value is validated.
-
-> [!WARNING]
-> While Filament resolves the schema and which fields are protected, callbacks such as `Schema()`, `Hidden()`, `Disabled()`, defaults and options may temporarily read browser-supplied values for hidden or disabled fields. Filament discards provisional output and restores protected values before running hooks and submit handlers. Keep these callbacks free of side effects, and never make access decisions from state alone. Use authorized subjects and request-based authorization checks instead.
-
-An expression reads a field hidden by a fixed value or a callback as `nil`, in the browser and on the server, since the browser never gets its value; read its value in a callback instead.
-
-A field that is both hidden and disabled needs both methods. A [repeater](repeater) that opts in submits the fields inside its items too.
+A reason passed to [`ctx.Failure()`](../actions/overview#reporting-the-outcome-of-an-action) replaces `FailureNotification()`. In an [action's modal](../actions/modals), the action's [notifications](../actions/overview#sending-notifications-and-redirecting) report the outcome of a submission instead.
 
 ## Changing a field's submitted value
 
 <DynamicSetting language="go" methods="SubmitUsing()" expressions="none" />
 
-You may transform a field's value before the submit handler receives it using the `SubmitUsing()` method, such as to hash a password. It runs only when the form saves, after validation and the field's built-in `SubmittedState()` conversion. Calling it again replaces the previous callback:
+You may transform a field's value before the submit handler receives it using the `SubmitUsing()` method, such as to hash a password. It runs after validation, including when an action validates the form without saving it, so keep it free of side effects:
 
 ```go
 import (
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
 	"go.laravel.com/hash"
 )
 
-filament.NewTextInput("password").
+forms.NewTextInput("password").
 	Password().
-	Submitted(filament.State("password").IsFilled()).
+	Required(true).
 	SubmitUsing(func(ctx *filament.Context, value any) (any, error) {
 		return hash.Make(ctx, value.(string))
 	})
 ```
 
-The field validates the value as text before the callback runs. `Submitted()` skips an empty password so it does not overwrite an existing hash.
+For fields that [strip characters or trim whitespace](text-input#stripping-characters), `value` holds the cleaned and converted value. Use `ctx.Get("password")` in the field's callback to read its value after request middleware and hooks, before Filament cleans it. The form's submit handler receives the result of the field's callback.
 
 ### Leaving a field out of the submission
 
 You may leave a field out of the values the submit handler receives by passing `false` to the `Submitted()` method. It still validates:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import "github.com/filamentphp/filament-laravel-go/forms"
 
-filament.NewTextInput("password_confirmation").
+forms.NewTextInput("password_confirmation").
 	Password().
 	Submitted(false)
 ```
@@ -458,31 +768,12 @@ filament.NewTextInput("password_confirmation").
 For example, keep an empty password from replacing the current one:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
 
-filament.NewTextInput("password").
+forms.NewTextInput("password").
 	Password().
 	Submitted(filament.State("password").IsFilled())
 ```
-
-## Field callbacks
-
-Every callback, whether it works out a [setting](../schemas/expressions) or is a callback such as `FillUsing()` or a hook, receives one `*filament.Context`, followed only by its own input, such as a search or a method's arguments:
-
-- It is the request's `context.Context`, as a handler's `*web.Request` is, so pass it to the database, the cache and auth.
-- `ctx.Request()` exposes the HTTP request, and `ctx.SubjectType()` and `ctx.Subject[Post]()` expose the nearest [subject](subjects) separately from unvalidated state.
-- `ctx.Get()`, `ctx.String()` and `ctx.Set()` read and write values relative to the component's container, such as a sibling field's name. Each leading `../` leaves one level, such as a [repeater](repeater) item, and a leading `/` starts from the form.
-- `ctx.State.Get()`, `ctx.State.String()` and `ctx.State.Set()` read and write the whole form's state by absolute state path.
-- `ctx.Old`, in a [hook](live-updates#running-a-hook-when-a-field-changes), is the field's value before the change.
-
-Don't keep a `Context` after the callback returns.
-
-Callbacks run each time the form renders, validates or runs a method, so they see the values the user has now. Callbacks may run several times per request, so keep them free of side effects.
-
-Each callback gets its own copy of the form's state, so what one sets doesn't reach another, except in [hooks](live-updates#running-a-hook-when-a-field-changes), whose changes reach the browser.
-
-Read and write state through these methods rather than indexing a map. Reading an object or collection returns an independent value: after changing it, call `Set()` to write it back. Changing the original object or collection after passing it to `Set()` does not change the stored value either.
-
-Use `ctx.State.All()` when you need an independent map of the whole form, such as to iterate over its values. Changes to that map do not update the form. Prefer `Get()` or `String()` when you only need one value, since `All()` copies the complete state. These values still come from the browser without validation; taking a snapshot does not authorize or validate them.
-
-State values must encode to JSON. Ordinary scalars and collections keep their Go types when they can be copied independently. Objects with private reference fields are converted to JSON data instead, including inside collections: for example, `*big.Int` becomes `json.Number` and `time.Time` becomes an RFC 3339 string. Do not rely on preserving such objects' native types in state.

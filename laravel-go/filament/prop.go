@@ -2,8 +2,10 @@ package filament
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
 )
 
@@ -24,6 +26,8 @@ type Prop[T any] struct {
 	// resolved is whether value was already worked out from a setting, for
 	// [ResolvedProp], so only the browser follows expr.
 	resolved bool
+	// omitted leaves the prop out for [OptionalProp], still sending expr.
+	omitted bool
 }
 
 // NewProp returns the setting value: a T, a func(*Context) (T, error), or an
@@ -38,15 +42,21 @@ type Prop[T any] struct {
 //		return r
 //	}
 //
-// It panics for any other value.
+// It panics for any other value, and for a nil callback.
 func NewProp[T any](value any) Prop[T] {
 	switch value := value.(type) {
-	case T:
-		return fixed(value)
 	case func(ctx *Context) (T, error):
+		if value == nil {
+			var zero T
+
+			panic(fmt.Sprintf("filament: a %T setting takes a callback, not a nil func(*filament.Context) (%T, error)", zero, zero))
+		}
+
 		return Prop[T]{using: value}
 	case Expression[T]:
 		return Prop[T]{expr: value.node}
+	case T:
+		return fixed(value)
 	}
 
 	var zero T
@@ -55,7 +65,7 @@ func NewProp[T any](value any) Prop[T] {
 }
 
 // Value returns the fixed value, and whether the setting has one rather than
-// a callback or an Expression, such as for a field's Problems, which run without a
+// a callback or an Expression, such as for a field's Validate, which run without a
 // request.
 func (p Prop[T]) Value() (T, bool) { return p.value, !p.dynamic() }
 
@@ -82,6 +92,46 @@ func MapProp[T any](setting Prop[T], mapValue func(T) any) any {
 // Props or Render returns, so the browser follows setting's [Expression].
 func ResolvedProp[T any](value T, setting Prop[T]) any {
 	return Prop[T]{value: value, expr: setting.expr, resolved: true}
+}
+
+// OptionalProp returns value, which a component already worked out from
+// setting, like [ResolvedProp], but leaves the prop out when value is
+// fallback, the value the browser assumes without it. The browser still
+// follows setting's [Expression].
+func OptionalProp[T comparable](value T, setting Prop[T], fallback T) any {
+	return Prop[T]{value: value, expr: setting.expr, resolved: true, omitted: value == fallback}
+}
+
+// OptionalChoiceProp checks that setting is empty or one of allowed,
+// including every possible [Expression] result, like [TextSizeProp], and then
+// works like [OptionalProp]: the prop is left out when its value is empty or
+// fallback. A text entry's font family is one such setting.
+func OptionalChoiceProp[T ~string](ctx *Context, setting Prop[T], fallback T, description string, allowed ...T) (any, error) {
+	check := func(value any) (any, error) {
+		if text, ok := value.(string); value == nil || ok && (text == "" || slices.Contains(allowed, T(text))) {
+			return value, nil
+		}
+
+		return nil, fmt.Errorf("filament: unsupported %s [%v]", description, value)
+	}
+
+	if setting.expr != nil {
+		expression, err := setting.expr.mapResults(check)
+		if err != nil {
+			return nil, err
+		}
+		setting.expr = expression
+	}
+
+	value, err := setting.Resolve(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := check(string(value)); err != nil {
+		return nil, err
+	}
+
+	return Prop[T]{value: value, expr: setting.expr, resolved: true, omitted: value == "" || value == fallback}, nil
 }
 
 // OrIfBlank returns setting with fallback when its text is blank (empty or
@@ -114,6 +164,44 @@ func OrIfBlank(setting Prop[string], fallback string) Prop[string] {
 
 func fixed[T any](value T) Prop[T] { return Prop[T]{value: value} }
 
+func isBlank(setting Prop[string]) Prop[bool] {
+	switch {
+	case setting.expr != nil:
+		return NewProp[bool](Operand{setting.expr}.IsBlank())
+	case setting.using != nil:
+		return Prop[bool]{using: func(ctx *Context) (bool, error) {
+			text, err := setting.using(ctx)
+
+			return strings.TrimSpace(text) == "", err
+		}}
+	}
+
+	return fixed(strings.TrimSpace(setting.value) == "")
+}
+
+// besideItems returns a field's setting for a component in its items, which
+// still resolves beside the field.
+func besideItems[T any](setting Prop[T]) Prop[T] {
+	switch {
+	case setting.expr != nil:
+		setting.expr = setting.expr.mapPaths(func(path string) string {
+			if strings.HasPrefix(path, "/") {
+				return path
+			}
+
+			// One level for the item's key and one for the field's name.
+			return "../../" + path
+		})
+	case setting.using != nil:
+		using := setting.using
+		setting.using = func(ctx *Context) (T, error) {
+			return using(ctx.where.tree.contextFor(ctx, ctx.repeater.index, ctx.State))
+		}
+	}
+
+	return setting
+}
+
 // not returns the opposite setting, for Visible.
 func not(setting Prop[bool]) Prop[bool] {
 	switch {
@@ -135,6 +223,12 @@ func (p Prop[T]) resolve(ctx context.Context, state *FormState) (T, error) {
 	switch {
 	case p.resolved:
 	case p.using != nil:
+		if ctx.Value(itemTemplateKey{}) != nil {
+			var zero T
+
+			return zero, errors.New("filament: item templates cannot evaluate callbacks")
+		}
+
 		return p.using(newContext(ctx, state))
 	case p.expr != nil:
 		return result[T](p.expr.evaluate(at(ctx, whereOf(ctx), state)))
@@ -146,6 +240,20 @@ func (p Prop[T]) resolve(ctx context.Context, state *FormState) (T, error) {
 // dynamic reports whether the setting depends on the request or the form's
 // state, rather than being fixed.
 func (p Prop[T]) dynamic() bool { return p.using != nil || p.expr != nil }
+
+func (p Prop[T]) hasCallback() bool { return p.using != nil }
+
+// HasCallbacks reports whether any setting needs the server rather than a
+// fixed value or a browser expression, without evaluating it.
+func HasCallbacks(settings ...interface{ hasCallback() bool }) bool {
+	for _, setting := range settings {
+		if setting.hasCallback() {
+			return true
+		}
+	}
+
+	return false
+}
 
 // exprAt returns the setting's Expression with absolute state paths, for a
 // component in the container with the state path levels container, or nil.
@@ -165,12 +273,19 @@ func (p Prop[T]) resolveProp(ctx *Context) (any, *expressionNode, error) {
 		return nil, nil, err
 	}
 
+	if p.omitted {
+		return omittedProp{}, p.exprAt(ctx.where.container), nil
+	}
+
 	if p.mapValue != nil {
 		return p.mapValue(value), p.exprAt(ctx.where.container), nil
 	}
 
 	return value, p.exprAt(ctx.where.container), nil
 }
+
+// omittedProp is the resolved value of a prop that the browser doesn't receive.
+type omittedProp struct{}
 
 // anyProp is a [Prop] of any type, as the props a component returns hold
 // it, since a type switch can't name a generic type.
@@ -197,7 +312,11 @@ func resolveProps(ctx *Context, props map[string]any) (map[string]any, map[strin
 			return nil, nil, err
 		}
 
-		props[name] = resolved
+		if _, omitted := resolved.(omittedProp); omitted {
+			delete(props, name)
+		} else {
+			props[name] = resolved
+		}
 
 		if expr != nil {
 			exprs = withExpr(exprs, name, expr)

@@ -5,6 +5,7 @@ package rating
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 
@@ -80,10 +81,10 @@ func (r *Rating) SubmittedState(_ *filament.Context, value any) (any, error) {
 	return nil, nil
 }
 
-// Problems reports a rating with no stars.
-func (r *Rating) Problems() []string {
+// Validate reports a rating with no stars.
+func (r *Rating) Validate() error {
 	if stars, fixed := r.stars.Value(); fixed && stars < 1 {
-		return []string{"it has Stars(0), which shows no stars"}
+		return errors.New("it has Stars(0), which shows no stars")
 	}
 
 	return nil

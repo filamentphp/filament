@@ -82,7 +82,7 @@ class Tabs extends Component implements HasEmbeddedView
     {
         parent::setUp();
 
-        $this->key(function (Tabs $component): ?string {
+        $this->key(static function (Tabs $component): ?string {
             $label = $component->getLabel();
 
             if (blank($label)) {

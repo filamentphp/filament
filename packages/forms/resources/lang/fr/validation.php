@@ -9,4 +9,6 @@ return [
         'only_one_must_be_selected' => 'Seulement un champ :attribute doit être sélectionné.',
     ],
 
+    'tampered_file_path' => 'Le champ :attribute contient un chemin de fichier non autorisé.',
+
 ];

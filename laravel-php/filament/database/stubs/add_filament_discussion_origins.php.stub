@@ -1,0 +1,31 @@
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        Schema::create('filament_discussion_origins', static function (Blueprint $table): void {
+            $table->char('id', 64)->primary();
+            $table->char('directory', 64)->index();
+            $table->char('scope', 64);
+            $table->json('location');
+        });
+
+        Schema::table('filament_discussion_messages', static function (Blueprint $table): void {
+            $table->char('origin', 64)->nullable();
+        });
+    }
+
+    public function down(): void
+    {
+        Schema::table('filament_discussion_messages', static function (Blueprint $table): void {
+            $table->dropColumn('origin');
+        });
+
+        Schema::dropIfExists('filament_discussion_origins');
+    }
+};

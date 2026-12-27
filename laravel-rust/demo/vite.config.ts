@@ -20,7 +20,7 @@ export default defineConfig({
     },
     plugins: lazyPlugins(() => [
         // Copies the monorepo's UI; apps leave out `path` to use the installed Filament package's.
-        filament({ path: '../../ui' }),
+        filament({ path: '../../ui', packages: [{ path: 'packages/billing/ui' }] }),
         laravel({
             input: ['resources/css/filament/admin/theme.css', 'resources/js/app.tsx'],
             refresh: ['resources/views/**'],

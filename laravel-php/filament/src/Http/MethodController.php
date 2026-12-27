@@ -4,10 +4,17 @@ namespace Filament\Http;
 
 use Closure;
 use Filament\Context;
+use Filament\Forms\Components\Form;
+use Filament\Notifications\Notification;
+use Filament\Page;
 use Filament\Panel;
 use Filament\Persistence\AfterSaveException;
+use Filament\Schemas\Tree;
+use Illuminate\Container\Attributes\RouteParameter;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 use JsonException;
@@ -17,11 +24,45 @@ use Throwable;
 
 class MethodController
 {
-    public function __invoke(Request $request, string $filamentPanel, string $filamentPage): JsonResponse
+    public const int MAX_BODY_BYTES = 512 * 1024;
+
+    private const int MAX_LOADED_SCHEMAS = 500;
+
+    public function __invoke(Request $request, #[RouteParameter] string $filamentPage): JsonResponse | Response | RedirectResponse
     {
+        $panel = Panel::fromRequest($request);
+        $page = $panel->getPage($filamentPage);
+
+        return $this->handle($request, $page) ?? redirect($panel->pageUrl($request, $page));
+    }
+
+    /** @internal */
+    public function handle(Request $request, Page $page, ?string $defaultForm = null, bool $readOnly = false): JsonResponse | Response | RedirectResponse | null
+    {
+        abort_if($readOnly && ($request->hasHeader('X-Filament-Upload') || $request->hasHeader('X-Filament-Form')), 403);
+        $context = app(Context::class, ['request' => $request]);
+
+        if (($operation = $request->headers->get('X-Filament-Upload')) !== null) {
+            $upload = new UploadRequest($request, $operation);
+
+            return $upload->respond($page->call($context, $upload));
+        }
+
+        $form = $request->headers->get('X-Filament-Form');
+        $bytes = strlen($request->getContent());
+        $method = $form === null && $defaultForm === null && $request->isJson();
+        abort_if($bytes > self::MAX_BODY_BYTES * ($method ? 2 : 1), 413, 'The POST data is too large.');
+
+        if ($form !== null) {
+            return $this->submitDirectly($context, $page, rawurldecode($form));
+        }
+
+        if ($defaultForm !== null && (! $request->isJson() || ! $request->json()->has('component') || ! $request->json()->has('method'))) {
+            return $this->submitDirectly($context, $page, $defaultForm);
+        }
+
         abort_unless($request->isJson(), 415, 'The request body must be JSON.');
         abort_if($request->headers->has('X-Inertia'), 400, 'Component methods must be called with JSON, not an Inertia visit.');
-        abort_if(strlen($request->getContent()) > 512 * 1024, 413, 'The POST data is too large.');
 
         // Read the wire body without Laravel's optional trimming/null conversion.
         try {
@@ -35,26 +76,79 @@ class MethodController
             abort(400);
         }
 
-        /** @var array{component: string, method: string, arguments?: array<string, mixed>, state?: array<string, mixed>, updated?: list<string>, old?: array<string, mixed>} $decoded */
+        /** @var array{component: string, form?: ?string, method: string, arguments?: array<string, mixed>, state?: array<string, mixed>, updated?: list<string>, old?: array<string, mixed>} $decoded */
         $decoded = json_decode($request->getContent(), associative: true, depth: 65, flags: JSON_THROW_ON_ERROR);
         abort_if(count($decoded, COUNT_RECURSIVE) > 1000, 413, 'The POST data is too large.');
 
-        $data = get_object_vars($body);
         $maxBytes = static function (string $attribute, mixed $value, Closure $fail): void {
             if (is_string($value) && strlen($value) > 1024) {
                 $fail("The {$attribute} field must not be greater than 1024 bytes.");
             }
         };
-        Validator::make($data, [
-            'component' => ['required', 'string', $maxBytes],
-            'method' => ['required', 'string', $maxBytes],
-            'updated' => ['bail', 'sometimes', 'nullable', 'array', 'list'],
-            'updated.*' => ['string'],
-        ])->validate();
+        $targets = [];
+        $target = $body;
 
-        foreach (['arguments', 'state', 'old'] as $name) {
-            if (isset($data[$name]) && ! $data[$name] instanceof stdClass) {
-                throw ValidationException::withMessages([$name => "The {$name} field must be an object."]);
+        while ($target instanceof stdClass) {
+            $targets[] = $target;
+
+            if (is_string($target->editBaseline ?? null)) {
+                $bytes -= strlen($target->editBaseline);
+
+                foreach ((array) ($target->resolutions ?? []) as $resolution) {
+                    if ($resolution instanceof stdClass && is_string($resolution->token ?? null)) {
+                        $bytes -= strlen($resolution->token);
+                    }
+                }
+            }
+
+            $arguments = $target->arguments ?? null;
+
+            if (! $arguments instanceof stdClass || ! in_array($target->method ?? null, ['surface', 'readSurface', 'applySurface'], true)) {
+                break;
+            }
+
+            $target = $arguments->request ?? null;
+        }
+
+        abort_if($bytes > self::MAX_BODY_BYTES, 413, 'The POST data is too large.');
+
+        foreach ($targets as $depth => $target) {
+            $data = get_object_vars($target);
+            Validator::make($data, [
+                'component' => ['required', 'string', $maxBytes],
+                'form' => ['sometimes', 'nullable', 'string', $maxBytes],
+                'method' => ['required', 'string', $maxBytes],
+                'updated' => ['bail', 'sometimes', 'nullable', 'array', 'list'],
+                'updated.*' => ['string'],
+            ])->validate();
+
+            // Laravel skips non-implicit rules for whitespace-only strings.
+            $loadedSchemas = $data['loadedSchemas'] ?? [];
+
+            if (! is_array($loadedSchemas) || count($loadedSchemas) > self::MAX_LOADED_SCHEMAS) {
+                throw ValidationException::withMessages(['loadedSchemas' => 'The loaded schemas must be a list of at most ' . self::MAX_LOADED_SCHEMAS . ' keys.']);
+            }
+
+            foreach ($loadedSchemas as $index => $key) {
+                if (! is_string($key) || strlen($key) > 1024) {
+                    throw ValidationException::withMessages(["loadedSchemas.{$index}" => 'The schema key must be a string of at most 1024 bytes.']);
+                }
+            }
+
+            foreach (['arguments', 'state', 'old'] as $name) {
+                if (isset($data[$name]) && ! $data[$name] instanceof stdClass) {
+                    throw ValidationException::withMessages([$name => "The {$name} field must be an object."]);
+                }
+            }
+
+            $arguments = $data['arguments'] ?? null;
+
+            if (! $arguments instanceof stdClass || ! in_array($data['method'], ['surface', 'readSurface', 'applySurface', 'prepareSurface'], true)) {
+                break;
+            }
+
+            if (isset($arguments->mount) && ! $arguments->mount instanceof stdClass) {
+                throw ValidationException::withMessages(['mount' => 'The mount field must be an object.']);
             }
         }
 
@@ -64,24 +158,87 @@ class MethodController
         $decoded['updated'] ??= [];
 
         // Associative decoding loses the distinction between an empty object and an explicit empty list.
-        $decoded['wireState'] = (array) ($body->state ?? []);
+        $context->wireRequest = $body;
 
-        /** @var Panel $panel */
-        $panel = app('filament.panels.' . $filamentPanel);
+        if ($decoded['component'] === 'filament:databaseNotifications') {
+            $notifications = Panel::fromRequest($request)->getDatabaseNotifications($context) ?? abort(404);
+
+            return response()->json(['result' => $notifications->handle($decoded['method'], $decoded['arguments'])]);
+        }
 
         // A hook, rendering or JSON encoding can fail after a successful write. Never imply the caller should retry it.
         try {
-            return response()->json($panel->getPage($filamentPage)->call(app(Context::class, ['request' => $request]), $decoded));
+            $response = $page->call($context, $decoded, $readOnly);
+            if ($notifications = Notification::pull($request)) {
+                $response['notifications'] = $notifications;
+            }
+
+            return response()->json($response);
         } catch (Throwable $exception) {
-            if ($decoded['method'] !== 'submit' || (! $exception instanceof AfterSaveException && $request->attributes->get('filament.savedForm') !== $decoded['component'])) {
+            $completed = $request->attributes->get('filament.savedForm') ?? $request->attributes->get('filament.appliedForm');
+
+            if ($target->method === 'submit' && is_string($target->component) && ($exception instanceof AfterSaveException || $completed === $target->component)) {
+                report($exception instanceof AfterSaveException ? $exception : new RuntimeException("Form [{$target->component}] was saved but could not reload.", previous: $exception));
+                $response = ['result' => null, 'savedWithoutReload' => true];
+            } elseif (is_array($feedback = $request->attributes->get('filament.actionFeedback'))) {
+                report($exception);
+                $response = ['result' => null, ...$feedback];
+            } else {
                 throw $exception;
             }
 
-            report($exception instanceof AfterSaveException ? $exception : new RuntimeException("Form [{$decoded['component']}] was saved but could not reload.", previous: $exception));
+            // Return the outcome to the initiating component, not its enclosing drafts.
+            while ($depth-- > 0) {
+                $response = ['result' => $response];
+            }
 
-            return response()->json(['result' => null, 'savedWithoutReload' => true]);
+            $notifications ??= Notification::pull($request);
+            if ($notifications) {
+                $response['notifications'] = $notifications;
+            }
+
+            return response()->json($response);
         } finally {
+            $request->attributes->remove('filament.actionFeedback');
             $request->attributes->remove('filament.savedForm');
+            $request->attributes->remove('filament.appliedForm');
         }
+    }
+
+    protected function submitDirectly(Context $context, Page $page, string $key): ?RedirectResponse
+    {
+        $request = $context->request;
+        abort_if($key === '' || strlen($key) > 1024, 404);
+
+        try {
+            $tree = new Tree($page->getPageSchema(), $context, $context->state);
+            $entry = $tree->find($key);
+
+            if (! $entry?->component instanceof Form || ! $entry->component->shouldSubmitDirectly() || $entry->isHidden($context, $context->state)) {
+                abort(404);
+            }
+
+            abort_if($entry->isDisabled($context, $context->state), 403);
+
+            // Preserve JSON field values before Laravel's trimming and null conversion.
+            $input = $request->isJson() ? json_decode($request->getContent(), associative: true, depth: 65) : $request->request->all();
+
+            if (! is_array($input)) {
+                abort(400);
+            }
+
+            abort_if(count($input, COUNT_RECURSIVE) > 1000, 413, 'The POST data is too large.');
+
+            $entry->component->submitOnce($context, $key, array_filter($input, is_string(...), ARRAY_FILTER_USE_KEY));
+        } catch (ValidationException $exception) {
+            if ($request->expectsJson() || $exception->getResponse() !== null) {
+                throw $exception;
+            }
+
+            // Never flash credentials, including secrets under custom field names.
+            return back()->withErrors($exception->errors(), $exception->errorBag);
+        }
+
+        return null;
     }
 }
