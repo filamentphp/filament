@@ -92,7 +92,7 @@ impl Lifecycle {
                         return Err(laravel::abort(409));
                     }
                     // A shared handler only receives form data, never browser method arguments.
-                    let arguments = if matches!(call, Call::Shared(_)) && !validated {
+                    let arguments = if call.uses_form_data() && !validated {
                         Map::new()
                     } else {
                         arguments
@@ -107,6 +107,22 @@ impl Lifecycle {
                             before.call(context.clone(), Map::new()).await?;
                         }
                         let response = method.call(context.clone(), arguments).await?;
+                        #[cfg(feature = "database")]
+                        let response = if let Call::Bulk(deselect) = &call {
+                            // Each outcome is already final. A UI callback must not hide committed writes.
+                            let clear = deselect.resolve(&context).await.unwrap_or_else(|error| {
+                                laravel::report(error);
+                                true
+                            });
+                            let mut response = response;
+                            response.result = json!({
+                                "bulkResults": response.result,
+                                "deselectRecordsAfterCompletion": clear,
+                            });
+                            response
+                        } else {
+                            response
+                        };
                         if let Some(after) = &lifecycle.after {
                             after.call(context.clone(), Map::new()).await?;
                         }
@@ -268,7 +284,15 @@ impl From<&str> for ParentForm {
 enum Call {
     Method,
     Shared(Arc<dyn Fn(&Actions) -> bool + Send + Sync>),
+    #[cfg(feature = "database")]
+    Bulk(Prop<bool>),
     Repeater(&'static str),
+}
+
+impl Call {
+    fn uses_form_data(&self) -> bool {
+        !matches!(self, Self::Method | Self::Repeater(_))
+    }
 }
 
 impl fmt::Debug for Call {
@@ -276,6 +300,8 @@ impl fmt::Debug for Call {
         match self {
             Self::Method => formatter.write_str("Method"),
             Self::Shared(_) => formatter.write_str("Shared"),
+            #[cfg(feature = "database")]
+            Self::Bulk(_) => formatter.write_str("Bulk"),
             Self::Repeater(operation) => {
                 formatter.debug_tuple("Repeater").field(operation).finish()
             }
@@ -981,6 +1007,15 @@ impl Action {
     }
 
     #[cfg(feature = "database")]
+    pub(super) fn bind_bulk(mut self, method: Method, deselect: Prop<bool>) -> Self {
+        // The conversion to a component consumes the settings inspection reports.
+        let placement = Arc::new(self.clone());
+        self.component.action_node().bulk = Some(placement);
+        self.operation = Some(Operation::Call(method, Call::Bulk(deselect)));
+        self
+    }
+
+    #[cfg(feature = "database")]
     pub(super) fn with_submit_form(mut self, mut form: Form, another: Option<Self>) -> Self {
         // Start the placement with the definition's defaults so an explicit removal
         // is distinct from leaving the placement unchanged.
@@ -1454,6 +1489,9 @@ impl Action {
         }
         #[cfg(feature = "database")]
         {
+            if matches!(self.operation, Some(Operation::Call(_, Call::Bulk(_)))) {
+                props = props.insert("bulk", true);
+            }
             if matches!(self.operation, Some(Operation::Call(_, Call::Shared(_))))
                 && let Some(receipts) = &self.lifecycle.receipts
             {

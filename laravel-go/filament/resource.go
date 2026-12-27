@@ -359,10 +359,7 @@ func (r *Resource[T]) GetTableForList(name string) *Table {
 		if err := resource.AuthorizeViewAny(ctx); err != nil {
 			return nil, nil, err
 		}
-		listName := name
-		if read.tab != nil {
-			listName = read.tab.list
-		}
+		listName := read.table.listName(read.tab)
 		list := resource.listDefinition(listName)
 		if list == nil {
 			return nil, nil, errors.New("filament: unknown resource list")
@@ -385,12 +382,16 @@ func (r *Resource[T]) GetTableForList(name string) *Table {
 	return table
 }
 
-func (r *Resource[T]) tableQuery(ctx *Context, list *RecordList, tab *ListTab, mode PaginationMode) (*model.Builder[T], error) {
-	modifiers := list.modifiers
+func (r *RecordList) modifiersForTab(tab *ListTab) []any {
 	if tab != nil && tab.modify != nil {
-		modifiers = append(slices.Clip(modifiers), tab.modify)
+		return append(slices.Clip(r.modifiers), tab.modify)
 	}
-	query, err := r.query(ctx, nil, modifiers, mode)
+
+	return r.modifiers
+}
+
+func (r *Resource[T]) tableQuery(ctx *Context, list *RecordList, tab *ListTab, mode PaginationMode) (*model.Builder[T], error) {
+	query, err := r.query(ctx, nil, list.modifiersForTab(tab), mode)
 	if err != nil {
 		return nil, err
 	}

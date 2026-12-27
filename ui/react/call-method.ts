@@ -1,6 +1,6 @@
 import { createContext } from 'react'
 
-import type { FormValue, MethodResponse } from '../core/contract'
+import type { FormValue, MethodResponse, TableProps } from '../core/contract'
 import { xsrfToken } from '../core/xsrf'
 import type { WriteRequest } from './form-updates'
 import { isMethodResponse, MethodError } from './method-error'
@@ -25,6 +25,16 @@ export async function callMethod<Result>(
     > & {
         component: string
         form?: string
+        table?: Pick<
+            TableProps,
+            'cursor' | 'perPage' | 'sort' | 'direction'
+        > & {
+            component: string
+            selection: string
+            page?: number
+            tab?: string
+            filters: Record<string, FormValue>
+        }
         method: string
         arguments: Record<string, unknown>
         state: Record<string, FormValue>

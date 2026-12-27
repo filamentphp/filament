@@ -82,6 +82,14 @@ To check the result, call `call('actionResult', { requestId }, signal)` from the
 
 The form displays `errors` beside fields with matching state paths and below wrapped `layoutOnly` components with matching form-relative keys. It also lists the messages in the summary.
 
+### Rendering bulk actions
+
+A resource table enables record selection when its `toolbarActions` slot contains a visible button with `bulk: true`. Bulk buttons, including those nested in action groups, appear only while records are selected; ordinary toolbar actions remain visible.
+
+Use the built-in `Action` renderer for bulk buttons. The table supplies the server-owned selection to action and modal requests separately from your application arguments. Do not copy selected record keys or selection tokens into action arguments.
+
+The table displays each record's `completed`, `rejected`, `failed`, `unknown` or `unattempted` status from `BulkActionResult`, including partial outcomes. Completion refreshes only the owning table, preserving other forms and unapplied filter drafts; the server decides whether to retain the selection.
+
 ### Selecting an action in browser tests
 
 Each action's button has a `data-fi-action` attribute holding its absolute key, such as `[data-fi-action="tools.invite"]`. Scope the selector to the open dialog when several modals use the same footer key.

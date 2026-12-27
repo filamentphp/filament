@@ -275,6 +275,7 @@ interface FormContextValue {
         signal: AbortSignal,
         mode?: 'read' | 'isolated',
         state?: Record<string, FormValue>,
+        transport?: FormTransport,
     ) => Promise<MethodResponse>
     /**
      * Runs the writing method `method` of the component at the absolute key
@@ -815,10 +816,11 @@ export function Form({
                             )
                         }
                     }),
-                send: (request, signal, repeat) =>
-                    send(
+                send: (request, signal, repeat, transport) =>
+                    (transport ?? send)(
                         {
                             ...request,
+                            ...(transport && { form: componentKey }),
                             ...(request.method !== 'filament:refreshForm' &&
                                 loadedSchemas.current.size && {
                                     loadedSchemas: [
@@ -1240,6 +1242,7 @@ export function Form({
                     signal: AbortSignal,
                     mode: 'read' | 'isolated' = 'read',
                     state = latestValues.current,
+                    transport?: FormTransport,
                 ) => {
                     if (detached)
                         return Promise.reject(
@@ -1248,9 +1251,10 @@ export function Form({
                                 'AbortError',
                             ),
                         )
-                    return send(
+                    return (transport ?? send)(
                         {
                             component: key,
+                            ...(transport && { form: componentKey }),
                             method,
                             arguments: methodArguments,
                             state,

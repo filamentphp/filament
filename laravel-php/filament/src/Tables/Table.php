@@ -37,6 +37,7 @@ use LogicException;
 
 class Table extends Component
 {
+    use Concerns\HasBulkActions;
     use ReadsModels;
 
     protected const bool CAN_CONTAIN_CHILDREN = false;
@@ -80,6 +81,10 @@ class Table extends Component
     public function __clone(): void
     {
         parent::__clone();
+
+        foreach ($this->toolbarActions as $index => $action) {
+            $this->toolbarActions[$index] = $action->copyForConfiguration();
+        }
 
         if ($this->emptyState instanceof Component) {
             $this->emptyState = $this->emptyState->copyForConfiguration();
@@ -284,11 +289,17 @@ class Table extends Component
         $slot = app(Slot::class, ['name' => 'emptyState', 'owner' => $this, 'allowsFields' => false]);
 
         // Only a custom empty state callback can add components that inspection can't see.
-        return [$slot->schema(match (true) {
+        $slots = [$slot->schema(match (true) {
             $this->emptyState instanceof Component => [$this->emptyState],
             $this->emptyState === null => [$this->getDefaultEmptyState()],
             default => fn (Context $context): array => [$this->getEmptyState($context->forComponent($this))],
         })];
+
+        if ($this->toolbarActions !== []) {
+            $slots[] = app(Slot::class, ['name' => 'toolbarActions', 'owner' => $this, 'allowsFields' => false])->schema($this->toolbarActions);
+        }
+
+        return $slots;
     }
 
     public function getEmptyState(Context $context): Component
@@ -363,6 +374,10 @@ class Table extends Component
         if ((($this->query === null) === ($this->records === null)) || ! $this->getColumns()) {
             throw new LogicException('A table needs columns and either a query or custom records.');
         }
+
+        if ($this->toolbarActions && $this->resourceSlug === null) {
+            throw new LogicException('Bulk actions require a resource table.');
+        }
     }
 
     public function getMethods(): array
@@ -373,7 +388,7 @@ class Table extends Component
                 $result = $this->read($context, $arguments);
 
                 if ($result['records'] === []) {
-                    $result['emptyState'] = $context->renderChildren();
+                    $result['emptyState'] = array_slice($context->renderChildren(), 0, 1);
                 }
 
                 return $result;
@@ -410,9 +425,9 @@ class Table extends Component
 
     /**
      * @param  array<array-key, mixed>  $arguments
-     * @return ($opening is true ? string : array<string, mixed>)
+     * @return array{array<int|string, Record>, array<string, mixed>, ListSelection, ?\Filament\Resources\Resource, ?Builder<Model>, ?string}
      */
-    private function read(Context $context, array $arguments, bool $opening = false): array | string
+    private function selectedRecords(Context $context, array $arguments, bool $opening = false): array
     {
         $activeTab = null;
 
@@ -430,7 +445,6 @@ class Table extends Component
         $page = $arguments['page'] ?? 1;
         $cursor = $arguments['cursor'] ?? null;
         $perPage = $arguments['perPage'] ?? null;
-        $key = $arguments['key'] ?? null;
 
         if (! is_array($input) || (($sort !== null) && ! is_string($sort)) || ! is_string($direction) || ! is_int($page) || (($perPage !== null) && ! is_int($perPage)) || (($cursor !== null) && ! is_string($cursor))) {
             throw ValidationException::withMessages(['arguments' => 'The table selection is invalid.']);
@@ -450,14 +464,14 @@ class Table extends Component
 
         try {
             $useDefaults = ! array_key_exists('filters', $arguments);
-            [$rows, $pagination, $selection] = $this->loadRecords($context, $filters, $sort, $direction, $page, $perPage, $opening, $useDefaults, $cursor, $activeTab);
+            [$rows, $pagination, $selection, $resource, $query] = $this->loadRecords($context, $filters, $sort, $direction, $page, $perPage, $opening, $useDefaults, $cursor, $activeTab);
 
             if (! $opening && ($rows === []) && (($page > 1) || ($cursor !== null))) {
                 $lastPage = is_int($pagination['total'] ?? null) ? max(1, (int) ceil($pagination['total'] / $selection->perPage)) : 1;
 
                 if (($cursor !== null) || ($page > $lastPage)) {
                     $cursor = null;
-                    [$rows, $pagination, $selection] = $this->loadRecords($context, $filters, $sort, $direction, $lastPage, $perPage, $opening, $useDefaults, null, $activeTab);
+                    [$rows, $pagination, $selection, $resource, $query] = $this->loadRecords($context, $filters, $sort, $direction, $lastPage, $perPage, $opening, $useDefaults, null, $activeTab);
                 }
             }
         } catch (InvalidSelection $exception) {
@@ -473,9 +487,21 @@ class Table extends Component
             $records[$row->key] = $row;
         }
 
+        return [$records, [...$pagination, ...($cursor !== null ? ['cursor' => $cursor] : [])], $selection, $resource, $query, $activeTab];
+    }
+
+    /**
+     * @param  array<array-key, mixed>  $arguments
+     * @return ($opening is true ? string : array<string, mixed>)
+     */
+    private function read(Context $context, array $arguments, bool $opening = false): array | string
+    {
+        [$records, $pagination, $selection, $resource, $query, $activeTab] = $this->selectedRecords($context, $arguments, $opening);
         $url = $this->recordUrl;
 
         if ($opening) {
+            $key = $arguments['key'] ?? null;
+
             if (! is_string($key) || ! isset($records[$key]) || ($url === null)) {
                 abort(404);
             }
@@ -497,6 +523,7 @@ class Table extends Component
 
         $sorts = array_values(array_diff($selection->sorts, array_keys($columns)));
         $columns = array_values(array_filter($columns, static fn (Column $column): bool => ($column->getAttribute() === null) || isset($selection->attributes[$column->getName()])));
+        [$controls, $checkboxes] = $this->toolbarActions === [] ? [[], []] : $this->selectionControls($context, $arguments, $records, $pagination, $selection, $resource, $query, $activeTab);
 
         $tabs = [];
 
@@ -506,20 +533,21 @@ class Table extends Component
 
         return [
             ...$tabs === [] ? [] : ['tabs' => $tabs, 'activeTab' => $activeTab],
+            ...$controls,
             'columns' => array_map(static fn (Column $column): array => [
                 'name' => $column->getName(), 'label' => $column->getLabel($context), 'sortable' => in_array($column->getName(), $selection->sorts, true),
             ], $columns),
             'records' => array_map(static fn (Record $record): array => [
                 'key' => (string) $record->key,
+                ...($checkboxes[$record->key] ?? []),
                 'cells' => array_map(static fn (Column $column): array => $column->render($context, $selection->recordFor($record, $column->getName())), $columns),
             ], array_values($records)),
             ...$this->renderFilters($context, $selection),
             ...($sorts ? ['sorts' => array_map(static fn (string $name): array => [
                 'name' => $name, 'label' => Str::ucfirst(str_replace(['-', '_'], ' ', Str::kebab($name))),
             ], $sorts)] : []),
-            'sort' => $sort, 'direction' => $direction,
+            'sort' => $arguments['sort'] ?? null, 'direction' => $arguments['direction'] ?? 'asc',
             ...$pagination,
-            ...($cursor !== null ? ['cursor' => $cursor] : []),
             'paginationPageOptions' => (($this->records !== null) && ! $this->isPaginated) ? [] : $selection->pageOptions,
             'hasRecordUrl' => $url !== null,
         ];
@@ -527,7 +555,7 @@ class Table extends Component
 
     /**
      * @param  array<string, mixed>  $filters
-     * @return array{list<Record>, array<string, mixed>, ListSelection}
+     * @return array{list<Record>, array<string, mixed>, ListSelection, ?\Filament\Resources\Resource, ?Builder<Model>}
      */
     private function loadRecords(Context $context, array $filters, ?string $sort, string $direction, int $page, ?int $perPage, bool $opening, bool $useDefaults, ?string $cursor, ?string $activeTab): array
     {
@@ -622,9 +650,12 @@ class Table extends Component
                 }
             }
 
-            $results = $this->paginateQuery($query, $inputs, $page, true, $cursor, $scope);
+            $position = $inputs->resolveCursor([$query->getModel()::class, ...$scope], $page, $cursor);
+            $this->applyListFilters($query, $inputs, true);
+            $source = $resource !== null && $this->toolbarActions !== [] ? clone $query : null;
+            $results = $this->paginateFilteredQuery($query, $inputs, $page, $position);
 
-            return [array_values($results->items()), ListSelection::pagination($results), $selection];
+            return [array_values($results->items()), ListSelection::pagination($results), $selection, $resource, $source];
         }
 
         if (! $this->isPaginated) {
@@ -669,7 +700,7 @@ class Table extends Component
             $rows[] = app(Record::class, ['key' => $key, 'attributes' => $values]);
         }
 
-        return [$rows, $this->isPaginated ? $selection->customPagination($results) : ['page' => 1, 'perPage' => $selection->perPage, 'total' => count($rows)], $selection];
+        return [$rows, $this->isPaginated ? $selection->customPagination($results) : ['page' => 1, 'perPage' => $selection->perPage, 'total' => count($rows)], $selection, null, null];
     }
 
     /** @return array<string, mixed> */

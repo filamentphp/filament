@@ -8,13 +8,15 @@ use std::env;
 use std::fs;
 use std::sync::{Arc, Mutex};
 
-use filament::actions::{Action, Approval, ApprovalContext, DeleteAction, ResultContext};
+use filament::actions::{
+    Action, ActionGroup, Approval, ApprovalContext, BulkAction, DeleteAction, ResultContext,
+};
 use filament::forms::{Select, TextInput};
 use filament::history::Tracking;
 use filament::resources::pages::{ListRecords, ListTab};
 use filament::resources::{Api, Attribute, AttributeGroup, DataSource, RecordList, Resource};
 use filament::schemas::Section;
-use filament::tables::TextColumn;
+use filament::tables::{Table, TextColumn};
 use filament::{Attributes, Context, History, Inspection, Page, Panel, Realtime, Schema};
 use laravel::auth::{self, Access, RememberToken};
 use laravel::db::{self, values};
@@ -387,6 +389,94 @@ async fn lists_a_change_in_exposure_and_a_change_to_a_restriction() {
         Inspection::from(serde_json::to_value(&before).unwrap()).compare(&before),
         []
     );
+}
+
+#[laravel::test]
+async fn reports_a_bulk_placement_on_its_table_resource_and_different_settings_as_unknown() {
+    let archive = Arc::new(
+        Action::new("archive")
+            .hidden(true)
+            .rate_limit("archive", Limit::per_minute(1))
+            .retryable(true)
+            .record_handler(archive_project)
+            .requires_approval(Approval::new())
+            .authorize_result_using(|_: &User, _: ResultContext<'_, Project>| true)
+            .requires_read_identifier(true),
+    );
+    let close = Arc::new(
+        Action::new("close")
+            .hidden(true)
+            .rate_limit("close", Limit::per_minute(1))
+            .record_handler(archive_project),
+    );
+    let reopen = Arc::new(Action::new("reopen").record_handler(archive_project));
+    let (bulk_archive, bulk_close) = (Arc::clone(&archive), Arc::clone(&close));
+    let bulk_reopen = Arc::clone(&reopen);
+    let projects = Arc::new(
+        Resource::new(Project::query)
+            .read_identifier_using(|project: &Project| project.name.clone())
+            .actions([&*archive, &*close, &*reopen])
+            .table(move |table: Table<User>| {
+                table
+                    .columns([TextColumn::new("name")])
+                    .toolbar_actions([ActionGroup::new("bulk").actions([ActionGroup::new("more")
+                        .actions([
+                            // Renaming the placement keeps it under the registered action.
+                            BulkAction::new(&*bulk_archive)
+                                .key("archiveSelected")
+                                .authorize(is_manager)
+                                .rate_limit("archive-selected", Limit::per_minute(3))
+                                .requires_confirmation(true),
+                            BulkAction::new(&*bulk_close).requires_confirmation(true),
+                        ])])])
+                    // Only a table's toolbar runs a bulk action.
+                    .empty_state(
+                        ActionGroup::new("other").actions([BulkAction::new(&*bulk_reopen)]),
+                    )
+            }),
+    );
+    let catalogue = Arc::new(
+        Resource::new(Project::query)
+            .slug("catalogue")
+            .read_identifier_using(|project: &Project| project.name.clone())
+            .actions([&*archive]),
+    );
+    let overview = Page::new("overview")
+        .content((close.for_subject(&projects).unwrap(), projects.get_table()));
+    let panel = Panel::new("staff")
+        .resources([Arc::clone(&projects), catalogue])
+        .pages([overview]);
+    app(panel.clone())
+        .scope(async || {
+            let inspection = panel.inspect().await?;
+
+            let archive = "resources.projects.actions.archive.ui";
+            let close = "resources.projects.actions.close.ui";
+            let expected = json!({
+                format!("{archive}.pages"): ["overview"],
+                format!("{archive}.hidden"): {"state": "none"},
+                format!("{archive}.confirmation"): {"state": "fixed", "value": "dialog"},
+                format!("{archive}.approval"): {"state": "fixed", "value": true},
+                format!("{archive}.authorize.state"): "dynamic",
+                format!("{archive}.rateLimit"): {"state": "fixed", "value": {"attempts": 3, "seconds": 60}},
+                "resources.projects.actions.archiveSelected": null,
+                format!("{archive}.readIdentifier"): {"state": "fixed", "value": "required"},
+                format!("{archive}.retries"): {"state": "none"},
+                "resources.projects.actions.archive.api": null,
+                "resources.catalogue.actions.archive.ui": null,
+                "resources.projects.actions.reopen.ui": null,
+                format!("{close}.pages"): ["overview"],
+                format!("{close}.hidden.state"): "unknown",
+                format!("{close}.disabled"): {"state": "none"},
+                format!("{close}.confirmation.state"): "unknown",
+                format!("{close}.rateLimit.state"): "unknown",
+                format!("{close}.retries"): {"state": "none"},
+            });
+            assert_facts(expected.as_object().unwrap(), &inspection);
+            Ok::<_, laravel::Error>(())
+        })
+        .await
+        .unwrap();
 }
 
 #[laravel::test]

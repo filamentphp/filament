@@ -152,6 +152,17 @@ trait ReadsModels
         $model = $query->getModel();
         $position = $selection->resolveCursor([$model::class, ...$source], $page, $cursor);
         $this->applyListFilters($query, $selection, $validateInput);
+
+        return $this->paginateFilteredQuery($query, $selection, $page, $position);
+    }
+
+    /**
+     * @param  Builder<Model>  $query
+     * @return LengthAwarePaginator<int, Record> | Paginator<int, Record> | RecordCursorPaginator
+     */
+    private function paginateFilteredQuery(Builder $query, ListSelection $selection, int $page, ?Cursor $position): LengthAwarePaginator | Paginator | RecordCursorPaginator
+    {
+        $model = $query->getModel();
         $direction = $position?->pointsToPreviousItems() ? ($selection->direction === 'asc' ? 'desc' : 'asc') : $selection->direction;
         $key = $model->getQualifiedKeyName();
 

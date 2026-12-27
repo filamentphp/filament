@@ -18,6 +18,8 @@ use crate::panel::Settings;
 use crate::persistence::edit::EditSnapshot;
 use crate::schemas::Trigger;
 use crate::subject::{Replacement, Scope};
+#[cfg(feature = "database")]
+use crate::tables::TableRequest;
 use crate::tree::{Memo, lock};
 use crate::upload::UploadTarget;
 
@@ -228,6 +230,8 @@ impl ItemSelector {
 pub struct Context {
     pub(crate) panel: Arc<Settings>,
     pub(crate) component_key: Option<Arc<str>>,
+    #[cfg(feature = "database")]
+    pub(crate) table: Option<Arc<TableRequest>>,
     pub(crate) form_key: Option<Arc<str>>,
     pub(crate) upload_target: Option<Arc<UploadTarget>>,
     pub(crate) form_uploads: Option<Arc<HashMap<String, Context>>>,
@@ -335,6 +339,8 @@ impl Context {
         Self {
             panel,
             component_key: None,
+            #[cfg(feature = "database")]
+            table: None,
             form_key: None,
             upload_target: None,
             form_uploads: None,

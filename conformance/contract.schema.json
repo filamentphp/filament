@@ -5036,6 +5036,11 @@
                         }
                     ]
                 },
+                "bulk": {
+                    "type": "boolean",
+                    "const": true,
+                    "description": "Uses the enclosing resource table's selected records."
+                },
                 "retryable": {
                     "type": "boolean",
                     "const": true,
@@ -6065,6 +6070,13 @@
                                         "items": {
                                             "$ref": "#/definitions/SchemaComponent"
                                         }
+                                    },
+                                    "selectable": {
+                                        "type": "boolean"
+                                    },
+                                    "selected": {
+                                        "type": "boolean",
+                                        "const": true
                                     }
                                 },
                                 "required": [
@@ -6074,6 +6086,38 @@
                                 "additionalProperties": false
                             },
                             "description": "Each record keeps its exact key and one cell per column, in column order."
+                        },
+                        "maxSelectableRecords": {
+                            "type": "number"
+                        },
+                        "selectsCurrentPageOnly": {
+                            "type": "boolean",
+                            "const": true
+                        },
+                        "recordSelection": {
+                            "type": "object",
+                            "properties": {
+                                "token": {
+                                    "type": "string"
+                                },
+                                "count": {
+                                    "type": "number"
+                                },
+                                "all": {
+                                    "type": "boolean"
+                                },
+                                "excluded": {
+                                    "type": "number"
+                                }
+                            },
+                            "required": [
+                                "token",
+                                "count",
+                                "all",
+                                "excluded"
+                            ],
+                            "additionalProperties": false,
+                            "description": "Only present for a nonempty selection. The token identifies the server's snapshot."
                         },
                         "filters": {
                             "type": "array",
@@ -6302,6 +6346,13 @@
                                         "items": {
                                             "$ref": "#/definitions/SchemaComponent"
                                         }
+                                    },
+                                    "selectable": {
+                                        "type": "boolean"
+                                    },
+                                    "selected": {
+                                        "type": "boolean",
+                                        "const": true
                                     }
                                 },
                                 "required": [
@@ -6311,6 +6362,38 @@
                                 "additionalProperties": false
                             },
                             "description": "Each record keeps its exact key and one cell per column, in column order."
+                        },
+                        "maxSelectableRecords": {
+                            "type": "number"
+                        },
+                        "selectsCurrentPageOnly": {
+                            "type": "boolean",
+                            "const": true
+                        },
+                        "recordSelection": {
+                            "type": "object",
+                            "properties": {
+                                "token": {
+                                    "type": "string"
+                                },
+                                "count": {
+                                    "type": "number"
+                                },
+                                "all": {
+                                    "type": "boolean"
+                                },
+                                "excluded": {
+                                    "type": "number"
+                                }
+                            },
+                            "required": [
+                                "token",
+                                "count",
+                                "all",
+                                "excluded"
+                            ],
+                            "additionalProperties": false,
+                            "description": "Only present for a nonempty selection. The token identifies the server's snapshot."
                         },
                         "filters": {
                             "type": "array",
@@ -6539,6 +6622,13 @@
                                         "items": {
                                             "$ref": "#/definitions/SchemaComponent"
                                         }
+                                    },
+                                    "selectable": {
+                                        "type": "boolean"
+                                    },
+                                    "selected": {
+                                        "type": "boolean",
+                                        "const": true
                                     }
                                 },
                                 "required": [
@@ -6548,6 +6638,38 @@
                                 "additionalProperties": false
                             },
                             "description": "Each record keeps its exact key and one cell per column, in column order."
+                        },
+                        "maxSelectableRecords": {
+                            "type": "number"
+                        },
+                        "selectsCurrentPageOnly": {
+                            "type": "boolean",
+                            "const": true
+                        },
+                        "recordSelection": {
+                            "type": "object",
+                            "properties": {
+                                "token": {
+                                    "type": "string"
+                                },
+                                "count": {
+                                    "type": "number"
+                                },
+                                "all": {
+                                    "type": "boolean"
+                                },
+                                "excluded": {
+                                    "type": "number"
+                                }
+                            },
+                            "required": [
+                                "token",
+                                "count",
+                                "all",
+                                "excluded"
+                            ],
+                            "additionalProperties": false,
+                            "description": "Only present for a nonempty selection. The token identifies the server's snapshot."
                         },
                         "filters": {
                             "type": "array",
@@ -11250,6 +11372,45 @@
             ],
             "additionalProperties": false,
             "description": "A labelled read-only value. Entries have no field name or form state."
+        },
+        "BulkActionResult": {
+            "type": "object",
+            "properties": {
+                "bulkResults": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "key": {
+                                "type": "string"
+                            },
+                            "status": {
+                                "type": "string",
+                                "enum": [
+                                    "completed",
+                                    "rejected",
+                                    "failed",
+                                    "unattempted",
+                                    "unknown"
+                                ]
+                            }
+                        },
+                        "required": [
+                            "key",
+                            "status"
+                        ],
+                        "additionalProperties": false
+                    }
+                },
+                "deselectRecordsAfterCompletion": {
+                    "type": "boolean"
+                }
+            },
+            "required": [
+                "bulkResults",
+                "deselectRecordsAfterCompletion"
+            ],
+            "additionalProperties": false
         },
         "ApprovalTimelineEntryData": {
             "type": "object",

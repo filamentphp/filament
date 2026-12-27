@@ -287,17 +287,35 @@ func (p *Page) inspectAccess(run *inspectionRun) map[string]any {
 // inspectionPlacements are the pages that place each registered action and
 // resource list, and the pages that build part of their content in a callback.
 type inspectionPlacements struct {
+	panel      *Panel
 	pageAccess map[string]map[string]any
 	records    map[ResourceReader][]string
-	actions    map[ActionSource]map[string][]string
+	actions    map[actionLookup]actionPlacements
 	reads      map[string]map[string][]string
 	unknown    []string
 }
 
+type actionPlacements struct {
+	pages   []string
+	actions []actionPlacement
+}
+
+type actionPlacement interface {
+	inspectPlacement(*inspectionRun) map[string]any
+}
+
+func (s *inspectionPlacements) addAction(lookup actionLookup, page string, action actionPlacement) {
+	found := s.actions[lookup]
+	found.pages = appendPage(found.pages, page)
+	found.actions = append(found.actions, action)
+	s.actions[lookup] = found
+}
+
 func (p *Panel) findPlacements(run *inspectionRun) *inspectionPlacements {
 	placements := &inspectionPlacements{
+		panel:      p,
 		pageAccess: map[string]map[string]any{}, records: map[ResourceReader][]string{},
-		actions: map[ActionSource]map[string][]string{}, reads: map[string]map[string][]string{},
+		actions: map[actionLookup]actionPlacements{}, reads: map[string]map[string][]string{},
 	}
 	for _, page := range p.pages {
 		fact := page.inspectAccess(run)
@@ -336,11 +354,18 @@ func (s *inspectionPlacements) walk(resolved *tree, page string) {
 		entry := &resolved.entries[index]
 		switch component := entry.component.(type) {
 		case *Action:
-			if lookup := component.lookup; lookup != nil {
-				if s.actions[lookup.source] == nil {
-					s.actions[lookup.source] = map[string][]string{}
-				}
-				s.actions[lookup.source][lookup.name] = appendPage(s.actions[lookup.source][lookup.name], page)
+			if component.lookup != nil {
+				s.addAction(*component.lookup, page, component)
+			}
+		case *BulkAction:
+			table, _ := resolved.toolbarTable(index)
+			if table == nil || component.template == nil {
+				break
+			}
+			resource := s.panel.resources[table.list.slug]
+			name := component.template.GetKey()
+			if resource != nil && resource.action(name).template == component.template {
+				s.addAction(actionLookup{source: resource, name: name, template: component.template}, page, component)
 			}
 		case *Table:
 			if list := component.list; list != nil {
@@ -479,7 +504,7 @@ func (p *Panel) inspectionFacts(run *inspectionRun) map[string]any {
 			if route := run.routes.route(slug + ".actions." + name); route != "" {
 				api = map[string]string{"route": route, "results": run.routes.route(slug + ".results." + name)}
 			}
-			actions[name] = action.inspectionFacts(run, resource, placements.uiFact(placements.actions[resource][name]), api)
+			actions[name] = action.inspectionFacts(run, resource, placements, api)
 		}
 		if len(actions) > 0 {
 			resourceFacts["actions"] = actions
@@ -492,7 +517,7 @@ func (p *Panel) inspectionFacts(run *inspectionRun) map[string]any {
 
 	actions := map[string]any{}
 	for name, action := range p.actionRegistry {
-		actions[name] = action.inspectionFacts(run, nil, placements.uiFact(placements.actions[p][name]), nil)
+		actions[name] = action.inspectionFacts(run, nil, placements, nil)
 	}
 	if len(actions) > 0 {
 		facts["actions"] = actions

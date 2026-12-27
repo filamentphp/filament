@@ -1433,7 +1433,7 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
         Ok(query)
     }
 
-    pub(super) async fn prepare(
+    pub(crate) async fn prepare(
         &self,
         display: Option<&DisplayPlan<'_, M>>,
     ) -> laravel::Result<ListQuery<M, A>> {
@@ -1489,17 +1489,7 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
             }
             ListSource::Query { query, .. } => (**query).clone(),
         };
-        // Paginate the model's keys once even if the source joins multiple matching rows.
-        // Comparing or grouping whole rows isn't portable for columns like PostgreSQL JSON.
-        #[expect(
-            clippy::disallowed_methods,
-            reason = "restrict the outer query to keys from the tenant-scoped source"
-        )]
-        let models = Builder::new(scope.on.clone(), M::META.table.into()).filter(matches_keys(
-            scope.clone(),
-            mode,
-            None,
-        )?);
+        let models = scoped_models(&scope, mode)?;
         let (query, mut required) = self.query(models, &mut list, &attributes)?;
         let mut query =
             self.match_filters(query, &scope, mode, &list, &attributes, &mut required)?;
@@ -1532,6 +1522,14 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
         self,
         display: Option<&DisplayPlan<'_, M>>,
     ) -> laravel::Result<(RecordPage<M::Key>, ResolvedList<A>)> {
+        let (page, prepared) = self.read_query(display).await?;
+        Ok((page, prepared.list))
+    }
+
+    pub(crate) async fn read_query(
+        self,
+        display: Option<&DisplayPlan<'_, M>>,
+    ) -> laravel::Result<(RecordPage<M::Key>, ListQuery<M, A>)> {
         let prepared = self.prepare(display).await?;
         let size = prepared.list.size;
         if self.cursor.is_some() && prepared.mode != PaginationMode::Cursor {
@@ -1589,9 +1587,28 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
                 size,
                 page: self.page,
             },
-            prepared.list,
+            prepared,
         ))
     }
+}
+
+#[cfg(feature = "database")]
+fn scoped_models<M: Model>(
+    scope: &Builder<M>,
+    mode: PaginationMode,
+) -> laravel::Result<Builder<M>> {
+    // Paginate the model's keys once even if the source joins multiple matching rows.
+    // Comparing or grouping whole rows isn't portable for columns like PostgreSQL JSON.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "restrict the outer query to keys from the tenant-scoped source"
+    )]
+    let models = Builder::new(scope.on.clone(), M::META.table.into()).filter(matches_keys(
+        scope.clone(),
+        mode,
+        None,
+    )?);
+    Ok(models)
 }
 
 #[cfg(feature = "database")]
@@ -1627,7 +1644,7 @@ fn search_words(term: &str) -> Vec<String> {
 }
 
 #[cfg(feature = "database")]
-pub(super) struct ListQuery<M: Model, A> {
+pub(crate) struct ListQuery<M: Model, A> {
     pub query: Builder<M>,
     mode: PaginationMode,
     scope: Builder<M>,
@@ -1674,6 +1691,26 @@ impl<M: Model + Serialize, A> ListQuery<M, A> {
         }
         self.query = self.query.order_by(M::META.key.expr().order(direction));
         Ok(self)
+    }
+
+    pub(crate) fn without_filters(&mut self) -> laravel::Result<()> {
+        self.query = scoped_models(&self.scope, self.mode)?;
+        Ok(())
+    }
+
+    pub(super) async fn selectable_record(&self, model: &M) -> laravel::Result<Record<String>> {
+        let mut record = self.checked(model)?;
+        SelectedField::hide_denied(&self.attributes, model, &mut record.attributes).await?;
+        if let Some(fields) = &self.list.fields {
+            record
+                .attributes
+                .retain(|name, _| fields.contains(name.as_str()));
+        }
+        Ok(Record {
+            key: record.key.to_string(),
+            attributes: record.attributes,
+            read_identifier: None,
+        })
     }
 
     // Laravel's metadata doesn't expose Serde exclusions. An empty page or selection could

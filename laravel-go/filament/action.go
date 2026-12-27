@@ -18,8 +18,7 @@ type Action struct {
 	registered bool
 	sort       Prop[int]
 	tenantPage func(*Panel) *tenantScreen
-	// lookup is the registration a placement from LookupAction comes from.
-	lookup *actionLookup
+	lookup     *actionLookup
 }
 
 type actionLookup struct {
@@ -67,12 +66,16 @@ func (a *Action) WithoutModal() *Action { return a.WithoutSurface("modal") }
 // Modal replaces the dialog, or immediately customizes a copy of the current
 // or default dialog. Returning nil keeps that copy.
 func (a *Action) Modal[V *Modal | func(*Modal) *Modal | func(*Modal)](modal V) *Action {
+	return a.configureModal(modal, a.newFooter)
+}
+
+func (a *ActionBase[Self]) configureModal[V *Modal | func(*Modal) *Modal | func(*Modal)](modal V, build footerBuilder[*Action]) Self {
 	if replacement, ok := any(modal).(*Modal); ok {
-		return a.ActionBase.Modal(replacement)
+		return a.Modal(replacement)
 	}
 
 	current := &Modal{}
-	current.ModalBase = NewActionModalBase(current, &a.ActionBase)
+	current.ModalBase = actionModalBase(current, a.configuredModal(), build)
 	switch configure := any(modal).(type) {
 	case func(*Modal) *Modal:
 		current = cmp.Or(configure(current), current)
@@ -80,7 +83,7 @@ func (a *Action) Modal[V *Modal | func(*Modal) *Modal | func(*Modal)](modal V) *
 		configure(current)
 	}
 
-	return a.ActionBase.Modal(current)
+	return a.Modal(current)
 }
 
 type actionComponent interface {
@@ -370,6 +373,9 @@ func (a *ActionBase[Self]) FailureRedirectURL[V textSetting](url V) Self {
 // Action replaces the operation. Use NewWriteMethod for a draft edit, NewMethod
 // for a read. A form requires a write.
 func (a *ActionBase[Self]) Action(handler Method) Self {
+	if a.options["bulk"] == true {
+		panic("filament: a bulk action must run its registered record handler")
+	}
 	if a.isRegistered != nil {
 		// A replaced operation on a copy no longer reaches the shared handler.
 		a.retryable = false

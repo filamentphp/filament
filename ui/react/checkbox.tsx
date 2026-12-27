@@ -7,6 +7,22 @@ import { useField } from './component-methods'
 import { FieldWrapper } from './field-wrapper'
 import { withInputAttributes } from './input-attributes'
 
+export function CheckboxMark() {
+    return (
+        <CheckboxIndicator className="fi-checkbox-input-indicator">
+            {({ indeterminate }) => (
+                <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                    {indeterminate ? (
+                        <rect x="3" y="7" width="10" height="2" rx="1" />
+                    ) : (
+                        <path d="M12.207 4.793a1 1 0 0 1 0 1.414l-5 5a1 1 0 0 1-1.414 0l-2-2a1 1 0 0 1 1.414-1.414L6.5 9.086l4.293-4.293a1 1 0 0 1 1.414 0z" />
+                    )}
+                </svg>
+            )}
+        </CheckboxIndicator>
+    )
+}
+
 /** A checkbox in a schema form, bound to the form value `name`, which is `true` or `false`. */
 export function CheckboxField(
     props: CheckboxFieldProps & { slots?: Record<string, ReactNode> },
@@ -46,15 +62,7 @@ export function CheckboxField(
                 onCheckedChange={(checked) => choose(checked === true)}
                 onBlur={field.blurred}
             >
-                <CheckboxIndicator className="fi-checkbox-input-indicator">
-                    <svg
-                        viewBox="0 0 16 16"
-                        fill="currentColor"
-                        aria-hidden="true"
-                    >
-                        <path d="M12.207 4.793a1 1 0 0 1 0 1.414l-5 5a1 1 0 0 1-1.414 0l-2-2a1 1 0 0 1 1.414-1.414L6.5 9.086l4.293-4.293a1 1 0 0 1 1.414 0z" />
-                    </svg>
-                </CheckboxIndicator>
+                <CheckboxMark />
             </Checkbox>
         </FieldWrapper>
     )

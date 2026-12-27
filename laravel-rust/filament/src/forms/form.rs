@@ -1877,6 +1877,7 @@ impl Form {
         let MethodRequest {
             component,
             form: _,
+            table,
             method: name,
             arguments,
             state: input,
@@ -1977,7 +1978,10 @@ impl Form {
             }
 
             if !method.mode.writes() {
-                let at = index.map_or_else(|| tree.root(context), |index| tree.at(context, index));
+                let at = index.map_or_else(
+                    || tree.root(context),
+                    |index| tree.at_method(context, index, table),
+                );
                 let mut response = method
                     .call(at.with_state(state.snapshot()), arguments)
                     .await?;
@@ -1993,6 +1997,7 @@ impl Form {
             Some(Write {
                 input: &input,
                 component: component.clone(),
+                table,
                 name,
                 mode: method.mode,
                 validate_parent: method.validate_parent,
@@ -2299,7 +2304,10 @@ impl Form {
 
             let (before, write_count) = called.state().checkpoint();
             let mut writing = index
-                .map_or_else(|| tree.root(called), |index| tree.at(called, index))
+                .map_or_else(
+                    || tree.root(called),
+                    |index| tree.at_method(called, index, write.table.clone()),
+                )
                 .writing();
             writing.item_state = Some(self.item_state_resolver(called, key, write.input));
             if method.validate_parent {
@@ -3251,6 +3259,7 @@ struct ManualInput<'a> {
 struct Write<'a> {
     input: &'a Map<String, Value>,
     component: String,
+    table: Option<Map<String, Value>>,
     name: String,
     mode: MethodMode,
     validate_parent: bool,

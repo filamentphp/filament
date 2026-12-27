@@ -30,8 +30,12 @@ use crate::schemas::{
     Component, CustomComponent, Inner, Method, MethodMode, Node, NodeProps, SchemaLayout, Surface,
     Surfaces, polling_milliseconds,
 };
+#[cfg(feature = "database")]
+use crate::subject::Instance;
 use crate::subject::{Scope, Subjects};
 use crate::support::state::{LazyLoadedStateGroup, sha256_hex};
+#[cfg(feature = "database")]
+use crate::tables::TableRequest;
 use crate::upload::UploadTarget;
 use crate::{Context, Schema, Upload};
 
@@ -555,6 +559,51 @@ impl Tree {
             None => context.without_default_triggers(),
         };
         context.in_menu((entry.parent.is_none() && context.in_menu) || self.in_menu(index))
+    }
+
+    pub(crate) fn at_method(
+        &self,
+        context: &Context,
+        index: usize,
+        table: Option<Map<String, Value>>,
+    ) -> Context {
+        #[cfg(feature = "database")]
+        if let Some(input) = table
+            && let Some((owner, table)) = self.toolbar_table(index)
+        {
+            let mut called = self.at(context, index);
+            called.table = Some(Arc::new(TableRequest {
+                table: Arc::clone(table),
+                context: self.at(context, owner),
+                input,
+            }));
+            return called;
+        }
+        #[cfg(not(feature = "database"))]
+        let _ = table;
+        self.at(context, index)
+    }
+
+    /// The table whose toolbar holds the action `index`, directly or through action groups.
+    /// The browser's key never chooses the owner, and no other part of a table runs a bulk
+    /// action.
+    #[cfg(feature = "database")]
+    fn toolbar_table(&self, index: usize) -> Option<(usize, &Instance)> {
+        let node = |index: usize| match &*self.entries[index].component.as_ref()?.0 {
+            Inner::Node(node) => Some(node),
+            _ => None,
+        };
+        let mut ancestors = self.ancestors(index).into_iter();
+        let slot = ancestors
+            .find(|&parent| !node(parent).is_some_and(CustomComponent::is_action_group))?;
+        let owner = ancestors.next()?;
+        let table = node(owner)?;
+        let placed = self.entries[slot].component.as_ref()?;
+        let is_toolbar = table.slots.iter().any(|slot| {
+            Arc::ptr_eq(&slot.0, &placed.0)
+                && matches!(&*slot.0, Inner::Node(slot) if slot.is_toolbar_slot())
+        });
+        Some((owner, table.table.as_ref().filter(|_| is_toolbar)?))
     }
 
     /// Whether the action or action group `index` is drawn in a dropdown menu: its group draws
@@ -1314,8 +1363,16 @@ impl Tree {
             && let Some(Inner::Node(node)) = entry.component.as_ref().map(|component| &*component.0)
             && let Some(key) = node.method_schema.and_then(|schema| schema(method, result))
         {
-            result[key] =
-                serde_json::to_value(self.render_all(&entry.children, context, state).await?)?;
+            let slots = entry
+                .children
+                .iter()
+                .copied()
+                .filter(|&child| {
+                    matches!(self.entries[child].component.as_ref().map(|component| &*component.0),
+                    Some(Inner::Node(slot)) if slot.key.as_deref() == Some(key))
+                })
+                .collect::<Vec<_>>();
+            result[key] = serde_json::to_value(self.render_all(&slots, context, state).await?)?;
         }
         Ok(())
     }

@@ -1,0 +1,607 @@
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::sync::Arc;
+
+use laravel::auth::Authenticatable;
+use laravel::model::Model;
+use laravel::time::ToSpan;
+use laravel::{OrAbort, cache, str};
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
+
+use super::{Arguments, Caller, Display, Table};
+use crate::Context;
+use crate::actions::ActionGroupItem;
+use crate::panel::tenancy::Verified;
+use crate::props::Prop;
+use crate::resources::{
+    AttributeName, Destinations, DisplayPlan, FilterValues, ListQuery, ListSource, Paginate,
+    Record, RecordPage, RecordSelection, ResolvedList, Resource, Selectable, Targets,
+    invalid_selection, selection_limit,
+};
+use crate::schemas::Component;
+use crate::subject::Instance;
+use crate::support::state::sha256_hex;
+
+#[derive(Debug)]
+pub(crate) struct TableRequest {
+    pub(crate) table: Instance,
+    pub(crate) context: Context,
+    pub(crate) input: Map<String, Value>,
+}
+
+impl TableRequest {
+    // Earlier writes can change a resource or list restriction. Rebuild it for each
+    // target without fetching a new page or allowing any new keys into the selection.
+    pub(crate) async fn selection_query<M: Model + Serialize, A: Authenticatable>(
+        &self,
+        resource: &Resource<M, A>,
+        access: &A,
+        filters: &[(AttributeName<String>, Value)],
+    ) -> laravel::Result<ListQuery<M, A>> {
+        resource.authorize_view_any(access).await?;
+        let table = self.table.downcast_ref::<Table<A>>().or_abort(404)?;
+        let (_, list) = table.component.resource_reads.first().or_abort(404)?;
+        // The request names its tab, so every write replays that tab's list and condition.
+        let arguments = Arguments {
+            tab: self.input.get("tab").cloned(),
+            ..Arguments::default()
+        };
+        let (source, display, mode) = table
+            .resource_source(resource, &self.context, access, &arguments, list.as_deref())
+            .await?;
+        let tab = display.tab;
+        let named = if tab.is_some() {
+            display.named
+        } else {
+            table.named.as_deref()
+        };
+        let plan = DisplayPlan::new(
+            &self.context,
+            Some(display),
+            access,
+            table.layers(named),
+            &Display::new(table).cells,
+            false,
+        )
+        .await?;
+        let source = ListSource::Query {
+            table,
+            query: Box::new(source),
+            named,
+            tab,
+        };
+        let mut read = Paginate::new(source, access)
+            .with_context(&self.context, false)
+            .with_mode(mode);
+        for (name, value) in filters {
+            read = read.filter(name.clone(), value.clone());
+        }
+        read.prepare(Some(&plan)).await
+    }
+}
+
+pub(super) struct SelectionSettings {
+    pub(super) actions: Vec<Component>,
+    check: Option<Selectable>,
+    maximum: Prop<Option<usize>>,
+    page_only: Prop<bool>,
+    clear: Prop<bool>,
+}
+
+impl Default for SelectionSettings {
+    fn default() -> Self {
+        Self {
+            actions: Vec::new(),
+            check: None,
+            maximum: Prop::fixed(None),
+            page_only: false.into(),
+            clear: true.into(),
+        }
+    }
+}
+
+impl<A> Table<A> {
+    /// Replaces the resource table's toolbar actions and named groups.
+    #[must_use]
+    pub fn toolbar_actions(
+        mut self,
+        actions: impl IntoIterator<Item = impl Into<ActionGroupItem>>,
+    ) -> Self {
+        self.selection.actions = actions.into_iter().map(|action| action.into().0).collect();
+        self
+    }
+
+    /// Checks a projected record both when selecting and before running the handler.
+    #[must_use]
+    pub fn check_if_record_is_selectable_using<Fut>(
+        mut self,
+        check: impl Fn(Context, Record<String>) -> Fut + Send + Sync + 'static,
+    ) -> Self
+    where
+        Fut: Future<Output = laravel::Result<bool>> + Send + 'static,
+    {
+        self.selection.check = Some(Arc::new(move |context, record| {
+            Box::pin(check(context, record))
+        }));
+        self
+    }
+
+    /// Restores selection of every viewable record.
+    #[must_use]
+    pub fn without_check_if_record_is_selectable_using(mut self) -> Self {
+        self.selection.check = None;
+        self
+    }
+
+    /// Limits the selection across pages. A limit of one replaces the previous selection.
+    ///
+    /// # Panics
+    /// Panics for a form expression. Use a fixed count or a context callback.
+    #[must_use]
+    pub fn max_selectable_records(mut self, count: impl Into<Prop<Option<usize>>>) -> Self {
+        let count = count.into();
+        assert!(
+            !count.is_expression(),
+            "selection limits do not support form expressions"
+        );
+        self.selection.maximum = count;
+        self
+    }
+
+    /// Removes the selection limit.
+    #[must_use]
+    pub fn without_max_selectable_records(mut self) -> Self {
+        self.selection.maximum = Prop::fixed(None);
+        self
+    }
+
+    /// Restricts the selection to records on the current page.
+    ///
+    /// # Panics
+    /// Panics for a form expression. Use a fixed flag or a context callback.
+    #[must_use]
+    pub fn select_current_page_only(mut self, condition: impl Into<Prop<bool>>) -> Self {
+        let condition = condition.into();
+        assert!(
+            !condition.is_expression(),
+            "page selection does not support form expressions"
+        );
+        self.selection.page_only = condition;
+        self
+    }
+
+    /// Clears the selection when applied filters change, by default.
+    ///
+    /// # Panics
+    /// Panics for a form expression. Use a fixed flag or a context callback.
+    #[must_use]
+    pub fn deselect_all_records_when_filtered(mut self, condition: impl Into<Prop<bool>>) -> Self {
+        let condition = condition.into();
+        assert!(
+            !condition.is_expression(),
+            "deselection does not support form expressions"
+        );
+        self.selection.clear = condition;
+        self
+    }
+
+    async fn selection_scope<M: Model>(
+        &self,
+        context: &Context,
+        arguments: &Arguments,
+        tab: Option<(&str, Option<&str>)>,
+        page: &RecordPage<M::Key>,
+        query: &ListQuery<M, A>,
+    ) -> laravel::Result<SelectionScope> {
+        let maximum = self.selection.maximum.resolve(context).await?;
+        if maximum == Some(0) {
+            return Err(laravel::Error::msg(
+                "the maximum number of selectable records must be positive",
+            ));
+        }
+        let viewer = context.viewer_key().await?.or_abort(401)?;
+        let (slug, list) = self.component.resource_reads.first().or_abort(404)?;
+        // Only the resolved tab and the list it reads are bound, so no token outlives a
+        // change of tab or of the tab's list, and other tabs can change freely.
+        let (tab, list) = match tab {
+            Some((key, list)) => (Some(key), list),
+            None => (None, list.as_deref()),
+        };
+        let binding = sha256_hex(serde_json::to_vec(&(
+            viewer,
+            context.panel_id(),
+            Verified::current().map(|tenant| tenant.identity),
+            context.request().uri().path(),
+            context.surface_path.as_ref(),
+            context.component_key.as_deref(),
+            context.container(),
+            (slug, tab, list),
+            M::META.name,
+        ))?);
+        Ok(SelectionScope {
+            binding,
+            maximum,
+            page_only: self.selection.page_only.resolve(context).await?,
+            clear: self.selection.clear.resolve(context).await?,
+            position: Position {
+                page: page.current_page(),
+                cursor: arguments.cursor.clone(),
+                size: page.per_page(),
+            },
+            filters: query.list.selection_values(),
+        })
+    }
+
+    pub(super) async fn selection_controls<M: Model + Serialize>(
+        &self,
+        context: &Context,
+        access: &A,
+        arguments: &Arguments,
+        tab: Option<(&str, Option<&str>)>,
+        page: &RecordPage<M::Key>,
+        query: &ListQuery<M, A>,
+    ) -> laravel::Result<Controls>
+    where
+        A: Sync + 'static,
+    {
+        let (slug, _) = self.component.resource_reads.first().or_abort(404)?;
+        let resource = context.panel.resource::<M, A>(slug)?;
+        let scope = self
+            .selection_scope(context, arguments, tab, page, query)
+            .await?;
+        let changes = &arguments.changes;
+        let mut snapshot = scope
+            .restore::<M::Key, A>(changes.selection.as_deref(), &query.list)
+            .await?;
+        let updates = changes.validate(scope.page_only)?;
+        if updates && changes.selection.is_some() && snapshot.is_none() {
+            return Err(invalid_selection("selection"));
+        }
+
+        let all = changes.select_all == Some(true);
+        let keys = if all {
+            HashSet::new()
+        } else {
+            page.items().iter().map(|row| row.key.clone()).collect()
+        };
+        let available = query
+            .collect_targets(
+                resource,
+                access,
+                &keys,
+                all,
+                self.selection.check.as_ref().map(|check| (context, check)),
+                if all { scope.maximum } else { None },
+            )
+            .await?;
+        let mut rows: Vec<_> = page
+            .items()
+            .iter()
+            .map(|row| (available.keys.contains_key(&row.key.to_string()), false))
+            .collect();
+        if all {
+            snapshot = Some(scope.capture(available, true));
+        } else if updates {
+            if scope.maximum == Some(1) && changes.select.is_some() {
+                snapshot = None;
+            }
+            let snapshot = snapshot.get_or_insert_with(|| {
+                scope.capture(
+                    Targets {
+                        connection: available.connection.clone(),
+                        keys: BTreeMap::new(),
+                    },
+                    false,
+                )
+            });
+            snapshot.change(changes, available, &scope)?;
+        }
+        let mut summary = None;
+        if let Some(mut snapshot) = snapshot {
+            if scope.page_only {
+                let count = snapshot.targets.keys.len();
+                snapshot
+                    .targets
+                    .keys
+                    .retain(|_, (key, _)| keys.contains(key));
+                if snapshot.targets.keys.len() != count {
+                    snapshot.token = None;
+                }
+            }
+            if !snapshot.targets.keys.is_empty() {
+                scope.check_limit(&snapshot)?;
+                for (row, (_, selected)) in page.items().iter().zip(&mut rows) {
+                    *selected = snapshot.targets.keys.contains_key(&row.key.to_string());
+                }
+                summary = Some(scope.store(&snapshot).await?);
+            }
+        }
+        Ok(Controls {
+            rows,
+            summary,
+            maximum: scope.maximum,
+            page_only: scope.page_only,
+        })
+    }
+}
+
+impl<A: Authenticatable> Table<A> {
+    /// Resolves the owning table's selection for a bulk operation. A missing or expired
+    /// snapshot never falls back to all matches.
+    pub(crate) async fn resolve_selection<M: Model + Serialize>(
+        action: &Context,
+    ) -> laravel::Result<(&Resource<M, A>, Caller<'_, A>, RecordSelection<M, A>)> {
+        let request = action.table.as_ref().or_abort(404)?;
+        let context = &request.context;
+        if request.input.contains_key("key")
+            || request.input.get("component").and_then(Value::as_str)
+                != context.component_key.as_deref()
+        {
+            return Err(laravel::abort(404));
+        }
+        let table = request.table.downcast_ref::<Self>().or_abort(404)?;
+        let (slug, list) = table.component.resource_reads.first().or_abort(404)?;
+        let resource = context.panel.resource::<M, A>(slug)?;
+        let access = table.access.or_abort(404)?(context).await?;
+        resource.authorize_view_any(&access).await?;
+        let mut arguments: Arguments = serde_json::from_value(Value::Object(request.input.clone()))
+            .map_err(|_| invalid_selection("selection"))?;
+        if arguments.changes.selection.is_none() {
+            return Err(laravel::abort(409));
+        }
+        let (source, display, mode) = table
+            .resource_source(resource, context, &access, &arguments, list.as_deref())
+            .await?;
+        let tab = display.tab;
+        let (_, page, query) = table
+            .selected_records(
+                context,
+                source,
+                &mut arguments,
+                &access,
+                Some(display),
+                mode,
+            )
+            .await?;
+        let scope = table
+            .selection_scope(context, &arguments, tab, &page, &query)
+            .await?;
+        let snapshot = scope
+            .restore::<M::Key, A>(arguments.changes.selection.as_deref(), &query.list)
+            .await?
+            .or_abort(409)?;
+        if snapshot.targets.keys.is_empty()
+            || (scope.page_only
+                && snapshot
+                    .targets
+                    .keys
+                    .values()
+                    .any(|(key, _)| !page.items().iter().any(|row| row.key == *key)))
+        {
+            return Err(laravel::abort(409));
+        }
+        scope.check_limit(&snapshot)?;
+        let selection = RecordSelection::for_table(
+            resource,
+            &access,
+            Arc::clone(request),
+            &query.list,
+            snapshot.destinations,
+            // Keeping the original keys drops only the displayed filters after they are
+            // checked, never a resource, list or tenant restriction.
+            !(scope.clear || scope.page_only),
+            snapshot.targets,
+            table.selection.check.clone(),
+        );
+        Ok((resource, access, selection))
+    }
+}
+
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct Changes {
+    selection: Option<String>,
+    select: Option<Vec<String>>,
+    deselect: Option<Vec<String>>,
+    select_all: Option<bool>,
+}
+
+impl Changes {
+    fn validate(&self, page_only: bool) -> laravel::Result<bool> {
+        match (&self.select, &self.deselect, self.select_all) {
+            (None, None, None) => Ok(false),
+            (Some(keys), None, None) | (None, Some(keys), None) if !keys.is_empty() => Ok(true),
+            (None, None, Some(true)) if !page_only => Ok(true),
+            _ => Err(invalid_selection("selection")),
+        }
+    }
+}
+
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+struct Position {
+    page: Option<u64>,
+    cursor: Option<String>,
+    size: u64,
+}
+
+struct SelectionScope {
+    binding: String,
+    maximum: Option<usize>,
+    page_only: bool,
+    clear: bool,
+    position: Position,
+    filters: FilterValues,
+}
+
+impl SelectionScope {
+    fn cache_key(&self, token: &str) -> String {
+        format!("filament:table-selection:{}:{token}", self.binding)
+    }
+
+    fn destinations(&self) -> impl Iterator<Item = (&String, &Option<String>)> {
+        self.filters
+            .iter()
+            .map(|(name, (attribute, _))| (name, attribute))
+    }
+
+    fn capture<K>(&self, targets: Targets<K>, all: bool) -> Snapshot<K> {
+        Snapshot {
+            filters: self.filters.clone(),
+            destinations: self
+                .destinations()
+                .map(|(name, attribute)| (name.clone(), attribute.clone()))
+                .collect(),
+            position: self.position.clone(),
+            targets,
+            all,
+            excluded: BTreeSet::new(),
+            token: None,
+        }
+    }
+
+    async fn restore<K: DeserializeOwned, A>(
+        &self,
+        token: Option<&str>,
+        list: &ResolvedList<A>,
+    ) -> laravel::Result<Option<Snapshot<K>>> {
+        let Some(token) = token.filter(|value| {
+            value.len() == 40 && value.bytes().all(|byte| byte.is_ascii_alphanumeric())
+        }) else {
+            return Ok(None);
+        };
+        let mut snapshot = match cache::get::<Snapshot<K>>(&self.cache_key(token)).await {
+            Ok(Some(snapshot)) => snapshot,
+            Ok(None) => return Ok(None),
+            // An entry this version can't read is an expired selection. A store that can't be
+            // read still fails the request.
+            Err(error) if error.is::<serde_json::Error>() => {
+                tracing::warn!(%error, "Could not read a table selection.");
+                return Ok(None);
+            }
+            Err(error) => return Err(error),
+        };
+        if self.page_only && (snapshot.all || self.position != snapshot.position) {
+            return Ok(None);
+        }
+        // Keeping keys across user edits does not allow a filter to change its destination,
+        // even after the user removes it.
+        if !list.keeps_destinations(&snapshot.destinations) {
+            return Ok(None);
+        }
+        if snapshot.filters != self.filters {
+            if self.clear {
+                return Ok(None);
+            }
+            // The original keys no longer represent all matches of the displayed filters.
+            snapshot.all = false;
+            snapshot.excluded.clear();
+        }
+        snapshot.token = Some(token.to_owned());
+        Ok(Some(snapshot))
+    }
+
+    fn check_limit<K>(&self, snapshot: &Snapshot<K>) -> laravel::Result<()> {
+        if let Some(limit) = self.maximum
+            && snapshot.targets.keys.len() > limit
+        {
+            return Err(selection_limit(limit));
+        }
+        Ok(())
+    }
+
+    async fn store<K: Serialize>(&self, snapshot: &Snapshot<K>) -> laravel::Result<Value> {
+        let token = if let Some(token) = &snapshot.token {
+            token.clone()
+        } else {
+            let token = str::random(40);
+            if !cache::add(&self.cache_key(&token), snapshot, 1.hours()).await? {
+                return Err(laravel::abort(503));
+            }
+            token
+        };
+        Ok(
+            json!({"token":token,"count":snapshot.targets.keys.len(),"all":snapshot.all,"excluded":snapshot.excluded.len()}),
+        )
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+struct Snapshot<K> {
+    filters: FilterValues,
+    // The attribute each filter compared when the keys under it were captured or added.
+    destinations: Destinations,
+    position: Position,
+    targets: Targets<K>,
+    all: bool,
+    excluded: BTreeSet<String>,
+    #[serde(skip)]
+    token: Option<String>,
+}
+
+impl<K> Snapshot<K> {
+    fn change(
+        &mut self,
+        changes: &Changes,
+        mut available: Targets<K>,
+        scope: &SelectionScope,
+    ) -> laravel::Result<()> {
+        self.token = None;
+        if let Some(keys) = &changes.select {
+            if available.connection != self.targets.connection {
+                return Err(invalid_selection("selection"));
+            }
+            // Keys added after a retained filter edit also depend on the filters active now.
+            for (name, attribute) in scope.destinations() {
+                self.destinations.insert(name.clone(), attribute.clone());
+            }
+            for key in keys.iter().collect::<BTreeSet<_>>() {
+                let target = available
+                    .keys
+                    .remove(key)
+                    .ok_or_else(|| invalid_selection("selection"))?;
+                self.targets.keys.entry(key.clone()).or_insert(target);
+                self.excluded.remove(key);
+            }
+        } else if let Some(keys) = &changes.deselect {
+            for key in keys {
+                if self.targets.keys.remove(key).is_some() && self.all {
+                    self.excluded.insert(key.clone());
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+pub(super) struct Controls {
+    rows: Vec<(bool, bool)>,
+    summary: Option<Value>,
+    maximum: Option<usize>,
+    page_only: bool,
+}
+
+impl Controls {
+    pub(super) fn apply(self, result: &mut Value) {
+        if let Some(maximum) = self.maximum {
+            result["maxSelectableRecords"] = maximum.into();
+        }
+        if self.page_only {
+            result["selectsCurrentPageOnly"] = true.into();
+        }
+        if let Some(summary) = self.summary {
+            result["recordSelection"] = summary;
+        }
+        for (record, (selectable, selected)) in result["records"]
+            .as_array_mut()
+            .expect("table records")
+            .iter_mut()
+            .zip(self.rows)
+        {
+            record["selectable"] = selectable.into();
+            if selected {
+                record["selected"] = true.into();
+            }
+        }
+    }
+}

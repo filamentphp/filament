@@ -149,7 +149,7 @@ impl<M: Model, A: 'static> Resource<M, A> {
         let has_api = self.enabled_api().is_some();
         let mut actions = Map::new();
         for (name, action) in self.actions.iter() {
-            let ui = placements.ui(&placements.action_pages(action));
+            let ui = placements.action_ui(action, Some(&self.slug));
             let exposed = action
                 .api
                 .as_ref()

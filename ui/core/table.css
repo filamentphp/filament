@@ -253,6 +253,7 @@
     @apply me-1.5 inline-block align-middle;
 }
 
+.fi-ta-bulk-results > button,
 .fi-ta-header-cell-sort-btn,
 button.fi-ta-col,
 .fi-pagination-item-btn {
@@ -273,6 +274,87 @@ button.fi-ta-col,
     &:disabled,
     &[aria-disabled='true'] {
         cursor: default;
+    }
+}
+
+.fi-ta-selection-indicator {
+    @apply gap-fi-action text-fi-tight text-fi-muted me-auto flex min-w-0 flex-wrap items-center tabular-nums;
+
+    min-height: var(--fi-control-min-height);
+
+    & > span {
+        font-weight: var(--font-weight-medium, 500);
+    }
+
+    & .fi-ta-selection-indicator-actions-ctn {
+        @apply gap-fi-action flex flex-wrap items-center;
+
+        &:empty {
+            @apply hidden;
+        }
+    }
+}
+
+.fi-ta-header-toolbar > .fi-ta-actions {
+    @apply gap-fi-action flex flex-wrap items-center;
+}
+
+.fi-ta-header-toolbar > .fi-ta-actions:first-child {
+    @apply me-auto;
+}
+
+.fi-ta-table .fi-ta-selection-cell {
+    @apply relative w-px;
+
+    & .fi-checkbox-input {
+        @apply relative z-1;
+    }
+}
+
+.fi-ta-row[data-selected] {
+    background-color: var(--fi-selected-fill);
+}
+
+.fi-ta-selection-error:not(:empty) {
+    @apply px-fi-section py-fi-action text-fi-tight;
+
+    color: var(--fi-danger-text-color);
+    border-block-end: var(--fi-border-width) solid var(--fi-divider-color);
+}
+
+.fi-ta-bulk-results {
+    @apply px-fi-section py-fi-action text-fi-tight;
+
+    border-block-end: var(--fi-border-width) solid var(--fi-divider-color);
+
+    & > button {
+        @apply gap-fi-control-gap flex items-center;
+
+        font-weight: var(--font-weight-medium, 500);
+
+        &[aria-expanded='false'] .fi-icon {
+            transform: rotate(-90deg);
+
+            &:dir(rtl) {
+                transform: rotate(90deg);
+            }
+        }
+    }
+
+    & .fi-pagination {
+        @apply mt-fi-action;
+    }
+}
+
+.fi-ta-bulk-result-list {
+    @apply mt-fi-action mb-0 grid list-none gap-2 p-0;
+
+    & li {
+        @apply flex flex-wrap items-center gap-2;
+    }
+
+    & li > span {
+        @apply min-w-0 break-all tabular-nums;
     }
 }
 

@@ -14,11 +14,13 @@ import (
 
 // RecordSelection freezes the permitted keys and read identifiers on the server.
 type RecordSelection[T any] struct {
-	resource *Resource[T]
-	owner    selectionOwner
-	request  ListOptions
-	filters  map[string]listCondition
-	targets  map[string]string
+	resource     *Resource[T]
+	owner        selectionOwner
+	request      ListOptions
+	filters      map[string]listCondition
+	targets      map[string]string
+	tableFilters func(context.Context) (*resolvedList, error)
+	selectable   func(context.Context, T) (bool, error)
 }
 
 type selectionOwner struct {
@@ -92,12 +94,20 @@ func (r *Resource[T]) selectRecords[K any](ctx context.Context, requested []K, a
 	if err != nil {
 		return nil, err
 	}
+	if err := s.collect(ctx, query, requested, all, 0); err != nil {
+		return nil, err
+	}
+
+	return s, nil
+}
+
+func (s *RecordSelection[T]) collect[K any](ctx context.Context, query *model.Builder[T], requested []K, all bool, maximum int) error {
 	selected := make(map[string]bool, len(requested))
 	var included []K
 	for _, value := range requested {
 		key, err := keys.Model(value)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if !all && !selected[key] {
 			included = append(included, value)
@@ -105,20 +115,18 @@ func (r *Resource[T]) selectRecords[K any](ctx context.Context, requested []K, a
 		selected[key] = true
 	}
 	if all {
-		if err := s.capture(ctx, query, selected, true); err != nil {
-			return nil, err
-		}
+		return s.capture(ctx, query, selected, true, maximum)
 	}
 	for batch := range slices.Chunk(included, 250) {
-		if err := s.capture(ctx, query.WhereIn(r.key.Column, batch), selected, false); err != nil {
-			return nil, err
+		if err := s.capture(ctx, query.WhereIn(s.resource.key.Column, batch), selected, false, 0); err != nil {
+			return err
 		}
 	}
 
-	return s, nil
+	return nil
 }
 
-func (s *RecordSelection[T]) capture(ctx context.Context, query *model.Builder[T], selected map[string]bool, all bool) error {
+func (s *RecordSelection[T]) capture(ctx context.Context, query *model.Builder[T], selected map[string]bool, all bool, maximum int) error {
 	r := s.resource
 	for record, err := range query.LazyByID(ctx, 250) {
 		if err != nil {
@@ -132,11 +140,17 @@ func (s *RecordSelection[T]) capture(ctx context.Context, query *model.Builder[T
 			continue
 		}
 		allowed, err := r.CanView(ctx, &record)
+		if err == nil && allowed && s.selectable != nil {
+			allowed, err = s.selectable(ctx, record)
+		}
 		if err != nil {
 			return err
 		}
 		if !allowed {
 			continue
+		}
+		if maximum > 0 && len(s.targets) >= maximum {
+			return selectionLimitError(maximum)
 		}
 		s.targets[key], err = r.readIdentifier(ctx, &record)
 		if err != nil {
@@ -167,6 +181,16 @@ func (s *RecordSelection[T]) validate(ctx context.Context, resource *Resource[T]
 	}
 	if resource != s.resource || owner != s.owner || request.List != s.request.List {
 		return nil, InvalidSelection("scope")
+	}
+	if s.tableFilters != nil {
+		if !reflect.DeepEqual(request.Filters, s.request.Filters) {
+			return nil, InvalidSelection("filters")
+		}
+		if err := resource.AuthorizeViewAny(ctx); err != nil {
+			return nil, err
+		}
+
+		return s.tableFilters(ctx)
 	}
 	filters := map[string]listCondition{}
 	list, err := resource.selectionList(ctx, request, filters)
@@ -206,7 +230,7 @@ func (r *Resource[T]) selectionList(ctx context.Context, request ListOptions, fi
 }
 
 func (r *Resource[T]) selectionQuery(ctx context.Context, list *resolvedList) (*model.Builder[T], error) {
-	query, err := r.query(ctx, nil, list.definition.modifiers, PaginationModeDefault)
+	query, err := r.query(ctx, nil, list.definition.modifiersForTab(list.tab), PaginationModeDefault)
 	if err != nil {
 		return nil, err
 	}

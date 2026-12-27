@@ -1,4 +1,8 @@
-import type { FormValue, MethodResponse } from '@filament-hq/ui/react'
+import type {
+    FormValue,
+    MethodResponse,
+    TableProps,
+} from '@filament-hq/ui/react'
 
 /** Where stories send component methods, which {@link installServer} answers. */
 export const methodsUrl = '/__storybook/methods'
@@ -7,6 +11,12 @@ export const methodsUrl = '/__storybook/methods'
 export interface MethodRequest {
     component: string
     form?: string
+    table?: Pick<TableProps, 'cursor' | 'perPage' | 'sort' | 'direction'> & {
+        component: string
+        selection: string
+        page?: number
+        filters: Record<string, FormValue>
+    }
     method: string
     arguments: Record<string, unknown>
     state: Record<string, FormValue>

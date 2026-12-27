@@ -13,6 +13,9 @@ export interface OperationScope {
     busy?: boolean
     arguments?: Record<string, unknown>
     lifetime?: string
+    submissionScope?: string
+    forComponent?: (component: string) => OperationScope
+    beginSurface?: () => () => void
     isCurrent?: MethodGuard
     run?: (
         execute: () => Promise<MethodResponse>,
@@ -22,6 +25,18 @@ export interface OperationScope {
 }
 
 export const OperationScopeContext = createContext<OperationScope>({})
+
+export function componentScope(scope: OperationScope, component: string) {
+    return scope.forComponent
+        ? { ...scope, ...scope.forComponent(component) }
+        : scope
+}
+
+export function submissionBlockKey(address: string, scope: OperationScope) {
+    return scope.submissionScope === undefined
+        ? address
+        : JSON.stringify([address, scope.submissionScope])
+}
 
 export function invocationArguments(
     configured: Record<string, unknown> = {},

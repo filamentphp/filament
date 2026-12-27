@@ -60,6 +60,7 @@ export function useComponentTransport(
                     signal,
                     mode,
                     readState,
+                    transport ?? undefined,
                 )
             }
 
@@ -142,7 +143,10 @@ export function useComponentTransport(
                     .finally(() => release?.())
             }
 
-            return form.write(key, method, methodArguments, options)
+            return form.write(key, method, methodArguments, {
+                ...options,
+                transport: transport ?? undefined,
+            })
         },
     }
 }

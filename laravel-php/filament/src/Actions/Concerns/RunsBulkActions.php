@@ -83,7 +83,7 @@ trait RunsBulkActions
 
             try {
                 $registered->ensureRegistered?->__invoke(null);
-                $registered->withCurrentRecord($key, null, $registered->requiresReadIdentifier ? $identifier : null, static function (Action $action, Model $record) use ($resource, $key, $data, $rules, $rounds, $snapshot, $approval, &$attempted): void {
+                $registered->withCurrentRecord($key, null, $registered->requiresReadIdentifier ? $identifier : null, static function (Action $action, Model $record) use ($resource, $selection, $key, $data, $rules, $rounds, $snapshot, $approval, &$attempted): void {
                     $currentKey = $record->getKey();
 
                     if ((! is_int($currentKey) && ! is_string($currentKey)) || (string) $currentKey !== (string) $key) {
@@ -91,6 +91,7 @@ trait RunsBulkActions
                     }
 
                     $resource->authorizeView($record);
+                    $selection->ensureSelectable($record);
 
                     if ($rules !== null && $rounds !== null && $snapshot !== null && $approval !== null) {
                         $rules->authorizeRequest($record, (string) $key, $snapshot['input']);

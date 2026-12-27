@@ -378,6 +378,39 @@ func TestInspectionListsAChangeInExposureAndAChangeToARestriction(t *testing.T) 
 	}
 }
 
+func TestInspectionReportsBulkPlacementsOnTheirOwningResourceAndFlagsDifferentSafeguards(t *testing.T) {
+	archive := actions.NewAction("archive").Hidden(true).RateLimit(rate.PerMinute(1)).
+		RecordHandler(func(_ context.Context, record *project) (int64, error) { return record.ID, nil })
+	table := tables.NewTable().Columns(tables.NewTextColumn("name")).
+		ToolbarActions(actions.NewActionGroup("bulk").Actions([]filament.Component{
+			actions.NewBulkAction(archive).RequiresConfirmation(true),
+		}))
+	projects := filament.NewResource[project]().Table(table).Actions(archive)
+	catalogue := filament.NewResource[project]().Slug("catalogue").Table(table).Actions(archive)
+	single, err := actions.Lookup(catalogue, "archive")
+	if err != nil {
+		t.Fatal(err)
+	}
+	panel := filament.NewPanel("staff").Resources(projects, catalogue).Pages(
+		filament.NewPage("overview").Content(filament.NewSchema(projects.GetTable())),
+		filament.NewPage("browse").Content(filament.NewSchema(catalogue.GetTable(), single)),
+	)
+	facts, err := panel.Inspect().Facts(newClient(t, panel).Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertFacts(t, map[string]any{
+		"resources.projects.actions.archive.ui.pages":               []any{"overview"},
+		"resources.projects.actions.archive.ui.hidden.state":        "none",
+		"resources.projects.actions.archive.ui.rateLimit.state":     "none",
+		"resources.projects.actions.archive.ui.confirmation.value":  "dialog",
+		"resources.catalogue.actions.archive.ui.pages":              []any{"browse"},
+		"resources.catalogue.actions.archive.ui.hidden.state":       "unknown",
+		"resources.catalogue.actions.archive.ui.rateLimit.state":    "unknown",
+		"resources.catalogue.actions.archive.ui.confirmation.state": "unknown",
+	}, facts)
+}
+
 func TestInspectionReportsACallbackSchemaAsUnknownPlacement(t *testing.T) {
 	projects := filament.NewResource[project]().
 		ModifyQueryUsing(func(_ context.Context, query *model.Builder[project]) *model.Builder[project] {

@@ -1,0 +1,78 @@
+{
+    "cases": [
+        {
+            "name": "explicit selection across pages and named sorts",
+            "steps": [
+                { "arguments": { "select": ["1", "2"] }, "count": 2 },
+                { "arguments": { "sort": "newest", "page": 3, "select": ["4"] }, "count": 3, "selected": ["4"] },
+                { "arguments": { "page": 1, "deselect": ["2"] }, "count": 2, "selected": ["1"] }
+            ],
+            "results": [
+                { "key": "1", "status": "completed" },
+                { "key": "4", "status": "rejected" }
+            ]
+        },
+        {
+            "name": "frozen matches without a total",
+            "mode": "simple",
+            "steps": [
+                { "arguments": { "selectAll": true }, "count": 7, "all": true },
+                { "arguments": { "page": 2, "deselect": ["4"] }, "count": 6, "all": true, "excluded": 1, "selected": [] },
+                { "arguments": {}, "count": 6, "all": true, "excluded": 1, "selected": ["1", "2"] }
+            ],
+            "results": [
+                { "key": "1", "status": "completed" },
+                { "key": "2", "status": "rejected" },
+                { "key": "5", "status": "failed" },
+                { "key": "6", "status": "unattempted" },
+                { "key": "7", "status": "unattempted" },
+                { "key": "8", "status": "unattempted" }
+            ]
+        },
+        {
+            "name": "clear on filter change",
+            "steps": [
+                { "arguments": { "select": ["1"] }, "count": 1 },
+                { "arguments": { "filters": { "status": "closed" } }, "count": 0 }
+            ]
+        },
+        {
+            "name": "keep original selection after filtering and completion",
+            "keep": true,
+            "steps": [
+                { "arguments": { "select": ["1"] }, "count": 1 },
+                { "arguments": { "filters": { "status": "closed" } }, "count": 1, "selected": [] }
+            ],
+            "results": [{ "key": "1", "status": "completed" }]
+        },
+        {
+            "name": "page only",
+            "pageOnly": true,
+            "steps": [
+                { "arguments": { "selectAll": true }, "status": 422 },
+                { "arguments": { "select": ["1"] }, "count": 1 },
+                { "arguments": { "page": 2 }, "count": 0 }
+            ]
+        },
+        {
+            "name": "replacing a single selection",
+            "maximum": 1,
+            "steps": [
+                { "arguments": { "select": ["2"] }, "count": 1 },
+                { "arguments": { "select": ["1"] }, "count": 1, "selected": ["1"] }
+            ],
+            "results": [{ "key": "1", "status": "completed" }]
+        },
+        {
+            "name": "disabled rows and cap",
+            "maximum": 2,
+            "steps": [
+                { "arguments": { "selectAll": true }, "status": 422, "message": "Select at most 2 records." },
+                { "arguments": { "select": ["1", "2"] }, "count": 2 },
+                { "arguments": { "page": 2, "select": ["4"] }, "status": 422, "message": "Select at most 2 records." },
+                { "arguments": { "page": 2, "deselect": ["2"] }, "count": 1 },
+                { "arguments": { "page": 2, "select": ["3"] }, "status": 422 }
+            ]
+        }
+    ]
+}

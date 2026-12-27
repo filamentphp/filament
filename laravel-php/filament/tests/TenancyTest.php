@@ -6,6 +6,7 @@ use Closure;
 use Filament\Actions\Action;
 use Filament\Actions\Approval;
 use Filament\Actions\Approvals;
+use Filament\Actions\BulkAction;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
 use Filament\Context;
@@ -610,6 +611,37 @@ it('gives a column sort the scoped query and keeps only its ordering', function 
                 ->assertJsonPath('result.records.*.key', $component === 'catalogue' ? ['13', '11', '12'] : array_map('strval', array_reverse($keys)));
         }
     }
+});
+
+it('freezes only matching tenant records and refuses a selection from another tenant', function (): void {
+    DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer, marked integer default 0)');
+    DB::table('projects')->insert($this->tenancy['projects']);
+    $table = Table::make()->columns([TextColumn::make('sponsor_id')])->paginated([1])->paginationMode(PaginationMode::Cursor)
+        ->toolbarActions([BulkAction::make('mark')]);
+    $actions = [Action::make('mark')->action(MarkProject::class)];
+    $projects = Resource::make(Project::class)->actions($actions)->table($table);
+    $shared = Resource::make(Project::class)->slug('catalogue')->scopeToTenant(false)->actions($actions)->table($table);
+    Panel::make('app')->tenant(Organization::class, 'slug')->resources([$projects, $shared])
+        ->pages([Page::make('projects')->content([$projects->getTable(), $shared->getTable()])])->register();
+
+    $north = $this->get('/app/north/projects', ['X-Inertia' => 'true'])->assertOk()->json('props.page.methodsUrl');
+    $south = $this->get('/app/south/projects', ['X-Inertia' => 'true'])->assertOk()->json('props.page.methodsUrl');
+
+    foreach (['projects' => [$north => 2, $south => 1], 'catalogue' => [$north => 3, $south => 3]] as $component => $counts) {
+        foreach ($counts as $path => $count) {
+            $token = $this->postJson($path, [
+                'component' => $component, 'method' => 'getRecords', 'arguments' => ['selectAll' => true],
+            ])->assertOk()->assertJsonMissingPath('result.total')->assertJsonPath('result.recordSelection.count', $count)->json('result.recordSelection.token');
+            $action = [
+                'component' => "{$component}.toolbarActions.mark", 'method' => 'action',
+                'table' => ['component' => $component, 'selection' => $token],
+            ];
+            $this->postJson($path === $north ? $south : $north, $action)->assertConflict();
+            $this->postJson($path, $action)->assertOk()->assertJsonCount($count, 'result.bulkResults');
+        }
+    }
+
+    expect(DB::table('projects')->orderBy('id')->pluck('marked')->all())->toBe([3, 3, 3]);
 });
 
 it('runs bulk actions within the tenant or the explicitly shared catalogue', function (): void {

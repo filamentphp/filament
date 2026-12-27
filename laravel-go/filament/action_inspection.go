@@ -13,9 +13,8 @@ import (
 )
 
 // inspectionFacts describes the restrictions each interface applies to a
-// registered action, without running it. ui is nil when no page places it,
-// and api is nil when the resource API doesn't expose it.
-func (r registeredAction) inspectionFacts(run *inspectionRun, resource ResourceReader, ui map[string]any, api map[string]string) map[string]any {
+// registered action, without running it. api is nil when the resource API doesn't expose it.
+func (r registeredAction) inspectionFacts(run *inspectionRun, resource ResourceReader, placements *inspectionPlacements, api map[string]string) map[string]any {
 	action := r.template
 	facts := map[string]any{"handler": r.inspectHandler()}
 	var policy map[string]any
@@ -37,26 +36,37 @@ func (r registeredAction) inspectionFacts(run *inspectionRun, resource ResourceR
 		}
 	}
 
-	if ui != nil {
-		ui["authorize"] = noneFact()
-		if authorize := action.authorize; authorize != nil {
-			ui["authorize"] = allowedFact(run, "AuthorizeUsing() callback", func(ctx context.Context) error { return authorize(run.context(ctx)) })
+	var source ActionSource = run.panel
+	if resource != nil {
+		source = resource
+	}
+	found := placements.actions[actionLookup{source: source, name: action.GetKey(), template: action}]
+	if ui := placements.uiFact(found.pages); ui != nil {
+		if len(found.actions) == 0 {
+			found.actions = []actionPlacement{action}
+		}
+		// A toolbar placement does not inherit the record action's UI safeguards.
+		for _, placement := range found.actions {
+			for name, fact := range placement.inspectPlacement(run) {
+				if previous, set := ui[name]; set && !reflect.DeepEqual(previous, fact) {
+					fact = unknownFact("The action's UI placements have different settings.")
+					if name == "fields" {
+						fact = map[string]any{"*": fact}
+					}
+				}
+				ui[name] = fact
+			}
+		}
+		if len(ui["fields"].(map[string]any)) == 0 {
+			delete(ui, "fields")
 		}
 		if policy != nil {
 			ui["policy"] = policy
 		}
-		ui["hidden"] = settingFact(run, action.hidden, "Hidden")
-		ui["disabled"] = settingFact(run, action.disabled, "Disabled")
-		ui["confirmation"] = action.inspectConfirmation(run)
 		ui["approval"] = approval
-		ui["rateLimit"] = rateLimitFact(action.limits)
 		ui["readIdentifier"] = noneFact()
 		if action.requiresReadIdentifier {
 			ui["readIdentifier"] = fixedFact("required")
-		}
-		ui["retries"] = retries
-		if fields := action.inspectFields(run); len(fields) > 0 {
-			ui["fields"] = fields
 		}
 		facts["ui"] = ui
 	}
@@ -96,6 +106,26 @@ func (r registeredAction) inspectionFacts(run *inspectionRun, resource ResourceR
 	return facts
 }
 
+func (a *ActionBase[Self]) inspectPlacement(run *inspectionRun) map[string]any {
+	facts := map[string]any{
+		"authorize":    noneFact(),
+		"hidden":       settingFact(run, a.hidden, "Hidden"),
+		"disabled":     settingFact(run, a.disabled, "Disabled"),
+		"confirmation": a.inspectConfirmation(run),
+		"rateLimit":    rateLimitFact(a.limits),
+		"retries":      noneFact(),
+		"fields":       a.inspectFields(run),
+	}
+	if authorize := a.authorize; authorize != nil {
+		facts["authorize"] = allowedFact(run, "AuthorizeUsing() callback", func(ctx context.Context) error { return authorize(run.context(ctx)) })
+	}
+	if a.retryable {
+		facts["retries"] = fixedFact(true)
+	}
+
+	return facts
+}
+
 func (r registeredAction) inspectHandler() map[string]any {
 	action := r.template
 	switch {
@@ -114,7 +144,7 @@ func (r registeredAction) inspectHandler() map[string]any {
 	return noneFact()
 }
 
-func (a *Action) inspectConfirmation(run *inspectionRun) map[string]any {
+func (a *ActionBase[Self]) inspectConfirmation(run *inspectionRun) map[string]any {
 	switch {
 	case a.actionSchema != nil:
 		return fixedFact("form")
@@ -159,7 +189,7 @@ func rateLimitFact(limits []rate.Limit) map[string]any {
 
 // inspectFields describes the field settings of the action's form that a
 // callback or expression decides, by field name.
-func (a *Action) inspectFields(run *inspectionRun) map[string]any {
+func (a *ActionBase[Self]) inspectFields(run *inspectionRun) map[string]any {
 	if a.actionSchema == nil {
 		return nil
 	}

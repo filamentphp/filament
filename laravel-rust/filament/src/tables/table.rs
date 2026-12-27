@@ -1,3 +1,6 @@
+#[cfg(feature = "database")]
+mod selection;
+
 use std::any::Any;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -15,9 +18,9 @@ use laravel::model::Model;
 use laravel::pagination::CursorPaginator;
 use laravel::pagination::{Paginator, SimplePaginator};
 use laravel::validation::InvalidInput;
-use serde::Deserialize;
 #[cfg(feature = "database")]
 use serde::Serialize;
+use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value, json};
 #[cfg(feature = "database")]
 use url::form_urlencoded;
@@ -32,13 +35,20 @@ use crate::resources::filters::{BaseFilter, Filters, SelectFilter};
 #[cfg(feature = "database")]
 use crate::resources::pages::{ListTab, ListTabs};
 #[cfg(feature = "database")]
-use crate::resources::{Attribute, Attributes, DisplayPlan, DisplaySource, ListSource, Paginate};
+use crate::resources::{
+    Attribute, Attributes, DisplayPlan, DisplaySource, ListQuery, ListSource, Paginate, RecordPage,
+    Resource,
+};
 use crate::resources::{
     AttributeName, CursorScope, IntoDefaultSort, IntoItems, InvalidSelection, ListLayers,
     Pagination, Record, RecordList, ResolvedList, Rule, invalid_selection,
 };
 use crate::schemas::{Component, CustomComponent, EmptyState};
 use crate::{Color, Context};
+#[cfg(feature = "database")]
+pub(crate) use selection::TableRequest;
+#[cfg(feature = "database")]
+use selection::{Changes, SelectionSettings};
 
 /// The effective filters, ordering and page to load from a standalone source.
 #[derive(Clone, Debug)]
@@ -295,6 +305,8 @@ pub struct Table<A = Context> {
     records: Option<Load>,
     url: Option<RecordUrl>,
     empty_state: EmptyStateSettings,
+    #[cfg(feature = "database")]
+    selection: SelectionSettings,
 }
 
 impl Table {
@@ -326,6 +338,8 @@ impl<A> Table<A> {
             records: None,
             url: None,
             empty_state: EmptyStateSettings::default(),
+            #[cfg(feature = "database")]
+            selection: SelectionSettings::default(),
         }
     }
 
@@ -565,6 +579,7 @@ impl<A> Table<A> {
         A: Sync + 'static,
     {
         let query = Arc::new(query.into());
+        self.component.resource_reads = Arc::default();
         self.query = Some(Box::new(move |table, context, access, arguments| {
             let query = Arc::clone(&query);
             Box::pin(async move {
@@ -595,41 +610,59 @@ impl<A> Table<A> {
             Box::pin(async move {
                 let resource = context.panel.resource::<M, A>(&slug)?;
                 resource.authorize_view_any(access).await?;
-                let active = table
-                    .tabs
-                    .as_ref()
-                    .map(|tabs| arguments.active_tab(context, tabs))
-                    .transpose()?;
-                let name = match active {
-                    Some((_, tab)) => tab.list.as_deref(),
-                    None => list.as_deref(),
-                };
-                let lists = resource.list_layers(name)?;
-                let named = if active.is_some() {
-                    lists.0
-                } else {
-                    table.named.as_deref()
-                };
-                let mode = table.layers(named).pagination_mode(access);
-                let (query, source) = resource
-                    .list_query(access, lists, mode, context, active)
+                let (query, source, mode) = table
+                    .resource_source(resource, context, access, &arguments, list.as_deref())
                     .await?;
+                let active = source.tab.map(|(key, _)| key);
                 let opening = arguments.key.is_some();
                 let mut result = table
                     .load(context, query, arguments, access, Some(source), mode)
                     .await?;
-                if !opening && let (Some(tabs), Some((key, _))) = (&table.tabs, active) {
+                if !opening && let (Some(tabs), Some(active)) = (&table.tabs, active) {
                     let mut items = Vec::with_capacity(tabs.items.len());
                     for (key, tab) in tabs.items.iter() {
                         items.push(tab.props(context, key).await?);
                     }
                     result["tabs"] = Value::Array(items);
-                    result["activeTab"] = Value::String(key.clone());
+                    result["activeTab"] = Value::String(active.to_owned());
                 }
                 Ok(result)
             })
         }));
         self
+    }
+
+    /// The records of the list and tab the arguments resolve to. Reads, selections and each
+    /// bulk action write share it, so none of them can leave the named list or the tab.
+    #[cfg(feature = "database")]
+    async fn resource_source<'a, M: Model>(
+        &'a self,
+        resource: &'a Resource<M, A>,
+        context: &Context,
+        access: &A,
+        arguments: &Arguments,
+        list: Option<&str>,
+    ) -> laravel::Result<(Builder<M>, DisplaySource<'a, M, A>, PaginationMode)> {
+        let active = self
+            .tabs
+            .as_ref()
+            .map(|tabs| arguments.active_tab(context, tabs))
+            .transpose()?;
+        let name = match active {
+            Some((_, tab)) => tab.list.as_deref(),
+            None => list,
+        };
+        let lists = resource.list_layers(name)?;
+        let named = if active.is_some() {
+            lists.0
+        } else {
+            self.named.as_deref()
+        };
+        let mode = self.layers(named).pagination_mode(access);
+        let (query, source) = resource
+            .list_query(access, lists, mode, context, active)
+            .await?;
+        Ok((query, source, mode))
     }
 
     #[cfg(feature = "database")]
@@ -690,6 +723,7 @@ impl<A> Table<A> {
     #[must_use]
     pub fn without_query(mut self) -> Self {
         self.query = None;
+        self.component.resource_reads = Arc::default();
         self
     }
 
@@ -961,15 +995,15 @@ impl<A> Table<A> {
     }
 
     #[cfg(feature = "database")]
-    async fn load<M: Model + Serialize>(
-        &self,
+    async fn selected_records<'a, M: Model + Serialize>(
+        &'a self,
         context: &Context,
         source: Builder<M>,
-        mut arguments: Arguments,
+        arguments: &mut Arguments,
         access: &A,
         resource: Option<DisplaySource<'_, M, A>>,
         mode: PaginationMode,
-    ) -> laravel::Result<Value>
+    ) -> laravel::Result<(Display<'a>, RecordPage<M::Key>, ListQuery<M, A>)>
     where
         A: Sync + 'static,
     {
@@ -1019,16 +1053,46 @@ impl<A> Table<A> {
             Ok(query)
         };
 
-        let (mut page, mut list) = paginate(arguments.page, arguments.cursor.as_deref())?
-            .read(Some(&plan))
+        let (mut page, mut query) = paginate(arguments.page, arguments.cursor.as_deref())?
+            .read_query(Some(&plan))
             .await?;
-        if let Some(last) = arguments.last_page(page.items().is_empty(), page.total(), list.size) {
-            (page, list) = paginate(last, None)?.read(Some(&plan)).await?;
+        if let Some(last) =
+            arguments.last_page(page.items().is_empty(), page.total(), query.list.size)
+        {
+            (page, query) = paginate(last, None)?.read_query(Some(&plan)).await?;
             arguments.page = last;
             arguments.cursor = None;
         }
         display.inputs = plan.inputs;
+        Ok((display, page, query))
+    }
+
+    #[cfg(feature = "database")]
+    async fn load<M: Model + Serialize>(
+        &self,
+        context: &Context,
+        source: Builder<M>,
+        mut arguments: Arguments,
+        access: &A,
+        resource: Option<DisplaySource<'_, M, A>>,
+        mode: PaginationMode,
+    ) -> laravel::Result<Value>
+    where
+        A: Sync + 'static,
+    {
+        let tab = resource.as_ref().and_then(|source| source.tab);
+        let (display, page, query) = self
+            .selected_records(context, source, &mut arguments, access, resource, mode)
+            .await?;
         let index = arguments.selected(page.items())?;
+        let controls = if index.is_none() && !self.selection.actions.is_empty() {
+            Some(
+                self.selection_controls(context, access, &arguments, tab, &page, &query)
+                    .await?,
+            )
+        } else {
+            None
+        };
         let mut rows: Vec<_> = page
             .records
             .into_iter()
@@ -1045,9 +1109,13 @@ impl<A> Table<A> {
             rows,
             pagination: Some(page.pagination),
         };
-        display
-            .render(context, access, arguments, list, records)
-            .await
+        let mut result = display
+            .render(context, access, arguments, query.list, records)
+            .await?;
+        if let Some(controls) = controls {
+            controls.apply(&mut result);
+        }
+        Ok(result)
     }
 }
 
@@ -1094,6 +1162,15 @@ impl<A: Send + Sync + 'static> From<Table<A>> for Component {
                 async move { Ok([table.resolve_empty_state(&context).await?]) }
             })
         };
+        #[cfg(feature = "database")]
+        if !table.selection.actions.is_empty() {
+            assert!(
+                !component.resource_reads.is_empty(),
+                "bulk actions require a resource table"
+            );
+            component.table = Some(table.clone());
+            component = component.slot("toolbarActions", table.selection.actions.clone());
+        }
         let initial = Arc::clone(&table);
         component = component.props(move |context: Context| {
             let table = Arc::clone(&initial);
@@ -1111,9 +1188,6 @@ impl<A: Send + Sync + 'static> From<Table<A>> for Component {
                             }
                         } else {
                             arguments.key = None;
-                        }
-                        if let Some(filters) = &mut arguments.filters {
-                            filters.retain(|_, value| !value.is_null() && value != "");
                         }
                         let result = async {
                             arguments.direction()?;
@@ -1147,12 +1221,24 @@ fn default_empty_state(empty_state: EmptyState) -> EmptyState {
         .contained(false)
 }
 
+/// The requested filters, without those the browser cleared to `null` or an empty string.
+fn applied_filters<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Map<String, Value>>, D::Error> {
+    let mut filters = Option::<Map<String, Value>>::deserialize(deserializer)?;
+    if let Some(filters) = &mut filters {
+        filters.retain(|_, value| !value.is_null() && value != "");
+    }
+    Ok(filters)
+}
+
 #[derive(Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 struct Arguments {
     #[cfg(feature = "database")]
     #[serde(deserialize_with = "deserialize_tab")]
     tab: Option<Value>,
+    #[serde(deserialize_with = "applied_filters")]
     filters: Option<Map<String, Value>>,
     sort: Option<String>,
     direction: String,
@@ -1160,6 +1246,9 @@ struct Arguments {
     cursor: Option<String>,
     per_page: Option<u64>,
     key: Option<String>,
+    #[cfg(feature = "database")]
+    #[serde(flatten)]
+    changes: Changes,
 }
 
 impl Arguments {
@@ -1234,6 +1323,8 @@ impl Default for Arguments {
             cursor: None,
             per_page: None,
             key: None,
+            #[cfg(feature = "database")]
+            changes: Changes::default(),
         }
     }
 }

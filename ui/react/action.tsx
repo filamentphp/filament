@@ -52,7 +52,9 @@ import {
 import type { ItemEdit } from './local-items'
 import { FormTargetsContext, submitters } from './form-targets'
 import {
+    componentScope,
     invocationArguments,
+    submissionBlockKey,
     type OperationOptions,
     type OperationScope,
     OperationScopeContext,
@@ -105,6 +107,9 @@ export function ButtonScope({
     const {
         arguments: methodArguments,
         lifetime,
+        submissionScope,
+        forComponent,
+        beginSurface,
         isCurrent,
         run,
         disabled,
@@ -117,6 +122,9 @@ export function ButtonScope({
             value={{
                 arguments: methodArguments,
                 lifetime,
+                submissionScope,
+                forComponent,
+                beginSurface,
                 isCurrent,
                 run,
                 disabled,
@@ -189,7 +197,10 @@ export function Action({
     const address = scope.footerForm
         ? `footer.${componentKey.slice(scope.footerForm.length + '.modalFooter.'.length)}`
         : componentKey
-    const operation = useContext(OperationScopeContext)
+    const operation = componentScope(
+        useContext(OperationScopeContext),
+        componentKey,
+    )
     const surfaces = useSurface(componentKey)
     const targets = useContext(FormTargetsContext)
     const activity = useContext(SurfaceActivityContext)
@@ -200,7 +211,8 @@ export function Action({
     const [pending, setPending] = useState(false)
     const [validating, setValidating] = useState(false)
     const validation = useRef<AbortController | null>(null)
-    const block = targets?.getBlock(address)
+    const blockAddress = submissionBlockKey(address, operation)
+    const block = targets?.getBlock(blockAddress)
     const requestId = block?.requestId
     const running = useRef(false)
     const controller = useRef<{
@@ -558,14 +570,14 @@ export function Action({
                 )
             }
             if (response.outcome === 'accepted' && response.requestId) {
-                targets?.block(address, { requestId: response.requestId })
+                targets?.block(blockAddress, { requestId: response.requestId })
                 notifyAccepted(response.requestId)
                 return 'cancel' as const
             }
             if (notifyOutcome(response, failureNotice)) {
                 const blocked = blocksResubmission(response)
                 if (blocked)
-                    targets?.block(address, {
+                    targets?.block(blockAddress, {
                         message: outcomeMessage(response)!,
                         completed:
                             recovered in response &&

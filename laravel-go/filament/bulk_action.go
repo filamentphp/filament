@@ -192,7 +192,20 @@ func (s *RecordSelection[T]) currentRecord(ctx context.Context, resource *Resour
 		}
 	}
 
-	return record, resource.AuthorizeView(ctx, &record)
+	if err := resource.AuthorizeView(ctx, &record); err != nil {
+		return zero, err
+	}
+	if s.selectable != nil {
+		allowed, err := s.selectable(ctx, record)
+		if err != nil {
+			return zero, err
+		}
+		if !allowed {
+			return zero, InvalidSelection("key")
+		}
+	}
+
+	return record, nil
 }
 
 func bulkStatus(err error) string {

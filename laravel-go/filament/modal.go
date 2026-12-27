@@ -9,8 +9,7 @@ import (
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 )
 
-// ActionGroupItem is an actions.Action or actions.ActionGroup, such as one in a
-// modal footer or a field's hint actions.
+// ActionGroupItem is an action or group, such as one in a modal footer or table toolbar.
 type ActionGroupItem interface {
 	baseComponent
 	footerForm(primary string) string
@@ -56,11 +55,14 @@ func NewModalBase[Self any, Button actionBuilder[Button]](self Self, newAction f
 
 // NewActionModalBase copies the action's current or default modal for customization.
 func NewActionModalBase[Self, Button any](self Self, action *ActionBase[Button]) ModalBase[Self, Button] {
-	settings := action.configuredModal()
+	return actionModalBase(self, action.configuredModal(), action.newFooter)
+}
+
+func actionModalBase[Self, Button any](self Self, settings modalSettings, build footerBuilder[Button]) ModalBase[Self, Button] {
 	// Modal setters replace other settings but update this map in place.
 	settings.options = maps.Clone(settings.options)
 
-	return ModalBase[Self, Button]{modalSettings: settings, self: self, newFooter: action.newFooter}
+	return ModalBase[Self, Button]{modalSettings: settings, self: self, newFooter: build}
 }
 
 func defaultModalSettings[Button any](build footerBuilder[Button]) modalSettings {

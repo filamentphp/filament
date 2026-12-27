@@ -1,15 +1,32 @@
 import { Button as ButtonRoot } from '@ui-sdk/react/button'
+import { Checkbox } from '@ui-sdk/react/checkbox'
+import {
+    Collapsible,
+    CollapsiblePanel,
+    CollapsibleTrigger,
+} from '@ui-sdk/react/collapsible'
 import {
     Popover,
     PopoverContent,
     PopoverTitle,
     PopoverTrigger,
 } from '@ui-sdk/react/popover'
-import { Fragment, useContext, useLayoutEffect, useRef, useState } from 'react'
+import {
+    Fragment,
+    useContext,
+    useId,
+    useLayoutEffect,
+    useMemo,
+    useRef,
+    useState,
+} from 'react'
 
 import type {
+    ActionProps,
+    BulkActionResult,
     FieldProps,
     FormValue,
+    MethodResponse,
     SchemaComponent,
     SelectFieldProps,
     TableProps,
@@ -17,14 +34,17 @@ import type {
 } from '../core/contract'
 import { ownValue } from '../core/object'
 import { Badge } from './badge'
+import { ButtonScope } from './action'
 import { Button } from './button'
+import { callMethod, MethodsUrlContext } from './call-method'
+import { CheckboxMark } from './checkbox'
 import { useComponentColor } from './colors'
 import { useComponentMethod } from './component-methods'
 import {
     ErrorNotificationsContext,
     notifyRequestFailure,
 } from './error-notifications'
-import { FormContext } from './form'
+import { FormContext, type FormTransport } from './form'
 import { hasValidationErrors, refused } from './form-updates'
 import { Icon } from './icon'
 import { isSafeUrl } from './infolists/entry'
@@ -41,6 +61,7 @@ import {
 } from './schema'
 import { fieldNames, shownValues } from './schema-values'
 import { flattenOptions, plainLabel, Select, toSingle } from './select'
+import { MethodTransportContext } from './surface-context'
 import { ListTabs } from './tabs'
 import { textColors } from './text'
 
@@ -97,8 +118,48 @@ type Selection = Pick<TableProps, 'cursor' | 'sort' | 'direction'> & {
     page?: number
     perPage?: number
     tab?: string
+    selection?: string
     /** Omitted filters ask the server for the table's defaults. */
     filters?: Filters
+}
+
+type SelectionChange =
+    { select: string[] } | { deselect: string[] } | { selectAll: true }
+
+function isBulk(
+    node: SchemaComponent,
+): node is SchemaComponent & { props: ActionProps } {
+    return 'bulk' in node.props && node.props.bulk === true
+}
+
+const resultPageSize = 10
+
+function bulkResult(value: unknown): BulkActionResult | undefined {
+    if (!value || typeof value !== 'object') return
+    if ('bulkResults' in value && Array.isArray(value.bulkResults))
+        return value as BulkActionResult
+}
+
+function bulkFeedback(response: MethodResponse): MethodResponse {
+    const result = bulkResult(response.result)
+    if (!result || response.outcome) return response
+    const statuses = result.bulkResults.map(({ status }) => status)
+    if (statuses.length && statuses.every((status) => status === 'completed'))
+        return response
+    const completed = statuses.filter((status) => status === 'completed').length
+    return {
+        ...response,
+        outcome: statuses.includes('unknown')
+            ? 'unknown'
+            : completed
+              ? 'partialSuccess'
+              : 'failure',
+        message:
+            response.message ??
+            (statuses.includes('unknown')
+                ? "We couldn't confirm the outcome for every record. Check the results before making more changes."
+                : `${completed} of ${statuses.length} records completed. Review the results by record before continuing.`),
+    }
 }
 
 const emptyFilters: Filters = {}
@@ -424,22 +485,115 @@ export function Table({
     const [filterErrors, setFilterErrors] = useState<MethodError['errors']>()
     const [filterResets, setFilterResets] = useState(0)
     const [status, setStatus] = useState('')
+    const [announcement, setAnnouncement] = useState('')
+    const [selectionError, setSelectionError] = useState('')
+    const [outcomes, setOutcomes] = useState<{
+        records: BulkActionResult['bulkResults']
+        summary: string
+        offset: number
+    }>()
+    const [actionPending, setActionPending] = useState(false)
+    const selectionDescription = useId()
+    const root = useRef<HTMLDivElement>(null)
+    const pageCheckbox = useRef<HTMLButtonElement>(null)
+    const rangeAnchor = useRef<string | null>(null)
+    const methodsUrl = useContext(MethodsUrlContext)
+    const inheritedTransport = useContext(MethodTransportContext)
     const [stale, setStale] = useState<Selection>()
     const refuseRefresh = useContext(RefuseRefreshContext)
     const request = useRef<AbortController | null>(null)
+    const selectionMutation = useRef(false)
     const refreshing = useRef(false)
+    const automaticRead = useRef(false)
+    const bulkHolds = useRef(0)
+    const completionRefresh = useRef(false)
+    const resumeRefresh = useRef<() => void>(() => {})
     const queued = useRef(false)
     const wanted = useRef<Selection | null>(null)
     const shownKey = useRef(componentKey)
-    const loading = !!status
+    const loading = !!status || actionPending
     const table = loaded ?? initial
-    const emptyState = form ? schema : (table.emptyState ?? schema)
+    const emptyState = (form ? schema : (table.emptyState ?? schema)).filter(
+        (node) => node.type !== 'slot' || node.props.slot === 'emptyState',
+    )
+    const toolbar = schema.filter(
+        (node) => node.type === 'slot' && node.props.slot === 'toolbarActions',
+    )
+    const selected = table.recordSelection
+    const token = selected?.token
+    const current = useRef({ token, componentKey, active: true })
+    useLayoutEffect(() => {
+        current.current = { token, componentKey, active: true }
+        return () => {
+            current.current.active = false
+        }
+    }, [token, componentKey])
+
+    function hasBulk(nodes: SchemaComponent[]): boolean {
+        return nodes.some(
+            (node) =>
+                isVisible(node) &&
+                ((isBulk(node) && !node.props.hiddenTrigger) ||
+                    hasBulk(node.schema ?? [])),
+        )
+    }
+
+    function bulkComponent(
+        nodes: SchemaComponent[],
+        key: string,
+    ): SchemaComponent | undefined {
+        for (const node of nodes) {
+            if (!isVisible(node)) continue
+            if (
+                isBulk(node) &&
+                (node.key === key || node.props.action?.component === key)
+            )
+                return node
+            const child = bulkComponent(node.schema ?? [], key)
+            if (child) return child
+        }
+    }
+
+    function visibleActions(nodes: SchemaComponent[]): SchemaComponent[] {
+        return nodes.map((node) => {
+            if (!isVisible(node)) return node
+            if (isBulk(node) && !selected)
+                return {
+                    type: node.type,
+                    key: node.key,
+                    hidden: true,
+                    props: {},
+                }
+            if (!node.schema) return node
+            const children = visibleActions(node.schema)
+            return {
+                ...node,
+                schema: children,
+                ...(!children.some(isVisible) && { hidden: true }),
+            } as SchemaComponent
+        })
+    }
+
+    const selectable = hasBulk(toolbar)
+    const focused = useRef<HTMLElement | null>(null)
+    useLayoutEffect(() => {
+        if (
+            focused.current &&
+            !focused.current.isConnected &&
+            document.activeElement === document.body
+        ) {
+            if (pageCheckbox.current && !pageCheckbox.current.disabled)
+                pageCheckbox.current.focus()
+            else root.current?.focus()
+        }
+    }, [table, outcomes])
 
     useLayoutEffect(
         () => () => {
             request.current?.abort()
             request.current = null
             refreshing.current = queued.current = false
+            automaticRead.current = completionRefresh.current = false
         },
         [componentKey, form?.resetVersion],
     )
@@ -450,7 +604,12 @@ export function Table({
     // records and the form's empty state slot stay current.
     useLayoutEffect(() => {
         // Let a slow automatic read finish under continuous writes.
-        if (refreshing.current) {
+        if (
+            refreshing.current ||
+            (shownKey.current === componentKey &&
+                (bulkHolds.current > 0 ||
+                    (request.current && selectionMutation.current)))
+        ) {
             queued.current = true
             return
         }
@@ -458,6 +617,11 @@ export function Table({
         request.current = null
         const selection =
             shownKey.current === componentKey ? wanted.current : null
+        if (shownKey.current !== componentKey) {
+            setActionPending(false)
+            setOutcomes(undefined)
+            setSelectionError('')
+        }
         shownKey.current = componentKey
         setStale(undefined)
         setStatus('')
@@ -482,7 +646,8 @@ export function Table({
 
         if (
             selection &&
-            (Object.keys(selection.filters ?? emptyFilters).length ||
+            (selection.selection ||
+                Object.keys(selection.filters ?? emptyFilters).length ||
                 Object.keys(initial.appliedFilters ?? {}).length ||
                 selection.page !==
                     ('page' in initial ? initial.page : undefined) ||
@@ -500,6 +665,9 @@ export function Table({
 
     const { cursor, perPage, sort, direction, columns, records } = table
     const page = 'page' in table ? table.page : undefined
+    useLayoutEffect(() => {
+        rangeAnchor.current = null
+    }, [page, cursor, perPage, table.activeTab])
     const selection = {
         filters,
         sort,
@@ -508,7 +676,248 @@ export function Table({
         cursor,
         perPage,
         tab: table.activeTab,
+        ...(token && { selection: token }),
     }
+    useLayoutEffect(() => {
+        resumeRefresh.current = () => {
+            if (
+                bulkHolds.current ||
+                !queued.current ||
+                request.current ||
+                !current.current.active
+            )
+                return
+            queued.current = false
+            const completed = completionRefresh.current
+            completionRefresh.current = false
+            void requestRecords(
+                wanted.current ?? selection,
+                undefined,
+                !completed,
+            )
+        }
+    })
+
+    function beginBulkActivity() {
+        bulkHolds.current++
+        setLoaded((loaded) => loaded ?? table)
+        if (automaticRead.current && request.current) {
+            request.current.abort()
+            request.current = null
+            automaticRead.current = refreshing.current = false
+            queued.current = true
+            setStatus('')
+        }
+        let released = false
+        return () => {
+            if (released) return
+            released = true
+            bulkHolds.current--
+            queueMicrotask(() => resumeRefresh.current())
+        }
+    }
+
+    const available = records.filter(
+        (record) => record.selectable !== false || record.selected,
+    )
+    const checked = available.filter((record) => record.selected).length
+    const pageChecked = available.length > 0 && checked === available.length
+    const cap = table.maxSelectableRecords
+    const pageOverCap =
+        cap === 1
+            ? available.length > 1
+            : cap !== undefined &&
+              (selected?.count ?? 0) + available.length - checked > cap
+    const summary = selected
+        ? `${selected.count} ${selected.count === 1 ? 'record' : 'records'} selected${selected.all ? ` across all matching results${selected.excluded ? ` (${selected.excluded} excluded)` : ''}` : selected.count === checked ? ' on this page' : ' across pages'}.`
+        : 'No records selected.'
+
+    const actionTransport = useMemo<FormTransport>(
+        () => async (methodRequest, signal, mode, repeat, unsavedDraft) => {
+            const owner = bulkComponent(toolbar, methodRequest.component)
+            if (!owner)
+                return inheritedTransport
+                    ? inheritedTransport(
+                          methodRequest,
+                          signal,
+                          mode,
+                          repeat,
+                          unsavedDraft,
+                      )
+                    : callMethod(methodsUrl, methodRequest, signal)
+            const isCurrent = () =>
+                current.current.active &&
+                current.current.componentKey === componentKey &&
+                current.current.token === token
+            if (!isCurrent())
+                throw new Error(
+                    'The table selection changed. Close the dialog and try again.',
+                )
+            const transportRequest = {
+                ...methodRequest,
+                ...(token && {
+                    table: {
+                        component: componentKey,
+                        ...selection,
+                        selection: token,
+                    },
+                }),
+            }
+            const writing =
+                mode === 'write' || methodRequest.method === 'applySurface'
+            const surface =
+                'surfaces' in owner
+                    ? owner.surfaces?.[String(methodRequest.arguments.surface)]
+                    : undefined
+            const submitted = methodRequest.arguments.request as
+                { component?: string; method?: string } | undefined
+            const applies =
+                methodRequest.method === 'applySurface' &&
+                surface?.applyForm != null &&
+                surface.key === methodRequest.arguments.key &&
+                submitted?.component === surface.applyForm &&
+                submitted?.method === 'submit'
+            const release = writing ? beginBulkActivity() : undefined
+            if (writing) setActionPending(true)
+            try {
+                let response = await (inheritedTransport
+                    ? inheritedTransport(
+                          transportRequest,
+                          signal,
+                          mode,
+                          repeat,
+                          unsavedDraft,
+                      )
+                    : callMethod(methodsUrl, transportRequest, signal))
+                if (!isCurrent() || signal?.aborted) return response
+                if (methodRequest.method === 'action')
+                    response = bulkFeedback(response)
+                else if (
+                    applies &&
+                    response.result &&
+                    typeof response.result === 'object'
+                )
+                    response = {
+                        ...response,
+                        result: bulkFeedback(response.result as MethodResponse),
+                    }
+                const result =
+                    methodRequest.method === 'action'
+                        ? bulkResult(response.result)
+                        : applies
+                          ? bulkResult(
+                                (response.result as MethodResponse | null)
+                                    ?.result,
+                            )
+                          : undefined
+                if (result) {
+                    const counts = new Map<string, number>()
+                    const completed = []
+                    const other = []
+                    for (const outcome of result.bulkResults) {
+                        if (outcome.status === 'completed')
+                            completed.push(outcome)
+                        else other.push(outcome)
+                        counts.set(
+                            outcome.status,
+                            (counts.get(outcome.status) ?? 0) + 1,
+                        )
+                    }
+                    const summary = Array.from(
+                        counts,
+                        ([status, count]) => `${count} ${status}`,
+                    ).join(', ')
+                    setOutcomes({
+                        records: other.concat(completed),
+                        summary,
+                        offset: 0,
+                    })
+                    setAnnouncement(`Bulk action finished: ${summary}.`)
+                    request.current?.abort()
+                    request.current = null
+                    queued.current = true
+                    completionRefresh.current = true
+                    const next = { ...selection }
+                    if (result.deselectRecordsAfterCompletion !== false) {
+                        delete next.selection
+                        wanted.current = null
+                        setLoaded({
+                            ...table,
+                            recordSelection: undefined,
+                            records: table.records.map((record) => ({
+                                ...record,
+                                selected: undefined,
+                            })),
+                        })
+                    }
+                    wanted.current = next
+                }
+                return response
+            } catch (error) {
+                if (
+                    isCurrent() &&
+                    !signal?.aborted &&
+                    error instanceof MethodError
+                ) {
+                    const submitting =
+                        methodRequest.method === 'action' || applies
+                    const conflict =
+                        !!token &&
+                        submitting &&
+                        error.status === 409 &&
+                        !error.operationRefused
+                    const validation = error.errors?.['arguments.selection']
+                    if (conflict || validation) {
+                        const message = conflict
+                            ? `The selected records or action state changed. ${applies ? 'Close this dialog and review the refreshed selection before continuing.' : 'Review the refreshed selection before continuing.'}`
+                            : Array.isArray(validation)
+                              ? validation.join(' ')
+                              : validation!
+                        setSelectionError(message)
+                        wanted.current = selection
+                        queued.current = true
+                        if (conflict || (submitting && error.status === 422))
+                            throw new MethodError(
+                                conflict ? message : error.message,
+                                error.status,
+                                {
+                                    csrfTokenMismatch: error.csrfTokenMismatch,
+                                    operationRefused: true,
+                                    redirected: error.redirected,
+                                    errors: error.errors,
+                                    displayMessage: conflict
+                                        ? message
+                                        : error.displayMessage,
+                                },
+                            )
+                    }
+                }
+                throw error
+            } finally {
+                if (
+                    current.current.active &&
+                    current.current.componentKey === componentKey &&
+                    writing
+                )
+                    setActionPending(false)
+                release?.()
+            }
+        },
+        [
+            componentKey,
+            token,
+            filters,
+            sort,
+            direction,
+            page,
+            cursor,
+            perPage,
+            inheritedTransport,
+            methodsUrl,
+            schema,
+            table,
+        ],
+    )
 
     function showInitial() {
         wanted.current = null
@@ -520,7 +929,12 @@ export function Table({
         next: Selection,
         key?: string,
         reloading = false,
+        mutation?: SelectionChange,
     ) {
+        if (reloading && bulkHolds.current) {
+            queued.current = true
+            return
+        }
         const interrupted = refreshing.current
         if (request.current) {
             if (!interrupted || reloading) return
@@ -529,6 +943,10 @@ export function Table({
         }
         const controller = new AbortController()
         request.current = controller
+        automaticRead.current = reloading
+        // A failed tab or filter change must leave the last accepted selection intact.
+        selectionMutation.current =
+            key === undefined && !reloading && !!(mutation || token)
         refreshing.current = reloading && !form
         const { signal } = controller
         const finishSlotRead =
@@ -556,7 +974,11 @@ export function Table({
             // A named list can restrict the selections offered by the previous tab.
             while (true) {
                 try {
-                    return await read('getRecords', next, readSignal)
+                    return await read(
+                        'getRecords',
+                        { ...next, ...mutation },
+                        readSignal,
+                    )
                 } catch (error) {
                     if (
                         !switching ||
@@ -614,14 +1036,34 @@ export function Table({
                 slot = page.emptyState?.[0]
                 const applied =
                     page.appliedFilters ?? next.filters ?? emptyFilters
-                if (!queued.current)
-                    wanted.current = {
-                        ...next,
-                        page: 'page' in page ? page.page : undefined,
-                        cursor: page.cursor,
-                        perPage: page.perPage,
-                        filters: applied,
-                    }
+                wanted.current = {
+                    ...next,
+                    page: 'page' in page ? page.page : undefined,
+                    cursor: page.cursor,
+                    perPage: page.perPage,
+                    tab: page.activeTab,
+                    filters: applied,
+                    selection: page.recordSelection?.token,
+                }
+                if (token && !page.recordSelection)
+                    setAnnouncement(
+                        (message) =>
+                            `${message.startsWith('Bulk action finished:') ? `${message} ` : ''}Selection cleared.`,
+                    )
+                else if (mutation && page.recordSelection) {
+                    const changed =
+                        'selectAll' in mutation
+                            ? 'Selected all matching records.'
+                            : 'select' in mutation
+                              ? `Selected ${mutation.select.length === 1 ? `record ${mutation.select[0]}` : 'records on this page'}.`
+                              : `Deselected ${mutation.deselect.length === 1 ? `record ${mutation.deselect[0]}` : 'records on this page'}.`
+                    setAnnouncement(
+                        `${changed} ${page.recordSelection.count} ${page.recordSelection.count === 1 ? 'record' : 'records'} selected${page.recordSelection.all ? ' across all matching results' : ''}${page.recordSelection.excluded ? `, ${page.recordSelection.excluded} excluded` : ''}.`,
+                    )
+                }
+                if (mutation || page.activeTab !== table.activeTab)
+                    setOutcomes(undefined)
+                if (!reloading) setSelectionError('')
                 setStale(undefined)
                 setLoaded(page)
                 setFilters(applied)
@@ -669,6 +1111,18 @@ export function Table({
                 setFilterErrors(error.errors)
                 return
             }
+            if (
+                error instanceof MethodError &&
+                error.errors?.['arguments.selection']
+            ) {
+                const message = error.errors['arguments.selection']
+                setSelectionError(
+                    Array.isArray(message) ? message.join(' ') : message,
+                )
+                // A plain read drops an expired token but keeps a valid selection after a cap refusal.
+                if (mutation && next.selection) queued.current = true
+                return
+            }
             if (!reloading || !(rejected || refused(error)))
                 notifyRequestFailure(
                     errorNotifications,
@@ -684,13 +1138,11 @@ export function Table({
             finishSlotRead?.(slot)
             if (!signal.aborted) {
                 request.current = null
+                selectionMutation.current = false
+                automaticRead.current = false
                 refreshing.current = false
                 setStatus('')
-                if (queued.current) {
-                    queued.current = false
-                    if (wanted.current)
-                        void requestRecords(wanted.current, undefined, true)
-                }
+                resumeRefresh.current()
             }
         }
     }
@@ -749,46 +1201,158 @@ export function Table({
         )
     })
 
-    const rows = records.map(({ key, cells }) => (
-        <tr
-            key={key}
-            className={
-                table.hasRecordUrl ? 'fi-ta-row fi-clickable' : 'fi-ta-row'
-            }
-        >
-            {columns.map(({ name }, index) => {
-                const cell = <Schema schema={[cells[index]]} unwrapped />
-                return (
-                    <td key={name} className="fi-ta-cell">
-                        {table.hasRecordUrl && index === 0 ? (
-                            <ButtonRoot
-                                className="fi-ta-col"
-                                disabled={loading}
-                                focusableWhenDisabled
-                                onClick={() => requestRecords(selection, key)}
-                            >
-                                <span className="fi-sr-only">
-                                    Open record:{' '}
-                                </span>
-                                {cell}
-                            </ButtonRoot>
-                        ) : (
-                            <div className="fi-ta-col">{cell}</div>
-                        )}
+    function choose(keys: string[], checked: boolean) {
+        if (loading) return
+        if (checked)
+            keys = keys.filter((key) =>
+                records.some(
+                    (record) =>
+                        record.key === key && record.selectable !== false,
+                ),
+            )
+        if (!keys.length) return
+        void requestRecords(
+            selection,
+            undefined,
+            false,
+            checked ? { select: keys } : { deselect: keys },
+        )
+    }
+
+    const rows = records.map(
+        ({ key, cells, selectable: canSelect, selected: isSelected }) => (
+            <tr
+                key={key}
+                className={
+                    table.hasRecordUrl ? 'fi-ta-row fi-clickable' : 'fi-ta-row'
+                }
+                data-selected={isSelected ? '' : undefined}
+            >
+                {selectable && (
+                    <td className="fi-ta-cell fi-ta-selection-cell">
+                        <Checkbox
+                            className="fi-checkbox-input fi-ta-record-checkbox"
+                            aria-label={`Select record ${key}`}
+                            aria-describedby={selectionDescription}
+                            checked={!!isSelected}
+                            readOnly={loading}
+                            disabled={
+                                !isSelected &&
+                                (canSelect === false ||
+                                    (cap !== undefined &&
+                                        cap !== 1 &&
+                                        (selected?.count ?? 0) >= cap))
+                            }
+                            onClick={(event) => {
+                                if (loading) return
+                                if (event.shiftKey && rangeAnchor.current) {
+                                    const from = available.findIndex(
+                                        (record) =>
+                                            record.key === rangeAnchor.current,
+                                    )
+                                    const until = available.findIndex(
+                                        (record) => record.key === key,
+                                    )
+                                    if (from >= 0 && until >= 0) {
+                                        event.preventDefault()
+                                        choose(
+                                            available
+                                                .slice(
+                                                    Math.min(from, until),
+                                                    Math.max(from, until) + 1,
+                                                )
+                                                .map((record) => record.key),
+                                            !isSelected,
+                                        )
+                                    }
+                                }
+                                rangeAnchor.current = key
+                            }}
+                            onCheckedChange={(checked) =>
+                                choose([key], checked === true)
+                            }
+                        >
+                            <CheckboxMark />
+                        </Checkbox>
                     </td>
-                )
-            })}
-        </tr>
-    ))
+                )}
+                {columns.map(({ name }, index) => {
+                    const cell = <Schema schema={[cells[index]]} unwrapped />
+                    return (
+                        <td key={name} className="fi-ta-cell">
+                            {table.hasRecordUrl && index === 0 ? (
+                                <ButtonRoot
+                                    className="fi-ta-col"
+                                    disabled={loading}
+                                    focusableWhenDisabled
+                                    onClick={() =>
+                                        requestRecords(selection, key)
+                                    }
+                                >
+                                    <span className="fi-sr-only">
+                                        Open record:{' '}
+                                    </span>
+                                    {cell}
+                                </ButtonRoot>
+                            ) : (
+                                <div className="fi-ta-col">{cell}</div>
+                            )}
+                        </td>
+                    )
+                })}
+            </tr>
+        ),
+    )
 
     const retryRead =
         retry ?? (stale && (() => requestRecords(stale, undefined, true)))
     const hasFilters = table.filters.length > 0 || !!table.filterForms
     const hasSorts = !!table.sorts?.length
+    const slots = visibleActions(toolbar).filter(isVisible)
+    const toolbarActions = slots.length > 0 && (
+        <MethodTransportContext.Provider value={actionTransport}>
+            <ButtonScope
+                value={{
+                    disabled: loading,
+                    forComponent: (key) =>
+                        bulkComponent(toolbar, key)
+                            ? {
+                                  lifetime: token,
+                                  submissionScope: token,
+                                  isCurrent: () =>
+                                      current.current.active &&
+                                      current.current.token === token,
+                                  beginSurface: beginBulkActivity,
+                              }
+                            : {},
+                }}
+            >
+                {slots.map((slot, index) => (
+                    <Schema
+                        key={slot.key ?? index}
+                        schema={slot.schema ?? []}
+                        unwrapped
+                    />
+                ))}
+            </ButtonScope>
+        </MethodTransportContext.Provider>
+    )
 
     return (
         <div
             {...withAttributes(initial.extraAttributes, { className: 'fi-ta' })}
+            ref={root}
+            tabIndex={-1}
+            onFocusCapture={(event) => {
+                focused.current = event.target
+            }}
+            onBlurCapture={(event) => {
+                if (
+                    event.relatedTarget &&
+                    !event.currentTarget.contains(event.relatedTarget)
+                )
+                    focused.current = null
+            }}
         >
             {table.tabs && table.activeTab !== undefined && (
                 <ListTabs
@@ -796,13 +1360,65 @@ export function Table({
                     tabs={table.tabs}
                     activeTab={table.activeTab}
                     loading={loading}
-                    select={(tab) => load({ tab })}
+                    select={(tab) => load({ tab, selection: undefined })}
                 />
             )}
             <div className="fi-ta-ctn">
                 {retryRead && <RefreshNotice retry={retryRead} />}
-                {(hasSorts || hasFilters) && (
+                {(selectable || toolbarActions || hasSorts || hasFilters) && (
                     <div className="fi-ta-header-toolbar">
+                        {selectable && (
+                            <div className="fi-ta-selection-indicator">
+                                <span id={selectionDescription} dir="auto">
+                                    {summary}
+                                    {cap !== undefined && ` Maximum ${cap}.`}
+                                </span>
+                                <div className="fi-ta-selection-indicator-actions-ctn">
+                                    {!table.selectsCurrentPageOnly &&
+                                        !selected?.all &&
+                                        records.length > 0 && (
+                                            <Button
+                                                className="fi-btn-link"
+                                                variant="outlined"
+                                                color="primary"
+                                                disabled={loading}
+                                                focusableWhenDisabled
+                                                onClick={() =>
+                                                    requestRecords(
+                                                        selection,
+                                                        undefined,
+                                                        false,
+                                                        { selectAll: true },
+                                                    )
+                                                }
+                                            >
+                                                Select all matching
+                                            </Button>
+                                        )}
+                                    {selected && (
+                                        <Button
+                                            className="fi-btn-link"
+                                            variant="outlined"
+                                            color="gray"
+                                            disabled={loading}
+                                            focusableWhenDisabled
+                                            onClick={() => {
+                                                const next = { ...selection }
+                                                delete next.selection
+                                                void requestRecords(next)
+                                            }}
+                                        >
+                                            Clear selection
+                                        </Button>
+                                    )}
+                                </div>
+                            </div>
+                        )}
+                        {toolbarActions && (
+                            <div className="fi-ta-actions">
+                                {toolbarActions}
+                            </div>
+                        )}
                         {hasSorts && (
                             <TableSorting
                                 table={table}
@@ -828,13 +1444,123 @@ export function Table({
                         )}
                     </div>
                 )}
+                <div
+                    className="fi-sr-only"
+                    role="status"
+                    aria-live="polite"
+                    aria-atomic="true"
+                >
+                    {announcement}
+                </div>
+                <div className="fi-ta-selection-error" role="alert">
+                    {selectionError}
+                </div>
+                {outcomes && (
+                    <Collapsible
+                        className="fi-ta-bulk-results"
+                        defaultOpen={
+                            outcomes.records[0]?.status !== 'completed'
+                        }
+                    >
+                        <CollapsibleTrigger>
+                            <Icon alias="section.collapse-button" size="sm" />
+                            <bdi>Bulk action results: {outcomes.summary}</bdi>
+                        </CollapsibleTrigger>
+                        <CollapsiblePanel>
+                            <ul className="fi-ta-bulk-result-list">
+                                {outcomes.records
+                                    .slice(
+                                        outcomes.offset,
+                                        outcomes.offset + resultPageSize,
+                                    )
+                                    .map(({ key, status }) => (
+                                        <li key={key}>
+                                            <span dir="auto">
+                                                Record <bdi>{key}</bdi>
+                                            </span>
+                                            <Badge
+                                                color={
+                                                    status === 'completed'
+                                                        ? 'success'
+                                                        : status === 'failed' ||
+                                                            status ===
+                                                                'rejected'
+                                                          ? 'danger'
+                                                          : status === 'unknown'
+                                                            ? 'warning'
+                                                            : 'gray'
+                                                }
+                                            >
+                                                {status[0].toUpperCase() +
+                                                    status.slice(1)}
+                                            </Badge>
+                                        </li>
+                                    ))}
+                            </ul>
+                            {outcomes.records.length > resultPageSize && (
+                                <Pagination
+                                    compact
+                                    label={`Bulk action results for ${componentKey}`}
+                                    page={outcomes.offset / resultPageSize + 1}
+                                    total={outcomes.records.length}
+                                    perPage={resultPageSize}
+                                    onPageChange={(page) =>
+                                        setOutcomes({
+                                            ...outcomes,
+                                            offset: (page - 1) * resultPageSize,
+                                        })
+                                    }
+                                />
+                            )}
+                        </CollapsiblePanel>
+                    </Collapsible>
+                )}
                 <div className="fi-ta-table-loading-ctn" role="status">
                     {status && <span className="fi-sr-only">{status}</span>}
                 </div>
                 <div className="fi-ta-content-ctn" aria-busy={loading}>
                     <table className="fi-ta-table" aria-label={componentKey}>
                         <thead>
-                            <tr>{headings}</tr>
+                            <tr>
+                                {selectable && (
+                                    <th
+                                        className="fi-ta-header-cell fi-ta-selection-cell"
+                                        scope="col"
+                                    >
+                                        <Checkbox
+                                            ref={pageCheckbox}
+                                            className="fi-checkbox-input fi-ta-page-checkbox"
+                                            aria-label="Select current page"
+                                            aria-describedby={
+                                                selectionDescription
+                                            }
+                                            checked={
+                                                pageChecked
+                                                    ? true
+                                                    : checked
+                                                      ? 'indeterminate'
+                                                      : false
+                                            }
+                                            readOnly={loading}
+                                            disabled={
+                                                !available.length ||
+                                                (!pageChecked && pageOverCap)
+                                            }
+                                            onCheckedChange={(checked) =>
+                                                choose(
+                                                    available.map(
+                                                        (record) => record.key,
+                                                    ),
+                                                    checked === true,
+                                                )
+                                            }
+                                        >
+                                            <CheckboxMark />
+                                        </Checkbox>
+                                    </th>
+                                )}
+                                {headings}
+                            </tr>
                         </thead>
                         <tbody className="fi-ta-records">{rows}</tbody>
                     </table>

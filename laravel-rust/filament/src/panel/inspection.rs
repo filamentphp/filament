@@ -104,13 +104,14 @@ impl InspectedPanel {
                 continue;
             }
             pages.push(page);
-            placements.find(&page.schema.components, page.slug());
+            placements.find(&page.schema.components, page.slug(), None);
         }
         // Embedded schemas place components outside any page.
         for schema in &settings.embeddable_schemas {
             placements.find(
                 &schema.components,
                 &format!("_schemas/{}", schema.embedding_name()),
+                None,
             );
         }
         let routes = Routes::new(settings);
@@ -138,7 +139,7 @@ impl InspectedPanel {
 
         let mut actions = Map::new();
         for (name, action) in settings.shared_actions.iter() {
-            let ui = placements.ui(&placements.action_pages(action));
+            let ui = placements.action_ui(action, None);
             let facts = action
                 .inspection_facts(inspector, ui, None, None, false)
                 .await;
@@ -267,50 +268,84 @@ pub(crate) struct ResourceExposure<'a> {
 /// parts of each page's schema.
 #[derive(Default)]
 pub(crate) struct Placements {
-    /// The address of each placed action's registered definition, and the page placing it.
-    actions: Vec<(usize, String)>,
+    actions: Vec<ActionPlacement>,
     /// Each resource table's slug and list, and the page placing it.
     reads: Vec<(String, Option<String>, String)>,
     /// The pages that build part of their content in a callback.
     unknown: Vec<String>,
 }
 
+struct ActionPlacement {
+    /// The address of the registered definition.
+    definition: usize,
+    page: String,
+    /// A bulk placement's own settings and the resource of the table whose toolbar runs it.
+    bulk: Option<(Arc<Action>, String)>,
+}
+
 impl Placements {
-    fn find(&mut self, components: &[Component], page: &str) {
+    /// `toolbar` is the resource of the table whose toolbar holds `components`, directly or
+    /// through action groups. No other part of a table runs a bulk action.
+    fn find(&mut self, components: &[Component], page: &str, toolbar: Option<&str>) {
         for component in components {
             match &*component.0 {
                 Inner::Node(node) => {
-                    if let Some(definition) = node
-                        .action
-                        .as_ref()
-                        .and_then(|action| action.registration.as_ref())
+                    if let Some(action) = &node.action
+                        && let Some(definition) = &action.registration
                     {
-                        self.actions
-                            .push((definition.as_ptr().addr(), page.to_owned()));
+                        let bulk = action.bulk.clone().zip(toolbar.map(str::to_owned));
+                        if bulk.is_some() == action.bulk.is_some() {
+                            self.actions.push(ActionPlacement {
+                                definition: definition.as_ptr().addr(),
+                                page: page.to_owned(),
+                                bulk,
+                            });
+                        }
                     }
                     for (slug, list) in node.resource_reads.iter() {
                         self.reads
                             .push((slug.clone(), list.clone(), page.to_owned()));
                     }
                     self.find_in_surfaces(&node.surfaces, page);
-                    self.find(&node.slots, page);
+                    let owner = node.table.as_ref().and(node.resource_reads.first());
+                    for slot in &node.slots {
+                        match (&*slot.0, owner) {
+                            (Inner::Node(slot), Some((resource, _))) if slot.is_toolbar_slot() => {
+                                match slot.schema.value() {
+                                    Some(schema) => {
+                                        self.find(
+                                            &schema.components,
+                                            page,
+                                            Some(resource.as_str()),
+                                        );
+                                    }
+                                    None => self.add_unknown(page),
+                                }
+                            }
+                            _ => self.find(std::slice::from_ref(slot), page, None),
+                        }
+                    }
                     match node.schema.value() {
-                        Some(schema) => self.find(&schema.components, page),
+                        Some(schema) => self.find(
+                            &schema.components,
+                            page,
+                            toolbar.filter(|_| node.is_action_group()),
+                        ),
                         None => self.add_unknown(page),
                     }
                 }
                 Inner::Form(form) => {
                     self.find_in_surfaces(&form.surfaces, page);
-                    self.find(form.header.as_slice(), page);
-                    self.find(&form.schema.components, page);
-                    self.find(form.footer.as_slice(), page);
+                    self.find(form.header.as_slice(), page, None);
+                    self.find(&form.schema.components, page, None);
+                    self.find(form.footer.as_slice(), page, None);
                 }
                 Inner::Field(field) => {
                     self.find_in_surfaces(&field.base().surfaces, page);
-                    self.find(&field.base().wrapper_slots(false), page);
+                    self.find(&field.base().wrapper_slots(false), page, None);
                     if let Some(schema) = field.item_schema() {
                         match schema.value() {
-                            Some(schema) => self.find(&schema.components, page),
+                            Some(schema) => self.find(&schema.components, page, None),
                             None => self.add_unknown(page),
                         }
                     }
@@ -322,7 +357,7 @@ impl Placements {
     fn find_in_surfaces(&mut self, surfaces: &Surfaces, page: &str) {
         for modal in surfaces.modals() {
             match modal.surface.fixed_components() {
-                Some(components) => self.find(&components, page),
+                Some(components) => self.find(&components, page, None),
                 None => self.add_unknown(page),
             }
         }
@@ -361,14 +396,36 @@ impl Placements {
         Some(json!({"pages": unknown(reason)}))
     }
 
-    pub(crate) fn action_pages(&self, definition: &Arc<Action>) -> Vec<String> {
+    /// The `ui` fact of a registered action, and the settings of each placement its pages
+    /// show. `resource` owns the action, unless the panel does.
+    pub(crate) fn action_ui(
+        &self,
+        definition: &Arc<Action>,
+        resource: Option<&str>,
+    ) -> Option<(Value, Vec<Arc<Action>>)> {
         let address = Arc::as_ptr(definition).addr();
-        distinct(
-            self.actions
-                .iter()
-                .filter(|(placed, _)| *placed == address)
-                .map(|(_, page)| page),
-        )
+        let placed: Vec<_> = self
+            .actions
+            .iter()
+            .filter(|placement| {
+                placement.definition == address
+                    && placement
+                        .bulk
+                        .as_ref()
+                        .is_none_or(|(_, table)| Some(table.as_str()) == resource)
+            })
+            .collect();
+        let ui = self.ui(&distinct(placed.iter().map(|placement| &placement.page)))?;
+        let mut settings: Vec<_> = placed
+            .iter()
+            .filter_map(|placement| placement.bulk.as_ref())
+            .map(|(action, _)| Arc::clone(action))
+            .collect();
+        // Every other placement, such as one a callback builds, keeps the registered settings.
+        if settings.len() != placed.len() || placed.is_empty() {
+            settings.insert(0, Arc::clone(definition));
+        }
+        Some((ui, settings))
     }
 
     pub(crate) fn read_pages(&self, slug: &str, list: Option<&str>) -> Vec<String> {

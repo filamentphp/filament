@@ -3,7 +3,9 @@
 namespace Filament\Tests\Inspection;
 
 use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
 use Filament\Actions\Approval;
+use Filament\Actions\BulkAction;
 use Filament\Actions\DeleteAction;
 use Filament\Attribute as FilamentAttribute;
 use Filament\Contracts\HasAttribute;
@@ -195,6 +197,31 @@ it('shows which interfaces expose each read and action without reading or writin
     assertFacts(fixture()['facts'], $facts);
     expect(DB::getQueryLog())->toBe([])
         ->and(DB::table('projects')->count())->toBe(1);
+});
+
+it('inspects grouped bulk placements separately from the registered handler', function (): void {
+    $projects = Resource::make(Project::class)
+        ->readIdentifierUsing(static fn (Project $record): string => (string) $record->getAttribute('name'))
+        ->table(Table::make()->columns([TextColumn::make('name')])
+            ->emptyState(ActionGroup::make('other')->actions([BulkAction::make('archive')]))
+            ->toolbarActions(ActionGroup::make('bulk')->actions([
+                BulkAction::make('archive')->key('quickArchive')->requiresConfirmation(),
+                BulkAction::make('rename'),
+            ])))
+        ->actions([
+            Action::make('archive')->requiresReadIdentifier()->action(ArchiveProject::class),
+            Action::make('rename')->requiresConfirmation()->action(RenameProject::class),
+        ]);
+    $panel = Panel::make('staff')->resources([$projects])->pages([
+        Page::make('overview')->content([$projects->getTable(), $projects->getAction('rename')]),
+    ]);
+    $panel->register();
+    $actions = $panel->inspect()->toArray()['resources']['projects']['actions'];
+
+    expect($actions['archive']['ui']['pages'])->toBe(['overview'])
+        ->and($actions['archive']['ui']['confirmation'])->toBe(Inspection::fixed('dialog'))
+        ->and($actions['archive']['ui']['readIdentifier'])->toBe(Inspection::fixed('required'))
+        ->and($actions['rename']['ui']['confirmation']['state'])->toBe('unknown');
 });
 
 it('resolves dynamic settings for a caller and form state', function (): void {

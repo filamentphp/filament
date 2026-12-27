@@ -8,6 +8,7 @@ export class MethodError extends Error {
     readonly operationRefused: boolean
     readonly redirected: boolean
     readonly errors?: MethodResponse['errors']
+    readonly displayMessage?: string
 
     constructor(
         message: string,
@@ -17,6 +18,7 @@ export class MethodError extends Error {
             operationRefused?: boolean
             redirected?: boolean
             errors?: MethodResponse['errors']
+            displayMessage?: string
         } = {},
     ) {
         super(message)
@@ -26,6 +28,7 @@ export class MethodError extends Error {
         this.operationRefused = options.operationRefused ?? false
         this.redirected = options.redirected ?? false
         this.errors = options.errors
+        this.displayMessage = options.displayMessage
     }
 }
 
@@ -35,7 +38,10 @@ export function isMethodResponse(
 ): response is MethodResponse {
     if (!response || !Object.hasOwn(response, 'result')) return false
     if (response.outcome === 'accepted')
-        return typeof response.requestId === 'string' && !!response.requestId.trim()
+        return (
+            typeof response.requestId === 'string' &&
+            !!response.requestId.trim()
+        )
     return (
         response.outcome === undefined ||
         ['halt', 'cancel', 'failure', 'partialSuccess', 'unknown'].includes(

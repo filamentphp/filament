@@ -4,6 +4,7 @@ namespace Filament\Panel\Concerns;
 
 use Closure;
 use Filament\Actions\Action;
+use Filament\Actions\BulkAction;
 use Filament\Context;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Form;
@@ -35,8 +36,8 @@ trait CanBeInspected
         // Some routes are named after they're added, which Laravel indexes only after the app boots.
         Route::getRoutes()->refreshNameLookups();
 
-        /** @var array{actions: array<string, array<string, array<string, string>>>, reads: array<string, array<string, array<string, string>>>, unknown: array<string, string>} $placements */
-        $placements = ['actions' => [], 'reads' => [], 'unknown' => []];
+        /** @var array{actions: array<string, array<string, array<string, string>>>, controls: array<string, array<string, list<Action>>>, reads: array<string, array<string, array<string, string>>>, unknown: array<string, string>} $placements */
+        $placements = ['actions' => [], 'controls' => [], 'reads' => [], 'unknown' => []];
         $pageAccess = [];
         $pages = [];
 
@@ -126,6 +127,7 @@ trait CanBeInspected
                     $inspection,
                     $this->uiPlacementFact($placements, $placements['actions'][$slug][$name] ?? null),
                     $exposed ? array_filter(['route' => $this->describeRoute("filament.{$this->id}.api.{$slug}.actions.{$name}"), 'results' => $this->describeRoute("filament.{$this->id}.api.{$slug}.results.{$name}")]) : null,
+                    $placements['controls'][$slug][$name] ?? [],
                 );
             }
 
@@ -152,14 +154,21 @@ trait CanBeInspected
 
     /**
      * @param  list<Component>  $components
-     * @param  array{actions: array<string, array<string, array<string, string>>>, reads: array<string, array<string, array<string, string>>>, unknown: array<string, string>}  $placements
+     * @param  array{actions: array<string, array<string, array<string, string>>>, controls: array<string, array<string, list<Action>>>, reads: array<string, array<string, array<string, string>>>, unknown: array<string, string>}  $placements
      */
-    private function findPlacements(array $components, string $page, array &$placements): void
+    private function findPlacements(array $components, string $page, array &$placements, ?string $tableResource = null): void
     {
         foreach ($components as $component) {
-            if (($component instanceof Action) && (($registration = $component->getRegistration()) !== null)) {
-                [$owner, $name] = $registration;
-                $placements['actions'][$owner ?? ''][$name][$page] = $page;
+            if ($component instanceof Action) {
+                $registration = ($component instanceof BulkAction && $tableResource !== null)
+                    ? [$tableResource, $component->getRecordActionName()]
+                    : $component->getRegistration();
+
+                if ($registration !== null) {
+                    [$owner, $name] = $registration;
+                    $placements['actions'][$owner ?? ''][$name][$page] = $page;
+                    $placements['controls'][$owner ?? ''][$name][] = $component;
+                }
             }
 
             if (($component instanceof Table) && (($slug = $component->getResourceSlug()) !== null)) {
@@ -178,7 +187,10 @@ trait CanBeInspected
                 }
             }
 
-            $this->findPlacements($component->getSlots(), $page, $placements);
+            foreach ($component->getSlots() as $slot) {
+                $owner = $component instanceof Table && $slot->getKey() === 'toolbarActions' ? $component->getResourceSlug() : null;
+                $this->findPlacements([$slot], $page, $placements, $owner);
+            }
 
             if ($component->hasDynamicSchema()) {
                 $placements['unknown'][$page] = $page;
@@ -192,7 +204,7 @@ trait CanBeInspected
                 default => $component->getSchema(),
             };
 
-            $this->findPlacements($schema->getComponents(), $page, $placements);
+            $this->findPlacements($schema->getComponents(), $page, $placements, $tableResource);
         }
     }
 

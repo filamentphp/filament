@@ -894,7 +894,7 @@ impl Page {
         }
 
         dispatch.check(method.mode)?;
-        let mut called = tree.at(context, index);
+        let mut called = tree.at_method(context, index, request.table);
         if method.mode.writes() {
             called = called.writing();
         }

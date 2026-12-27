@@ -886,11 +886,8 @@ class Resource
         [$query, $selection] = $this->listQuery($list, $filters);
         $this->applyListFilters($query, $selection, $validateInput);
         ksort($selection->values);
-        $attributes = [];
-
-        foreach ($selection->values as $name => $value) {
-            $attributes[$name] = $selection->filters[$name]->getAttribute();
-        }
+        $attributes = array_intersect_key($selection->filterAttributes(), $selection->values);
+        ksort($attributes);
 
         return [$query, $selection->values, $attributes];
     }

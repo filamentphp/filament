@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, HashSet};
+use std::fmt;
 use std::future::IntoFuture;
 use std::sync::Arc;
 
@@ -6,21 +7,128 @@ use laravel::auth::Authenticatable;
 use laravel::db;
 use laravel::model::Model;
 use laravel::stream::TryStreamExt;
-use serde::Serialize;
+use laravel::validation::InvalidInput;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::filters::TextFilter;
-use super::record_list::ListQuery;
-use super::{AttributeName, RecordCheck, Resource, invalid_selection};
-use crate::forms::BoxFuture;
+use super::record_list::{ListQuery, ResolvedList};
+use super::{AttributeName, Record, RecordCheck, Resource, invalid_selection};
+use crate::Context;
+use crate::forms::{BoxFuture, CallbackFuture};
 use crate::panel::{CurrentPanel, tenancy::Verified};
-use crate::tables::PaginationMode;
+use crate::tables::{PaginationMode, TableRequest};
 
 type Filters = Vec<(AttributeName<String>, Value)>;
-type Values = BTreeMap<String, (Option<&'static str>, Value)>;
+pub(crate) type FilterValues = BTreeMap<String, (Option<String>, Value)>;
+/// The attribute each named filter compares, or `None` for a filter with its own query.
+pub(crate) type Destinations = BTreeMap<String, Option<String>>;
+pub(crate) type Selectable =
+    Arc<dyn Fn(Context, Record<String>) -> CallbackFuture<bool> + Send + Sync>;
+
+impl<A> ResolvedList<A> {
+    // Bind each resolved option and its destination, not just the caller's string key.
+    pub(crate) fn selection_values(&self) -> FilterValues {
+        self.filters
+            .iter()
+            .filter_map(|filter| {
+                let name = filter.name();
+                let value = self.values.get(name)?;
+                let attribute = filter
+                    .comparison()
+                    .map(TextFilter::attribute_name)
+                    .map(str::to_owned);
+                Some((name.to_owned(), (attribute, value.clone())))
+            })
+            .collect()
+    }
+
+    // A captured filter binds its keys while it isn't applied too, so compare every definition.
+    pub(crate) fn keeps_destinations(&self, captured: &Destinations) -> bool {
+        captured.iter().all(|(name, attribute)| {
+            self.filters.iter().any(|filter| {
+                filter.name() == name
+                    && filter.comparison().map(TextFilter::attribute_name) == attribute.as_deref()
+            })
+        })
+    }
+}
+
+pub(crate) fn selection_limit(limit: usize) -> laravel::Error {
+    InvalidInput::new()
+        .with(
+            "arguments.selection",
+            format!("Select at most {limit} records."),
+        )
+        .into()
+}
+
+#[derive(Serialize, Deserialize)]
+pub(crate) struct Targets<K> {
+    pub(crate) connection: Option<String>,
+    pub(crate) keys: BTreeMap<String, (K, Option<String>)>,
+}
+
+impl<M: Model + Serialize, A: Sync> ListQuery<M, A> {
+    pub(crate) async fn collect_targets(
+        &self,
+        resource: &Resource<M, A>,
+        access: &A,
+        keys: &HashSet<M::Key>,
+        all: bool,
+        selectable: Option<(&Context, &Selectable)>,
+        maximum: Option<usize>,
+    ) -> laravel::Result<Targets<M::Key>> {
+        let mut targets = Targets {
+            connection: None,
+            keys: BTreeMap::new(),
+        };
+        let query = self.query.clone().unordered();
+        let included: Vec<_> = keys.iter().filter(|_| !all).cloned().collect();
+        let batches = included.chunks(250).map(Some).chain(all.then_some(None));
+        for batch in batches {
+            let mut matches = query.clone();
+            if let Some(keys) = batch {
+                matches = matches.filter(M::META.key.expr().is_in(keys.iter().cloned()));
+            }
+            // Release the reader between batches so a policy can query the same connection.
+            let mut models = matches.lazy_by_id(250);
+            while let Some(model) = models.try_next().await? {
+                let key = M::META.key.get(&model);
+                if keys.contains(key) == all || !resource.can_view(access, &model).await? {
+                    continue;
+                }
+                if let Some((context, check)) = selectable {
+                    if !check(context.clone(), self.selectable_record(&model).await?).await? {
+                        continue;
+                    }
+                } else {
+                    self.checked(&model)?;
+                }
+                if targets.connection.is_none() {
+                    targets.connection = model.__connection().name().map(str::to_owned);
+                }
+                let identifier = resource.read_identifier(access, &model)?;
+                targets
+                    .keys
+                    .insert(key.to_string(), (key.clone(), identifier));
+                if let Some(limit) = maximum
+                    && targets.keys.len() > limit
+                {
+                    return Err(selection_limit(limit));
+                }
+            }
+        }
+        if targets.keys.is_empty()
+            && let Some(model) = self.visibility_sample().await?
+        {
+            self.checked(&model)?;
+        }
+        Ok(targets)
+    }
+}
 
 /// A server-side snapshot of the permitted keys and their original reads.
-#[derive(Debug)]
 pub struct RecordSelection<M: Model, A: Authenticatable> {
     resource: Arc<()>,
     actor: A::Id,
@@ -29,11 +137,51 @@ pub struct RecordSelection<M: Model, A: Authenticatable> {
     pub(crate) connection: Option<String>,
     list: Option<String>,
     filters: Filters,
-    values: Values,
+    values: FilterValues,
+    destinations: Destinations,
+    table: Option<Arc<TableRequest>>,
+    /// Whether a table keeps these keys after its applied filters stop matching them.
+    retained: bool,
+    selectable: Option<(Context, Selectable)>,
     pub(crate) targets: BTreeMap<String, (M::Key, Option<String>)>,
 }
 
 impl<M: Model + Serialize, A: Authenticatable> RecordSelection<M, A> {
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a table selection binds the request, its filters and the snapshot together"
+    )]
+    pub(crate) fn for_table(
+        resource: &Resource<M, A>,
+        access: &A,
+        request: Arc<TableRequest>,
+        list: &ResolvedList<A>,
+        destinations: Destinations,
+        retained: bool,
+        targets: Targets<M::Key>,
+        selectable: Option<Selectable>,
+    ) -> Self {
+        Self {
+            resource: Arc::clone(&resource.identity),
+            actor: access.auth_id(),
+            panel: CurrentPanel::id(),
+            tenant: Verified::current().map(|tenant| tenant.key),
+            connection: targets.connection,
+            list: None,
+            filters: list
+                .applied
+                .iter()
+                .map(|(name, value)| (name.into(), value.clone()))
+                .collect(),
+            values: list.selection_values(),
+            destinations,
+            selectable: selectable.map(|check| (request.context.clone(), check)),
+            table: Some(request),
+            retained,
+            targets: targets.keys,
+        }
+    }
+
     async fn query(
         &self,
         resource: &Resource<M, A>,
@@ -47,15 +195,30 @@ impl<M: Model + Serialize, A: Authenticatable> RecordSelection<M, A> {
         {
             return Err(invalid_selection("scope"));
         }
-        let (query, values) = resource
-            .selection_query(
-                access,
-                self.list.as_deref(),
-                filters.unwrap_or(&self.filters),
-            )
-            .await?;
-        if values != self.values {
+        let mut query = if let Some(request) = &self.table {
+            if filters.is_some() {
+                return Err(invalid_selection("filters"));
+            }
+            request
+                .selection_query(resource, access, &self.filters)
+                .await?
+        } else {
+            resource
+                .selection_query(
+                    access,
+                    self.list.as_deref(),
+                    filters.unwrap_or(&self.filters),
+                )
+                .await?
+        };
+        if query.list.selection_values() != self.values
+            || !query.list.keeps_destinations(&self.destinations)
+        {
             return Err(invalid_selection("filters"));
+        }
+        if self.retained {
+            // The applied filters still identify the request, but retained keys may not match them.
+            query.without_filters()?;
         }
         Ok(query)
     }
@@ -106,11 +269,28 @@ impl<M: Model + Serialize, A: Authenticatable> RecordSelection<M, A> {
                     if !resource.can_view(access, &model).await? {
                         return Err(laravel::abort(403));
                     }
-                    prepared.checked(&model)?;
+                    if let Some((context, check)) = &self.selectable {
+                        if !check(context.clone(), prepared.selectable_record(&model).await?)
+                            .await?
+                        {
+                            return Err(laravel::abort(403));
+                        }
+                    } else {
+                        prepared.checked(&model)?;
+                    }
                     run(model).await
                 },
             )
             .await
+    }
+}
+
+impl<M: Model, A: Authenticatable> fmt::Debug for RecordSelection<M, A> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("RecordSelection")
+            .field("count", &self.targets.len())
+            .finish_non_exhaustive()
     }
 }
 
@@ -146,7 +326,7 @@ impl<M: Model + Serialize, A: Authenticatable> Resource<M, A> {
         access: &A,
         list: Option<&str>,
         filters: &Filters,
-    ) -> laravel::Result<(ListQuery<M, A>, Values)> {
+    ) -> laravel::Result<ListQuery<M, A>> {
         let mut read = self.paginate(access);
         if let Some(list) = list {
             read = read.list(list);
@@ -154,21 +334,7 @@ impl<M: Model + Serialize, A: Authenticatable> Resource<M, A> {
         for (name, value) in filters {
             read = read.filter(name.clone(), value.clone());
         }
-        let query = read
-            .with_mode(PaginationMode::Default)
-            .prepare(None)
-            .await?;
-        let mut values = Values::new();
-        for filter in &query.list.filters {
-            let name = filter.name();
-            let Some(value) = query.list.values.get(name) else {
-                continue;
-            };
-            // Bind the resolved option and its destination, not just the caller's string key.
-            let attribute = filter.comparison().map(TextFilter::attribute_name);
-            values.insert(name.to_owned(), (attribute, value.clone()));
-        }
-        Ok((query, values))
+        read.with_mode(PaginationMode::Default).prepare(None).await
     }
 }
 
@@ -217,54 +383,28 @@ impl<'a, M: Model + Serialize, A: Authenticatable, const ALL: bool> IntoFuture
 
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
-            let (prepared, values) = self
+            let prepared = self
                 .resource
                 .selection_query(self.access, self.list.as_deref(), &self.filters)
                 .await?;
-            let mut selection = RecordSelection {
+            let targets = prepared
+                .collect_targets(self.resource, self.access, &self.keys, ALL, None, None)
+                .await?;
+            Ok(RecordSelection {
                 resource: Arc::clone(&self.resource.identity),
                 actor: self.access.auth_id(),
                 panel: CurrentPanel::id(),
                 tenant: Verified::current().map(|tenant| tenant.key),
-                connection: None,
+                connection: targets.connection,
                 list: self.list,
                 filters: self.filters,
-                values,
-                targets: BTreeMap::new(),
-            };
-            let query = prepared.query.clone().unordered();
-            let included: Vec<_> = self.keys.iter().filter(|_| !ALL).cloned().collect();
-            let batches = included.chunks(250).map(Some).chain(ALL.then_some(None));
-            for batch in batches {
-                let mut matches = query.clone();
-                if let Some(keys) = batch {
-                    matches = matches.filter(M::META.key.expr().is_in(keys.iter().cloned()));
-                }
-                // Release the reader between batches so a policy can query the same connection.
-                let mut models = matches.lazy_by_id(250);
-                while let Some(model) = models.try_next().await? {
-                    let key = M::META.key.get(&model);
-                    if self.keys.contains(key) == ALL
-                        || !self.resource.can_view(self.access, &model).await?
-                    {
-                        continue;
-                    }
-                    prepared.checked(&model)?;
-                    if selection.connection.is_none() {
-                        selection.connection = model.__connection().name().map(str::to_owned);
-                    }
-                    let identifier = self.resource.read_identifier(self.access, &model)?;
-                    selection
-                        .targets
-                        .insert(key.to_string(), (key.clone(), identifier));
-                }
-            }
-            if selection.targets.is_empty()
-                && let Some(model) = prepared.visibility_sample().await?
-            {
-                prepared.checked(&model)?;
-            }
-            Ok(selection)
+                values: prepared.list.selection_values(),
+                destinations: Destinations::new(),
+                table: None,
+                retained: false,
+                selectable: None,
+                targets: targets.keys,
+            })
         })
     }
 }

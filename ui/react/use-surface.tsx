@@ -45,7 +45,9 @@ import {
 import { isMethodResponse, MethodError, unconfirmed } from './method-error'
 import { ModalSurface } from './modal-surface'
 import {
+    componentScope,
     invocationArguments,
+    submissionBlockKey,
     type OperationOptions,
     type OperationScope,
     OperationScopeContext,
@@ -295,7 +297,10 @@ export function SurfaceOwner({
     const activity = useContext(SurfaceActivityContext)
     const targets = useContext(FormTargetsContext)
     const actions = targets?.actions
-    const scope = useContext(OperationScopeContext)
+    const scope = componentScope(
+        useContext(OperationScopeContext),
+        componentKey,
+    )
     const form = useContext(FormContext)
     const [instances, setInstances] = useState<Invocation[]>([])
     const active = useRef(new Map<string, Invocation>()).current
@@ -338,7 +343,9 @@ export function SurfaceOwner({
     }, [definitions])
     const canOpen = (name: string) =>
         !!definitions[name] &&
-        !targets?.getBlock(JSON.stringify([componentKey, name])) &&
+        !targets?.getBlock(
+            submissionBlockKey(JSON.stringify([componentKey, name]), scope),
+        ) &&
         !activity?.closing &&
         !scope.disabled &&
         !scope.busy &&
@@ -426,7 +433,10 @@ function MountedSurface({
 }) {
     const methods = useComponentMethod(componentKey)
     const ownerForm = useContext(FormContext)
-    const operation = useContext(OperationScopeContext)
+    const operation = componentScope(
+        useContext(OperationScopeContext),
+        componentKey,
+    )
     const parentActivity = useContext(SurfaceActivityContext)
     const targets = useContext(FormTargetsContext)
     const actions = targets?.actions
@@ -447,6 +457,7 @@ function MountedSurface({
     const [discarding, setDiscarding] = useState(false)
     const [pending, setPending] = useState(false)
     const [open, setOpen] = useState(true)
+    useLayoutEffect(() => invocation.scope.beginSurface?.(), [invocation])
     const extraArguments = useRef<Record<string, unknown>>({})
     const writes = useRef(0)
     const submissions = useRef(0)
@@ -509,8 +520,17 @@ function MountedSurface({
         return true
     }
     const blockOpening = (requestId?: string) => {
-        targets?.block(JSON.stringify([componentKey, invocation.name]))
-        if (invocation.source) targets?.block(invocation.source, { requestId })
+        targets?.block(
+            submissionBlockKey(
+                JSON.stringify([componentKey, invocation.name]),
+                invocation.scope,
+            ),
+        )
+        if (invocation.source)
+            targets?.block(
+                submissionBlockKey(invocation.source, invocation.scope),
+                { requestId },
+            )
     }
     const activity = useMemo<SurfaceActivity>(
         () => ({
@@ -929,12 +949,11 @@ function MountedSurface({
                                             submitActionColor={invocation.color}
                                             definition={definition}
                                             content={content}
-                                            afterContent={invocation[extraFields]?.(
-                                                (values) => {
-                                                    extraArguments.current =
-                                                        values
-                                                },
-                                            )}
+                                            afterContent={invocation[
+                                                extraFields
+                                            ]?.((values) => {
+                                                extraArguments.current = values
+                                            })}
                                             submitBlocked={feedback?.blocked}
                                             pending={pending}
                                             onOpenChange={(next) => {

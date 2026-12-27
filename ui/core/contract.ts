@@ -918,6 +918,8 @@ export interface ActionGroupProps extends ActionTriggerProps {
 
 /** A schema button, styled independently of whether it navigates or runs a method. */
 export interface ActionProps extends ActionTriggerProps {
+    /** Uses the enclosing resource table's selected records. */
+    bulk?: true
     /** Check the saved outcome if a write loses its response. */
     retryable?: true
     /** Register the dialog without rendering a control. */
@@ -1144,6 +1146,14 @@ export interface TableColumn {
     width: string | null
 }
 
+export interface BulkActionResult {
+    bulkResults: {
+        key: string
+        status: 'completed' | 'rejected' | 'failed' | 'unattempted' | 'unknown'
+    }[]
+    deselectRecordsAfterCompletion: boolean
+}
+
 /** One page of a `table`, also returned by its `getRecords` method. */
 export type TableProps = Pagination & {
     extraAttributes?: ExtraAttributes
@@ -1159,7 +1169,21 @@ export type TableProps = Pagination & {
     }[]
     columns: { name: string; label: string; sortable: boolean }[]
     /** Each record keeps its exact key and one cell per column, in column order. */
-    records: { key: string; cells: SchemaComponent[] }[]
+    records: {
+        key: string
+        cells: SchemaComponent[]
+        selectable?: boolean
+        selected?: true
+    }[]
+    maxSelectableRecords?: number
+    selectsCurrentPageOnly?: true
+    /** Only present for a nonempty selection. The token identifies the server's snapshot. */
+    recordSelection?: {
+        token: string
+        count: number
+        all: boolean
+        excluded: number
+    }
     filters: SchemaComponent[]
     filterForms?: Record<string, SchemaComponent[]>
     filterDrafts?: Record<string, FormValue>

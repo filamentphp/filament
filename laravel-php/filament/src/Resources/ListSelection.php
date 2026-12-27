@@ -59,6 +59,12 @@ class ListSelection
         public PaginationMode $paginationMode,
     ) {}
 
+    /** @return array<string, string> */
+    public function filterAttributes(): array
+    {
+        return array_map(static fn (BaseFilter $filter): string => $filter->getAttribute(), $this->filters);
+    }
+
     /** @param Builder<Model> $query */
     public static function restrictToKeys(Builder $query, QueryBuilder $keys, PaginationMode $mode): void
     {

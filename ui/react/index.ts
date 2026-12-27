@@ -16,6 +16,7 @@ export type {
     Color,
     ActionGroupProps,
     ActionProps,
+    BulkActionResult,
     ActionReplacement,
     ModalProps,
     ModalSurfaceDefinition,

@@ -2,7 +2,9 @@
 
 namespace Filament\Resources;
 
+use Closure;
 use Filament\Context;
+use Filament\Tables\TableSelection;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Database\Eloquent\Builder;
@@ -16,6 +18,8 @@ class RecordSelection
      * @param  array<string, scalar | array<array-key, mixed>>  $filters
      * @param  array<string, string>  $attributes
      * @param  array<int|string, string|null>  $targets
+     * @param  (Closure(): Builder<Model>)|null  $tableQuery
+     * @param  (Closure(Model): bool)|null  $selectable
      */
     private function __construct(
         private readonly Resource $resource,
@@ -27,6 +31,8 @@ class RecordSelection
         public readonly array $filters,
         private readonly array $attributes,
         private readonly array $targets,
+        private readonly ?Closure $tableQuery = null,
+        private readonly ?Closure $selectable = null,
     ) {}
 
     /** @return list<mixed> */
@@ -53,6 +59,21 @@ class RecordSelection
     {
         $owner = self::owner();
         [$query, $values, $attributes] = $resource->selectionQuery($list, $filters, validateInput: true);
+        $targets = self::collectTargets($resource, $query, $keys, $all);
+
+        return new self($resource, $query->getConnection(), $owner, $all, $list, $filters, $values, $attributes, $targets);
+    }
+
+    /**
+     * @param  Builder<Model>  $query
+     * @param  list<int|string>  $keys
+     * @param  (Closure(Model): bool)|null  $selectable
+     * @return array<int|string, string|null>
+     *
+     * @internal
+     */
+    public static function collectTargets(Resource $resource, Builder $query, array $keys, bool $all, ?Closure $selectable = null, ?int $maximum = null): array
+    {
         $requested = array_fill_keys($keys, true);
         $targets = [];
         $model = $query->getModel();
@@ -67,17 +88,42 @@ class RecordSelection
                     throw new InvalidSelection('key');
                 }
 
-                if (isset($requested[$key]) === $all || ! $resource->canView($record)) {
+                if (isset($requested[$key]) === $all || ! $resource->canView($record) || ($selectable && ! $selectable($record))) {
                     continue;
                 }
 
                 $targets[$key] = $resource->getReadIdentifier($record);
+
+                if ($maximum !== null && count($targets) > $maximum) {
+                    break 2;
+                }
             }
         }
 
         ksort($targets, SORT_STRING);
 
-        return new self($resource, $query->getConnection(), $owner, $all, $list, $filters, $values, $attributes, $targets);
+        return $targets;
+    }
+
+    /**
+     * @param  Closure(): Builder<Model>  $query
+     * @param  Closure(Model): bool  $selectable
+     *
+     * @internal
+     */
+    public static function forTable(Resource $resource, ConnectionInterface $connection, ?string $list, TableSelection $snapshot, Closure $query, Closure $selectable): self
+    {
+        ksort($snapshot->targets, SORT_STRING);
+
+        return new self($resource, $connection, self::owner(), $snapshot->all, $list, $snapshot->filters, $snapshot->filters, $snapshot->attributes, $snapshot->targets, $query, $selectable);
+    }
+
+    /** @internal */
+    public function ensureSelectable(Model $record): void
+    {
+        if ($this->selectable && ! ($this->selectable)($record)) {
+            throw new InvalidSelection('key');
+        }
     }
 
     /**
@@ -103,6 +149,21 @@ class RecordSelection
     public function query(Resource $resource, ?array $filters = null): Builder
     {
         $this->targets($resource);
+
+        if ($this->tableQuery !== null) {
+            if ($filters !== null && $filters !== $this->filters) {
+                throw new InvalidSelection('filters');
+            }
+
+            $query = ($this->tableQuery)();
+
+            if ($query->getConnection() !== $this->connection) {
+                throw new InvalidSelection('scope');
+            }
+
+            return $query;
+        }
+
         [$query, $values, $attributes] = $resource->selectionQuery($this->list, $filters ?? $this->input);
 
         if ($query->getConnection() !== $this->connection) {

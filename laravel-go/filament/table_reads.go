@@ -170,6 +170,10 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 	if err != nil {
 		return nil, nil, err
 	}
+	if resource != nil && table.hasToolbar && read.controls {
+		// Capture the mounted table's actual predicates, before the cursor or page bounds.
+		selection.tableRecords = newTableSource(ctx, table, resource, selection, query.Reorder())
+	}
 	var reads map[string]*relatedRead
 	if len(related) > 0 {
 		reads, err = resource.relatedReads(ctx)

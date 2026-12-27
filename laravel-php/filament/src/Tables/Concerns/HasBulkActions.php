@@ -1,0 +1,246 @@
+<?php
+
+namespace Filament\Tables\Concerns;
+
+use Closure;
+use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
+use Filament\Context;
+use Filament\Resources\InvalidSelection;
+use Filament\Resources\ListSelection;
+use Filament\Resources\Record;
+use Filament\Resources\RecordSelection;
+use Filament\Resources\Resource;
+use Filament\Tables\TableSelection;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Validation\ValidationException;
+use LogicException;
+
+trait HasBulkActions
+{
+    /** @var list<Action|ActionGroup> */
+    protected array $toolbarActions = [];
+
+    protected ?Closure $checkIfRecordIsSelectableUsing = null;
+
+    protected int | Closure | null $maxSelectableRecords = null;
+
+    protected bool | Closure $selectsCurrentPageOnly = false;
+
+    protected bool | Closure $shouldDeselectAllRecordsWhenFiltered = true;
+
+    /** @param list<Action|ActionGroup>|ActionGroup $actions */
+    public function toolbarActions(array | ActionGroup $actions): static
+    {
+        $this->toolbarActions = $actions instanceof ActionGroup ? [$actions] : $actions;
+
+        return $this;
+    }
+
+    public function checkIfRecordIsSelectableUsing(?Closure $callback): static
+    {
+        $this->checkIfRecordIsSelectableUsing = $callback;
+
+        return $this;
+    }
+
+    public function maxSelectableRecords(int | Closure | null $count): static
+    {
+        $this->maxSelectableRecords = $count;
+
+        return $this;
+    }
+
+    private function getMaxSelectableRecords(Context $context): ?int
+    {
+        $count = $context->evaluate($this->maxSelectableRecords, $this);
+
+        if ($count !== null && (! is_int($count) || $count < 1)) {
+            throw new LogicException('The maximum number of selectable records must be a positive integer.');
+        }
+
+        return $count;
+    }
+
+    public function selectCurrentPageOnly(bool | Closure $condition = true): static
+    {
+        $this->selectsCurrentPageOnly = $condition;
+
+        return $this;
+    }
+
+    public function deselectAllRecordsWhenFiltered(bool | Closure $condition = true): static
+    {
+        $this->shouldDeselectAllRecordsWhenFiltered = $condition;
+
+        return $this;
+    }
+
+    /** @return Closure(Model): bool */
+    private function selectableRecord(Context $context, ListSelection $list): Closure
+    {
+        return fn (Model $record): bool => $this->checkIfRecordIsSelectableUsing === null || (bool) $context->evaluate($this->checkIfRecordIsSelectableUsing, $this, ['record' => $this->toRecord($record, $list->attributes)]);
+    }
+
+    /**
+     * @param  array<array-key, mixed>  $arguments
+     * @param  array<int|string, Record>  $records
+     * @param  array<string, mixed>  $pagination
+     * @param  Builder<Model>|null  $query
+     * @return array{array<string, mixed>, array<int|string, array<string, bool>>}
+     */
+    private function selectionControls(Context $context, array $arguments, array $records, array $pagination, ListSelection $list, ?Resource $resource, ?Builder $query, ?string $activeTab): array
+    {
+        if ($resource === null || $query === null) {
+            throw new LogicException('Bulk actions require a resource table.');
+        }
+
+        $maximum = $this->getMaxSelectableRecords($context);
+        $pageOnly = $context->evaluateBoolean($this->selectsCurrentPageOnly, $this);
+        $clear = $context->evaluateBoolean($this->shouldDeselectAllRecordsWhenFiltered, $this);
+        $listName = $activeTab === null ? $this->listName : $this->tabs[$activeTab]->getList();
+        $scope = TableSelection::scope($context, $resource, $listName, $activeTab, $query->getModel());
+        $snapshot = TableSelection::restore($scope, $arguments['selection'] ?? null, $list, $pagination, $pageOnly, $clear);
+        $selectable = $this->selectableRecord($context, $list);
+        $changes = array_intersect_key($arguments, array_flip(['select', 'deselect', 'selectAll']));
+
+        if (count($changes) > 1 || ($changes && isset($arguments['selection']) && ! $snapshot)) {
+            throw ValidationException::withMessages(['arguments.selection' => 'Select the records again.']);
+        }
+
+        if (isset($changes['selectAll'])) {
+            if ($pageOnly || $changes['selectAll'] !== true) {
+                throw ValidationException::withMessages(['arguments.selection' => 'Select records on this page.']);
+            }
+
+            $targets = RecordSelection::collectTargets($resource, $query, [], true, $selectable, $maximum);
+            $available = array_intersect_key($targets, $records);
+            $snapshot = TableSelection::capture($list, $pagination, $targets, true);
+        } else {
+            $available = RecordSelection::collectTargets($resource, $query, array_keys($records), false, $selectable);
+
+            if ($changes) {
+                if (! $snapshot || ($maximum === 1 && isset($changes['select']))) {
+                    $snapshot = TableSelection::capture($list, $pagination, [], false);
+                }
+
+                $snapshot->change(reset($changes), isset($changes['select']), $available);
+            }
+        }
+
+        $controls = [];
+
+        if ($maximum !== null) {
+            $controls['maxSelectableRecords'] = $maximum;
+        }
+
+        if ($pageOnly) {
+            $controls['selectsCurrentPageOnly'] = true;
+            $snapshot?->restrictToPage($records);
+        }
+
+        if ($snapshot && $snapshot->targets !== []) {
+            $snapshot->checkLimit($maximum);
+            $controls['recordSelection'] = $snapshot->store($scope, $changes !== []);
+        }
+
+        $checkboxes = [];
+
+        foreach ($records as $key => $record) {
+            $checkboxes[$key] = ['selectable' => array_key_exists($key, $available)];
+
+            if ($snapshot && array_key_exists($key, $snapshot->targets)) {
+                $checkboxes[$key]['selected'] = true;
+            }
+        }
+
+        return [$controls, $checkboxes];
+    }
+
+    /**
+     * @return array{\Filament\Resources\Resource, RecordSelection}
+     *
+     * @internal
+     */
+    public function resolveSelection(Context $context): array
+    {
+        $wire = $context->wireRequest->table ?? null;
+        $table = json_decode(json_encode($wire, JSON_THROW_ON_ERROR), true, flags: JSON_THROW_ON_ERROR);
+
+        if (! is_array($table) || array_key_exists('key', $table)) {
+            abort(404);
+        }
+
+        // Query builder rules need the table's original JSON shapes, not the action's arguments.
+        $context = $context->forComponent($this)->withArguments(array_filter($table, is_string(...), ARRAY_FILTER_USE_KEY));
+        $context->wireRequest = (object) ['arguments' => $wire];
+        [$records, $pagination, $list, $resource, $query, $activeTab] = $this->selectedRecords($context, $table);
+
+        if (! $resource || ! $query) {
+            abort(404);
+        }
+
+        $pageOnly = $context->evaluateBoolean($this->selectsCurrentPageOnly, $this);
+        $clear = $context->evaluateBoolean($this->shouldDeselectAllRecordsWhenFiltered, $this);
+        $tab = $this->tabs[$activeTab] ?? null;
+        $listName = $tab === null ? $this->listName : $tab->getList();
+        $scope = TableSelection::scope($context, $resource, $listName, $activeTab, $query->getModel());
+        $snapshot = TableSelection::restore($scope, $table['selection'] ?? null, $list, $pagination, $pageOnly, $clear);
+
+        if (! $snapshot || ! $snapshot->targets || ($pageOnly && array_diff_key($snapshot->targets, $records))) {
+            abort(409);
+        }
+        $snapshot->checkLimit($this->getMaxSelectableRecords($context));
+
+        $filters = $list->appliedFilters;
+
+        if (is_array($table['filters'] ?? null)) {
+            foreach ($filters as $name => $value) {
+                $filters[$name] = $table['filters'][$name] ?? $value;
+            }
+        }
+
+        $resolveQuery = function () use ($context, $resource, $list, $filters, $snapshot, $clear, $pageOnly, $tab, $listName): Builder {
+            $resource->authorizeViewAny();
+            [, $definition] = $resource->resolveTableList($listName);
+            $query = $resource->scopedQuery($definition, $list->paginationMode, $tab?->getModifyQueryUsing());
+
+            // A preceding write can change which filter values are still permitted.
+            $current = $list;
+
+            if ($snapshot->attributes !== []) {
+                $defaults = $this->defaults ?? $definition;
+
+                if ($tab && $this->defaults) {
+                    $defaults = $this->defaults->withDefaults($definition);
+                }
+
+                // The page already resolved its order. Its default sort column may be hidden from the selection.
+                $current = (clone $defaults)->defaultSort(null)->select(
+                    $list->attributes,
+                    $filters,
+                    null,
+                    'asc',
+                    1,
+                    null,
+                    table: $this,
+                    tableContext: $context,
+                    model: $query->getModel(),
+                );
+
+                if ($current->values !== $list->values || array_diff_assoc($snapshot->attributes, $current->filterAttributes())) {
+                    throw new InvalidSelection('filters');
+                }
+            }
+
+            if ($clear || $pageOnly) {
+                $this->applyListFilters($query, $current, true);
+            }
+
+            return $query;
+        };
+
+        return [$resource, RecordSelection::forTable($resource, $query->getConnection(), $listName, $snapshot, $resolveQuery, $this->selectableRecord($context, $list))];
+    }
+}

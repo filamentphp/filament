@@ -1,0 +1,292 @@
+package filament
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"reflect"
+
+	"github.com/filamentphp/filament-laravel-go/internal/wire"
+	laravel "go.laravel.com"
+	"go.laravel.com/model"
+	"go.laravel.com/web"
+)
+
+// BulkActionHandler is a resource action created with Handler or RecordHandler.
+type BulkActionHandler interface {
+	bulkAction() *BulkAction
+}
+
+// BulkAction places a registered record handler on a resource table's toolbar.
+type BulkAction struct {
+	ActionBase[*BulkAction]
+	template                *Action
+	deselectAfterCompletion Prop[bool]
+}
+
+// NewBulkAction places a registered record handler on a resource table.
+func NewBulkAction(handler BulkActionHandler) *BulkAction { return handler.bulkAction() }
+
+// Modal replaces the dialog or customizes a copy of the current or default dialog.
+func (a *BulkAction) Modal[V *Modal | func(*Modal) *Modal | func(*Modal)](modal V) *BulkAction {
+	return a.configureModal(modal, footerActions(NewAction))
+}
+
+// WithoutModal clears the dialog without changing the schema or confirmation condition.
+func (a *BulkAction) WithoutModal() *BulkAction { return a.WithoutSurface("modal") }
+
+// DeselectRecordsAfterCompletion clears the selection after a bulk run, including partial results.
+func (a *BulkAction) DeselectRecordsAfterCompletion[V bool | func(*Context) (bool, error)](condition V) *BulkAction {
+	a.deselectAfterCompletion = NewProp[bool](condition)
+
+	return a
+}
+
+func newBulkAction(key string) *BulkAction {
+	action := &BulkAction{}
+	action.ActionBase = NewActionBase(action, key, newBulkAction)
+
+	return action
+}
+
+func (h *recordHandler[T, Input, Result]) bulkAction() *BulkAction {
+	// The registered action's presentation and hooks may expect a single record.
+	action := newBulkAction(h.template.GetKey())
+	action.template = h.template
+	action.Action(NewWriteMethod(func(ctx *Context, input Input) (any, error) {
+		resource, selection, err := resolveTableSelection[T](ctx)
+		if err != nil {
+			return nil, err
+		}
+		results, err := h.RunBulk(ctx.Context, resource, selection, input)
+		if err != nil {
+			return nil, err
+		}
+		markActionUncertain(ctx)
+		clear, err := action.deselectAfterCompletion.Resolve(ctx)
+		if err != nil {
+			// The writes have already committed. Preserve the known per-key outcomes.
+			laravel.Report(ctx, err)
+			clear = true
+		}
+
+		return map[string]any{"bulkResults": results, "deselectRecordsAfterCompletion": clear}, nil
+	}))
+	action.isRegistered = func(ctx *Context) bool {
+		table, _ := owningTable(ctx)
+		if table == nil {
+			return false
+		}
+		resource, err := registeredResource[T](ctx, table.list.slug)
+
+		return err == nil && resource.action(h.template.GetKey()).template == h.template
+	}
+	action.options.set("bulk", true)
+
+	return action.DeselectRecordsAfterCompletion(true)
+}
+
+type selectionSettings struct {
+	hasToolbar                  bool
+	selectable                  func(*Context, Record) (bool, error)
+	maximum                     *Prop[int]
+	pageOnly, clearWhenFiltered Prop[bool]
+}
+
+// ToolbarActions replaces the resource table's toolbar actions and groups.
+func (t *Table) ToolbarActions(actions ...ActionGroupItem) *Table {
+	t.hasToolbar = len(actions) > 0
+	if !t.hasToolbar {
+		t.withoutSlot("toolbarActions")
+
+		return t
+	}
+	components := make([]Component, len(actions))
+	for index, action := range actions {
+		components[index] = action
+	}
+
+	return t.Slot("toolbarActions", components)
+}
+
+// CheckIfRecordIsSelectableUsing checks the displayed attributes before selection and execution.
+func (t *Table) CheckIfRecordIsSelectableUsing(check func(*Context, Record) (bool, error)) *Table {
+	if check == nil {
+		panic("filament: use WithoutCheckIfRecordIsSelectableUsing to remove the check")
+	}
+	t.selectable = check
+
+	return t
+}
+
+// WithoutCheckIfRecordIsSelectableUsing removes the additional eligibility check.
+func (t *Table) WithoutCheckIfRecordIsSelectableUsing() *Table {
+	t.selectable = nil
+
+	return t
+}
+
+// MaxSelectableRecords limits the selection across all pages. One replaces the previous record.
+func (t *Table) MaxSelectableRecords[V int | func(*Context) (int, error)](maximum V) *Table {
+	t.maximum = new(NewProp[int](maximum))
+
+	return t
+}
+
+// WithoutMaxSelectableRecords removes the selection limit.
+func (t *Table) WithoutMaxSelectableRecords() *Table {
+	t.maximum = nil
+
+	return t
+}
+
+// SelectCurrentPageOnly restricts selection to records still on this page.
+func (t *Table) SelectCurrentPageOnly[V bool | func(*Context) (bool, error)](condition V) *Table {
+	t.pageOnly = NewProp[bool](condition)
+
+	return t
+}
+
+// DeselectAllRecordsWhenFiltered clears the selection when the applied filters change.
+func (t *Table) DeselectAllRecordsWhenFiltered[V bool | func(*Context) (bool, error)](condition V) *Table {
+	t.clearWhenFiltered = NewProp[bool](condition)
+
+	return t
+}
+
+type tableRecords interface {
+	resourceModel() reflect.Type
+	collectTargets(context.Context, []Record, bool, int) (map[string]string, error)
+}
+
+type tableSource[T any] struct {
+	*Resource[T]
+	filtered   *model.Builder[T]
+	selectable func(context.Context, T) (bool, error)
+}
+
+func newTableSource[T any](ctx *Context, table *Table, resource *Resource[T], list *resolvedList, filtered *model.Builder[T]) *tableSource[T] {
+	source := &tableSource[T]{Resource: resource, filtered: filtered}
+	if check := table.selectable; check != nil {
+		source.selectable = func(transaction context.Context, record T) (bool, error) {
+			projected, err := projectModel(transaction, record, resource.key, list.fields)
+			if err != nil {
+				return false, err
+			}
+			here := ctx.Clone()
+			here.Context = transaction
+
+			return check(here, projected)
+		}
+	}
+
+	return source
+}
+
+func (s *tableSource[T]) collectTargets(ctx context.Context, rows []Record, all bool, maximum int) (map[string]string, error) {
+	var keys []any
+	if !all {
+		for _, row := range rows {
+			keys = append(keys, row.Key)
+		}
+	}
+	selection := RecordSelection[T]{resource: s.Resource, selectable: s.selectable, targets: map[string]string{}}
+	err := selection.collect(ctx, s.filtered, keys, all, maximum)
+
+	return selection.targets, err
+}
+
+// Only an ancestor toolbar can supply the resource; the browser's key just confirms the placement.
+func owningTable(ctx *Context) (*Table, int) {
+	resolved := ctx.where.tree
+	table, index := resolved.toolbarTable(resolved.indexOf(ctx.where.key))
+	if table == nil || resolved.entries[index].key != memoOf(ctx).method.Table["component"] {
+		return nil, -1
+	}
+
+	return table, index
+}
+
+func (t *tree) toolbarTable(index int) (*Table, int) {
+	for ; index >= 0; index = t.entries[index].parent {
+		entry := &t.entries[index]
+		if slot, ok := entry.component.(*slot); ok && slot.name == "toolbarActions" && entry.parent >= 0 {
+			parent := &t.entries[entry.parent]
+			if table, ok := parent.component.(*Table); ok && table.hasToolbar && table.list != nil {
+				return table, entry.parent
+			}
+
+			break
+		}
+	}
+
+	return nil, -1
+}
+
+// A missing or expired snapshot must never fall back to all matches.
+func resolveTableSelection[T any](ctx *Context) (*Resource[T], *RecordSelection[T], error) {
+	table, index := owningTable(ctx)
+	input := memoOf(ctx).method.Table
+	if _, row := input["key"]; table == nil || row {
+		return nil, nil, web.Errorf(http.StatusNotFound, "Not found")
+	}
+	raw, err := json.Marshal(input)
+	if err != nil {
+		return nil, nil, err
+	}
+	var arguments tableArguments
+	if err := json.Unmarshal(raw, &arguments); err != nil {
+		return nil, nil, wire.InvalidArguments("table", "The table selection is invalid.")
+	}
+	here := ctx.where.tree.contextFor(ctx, index, ctx.State)
+	_, list, keys, err := table.selectedRecords(here, arguments, getRecords)
+	if err != nil {
+		return nil, nil, err
+	}
+	source, ok := list.tableRecords.(*tableSource[T])
+	if !ok {
+		return nil, nil, errors.New("filament: the bulk action needs a matching resource table")
+	}
+	settings, snapshot, err := table.restoreSelection(here, list, arguments)
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(snapshot.Targets) == 0 || (settings.pageOnly && snapshot.restrictToPage(keys)) {
+		return nil, nil, web.Errorf(http.StatusConflict, "Select the records again.")
+	}
+	if err := snapshot.checkLimit(settings.maximum); err != nil {
+		return nil, nil, err
+	}
+	name := table.listName(list.tab)
+	// Earlier writes may have changed the list, a filter's destination or its allowed values.
+	filters := func(ctx context.Context) (*resolvedList, error) {
+		current := &resolvedList{definition: source.listDefinition(name), tab: list.tab}
+		if current.definition == nil {
+			return nil, InvalidSelection("list")
+		}
+		if len(list.activeFilters) == 0 && len(snapshot.Columns) == 0 {
+			return current, nil
+		}
+		// Validate the original input, not the value converted for the database.
+		current.fields = list.fields
+		current.options.Filters = cloneValue(list.appliedFilters).(map[string]any)
+		read := listRead{table: table, describe: true, activeFilters: map[string]listCondition{}, checkModel: checkFilterModels[T]}
+		if err := list.definition.resolveFilters(ctx, current, read); err != nil {
+			return nil, err
+		}
+		if !reflect.DeepEqual(read.activeFilters, list.activeFilters) || !snapshot.matchesColumns(current) {
+			return nil, InvalidSelection("filters")
+		}
+		if !settings.clear && !settings.pageOnly {
+			// Keep exact keys across filter edits, but never relax the list or tab.
+			current.conditions, current.active = nil, nil
+		}
+
+		return current, nil
+	}
+	selection := &RecordSelection[T]{resource: source.Resource, owner: settings.owner, targets: snapshot.Targets,
+		request: ListOptions{List: name, Filters: list.options.Filters}, tableFilters: filters, selectable: source.selectable}
+
+	return source.Resource, selection, nil
+}

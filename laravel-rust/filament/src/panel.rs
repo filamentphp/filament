@@ -1641,6 +1641,7 @@ pub(crate) struct MethodRequest {
     pub(crate) component: String,
     /// The absolute key of the form containing the component, if specified.
     pub(crate) form: Option<String>,
+    pub(crate) table: Option<Map<String, Value>>,
     pub(crate) method: String,
     pub(crate) arguments: Option<Map<String, Value>>,
     /// The values of the form around the component, as the browser has them.

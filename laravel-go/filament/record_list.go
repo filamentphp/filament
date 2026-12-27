@@ -459,6 +459,9 @@ type listRead struct {
 // No resolved settings live on the shared declarations.
 type resolvedList struct {
 	definition     *RecordList
+	tab            *ListTab
+	tableRecords   tableRecords
+	activeFilters  map[string]listCondition
 	fields         map[string]resourceField
 	inputs         map[string][]string
 	filters        []ListFilter
@@ -486,12 +489,17 @@ type resolvedList struct {
 }
 
 func (r *RecordList) resolve(ctx context.Context, request ListOptions, fields map[string]resourceField, read listRead) (*resolvedList, error) {
-	selection := &resolvedList{definition: r, fields: fields, options: request, sortable: map[string]bool{}, searchTerm: read.searchTerm}
+	selection := &resolvedList{definition: r, tab: read.tab, fields: fields, options: request, sortable: map[string]bool{}, searchTerm: read.searchTerm}
 	if err := r.resolvePage(ctx, selection, read.optionRead); err != nil {
 		return nil, err
 	}
 	if err := r.resolveOrder(ctx, selection, read); err != nil {
 		return nil, err
+	}
+	if read.controls && read.table != nil && read.table.hasToolbar {
+		selection.activeFilters = map[string]listCondition{}
+		read.activeFilters = selection.activeFilters
+		read.describe = true
 	}
 	if err := r.resolveFilters(ctx, selection, read); err != nil {
 		return nil, err

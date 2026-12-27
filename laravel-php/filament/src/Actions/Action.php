@@ -478,6 +478,10 @@ class Action extends ActionTrigger
 
     private function clearOperation(): void
     {
+        if ($this instanceof BulkAction && $this->action !== null) {
+            throw new LogicException('Register the record handler on the resource instead of replacing the bulk action.');
+        }
+
         if ($this->isRetryable || $this->authorizeResultUsing !== null || $this->approval !== null) {
             $this->ensureReceiptConfigurable();
         }
@@ -769,11 +773,12 @@ class Action extends ActionTrigger
      *
      * @param  array<string, mixed> | null  $ui
      * @param  array{route?: string, results?: string} | null  $api
+     * @param  list<Action>  $placements
      * @return array<string, mixed>
      *
      * @internal
      */
-    public function getInspectionFacts(Inspection $inspection, ?array $ui, ?array $api): array
+    public function getInspectionFacts(Inspection $inspection, ?array $ui, ?array $api, array $placements = []): array
     {
         $facts = ['handler' => $this->inspectHandler()];
 
@@ -791,41 +796,24 @@ class Action extends ActionTrigger
 
         if ($ui !== null) {
             $context = $inspection->context();
-            $confirmation = $this->requiresConfirmation;
+            $settings = ($placements[0] ?? $this)->inspectPlacement($inspection, $context);
+
+            foreach (array_slice($placements, 1) as $placement) {
+                foreach ($placement->inspectPlacement($inspection, $context) as $name => $value) {
+                    if ($settings[$name] !== $value) {
+                        $unknown = Inspection::unknown('The action has different settings across placements.');
+                        $settings[$name] = $name === 'fields' ? ['*' => $unknown] : $unknown;
+                    }
+                }
+            }
+
             $facts['ui'] = [
                 ...$ui,
-                'authorize' => match (true) {
-                    // A resource action's ability takes the record or model it runs on, which inspection doesn't have.
-                    is_string($this->authorization) => $inspection->dynamic("Gate ability [{$this->authorization}]", $this->resource === null ? fn (): bool => $this->allowsAuthorization($context) : null),
-                    $this->authorization instanceof Closure => $inspection->dynamic('authorize() callback', fn (): bool => $this->allowsAuthorization($context)),
-                    $this->authorization === true => Inspection::none(),
-                    default => Inspection::fixed(false),
-                },
+                ...array_filter($settings),
                 ...($policy === null ? [] : ['policy' => $policy]),
-                'hidden' => $inspection->setting($this->isHidden, 'hidden()', fn (): bool => $this->evaluateBoolean($this->isHidden, $context)),
-                'disabled' => $inspection->setting($this->isDisabled, 'disabled()', fn (): bool => $this->evaluateBoolean($this->isDisabled, $context)),
-                'confirmation' => match (true) {
-                    $this->actionSchema !== null => Inspection::fixed('form'),
-                    isset($this->surfaces['modal']) => Inspection::fixed('dialog'),
-                    ($confirmation instanceof Closure) || ($confirmation instanceof Expression) => $inspection->setting($confirmation, 'requiresConfirmation()', fn (): bool => $this->evaluateBoolean($confirmation, $context)),
-                    $confirmation === true => Inspection::fixed('dialog'),
-                    default => Inspection::none(),
-                },
                 'approval' => $approval,
-                'rateLimit' => match (true) {
-                    $this->rateLimit instanceof Closure => $inspection->dynamic('rateLimit() callback', fn (): mixed => $this->evaluate($this->rateLimit, $context)),
-                    $this->rateLimit === null => Inspection::none(),
-                    default => Inspection::fixed(['attempts' => $this->rateLimit, 'seconds' => $this->decaySeconds]),
-                },
                 'readIdentifier' => $this->requiresReadIdentifier ? Inspection::fixed('required') : Inspection::none(),
-                'retries' => $retries,
             ];
-
-            $fields = $this->inspectFields($inspection, $context);
-
-            if ($fields !== []) {
-                $facts['ui']['fields'] = $fields;
-            }
         }
 
         if ($api !== null) {
@@ -860,6 +848,38 @@ class Action extends ActionTrigger
         }
 
         return $facts;
+    }
+
+    /** @return array<string, mixed> */
+    private function inspectPlacement(Inspection $inspection, Context $context): array
+    {
+        $confirmation = $this->requiresConfirmation;
+
+        return [
+            'authorize' => match (true) {
+                // A resource action's ability takes the record or model it runs on, which inspection doesn't have.
+                is_string($this->authorization) => $inspection->dynamic("Gate ability [{$this->authorization}]", $this->resource === null ? fn (): bool => $this->allowsAuthorization($context) : null),
+                $this->authorization instanceof Closure => $inspection->dynamic('authorize() callback', fn (): bool => $this->allowsAuthorization($context)),
+                $this->authorization === true => Inspection::none(),
+                default => Inspection::fixed(false),
+            },
+            'hidden' => $inspection->setting($this->isHidden, 'hidden()', fn (): bool => $this->evaluateBoolean($this->isHidden, $context)),
+            'disabled' => $inspection->setting($this->isDisabled, 'disabled()', fn (): bool => $this->evaluateBoolean($this->isDisabled, $context)),
+            'confirmation' => match (true) {
+                $this->actionSchema !== null => Inspection::fixed('form'),
+                isset($this->surfaces['modal']) => Inspection::fixed('dialog'),
+                ($confirmation instanceof Closure) || ($confirmation instanceof Expression) => $inspection->setting($confirmation, 'requiresConfirmation()', fn (): bool => $this->evaluateBoolean($confirmation, $context)),
+                $confirmation === true => Inspection::fixed('dialog'),
+                default => Inspection::none(),
+            },
+            'rateLimit' => match (true) {
+                $this->rateLimit instanceof Closure => $inspection->dynamic('rateLimit() callback', fn (): mixed => $this->evaluate($this->rateLimit, $context)),
+                $this->rateLimit === null => Inspection::none(),
+                default => Inspection::fixed(['attempts' => $this->rateLimit, 'seconds' => $this->decaySeconds]),
+            },
+            'retries' => $this->isRetryable() ? Inspection::fixed(true) : Inspection::none(),
+            'fields' => $this->inspectFields($inspection, $context),
+        ];
     }
 
     /** @return array<string, mixed> */

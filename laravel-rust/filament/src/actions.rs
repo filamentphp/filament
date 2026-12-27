@@ -11,6 +11,8 @@ mod approvals;
 #[cfg(feature = "database")]
 mod bulk;
 #[cfg(feature = "database")]
+mod bulk_action;
+#[cfg(feature = "database")]
 mod create_action;
 #[cfg(feature = "database")]
 mod delete_action;
@@ -47,6 +49,8 @@ pub use approvals::Approvals;
 pub(crate) use approvals::{RecoveryApprovals, RecoveryFields, RecoveryRound};
 #[cfg(feature = "database")]
 pub use bulk::{ActionFailed, BulkResult, BulkStatus, RunBulk};
+#[cfg(feature = "database")]
+pub use bulk_action::BulkAction;
 #[cfg(feature = "database")]
 pub use create_action::CreateAction;
 #[cfg(feature = "database")]

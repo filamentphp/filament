@@ -547,6 +547,7 @@ impl Dispatch<'_> {
 struct NestedRequest {
     component: String,
     form: Option<String>,
+    table: Option<Map<String, Value>>,
     method: String,
     arguments: Map<String, Value>,
     state: Map<String, Value>,
@@ -566,6 +567,7 @@ impl From<NestedRequest> for MethodRequest {
         Self {
             component: request.component,
             form: request.form,
+            table: request.table,
             method: request.method,
             arguments: Some(request.arguments),
             state: Some(request.state),

@@ -92,11 +92,15 @@ pub(crate) use pagination::{CursorScope, Pagination};
 #[cfg(feature = "database")]
 pub(crate) use reads::DefaultList;
 #[cfg(feature = "database")]
-pub(crate) use record_list::ListSource;
-#[cfg(feature = "database")]
 pub use record_list::Paginate;
 pub use record_list::{IntoDefaultSort, RecordList};
 pub(crate) use record_list::{ListLayers, ResolvedList, Sort};
+#[cfg(feature = "database")]
+pub(crate) use record_list::{ListQuery, ListSource};
+#[cfg(feature = "database")]
+pub(crate) use record_selection::{
+    Destinations, FilterValues, Selectable, Targets, selection_limit,
+};
 #[cfg(feature = "database")]
 pub use record_selection::{RecordSelection, SelectRecords};
 

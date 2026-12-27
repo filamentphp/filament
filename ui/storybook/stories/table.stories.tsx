@@ -1,5 +1,6 @@
 import { Schema } from '@filament-hq/ui/react'
 import type {
+    BulkActionResult,
     FormValue,
     RuleBuilderProps,
     SchemaComponent,
@@ -12,6 +13,7 @@ import {
     button,
     checkbox,
     component,
+    confirmedButton,
     emptyState,
     options,
     SchemaStory,
@@ -387,9 +389,9 @@ export const ListTabs: Story = {
     ),
 }
 
-function namedSortsPage(selection: Selection): TableProps {
+function namedSortsPage(selection: Selection, source = projects) {
     return {
-        ...page(selection),
+        ...page(selection, source),
         sorts: [{ name: 'statusThenName', label: 'Status then name' }],
     }
 }
@@ -777,6 +779,176 @@ export const ClickableRows: Story = {
                     ...page({ ...firstPage, perPage: 5 }),
                     hasRecordUrl: true,
                 }),
+            ]}
+        />
+    ),
+}
+
+interface RecordSnapshot {
+    keys: Set<string>
+    all: boolean
+    excluded: number
+    filters: string
+}
+
+const snapshots = new Map<string, RecordSnapshot>()
+let nextSnapshot = 0
+let bulkProjects = projects.map((project) => ({ ...project }))
+
+function bulkPage(input: Record<string, unknown>): TableProps {
+    const selection = { ...firstPage, perPage: 5, ...input } as Selection
+    const result = namedSortsPage(selection, bulkProjects)
+    const matching = page(
+        { ...selection, page: 1, perPage: 1000 },
+        bulkProjects,
+    )
+        .records.filter(
+            ({ key }) =>
+                bulkProjects.find((project) => project.key === key)?.status !==
+                'archived',
+        )
+        .map(({ key }) => key)
+    const applied = JSON.stringify(selection.filters)
+    const previous =
+        typeof input.selection === 'string'
+            ? snapshots.get(input.selection)
+            : undefined
+    const snapshot: RecordSnapshot =
+        previous?.filters === applied
+            ? { ...previous, keys: new Set(previous.keys) }
+            : { keys: new Set(), all: false, excluded: 0, filters: applied }
+    if (input.selectAll === true) {
+        snapshot.keys = new Set(matching)
+        snapshot.all = true
+        snapshot.excluded = 0
+    }
+    for (const key of (input.select as string[] | undefined) ?? []) {
+        if (!matching.includes(key) || snapshot.keys.has(key)) continue
+        snapshot.keys.add(key)
+        if (snapshot.all) snapshot.excluded--
+    }
+    for (const key of (input.deselect as string[] | undefined) ?? []) {
+        if (snapshot.keys.delete(key) && snapshot.all) snapshot.excluded++
+    }
+    let token = input.selection as string | undefined
+    if (
+        snapshot.keys.size &&
+        (!token || input.select || input.deselect || input.selectAll)
+    ) {
+        token = `projects-${++nextSnapshot}`
+        snapshots.set(token, snapshot)
+    }
+    return {
+        ...result,
+        appliedFilters: selection.filters,
+        records: result.records.map((record) => ({
+            ...record,
+            selectable:
+                bulkProjects.find((project) => project.key === record.key)
+                    ?.status !== 'archived',
+            ...(snapshot.keys.has(record.key) && { selected: true as const }),
+        })),
+        ...(snapshot.keys.size &&
+            token && {
+                recordSelection: {
+                    token,
+                    count: snapshot.keys.size,
+                    all: snapshot.all,
+                    excluded: snapshot.excluded,
+                },
+            }),
+    }
+}
+
+const bulkServer: Server = (request) => {
+    if (request.method === 'getRecords')
+        return { result: bulkPage(request.arguments) }
+    const snapshot = request.table && snapshots.get(request.table.selection)
+    if (!snapshot)
+        return {
+            result: null,
+            outcome: 'halt',
+            message: 'Select records before continuing.',
+        }
+    const partial = request.component.endsWith('partial')
+    const bulkResults: BulkActionResult['bulkResults'] = [...snapshot.keys].map(
+        (key, index) => ({
+            key,
+            status: partial
+                ? (
+                      [
+                          'completed',
+                          'rejected',
+                          'failed',
+                          'unknown',
+                          'unattempted',
+                      ] as const
+                  )[index % 5]
+                : 'completed',
+        }),
+    )
+    bulkProjects = bulkProjects.map((project) =>
+        bulkResults.some(
+            ({ key, status }) => key === project.key && status === 'completed',
+        )
+            ? { ...project, status: 'archived' }
+            : project,
+    )
+    return {
+        result: {
+            bulkResults,
+            deselectRecordsAfterCompletion: true,
+        } satisfies BulkActionResult,
+    }
+}
+
+/** Select rows or all matching projects, exclude rows, then archive or inspect a partial result. */
+export const BulkSelection: Story = {
+    parameters: { server: bulkServer },
+    render: () => (
+        <SchemaStory
+            wide
+            schema={[
+                table(bulkPage({}), [
+                    noResults,
+                    slot('toolbarActions', [
+                        actionGroup(
+                            'Bulk actions',
+                            [
+                                confirmedButton(
+                                    'Archive selected',
+                                    'archive',
+                                    {
+                                        heading: 'Archive selected projects',
+                                        description:
+                                            'The selected projects will be archived. Archived projects cannot be selected again.',
+                                        submitActionLabel: 'Archive projects',
+                                    },
+                                    {
+                                        bulk: true,
+                                        icon: 'heroicon-archive-box',
+                                    },
+                                ),
+                                button(
+                                    'Archive with partial outcomes',
+                                    {
+                                        bulk: true,
+                                        action: {
+                                            method: 'action',
+                                            writing: true,
+                                        },
+                                        icon: 'heroicon-queue-list',
+                                    },
+                                    { key: 'actions.partial' },
+                                ),
+                            ],
+                            {
+                                trigger: 'button',
+                                icon: 'heroicon-rectangle-stack',
+                            },
+                        ),
+                    ]),
+                ]),
             ]}
         />
     ),

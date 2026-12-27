@@ -11,6 +11,8 @@ pub use column::{Column, ColumnState, IntoColumns, IntoSortable};
 #[cfg(feature = "database")]
 pub use laravel::db::Direction;
 #[cfg(feature = "database")]
+pub(crate) use table::TableRequest;
+#[cfg(feature = "database")]
 pub(crate) use table::{Caller, ResolveAccess};
 pub use table::{EmptyStateContent, ListOptions, Records, Table};
 pub use text_column::TextColumn;

@@ -4,12 +4,29 @@ namespace Bulk;
 
 use Filament\Actions\Action;
 use Filament\Actions\ActionFailed;
+use Filament\Actions\ActionGroup;
+use Filament\Actions\BulkAction;
+use Filament\Contracts\HasAttribute;
+use Filament\Forms\Components\TextInput;
+use Filament\Page;
+use Filament\Panel;
+use Filament\QueryBuilder\Constraints\TextConstraint;
 use Filament\Resources\Attribute;
+use Filament\Resources\Filters\QueryBuilder;
+use Filament\Resources\Filters\SelectFilter;
 use Filament\Resources\Filters\TextFilter;
 use Filament\Resources\InvalidSelection;
+use Filament\Resources\Pages\ListRecords;
+use Filament\Resources\Pages\ListTab;
+use Filament\Resources\Record;
 use Filament\Resources\RecordList;
 use Filament\Resources\Resource;
+use Filament\Schemas\Components\Modal;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Enums\PaginationMode;
+use Filament\Tables\Table;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Auth\Access\Response;
 use Illuminate\Auth\GenericUser;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -33,7 +50,7 @@ class ArchiveProject
 
         abort_if($project->id === 2, 403);
 
-        $project->status = $data['status'];
+        $project->status = $data['status'] ?? 'archived';
         $project->saveOrFail();
 
         if ($project->id === 9) {
@@ -67,6 +84,178 @@ beforeEach(function (): void {
         ->actions([Action::make('archive')->action(ArchiveProject::class)]);
     $this->filters = ['status' => 'open'];
     $this->data = ['status' => 'archived'];
+});
+
+it('shares table selection and bulk results', function (array $case): void {
+    $keep = $case['keep'] ?? false;
+    $this->projects->table(Table::make()->columns([TextColumn::make('status')])
+        ->sort('newest', query: static fn (Builder $query) => $query->orderByDesc('id'))
+        ->toolbarActions(ActionGroup::make('bulk')->actions([
+            BulkAction::make('archive')->deselectRecordsAfterCompletion(static fn (): bool => ! $keep),
+        ]))
+        ->checkIfRecordIsSelectableUsing(static fn (Record $record): bool => (string) $record->key !== '3')
+        ->paginationMode(isset($case['mode']) ? PaginationMode::Simple : PaginationMode::Default)
+        ->maxSelectableRecords(static fn (): ?int => $case['maximum'] ?? null)
+        ->selectCurrentPageOnly($case['pageOnly'] ?? false)
+        ->deselectAllRecordsWhenFiltered(! $keep));
+    Panel::make('admin')->resources([$this->projects])->pages([Page::make('overview')->content([$this->projects->getTable()])])->register();
+    $this->get('/admin/overview', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonFragment(['bulk' => true]);
+    $token = null;
+
+    foreach ($case['steps'] as $step) {
+        $arguments = $step['arguments'] + ['filters' => $this->filters];
+
+        if ($token !== null) {
+            $arguments['selection'] = $token;
+        }
+        $response = $this->postJson('/admin/overview', ['component' => 'projects', 'method' => 'getRecords', 'arguments' => $arguments]);
+
+        if (isset($step['status'])) {
+            $response->assertStatus($step['status']);
+
+            if (isset($step['message'])) {
+                $response->assertJsonValidationErrors(['arguments.selection' => $step['message']]);
+            }
+
+            continue;
+        }
+        $result = $response->assertOk()->json('result');
+        $token = $result['recordSelection']['token'] ?? null;
+        expect($result['recordSelection']['count'] ?? 0)->toBe($step['count'])
+            ->and($result['recordSelection']['all'] ?? false)->toBe($step['all'] ?? false)
+            ->and($result['recordSelection']['excluded'] ?? 0)->toBe($step['excluded'] ?? 0);
+
+        if (isset($case['mode'])) {
+            expect($result)->not->toHaveKey('total');
+        }
+
+        if (isset($step['selected'])) {
+            expect(array_column(array_filter($result['records'], static fn (array $record): bool => $record['selected'] ?? false), 'key'))->toBe($step['selected']);
+        }
+    }
+
+    if (isset($case['results'])) {
+        Project::whereKey(9)->update(['status' => 'open']);
+        $this->postJson('/admin/overview', [
+            'component' => 'projects.toolbarActions.bulk.archive', 'method' => 'action',
+            'table' => ['component' => 'projects', 'selection' => $token, 'filters' => $arguments['filters']],
+        ])->assertOk()->assertJsonPath('result.deselectRecordsAfterCompletion', ! $keep)->assertJsonPath('result.bulkResults', $case['results']);
+    }
+})->with(static function (): iterable {
+    foreach (json_decode(file_get_contents(__DIR__ . '/../../../conformance/table-selection.json'), true, flags: JSON_THROW_ON_ERROR)['cases'] as $case) {
+        yield $case['name'] => [$case];
+    }
+});
+
+it('binds a retained selection to the active tab and rechecks its list and query before writing', function (): void {
+    $this->projects->table(Table::make()->columns([TextColumn::make('status')])
+        ->toolbarActions([BulkAction::make('archive')])->deselectAllRecordsWhenFiltered(false))
+        ->lists(['early' => RecordList::make()->modifyQueryUsing(static fn (Builder $query) => $query->where('id', '<', 7)->where('version', 1))])
+        ->pages(['index' => ListRecords::route('/')->tabs([
+            'all' => ListTab::make()->list('early'),
+            'open' => ListTab::make()->list('early')->modifyQueryUsing(static fn (Builder $query) => $query->where('status', 'open')->whereNotIn('id', [2, 4, 5])),
+        ])]);
+    Panel::make('admin')->resources([$this->projects])->register();
+    $page = $this->get('/admin/projects?tab=all', ['X-Inertia' => 'true'])->assertOk()->json('props.page');
+    $component = $page['schema'][0]['key'];
+    $read = fn (array $arguments) => $this->postJson($page['methodsUrl'], ['component' => $component, 'method' => 'getRecords', 'arguments' => $arguments])->assertOk();
+    $token = $read(['tab' => 'open', 'selectAll' => true])->assertJsonPath('result.recordSelection.count', 3)->json('result.recordSelection.token');
+    $read(['tab' => 'open', 'selection' => $token])->assertJsonPath('result.recordSelection.count', 3);
+    $read(['tab' => 'all', 'selection' => $token])->assertJsonMissingPath('result.recordSelection');
+    $run = fn (string $tab) => $this->postJson($page['methodsUrl'], [
+        'component' => "{$component}.toolbarActions.archive", 'method' => 'action',
+        'table' => ['component' => $component, 'selection' => $token, 'tab' => $tab],
+    ]);
+    $run('all')->assertConflict();
+    Project::whereKey(1)->update(['version' => 2]);
+    Project::whereKey(3)->update(['status' => 'closed']);
+    $run('open')->assertOk()->assertJsonPath('result.bulkResults', [
+        ['key' => '1', 'status' => 'rejected'],
+        ['key' => '3', 'status' => 'rejected'],
+        ['key' => '6', 'status' => 'completed'],
+    ]);
+});
+
+it('rejects bulk actions on standalone tables at registration', function (): void {
+    Panel::make('admin')->pages([Page::make('overview')->content([
+        Table::make()->query(Project::query())->columns([TextColumn::make('status')])
+            ->toolbarActions([BulkAction::make('archive')]),
+    ])])->register();
+})->throws(LogicException::class, 'Bulk actions require a resource table.');
+
+it('does not allow replacing the registered handler on a bulk placement', function (): void {
+    BulkAction::make('archive')->action(static fn () => null);
+})->throws(LogicException::class, 'Register the record handler on the resource');
+
+it('returns committed results inside a modal even if the completion setting fails', function (): void {
+    $this->projects->table(Table::make()->columns([TextColumn::make('status')])
+        ->toolbarActions([BulkAction::make('archive')->deselectRecordsAfterCompletion(static fn (): never => throw new RuntimeException)]));
+    Panel::make('admin')->resources([$this->projects])->pages([Page::make('overview')->content([
+        Action::make('open')->modal(Modal::make()->schema([$this->projects->getTable()])),
+    ])])->register();
+    $call = fn (string $method, array $request) => $this->postJson('/admin/overview', [
+        'component' => 'open', 'method' => $method,
+        'arguments' => ['surface' => 'modal', 'key' => 'modal', 'request' => $request + ['state' => (object) [], 'arguments' => (object) []]],
+    ])->assertOk();
+    $token = $call('readSurface', [
+        'component' => 'projects', 'method' => 'getRecords', 'arguments' => ['select' => ['1']],
+    ])->json('result.result.recordSelection.token');
+    $call('surface', [
+        'component' => 'projects.toolbarActions.archive', 'method' => 'action',
+        'table' => ['component' => 'projects', 'selection' => $token],
+    ])->assertJsonPath('result.result.deselectRecordsAfterCompletion', true)
+        ->assertJsonPath('result.result.bulkResults', [['key' => '1', 'status' => 'completed']]);
+    expect(Project::findOrFail(1)->status)->toBe('archived');
+});
+
+it('rechecks eligibility and applies the validated modal input only to the frozen records', function (): void {
+    $this->projects->list(RecordList::make()->paginated([5]))->table(Table::make()->columns([TextColumn::make('status')])
+        ->toolbarActions([BulkAction::make('archive')->schema([TextInput::make('status')->required()])])
+        ->checkIfRecordIsSelectableUsing(static fn (Record $record): bool => $record->attributes['status'] === 'open'));
+    Panel::make('admin')->resources([$this->projects])->pages([Page::make('overview')->content([$this->projects->getTable()])])->register();
+    $token = $this->postJson('/admin/overview', [
+        'component' => 'projects', 'method' => 'getRecords', 'arguments' => ['select' => ['1', '3']],
+    ])->assertOk()->json('result.recordSelection.token');
+    $submit = fn (string $status) => $this->postJson('/admin/overview', [
+        'component' => 'projects.toolbarActions.archive', 'method' => 'applySurface',
+        'table' => ['component' => 'projects', 'selection' => $token],
+        'arguments' => ['surface' => 'modal', 'key' => 'modal', 'request' => [
+            'component' => 'form', 'method' => 'submit', 'state' => ['status' => $status], 'arguments' => (object) [],
+        ]],
+    ]);
+    $submit('')->assertOk()->assertJsonStructure(['result' => ['errors' => ['status']]]);
+    Project::whereKey(3)->update(['status' => 'closed']);
+    $submit('reviewed')->assertOk()->assertJsonPath('result.result.bulkResults', [
+        ['key' => '1', 'status' => 'completed'], ['key' => '3', 'status' => 'rejected'],
+    ]);
+    expect(Project::where('status', 'reviewed')->pluck('id')->all())->toBe([1]);
+});
+
+it('binds the selection to the caller, table and current cursor', function (): void {
+    $this->projects->table(Table::make()->columns([TextColumn::make('status')])
+        ->toolbarActions([BulkAction::make('archive')])->paginationMode(PaginationMode::Cursor)->selectCurrentPageOnly());
+    Panel::make('admin')->resources([$this->projects])->pages([Page::make('overview')->content([
+        $this->projects->getTable(), $this->projects->getTable()->key('other'),
+    ])])->register();
+    $read = ['component' => 'projects', 'method' => 'getRecords'];
+    $first = $this->postJson('/admin/overview', $read + ['arguments' => ['select' => ['1']]])->assertOk()->json('result');
+    $selection = ['selection' => $first['recordSelection']['token']];
+    $next = ['cursor' => $first['nextCursor']];
+    $this->postJson('/admin/overview', $read + ['arguments' => $selection + $next])->assertOk()->assertJsonMissingPath('result.recordSelection');
+    $submit = fn (string $component, array $arguments) => $this->postJson('/admin/overview', [
+        'component' => "{$component}.toolbarActions.archive", 'method' => 'action',
+        'table' => ['component' => $component] + $arguments,
+    ]);
+    $submit('projects', $selection + $next)->assertConflict();
+    $submit('other', $selection)->assertConflict();
+    $submit('projects', [])->assertConflict();
+    $submit('projects', ['selection' => str_repeat('x', 40)])->assertConflict();
+    $this->actingAs(new GenericUser(['id' => 2]));
+    $submit('projects', $selection)->assertConflict();
+    expect(Project::findOrFail(1)->status)->toBe('open');
+    $this->actingAs(new GenericUser(['id' => 1]));
+    $submit('projects', $selection)->assertOk()->assertJsonPath('result.bulkResults', [['key' => '1', 'status' => 'completed']]);
 });
 
 it('does not run a replacement handler on a copy of a registered action', function (): void {
@@ -174,6 +363,96 @@ it('rejects a filter remapped to a different column before or during a run', fun
     expect(array_column($results, 'status'))->toBe(['completed', 'rejected', 'rejected'])
         ->and(fn () => $action->runBulk($selection, $this->data))->toThrow(InvalidSelection::class)
         ->and(Project::where('status', 'archived')->pluck('id')->all())->toBe([1]);
+});
+
+it('rejects a remapped table filter even when retaining selections across filter changes', function (): void {
+    $column = 'status';
+    $this->projects->attributes([Attribute::make('status'), Attribute::make('version')])
+        ->list(RecordList::make()->filters(static function () use (&$column): array {
+            return [TextFilter::make('state')->attribute($column)];
+        }))
+        ->table(Table::make()->columns([TextColumn::make('status'), TextColumn::make('version')])
+            ->toolbarActions([BulkAction::make('archive')])->deselectAllRecordsWhenFiltered(false)->maxSelectableRecords(1));
+    Panel::make('admin')->resources([$this->projects])->pages([Page::make('overview')->content([$this->projects->getTable()])])->register();
+    Project::whereKey(1)->update(['status' => '1']);
+    $filters = ['state' => '1'];
+    $token = $this->postJson('/admin/overview', [
+        'component' => 'projects', 'method' => 'getRecords', 'arguments' => ['selectAll' => true, 'filters' => $filters],
+    ])->assertOk()->assertJsonPath('result.recordSelection.count', 1)->json('result.recordSelection.token');
+    $replacement = $this->postJson('/admin/overview', [
+        'component' => 'projects', 'method' => 'getRecords', 'arguments' => ['selection' => $token, 'filters' => [], 'select' => ['2']],
+    ])->assertOk()->json('result.recordSelection.token');
+
+    $column = 'version';
+    $this->postJson('/admin/overview', [
+        'component' => 'projects', 'method' => 'getRecords', 'arguments' => ['selection' => $replacement, 'filters' => []],
+    ])->assertOk()->assertJsonPath('result.recordSelection.count', 1)->assertJsonPath('result.records.1.selected', true);
+    $this->postJson('/admin/overview', [
+        'component' => 'projects.toolbarActions.archive', 'method' => 'action',
+        'table' => ['component' => 'projects', 'selection' => $token, 'filters' => $filters],
+    ])->assertConflict();
+    expect(Project::findOrFail(1)->status)->toBe('1');
+});
+
+enum ProjectAttribute: string implements HasAttribute
+{
+    case Version = 'version';
+
+    public function getAttribute(): \Filament\Attribute
+    {
+        return \Filament\Attribute::make($this)->authorizeView(Response::deny());
+    }
+}
+
+it('rechecks filters without requiring access to the default sort column', function (): void {
+    $this->projects->attributes([Attribute::make('status'), Attribute::fromAttribute(ProjectAttribute::Version)])
+        ->table(Table::make()->columns([TextColumn::make('status'), TextColumn::fromAttribute(ProjectAttribute::Version)])
+            ->defaultSort('version')->toolbarActions([BulkAction::make('archive')]));
+    Panel::make('admin')->resources([$this->projects])->pages([Page::make('overview')->content([$this->projects->getTable()])])->register();
+    $token = $this->postJson('/admin/overview', [
+        'component' => 'projects', 'method' => 'getRecords', 'arguments' => ['select' => ['1'], 'filters' => $this->filters],
+    ])->assertOk()->assertJsonMissingPath('result.records.0.cells.1')->json('result.recordSelection.token');
+
+    $this->postJson('/admin/overview', [
+        'component' => 'projects.toolbarActions.archive', 'method' => 'action',
+        'table' => ['component' => 'projects', 'selection' => $token, 'filters' => $this->filters],
+    ])->assertOk()->assertJsonPath('result.bulkResults', [['key' => '1', 'status' => 'completed']]);
+});
+
+it('resolves table query rules independently of the action arguments', function (): void {
+    $this->projects->list(RecordList::make()->filters([QueryBuilder::make()->constraints([TextConstraint::make('status')])]))
+        ->table(Table::make()->columns([TextColumn::make('status')])->toolbarActions([BulkAction::make('archive')]));
+    Panel::make('admin')->resources([$this->projects])->pages([Page::make('overview')->content([$this->projects->getTable()])])->register();
+    $filters = ['queryBuilder' => ['boolean' => 'and', 'rules' => [
+        ['constraint' => 'status', 'operator' => 'equals', 'settings' => ['text' => 'open']],
+    ]]];
+    $token = $this->postJson('/admin/overview', [
+        'component' => 'projects', 'method' => 'getRecords', 'arguments' => ['select' => ['1'], 'filters' => $filters],
+    ])->assertOk()->json('result.recordSelection.token');
+
+    $this->postJson('/admin/overview', [
+        'component' => 'projects.toolbarActions.archive', 'method' => 'action',
+        'arguments' => ['filters' => ['queryBuilder' => 'other']],
+        'table' => ['component' => 'projects', 'selection' => $token, 'filters' => $filters],
+    ])->assertOk()->assertJsonPath('result.bulkResults', [['key' => '1', 'status' => 'completed']]);
+});
+
+it('rejects remaining records when an applied filter option disappears during a bulk run', function (): void {
+    $this->projects->list(RecordList::make()->filters([
+        SelectFilter::make('status')->options(static fn (): array => Project::whereKey(1)->where('status', 'open')->exists() ? ['open' => 'Open'] : []),
+    ]))->table(Table::make()->columns([TextColumn::make('status')])->toolbarActions([BulkAction::make('archive')]));
+    Panel::make('admin')->resources([$this->projects])->pages([Page::make('overview')->content([$this->projects->getTable()])])->register();
+    $token = $this->postJson('/admin/overview', [
+        'component' => 'projects', 'method' => 'getRecords', 'arguments' => ['select' => ['1', '3'], 'filters' => $this->filters],
+    ])->assertOk()->json('result.recordSelection.token');
+
+    $this->postJson('/admin/overview', [
+        'component' => 'projects.toolbarActions.archive', 'method' => 'action',
+        'table' => ['component' => 'projects', 'selection' => $token, 'filters' => $this->filters],
+    ])->assertOk()->assertJsonPath('result.bulkResults', [
+        ['key' => '1', 'status' => 'completed'], ['key' => '3', 'status' => 'rejected'],
+    ]);
+    expect(Project::findOrFail(3)->status)->toBe('open');
 });
 
 it('does not report uncommitted work as complete inside an outer transaction', function (): void {

@@ -57,6 +57,8 @@ use crate::infolists::EntryScope;
 use crate::props::{IntoProps, Prop, Props};
 #[cfg(feature = "database")]
 use crate::realtime::ListSubscription;
+#[cfg(feature = "database")]
+use crate::subject::Instance;
 use crate::tree::lock;
 use crate::{Alignment, Context, HtmlString, Subject, Upload};
 
@@ -864,6 +866,8 @@ pub struct CustomComponent {
     /// Resource lists exposed by this table. `None` denotes the default list.
     #[cfg(feature = "database")]
     pub(crate) resource_reads: Arc<[(String, Option<String>)]>,
+    #[cfg(feature = "database")]
+    pub(crate) table: Option<Instance>,
     pub(crate) subject: Option<Subject>,
     pub(crate) kind: String,
     pub(crate) key: Option<String>,
@@ -923,6 +927,9 @@ pub(crate) struct ActionNode {
     /// For an action, the registered definition it places.
     #[cfg(feature = "database")]
     pub(crate) registration: Option<Weak<Action>>,
+    /// For a bulk placement, its own settings, which replace the registered definition's.
+    #[cfg(feature = "database")]
+    pub(crate) bulk: Option<Arc<Action>>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -934,6 +941,20 @@ pub(crate) struct RefreshForm {
 impl CustomComponent {
     pub(crate) fn action_node(&mut self) -> &mut ActionNode {
         self.action.get_or_insert_default()
+    }
+
+    /// Whether this is an action group, whose actions belong wherever the group is placed.
+    #[cfg(feature = "database")]
+    pub(crate) fn is_action_group(&self) -> bool {
+        self.action
+            .as_ref()
+            .is_some_and(|action| action.menu.is_some())
+    }
+
+    /// Whether this is the slot holding a table's toolbar actions.
+    #[cfg(feature = "database")]
+    pub(crate) fn is_toolbar_slot(&self) -> bool {
+        self.kind == "slot" && self.key.as_deref() == Some("toolbarActions")
     }
 
     pub(crate) fn parent_form(&self) -> Option<&ParentForm> {
@@ -1016,6 +1037,8 @@ impl CustomComponent {
             list_subscription: None,
             #[cfg(feature = "database")]
             resource_reads: Arc::default(),
+            #[cfg(feature = "database")]
+            table: None,
             subject: None,
             kind: kind.into(),
             key: None,

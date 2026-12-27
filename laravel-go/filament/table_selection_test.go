@@ -1,0 +1,547 @@
+package filament_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/filters"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+	"github.com/filamentphp/filament-laravel-go/tables"
+	"go.laravel.com/auth"
+	"go.laravel.com/db"
+	"go.laravel.com/model"
+)
+
+type selectionResponse struct {
+	Result struct {
+		RecordSelection struct {
+			Token string `json:"token"`
+		} `json:"recordSelection"`
+		NextCursor string `json:"nextCursor"`
+		Records    []struct {
+			Key      string `json:"key"`
+			Selected bool   `json:"selected"`
+		} `json:"records"`
+	} `json:"result"`
+}
+
+func TestTableSelectionSharesTheSelectionAndBulkActionCases(t *testing.T) {
+	var records struct {
+		Open, Closed []int64
+		PageSize     int
+	}
+	var fixture struct {
+		Cases []struct {
+			Name           string
+			Keep, PageOnly bool
+			Maximum        int
+			Mode           filament.PaginationMode
+			Steps          []struct {
+				Arguments               map[string]any
+				Status, Count, Excluded int
+				Message                 string
+				All                     bool
+				Selected                []string
+			}
+			Results []filament.BulkActionResult
+		}
+	}
+	for path, target := range map[string]any{"bulk-actions.json": &records, "table-selection.json": &fixture} {
+		data, err := os.ReadFile("../../conformance/" + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(data, target); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, test := range fixture.Cases {
+		t.Run(test.Name, func(t *testing.T) {
+			archive := actions.NewAction("archive").RecordHandler(func(ctx context.Context, record *project) (int64, error) {
+				if err := auth.Allow(record.ID != 2 && record.ID != 4); err != nil {
+					return 0, err
+				}
+				if record.ID == 5 {
+					return 0, filament.ErrActionFailed
+				}
+
+				return record.ID, model.Update(ctx, record, db.Values{"status": "archived"})
+			})
+			bulk := actions.NewBulkAction(archive).DeselectRecordsAfterCompletion(func(*filament.Context) (bool, error) { return !test.Keep, nil })
+			table := tables.NewTable().Columns(tables.NewTextColumn("status")).
+				SortQuery("newest", func(_ context.Context, query *model.Builder[project], _ db.Direction) *model.Builder[project] {
+					return query.OrderByDesc("id")
+				}).
+				ToolbarActions(actions.NewActionGroup("bulk").Actions([]filament.Component{bulk})).
+				CheckIfRecordIsSelectableUsing(func(_ *filament.Context, record filament.Record) (bool, error) {
+					if len(record.Attributes) != 1 || record.Attributes["status"] == nil {
+						t.Fatalf("got %v, want only the projected status", record.Attributes)
+					}
+
+					return record.Key != int64(3), nil
+				}).PaginationMode(test.Mode).SelectCurrentPageOnly(test.PageOnly).DeselectAllRecordsWhenFiltered(!test.Keep)
+			if test.Maximum > 0 {
+				table.MaxSelectableRecords(func(*filament.Context) (int, error) { return test.Maximum, nil })
+			}
+			projects := filament.NewResource[project]().Table(table).Actions(archive).
+				List(filament.NewRecordList().Filters([]filament.ListFilter{filters.NewTextFilter("status")}).Paginated(records.PageSize))
+			client := newClient(t, filament.NewPanel("admin").Resources(projects).Pages(filament.NewPage("edit").Content(filament.NewSchema(projects.GetTable())))).ActingAs(&projectUser{ID: 1})
+			for status, ids := range map[string][]int64{"open": records.Open, "closed": records.Closed} {
+				for _, id := range ids {
+					if err := model.Create(client.Context(), &project{ID: id, Status: status}); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			client.Get(editPage).AssertOK().AssertProp("page.schema.0.schema.1.props.slot", "toolbarActions").
+				AssertProp("page.schema.0.schema.1.schema.0.schema.0.props.bulk", true)
+			var token string
+			var applied any
+			for _, step := range test.Steps {
+				arguments := step.Arguments
+				if _, supplied := arguments["filters"]; !supplied {
+					arguments["filters"] = map[string]any{"status": "open"}
+				}
+				if token != "" {
+					arguments["selection"] = token
+				}
+				response := client.PostJSON(methodsURL, call("projects", "getRecords", arguments, nil))
+				if step.Status != 0 {
+					response.AssertStatus(step.Status).AssertInvalid("arguments.selection")
+					if step.Message != "" {
+						response.AssertJSONPath("errors", map[string][]string{"arguments.selection": {step.Message}})
+					}
+
+					continue
+				}
+				result := response.AssertOK().JSON[selectionResponse]().Result
+				applied, token = arguments["filters"], result.RecordSelection.Token
+				if test.Mode != filament.PaginationModeDefault {
+					response.AssertJSONMissingPath("result.total")
+				}
+				if step.Count == 0 {
+					response.AssertJSONMissingPath("result.recordSelection")
+				} else {
+					response.AssertJSONPath("result.recordSelection.count", step.Count).AssertJSONPath("result.recordSelection.all", step.All).
+						AssertJSONPath("result.recordSelection.excluded", step.Excluded)
+				}
+				var selected []string
+				for _, row := range result.Records {
+					if row.Selected {
+						selected = append(selected, row.Key)
+					}
+				}
+				if step.Selected != nil && !slices.Equal(selected, step.Selected) {
+					t.Fatalf("got selected %v, want %v", selected, step.Selected)
+				}
+			}
+			if test.Results == nil {
+				return
+			}
+			if _, err := db.Table("projects").WhereEq("id", 9).Update(client.Context(), db.Values{"status": "open"}); err != nil {
+				t.Fatal(err)
+			}
+			request := call("projects.toolbarActions.bulk.archive", "action", nil, nil)
+			request["table"] = map[string]any{"component": "projects", "selection": token, "filters": applied}
+			client.PostJSON(methodsURL, request).AssertOK().AssertJSONPath("result.bulkResults", test.Results).
+				AssertJSONPath("result.deselectRecordsAfterCompletion", !test.Keep)
+		})
+	}
+}
+
+func TestTableSelectionRejectsRemappedFiltersEvenWhenKeepingRecordsAcrossFilterChanges(t *testing.T) {
+	column := "status"
+	archive := actions.NewAction("archive").RecordHandler(func(context.Context, *project) (int, error) {
+		if column != "status" {
+			t.Error("the handler ran after the filter changed attributes")
+		}
+		column = "name"
+
+		return 0, nil
+	})
+	table := tables.NewTable().Columns(tables.NewTextColumn("status"), tables.NewTextColumn("name")).
+		ToolbarActions(actions.NewBulkAction(archive))
+	projects := filament.NewResource[project]().Table(table).Actions(archive).
+		List(filament.NewRecordList().Filters(func(context.Context, []filament.ListFilter) ([]filament.ListFilter, error) {
+			return []filament.ListFilter{filters.NewTextFilter("match").Attribute(column)}, nil
+		}))
+	page := filament.NewPage("edit").Content(filament.NewSchema(projects.GetTable(), projects.GetTable().Key("retained").DeselectAllRecordsWhenFiltered(false)))
+	client := newClient(t, filament.NewPanel("admin").Resources(projects).Pages(page)).ActingAs(&projectUser{ID: 1})
+	if err := model.Create(client.Context(), &project{ID: 1, Status: "open", Name: "open"}); err != nil {
+		t.Fatal(err)
+	}
+	applied := map[string]any{"match": "open"}
+	for _, component := range []string{"projects", "retained"} {
+		column = "status"
+		result := client.PostJSON(methodsURL, call(component, "getRecords", map[string]any{"selectAll": true, "filters": applied}, nil)).
+			AssertOK().AssertJSONPath("result.recordSelection.count", 1).JSON[selectionResponse]().Result
+		column = "name"
+		request := call(component+".toolbarActions.archive", "action", nil, nil)
+		request["table"] = map[string]any{"component": component, "filters": applied, "selection": result.RecordSelection.Token}
+		client.PostJSON(methodsURL, request).AssertConflict()
+		client.PostJSON(methodsURL, call(component, "getRecords", map[string]any{"filters": map[string]any{}, "selection": result.RecordSelection.Token}, nil)).
+			AssertOK().AssertJSONMissingPath("result.recordSelection")
+	}
+	column = "status"
+	if err := model.Create(client.Context(), &project{ID: 2, Status: "open", Name: "open"}); err != nil {
+		t.Fatal(err)
+	}
+	result := client.PostJSON(methodsURL, call("retained", "getRecords", map[string]any{"selectAll": true, "filters": applied}, nil)).
+		AssertOK().JSON[selectionResponse]().Result
+	request := call("retained.toolbarActions.archive", "action", nil, nil)
+	request["table"] = map[string]any{"component": "retained", "filters": applied, "selection": result.RecordSelection.Token}
+	client.PostJSON(methodsURL, request).AssertOK().AssertJSONPath("result.bulkResults", []filament.BulkActionResult{
+		{Key: "1", Status: "completed"}, {Key: "2", Status: "rejected"},
+	})
+}
+
+func TestTableSelectionRechecksTheOriginalMountedSelectOptionAfterEachWrite(t *testing.T) {
+	for _, clear := range []bool{true, false} {
+		name := "keep"
+		if clear {
+			name = "clear"
+		}
+		t.Run(name, func(t *testing.T) {
+			// The option key is "005", but the database comparison uses the integer 5.
+			options := []forms.SelectOption{forms.NewSelectOption("005", "Five"), forms.NewSelectOption("010", "Ten")}
+			budget := filters.NewSelectFilter("cost").Attribute("budget").Options(func(context.Context) ([]forms.SelectOption, error) {
+				return options, nil
+			})
+			archive := actions.NewAction("archive").RecordHandler(func(ctx context.Context, record *project) (int64, error) {
+				if record.ID == 1 {
+					options = options[1:]
+				}
+
+				return record.ID, model.Update(ctx, record, db.Values{"status": "archived"})
+			})
+			projects := filament.NewResource[project]().Actions(archive).
+				Table(tables.NewTable().Columns(tables.NewTextColumn("budget")).ToolbarActions(actions.NewBulkAction(archive)))
+			mounted := projects.GetTable().Filters([]filament.ListFilter{budget}).DeselectAllRecordsWhenFiltered(clear)
+			client := newClient(t, filament.NewPanel("admin").Resources(projects).Pages(filament.NewPage("edit").Content(filament.NewSchema(mounted)))).ActingAs(&projectUser{ID: 1})
+			for _, id := range []int64{1, 2} {
+				if err := model.Create(client.Context(), &project{ID: id, Budget: 5, Status: "open"}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			applied := map[string]any{"cost": "005"}
+			result := client.PostJSON(methodsURL, call("projects", "getRecords", map[string]any{"selectAll": true, "filters": applied}, nil)).
+				AssertOK().AssertJSONPath("result.recordSelection.count", 2).JSON[selectionResponse]().Result
+			request := call("projects.toolbarActions.archive", "action", nil, nil)
+			request["table"] = map[string]any{"component": "projects", "filters": applied, "selection": result.RecordSelection.Token}
+			client.PostJSON(methodsURL, request).AssertOK().AssertJSONPath("result.bulkResults", []filament.BulkActionResult{
+				{Key: "1", Status: "completed"}, {Key: "2", Status: "rejected"},
+			})
+			client.AssertDatabaseHas("projects", db.Values{"id": 1, "status": "archived"}).
+				AssertDatabaseHas("projects", db.Values{"id": 2, "status": "open"})
+		})
+	}
+}
+
+func TestTableSelectionRebuildsResourceAndListRestrictionsAfterEachWrite(t *testing.T) {
+	allowed := []int64{1, 2, 3}
+	ceiling := int64(3)
+	archive := actions.NewAction("archive").RecordHandler(func(ctx context.Context, record *project) (int64, error) {
+		if err := model.Update(ctx, record, db.Values{"status": "archived"}); err != nil {
+			return 0, err
+		}
+		allowed, ceiling = []int64{1, 3}, 2
+
+		return record.ID, nil
+	})
+	list := filament.NewRecordList().ModifyQueryUsing(func(_ context.Context, query *model.Builder[project]) *model.Builder[project] {
+		return query.WhereIn("id", allowed)
+	})
+	table := tables.NewTable().Columns(tables.NewTextColumn("status")).ToolbarActions(actions.NewBulkAction(archive)).DeselectAllRecordsWhenFiltered(false)
+	projects := filament.NewResource[project]().Table(table).Actions(archive).List(list).
+		ModifyQueryUsing(func(_ context.Context, query *model.Builder[project]) *model.Builder[project] {
+			return query.Where("id", "<=", ceiling)
+		})
+	client := newClient(t, filament.NewPanel("admin").Resources(projects).Pages(filament.NewPage("edit").Content(filament.NewSchema(projects.GetTable())))).ActingAs(&projectUser{ID: 1})
+	for _, id := range allowed {
+		if err := model.Create(client.Context(), &project{ID: id, Status: "open"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	result := client.PostJSON(methodsURL, call("projects", "getRecords", map[string]any{"selectAll": true}, nil)).
+		AssertOK().AssertJSONPath("result.recordSelection.count", 3).JSON[selectionResponse]().Result
+	request := call("projects.toolbarActions.archive", "action", nil, nil)
+	request["table"] = map[string]any{"component": "projects", "selection": result.RecordSelection.Token}
+	client.PostJSON(methodsURL, request).AssertOK().AssertJSONPath("result.bulkResults", []filament.BulkActionResult{
+		{Key: "1", Status: "completed"}, {Key: "2", Status: "rejected"}, {Key: "3", Status: "rejected"},
+	})
+	client.AssertDatabaseHas("projects", db.Values{"id": 1, "status": "archived"}).
+		AssertDatabaseHas("projects", db.Values{"id": 2, "status": "open"}).
+		AssertDatabaseHas("projects", db.Values{"id": 3, "status": "open"})
+}
+
+func TestTableSelectionScopesSnapshotsToTheResolvedTabAndRechecksNamedListsAndTabPredicates(t *testing.T) {
+	for _, test := range []struct {
+		name, status string
+		keep         bool
+	}{
+		{"same filters", "open", false},
+		{"retain after editing filters", "closed", true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			ceiling := int64(5)
+			archive := actions.NewAction("archive").RecordHandler(func(ctx context.Context, record *project) (int64, error) {
+				// The first write removes 2 from the named list and 3 from the tab.
+				if _, err := db.Table("projects").WhereEq("id", 2).Update(ctx, db.Values{"active": false}); err != nil {
+					return 0, err
+				}
+				ceiling = 2
+
+				return record.ID, model.Update(ctx, record, db.Values{"status": "archived"})
+			})
+			page := filament.NewListRecords("/").Tabs(
+				filament.NewListTab("all"),
+				filament.NewListTab("team").List("active"),
+				filament.NewListTab("mine").List("active").ModifyQueryUsing(func(_ context.Context, query *model.Builder[project]) *model.Builder[project] {
+					return query.Where("id", "<=", ceiling)
+				}),
+			)
+			table := tables.NewTable().Columns(tables.NewTextColumn("status")).ToolbarActions(actions.NewBulkAction(archive)).DeselectAllRecordsWhenFiltered(!test.keep)
+			projects := filament.NewResource[project]().Table(table).Actions(archive).Lists(map[string]*filament.RecordList{
+				"active": filament.NewRecordList().Where("active", true).Paginated(1).Filters([]filament.ListFilter{filters.NewTextFilter("status")}),
+			}).Pages(map[string]*filament.Page{"index": page})
+			client := newClient(t, filament.NewPanel("admin").Resources(projects)).ActingAs(&projectUser{ID: 1})
+			for index, status := range []string{"open", "open", "open", "open", "closed", "open"} {
+				id := int64(index + 1)
+				if err := model.Create(client.Context(), &project{ID: id, Status: status, Active: id != 4}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			const path = "/admin/projects"
+			applied := map[string]any{"status": "open"}
+			result := client.PostJSON(path, call("projects", "getRecords", map[string]any{"tab": "mine", "filters": applied, "selectAll": true}, nil)).
+				AssertOK().AssertJSONPath("result.activeTab", "mine").AssertJSONCount("result.records", 1).
+				AssertJSONPath("result.recordSelection.count", 3).JSON[selectionResponse]().Result
+			token := result.RecordSelection.Token
+			client.PostJSON(path+"?tab=mine", call("projects", "getRecords", map[string]any{"selection": token, "filters": applied}, nil)).
+				AssertOK().AssertJSONPath("result.recordSelection.token", token)
+			client.PostJSON(path, call("projects", "getRecords", map[string]any{"tab": "team", "selection": token, "filters": applied}, nil)).
+				AssertOK().AssertJSONMissingPath("result.recordSelection")
+			request := call("projects.toolbarActions.archive", "action", nil, nil)
+			arguments := map[string]any{"component": "projects", "tab": "team", "selection": token, "filters": applied}
+			request["table"] = arguments
+			client.PostJSON(path, request).AssertConflict()
+			arguments["tab"], applied["status"] = "mine", test.status
+			client.PostJSON(path+"?tab=team", request).AssertOK().AssertJSONPath("result.bulkResults", []filament.BulkActionResult{
+				{Key: "1", Status: "completed"}, {Key: "2", Status: "rejected"}, {Key: "3", Status: "rejected"},
+			})
+			client.AssertDatabaseHas("projects", db.Values{"id": 1, "status": "archived"}).
+				AssertDatabaseHas("projects", db.Values{"id": 2, "status": "open"}).
+				AssertDatabaseHas("projects", db.Values{"id": 3, "status": "open"})
+		})
+	}
+}
+
+func TestTableSelectionBindsCursorMatchesToTheTenantEvenForSharedResources(t *testing.T) {
+	mark := actions.NewAction("mark").RecordHandler(func(ctx context.Context, record *tenantProject) (int64, error) {
+		return record.ID, model.Update(ctx, record, db.Values{"name": record.Name + "x"})
+	})
+	table := tables.NewTable().Columns(tables.NewTextColumn("sponsor_id")).Paginated(1).PaginationMode(filament.PaginationModeCursor).
+		ToolbarActions(actions.NewBulkAction(mark))
+	projects := filament.NewResource[tenantProject]().Slug("projects").Actions(mark).Table(table)
+	shared := filament.NewResource[tenantProject]().Slug("catalogue").ScopeToTenant(false).Actions(mark).Table(table)
+	panel := filament.NewPanel("app").CanAccessPanel[tenantMember](true).Tenant[organization]().TenantSlugAttribute("slug").Resources(projects, shared).
+		Pages(filament.NewPage("projects").Content(filament.NewSchema(projects.GetTable(), shared.GetTable())))
+	client := newClient(t, panel).ActingAs(&tenantMember{ID: 7, Memberships: []int64{1, 2}})
+	cases := seedTenants(t, client)
+	if err := db.Table("tenant_projects").Insert(client.Context(), cases.Projects...); err != nil {
+		t.Fatal(err)
+	}
+	methods := map[string]string{}
+	for _, visit := range cases.Visits {
+		if visit.Status == 200 {
+			methods[visit.Path] = client.Get(visit.Path).AssertOK().Prop[string]("page.methodsUrl")
+		}
+	}
+	for _, test := range cases.Visits {
+		if test.Status != 200 {
+			continue
+		}
+		for component, count := range map[string]int{"projects": len(test.Projects), "catalogue": test.Catalogue} {
+			result := client.PostJSON(methods[test.Path], call(component, "getRecords", map[string]any{"selectAll": true}, nil)).AssertOK().
+				AssertJSONMissingPath("result.total").AssertJSONPath("result.recordSelection.count", count).JSON[selectionResponse]().Result
+			request := call(component+".toolbarActions.mark", "action", nil, nil)
+			request["table"] = map[string]any{"component": component, "selection": result.RecordSelection.Token}
+			for path, url := range methods {
+				if test.Path != path {
+					client.PostJSON(url, request).AssertConflict()
+				}
+			}
+			client.PostJSON(methods[test.Path], request).AssertOK().AssertJSONCount("result.bulkResults", count).AssertJSONPath("result.deselectRecordsAfterCompletion", true)
+		}
+	}
+	client.AssertDatabaseCount("tenant_projects", 3)
+	for _, row := range cases.Projects {
+		client.AssertDatabaseHas("tenant_projects", db.Values{"id": row["id"], "name": "xxx"})
+	}
+}
+
+func TestTableSelectionRechecksPermissionsEligibilityAndReadIdentifiersAfterModalValidation(t *testing.T) {
+	var denied int64
+	rename := actions.NewAction("rename").RequiresReadIdentifier(true).Handler(renameProject)
+	var bulk *actions.BulkAction = actions.NewBulkAction(rename).
+		Schema([]filament.Component{forms.NewTextInput("name").Required(true)}).
+		Modal(func(modal *schemas.Modal) { modal.Heading("Rename projects") }).DeselectRecordsAfterCompletion(false)
+	table := tables.NewTable().Columns(tables.NewTextColumn("active")).ToolbarActions(bulk).
+		CheckIfRecordIsSelectableUsing(func(_ *filament.Context, record filament.Record) (bool, error) {
+			return record.Attributes["active"] == true, nil
+		})
+	projects := filament.NewResource[project]().Actions(rename).Table(table).
+		AuthorizeRecordUsing(func(_ context.Context, record *project) error { return auth.Allow(record.ID != denied) }).
+		ReadIdentifierUsing(func(_ context.Context, record *project) (int64, error) { return record.Budget, nil })
+	client := newClient(t, filament.NewPanel("admin").Resources(projects).Pages(filament.NewPage("edit").Content(filament.NewSchema(projects.GetTable())))).ActingAs(&projectUser{ID: 1, Editor: true})
+	for id := int64(1); id <= 4; id++ {
+		if err := model.Create(client.Context(), &project{ID: id, Active: true}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	client.Get(editPage).AssertOK().AssertProp("page.schema.0.schema.1.schema.0.surfaces.modal.props.heading", "Rename projects")
+	result := client.PostJSON(methodsURL, call("projects", "getRecords", map[string]any{"selectAll": true}, nil)).AssertOK().JSON[selectionResponse]().Result
+	state := map[string]any{"name": ""}
+	request := call("projects.toolbarActions.rename", "applySurface", map[string]any{
+		"surface": "modal", "key": "modal", "request": call("form", "submit", map[string]any{}, state),
+	}, nil)
+	request["table"] = map[string]any{"component": "projects", "selection": result.RecordSelection.Token}
+	client.PostJSON(methodsURL, request).AssertOK().AssertJSONStructure(map[string]any{"result": map[string]any{"errors": []any{"name"}}})
+	state["name"] = "Edited"
+	denied = 1
+	for id, values := range map[int]db.Values{2: {"active": false}, 3: {"budget": 42}} {
+		if _, err := db.Table("projects").WhereEq("id", id).Update(client.Context(), values); err != nil {
+			t.Fatal(err)
+		}
+	}
+	client.PostJSON(methodsURL, request).AssertOK().AssertJSONPath("result.result.deselectRecordsAfterCompletion", false).
+		AssertJSONPath("result.result.bulkResults", []filament.BulkActionResult{
+			{Key: "1", Status: "rejected"}, {Key: "2", Status: "rejected"}, {Key: "3", Status: "rejected"}, {Key: "4", Status: "completed"},
+		})
+	client.AssertDatabaseHas("projects", db.Values{"id": 4, "name": "Edited"})
+}
+
+func TestTableSelectionReplacesAllMatchesInsideAModalAndKeepsResultsWhenClearingFails(t *testing.T) {
+	failure := errors.New("could not resolve deselection")
+	archive := actions.NewAction("archive").Label("Archive this record").Before(func(*filament.Context) error {
+		return errors.New("a single record hook must not run on the toolbar")
+	}).RecordHandler(func(ctx context.Context, record *project) (int64, error) {
+		return record.ID, model.Update(ctx, record, db.Values{"status": "archived"})
+	})
+	bulk := actions.NewBulkAction(archive).RequiresConfirmation(true).DeselectRecordsAfterCompletion(func(*filament.Context) (bool, error) {
+		return false, failure
+	})
+	table := tables.NewTable().Columns(tables.NewTextColumn("status")).ToolbarActions(bulk).
+		DeselectAllRecordsWhenFiltered(func(*filament.Context) (bool, error) { return false, nil })
+	projects := filament.NewResource[project]().Table(table).Actions(archive).
+		List(filament.NewRecordList().Filters([]filament.ListFilter{filters.NewTextFilter("status")}))
+	open := actions.NewAction("open").Modal(schemas.NewModal().Schema(filament.NewSchema(projects.GetTable())))
+	client := newClient(t, filament.NewPanel("admin").Resources(projects).Pages(filament.NewPage("edit").Content(filament.NewSchema(open)))).ActingAs(&projectUser{ID: 1})
+	for id, status := range []string{"open", "closed"} {
+		if err := model.Create(client.Context(), &project{ID: int64(id + 1), Status: status}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	client.PostJSON(methodsURL, call("open", "prepareSurface", map[string]any{"surface": "modal"}, nil)).AssertOK().
+		AssertJSONPath("result.schema.0.schema.1.schema.0.surfaces.modal.props.heading", "Archive")
+	arguments := map[string]any{"selectAll": true}
+	read := call("open", "readSurface", map[string]any{
+		"surface": "modal", "key": "modal", "request": call("projects", "getRecords", arguments, map[string]any{}),
+	}, nil)
+	for _, status := range []string{"open", "closed"} {
+		arguments["filters"] = map[string]any{"status": status}
+		result := client.PostJSON(methodsURL, read).AssertOK().JSON[struct {
+			Result selectionResponse `json:"result"`
+		}]().Result
+		arguments["selection"] = result.Result.RecordSelection.Token
+	}
+	delete(arguments, "selectAll")
+	client.PostJSON(methodsURL, read).AssertOK().AssertJSONPath("result.result.recordSelection.all", true)
+	request := call("projects.toolbarActions.archive", "action", map[string]any{}, map[string]any{})
+	arguments["component"] = "projects"
+	request["table"] = arguments
+	submit := call("open", "surface", map[string]any{"surface": "modal", "key": "modal", "request": request}, nil)
+	submit["table"] = map[string]any{"component": "different"}
+	client.PostJSON(methodsURL, submit).AssertOK().AssertReported(failure).AssertJSONPath("result.result.deselectRecordsAfterCompletion", true).
+		AssertJSONPath("result.result.bulkResults", []filament.BulkActionResult{{Key: "2", Status: "completed"}})
+	client.AssertDatabaseHas("projects", db.Values{"id": 1, "status": "open"}).AssertDatabaseHas("projects", db.Values{"id": 2, "status": "archived"})
+}
+
+func TestTableSelectionCannotReplaceTheRegisteredBulkHandler(t *testing.T) {
+	bulk := actions.NewBulkAction(actions.NewAction("rename").Handler(renameProject))
+	defer func() {
+		if recover() == nil {
+			t.Fatal("a bulk action accepted a replacement handler")
+		}
+	}()
+	bulk.Action(filament.Method{})
+}
+
+func TestTableSelectionRejectsNullChangesAndMalformedTokens(t *testing.T) {
+	rename := actions.NewAction("rename").Handler(renameProject)
+	table := tables.NewTable().Columns(tables.NewTextColumn("name")).ToolbarActions(actions.NewBulkAction(rename))
+	projects := filament.NewResource[project]().Table(table).Actions(rename)
+	client := newClient(t, filament.NewPanel("admin").Resources(projects).Pages(filament.NewPage("edit").Content(filament.NewSchema(projects.GetTable())))).ActingAs(&projectUser{ID: 1})
+	for _, change := range []string{"select", "deselect", "selectAll"} {
+		client.PostJSON(methodsURL, call("projects", "getRecords", map[string]any{change: nil}, nil)).
+			AssertUnprocessable().AssertInvalidMessage("arguments.selection", "Choose records by key.")
+	}
+	arguments := map[string]any{"selection": "012345678901234567890123456789012345678!"}
+	client.PostJSON(methodsURL, call("projects", "getRecords", arguments, nil)).AssertOK().AssertJSONMissingPath("result.recordSelection").
+		AssertJSONCount("result.emptyState", 1).AssertJSONPath("result.emptyState.0.props.slot", "emptyState")
+	arguments["selectAll"] = true
+	client.PostJSON(methodsURL, call("projects", "getRecords", arguments, nil)).AssertUnprocessable().AssertInvalidMessage("arguments.selection", "Select the records again.")
+}
+
+func TestTableSelectionKeepsImmutablePageSnapshotsAndRefusesChangedOrExpiredScope(t *testing.T) {
+	archive := actions.NewAction("archive").RecordHandler(func(_ context.Context, record *project) (int64, error) {
+		return record.ID, nil
+	})
+	table := tables.NewTable().Columns(tables.NewTextColumn("name")).Paginated(2, 3).PaginationMode(filament.PaginationModeCursor).
+		ToolbarActions(actions.NewBulkAction(archive)).SelectCurrentPageOnly(func(*filament.Context) (bool, error) { return true, nil }).
+		MaxSelectableRecords(1).WithoutMaxSelectableRecords().
+		CheckIfRecordIsSelectableUsing(func(*filament.Context, filament.Record) (bool, error) { return false, nil }).WithoutCheckIfRecordIsSelectableUsing()
+	projects := filament.NewResource[project]().Table(table).Actions(archive)
+	panel := filament.NewPanel("admin").Resources(projects).Pages(filament.NewPage("edit").Content(filament.NewSchema(projects.GetTable(), projects.GetTable().Key("other"))))
+	client := newClient(t, panel)
+	actor := client.ActingAs(&projectUser{ID: 1})
+	for id := int64(1); id <= 3; id++ {
+		if err := model.Create(actor.Context(), &project{ID: id}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first := actor.PostJSON(methodsURL, call("projects", "getRecords", map[string]any{"select": []string{"1"}}, nil)).AssertOK().
+		AssertJSONPath("result.selectsCurrentPageOnly", true).AssertJSONMissingPath("result.maxSelectableRecords").JSON[selectionResponse]().Result
+	token := first.RecordSelection.Token
+	actor.PostJSON(methodsURL, call("projects", "getRecords", map[string]any{"selection": token, "select": []string{"2"}}, nil)).
+		AssertOK().AssertJSONPath("result.recordSelection.count", 2)
+	request := call("projects.toolbarActions.archive", "action", nil, nil)
+	for _, change := range []map[string]any{{"cursor": first.NextCursor}, {"perPage": 3}} {
+		change["selection"] = token
+		actor.PostJSON(methodsURL, call("projects", "getRecords", change, nil)).AssertOK().AssertJSONMissingPath("result.recordSelection")
+		change["component"] = "projects"
+		request["table"] = change
+		actor.PostJSON(methodsURL, request).AssertConflict()
+	}
+	request["table"] = map[string]any{"component": "other", "selection": token}
+	actor.PostJSON(methodsURL, request).AssertNotFound()
+	request["component"] = "other.toolbarActions.archive"
+	actor.PostJSON(methodsURL, request).AssertConflict()
+	request["component"] = "projects.toolbarActions.archive"
+	request["table"] = map[string]any{"component": "projects", "selection": token}
+	// An unrelated URL parameter is not a tab on this table.
+	actor.PostJSON(methodsURL+"?tab=other", call("projects", "getRecords", map[string]any{"selection": token}, nil)).
+		AssertOK().AssertJSONPath("result.recordSelection.token", token)
+	client.ActingAs(&projectUser{ID: 2}).PostJSON(methodsURL, request).AssertConflict()
+	actor.Travel(59*time.Minute).PostJSON(methodsURL, request).AssertOK().AssertJSONPath("result.bulkResults", []filament.BulkActionResult{{Key: "1", Status: "completed"}})
+	actor.Travel(2*time.Minute).PostJSON(methodsURL, request).AssertConflict()
+	actor.PostJSON(methodsURL, call("projects", "getRecords", map[string]any{"selection": token, "select": []string{"2"}}, nil)).AssertUnprocessable().AssertInvalid("arguments.selection")
+}

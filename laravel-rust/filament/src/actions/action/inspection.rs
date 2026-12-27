@@ -18,19 +18,18 @@ pub(crate) struct ActionExposure {
 
 impl Action {
     /// Describes the restrictions each interface applies to this registered action, without
-    /// running it. `ui` holds the pages that place it, and `policy` the resource policy that a
-    /// built-in action checks on every interface.
+    /// running it. `ui` holds the pages that place it and the settings of each placement, and
+    /// `policy` the resource policy that a built-in action checks on every interface.
     pub(crate) async fn inspection_facts(
         &self,
         inspector: &Inspector,
-        ui: Option<Value>,
+        ui: Option<(Value, Vec<Arc<Self>>)>,
         api: Option<ActionExposure>,
         policy: Option<Value>,
         has_read_identifier: bool,
     ) -> Map<String, Value> {
         let mut facts = Map::new();
         facts.insert("handler".to_owned(), self.handler_fact());
-        let retries = if self.retryable { fixed(true) } else { none() };
         let approval = match &self.approval {
             None => none(),
             Some(rule) if rule.direct => dynamic("authorize_direct_run_using() callback", None),
@@ -42,36 +41,36 @@ impl Action {
             facts.insert("approvalPanels".to_owned(), json!(rule.shared_panels));
         }
 
-        if let Some(Value::Object(mut ui)) = ui {
-            ui.insert("authorize".to_owned(), self.authorize_fact(inspector).await);
+        if let Some((Value::Object(mut ui), placements)) = ui {
+            let mut settings = Map::new();
+            for placement in &placements {
+                for (name, fact) in placement.placement_facts(inspector).await {
+                    match settings.get_mut(name) {
+                        Some(known) if *known != fact => {
+                            let differs =
+                                unknown("The action has different settings across placements.");
+                            *known = if name == "fields" {
+                                json!({ "*": differs })
+                            } else {
+                                differs
+                            };
+                        }
+                        Some(_) => {}
+                        None => drop(settings.insert(name.to_owned(), fact)),
+                    }
+                }
+            }
+            let mut setting = |name: &str| settings.remove(name).unwrap_or_else(none);
+            ui.insert("authorize".to_owned(), setting("authorize"));
             if let Some(policy) = &policy {
                 ui.insert("policy".to_owned(), policy.clone());
             }
-            ui.insert(
-                "hidden".to_owned(),
-                inspector.setting(&self.component.hidden, "hidden").await,
-            );
-            ui.insert(
-                "disabled".to_owned(),
-                inspector
-                    .setting(&self.component.disabled, "disabled")
-                    .await,
-            );
-            ui.insert(
-                "confirmation".to_owned(),
-                self.confirmation_fact(inspector).await,
-            );
+            ui.insert("hidden".to_owned(), setting("hidden"));
+            ui.insert("disabled".to_owned(), setting("disabled"));
+            ui.insert("confirmation".to_owned(), setting("confirmation"));
+            // The handler applies these to every placement.
             ui.insert("approval".to_owned(), approval.clone());
-            ui.insert(
-                "rateLimit".to_owned(),
-                self.lifecycle
-                    .limit
-                    .as_ref()
-                    .map_or_else(none, |(_, limit)| match window(limit) {
-                        Some(window) => fixed(window),
-                        None => unknown("Filament can't tell what the rate limit allows."),
-                    }),
-            );
+            ui.insert("rateLimit".to_owned(), setting("rateLimit"));
             ui.insert(
                 "readIdentifier".to_owned(),
                 if self.requires_read_identifier {
@@ -80,10 +79,11 @@ impl Action {
                     none()
                 },
             );
-            ui.insert("retries".to_owned(), retries.clone());
-            let fields = self.field_facts(inspector).await;
-            if !fields.is_empty() {
-                ui.insert("fields".to_owned(), Value::Object(fields));
+            ui.insert("retries".to_owned(), setting("retries"));
+            if let Some(fields) = settings.remove("fields")
+                && fields.as_object().is_some_and(|fields| !fields.is_empty())
+            {
+                ui.insert("fields".to_owned(), fields);
             }
             facts.insert("ui".to_owned(), Value::Object(ui));
         }
@@ -114,7 +114,7 @@ impl Action {
                     none()
                 },
             );
-            api.insert("retries".to_owned(), retries);
+            api.insert("retries".to_owned(), self.retries_fact());
             if let Some(results) = exposure.results {
                 api.insert(
                     "results".to_owned(),
@@ -127,6 +127,39 @@ impl Action {
             facts.insert("api".to_owned(), Value::Object(api));
         }
         facts
+    }
+
+    /// The settings one placement applies before it calls the handler.
+    async fn placement_facts(&self, inspector: &Inspector) -> [(&'static str, Value); 7] {
+        let rate_limit =
+            self.lifecycle
+                .limit
+                .as_ref()
+                .map_or_else(none, |(_, limit)| match window(limit) {
+                    Some(window) => fixed(window),
+                    None => unknown("Filament can't tell what the rate limit allows."),
+                });
+        [
+            ("authorize", self.authorize_fact(inspector).await),
+            (
+                "hidden",
+                inspector.setting(&self.component.hidden, "hidden").await,
+            ),
+            (
+                "disabled",
+                inspector
+                    .setting(&self.component.disabled, "disabled")
+                    .await,
+            ),
+            ("confirmation", self.confirmation_fact(inspector).await),
+            ("rateLimit", rate_limit),
+            ("retries", self.retries_fact()),
+            ("fields", Value::Object(self.field_facts(inspector).await)),
+        ]
+    }
+
+    fn retries_fact(&self) -> Value {
+        if self.retryable { fixed(true) } else { none() }
     }
 
     fn handler_fact(&self) -> Value {

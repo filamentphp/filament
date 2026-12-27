@@ -24,6 +24,7 @@ use Filament\Schemas\Slot;
 use Filament\Schemas\Tree;
 use Filament\Subject\SubjectScope;
 use Filament\Tables\Columns\Column;
+use Filament\Tables\Table;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Container\BindingResolutionException;
 use Illuminate\Contracts\Container\ContextualAttribute;
@@ -262,6 +263,7 @@ class Context
 
     /**
      * @return array<string, mixed>
+     *
      * @internal
      */
     public function getArguments(): array
@@ -324,6 +326,25 @@ class Context
     public function getContainer(): string
     {
         return $this->container;
+    }
+
+    /** @internal */
+    public function getTable(): Table
+    {
+        $table = $this->wireRequest->table ?? null;
+        $child = null;
+
+        foreach (array_reverse($this->resolvedComponent->ancestors ?? []) as $ancestor) {
+            if ($ancestor->component instanceof Table) {
+                abort_unless($child instanceof Slot && $child->getKey() === 'toolbarActions' && $table instanceof stdClass && $ancestor->key === ($table->component ?? null), 404);
+
+                return $ancestor->component;
+            }
+
+            $child = $ancestor->component;
+        }
+
+        throw new LogicException('A bulk action needs a table.');
     }
 
     /**

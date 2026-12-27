@@ -419,6 +419,7 @@ func nestedRequest(value any) (*methodRequest, error) {
 		return nil, badSurfaceArguments()
 	}
 	request := &methodRequest{Component: component, Method: method, State: state, Arguments: arguments}
+	request.Table, _ = input["table"].(map[string]any)
 	if raw, exists := input["form"]; exists && raw != nil {
 		form, ok := raw.(string)
 		if !ok || len(form) > maxNameBytes {

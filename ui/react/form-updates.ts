@@ -6,6 +6,7 @@ import type {
 } from '../core/contract'
 import { sameValue } from '../core/expression'
 import { ownValue } from '../core/object'
+import type { FormTransport } from './form'
 import { editItems, isCollection, type ItemEdit } from './local-items'
 import {
     isMethodResponse,
@@ -307,6 +308,7 @@ export interface FormUpdatesOptions {
         request: WriteRequest,
         signal: AbortSignal,
         repeat?: boolean,
+        transport?: FormTransport,
     ) => Promise<MethodResponse<unknown>>
     /** Reports a failed request. */
     failed: (error: unknown) => void
@@ -343,6 +345,7 @@ export type MethodGuard = (values: Record<string, FormValue>) => boolean
 
 export interface WriteOptions {
     edit?: ItemEdit
+    transport?: FormTransport
     signal?: AbortSignal
     /** The initiating control disappeared after dispatch, including during the accepted render. */
     onDetached?: (response: MethodResponse) => void
@@ -811,6 +814,7 @@ export class FormUpdates {
             canStart,
             isCurrent,
             appendTo,
+            transport,
         }: WriteOptions & { batch?: number } = {},
     ): Promise<MethodResponse<unknown> | null> {
         const schema = call.component && this.options.schema?.()
@@ -878,6 +882,7 @@ export class FormUpdates {
                         schema === this.options.schema?.()
                         ? { edit, schema }
                         : undefined,
+                    transport,
                 )
             })
             .finally(() => release?.())
@@ -892,6 +897,7 @@ export class FormUpdates {
         isCurrent?: MethodGuard,
         onDetached?: WriteOptions['onDetached'],
         local?: { edit: ItemEdit; schema: SchemaComponent[] },
+        transport?: FormTransport,
     ): Promise<MethodResponse<unknown> | null> {
         this.destroyed.signal.throwIfAborted()
         signal?.throwIfAborted()
@@ -1023,6 +1029,7 @@ export class FormUpdates {
                 },
                 controller.signal,
                 !!repeat,
+                transport,
             )
             // Applying an incomplete owner render could remove the editor
             // before it can warn that the save wasn't confirmed.
@@ -1458,6 +1465,8 @@ export function failureMessage(error: unknown): string {
     }
 
     if (error instanceof MethodError) {
+        if (error.displayMessage) return error.displayMessage
+
         if (error.csrfTokenMismatch) {
             return 'This page has expired. Reload it to continue.'
         }

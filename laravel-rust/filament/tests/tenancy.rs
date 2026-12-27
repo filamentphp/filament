@@ -8,8 +8,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use filament::actions::{
-    Action, ActionFailed, Approval, ApprovalContext, ApprovalRounds, Approvals, DeleteAction,
-    StaleRecord,
+    Action, ActionFailed, Approval, ApprovalContext, ApprovalRounds, Approvals, BulkAction,
+    DeleteAction, StaleRecord,
 };
 use filament::forms::{FileUpload, Form, Repeater, Select, TextInput};
 use filament::history::Tracking;
@@ -24,6 +24,7 @@ use filament::schemas::{Method, Section, Text, Timeline};
 use filament::tables::{PaginationMode, Table, TextColumn};
 use filament::{Context, HasTenants, History, Page, Panel, Realtime, Schema, Subject, Upload};
 use laravel::auth::Access;
+use laravel::cache::{self, MemoryStore};
 use laravel::config::broadcasting::Reverb;
 use laravel::db::{self, Builder, Direction, values};
 use laravel::hash::PasswordHash;
@@ -3025,6 +3026,224 @@ async fn serves_the_resource_api_and_its_open_api_document_under_the_tenant_rout
         paths["/api/app/{tenant}/projects"]["get"]["parameters"][0],
         json!({"name": "tenant", "in": "path", "required": true, "schema": {"type": "string"}})
     );
+}
+
+#[laravel::test]
+async fn table_selection_freezes_only_tenant_matches_and_rejects_replay_even_on_shared_tables()
+-> laravel::Result<()> {
+    async fn mark(_: &User, mut project: Project) -> laravel::Result<()> {
+        let name = format!("{}!", project.name);
+        update!(project { name: name }).await
+    }
+
+    let mark = Action::new("mark").record_handler(mark);
+    let action = BulkAction::new(&mark);
+    let table = move |table: Table<User>| {
+        table
+            .columns([TextColumn::new(Project::sponsor_id)])
+            .paginated([1])
+            .pagination_mode(PaginationMode::Cursor)
+            .toolbar_actions([action.clone()])
+    };
+    let owned = Resource::<_, User>::new(Project::query)
+        .actions([&mark])
+        .table(table.clone());
+    let shared = Resource::<_, User>::new(Project::query)
+        .slug("catalogue")
+        .scope_to_tenant(false)
+        .actions([&mark])
+        .table(table);
+    let page = Page::new("projects").content([owned.get_table(), shared.get_table()]);
+    let app = app([panel().resources([owned, shared]).pages([page])]);
+    app.scope(async || {
+        let cases = seed_projects().await?;
+        let visits = &cases["visits"];
+        for (visit, other) in [(&visits[0], &visits[1]), (&visits[1], &visits[0])] {
+            let url = methods_url(&app, visit["path"].as_str().unwrap()).await;
+            let other_url = methods_url(&app, other["path"].as_str().unwrap()).await;
+            for component in ["projects", "catalogue"] {
+                let keys = if component == "projects" {
+                    visit["projects"].as_array().unwrap().clone()
+                } else {
+                    cases["projects"].as_array().unwrap().iter().map(|row| row["id"].clone()).collect()
+                };
+                let result = app.post(&url).acting_as(&member())
+                    .json(common::call(component, "getRecords", json!({"selectAll":true}), json!({})))
+                    .await.assert_ok().assert_json_missing_path("result.total")
+                    .assert_json_path("result.recordSelection.count", keys.len()).json();
+                let action = json!({
+                    "component":format!("{component}.toolbarActions.mark"), "method":"action",
+                    "table":{"component":component,"selection":result["result"]["recordSelection"]["token"]},
+                });
+                app.post(&other_url).acting_as(&member()).json(&action).await.assert_status(409);
+                let expected: Vec<_> = keys.iter().map(|id| json!({"key":id.to_string(), "status":"completed"})).collect();
+                app.post(&url).acting_as(&member()).json(action).await.assert_ok().assert_json_path("result.bulkResults", json!(expected));
+            }
+        }
+        for project in cases["projects"].as_array().unwrap() {
+            assert_eq!(Project::find_or_fail(project["id"].as_u64().unwrap()).await?.name, "Launch!!!");
+        }
+        Ok(())
+    }).await
+}
+
+fn tabbed_catalogue(keep: bool, tabs: Vec<(&str, ListTab)>) -> Resource<Project, User> {
+    // The first write takes the next selected record out of the named list and the tab condition.
+    async fn mark(_: &User, project: Project) -> laravel::Result<()> {
+        if project.id == 11 {
+            db::table("projects")
+                .filter(db::col("id").eq(12))
+                .update(values! { name: "Moved", sponsor_id: 9 })
+                .await?;
+        }
+        Ok(())
+    }
+
+    let mark = Action::new("mark").record_handler(mark);
+    let action = BulkAction::new(&mark);
+    Resource::<_, User>::new(Project::query)
+        .slug("catalogue")
+        .scope_to_tenant(false)
+        .actions([&mark])
+        .table(move |table| {
+            table
+                .columns([TextColumn::new(Project::sponsor_id)])
+                .toolbar_actions([action.clone()])
+                .deselect_all_records_when_filtered(!keep)
+        })
+        .lists([(
+            "launch",
+            RecordList::new().filter(Project::name.eq("Launch")),
+        )])
+        .pages([("tabbed", ListRecords::route("/tabbed").tabs(tabs))])
+}
+
+#[laravel::test]
+async fn table_selection_follows_the_resolved_tab_and_rechecks_its_list_and_condition_for_each_record()
+-> laravel::Result<()> {
+    for (keep, tab) in [false, true]
+        .into_iter()
+        .flat_map(|keep| [(keep, "launch"), (keep, "sponsored")])
+    {
+        let tabs = vec![
+            ("all", ListTab::new()),
+            ("launch", ListTab::new().list("launch")),
+            (
+                "sponsored",
+                ListTab::new().filter(Project::sponsor_id.lt(3)),
+            ),
+        ];
+        let app = app([panel().resources([tabbed_catalogue(keep, tabs)])]);
+        app.scope(async || {
+            seed_projects().await?;
+            db::table("projects")
+                .filter(db::col("id").eq(13))
+                .update(values! { name: "Other" })
+                .await
+        })
+        .await?;
+        let url = methods_url(&app, "/app/north/catalogue/tabbed").await;
+        let read = |arguments| {
+            app.post(&url).acting_as(&member()).json(common::call(
+                "catalogue",
+                "getRecords",
+                arguments,
+                json!({}),
+            ))
+        };
+        let run = |table: Value| {
+            app.post(&url).acting_as(&member()).json(json!({
+                "component":"catalogue.toolbarActions.mark", "method":"action", "table":table,
+            }))
+        };
+
+        let selected = read(json!({"tab":tab, "selectAll":true}))
+            .await
+            .assert_ok()
+            .assert_json_path("result.recordSelection.count", 2)
+            .json();
+        let token = &selected["result"]["recordSelection"]["token"];
+        read(json!({"tab":tab, "selection":token}))
+            .await
+            .assert_ok()
+            .assert_json_path("result.recordSelection.token", token.clone());
+
+        read(json!({"tab":"all", "selection":token}))
+            .await
+            .assert_ok()
+            .assert_json_missing_path("result.recordSelection");
+        run(json!({"component":"catalogue", "tab":"all", "selection":token}))
+            .await
+            .assert_status(409);
+
+        run(json!({"component":"catalogue", "tab":tab, "selection":token}))
+            .await
+            .assert_ok()
+            .assert_json_path(
+                "result.bulkResults",
+                json!([{"key":"11","status":"completed"}, {"key":"12","status":"rejected"}]),
+            );
+    }
+    Ok(())
+}
+
+#[laravel::test]
+async fn table_selection_tokens_follow_their_own_tab_and_list_across_tab_changes()
+-> laravel::Result<()> {
+    let store = MemoryStore::default();
+    let sponsored = || ListTab::new().filter(Project::sponsor_id.lt(3));
+    let mut tokens = Value::Null;
+    for tabs in [
+        vec![
+            ("mine", ListTab::new().list("launch")),
+            ("team", ListTab::new()),
+            ("sponsored", sponsored()),
+        ],
+        // The same lists in the same order, with the keys of the first two tabs exchanged.
+        vec![
+            ("team", ListTab::new().list("launch")),
+            ("mine", ListTab::new()),
+            ("sponsored", sponsored()),
+            ("added", ListTab::new().list("launch")),
+        ],
+    ] {
+        let app = app([panel().resources([tabbed_catalogue(false, tabs)])]);
+        app.scope(async || {
+            let manager = cache::manager();
+            manager.add_store(manager.default_store_name().to_owned(), store.clone());
+            seed_projects().await
+        })
+        .await?;
+        let url = methods_url(&app, "/app/north/catalogue/tabbed").await;
+        let read = |arguments| {
+            app.post(&url).acting_as(&member()).json(common::call(
+                "catalogue:launch",
+                "getRecords",
+                arguments,
+                json!({}),
+            ))
+        };
+        if tokens.is_null() {
+            for tab in ["mine", "sponsored"] {
+                let selected = read(json!({"tab":tab, "selectAll":true}))
+                    .await
+                    .assert_ok()
+                    .json();
+                tokens[tab] = selected["result"]["recordSelection"]["token"].clone();
+            }
+            continue;
+        }
+        let read = |tab| read(json!({"tab":tab, "selection":tokens[tab]}));
+        read("sponsored")
+            .await
+            .assert_ok()
+            .assert_json_path("result.recordSelection.token", tokens["sponsored"].clone());
+        read("mine")
+            .await
+            .assert_ok()
+            .assert_json_missing_path("result.recordSelection");
+    }
+    Ok(())
 }
 
 #[laravel::test]
