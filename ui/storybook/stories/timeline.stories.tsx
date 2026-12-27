@@ -282,8 +282,8 @@ const reviewServer: Server = ({ method, arguments: input }) => {
                         },
                     ),
                     slot('footer', [
-                        button('Cancel', { close: true, color: 'gray' }),
                         button('Approve and apply', { submit: 'approval' }),
+                        button('Cancel', { close: true, color: 'gray' }),
                     ]),
                 ],
             },

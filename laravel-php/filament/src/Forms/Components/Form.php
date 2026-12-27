@@ -56,6 +56,8 @@ class Form extends Component
 
     protected ?Closure $submitActionUsing = null;
 
+    protected ?Closure $claimSubmissionUsing = null;
+
     protected ?Closure $formHook = null;
 
     protected ?ModelPersistence $persistence = null;
@@ -171,6 +173,10 @@ class Form extends Component
 
         if ($this->shouldSubmitDirectly() && $this->shouldProtectAgainstConflicts()) {
             throw new LogicException('A form cannot combine `submitDirectly()` with `protectAgainstConflicts()`.');
+        }
+
+        if ($this->shouldSubmitDirectly() && $this->claimSubmissionUsing !== null) {
+            throw new LogicException('A create page form requires a request ID and cannot use `submitDirectly()`.');
         }
 
         if (isset($this->methods['submit']) || isset($this->methods['afterStateUpdated'])) {
@@ -294,6 +300,14 @@ class Form extends Component
     {
         $this->submitActionUsing = $callback;
         $this->formHook = $formHook ?? $this->formHook;
+
+        return $this;
+    }
+
+    /** @internal */
+    public function claimSubmissionUsing(Closure $callback): static
+    {
+        $this->claimSubmissionUsing = $callback;
 
         return $this;
     }
@@ -448,6 +462,10 @@ class Form extends Component
         $surfaces = $this->renderOwnSurfaces($context, $state, $tree);
         $visible = $tree->flat($context, $state);
         $props = ['state' => (object) $visible, 'submitActionLabel' => $label];
+
+        if ($this->claimSubmissionUsing !== null) {
+            $props['requiresRequestId'] = true;
+        }
 
         $notifications = [
             'successNotification' => $this->successNotification ?? ($this->shouldSubmitDirectly() ? null : ['title' => 'Saved']),
@@ -2068,6 +2086,16 @@ class Form extends Component
         $collections = [];
         $submittedLocations = [];
         $isSubmitting = $validateOnly === null && ($this->submitUsing !== null || $this->submitActionUsing !== null || $this->persistence !== null);
+        $receipt = null;
+
+        // Replays must not transform values or store uploads a second time.
+        if ($isSubmitting && $this->claimSubmissionUsing !== null) {
+            $receipt = ($this->claimSubmissionUsing)($input, $arguments);
+
+            if ($receipt === null) {
+                return [];
+            }
+        }
 
         foreach ($submitted as [$entry, $value]) {
             if ($this->persistence !== null || $this->submitActionUsing !== null || $afterSubmit !== null) {
@@ -2170,7 +2198,7 @@ class Form extends Component
 
                 if ($this->submitActionUsing !== null) {
                     $this->formHook?->__invoke('afterFormValidated', $writing);
-                    $submittedResult = ($this->submitActionUsing)($writing->withArguments($arguments, merge: true), $state, $tree, $submittedLocations);
+                    $submittedResult = ($this->submitActionUsing)($writing->withArguments($arguments, merge: true), $state, $tree, $submittedLocations, $receipt);
                 } elseif ($this->persistence !== null) {
                     // The signed-in user submitted this form.
                     $this->getPersistence($writing)?->save($writing, $state, $tree, $submittedLocations, Change::make('panel')->performedBy(Context::currentUser()));

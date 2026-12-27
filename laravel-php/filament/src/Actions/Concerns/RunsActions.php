@@ -3,6 +3,7 @@
 namespace Filament\Actions\Concerns;
 
 use Closure;
+use Filament\Actions\ActionFailed;
 use Filament\Actions\ActionInterrupted;
 use Filament\Actions\ActionReceipt;
 use Filament\Actions\ActionReceipts;
@@ -39,6 +40,8 @@ trait RunsActions
     protected bool $validatesParentForm = false;
 
     protected ?ActionInterrupted $feedback = null;
+
+    protected ?ActionReceipt $formReceipt = null;
 
     private ?Throwable $rejection = null;
 
@@ -214,6 +217,31 @@ trait RunsActions
         return $this->executeChecked($context, $arguments, $data);
     }
 
+    /** @param array<array-key, mixed> $data */
+    protected function claimPageReceipt(int | string | null $target, array $data, mixed $requestId, ?string $identifier = null, ?string $approvalId = null): ?ActionReceipt
+    {
+        if (! is_string($requestId)) {
+            abort(422);
+        }
+
+        [$receipt, $fresh] = $this->claimReceipt($target, $data, $requestId, $identifier, approvalId: $approvalId);
+
+        if ($fresh) {
+            return $receipt;
+        }
+
+        $outcome = $this->result($requestId)->outcome;
+
+        return match ($outcome) {
+            'success' => null,
+            'accepted' => throw new ActionInterrupted('accepted', false, requestId: $requestId),
+            'halt', 'cancel' => throw new ActionInterrupted($outcome, false),
+            'failure' => throw new ActionInterrupted('failure', false, 'The action did not complete.'),
+            'partialSuccess' => throw new ActionInterrupted('partialSuccess', false, 'The action completed in part.'),
+            default => throw new ActionInterrupted('unknown', false, 'Check the result before continuing.'),
+        };
+    }
+
     /**
      * @param  array<string, mixed>  $arguments
      * @param  array<array-key, mixed>  $data
@@ -271,19 +299,10 @@ trait RunsActions
             }
 
             $target = $action->pageActionKey($context);
-            [$receipt, $fresh] = $action->claimReceipt($target, $data, $requestId, $identifier, approvalId: $approvalId);
+            $receipt = $this->formReceipt ?? $action->claimPageReceipt($target, $data, $requestId, $identifier, $approvalId);
 
-            if (! $fresh) {
-                $outcome = $action->result($requestId)->outcome;
-
-                return match ($outcome) {
-                    'success' => null,
-                    'accepted' => throw new ActionInterrupted('accepted', false, requestId: $requestId),
-                    'halt', 'cancel' => throw new ActionInterrupted($outcome, false),
-                    'failure' => throw new ActionInterrupted('failure', false, 'The action did not complete.'),
-                    'partialSuccess' => throw new ActionInterrupted('partialSuccess', false, 'The action completed in part.'),
-                    default => throw new ActionInterrupted('unknown', false, 'Check the result before continuing.'),
-                };
+            if ($receipt === null) {
+                return null;
             }
         }
 
@@ -332,13 +351,20 @@ trait RunsActions
                 } else {
                     $result = $run($action);
                 }
-            } catch (StaleRecord $exception) {
-                if ($started || $receipt === null) {
+            } catch (ActionFailed | StaleRecord $exception) {
+                if ($exception instanceof StaleRecord && ($started || $receipt === null)) {
                     throw $exception;
                 }
 
-                app(ActionReceipts::class)->settle($receipt->id, 'failure');
-                $receipt = null;
+                if ($exception instanceof ActionFailed && ! $action instanceof ResourceAction) {
+                    throw $exception;
+                }
+
+                if ($receipt !== null) {
+                    app(ActionReceipts::class)->settle($receipt->id, 'failure');
+                    $receipt = null;
+                }
+
                 $result = new ActionInterrupted('failure', true, $exception->getMessage());
             } catch (ActionInterrupted $interruption) {
                 if ($interruption->outcome === 'unknown' && $handlerResult instanceof ActionReceipt && $handlerResult->outcome === 'accepted') {

@@ -209,6 +209,7 @@ export function Action({
     const enclosingForm = useFieldState()
     const methods = useComponentMethod(action?.component ?? componentKey)
     const [pending, setPending] = useState(false)
+    const [submitting, setSubmitting] = useState(false)
     const [validating, setValidating] = useState(false)
     const validation = useRef<AbortController | null>(null)
     const blockAddress = submissionBlockKey(address, operation)
@@ -247,12 +248,10 @@ export function Action({
     const targetKey = formKey ?? refreshKey
     const primary =
         (scope.modalLabels || scope.footerForm) && address === 'footer.submit'
-    const saving =
-        formKey &&
-        formKey === enclosingForm?.componentKey &&
-        enclosingForm.submitting
+    const saving = submitting || (!!submit && pending)
     const blocked =
         disabled ||
+        submitting ||
         operation.disabled ||
         !!block ||
         (submit && !formKey && scope.submitBlocked) ||
@@ -470,6 +469,7 @@ export function Action({
                         arguments: supplied,
                         resetFormAfterSubmit,
                         trigger,
+                        setSubmitting,
                         // Re-enter the same action, including any confirmation. A menu
                         // item has no persistent trigger, so let the user reopen it.
                         retry:
@@ -855,7 +855,7 @@ export function Action({
             badge,
             badgeColor,
         },
-        { text, color: buttonColor, inMenu: Boolean(group) },
+        { text, color: buttonColor, inMenu: Boolean(group), loading: saving },
     )
     const attributes = {
         ...actionAttributes(extraAttributes),
@@ -867,6 +867,7 @@ export function Action({
         variant: look.variant,
         className: [
             look.className,
+            saving && 'fi-loading',
             extraAttributes?.class,
             scope.className,
             scoped?.className,
@@ -877,12 +878,12 @@ export function Action({
         focusableWhenDisabled:
             pending ||
             validating ||
-            Boolean(saving) ||
+            submitting ||
             Boolean(operation.busy) ||
             Boolean(scope.toolbar),
         'aria-label':
             scope.content === undefined ? withBadge(name, badge) : undefined,
-        'aria-busy': pending || validating || saving || undefined,
+        'aria-busy': pending || validating || submitting || undefined,
         'aria-haspopup': surface ? ('dialog' as const) : undefined,
         'data-fi-action': address || undefined,
         'data-fi-surface-close': close ? '' : undefined,

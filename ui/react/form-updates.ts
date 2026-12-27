@@ -67,6 +67,7 @@ export interface WriteRequest {
 type Call = Pick<WriteRequest, 'component' | 'method' | 'arguments'> & {
     repeat?: NonNullable<MethodResponse['submitted']> & {
         retain: string[]
+        useFreshDefaults?: boolean
         surfaces?: MethodResponse['surfaces']
     }
 }
@@ -232,7 +233,7 @@ function resetSubmission(
     }
 }
 
-function isSubmitResponse(response: MethodResponse | null) {
+export function isSubmitResponse(response: MethodResponse | null) {
     if (!isMethodResponse(response)) return false
     if (
         Array.isArray(response.conflict?.fields) ||
@@ -1172,7 +1173,13 @@ export class FormUpdates {
             const reset =
                 repeat && response.submitted && this.editBaseline === undefined
                     ? resetSubmission(
-                          repeat,
+                          repeat.useFreshDefaults
+                              ? {
+                                    ...response.submitted,
+                                    retain: repeat.retain,
+                                    surfaces: response.surfaces,
+                                }
+                              : repeat,
                           sent,
                           currentSchema ?? repeat.schema,
                           response.submitted.schema,

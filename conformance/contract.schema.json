@@ -6948,6 +6948,11 @@
                     "const": true,
                     "description": "Send named controls only on submit, with the encoded form key in `X-Filament-Form`."
                 },
+                "requiresRequestId": {
+                    "type": "boolean",
+                    "const": true,
+                    "description": "Send a fresh `arguments.requestId` for each intentional submission."
+                },
                 "localItems": {
                     "$ref": "#/definitions/LocalItems",
                     "description": "Absent when structural edits need a server render."

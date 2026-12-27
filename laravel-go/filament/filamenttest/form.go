@@ -7,6 +7,8 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+
+	"go.laravel.com/str"
 )
 
 // FillForm changes editable fields in key order, sending live changes immediately.
@@ -238,6 +240,9 @@ func (p *TestPage) call(mounted *mountedAction, current *form, key, method strin
 	if current != nil {
 		body["state"] = current.state
 		if mode == write {
+			if method == "submit" && current.Props["requiresRequestId"] == true {
+				arguments["requestId"] = str.UUID()
+			}
 			if len(current.updated) != 0 {
 				body["updated"], body["old"] = current.updated, current.old
 			}

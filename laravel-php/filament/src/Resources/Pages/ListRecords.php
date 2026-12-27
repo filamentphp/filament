@@ -2,6 +2,8 @@
 
 namespace Filament\Resources\Pages;
 
+use Filament\Actions\ActionTrigger;
+use Filament\Actions\CreateAction;
 use Filament\Schema;
 use Filament\Tables\Table;
 use LogicException;
@@ -42,6 +44,14 @@ class ListRecords extends Page
     public function getTitle(): string
     {
         return filled($this->title) ? $this->title : $this->getResource()->getTitleCasePluralModelLabel();
+    }
+
+    protected function getHeaderActionsForSchema(): array
+    {
+        return array_map(
+            fn (ActionTrigger $action): ActionTrigger => $action instanceof CreateAction ? $action->forListPage($this->getResource()) : $action,
+            $this->getHeaderActions(),
+        );
     }
 
     public function configureContent(Schema $schema): Schema

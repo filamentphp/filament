@@ -19,6 +19,7 @@ use Filament\Resources\Resource;
 use Filament\Schema;
 use Filament\Schemas\Tree;
 use Filament\Subject\SubjectScope;
+use Illuminate\Database\Connection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\QueryException;
 use LogicException;
@@ -88,7 +89,7 @@ trait SavesRecords
 
     public function successRedirectUrl(string | Expression | Closure | null $url): static
     {
-        $this->redirect = $url;
+        $this->redirect = $url ?? '';
 
         return $this;
     }
@@ -152,13 +153,24 @@ trait SavesRecords
     }
 
     /** @param array<string, true> $submitted */
-    private function submitForm(Context $context, FormState $source, Tree $tree, array $submitted): Closure
+    private function submitForm(Context $context, FormState $source, Tree $tree, array $submitted, ?ActionReceipt $receipt): Closure
     {
         $action = clone $this;
+        $action->formReceipt = $receipt;
         $arguments = $context->getArguments();
         $another = $this->prepareRepeat($context);
         $action->submission = app(SaveRecord::class, compact('source', 'tree', 'submitted'));
-        $result = $action->execute($context, $arguments, $context->state->all());
+
+        try {
+            $result = $action->execute($context, $arguments, $context->state->all());
+        } catch (Throwable $exception) {
+            if ($action->submission->committed) {
+                throw new AfterSaveException('The record was saved but its action did not finish.', previous: $exception);
+            }
+
+            throw $exception;
+        }
+
         $record = $action->submission->record ?? null;
 
         if ($record !== null && $this->requiresRecordLock) {
@@ -265,7 +277,7 @@ trait SavesRecords
     private function saveRecord(Context $context, SaveRecord $submission, array $parameters, bool &$started): Model
     {
         $resource = $this->resource();
-        $connection = $resource->scopedQuery()->getConnection();
+        $connection = $resource->scopedQuery()->getModel()->getConnection();
         $parameters['model'] = $resource->getModel();
 
         if ($this->mutateDataUsing !== null) {
@@ -275,7 +287,15 @@ trait SavesRecords
         $started = true;
 
         try {
-            $result = $this->runInTransaction(function () use ($submission, $resource, $context, $parameters): Model {
+            $result = $this->runInTransaction(function () use ($submission, $resource, $context, $parameters, $connection): Model {
+                if ($this->formReceipt !== null) {
+                    // Laravel runs nested `afterCommit()` callbacks first. Mark the upload as saved
+                    // before a failing model callback can trigger the form's upload cleanup.
+                    $connection->transaction(static function (Connection $connection) use ($submission): void {
+                        $connection->afterCommit(static fn (): bool => $submission->committed = true);
+                    });
+                }
+
                 $record = $submission(
                     $resource,
                     $context,

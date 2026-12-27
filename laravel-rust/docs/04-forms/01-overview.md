@@ -574,7 +574,7 @@ For a [repeater](repeater), use positions in the list your handler receives, sta
 
 ### Adding a header and footer
 
-Use `header()` and `footer()` to add text, fields, [actions](../actions/overview) or other schema components above and below the form's fields. The submit button follows the footer content. To place Cancel beside Save, [align](#aligning-extra-content) the footer:
+Use `header()` and `footer()` to add text, fields, [actions](../actions/overview) or other schema components above and below the form's fields. The submit button follows the footer content unless you [align](#aligning-extra-content) a row of actions. In an action row, Save comes first at the start and last at the end:
 
 ```rust
 use filament::Schema;

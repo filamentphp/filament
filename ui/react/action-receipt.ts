@@ -6,6 +6,12 @@ import { unconfirmed, unknownOutcome } from './method-error'
 // Keep the submission blocked without presenting confirmed completion as an error.
 export const recovered = Symbol('recovered')
 
+export function actionRequestId() {
+    return Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
+        byte.toString(16).padStart(2, '0'),
+    ).join('')
+}
+
 export async function writeAction(
     methods: ReturnType<typeof useComponentMethod>,
     method: string,
@@ -16,10 +22,7 @@ export async function writeAction(
 
     const { signal } = options
     const modal = method === 'applySurface'
-    const requestId = Array.from(
-        crypto.getRandomValues(new Uint8Array(16)),
-        (byte) => byte.toString(16).padStart(2, '0'),
-    ).join('')
+    const requestId = actionRequestId()
     const input = modal
         ? { ...args, mount: { ...(args.mount as object), requestId } }
         : { ...args, requestId }

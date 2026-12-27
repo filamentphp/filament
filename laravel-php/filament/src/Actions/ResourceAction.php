@@ -172,8 +172,6 @@ abstract class ResourceAction extends Action
             return parent::execute($context, $arguments, $data);
         } catch (ModelNotFoundException) {
             throw new ActionInterrupted('failure', true, 'This record is no longer available.');
-        } catch (ActionFailed $exception) {
-            throw new ActionInterrupted('failure', true, $exception->getMessage());
         }
     }
 }

@@ -1281,6 +1281,8 @@ export interface FormProps {
     failureNotification?: Notification
     /** Send named controls only on submit, with the encoded form key in `X-Filament-Form`. */
     submitDirectly?: true
+    /** Send a fresh `arguments.requestId` for each intentional submission. */
+    requiresRequestId?: true
     /** Absent when structural edits need a server render. */
     localItems?: LocalItems
 }

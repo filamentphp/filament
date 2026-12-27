@@ -640,6 +640,10 @@ class TestPage
     {
         $this->actionRedirect = null;
         $old = $form === null ? [] : ($this->changes[$form] ?? []);
+        if ($method === 'submit' && $form !== null && ($this->forms[$form]['props']['requiresRequestId'] ?? false)) {
+            $arguments['requestId'] = bin2hex(random_bytes(16));
+        }
+
         $request = [
             'component' => $component,
             'method' => $method,

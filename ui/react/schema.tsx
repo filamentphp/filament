@@ -699,7 +699,7 @@ interface SchemaProps {
      * {@link dataMethods}, instead of a server-defined `methodsUrl`.
      */
     methods?: SchemaMethods
-    /** Controls the owner places after the components in the same layout. */
+    /** The form's submit action shares the footer's layout. */
     children?: ReactNode
     layout?: SchemaLayout
     list?: 'ul' | 'ol'
@@ -1101,6 +1101,15 @@ function SchemaContent({
         () => prepareSchema(schema),
         [schema],
     )
+    const actionsOnly =
+        !layout?.columns &&
+        items.every(({ component }) =>
+            ['button', 'action-group', 'footer-action'].includes(
+                component.type,
+            ),
+        )
+    const submitFirst = actionsOnly && layout?.alignment
+    const extra = children && <Item className="fi-sc-item">{children}</Item>
     const rendered = items.map(
         ({ component, key, body, slots: namedSlots, anchor }) => {
             const render: ComponentRenderer<unknown> | undefined =
@@ -1298,17 +1307,22 @@ function SchemaContent({
                 (children || rendered.some(Boolean)) && (
                     <Root
                         {...withAttributes(attributes, {
-                            className: `fi-sc${className ? ` ${className}` : ''}`,
+                            className: [
+                                'fi-sc',
+                                actionsOnly && 'fi-ac',
+                                className,
+                            ]
+                                .filter(Boolean)
+                                .join(' '),
                             'data-gap': layout?.gap,
                             'data-alignment': layout?.alignment,
                             'data-columns': layout?.columns && '',
                             style: layout?.columns && gridStyle(layout.columns),
                         })}
                     >
+                        {submitFirst && extra}
                         {rendered}
-                        {children && (
-                            <Item className="fi-sc-item">{children}</Item>
-                        )}
+                        {!submitFirst && extra}
                     </Root>
                 )
             )}

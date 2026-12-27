@@ -17,7 +17,7 @@ pub trait IntoHintAction<Kind> {
 
 impl<Item: Into<ActionGroupItem>> IntoHintAction<()> for Item {
     fn into_hint_action(self) -> Prop<Schema> {
-        Prop::fixed(Schema::new([self.into().0]))
+        Prop::fixed(Schema::new([self.into().into_component()]))
     }
 }
 
@@ -30,7 +30,11 @@ where
     fn into_hint_action(self) -> Prop<Schema> {
         Prop::from(move |context| {
             let future = self(context);
-            async move { future.await.map(|item| Schema::new([item.into().0])) }
+            async move {
+                future
+                    .await
+                    .map(|item| Schema::new([item.into().into_component()]))
+            }
         })
     }
 }

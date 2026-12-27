@@ -223,6 +223,9 @@ for (const slideOver of [false, true]) {
         await outer.getByRole('button', { name: 'Apply', exact: true }).click()
         await expect(outer.getByRole('textbox')).toBeDisabled()
         await expect(
+            outer.getByRole('button', { name: 'Apply', exact: true }),
+        ).toHaveAttribute('aria-busy', 'true')
+        await expect(
             outer.getByRole('button', { name: 'Cancel', exact: true }),
         ).toBeDisabled()
         await page.keyboard.press('Escape')
@@ -344,6 +347,30 @@ for (const status of [422, 500]) {
         assert.deepEqual(requests[2].state, { name: 'Pending parent' })
     })
 }
+
+test('an action footer can override the alignment of its modal', async (context) => {
+    const component = modalButton('settings.edit')
+    const modal = component.surfaces.modal
+    modal.props.alignment = 'start'
+    modal.content = surfaceContent({ name: 'Ada' }, [surfaceField()])
+    modal.content.schema[1].schemaLayout = { alignment: 'end' }
+    const page = await renderRepeater(context, undefined, {
+        state: {},
+        component,
+    })
+    await addTheme(page)
+    await page.getByRole('button', { name: 'Edit', exact: true }).click()
+    const dialog = page.getByRole('dialog')
+    const apply = await dialog
+        .getByRole('button', { name: 'Apply' })
+        .boundingBox()
+    const cancel = await dialog
+        .getByRole('button', { name: 'Cancel' })
+        .boundingBox()
+    const field = await dialog.getByRole('textbox').boundingBox()
+    expect(apply.x).toBeGreaterThan(cancel.x)
+    expect(apply.x + apply.width).toBeCloseTo(field.x + field.width, 0)
+})
 
 test('a custom footer submits the primary action form and exposes general rejection errors for retry', async (context) => {
     const component = modalButton('settings.edit')

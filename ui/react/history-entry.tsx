@@ -385,9 +385,6 @@ function Recovery({
                 )}
             </div>
             <div className="fi-modal-footer">
-                <DialogClose disabled={saving} render={<Button color="gray" />}>
-                    Cancel
-                </DialogClose>
                 {preview && fields.length > 0 && (
                     // An agent may preview. Only a person confirms: the token checks freshness.
                     <Button
@@ -398,6 +395,9 @@ function Recovery({
                         {action?.submit ?? 'Restore values'}
                     </Button>
                 )}
+                <DialogClose disabled={saving} render={<Button color="gray" />}>
+                    Cancel
+                </DialogClose>
             </div>
         </Modal>
     )

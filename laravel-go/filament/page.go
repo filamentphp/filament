@@ -24,6 +24,7 @@ type Page struct {
 	resourcePage         bool
 	name                 string
 	listRecords          bool
+	createRecord         bool
 	header               *Schema
 	headerActions        *Schema
 	title                string
@@ -255,7 +256,7 @@ func (p *Page) Content[V fixedSchemaContent](components V) *Page {
 
 func (p *Page) authorize(ctx context.Context) error {
 	if p.resource != nil {
-		if err := p.resource.AuthorizeViewAny(ctx); err != nil {
+		if err := p.authorizeResource(ctx); err != nil {
 			return err
 		}
 	}

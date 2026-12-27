@@ -108,7 +108,10 @@ impl<A> Table<A> {
         mut self,
         actions: impl IntoIterator<Item = impl Into<ActionGroupItem>>,
     ) -> Self {
-        self.selection.actions = actions.into_iter().map(|action| action.into().0).collect();
+        self.selection.actions = actions
+            .into_iter()
+            .map(|action| action.into().into_component())
+            .collect();
         self
     }
 

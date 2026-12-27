@@ -214,7 +214,10 @@ impl Modal {
         mut self,
         actions: impl IntoIterator<Item = impl Into<ActionGroupItem>>,
     ) -> Self {
-        self.extra_footer_actions = actions.into_iter().map(|item| item.into().0).collect();
+        self.extra_footer_actions = actions
+            .into_iter()
+            .map(|item| item.into().into_component())
+            .collect();
         self
     }
 
@@ -338,11 +341,11 @@ impl Modal {
             None
         };
         Schema::new(
-            cancel
+            submit
                 .into_iter()
                 .map(Component::from)
                 .chain(self.extra_footer_actions.iter().cloned())
-                .chain(submit.map(Component::from))
+                .chain(cancel.map(Component::from))
                 .collect::<Vec<_>>(),
         )
     }

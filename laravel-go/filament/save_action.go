@@ -70,12 +70,8 @@ func (a *Action) GetForm() *Form {
 
 		return button.saveForm(a.GetKey(), nil).SubmitActionLabel("Save changes")
 	}
-	form := a.saveForm(a.GetKey(), nil)
-	if another := a.GetCreateAnotherAction(); another != nil {
-		form.Footer(Start([]Component{another}))
-	}
 
-	return form.SubmitActionLabel("Create")
+	return a.inlineForm(nil)
 }
 
 // RunCreate validates the same form without a page and returns the saved
@@ -282,17 +278,14 @@ func (a *Action) saveForm(key string, owner *Context) *Form {
 	})
 }
 
-func (f *formSettings) submitSave(ctx *Context, source *FormState, declared []Component, request *methodRequest, response *methodResponse) error {
-	action := *f.saveAction
-	settings := action.save
+func (f *formSettings) checkSaveArguments(ctx *Context, request *methodRequest) error {
 	ctx.mount = maps.Clone(ctx.mount)
 	if ctx.mount == nil {
 		ctx.mount = map[string]any{}
 	}
 	maps.Copy(ctx.mount, request.Arguments)
-	another := action.create != nil && request.Arguments["another"] == true
-	if another {
-		allowed, err := action.create.another.Resolve(ctx)
+	if f.saveAction.create != nil && request.Arguments["another"] == true {
+		allowed, err := f.saveAction.create.another.Resolve(ctx)
 		if err != nil {
 			return err
 		}
@@ -300,6 +293,19 @@ func (f *formSettings) submitSave(ctx *Context, source *FormState, declared []Co
 			return errForbiddenSurface()
 		}
 	}
+
+	return nil
+}
+
+func (f *formSettings) submitSave(ctx *Context, source *FormState, declared []Component, request *methodRequest, response *methodResponse, attempt *actionAttempt) error {
+	action := *f.saveAction
+	settings := action.save
+	if attempt == nil {
+		if err := f.checkSaveArguments(ctx, request); err != nil {
+			return err
+		}
+	}
+	another := action.create != nil && request.Arguments["another"] == true
 	reconciled := copyState(ctx.State)
 	before := action.before
 	action.before = func(ctx *Context) error {
@@ -371,7 +377,13 @@ func (f *formSettings) submitSave(ctx *Context, source *FormState, declared []Co
 
 		return err
 	}
-	result, err := action.execute(ctx, nil)
+	var result any
+	var err error
+	if attempt == nil {
+		result, err = action.execute(ctx, nil)
+	} else {
+		result, err = action.executePrepared(ctx, nil, attempt, nil)
+	}
 	if err != nil {
 		return err
 	}

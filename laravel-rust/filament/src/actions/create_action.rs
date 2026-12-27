@@ -135,14 +135,13 @@ impl<M: Model> CreateAction<M> {
     /// # Errors
     /// Returns an error if this definition isn't registered on the resource.
     pub fn get_form<A: Authenticatable>(&self, resource: &Resource<M, A>) -> laravel::Result<Form> {
-        let mut form = self
-            .make_form(resource, self.action.name())?
-            .submit_action_label("Create");
+        let mut form = self.make_form(resource, self.action.name())?;
         self.action.fill_action_form(&mut form);
-        if let Some(another) = self.get_create_another_action() {
-            form = form.footer(Schema::start([another]));
-        }
-        Ok(form)
+        Ok(ActionForm::inline(
+            form,
+            self.get_create_another_action(),
+            None,
+        ))
     }
 
     /// Validates and saves data in the current request without rendering a form.

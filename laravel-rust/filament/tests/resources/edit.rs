@@ -164,6 +164,12 @@ async fn editing_the_page_record_rechecks_access_and_confirms_only_committed_sav
             assert_eq!(&props["state"]["name"], stored);
             assert!(props["editBaseline"].is_string());
             assert!(props.get("successNotification").is_none());
+            let footer = content["schema"][1]["schema"].as_array().unwrap();
+            assert_eq!(footer.len(), 2);
+            assert_eq!(footer[0]["key"], "footer.submit");
+            assert_eq!(footer[0]["props"]["submit"], true);
+            assert_eq!(footer[1]["key"], "footer.cancel");
+            assert_eq!(footer[1]["props"]["close"], true);
             if let Some(name) = case["concurrent"].as_str() {
                 Project::find_or_fail(1).await?.update().name(name).await?;
             }

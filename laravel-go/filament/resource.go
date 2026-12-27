@@ -33,6 +33,7 @@ type ResourceReader interface {
 	ActionSource
 	AuthorizeViewAny(ctx context.Context) error
 	CanViewAny(ctx context.Context) (bool, error)
+	AuthorizeCreate(ctx context.Context) error
 	HasPage(name string) bool
 	URL() *ResourceURL
 	Find(ctx context.Context, key any, only ...string) (*Record, error)

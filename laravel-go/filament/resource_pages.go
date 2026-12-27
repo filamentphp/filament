@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"go.laravel.com/auth"
 	"go.laravel.com/model"
 	"go.laravel.com/str"
 )
@@ -74,6 +75,14 @@ func (p *Page) GetTable[T any](resource *Resource[T]) *Table {
 	}
 
 	return table
+}
+
+// NewCreateRecord starts a resource page with the registered create action's form.
+func NewCreateRecord(path string) *Page {
+	page := NewResourcePage(path)
+	page.createRecord = true
+
+	return page
 }
 
 // ResourcePage returns the resource and registered page name, or nil and "" outside a resource page.
@@ -180,6 +189,43 @@ func (r *Resource[T]) pluralLabel() string {
 	return cmp.Or(r.pluralModelLabel, str.Plural(r.singularLabel()))
 }
 
+func (p *Page) authorizeResource(ctx context.Context) error {
+	if err := p.resource.AuthorizeViewAny(ctx); err != nil {
+		return err
+	}
+	if p.createRecord {
+		if auth.ID(ctx) == "" {
+			return auth.ErrUnauthenticated
+		}
+
+		return p.resource.AuthorizeCreate(ctx)
+	}
+
+	return nil
+}
+
+func (r *Resource[T]) listHeaderActions(header *Schema) *Schema {
+	if create := r.pages["create"]; create == nil || !create.createRecord || header == nil {
+		return header
+	}
+
+	header = header.snapshot()
+	for index, component := range header.components {
+		button, ok := component.(*Action)
+		if !ok || button.create == nil || button.isRegistered == nil || button.GetKey() != "create" ||
+			button.lookup.source != r || button.lookup.name != "create" {
+			continue
+		}
+		// Only this placement becomes a link. Keep the registered policy and trigger.
+		link := button.snapshot()
+		link.surfaces = nil
+		link.url = NewProp[string](func(ctx *Context) (string, error) { return r.URL().Page("create").Build(ctx) })
+		header.components[index] = link
+	}
+
+	return header
+}
+
 func (r *Resource[T]) resourcePages() ([]*Page, error) {
 	if len(r.pages) == 0 {
 		return nil, nil
@@ -204,8 +250,10 @@ func (r *Resource[T]) resourcePages() ([]*Page, error) {
 			return nil, fmt.Errorf("filament: invalid resource page path %q", page.slug)
 		}
 
-		if page.listRecords {
+		switch {
+		case page.listRecords:
 			page.title = cmp.Or(page.title, plural)
+			page.headerActions = r.listHeaderActions(page.headerActions)
 			if page.content == nil {
 				table, err := r.listPageTable(page.listTabs)
 				if err != nil {
@@ -213,7 +261,16 @@ func (r *Resource[T]) resourcePages() ([]*Page, error) {
 				}
 				page.content = NewSchema(table)
 			}
-		} else {
+		case page.createRecord:
+			page.title = cmp.Or(page.title, r.createTitle())
+			if page.content == nil {
+				form, err := r.GetFormContentComponent()
+				if err != nil {
+					return nil, err
+				}
+				page.content = NewSchema(form)
+			}
+		default:
 			page.title = cmp.Or(page.title, str.Headline(name))
 		}
 

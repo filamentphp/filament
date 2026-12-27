@@ -96,7 +96,7 @@ func (m *ModalBase[Self, Button]) FooterActions[V fixedSchemaContent](schema V) 
 	return m.self
 }
 
-// ExtraFooterActions replaces the actions between the default cancel and submit controls.
+// ExtraFooterActions replaces the actions between the default submit and cancel controls.
 func (m *ModalBase[Self, Button]) ExtraFooterActions(actions ...ActionGroupItem) Self {
 	m.extraFooterActions = slices.Clone(actions)
 
@@ -344,16 +344,16 @@ func (m *modalSettings) footerSchema() *Schema {
 	}
 	actions := make([]Component, 0, len(m.extraFooterActions)+2)
 	submit, cancel := m.defaultLabels()
-	if action := m.cancelButton(cancel); action != nil {
-		actions = append(actions, action)
-	}
-	for _, action := range m.extraFooterActions {
-		actions = append(actions, action)
-	}
 	if m.operation || m.applyForm != "" {
 		if action := m.submitButton(submit); action != nil {
 			actions = append(actions, action)
 		}
+	}
+	for _, action := range m.extraFooterActions {
+		actions = append(actions, action)
+	}
+	if action := m.cancelButton(cancel); action != nil {
+		actions = append(actions, action)
 	}
 
 	return NewSchema(actions...)

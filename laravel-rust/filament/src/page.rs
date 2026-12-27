@@ -24,12 +24,13 @@ use crate::schemas::{
 use crate::tree::{self, Mode, Tree};
 use crate::{Color, Context, Schema};
 
-pub(crate) type AuthorizePage = for<'a> fn(&'a Context, &'a str) -> BoxFuture<'a, Access>;
+pub(crate) type AuthorizePage = for<'a> fn(&'a Context, &'a str, bool) -> BoxFuture<'a, Access>;
 
 #[derive(Clone, Debug)]
 pub(crate) struct ResourcePage {
     pub(crate) slug: String,
     pub(crate) name: String,
+    pub(crate) creating: bool,
     pub(crate) authorize: AuthorizePage,
 }
 
@@ -44,7 +45,7 @@ pub struct Page {
     #[cfg(feature = "database")]
     pub(crate) has_content: bool,
     header: Option<Box<Schema>>,
-    header_actions: Vec<Component>,
+    pub(crate) header_actions: Vec<ActionGroupItem>,
     header_key: Option<&'static str>,
     pub(crate) is_simple: bool,
     pub(crate) is_login: bool,
@@ -131,7 +132,7 @@ impl Page {
         context: &Context,
     ) -> laravel::Result<Access> {
         if let Some(resource) = &self.resource {
-            let access = (resource.authorize)(context, &resource.slug).await?;
+            let access = (resource.authorize)(context, &resource.slug, resource.creating).await?;
             if !access.allowed() {
                 return Ok(access);
             }
@@ -238,7 +239,7 @@ impl Page {
         mut self,
         actions: impl IntoIterator<Item = impl Into<ActionGroupItem>>,
     ) -> Self {
-        self.header_actions = actions.into_iter().map(|action| action.into().0).collect();
+        self.header_actions = actions.into_iter().map(Into::into).collect();
         self
     }
 
@@ -384,7 +385,12 @@ impl Page {
             } else if !self.header_actions.is_empty() {
                 Some((
                     "headerActions",
-                    Schema::new(std::mem::take(&mut self.header_actions)),
+                    Schema::new(
+                        self.header_actions
+                            .drain(..)
+                            .map(ActionGroupItem::into_component)
+                            .collect::<Vec<_>>(),
+                    ),
                 ))
             } else {
                 None

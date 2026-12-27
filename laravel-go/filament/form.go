@@ -555,6 +555,7 @@ type formProps struct {
 	SuccessNotification *popup                `json:"successNotification,omitempty"`
 	FailureNotification *popup                `json:"failureNotification,omitempty"`
 	SubmitDirectly      bool                  `json:"submitDirectly,omitzero"`
+	RequiresRequestID   bool                  `json:"requiresRequestId,omitzero"`
 	LocalItems          *localItems           `json:"localItems,omitempty"`
 }
 
@@ -615,6 +616,31 @@ func (f *formSettings) tree(ctx context.Context, key string, state *FormState) (
 	return resolved, nil
 }
 
+func (f *formSettings) openingState(ctx context.Context, key string, opened bool) (*FormState, error) {
+	if f.saveAction != nil && f.saveAction.save.beforeFill != nil {
+		if err := f.saveAction.save.beforeFill(newContext(ctx, nil)); err != nil {
+			return nil, err
+		}
+	}
+	var state *FormState
+	var err error
+	if opened {
+		state, err = f.initialStateFrom(ctx, key, f.openedFrom[0])
+	} else {
+		state, err = f.initialState(ctx, key)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if f.saveAction != nil && f.saveAction.save.afterFill != nil {
+		if err := f.saveAction.save.afterFill(at(ctx, whereOf(ctx), state)); err != nil {
+			return nil, err
+		}
+	}
+
+	return state, nil
+}
+
 // render returns the form as its page sends it, at the absolute key key, with
 // its initial values from [FormBase.FillUsing]. The state of any form around
 // it is ignored.
@@ -625,27 +651,12 @@ func (f *formSettings) render(ctx context.Context, key string, fill map[string]a
 	}
 	ctx = bound
 
-	if f.saveAction != nil && f.saveAction.save.beforeFill != nil {
-		if err := f.saveAction.save.beforeFill(newContext(ctx, nil)); err != nil {
-			return wireNode{}, err
-		}
-	}
 	// A protected form opened from stored values compares the draft with the
 	// baseline. After a save, the form reloads its subject's values instead.
 	opened := f.openedFrom != nil && f.protectAgainstConflicts && bound.subjectInstance() != nil
-	var state *FormState
-	if opened {
-		state, err = f.initialStateFrom(ctx, key, f.openedFrom[0])
-	} else {
-		state, err = f.initialState(ctx, key)
-	}
+	state, err := f.openingState(ctx, key, opened)
 	if err != nil {
 		return wireNode{}, err
-	}
-	if f.saveAction != nil && f.saveAction.save.afterFill != nil {
-		if err := f.saveAction.save.afterFill(at(ctx, whereOf(ctx), state)); err != nil {
-			return wireNode{}, err
-		}
 	}
 
 	resolved, err := f.tree(ctx, key, state)
@@ -724,6 +735,7 @@ func (f *formSettings) render(ctx context.Context, key string, fill map[string]a
 		Props: formProps{
 			ExtraAttributes: attributes, State: held, EditBaseline: baseline, BaselineState: baselineState, Realtime: updates,
 			SubmitActionLabel: wire.TextOrNull(submitActionLabel), SubmitDirectly: f.submitDirectly,
+			RequiresRequestID:   f.saveAction != nil && f.saveAction.retryable,
 			SuccessNotification: successNotification, FailureNotification: failureNotification,
 			LocalItems: f.localItems(ctx, resolved, children),
 		},
@@ -1074,6 +1086,32 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 		return &submissionErrors{Errors: invalid}, nil
 	}
 
+	// A retry must not store uploads or repeat field transformations. Fingerprint
+	// the browser's stable input, not the file paths or values they produce.
+	var attempt *actionAttempt
+	if response != nil && f.saveAction != nil && f.saveAction.retryable {
+		claiming := newContext(ctx, state)
+		claiming.where.tree = resolved
+		if err := f.checkSaveArguments(claiming, request); err != nil {
+			return nil, err
+		}
+		if err := f.saveAction.checkExecution(claiming); err != nil {
+			return nil, err
+		}
+		attempt, err = f.saveAction.prepareAttempt(claiming, request.State)
+		if err != nil {
+			return nil, err
+		}
+		if attempt.previous.Outcome != "" {
+			response.setResult(attempt.replay(), request.Method)
+
+			return nil, nil
+		}
+		markActionUncertain(claiming)
+		claiming.Context = context.WithValue(claiming.Context, receiptIDKey{}, attempt.id)
+		ctx = claiming
+	}
+
 	var declared []Component
 	if submitting && (f.persistence != nil || surface != nil && surface.applying && surface.modal.persistsForm) {
 		if err := resolved.checkRelationshipPaths(0); err != nil {
@@ -1181,7 +1219,7 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 	// The values already have their submitted shape.
 	writing.collections = nil
 	if f.saveAction != nil {
-		err = f.submitSave(writing, state, declared, request, response)
+		err = f.submitSave(writing, state, declared, request, response, attempt)
 		if response != nil {
 			if request.saved {
 				request.applied = surface != nil && surface.applying
@@ -2204,7 +2242,11 @@ func (f *formSettings) reload(ctx *Context, key string, reloaded *FormState, ori
 			clear(loaded)
 		}
 		var err error
-		reloaded, err = f.initialState(ctx, key)
+		if f.saveAction != nil && f.saveAction.create != nil && f.saveAction.retryable && response.ActionSuccess != nil && response.ActionSuccess.RedirectURL == "" {
+			reloaded, err = f.openingState(ctx, key, false)
+		} else {
+			reloaded, err = f.initialState(ctx, key)
+		}
 		if err != nil {
 			return nil, err
 		}

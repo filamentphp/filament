@@ -26,6 +26,7 @@ use Filament\Panel\Concerns\HasSidebar;
 use Filament\Panel\Concerns\HasTenancy;
 use Filament\Panel\Concerns\HasTenantMenu;
 use Filament\Panel\Concerns\HasTopNavigation;
+use Filament\Resources\Pages\CreateRecord;
 use Filament\Resources\Pages\Page as ResourcePage;
 use Filament\Resources\Resource;
 use Illuminate\Database\Eloquent\Model;
@@ -581,6 +582,11 @@ class Panel
             if ($page->getSlug() === $slug) {
                 if ($page instanceof ResourcePage) {
                     $page->getResource()->authorizeViewAny();
+                }
+
+                if ($page instanceof CreateRecord) {
+                    abort_if(Context::currentUser() === null, 401);
+                    $page->getResource()->authorizeCreate();
                 }
 
                 $page->getAccessAuthorizationResponse()->authorize();

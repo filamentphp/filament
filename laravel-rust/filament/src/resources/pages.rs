@@ -15,9 +15,11 @@ use url::form_urlencoded;
 
 use super::{Resource, request_extension_access, request_user_access, valid_segment};
 pub use crate::Page;
+use crate::forms::Form;
 use crate::page::{AuthorizePage, ResourcePage};
 use crate::panel::Settings;
 use crate::panel::tenancy::{Verified, segment};
+use crate::props::Prop;
 use crate::tables::{ResolveAccess, Table};
 use crate::{Context, Schema};
 pub use list_tab::ListTab;
@@ -25,6 +27,7 @@ pub use list_tab::ListTab;
 #[derive(Clone, Debug)]
 pub(crate) enum Kind {
     List(ListTabs),
+    Create,
     Custom,
 }
 
@@ -52,6 +55,20 @@ impl ListRecords {
     pub fn route(path: impl Into<String>) -> Page {
         let mut page = Page::new(path);
         page.route_kind = Some(Kind::List(ListTabs::default()));
+        page
+    }
+}
+
+/// A resource page displaying the registered create action's form.
+#[derive(Debug)]
+pub struct CreateRecord;
+
+impl CreateRecord {
+    /// Sets the path relative to the resource slug.
+    #[must_use]
+    pub fn route(path: impl Into<String>) -> Page {
+        let mut page = Page::new(path);
+        page.route_kind = Some(Kind::Create);
         page
     }
 }
@@ -167,12 +184,14 @@ impl Page {
 // The panel owns its resources. Keep only a weak reference back to each live panel.
 pub(crate) type Panels = Arc<Mutex<BTreeMap<String, (Weak<Settings>, String)>>>;
 type ListTable<M, A> = fn(&Resource<M, A>, &Page) -> Schema;
+type CreateForm<M, A> = fn(&Resource<M, A>) -> Schema;
 
 pub(super) struct Pages<M: Model, A> {
     pub(super) panels: Panels,
     routes: Vec<(String, Page)>,
     authorize: Option<AuthorizePage>,
     table: Option<ListTable<M, A>>,
+    create_form: Option<CreateForm<M, A>>,
     label: String,
     plural: Option<String>,
     title_case: bool,
@@ -186,6 +205,7 @@ impl<M: Model, A> Pages<M, A> {
             routes: Vec::new(),
             authorize: None,
             table: None,
+            create_form: None,
             label: M::META.name.kebab().replace('-', " "),
             plural: None,
             title_case: true,
@@ -206,9 +226,11 @@ impl<M: Model, A: 'static> Resource<M, A> {
         A: Authenticatable,
     {
         self.table_access = Some(request_user_access::<A>);
+        self.pages.create_form =
+            Some(|resource| Schema::new([resource.get_form_content_component()]));
         self.with_pages(
             pages,
-            |context, slug| {
+            |context, slug, creating| {
                 Box::pin(async move {
                     let Some(user) = context.request().user::<A>().await? else {
                         return Ok(Access::deny_with_status(401));
@@ -216,7 +238,7 @@ impl<M: Model, A: 'static> Resource<M, A> {
                     context
                         .panel
                         .resource::<M, A>(slug)?
-                        .view_any_authorization_response(&user)
+                        .page_access(&user, creating)
                         .await
                 })
             },
@@ -224,10 +246,25 @@ impl<M: Model, A: 'static> Resource<M, A> {
         )
     }
 
+    /// Builds the registered create form for a custom create page layout.
+    ///
+    /// # Panics
+    /// Panics if the resource has no registered create action.
+    #[must_use]
+    pub fn get_form_content_component(&self) -> Form
+    where
+        M: Serialize,
+        A: Authenticatable,
+    {
+        self.action("create")
+            .expect("register CreateAction::new() on the resource to use a create page")
+            .into_create_page_form::<M, A>(self.page_url("index"))
+    }
+
     /// Like [`pages()`](Self::pages), using verified access added by middleware.
     ///
     /// # Panics
-    /// Panics for blank or duplicate names or invalid paths.
+    /// Panics for blank or duplicate names, invalid paths or create pages.
     #[must_use]
     pub fn pages_from_extension(
         mut self,
@@ -238,9 +275,10 @@ impl<M: Model, A: 'static> Resource<M, A> {
         A: Send + Sync,
     {
         self.table_access = Some(request_extension_access::<A>);
+        self.pages.create_form = None;
         self.with_pages(
             pages,
-            |context, slug| {
+            |context, slug, creating| {
                 Box::pin(async move {
                     let Some(access) = context.request().extension::<A>() else {
                         return Ok(Access::deny_with_status(403));
@@ -248,12 +286,34 @@ impl<M: Model, A: 'static> Resource<M, A> {
                     context
                         .panel
                         .resource::<M, A>(slug)?
-                        .view_any_authorization_response(access)
+                        .page_access(access, creating)
                         .await
                 })
             },
             |resource, page| Schema::new([page.get_table_from_extension(resource)]),
         )
+    }
+
+    async fn page_access(&self, user: &A, creating: bool) -> laravel::Result<Access> {
+        let access = self.view_any_authorization_response(user).await?;
+        if creating && access.allowed() {
+            return self.create_authorization_response(user).await;
+        }
+        Ok(access)
+    }
+
+    fn page_url(&self, page: &'static str) -> Prop<String> {
+        let identity = Arc::clone(&self.identity);
+        Prop::from(move |context: Context| {
+            let resource = context.resource_by_identity::<M, A>(&identity);
+            async move {
+                let resource = resource?;
+                if !resource.has_page(page) {
+                    return Ok(String::new());
+                }
+                resource.url().context(&context).page(page).build()
+            }
+        })
     }
 
     fn with_pages(
@@ -267,6 +327,10 @@ impl<M: Model, A: 'static> Resource<M, A> {
         self.pages.routes.clear();
         for (name, page) in pages {
             let name = name.into();
+            assert!(
+                !matches!(page.route_kind, Some(Kind::Create)) || self.pages.create_form.is_some(),
+                "register create pages with pages() and an authenticated user"
+            );
             assert!(
                 valid_segment(&name) && !self.has_page(&name),
                 "invalid or duplicate resource page name [{name}]"
@@ -397,23 +461,44 @@ impl<M: Model, A: 'static> Resource<M, A> {
                 .join(" ");
         }
         let defaults = self.pages.navigation.clone().title(&label);
+        let create = self
+            .pages
+            .routes
+            .iter()
+            .any(|(name, page)| name == "create" && matches!(page.route_kind, Some(Kind::Create)))
+            .then(|| self.page_url("create"));
         self.pages
             .routes
             .iter()
             .map(|(name, page)| {
+                let kind = page.route_kind.as_ref().expect("resource page");
                 let mut page = page.clone();
-                let title = if matches!(page.route_kind, Some(Kind::List(_))) {
-                    if !page.has_content {
-                        let schema = self.pages.table.expect("list table")(self, &page);
-                        page = page.content(schema);
+                let title = match kind {
+                    Kind::List(_) => {
+                        if !page.has_content {
+                            let schema = self.pages.table.expect("list table")(self, &page);
+                            page = page.content(schema);
+                        }
+                        if let Some(url) = &create {
+                            for action in &mut page.header_actions {
+                                action.link_to_create_page(&self.identity, url);
+                            }
+                        }
+                        label.clone()
                     }
-                    label.clone()
-                } else {
-                    name.headline()
+                    Kind::Create => {
+                        if !page.has_content {
+                            let form = self.pages.create_form.expect("create form");
+                            page = page.content(form(self));
+                        }
+                        format!("Create {}", self.title_case_label())
+                    }
+                    Kind::Custom => name.headline(),
                 };
                 let resource = ResourcePage {
                     slug: self.slug.clone(),
                     name: name.clone(),
+                    creating: matches!(kind, Kind::Create),
                     authorize: self.pages.authorize.expect("page access"),
                 };
                 page.on_resource(resource, &defaults, title).prepare()

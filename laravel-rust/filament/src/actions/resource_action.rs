@@ -1,4 +1,4 @@
-use std::any::{Any, TypeId};
+use std::any::TypeId;
 use std::sync::Arc;
 
 use laravel::OrAbort;
@@ -19,6 +19,7 @@ type Policy<M, A> = for<'a> fn(&'a Resource<M, A>, &'a A, Option<&'a M>) -> BoxF
 
 #[derive(Clone, Debug)]
 pub(super) struct Prebuilt {
+    pub(super) resource: Arc<()>,
     authorized: Prop<Access>,
     subject: Option<Subject>,
     refresh_subject: bool,
@@ -38,16 +39,11 @@ impl Prebuilt {
         let identity = Arc::clone(&resource.identity);
         let registered = Arc::clone(definition);
         move |context: &Context| {
-            context
-                .panel
-                .resources
-                .iter()
-                .find_map(|entry| {
-                    let owner: Arc<dyn Any + Send + Sync> = entry.definition.clone();
-                    let owner = owner.downcast::<Resource<M, A>>().ok()?;
-                    (Arc::ptr_eq(&owner.identity, &identity) && owner.actions.contains(&registered))
-                        .then_some(owner)
-                })
+            let owner = context.resource_by_identity::<M, A>(&identity)?;
+            owner
+                .actions
+                .contains(&registered)
+                .then_some(owner)
                 .or_abort(404)
         }
     }
@@ -148,6 +144,7 @@ impl Prebuilt {
             action.record = Some(binding);
         }
         let defaults = Self {
+            resource: Arc::clone(&resource.identity),
             authorized,
             subject,
             refresh_subject: editing,

@@ -61,6 +61,9 @@ export function Confirmation({
                 }}
                 render={(props) => (
                     <div className="fi-modal-footer">
+                        <Button {...props} color={color}>
+                            {confirmLabel.trim() || 'Confirm'}
+                        </Button>
                         <AlertDialogClose
                             type="button"
                             render={<Button color="gray" />}
@@ -68,9 +71,6 @@ export function Confirmation({
                         >
                             {cancelLabel.trim() || 'Cancel'}
                         </AlertDialogClose>
-                        <Button {...props} color={color}>
-                            {confirmLabel.trim() || 'Confirm'}
-                        </Button>
                     </div>
                 )}
             />

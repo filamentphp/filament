@@ -4,19 +4,28 @@ use std::future::Future;
 use std::marker::PhantomData;
 use std::sync::Arc;
 
+use laravel::OrAbort;
+use laravel::auth::Authenticatable;
+use laravel::model::Model;
 use laravel::rate_limit::{self, Limit};
-use serde_json::{Map, Value};
+use laravel::validation::InvalidInput;
+use serde::Serialize;
+use serde_json::{Map, Value, json};
 
 use super::action::Feedback;
-use crate::Context;
-use crate::forms::{CallbackFuture, FieldName, FormState, get_path};
+use super::receipts::{Attempt, Claim, Pending, settle, uncertain};
+use super::{Action, ActionFailed};
+use crate::context::ActionStop;
+use crate::forms::{BoxFuture, CallbackFuture, FieldName, Form, FormState, get_path};
 use crate::notifications::{Notification, Status};
 use crate::props::{Prop, non_empty};
 use crate::tree::Tree;
+use crate::{Color, Context, Schema};
 
 pub(super) type Data = Map<String, Value>;
 type Hook = Arc<dyn Fn(Context) -> CallbackFuture<()> + Send + Sync>;
 type Transform = Arc<dyn Fn(Context, Data) -> CallbackFuture<Data> + Send + Sync>;
+type ClaimSubmission = for<'a> fn(&'a Context, &'a str, Value) -> BoxFuture<'a, Claim>;
 
 type Columns = Arc<dyn Fn(Context) -> CallbackFuture<BTreeSet<&'static str>> + Send + Sync>;
 
@@ -67,6 +76,7 @@ pub(super) enum Preserve {
 
 #[derive(Clone)]
 pub(crate) struct ActionForm {
+    claim: Option<ClaimSubmission>,
     pub(crate) columns: Option<Columns>,
     pub(super) mutate_record: Option<Transform>,
     pub(crate) failure: &'static str,
@@ -84,6 +94,7 @@ pub(crate) struct ActionForm {
 impl ActionForm {
     pub(super) fn new(title: &'static str, failure: &'static str, another: bool) -> Self {
         Self {
+            claim: None,
             columns: None,
             mutate_record: None,
             failure,
@@ -96,6 +107,97 @@ impl ActionForm {
             preserve: Preserve::Paths(Vec::new()),
             notification: Some(Feedback::Title(title.into())),
             redirect: None,
+        }
+    }
+
+    pub(super) fn on_page<M: Model + Serialize, A: Authenticatable>(
+        mut form: Form,
+        another: Option<Action>,
+        index: Prop<String>,
+    ) -> Form {
+        let action = Arc::make_mut(form.action.as_mut().expect("bound create form"));
+        action.claim =
+            Some(|context, id, data| Box::pin(Attempt::<A, M>::create(context, id, data)));
+        action.redirect.get_or_insert_with(|| index.clone());
+        let cancel = Action::new("cancel")
+            .label("Cancel")
+            .color(Color::Gray)
+            .url(index.clone())
+            .visible(move |context: Context| {
+                let index = index.clone();
+                async move { Ok(!index.resolve(&context).await?.is_empty()) }
+            });
+        Self::inline(form, another, Some(cancel))
+    }
+
+    pub(super) fn inline(form: Form, another: Option<Action>, cancel: Option<Action>) -> Form {
+        let mut form = form.submit_action_label("Create");
+        let actions = another.into_iter().chain(cancel).collect::<Vec<_>>();
+        if !actions.is_empty() {
+            form = form.footer(Schema::start(actions));
+        }
+        form
+    }
+
+    pub(crate) fn requires_request_id(&self) -> bool {
+        self.claim.is_some()
+    }
+
+    pub(crate) async fn claim(
+        &self,
+        context: &Context,
+        arguments: &Data,
+        input: &Data,
+    ) -> laravel::Result<Option<Arc<Pending>>> {
+        if arguments.contains_key("approvalId") {
+            return Err(laravel::abort(409));
+        }
+        let id = arguments
+            .get("requestId")
+            .and_then(Value::as_str)
+            .or_abort(422)?;
+        let data = json!({"state": input, "arguments": arguments});
+        match self.claim.expect("create page")(context, id, data).await? {
+            Claim::New(pending) => Ok(Some(pending)),
+            Claim::Replay(receipt) => {
+                receipt.replay()?;
+                Ok(None)
+            }
+        }
+    }
+
+    pub(crate) async fn save(
+        &self,
+        context: &Context,
+        pending: Option<Arc<Pending>>,
+        save: impl Future<Output = laravel::Result<Option<laravel::Error>>>,
+    ) -> laravel::Result<Option<laravel::Error>> {
+        let write = async {
+            if let Some(hook) = &self.after_validate {
+                hook(context.clone()).await?;
+            }
+            save.await
+        };
+        let Some(pending) = pending else {
+            return write.await;
+        };
+        let result = Pending::run(Some(&pending), write).await;
+        let outcome = match &result {
+            Ok(_) => "success",
+            Err(error) if error.is::<InvalidInput>() || error.is::<ActionFailed>() => "failure",
+            Err(error) => match error.downcast_ref::<ActionStop>() {
+                Some(stop) => stop.feedback().0,
+                None => return result.map_err(uncertain),
+            },
+        };
+        let settled = settle(pending.id(), "unknown", outcome, &Data::new(), None).await;
+        let after_commit = result?;
+        match settled {
+            Ok(true) => Ok(after_commit),
+            Ok(false) => Ok(Some(laravel::Error::msg(
+                "the create receipt could not be settled",
+            ))),
+            Err(error) => Ok(Some(error)),
         }
     }
 
@@ -352,7 +454,7 @@ macro_rules! save_action_methods {
         #[must_use]
         pub fn without_success_redirect_url(mut self) -> Self {
             Arc::make_mut(&mut self.action);
-            self.form.redirect = None;
+            self.form.redirect = Some("".into());
             self
         }
 

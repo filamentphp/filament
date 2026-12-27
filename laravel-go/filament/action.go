@@ -364,6 +364,11 @@ func (a *ActionBase[Self]) SuccessRedirectURL[V textSetting](url V) Self {
 	return a.self
 }
 
+// WithoutSuccessRedirectURL disables navigation even when the page supplies a default.
+func (a *ActionBase[Self]) WithoutSuccessRedirectURL() Self {
+	return a.SuccessRedirectURL("")
+}
+
 // FailureRedirectURL navigates to a trusted URL after a failure other than invalid input.
 func (a *ActionBase[Self]) FailureRedirectURL[V textSetting](url V) Self {
 	a.options.set("failureRedirectUrl", MapProp(NewProp[string](url), wire.TextOrNull))
@@ -687,6 +692,10 @@ func (a *ActionBase[Self]) hasOperation() bool {
 func (a *ActionBase[Self]) formToRefresh() any { return a.refreshForm }
 
 func (a *ActionBase[Self]) opensModal() bool {
+	if a.create != nil && (a.url.dynamic() || a.url.value != "") {
+		return false
+	}
+
 	return a.actionSchema != nil || a.surfaces["modal"] != nil || (a.requiresConfirmation != nil && (a.requiresConfirmation.dynamic() || a.requiresConfirmation.value))
 }
 

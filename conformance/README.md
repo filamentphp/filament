@@ -58,6 +58,8 @@ The [create action cases](create-action.json) register a create action on a proj
 
 The [edit action cases](edit-action.json) open the same project before each submission, with `name` as its required field and record title. Submit the returned edit baseline. `Paused` halts before saving and `Rollback` fails after the write. Only success shows the popup. For `concurrent`, change the name after opening and check the conflict and stored value. Revoke update access or delete the project between opening and submitting, and check both submission and reopening return not found.
 
+The [create page cases](create-page.json) add a named create page to the list and follow the header link in two tenants. Each host checks validation, halting, preserving `status` for the next draft, notifications and the return to the list. Replaying a submission must not repeat the write or its effects. Revoking create access hides the link and blocks the page, its header action and submission.
+
 Shared HTTP cases keep Filament's implementations aligned with each other and with the props `ui/core/contract.ts` describes. Laravel PHP, Laravel Rust and Laravel Go discover and run every case. Native database tests in each implementation exercise actual persistence writes, authorization, ownership and rollback separately from the shared custom-save protocol fixture.
 
 - Laravel PHP runs them in `laravel-php/filament/tests/ConformanceTest.php` (`composer --working-dir=laravel-php/filament test -- --filter=ConformanceTest`).

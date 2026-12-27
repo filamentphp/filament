@@ -79,11 +79,12 @@
                                                                 "schema": [
                                                                     {
                                                                         "$etc": true,
-                                                                        "key": "footer.cancel",
+                                                                        "key": "footer.submit",
                                                                         "props": {
                                                                             "$etc": true,
-                                                                            "modalLabel": "cancel",
-                                                                            "close": true
+                                                                            "modalLabel": "submit",
+                                                                            "submit": true,
+                                                                            "trigger": "link"
                                                                         }
                                                                     },
                                                                     {
@@ -105,12 +106,11 @@
                                                                     },
                                                                     {
                                                                         "$etc": true,
-                                                                        "key": "footer.submit",
+                                                                        "key": "footer.cancel",
                                                                         "props": {
                                                                             "$etc": true,
-                                                                            "modalLabel": "submit",
-                                                                            "submit": true,
-                                                                            "trigger": "link"
+                                                                            "modalLabel": "cancel",
+                                                                            "close": true
                                                                         }
                                                                     }
                                                                 ]

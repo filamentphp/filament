@@ -15,6 +15,7 @@ pub async fn migrate(connection: &Connection) -> laravel::Result<()> {
             table.foreign_id("organization_id").nullable();
             table.foreign_id("sponsor_id").nullable();
             table.string("name");
+            table.string("status").default("draft");
         })
         .await?;
     connection

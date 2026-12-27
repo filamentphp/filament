@@ -41,6 +41,10 @@
 
     &[data-alignment='end'] {
         @apply justify-end justify-items-end;
+
+        &.fi-ac {
+            @apply flex-row-reverse justify-start;
+        }
     }
 
     &[data-alignment='between'] {

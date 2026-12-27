@@ -36,7 +36,7 @@ import {
     EmbeddedSchemaContext,
     MethodsUrlContext,
 } from './call-method'
-import { recovered } from './action-receipt'
+import { actionRequestId, recovered } from './action-receipt'
 import {
     fieldErrors,
     revealInvalidControl,
@@ -52,6 +52,7 @@ import {
     failureMessage as requestFailureMessage,
     FormUpdates,
     hasValidationErrors,
+    isSubmitResponse,
     mergeReloadedState,
     needsReview,
     outcomeMessage,
@@ -345,6 +346,7 @@ interface FormContentProps
     submitAction?: SchemaComponent[]
     direct?: string
     status?: string
+    saving: boolean
     /** A failure popup summarized the errors, so fields show their own. */
     summarized?: boolean
     formErrors?: string[]
@@ -363,6 +365,7 @@ function FormContent({
     submitAction,
     direct,
     status,
+    saving,
     summarized,
     formErrors = [],
     failure,
@@ -404,11 +407,12 @@ function FormContent({
     }
     const feedback = (
         <>
-            {status !== undefined && (
-                <p className="fi-fo-actions-message" role="status">
-                    {status && <bdi>{status}</bdi>}
-                </p>
-            )}
+            <p
+                className={status ? 'fi-fo-actions-message' : 'fi-sr-only'}
+                role="status"
+            >
+                {saving ? 'Submitting…' : status && <bdi>{status}</bdi>}
+            </p>
             <div className="fi-fo-actions-error" role="alert">
                 {failure ??
                     Array.from(messages, ([key, [message, html]]) =>
@@ -507,6 +511,7 @@ function FormContent({
 export function Form({
     componentKey,
     submitDirectly: direct,
+    requiresRequestId,
     extraAttributes,
     state,
     editBaseline,
@@ -543,15 +548,41 @@ export function Form({
     const send = useMemo<FormTransport>(
         () =>
             inheritedTransport ??
-            ((request, signal) =>
-                callMethod(
+            (async (request, signal, _, repeat) => {
+                const deferNotifications =
+                    !!requiresRequestId &&
+                    request.method === 'submit' &&
+                    !repeat
+                const response = await callMethod(
                     methodsUrl,
                     request.component === componentKey
                         ? request
                         : { ...request, form: componentKey },
                     signal,
-                )),
-        [inheritedTransport, methodsUrl, componentKey],
+                    undefined,
+                    { deferNotifications },
+                )
+                if (!deferNotifications) return response
+
+                const url = navigationUrl(response.actionSuccess?.redirectUrl)
+                if (
+                    !url ||
+                    !response.submitted ||
+                    response.replacement ||
+                    !isSubmitResponse(response)
+                ) {
+                    response.notifications?.forEach(sendNotification)
+                    return response
+                }
+
+                await redirectWithNotifications(
+                    url,
+                    response.notifications,
+                    signal,
+                )
+                return { ...response, actionSuccess: undefined }
+            }),
+        [inheritedTransport, methodsUrl, componentKey, requiresRequestId],
     )
     const element = useRef<HTMLFormElement>(null)
     const [values, setValuesState] = useState(state)
@@ -565,6 +596,16 @@ export function Form({
     >('idle')
     const uploads = useRef(0)
     const submitting = useRef(false)
+    const activeSubmitter = useRef<Submitter['setSubmitting'] | undefined>(
+        undefined,
+    )
+    // A named submit button can live outside the form, even in another footer.
+    useLayoutEffect(() => {
+        if (status !== 'saving') return
+        const notify = activeSubmitter.current
+        notify?.(true)
+        return () => notify?.(false)
+    }, [status])
     const [uploading, setUploading] = useState(false)
     const [failure, setFailure] = useState<string | null>(null)
     const [subscription, setSubscription] = useState(realtime)
@@ -1070,6 +1111,7 @@ export function Form({
                     awaitingResult = true
                     pendingFocus.current = focus
                     submitting.current = true
+                    activeSubmitter.current = submitter?.setSubmitting
                     setDirectPending(true)
                     setStatus('saving')
                     setFailure(null)
@@ -1127,6 +1169,7 @@ export function Form({
                         layout={layout}
                         element={element}
                         direct={methodsUrl}
+                        saving={status === 'saving' && !submissionBlock}
                         summarized={
                             status === 'invalid' && !!failureNotification
                         }
@@ -1276,12 +1319,11 @@ export function Form({
                     element={element}
                     schema={schema}
                     layout={layout}
+                    saving={status === 'saving' && !submissionBlock}
                     status={
                         submissionBlock?.completed
                             ? submissionBlock.message
-                            : status === 'saving'
-                              ? 'Submitting…'
-                              : ''
+                            : undefined
                     }
                     failure={
                         submissionBlock?.completed
@@ -1320,6 +1362,7 @@ export function Form({
                         }
                         pendingFocus.current = focus
                         submitting.current = true
+                        activeSubmitter.current = submitter?.setSubmitting
                         setStatus('saving')
                         setFailure(null)
                         retrying()
@@ -1327,9 +1370,15 @@ export function Form({
                             activity?.beginSubmit(componentKey)
                         void pending
                             .submit(
-                                submitter?.arguments,
+                                requiresRequestId
+                                    ? {
+                                          ...submitter?.arguments,
+                                          requestId: actionRequestId(),
+                                      }
+                                    : submitter?.arguments,
                                 retained && {
                                     retain: retained,
+                                    useFreshDefaults: requiresRequestId,
                                     state,
                                     schema: initialSchema,
                                     surfaces: initialSurfaces,

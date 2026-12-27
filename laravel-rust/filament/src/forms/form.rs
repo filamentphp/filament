@@ -382,7 +382,20 @@ impl Form {
         Ok(None)
     }
 
+    #[cfg(feature = "database")]
+    fn requires_request_id(&self) -> bool {
+        self.action
+            .as_deref()
+            .is_some_and(ActionForm::requires_request_id)
+    }
+
     pub(crate) fn check_conflict_protection(&self) -> laravel::Result<()> {
+        #[cfg(feature = "database")]
+        if self.submits_directly && self.requires_request_id() {
+            return Err(laravel::Error::msg(
+                "a create page form requires a request ID and cannot use submit_directly()",
+            ));
+        }
         if self.protects_against_conflicts && self.submits_directly {
             return Err(laravel::Error::msg(
                 "protect_against_conflicts() requires an ordinary form without submit_directly()",
@@ -922,6 +935,10 @@ impl Form {
                 non_empty(self.submit_action_label.resolve(&root).await?).into(),
             ),
         ]);
+        #[cfg(feature = "database")]
+        if self.requires_request_id() {
+            props.insert("requiresRequestId".to_owned(), Value::Bool(true));
+        }
         for (name, notification, default) in [
             (
                 "successNotification",
@@ -1059,11 +1076,9 @@ impl Form {
             .await?
         {
             Submission::Accepted(_) => Ok(bound),
-            Submission::Conflict(_) | Submission::Rejected => {
-                unreachable!("direct submissions cannot use conflict protection")
-            }
             Submission::AfterCommitFailed(error) => Err(error),
             Submission::Invalid(errors) => Err(errors.into_input().into()),
+            _ => unreachable!("direct submissions cannot conflict or replay"),
         }
     }
 
@@ -1082,9 +1097,6 @@ impl Form {
                 action.parent_data = Some(Arc::new(data.result));
                 Ok(None)
             }
-            Submission::Conflict(_) | Submission::Rejected => {
-                unreachable!("validation does not save")
-            }
             Submission::AfterCommitFailed(error) => Err(error),
             Submission::Invalid(errors) => {
                 let mut response = json!({"result":null, "outcome":"halt"});
@@ -1094,6 +1106,7 @@ impl Form {
                 response["errors"] = Value::Object(errors.fields);
                 Ok(Some(response))
             }
+            _ => unreachable!("validation does not save"),
         }
     }
 
@@ -1130,11 +1143,9 @@ impl Form {
                         },
                         _ => Map::new(),
                     }),
-                    Submission::Conflict(_) | Submission::Rejected => {
-                        unreachable!("item validation does not save")
-                    }
                     Submission::AfterCommitFailed(error) => Err(error),
                     Submission::Invalid(errors) => Err(errors.into_input().into()),
+                    _ => unreachable!("item validation does not save"),
                 }
             })
         }))
@@ -1373,6 +1384,20 @@ impl Form {
             return Ok(Submission::Invalid(invalid));
         }
 
+        // The submitted input is stable across retries; stored uploads and transformed values aren't.
+        #[cfg(feature = "database")]
+        let pending = if let Some(Submit::Method { arguments, .. }) = &submit
+            && let Some(action) = &self.action
+            && action.requires_request_id()
+        {
+            let Some(pending) = action.claim(context, arguments, input).await? else {
+                return Ok(Submission::Replayed);
+            };
+            Some(pending)
+        } else {
+            None
+        };
+
         let conditions = HashMap::new();
         #[cfg(feature = "database")]
         let conditions = if self.persistence.is_some() || self.action_persistence.is_some() {
@@ -1556,20 +1581,24 @@ impl Form {
                             writing.with_arguments(arguments).writing()
                         };
                         action.authorize_submit(&writing).await?;
-                        if let Some(hook) = &action.after_validate {
-                            hook(writing.clone()).await?;
-                        }
                         writing
                     } else {
                         writing.clone()
                     };
-                    let outcome = (persistence.save)(
+                    let save = (persistence.save)(
                         writing.clone(),
                         Arc::clone(&tree),
                         submitted,
                         conditions,
-                    )
-                    .await;
+                    );
+                    #[cfg(feature = "database")]
+                    let outcome = if let Some(action) = &self.action {
+                        action.save(&writing, pending, save).await
+                    } else {
+                        save.await
+                    };
+                    #[cfg(not(feature = "database"))]
+                    let outcome = save.await;
                     #[cfg(feature = "database")]
                     if let Some(action) = &self.action
                         && !direct
@@ -2791,6 +2820,8 @@ impl Form {
         }
         match result? {
             Submission::Rejected => unreachable!("a rejected write is compared again"),
+            #[cfg(feature = "database")]
+            Submission::Replayed => {}
             Submission::Conflict(conflict) => {
                 if conflict.get("reason").is_some() {
                     *response = json!({"result":null,"conflict":conflict});
@@ -3159,6 +3190,8 @@ enum Submit<'a> {
 enum Submission {
     Conflict(Value),
     Rejected,
+    #[cfg(feature = "database")]
+    Replayed,
     Invalid(SubmissionErrors),
     AfterCommitFailed(laravel::Error),
     Accepted(MethodResponse),

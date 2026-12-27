@@ -24,7 +24,7 @@ mod record_selection;
 use std::fmt;
 #[cfg(feature = "database")]
 use std::{
-    any::TypeId,
+    any::{Any, TypeId},
     collections::{BTreeMap, BTreeSet},
     future::IntoFuture,
     marker::PhantomData,
@@ -1217,6 +1217,22 @@ impl Context {
     /// Returns an error if the slug isn't registered or either type differs.
     pub fn resource<M: Model, A: 'static>(&self, slug: &str) -> laravel::Result<&Resource<M, A>> {
         self.panel.resource(slug)
+    }
+
+    // Placements may be built before the resource receives its final slug.
+    pub(crate) fn resource_by_identity<M: Model, A: 'static>(
+        &self,
+        identity: &Arc<()>,
+    ) -> laravel::Result<Arc<Resource<M, A>>> {
+        self.panel
+            .resources
+            .iter()
+            .find_map(|entry| {
+                let owner: Arc<dyn Any + Send + Sync> = entry.definition.clone();
+                let owner = owner.downcast::<Resource<M, A>>().ok()?;
+                Arc::ptr_eq(&owner.identity, identity).then_some(owner)
+            })
+            .or_abort(404)
     }
 }
 

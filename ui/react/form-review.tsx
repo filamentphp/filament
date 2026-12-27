@@ -156,7 +156,7 @@ export function FormReview({
         },
     ]
     if (retryLabel)
-        footer.push({
+        footer.unshift({
             type: 'button',
             key: 'footer.submit',
             props: {

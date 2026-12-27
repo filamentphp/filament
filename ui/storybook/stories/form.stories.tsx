@@ -126,7 +126,10 @@ export const CreateAnother: Story = {
             return {
                 result: null,
                 notifications: [{ title: 'Created', status: 'success' }],
-                submitted: { state: { name: '', team: '' }, schema: projectFields },
+                submitted: {
+                    state: { name: '', team: '' },
+                    schema: projectFields,
+                },
                 actionSuccess: {
                     preserve: request.arguments.another
                         ? { team: request.state.team }
@@ -140,7 +143,11 @@ export const CreateAnother: Story = {
             schema={[
                 component(
                     'form',
-                    { state: { name: '', team: '' }, submitActionLabel: 'Create' },
+                    {
+                        state: { name: '', team: '' },
+                        submitActionLabel: 'Create',
+                        requiresRequestId: true,
+                    },
                     { key: 'project', schema: projectFields },
                 ),
             ]}

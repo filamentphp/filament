@@ -229,9 +229,9 @@ class Modal extends Surface
             : null;
 
         return Schema::make()->components([
-            ...($cancel === null ? [] : [$cancel]),
-            ...$this->extraFooterActions,
             ...($submit === null ? [] : [$submit]),
+            ...$this->extraFooterActions,
+            ...($cancel === null ? [] : [$cancel]),
         ]);
     }
 

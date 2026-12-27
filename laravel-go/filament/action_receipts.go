@@ -20,7 +20,8 @@ import (
 
 const receiptsTable = "filament_action_receipts"
 
-// ActionReceiptsMigration is optional. Keep claims permanently, including unknown outcomes.
+// ActionReceiptsMigration is required for create pages and retryable actions.
+// Keep claims permanently, including unknown outcomes.
 func ActionReceiptsMigration() db.Migration {
 	return db.Migration{Name: "2026_12_21_000000_create_filament_action_receipts", Run: func(ctx context.Context) error {
 		return schema.Create(ctx, receiptsTable, func(table *schema.Blueprint) {

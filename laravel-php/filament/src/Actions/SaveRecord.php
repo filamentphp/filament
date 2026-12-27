@@ -20,6 +20,8 @@ class SaveRecord
 {
     public Model $record;
 
+    public bool $committed = false;
+
     /** @param array<string, true> $submitted */
     public function __construct(
         private FormState $source,

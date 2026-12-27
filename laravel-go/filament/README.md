@@ -29,7 +29,7 @@ Follow the [installation guide](https://github.com/filamentphp/filament/blob/5.x
 - [Collaboration center](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/03-schemas/11-collaboration-center.md) for joined and followed discussions, unread messages and mentions
 - [Infolists](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/05-infolists/01-overview.md) with text entries, [key-value entries](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/05-infolists/05-key-value-entry.md) and [repeatable entries](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/05-infolists/03-repeatable-entry.md)
 - [Actions](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/06-actions/01-overview.md), [modals](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/06-actions/02-modals.md), [action groups](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/06-actions/03-grouping-actions.md), and prebuilt [create](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/06-actions/04-create.md), [edit](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/06-actions/05-edit.md) and [delete](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/06-actions/07-delete.md) actions
-- [Resources](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/08-resources/01-overview.md) with [list pages](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/08-resources/03-listing-records.md), scoped lookups, readable attributes, named lists, filtering, sorting and pagination
+- [Resources](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/08-resources/01-overview.md) with [list pages](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/08-resources/03-listing-records.md), [create pages](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/08-resources/04-creating-records.md), scoped lookups, readable attributes, named lists, filtering, sorting and pagination
 - [Shared actions](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/06-actions/01-overview.md#sharing-an-action-across-interfaces) on panels and resources, callable from a schema or without a page
 - [Bulk actions](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/06-actions/01-overview.md#running-an-action-on-selected-records) for selected resource records with a separate transaction and result for each key
 - [Approvals](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/06-actions/09-approvals.md) that bind a reviewer's decision to one execution of a shared record action, including cross-panel reviews, bulk actions and edits applied by the reviewer
@@ -42,7 +42,7 @@ Follow the [installation guide](https://github.com/filamentphp/filament/blob/5.x
 
 See [notifications](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/10-notifications/01-overview.md) for popup messages and action feedback.
 
-Create, view and edit resource pages, widgets, and belongs-to and many-to-many persistence aren't available yet.
+Standard view and edit pages, widgets, and belongs-to and many-to-many persistence aren't available yet.
 
 ## Contributing
 

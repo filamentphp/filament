@@ -559,8 +559,11 @@ test('Enter follows a named header action and reports only the submitted direct 
     const options = { schema: [other, editor] }
     const page = await start(context, account('login', options))
     const requests = []
-    await page.route(`https://filament.test${loginUrl}`, (route) => {
+    const pending = Promise.withResolvers()
+    context.after(() => pending.resolve())
+    await page.route(`https://filament.test${loginUrl}`, async (route) => {
         requests.push(route.request().headers()['x-filament-form'])
+        await pending.promise
         return route.fulfill({
             headers: { 'X-Inertia': 'true' },
             json: account(
@@ -572,8 +575,16 @@ test('Enter follows a named header action and reports only the submitted direct 
     })
     const invitee = page.getByLabel('Invitee')
     await invitee.press('Enter')
+    const status = page.getByRole('status').filter({ hasText: 'Submitting…' })
+    await expect(status).toHaveCSS('position', 'absolute')
+    await expect(page.getByRole('button', { name: 'Invite' })).toHaveAttribute(
+        'aria-busy',
+        'true',
+    )
+    pending.resolve()
     const popups = page.getByRole('region', { name: 'Notifications' })
     await expect(invitee).toHaveAccessibleDescription('Already invited.')
+    await expect(status).toHaveCount(0)
     await expect(popups).toContainText('Could not send invitation')
     await expect(page.locator('form').getByText('Could not send')).toHaveCount(
         0,

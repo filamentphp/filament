@@ -194,6 +194,12 @@ class Page
         return $this->headerActions;
     }
 
+    /** @return list<ActionTrigger> */
+    protected function getHeaderActionsForSchema(): array
+    {
+        return $this->getHeaderActions();
+    }
+
     public function navigationLabel(?string $label): static
     {
         $this->navigationLabel = $label;
@@ -364,7 +370,7 @@ class Page
         $key = 'header';
 
         if ($header->getComponents() === []) {
-            $header = $this->getHeaderActions();
+            $header = $this->getHeaderActionsForSchema();
             $key = 'headerActions';
 
             if ($header === []) {

@@ -40,7 +40,7 @@ class WorkspaceProjects extends Page
                                 : ($projects->first() ?? Project::class);
                         })
                         ->persistence(ModelPersistence::make()
-                            ->authorizeUsing(static fn (#[CurrentUser] User $user, ?Project $subject): bool => $subject === null || $subject->owner === (string) $user->id)
+                            ->authorizeUsing(fn (#[CurrentUser] User $user, ?Project $subject): bool => $subject === null ? $this->projects->canCreate() : $subject->owner === (string) $user->id)
                             ->value('owner', static fn (#[CurrentUser] User $user): string => (string) $user->id))
                         ->submitActionLabel('Save project')
                         ->schema($this->projects->getForm()),

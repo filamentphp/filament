@@ -184,8 +184,8 @@ export const WithActions: Story = {
                                 ]),
                                 ...billingFields(),
                                 slot('footer', [
-                                    button('Cancel', { color: 'gray' }),
                                     button('Save billing', { submit: true }),
+                                    button('Cancel', { color: 'gray' }),
                                 ]),
                             ],
                         ),

@@ -242,6 +242,10 @@
         &:has(> .fi-header-actions-ctn) {
             @apply flex-row flex-wrap items-center justify-between;
         }
+
+        & > .fi-header-actions-ctn.fi-ac {
+            @apply flex-row-reverse;
+        }
     }
 }
 
