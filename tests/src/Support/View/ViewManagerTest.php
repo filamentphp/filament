@@ -87,9 +87,7 @@ describe('SPA mode', function (): void {
 });
 
 test('render hooks can be registered', function (): void {
-    FilamentView::registerRenderHook('foo', function (): string {
-        return Blade::render('bar');
-    });
+    FilamentView::registerRenderHook('foo', static fn (): string => Blade::render('bar'));
 
     expect(FilamentView::renderHook('foo'))
         ->toBeInstanceOf(HtmlString::class)
@@ -107,9 +105,7 @@ test('render hooks can render view files', function (): void {
 });
 
 test('render hooks can be scoped', function (): void {
-    FilamentView::registerRenderHook('foo', function (): string {
-        return Blade::render('bar');
-    });
+    FilamentView::registerRenderHook('foo', static fn (): string => Blade::render('bar'));
 
     FilamentView::registerRenderHook('foo', function (): string {
         return Blade::render('bar');
@@ -121,9 +117,7 @@ test('render hooks can be scoped', function (): void {
 });
 
 test('render hooks can be scoped to multiple scopes', function (): void {
-    FilamentView::registerRenderHook('foo', function (): string {
-        return Blade::render('bar');
-    });
+    FilamentView::registerRenderHook('foo', static fn (): string => Blade::render('bar'));
 
     FilamentView::registerRenderHook('foo', function (): string {
         return Blade::render('bar');
@@ -139,9 +133,7 @@ test('render hooks can be scoped to multiple scopes', function (): void {
 });
 
 test('render hooks output once per registration across matching scopes', function (array $scopes): void {
-    FilamentView::registerRenderHook('foo', function (): string {
-        return Blade::render('bar');
-    });
+    FilamentView::registerRenderHook('foo', static fn (): string => Blade::render('bar'));
 
     FilamentView::registerRenderHook('foo', function (): string {
         return Blade::render('bar');

@@ -122,7 +122,7 @@ trait InteractsWithTableQuery
                             },
                         );
                     },
-                    fn (EloquentBuilder $query) => apply_search_constraint(
+                    fn (EloquentBuilder $query): EloquentBuilder => apply_search_constraint(
                         $query,
                         $this->getJsonSafeColumnName($searchColumn, $model->getTable()),
                         $searchPattern,

@@ -193,20 +193,24 @@ describe('relationship columns', function (): void {
         'repeated and missing values' => ['A,A,Missing', true],
     ]);
 
-    it('cannot resolve records excluded by related constraints before pivot constraints', function () use ($makeColumn): void {
+    it('cannot resolve records excluded by related constraints in either pivot declaration order', function (bool $pivotFirst) use ($makeColumn): void {
         $user = User::factory()->create();
-        $excludedTeam = Team::factory()->create(['name' => 'Excluded']);
-        $includedTeam = Team::factory()->create(['name' => 'Included']);
+        $excludedTeam = Team::factory()->create(['name' => 'Excluded', 'created_at' => '2020-01-01']);
+        $includedTeam = Team::factory()->create(['name' => 'Included', 'created_at' => '2025-05-01']);
         $user->teams()->attach([$excludedTeam->getKey(), $includedTeam->getKey()], ['role' => 'member']);
         $scopedUser = Mockery::mock(User::class)->makePartial();
-        $scopedUser->shouldReceive('teams')->andReturnUsing(static fn (): BelongsToMany => $user->teams()
+        $constrainRelated = static fn (BelongsToMany $relationship): BelongsToMany => $relationship
             ->where('teams.name', '!=', 'Excluded')
-            ->withPivotValue('role', 'member'));
+            ->whereDate('teams.created_at', '>', '2025-01-01')
+            ->whereHas('users', static fn (Builder $query): Builder => $query->where('users.id', $user->getKey()));
+        $scopedUser->shouldReceive('teams')->andReturnUsing(static fn (): BelongsToMany => $pivotFirst
+            ? $constrainRelated($user->teams()->withPivotValue('role', 'member'))
+            : $constrainRelated($user->teams())->withPivotValue('role', 'member'));
         $column = $makeColumn($scopedUser)->multiple()->relationship();
 
         expect($scopedUser->teams()->get()->modelKeys())->toBe([$includedTeam->getKey()])
             ->and($column->resolveRelatedRecords([$excludedTeam->getKey(), $includedTeam->getKey()])->modelKeys())->toBe([$includedTeam->getKey()]);
-    });
+    })->with([false, true]);
 
     it('preserves the selected columns in SQL Server relationship coverage probes', function () use ($makeColumn): void {
         $connection = app(SqlServerConnection::class, ['pdo' => $this->app['db']->connection()->getPdo()]);
