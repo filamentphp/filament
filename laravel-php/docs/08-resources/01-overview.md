@@ -142,6 +142,41 @@ Resource::make(Project::class)
     ->authorizeDeleteUsing(static fn (Project $record): bool => $record->getAttribute('status') === 'draft');
 ```
 
+### Checking restore and force delete access
+
+For models that use `SoftDeletes`, define `restore()` and `forceDelete()` separately on the model policy. As with `delete()`, a missing policy method allows the operation unless `Gate::before()` or a resource check denies it.
+
+Use `authorizeRestoreUsing()` and `authorizeForceDeleteUsing()` to restrict access further:
+
+```php
+use App\Models\Project;
+use App\Models\User;
+use Filament\Resources\Resource;
+
+Resource::make(Project::class)
+    ->authorizeRestoreUsing(static fn (User $user): bool => $user->can('manageProjects'))
+    ->authorizeForceDeleteUsing(static fn (User $user): bool => $user->can('administerProjects'));
+```
+
+For a record already in scope, call `canRestore()` or `canForceDelete()` with the record. Use `authorizeRestore()` or `authorizeForceDelete()` to throw on denial, or `getRestoreAuthorizationResponse()` or `getForceDeleteAuthorizationResponse()` to inspect the decision.
+
+### Opening deleted records
+
+By default, Eloquent excludes deleted records from queries, searches and relationships. To offer [restore and force delete actions](../actions/delete#handling-soft-deletes) on a record page, remove `SoftDeletingScope` from the record route query only:
+
+```php
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\SoftDeletingScope;
+
+public function getRecordRouteBindingEloquentQuery(): Builder
+{
+    return parent::getRecordRouteBindingEloquentQuery()
+        ->withoutGlobalScope(SoftDeletingScope::class);
+}
+```
+
+`resolveRecordRouteBinding()` returns a deleted record only if the user can view it and may either restore or permanently delete it. Use the [trashed filter](../tables/filters#filtering-soft-deletable-records) to include deleted records in a list.
+
 ## Restricting attributes
 
 To use every case of a [record attributes enum](attributes#using-attributes-on-a-resource), set `$attributes` on the resource class instead of overriding `getAttributes()`:

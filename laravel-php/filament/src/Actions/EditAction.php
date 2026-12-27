@@ -63,7 +63,7 @@ class EditAction extends ResourceAction
 
     protected function resourceAuthorizationResponse(Resource $resource, ?Model $record): Response
     {
-        if ($record === null || ! $resource->canView($record) || (method_exists($record, 'trashed') && $record->trashed())) {
+        if ($record === null || ! $resource->canView($record) || Resource::isRecordTrashed($record)) {
             return Response::denyAsNotFound(Localization::get('filament-actions::edit.single.unavailable'));
         }
 

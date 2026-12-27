@@ -19,7 +19,7 @@ class TableSelection
     /**
      * @param  array<string, scalar | array<array-key, mixed>>  $filters
      * @param  array<string, string>  $attributes
-     * @param  array<int|string, string|null>  $targets
+     * @param  array<int|string, array{?string, int|string|null}>  $targets
      * @param  array<int|string, true>  $excluded
      */
     private function __construct(
@@ -35,7 +35,7 @@ class TableSelection
 
     /**
      * @param  array<string, mixed>  $pagination
-     * @param  array<int|string, string|null>  $targets
+     * @param  array<int|string, array{?string, int|string|null}>  $targets
      */
     public static function capture(ListSelection $list, array $pagination, array $targets, bool $all): self
     {
@@ -48,7 +48,7 @@ class TableSelection
     {
         $user = Context::currentUser() ?? throw new AuthenticationException;
 
-        return 'filament:table-selection:' . hash('sha256', serialize([
+        return 'filament:table-selection:v2:' . hash('sha256', serialize([
             $user::class, $user->getAuthIdentifier() ?? throw new AuthenticationException,
             $context->request->route('filamentPanel'), $context->getTenantIdentity(), $context->request->path(),
             $activeTab, $context->getComponentDefinitionPath(), $context->getContainer(),
@@ -76,7 +76,7 @@ class TableSelection
             return null;
         }
 
-        /** @var array{filters: array<string, scalar|array<array-key, mixed>>, attributes: array<string, string>, page: int|string|null, perPage: int, targets: array<int|string, string|null>, all: bool, excluded: array<int|string, true>, token: string}|null $stored */
+        /** @var array{filters: array<string, scalar|array<array-key, mixed>>, attributes: array<string, string>, page: int|string|null, perPage: int, targets: array<int|string, array{?string, int|string|null}>, all: bool, excluded: array<int|string, true>, token: string}|null $stored */
         $stored = Cache::get($scope . $token);
 
         if (! is_array($stored) || array_diff_assoc($stored['attributes'], $list->filterAttributes())) {
@@ -103,7 +103,7 @@ class TableSelection
         return $snapshot;
     }
 
-    /** @param array<int|string, string|null> $available */
+    /** @param array<int|string, array{?string, int|string|null}> $available */
     public function change(mixed $keys, bool $select, array $available): void
     {
         if (! is_array($keys) || ! array_is_list($keys) || ! $keys) {

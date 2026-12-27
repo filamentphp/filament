@@ -8,6 +8,7 @@ use Filament\Resources\Filters\Filter;
 use Filament\Resources\Filters\QueryBuilder;
 use Filament\Resources\Filters\QueryFilter;
 use Filament\Resources\Filters\SelectFilter;
+use Filament\Resources\Filters\TrashedFilter;
 use Filament\Resources\InvalidSelection;
 use Filament\Resources\ListSelection;
 use Filament\Resources\Record;
@@ -21,6 +22,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
 use Illuminate\Database\Eloquent\Relations\Relation;
+use Illuminate\Database\Eloquent\SoftDeletingScope;
 use Illuminate\Database\Query\Grammars\PostgresGrammar;
 use Illuminate\Database\Query\Grammars\SQLiteGrammar;
 use Illuminate\Database\Query\Grammars\SqlServerGrammar;
@@ -40,8 +42,19 @@ trait ReadsModels
      * @param  Builder<covariant Model>  $source
      * @return Builder<Model>
      */
-    private function modelQuery(Builder $source, PaginationMode $mode): Builder
+    private function modelQuery(Builder $source, PaginationMode $mode, bool $withTrashed = false): Builder
     {
+        // Cloning a builder shares its model. Isolate scope-specific visibility without losing the source alias `setModel()` resets.
+        $source = clone $source;
+        $from = $source->getQuery()->from;
+        $source->setModel(clone $source->getModel());
+        $source->getQuery()->from = $from;
+
+        if ($withTrashed) {
+            // @phpstan-ignore filament.directQuery (Deleted-record actions and validated filters retain all other scopes.)
+            $source->withoutGlobalScope(SoftDeletingScope::class);
+        }
+
         $source = $source->applyScopes();
         // @phpstan-ignore filament.directQuery (Copy the applied scopes, including tenancy, without reapplying model scopes.)
         $query = $source->getModel()->newModelQuery()->setEagerLoads($source->getEagerLoads());
@@ -326,11 +339,12 @@ trait ReadsModels
         }
 
         foreach ($selection->filters as $name => $filter) {
-            if (! isset($selection->values[$name])) {
+            // A blank `TrashedFilter` excludes deleted records even on a `withTrashed()` source.
+            if (! isset($selection->values[$name]) && ! ($filter instanceof TrashedFilter)) {
                 continue;
             }
 
-            $value = $selection->values[$name];
+            $value = $selection->values[$name] ?? [];
 
             if ($filter instanceof QueryBuilder && is_array($value)) {
                 $filter->apply($scope ?? $query, $value, $selection->paginationMode);

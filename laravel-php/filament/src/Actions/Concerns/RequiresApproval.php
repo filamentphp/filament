@@ -9,7 +9,6 @@ use Filament\Actions\ActionReceipt;
 use Filament\Actions\Approval;
 use Filament\Actions\ApprovalConflict;
 use Filament\Actions\ApprovalRequest;
-use Filament\Actions\ApprovalRounds;
 use Filament\Color;
 use Filament\Context;
 use Filament\Forms\Components\Field;
@@ -71,6 +70,7 @@ trait RequiresApproval
             $this->resource,
             $this->approval->isAppliedByReviewer() ? $this->reviewFields() : [],
             $this->ensureRegistered,
+            $this->requiresTrashedRecord,
         );
     }
 
@@ -177,7 +177,7 @@ trait RequiresApproval
     {
         $approval = $this->getApproval() ?? throw new LogicException('This action does not require approval.');
 
-        if (! $key instanceof RecordSelection && ($this->requiresReadIdentifier || $readIdentifier !== null)) {
+        if (! $key instanceof RecordSelection && ($this->requiresReadIdentifier || $readIdentifier !== null || $this->expectedGeneration !== null)) {
             $request = $this->withCurrentRecord($key, null, $readIdentifier, static fn (): ApprovalRequest => $approval->createRequest($key, $data, $previous, $readIdentifier));
 
             return $request instanceof ApprovalRequest ? $request : throw new LogicException('Expected an approval request.');
@@ -345,7 +345,7 @@ trait RequiresApproval
             $action->resource?->authorizeViewAny();
             $action->resource?->authorizeView($record);
             $row = $rounds->get($id, lock: true);
-            abort_unless($row->target === ApprovalRounds::target($record), 404);
+            abort_unless($rounds->matchesTarget($row, $record), 404);
             abort_if($rounds->isRequester($row) || ! $approval->canReadFields($record), 403);
             $snapshot = $rounds->snapshot($id);
             $current = $approval->values($record);
@@ -401,7 +401,7 @@ trait RequiresApproval
         }
 
         $row = $rounds->get($id, lock: true);
-        abort_unless($row->target === ApprovalRounds::target($record), 404);
+        abort_unless($rounds->matchesTarget($row, $record), 404);
         $snapshot = $rounds->snapshot($row);
         $this->authorizeRun($record);
 

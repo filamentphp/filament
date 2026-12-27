@@ -1,0 +1,105 @@
+<?php
+
+namespace Filament\Resources;
+
+use Filament\Context;
+use Filament\Resources\Filters\BaseFilter;
+use Filament\Resources\Filters\Filter;
+use Filament\Resources\Filters\TrashedFilter;
+use Illuminate\Validation\ValidationException;
+
+/** @internal */
+class ListFilters
+{
+    /** @var array<string, list<array<string, mixed>>> */
+    public array $schemas = [];
+
+    /** @var array<string, mixed> */
+    public array $drafts = [];
+
+    /** @var array<string, bool | array<array-key, mixed>> */
+    public array $values = [];
+
+    public bool $withTrashed = false;
+
+    /**
+     * @param  list<BaseFilter>  $definitions
+     * @param  array<string, BaseFilter>  $comparisons
+     * @param  array<string, mixed>  $input
+     */
+    public function __construct(
+        public array $definitions,
+        public array $comparisons,
+        public array $input,
+        private ?Context $tableContext,
+        private bool $useDefaults,
+    ) {}
+
+    public function resolve(Filter $filter): void
+    {
+        $name = $filter->getName();
+        $form = null;
+
+        if ($this->tableContext !== null) {
+            if ($filter->hasForm()) {
+                $form = $filter->getForm();
+                $rendered = $form->render($this->tableContext->forSurface(), 'filters.' . $name);
+                $this->schemas[$name] = $rendered['schema'];
+                $defaults = array_filter((array) $rendered['props']['state'], static fn ($value) => filled($value) && $value !== false);
+
+                if ($this->useDefaults && $defaults !== []) {
+                    $this->input[$name] = $defaults;
+                }
+            } elseif ($this->useDefaults && $filter->getDefaultState()) {
+                $this->input[$name] = true;
+            }
+        }
+
+        if (! array_key_exists($name, $this->input)) {
+            return;
+        }
+
+        try {
+            $value = $filter->resolveValue($this->input[$name], $form);
+        } catch (ValidationException $exception) {
+            $this->validationFailed($name, $this->input[$name], $exception);
+
+            return;
+        }
+
+        if ($value === null) {
+            throw new InvalidSelection('filters.' . $name);
+        }
+
+        if ($value === false || (is_array($value) && ! array_any($value, static fn (mixed $field): bool => filled($field) && $field !== false))) {
+            return;
+        }
+
+        $this->values[$name] = $value;
+
+        if ($filter instanceof TrashedFilter && is_array($value) && in_array($value['value'] ?? null, ['1', '0'], true)) {
+            $this->withTrashed = true;
+        }
+    }
+
+    public function validationFailed(string $name, mixed $input, ValidationException $exception): void
+    {
+        if ($this->useDefaults) {
+            $this->drafts[$name] = $input;
+
+            return;
+        }
+
+        if ($this->tableContext === null) {
+            throw new InvalidSelection('filters.' . $name);
+        }
+
+        $messages = [];
+
+        foreach ($exception->errors() as $field => $errors) {
+            $messages["arguments.filters.{$name}.{$field}"] = $errors;
+        }
+
+        throw ValidationException::withMessages($messages);
+    }
+}

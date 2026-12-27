@@ -115,9 +115,7 @@ abstract class ResourceAction extends Action
                 return null;
             }
 
-            $query = $resource->scopedQuery();
-
-            return $query->getModel()->resolveRouteBindingQuery($query, $key)->first();
+            return $resource->resolveRecordRouteBinding($key);
         }, $this)->resolve($context, $address);
     }
 
@@ -145,9 +143,11 @@ abstract class ResourceAction extends Action
             $record = $context->getSubject();
             $model = $resource->getModel();
 
-            // A successful delete removes the record before the browser can recover a lost response.
-            if ($record === null && ($context->wireRequest->method ?? null) === 'actionResult' && $this->hasResultAuthorization()) {
-                return parent::isAuthorized($context);
+            // A successful delete or restore makes the original target unavailable for a retry.
+            if (($context->wireRequest->method ?? null) === 'actionResult' && $this->hasResultAuthorization()) {
+                if ($record === null || ($record instanceof $model && Resource::isRecordTrashed($record) !== $this->requiresTrashedRecord)) {
+                    return parent::isAuthorized($context);
+                }
             }
 
             if (! $record instanceof $model || ! $record->exists) {

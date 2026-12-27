@@ -48,6 +48,8 @@ class Approval
 
     private ?Resource $resource = null;
 
+    private bool $requiresTrashedRecord = false;
+
     private ?string $action = null;
 
     private ?Closure $ensureRegistered = null;
@@ -158,15 +160,31 @@ class Approval
      *
      * @param  array<string, Field>  $fields
      */
-    public function forAction(string $action, ?Resource $resource, array $fields, ?Closure $ensureRegistered): static
+    public function forAction(string $action, ?Resource $resource, array $fields, ?Closure $ensureRegistered, bool $requiresTrashedRecord): static
     {
         $approval = clone $this;
         $approval->action = $action;
         $approval->resource = $resource;
         $approval->fields = $fields;
         $approval->ensureRegistered = $ensureRegistered;
+        $approval->requiresTrashedRecord = $requiresTrashedRecord;
 
         return $approval;
+    }
+
+    /** @internal */
+    public function targetsRecord(Model $record): bool
+    {
+        return $this->requiresTrashedRecord === Resource::isRecordTrashed($record);
+    }
+
+    private function resolveRecord(int | string $key): Model
+    {
+        $resource = $this->resource ?? abort(404);
+        $record = $resource->resolveActionRecord($key, $this->requiresTrashedRecord ? $resource->scopedQuery(withTrashed: true) : null);
+        abort_unless($this->targetsRecord($record), 404);
+
+        return $record;
     }
 
     /** @internal */
@@ -180,8 +198,7 @@ class Approval
 
         return app(ApprovalRounds::class, [
             'name' => $this->action === null ? 'review:' . $this->name : ($this->isAppliedByReviewer ? 'edit:' : 'action:') . $this->action,
-            'resource' => $this->resource?->getSlug(),
-            'model' => $this->resource?->getModel(),
+            'resource' => $this->resource,
             'sharedPanels' => $this->getSharedPanels(),
         ]);
     }
@@ -235,7 +252,7 @@ class Approval
             $this->authorizeRequest($record, $target, $snapshot['input']);
         }
 
-        $target = $records[0][1] === null ? $snapshot['target'] : ApprovalRounds::target($records[0][1], $snapshot['targets']);
+        $target = $records[0][1] === null ? $snapshot['target'] : ApprovalRounds::target($records[0][1], $this->resource, $snapshot);
 
         return $this->find($this->rounds()->request($snapshot, $target, $previous?->id));
     }
@@ -252,17 +269,23 @@ class Approval
             return ['target' => $key === null ? null : (string) $key, 'targets' => null, 'input' => $data, 'readIdentifier' => $readIdentifier];
         }
 
+        abort_if($this->requiresTrashedRecord, 422);
         $resource = $this->resource ?? throw new LogicException('Bulk approvals require a resource action.');
         $targets = [];
+        $generations = [];
 
-        foreach ($key->targets($resource) as $target => $identifier) {
+        foreach ($key->targets($resource) as $target => [$identifier, $generation]) {
             $targets[] = [(string) $target, $identifier];
+
+            if (($fingerprint = ApprovalRounds::generation($generation)) !== null) {
+                $generations[$target] = $fingerprint;
+            }
         }
 
         // Authorization checks each selected record, so an empty selection would skip them all.
         abort_if($targets === [], 422, Localization::get('filament-actions::approval.validation.no_records'));
 
-        return ['target' => null, 'targets' => $targets, 'input' => $data, 'readIdentifier' => null];
+        return ['target' => null, 'targets' => $targets, 'input' => $data, 'readIdentifier' => null, ...($generations === [] ? [] : ['generations' => $generations])];
     }
 
     /**
@@ -276,7 +299,7 @@ class Approval
             return null;
         }
 
-        $id = $this->rounds()->openFor(ApprovalRounds::target($this->resource->resolveActionRecord($key)));
+        $id = $this->rounds()->openFor(ApprovalRounds::target($this->resolveRecord($key), $this->resource));
 
         return $id === null ? null : $this->find($id);
     }
@@ -490,8 +513,8 @@ class Approval
         }
 
         return Form::make($id === null ? 'form' : 'approval')
-            ->subject(fn (): Model => $this->resource?->resolveActionRecord($key) ?? abort(404))
-            ->subjectKey('approvals.' . ApprovalRounds::target($record) . '.' . ($id ?? $this->action))
+            ->subject(fn (): Model => $this->resolveRecord($key))
+            ->subjectKey(fn (Model $subject): string => 'approvals.' . ApprovalRounds::target($subject, $this->resource) . '.' . ($id ?? $this->action))
             ->fillUsing(fn (Model $subject): array => $this->values($subject))
             ->protectAgainstConflicts()
             ->schema(array_map(static fn (Field $field): Field => clone $field, array_values($this->fields)))
@@ -504,22 +527,29 @@ class Approval
      */
     private function records(array $snapshot, ?string $target = null): array
     {
-        $targets = $snapshot['targets'] === null ? [$snapshot['target']] : array_column($snapshot['targets'], 0);
         $this->resource?->authorizeViewAny();
+        $records = [];
 
-        $records = array_map(function (?string $key): array {
+        foreach ($snapshot['targets'] ?? [[$snapshot['target'], null]] as [$key]) {
             if ($this->resource === null || $key === null) {
-                return [$key, null];
+                $records[] = [$key, null];
+
+                continue;
             }
 
-            $record = $this->resource->resolveActionRecord($key);
+            $record = $this->resolveRecord($key);
             $this->resource->authorizeView($record);
 
-            return [$key, $record];
-        }, $targets);
+            if ($snapshot['targets'] !== null) {
+                // Reviewers need a lifetime check independent of the requester's version and identity.
+                abort_unless(($snapshot['generations'][$key] ?? null) === ApprovalRounds::generation($this->resource->getGeneration($record)), $target === null ? 409 : 404);
+            }
+
+            $records[] = [$key, $record];
+        }
 
         if ($target !== null && $records[0][1] !== null) {
-            abort_unless(ApprovalRounds::target($records[0][1], $snapshot['targets']) === $target, 404);
+            abort_unless(ApprovalRounds::target($records[0][1], $this->resource, $snapshot) === $target, 404);
         }
 
         return $records;

@@ -223,9 +223,14 @@ class Recovery
             abort_unless($approval->canRequest($this->record, $this->key, $this->approvalInput($approval->isAppliedByReviewer() ? $changes : array_replace($this->current, $changes))), 404);
         }
 
+        $generation = $this->resource->getGeneration($this->record);
+
         return [
             'fields' => array_values($this->changes),
-            'token' => hash_hmac('sha256', serialize([$this->scope, $this->id, $this->changes, $this->identifier, $this->mode, $this->approvalId]), Crypt::getKey()),
+            'token' => hash_hmac('sha256', serialize([
+                $this->scope, $this->id, $this->changes, $this->identifier, $this->mode, $this->approvalId,
+                ...($generation === null ? [] : [$generation]),
+            ]), Crypt::getKey()),
             ...($this->mode === null ? [] : ['approval' => $this->mode]),
         ];
     }
@@ -300,7 +305,7 @@ class Recovery
                 $snapshot['fingerprint'] = $this->inputFingerprint($data);
             }
             $rounds = $approval->rounds();
-            $target = ApprovalRounds::target($this->record);
+            $target = ApprovalRounds::target($this->record, $this->resource);
             $rounds->request($snapshot, $target, $rounds->openFor($target));
 
             return ['requested' => true];

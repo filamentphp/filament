@@ -69,6 +69,12 @@ class Resource
 
     protected ?Closure $authorizeDeleteUsing = null;
 
+    protected ?Closure $authorizeRestoreUsing = null;
+
+    protected ?Closure $authorizeForceDeleteUsing = null;
+
+    protected ?Closure $generationUsing = null;
+
     protected ?Closure $readIdentifierUsing = null;
 
     /** @var list<string> | Closure */
@@ -292,6 +298,50 @@ class Resource
     final public function authorizeDelete(Model $record): void
     {
         $this->getDeleteAuthorizationResponse($record)->authorize();
+    }
+
+    public function authorizeRestoreUsing(Closure $callback): static
+    {
+        $this->authorizeRestoreUsing = $callback;
+
+        return $this;
+    }
+
+    public function getRestoreAuthorizationResponse(Model $record): Response
+    {
+        return $this->authorizationResponse('restore', $this->authorizeRestoreUsing, $record);
+    }
+
+    final public function canRestore(Model $record): bool
+    {
+        return $this->getRestoreAuthorizationResponse($record)->allowed();
+    }
+
+    final public function authorizeRestore(Model $record): void
+    {
+        $this->getRestoreAuthorizationResponse($record)->authorize();
+    }
+
+    public function authorizeForceDeleteUsing(Closure $callback): static
+    {
+        $this->authorizeForceDeleteUsing = $callback;
+
+        return $this;
+    }
+
+    public function getForceDeleteAuthorizationResponse(Model $record): Response
+    {
+        return $this->authorizationResponse('forceDelete', $this->authorizeForceDeleteUsing, $record);
+    }
+
+    final public function canForceDelete(Model $record): bool
+    {
+        return $this->getForceDeleteAuthorizationResponse($record)->allowed();
+    }
+
+    final public function authorizeForceDelete(Model $record): void
+    {
+        $this->getForceDeleteAuthorizationResponse($record)->authorize();
     }
 
     /** @param class-string<HasAttribute> | list<Attribute | AttributeGroup> | Closure | null $attributes */
@@ -754,13 +804,62 @@ class Resource
      *
      * @internal
      */
-    public function scopedQuery(?RecordList $list = null, PaginationMode $mode = PaginationMode::Default, ?Closure $modifyQueryUsing = null): Builder
+    public function scopedQuery(?RecordList $list = null, PaginationMode $mode = PaginationMode::Default, ?Closure $modifyQueryUsing = null, bool $withTrashed = false): Builder
     {
-        $source = $this->getEloquentQuery();
-        $ownership = $this->prepareTenantQuery($source);
-        $query = $this->modelQuery($source, $mode);
-        $ownership?->scope($query);
+        return $this->prepareListQuery($list, $mode, $modifyQueryUsing)($withTrashed);
+    }
 
+    /**
+     * Check tenancy and resource access before resolving the caller's filters.
+     *
+     * @return Closure(bool): Builder<Model>
+     *
+     * @internal
+     */
+    public function prepareListQuery(?RecordList $list, PaginationMode $mode, ?Closure $modifyQueryUsing = null): Closure
+    {
+        return $this->prepareResourceQuery($this->getEloquentQuery(), $list, $mode, $modifyQueryUsing);
+    }
+
+    /** @return Builder<Model> */
+    public function getRecordRouteBindingEloquentQuery(): Builder
+    {
+        return $this->getEloquentQuery();
+    }
+
+    /** @param  (Closure(Builder<Model>): (Builder<Model> | null)) | null  $modifyQuery */
+    public function resolveRecordRouteBinding(int | string $key, ?Closure $modifyQuery = null): ?Model
+    {
+        $source = $this->getRecordRouteBindingEloquentQuery();
+
+        if ($modifyQuery !== null) {
+            $source = $modifyQuery($source) ?? $source;
+        }
+
+        $query = $this->prepareResourceQuery($source)(false);
+        $record = $query->getModel()->resolveRouteBindingQuery($query, $key)->first();
+
+        if ($record !== null && self::isRecordTrashed($record) && (! $this->canView($record) || (! $this->canRestore($record) && ! $this->canForceDelete($record)))) {
+            return null;
+        }
+
+        return $record;
+    }
+
+    /** @internal */
+    public static function isRecordTrashed(Model $record): bool
+    {
+        return method_exists($record, 'trashed') && $record->trashed();
+    }
+
+    /**
+     * @param  Builder<Model>  $source
+     * @return Closure(bool): Builder<Model>
+     */
+    private function prepareResourceQuery(Builder $source, ?RecordList $list = null, PaginationMode $mode = PaginationMode::Default, ?Closure $modifyQueryUsing = null): Closure
+    {
+        $ownership = $this->prepareTenantQuery($source);
+        $scopes = [];
         $modifiers = [...$this->queryModifiers, ...($list?->resolveQueryModifiers() ?? [])];
 
         if ($modifyQueryUsing !== null) {
@@ -769,7 +868,7 @@ class Resource
 
         foreach ($modifiers as $modify) {
             // @phpstan-ignore filament.directQuery (Isolate each modifier so it can only restrict the scoped query.)
-            $scope = $query->getModel()->newModelQuery();
+            $scope = $source->getModel()->newModelQuery();
 
             if ($ownership !== null) {
                 $scope->withGlobalScope(Panel::fromRequest(request())->getTenancyScopeName(), $ownership->scope(...));
@@ -781,10 +880,41 @@ class Resource
                 throw new LogicException('Modify the supplied resource query instead of replacing it.');
             }
 
-            $this->restrictQuery($query, $scope->applyScopes(), $mode);
+            $scopes[] = $scope->applyScopes();
         }
 
-        return $query;
+        return function (bool $withTrashed) use ($source, $ownership, $scopes, $mode): Builder {
+            $query = $this->modelQuery($source, $mode, $withTrashed);
+            $ownership?->scope($query);
+
+            foreach ($scopes as $scope) {
+                $this->restrictQuery($query, $scope, $mode);
+            }
+
+            return $query;
+        };
+    }
+
+    public function generationUsing(?Closure $callback): static
+    {
+        $this->generationUsing = $callback;
+
+        return $this;
+    }
+
+    public function getGeneration(Model $record): string | int | null
+    {
+        if ($this->generationUsing === null) {
+            return null;
+        }
+
+        $generation = $this->evaluate($this->generationUsing, ['record' => $record]);
+
+        if (! is_int($generation) && ! is_string($generation)) {
+            throw new LogicException('`generationUsing()` must return a string or integer.');
+        }
+
+        return $generation;
     }
 
     public function readIdentifierUsing(?Closure $callback): static
@@ -796,18 +926,20 @@ class Resource
 
     public function hasReadIdentifier(): bool
     {
-        return $this->readIdentifierUsing !== null;
+        return $this->readIdentifierUsing !== null || $this->generationUsing !== null;
     }
 
     public function getReadIdentifier(Model $record): ?string
     {
-        if ($this->readIdentifierUsing === null) {
+        $generation = $this->getGeneration($record);
+
+        if ($this->readIdentifierUsing === null && $generation === null) {
             return null;
         }
 
-        $version = $this->evaluate($this->readIdentifierUsing, ['record' => $record]);
+        $version = $this->readIdentifierUsing === null ? null : $this->evaluate($this->readIdentifierUsing, ['record' => $record]);
 
-        if (! is_int($version) && ! is_string($version)) {
+        if ($this->readIdentifierUsing !== null && ! is_int($version) && ! is_string($version)) {
             throw new LogicException('A read identifier must be a string or integer.');
         }
 
@@ -817,6 +949,7 @@ class Resource
             request()->route('filamentPanel'), $tenant instanceof Model ? $tenant->getKey() : null,
             Context::currentUser()?->getAuthIdentifier(), $this->getSlug(), $record::class,
             $record->getConnection()->getName(), $record->getKey(), $version,
+            ...($generation === null ? [] : [$generation]),
         ]), Crypt::getKey());
     }
 
@@ -1001,18 +1134,27 @@ class Resource
             $definition = $reads?->applyToList($resolved, $list) ?? $resolved;
             $mode = $forOptions ? PaginationMode::Simple : $definition->getPaginationMode();
             $definition = (clone $definition)->paginationMode($mode);
-            $query = $this->scopedQuery($definition, $mode);
+            $getQuery = $this->prepareListQuery($definition, $mode);
+            $prepared = $definition->prepareFilters($filters);
+            $query = $getQuery($prepared->withTrashed);
+            $model = $query->getModel();
 
             if ($attributes === null) {
-                $attributes = $this->getReadableAttributes($query->getModel(), $definition->getSourceOnly(), $declared);
-            } elseif ($resolved->hasExplicitOnly()) {
+                $attributes = $this->getReadableAttributes($model, $definition->getSourceOnly(), $declared);
+            } else {
+                $attributes = $this->visibleAttributes($model, $attributes);
+
                 // A data source ignores the selection a list infers from the table.
-                $attributes = array_intersect_key($attributes, array_flip($resolved->getOnly() ?? array_keys($attributes)));
+                if ($resolved->hasExplicitOnly()) {
+                    $attributes = array_intersect_key($attributes, array_flip($resolved->getOnly() ?? array_keys($attributes)));
+                }
             }
+
+            $selection = $definition->select($attributes, $prepared, $sort, $direction, $page, $perPage, $reads?->getOnly(), table: $table, model: $model, fromApi: $reads instanceof Api, declared: $declared);
+
+            return [$query, $selection];
         } finally {
             $this->readingTable = $previous;
         }
-
-        return [$query, $definition->select($attributes, $filters, $sort, $direction, $page, $perPage, $reads?->getOnly(), table: $table, model: $query->getModel(), fromApi: $reads instanceof Api, declared: $declared)];
     }
 }

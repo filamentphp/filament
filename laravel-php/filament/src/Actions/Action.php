@@ -93,6 +93,10 @@ class Action extends ActionTrigger
 
     protected bool $requiresRecordLock = false;
 
+    protected bool $requiresTrashedRecord = false;
+
+    private string | int | null $expectedGeneration = null;
+
     protected ?Model $checkedRecord = null;
 
     protected ?string $repeaterOperation = null;
@@ -361,7 +365,12 @@ class Action extends ActionTrigger
                     $record = $this->resolveHandlerRecord(null, $context);
                     $approval = $this->getApproval() ?? abort(404);
 
-                    return [$approval->editForm($record)->submitUsing(fn (array $data): mixed => $this->execute($context, $context->getArguments(), $data))];
+                    return [$approval->editForm($record)->submitUsing(function (Model $subject, array $data) use ($context): mixed {
+                        $action = clone $this;
+                        $action->expectedGeneration = $this->resource?->getGeneration($subject);
+
+                        return $action->execute($context, $context->getArguments(), $data);
+                    })];
                 });
         } elseif ($this->actionSchema !== null) {
             if ($this->hasOperation() && ! $this->action?->isWriting()) {
@@ -907,7 +916,7 @@ class Action extends ActionTrigger
             return $this->action === null ? Inspection::none() : Inspection::unknown('The action() callback runs its own checks and writes.');
         }
 
-        return in_array($this->handler, [SaveRecord::class, DeleteRecord::class], true)
+        return in_array($this->handler, [SaveRecord::class, DeleteRecord::class, RestoreRecord::class, ForceDeleteRecord::class], true)
             ? Inspection::fixed($this->handler)
             : Inspection::unknown("[{$this->handler}] runs its own checks and writes.");
     }
@@ -991,13 +1000,18 @@ class Action extends ActionTrigger
     {
         Context::currentUser() ?? throw new AuthenticationException;
         $resource = $this->resource ?? throw new LogicException('Read identifiers require a resource action.');
-        $query = $selection?->query($resource) ?? $resource->scopedQuery();
+        $query = $selection?->query($resource) ?? $resource->scopedQuery(withTrashed: $this->requiresTrashedRecord);
 
         $result = $this->runInTransaction(function () use ($resource, $query, $key, $context, $identifier, $run, $selection): mixed {
             $check = $this->requiresReadIdentifier || $identifier !== null;
             $record = $this->resolveHandlerRecord($key, $context, $query, $this->requiresRecordLock || $this->approval !== null || $check || $selection !== null);
 
-            if ($check && ($identifier === null || ($current = $resource->getReadIdentifier($record)) === null || ! hash_equals($current, $identifier))) {
+            abort_if($this->approval !== null && Resource::isRecordTrashed($record) !== $this->requiresTrashedRecord, 404);
+
+            if (
+                ($this->expectedGeneration !== null && $resource->getGeneration($record) !== $this->expectedGeneration) ||
+                ($check && ($identifier === null || ($current = $resource->getReadIdentifier($record)) === null || ! hash_equals($current, $identifier)))
+            ) {
                 throw new StaleRecord(Localization::get('filament-actions::action.errors.stale_record'));
             }
 
@@ -1182,6 +1196,10 @@ class Action extends ActionTrigger
 
         if (! is_string($key) && ! is_int($key)) {
             throw new LogicException("Action [{$this->key}] needs a record key.");
+        }
+
+        if ($this->requiresTrashedRecord) {
+            $query ??= $resource->scopedQuery(withTrashed: true);
         }
 
         $record = $resource->resolveActionRecord($key, $query, $lock);

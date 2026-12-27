@@ -636,7 +636,9 @@ class ModelPersistence
     public function getGeneration(Context $context): string | int | null
     {
         if ($this->generationUsing === null) {
-            return null;
+            $record = $context->getSubject();
+
+            return $record instanceof Model ? $this->editResource?->getGeneration($record) : null;
         }
         $generation = $context->evaluate($this->generationUsing);
 

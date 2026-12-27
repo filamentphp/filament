@@ -19,6 +19,7 @@ use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Timeline;
 use Illuminate\Auth\Access\Response;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Foundation\Auth\User;
 use Illuminate\Support\Facades\DB;
 use LogicException;
@@ -50,6 +51,13 @@ class Product extends Model
     {
         return ['details' => 'json'];
     }
+}
+
+class RestorableProduct extends Product
+{
+    use SoftDeletes;
+
+    protected $table = 'products';
 }
 
 class CorrectProduct
@@ -122,10 +130,10 @@ beforeEach(function (): void {
     $this->methodsUrl = fn (): string => $this->get($this->path, ['X-Inertia' => 'true'])->assertOk()->json('props.page.methodsUrl');
     $this->page = fn () => $this->get($this->path, ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.schema');
     $this->entries = fn (): array => ($this->page)()[1]['props']['sources'][0]['entries'];
-    $this->correct = function (array $state, ?Closure $whileOpen = null) {
+    $this->correct = function (array $state, ?Closure $whileOpen = null, array $mount = []) {
         $opened = $this->postJson(($this->methodsUrl)(), [
             'component' => 'product.correct', 'method' => 'prepareSurface',
-            'arguments' => ['surface' => 'modal', 'mount' => (object) []],
+            'arguments' => ['surface' => 'modal', 'mount' => (object) $mount],
         ]);
 
         if (! $opened->isOk()) {
@@ -136,7 +144,7 @@ beforeEach(function (): void {
 
         return $this->postJson(($this->methodsUrl)(), [
             'component' => 'product.correct', 'method' => 'applySurface',
-            'arguments' => ['surface' => 'modal', 'key' => 'modal', 'request' => [
+            'arguments' => ['surface' => 'modal', 'key' => 'modal', 'mount' => (object) $mount, 'request' => [
                 'component' => 'form', 'method' => 'submit', 'state' => $state, 'arguments' => (object) [],
                 'editBaseline' => $opened->json('result.schema.0.props.editBaseline'),
             ]],
@@ -299,6 +307,19 @@ it('runs the same action directly for an authorized manager', function (): void 
         ->and(DB::table('filament_approval_rounds')->count())->toBe(0);
 });
 
+it('lets a manager submit a retryable correction on a generation-protected resource', function (): void {
+    (require __DIR__ . '/../database/migrations/2026_12_21_000000_create_filament_action_receipts_table.php')->up();
+    DB::statement('alter table products add generation integer default 0');
+    $action = $this->products->getActions()[0]->retryable()->authorizeResultUsing(static fn (): bool => true);
+    $this->products->generationUsing(static fn (Product $record): int => $record->generation)->actions([$action]);
+    $this->actingAs($this->manager);
+    Panel::make('direct')->resources([$this->products])->pages([($this->productPage)()])->register();
+    $this->path = '/direct/product';
+    ($this->correct)($this->case['suggestion'], mount: ['requestId' => fake()->uuid()])->assertOk();
+    expect(Product::sole()->price)->toBe(79)
+        ->and(DB::table('filament_action_receipts')->sole()->outcome)->toBe('success');
+});
+
 it('does not grant direct runs to reviewers by default', function (): void {
     $this->actingAs($this->manager);
     $action = $this->products->getActions()[0]->requiresApproval(
@@ -395,6 +416,34 @@ it('rejects `requiresReadIdentifier()` when the reviewer applies the changes', f
             ->action(CorrectProduct::class),
     ])->getAction('correct');
 })->throws(LogicException::class, 'A reviewer-applied action can\'t require a read identifier.');
+
+it('invalidates open proposals and pending reviews after restoring identical product values', function (): void {
+    DB::statement('alter table products add deleted_at datetime');
+    DB::statement('alter table products add generation integer default 0');
+    RestorableProduct::restoring(static function (RestorableProduct $product): void {
+        $product->generation++;
+    });
+    $this->products->generationUsing(static fn (Product $record): int => $record->generation);
+    $restore = static function (): void {
+        $product = RestorableProduct::sole();
+        $product->delete();
+        $product->restore();
+    };
+
+    $this->actingAs($this->support);
+    ($this->correct)($this->case['suggestion'], $restore)->assertOk()->assertJsonPath('result.conflict.reason', 'reload');
+    expect(DB::table('filament_approval_rounds')->count())->toBe(0);
+    $id = requestCorrection($this);
+    $form = reviewForm($this, $id);
+    $restore();
+
+    expect(($this->entries)())->toBeEmpty();
+    ($this->apply)($id, $form['state'], $form['editBaseline'])->assertNotFound();
+    ($this->decide)($id, 'reject')->assertNotFound();
+    expect(fn () => $this->products->getAction('correct')->applyReviewedChanges($id, Product::sole(), $form['state'], null))->toThrow(HttpException::class)
+        ->and(DB::table('filament_approval_rounds')->sole()->decision)->toBeNull()
+        ->and(Product::sole()->only(['price', 'stock']))->toBe($this->case['record']);
+});
 
 it('keeps edits saved while the request form is open', function (): void {
     $this->actingAs($this->support);

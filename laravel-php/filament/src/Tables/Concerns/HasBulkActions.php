@@ -203,7 +203,7 @@ trait HasBulkActions
         $resolveQuery = function () use ($context, $resource, $list, $filters, $snapshot, $clear, $pageOnly, $tab, $listName): Builder {
             $resource->authorizeViewAny();
             [, $definition] = $resource->resolveTableList($listName);
-            $query = $resource->scopedQuery($definition, $list->paginationMode, $tab?->getModifyQueryUsing());
+            $getQuery = $resource->prepareListQuery($definition, $list->paginationMode, $tab?->getModifyQueryUsing());
 
             // A preceding write can change which filter values are still permitted.
             $current = $list;
@@ -215,10 +215,14 @@ trait HasBulkActions
                     $defaults = $this->defaults->withDefaults($definition);
                 }
 
+                $defaults = (clone $defaults)->defaultSort(null);
+                $prepared = $defaults->prepareFilters($filters, $context);
+                $query = $getQuery($prepared->withTrashed);
+
                 // The page already resolved its order. Its default sort column may be hidden from the selection.
-                $current = (clone $defaults)->defaultSort(null)->select(
+                $current = $defaults->select(
                     $list->attributes,
-                    $filters,
+                    $prepared,
                     null,
                     'asc',
                     1,
@@ -231,6 +235,8 @@ trait HasBulkActions
                 if ($current->values !== $list->values || array_diff_assoc($snapshot->attributes, $current->filterAttributes())) {
                     throw new InvalidSelection('filters');
                 }
+            } else {
+                $query = $getQuery(false);
             }
 
             if ($clear || $pageOnly) {

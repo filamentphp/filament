@@ -473,8 +473,29 @@ class RecordList
     }
 
     /**
-     * @param  array<string, Attribute>  $attributes
+     * Resolve independent filters before the model scopes determine which attributes are visible.
+     *
      * @param  array<string, mixed>  $filters
+     *
+     * @internal
+     */
+    public function prepareFilters(array $filters, ?Context $tableContext = null, bool $useDefaults = false): ListFilters
+    {
+        [$definitions, $comparisons] = $this->selectionFilters();
+        $prepared = new ListFilters($definitions, $comparisons, $filters, $tableContext, $useDefaults);
+
+        foreach ($definitions as $filter) {
+            if ($filter instanceof Filter) {
+                $prepared->resolve($filter);
+            }
+        }
+
+        return $prepared;
+    }
+
+    /**
+     * @param  array<string, Attribute>  $attributes
+     * @param  array<string, mixed> | ListFilters  $filters
      * @param  list<string> | null  $only
      * @param  array<string, true>  $declared
      *
@@ -482,7 +503,7 @@ class RecordList
      */
     public function select(
         array $attributes,
-        array $filters,
+        array | ListFilters $filters,
         ?string $sort,
         string $direction,
         int $page,
@@ -591,9 +612,11 @@ class RecordList
         }
 
         $available = [];
-        [$definitions, $comparisons] = $this->selectionFilters();
+        $prepared = $filters instanceof ListFilters ? $filters : $this->prepareFilters($filters, $tableContext, $useDefaults);
+        $filters = $prepared->input;
+        $comparisons = $prepared->comparisons;
 
-        foreach ($definitions as $filter) {
+        foreach ($prepared->definitions as $filter) {
             if ($filter instanceof QueryBuilder) {
                 $filter = $filter->forAttributes($attributes, $model);
 
@@ -623,33 +646,18 @@ class RecordList
             }
         }
 
-        $forms = [];
-        $schemas = [];
-
-        foreach ($available as $name => $filter) {
-            if (! ($filter instanceof Filter) || $tableContext === null) {
-                continue;
-            }
-
-            if ($filter->hasForm()) {
-                $form = $forms[$name] = $filter->getForm();
-                $rendered = $form->render($tableContext->forSurface(), 'filters.' . $name);
-                $schemas[$name] = $rendered['schema'];
-                $defaults = array_filter((array) $rendered['props']['state'], static fn ($value) => filled($value) && $value !== false);
-
-                if ($useDefaults && $defaults !== []) {
-                    $filters[$name] = $defaults;
-                }
-            } elseif ($useDefaults && $filter->getDefaultState()) {
-                $filters[$name] = true;
-            }
-        }
-
         $values = [];
-        $drafts = [];
 
         foreach ($filters as $name => $input) {
             $filter = $available[$name] ?? null;
+
+            if ($filter instanceof Filter) {
+                if (isset($prepared->values[$name])) {
+                    $values[$name] = $prepared->values[$name];
+                }
+
+                continue;
+            }
 
             try {
                 if ($filter instanceof QueryBuilder) {
@@ -667,26 +675,12 @@ class RecordList
                         $filters[$name] = $wire;
                     }
                 } else {
-                    $value = $filter instanceof Filter ? $filter->resolveValue($input, $forms[$name] ?? null) : $filter?->resolveValue($input);
+                    $value = $filter?->resolveValue($input);
                 }
             } catch (ValidationException $exception) {
-                if ($useDefaults) {
-                    $drafts[$name] = $input;
+                $prepared->validationFailed($name, $input, $exception);
 
-                    continue;
-                }
-
-                if ($tableContext === null) {
-                    throw new InvalidSelection('filters.' . $name);
-                }
-
-                $messages = [];
-
-                foreach ($exception->errors() as $field => $errors) {
-                    $messages["arguments.filters.{$name}.{$field}"] = $errors;
-                }
-
-                throw ValidationException::withMessages($messages);
+                continue;
             }
 
             if (($value !== null) && isset($comparisons[$name])) {
@@ -697,14 +691,10 @@ class RecordList
                 throw new InvalidSelection('filters.' . $name);
             }
 
-            if ($filter instanceof Filter && ($value === false || (is_array($value) && ! array_any($value, static fn (mixed $field): bool => filled($field) && ($field !== false))))) {
-                continue;
-            }
-
             $values[$name] = $value;
         }
 
-        $selection = new ListSelection($attributes, $available, $values, $sorts, $sort, $direction, $options, $perPage, $comparisons, array_intersect_key($filters, $values), $schemas, $drafts, $mode);
+        $selection = new ListSelection($attributes, $available, $values, $sorts, $sort, $direction, $options, $perPage, $comparisons, array_intersect_key($filters, $values), $prepared->schemas, $prepared->drafts, $mode);
 
         if (($query = $queries[$sort] ?? null) !== null) {
             $column = $columns[$sort] ?? null;

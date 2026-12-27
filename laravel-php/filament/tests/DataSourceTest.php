@@ -10,6 +10,7 @@ use Filament\Resources\Attribute as ResourceAttribute;
 use Filament\Resources\DataSource;
 use Filament\Resources\Filters\Filter;
 use Filament\Resources\Filters\SelectFilter;
+use Filament\Resources\Filters\TrashedFilter;
 use Filament\Resources\RecordList;
 use Filament\Resources\Resource;
 use Filament\Tables\Enums\PaginationMode;
@@ -19,6 +20,8 @@ use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Database\Eloquent\SoftDeletingScope;
 use Illuminate\Pagination\CursorPaginator;
 use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Facades\Auth;
@@ -33,6 +36,13 @@ class Project extends Model
     {
         return $this->belongsTo(Organization::class);
     }
+}
+
+class SoftDeletingProject extends Project
+{
+    use SoftDeletes;
+
+    protected $table = 'projects';
 }
 
 enum ProjectAttribute: string implements HasAttribute
@@ -151,6 +161,30 @@ beforeEach(function (): void {
     DB::statement('create table organizations (id integer primary key, name text)');
     DB::table('projects')->insert($projects);
     DB::table('organizations')->insert(fixture()['organizations']);
+});
+
+it('omits attributes hidden by a model scope when listing trashed records', function (): void {
+    DB::statement('alter table projects add column deleted_at datetime');
+    DB::table('projects')->where('id', 1)->update(['deleted_at' => now()]);
+    SoftDeletingProject::addGlobalScope('budgets', static function (Builder $query): void {
+        if (in_array(SoftDeletingScope::class, $query->removedScopes(), true)) {
+            $query->getModel()->makeHidden('budget');
+        }
+    });
+
+    $projects = Resource::make(SoftDeletingProject::class)
+        ->slug('projects')
+        ->attributes(ProjectAttribute::class)
+        ->list(RecordList::make()->filters([TrashedFilter::make()]))
+        ->dataSource();
+    Panel::make('admin')->pages([])->resources([$projects])->register();
+    $this->actingAs(new GenericUser(['id' => 1]));
+
+    $this->postJson('/admin/_data/projects')->assertOk()->assertJsonStructure(['records' => [['attributes' => ['budget']]]]);
+    $this->postJson('/admin/_data/projects', ['filters' => ['trashed' => ['value' => '0']]])
+        ->assertOk()
+        ->assertJsonPath('records.0.attributes.name', 'Oak')
+        ->assertJsonMissingPath('records.0.attributes.budget');
 });
 
 it('answers the shared data requests', function (): void {

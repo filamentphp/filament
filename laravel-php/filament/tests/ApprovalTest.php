@@ -10,6 +10,8 @@ use Filament\Actions\ActionReceipt;
 use Filament\Actions\Approval;
 use Filament\Actions\Approvals;
 use Filament\Actions\DeleteAction;
+use Filament\Actions\ForceDeleteAction;
+use Filament\Actions\RestoreAction;
 use Filament\Actions\StaleRecord;
 use Filament\Facades\FilamentHistory;
 use Filament\Forms\Components\TextInput;
@@ -18,17 +20,23 @@ use Filament\Http\JsonApi;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Resources\Attribute;
+use Filament\Resources\Filters\TrashedFilter;
 use Filament\Resources\Pages\Page as ResourcePage;
+use Filament\Resources\RecordList;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Modal;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Timeline;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Support\Facades\DB;
 use LogicException;
 use Symfony\Component\HttpKernel\Exception\HttpException;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 class Member extends Authenticatable
 {
@@ -45,6 +53,15 @@ class Order extends Model
 }
 
 class ArchivedOrder extends Order {}
+
+class RestorableOrder extends Order
+{
+    use SoftDeletes;
+
+    protected $table = 'orders';
+
+    public $timestamps = true;
+}
 
 class Refund
 {
@@ -369,6 +386,174 @@ it('does not transfer approved runs to another model with the same slug and keys
     expect(fn () => $refund->run(42, $input, approval: $single))->toThrow(HttpException::class)
         ->and(fn () => $refund->runBulk($archive->selectRecords([42, 43]), $input, approval: $bulk))->toThrow(HttpException::class)
         ->and(DB::table('archived_orders')->sum('refunded'))->toBe(0);
+});
+
+describe('approvals for soft-deleted orders', function (): void {
+    beforeEach(function (): void {
+        $this->freezeTime();
+        DB::statement('alter table orders add deleted_at datetime');
+        DB::statement('alter table orders add updated_at datetime');
+        DB::statement('alter table orders add generation integer default 0');
+        DB::table('orders')->update(['updated_at' => now()]);
+        RestorableOrder::restoring(static function (RestorableOrder $order): void {
+            $order->generation++;
+        });
+        $this->order = RestorableOrder::findOrFail(43);
+        $this->orders = Resource::make(RestorableOrder::class)
+            ->generationUsing(static fn (RestorableOrder $record): int => $record->generation)
+            ->actions([
+                Action::make('refund')->requiresApproval($this->review)->action(Refund::class),
+                RestoreAction::make()->requiresApproval($this->review),
+                ForceDeleteAction::make()->requiresApproval($this->review),
+            ]);
+        $this->refund = $this->orders->getAction('refund');
+    });
+
+    it('separates open requests, decisions and approved runs across a same-timestamp restoration', function (): void {
+        $input = $this->case['input'];
+        $approved = $this->refund->requestApproval(43, $input);
+        $pending = $this->refund->requestApproval(43, $input);
+        $this->actingAs($this->reviewer);
+        $approved->approve();
+        $before = $this->order->getRawOriginal();
+        $this->order->delete();
+        expect(fn () => $pending->approve())->toThrow(ModelNotFoundException::class);
+        $this->order->restore();
+
+        expect($this->order->refresh()->getRawOriginal())->toBe([...$before, 'generation' => 1])
+            ->and(fn () => $pending->approve())->toThrow(NotFoundHttpException::class)
+            ->and(fn () => $approved->getInput())->toThrow(NotFoundHttpException::class);
+        $this->actingAs($this->requester);
+        expect($this->refund->getApproval()->findOpenRequest(43))->toBeNull()
+            ->and(fn () => $this->refund->requestApproval(43, $input, $pending))->toThrow(HttpException::class)
+            ->and(fn () => $this->refund->run(43, $input, approval: $approved))->toThrow(NotFoundHttpException::class)
+            ->and(DB::table('filament_approval_rounds')->whereNotNull('outcome')->count())->toBe(0)
+            ->and($this->order->fresh()->refunded)->toBe(0);
+        $fresh = $this->refund->requestApproval(43, $input);
+        $this->actingAs($this->reviewer);
+        $fresh->approve();
+        $this->actingAs($this->requester);
+        $this->refund->run(43, $input, approval: $fresh);
+        expect($this->order->fresh()->refunded)->toBe($input['amount']);
+    });
+
+    it('refuses an approved refund while the order is deleted even on a resource using `withTrashed()`', function (): void {
+        $orders = new class(RestorableOrder::class) extends Resource
+        {
+            public function getEloquentQuery(): Builder
+            {
+                return parent::getEloquentQuery()->withTrashed();
+            }
+        };
+        $refund = $orders->actions([Action::make('refund')->requiresApproval($this->review)->action(Refund::class)])->getAction('refund');
+        $input = $this->case['input'];
+        $approved = $refund->requestApproval(43, $input);
+        $this->actingAs($this->reviewer);
+        $approved->approve();
+        $this->order->delete();
+
+        $this->actingAs($this->requester);
+        expect(fn () => $refund->run(43, $input, approval: $approved))->toThrow(NotFoundHttpException::class)
+            ->and($this->order->fresh()->refunded)->toBe(0)
+            ->and(DB::table('filament_approval_rounds')->whereNotNull('outcome')->count())->toBe(0);
+    });
+
+    it('checks every selected generation at request, decision and locked execution', function (): void {
+        $input = $this->case['input'];
+        $this->orders->readIdentifierUsing(static fn (RestorableOrder $record): int => $record->refunded);
+        $selection = $this->orders->selectRecords([42, 43]);
+        RestorableOrder::findOrFail(42)->increment('refunded');
+        $approved = $this->refund->requestApproval($selection, $input);
+        $pending = $this->refund->requestApproval($selection, $input);
+        $this->actingAs($this->reviewer);
+        $approved->approve();
+        $this->order->delete();
+        $this->order->restore();
+        expect(fn () => $pending->approve())->toThrow(NotFoundHttpException::class);
+        $this->actingAs($this->requester);
+        $fresh = $this->orders->selectRecords([42, 43]);
+
+        expect(fn () => $this->refund->requestApproval($selection, $input))->toThrow(HttpException::class)
+            ->and(fn () => $this->refund->requestApproval($fresh, $input, $pending))->toThrow(HttpException::class)
+            ->and(fn () => $this->refund->runBulk($fresh, $input, approval: $approved))->toThrow(HttpException::class)
+            ->and($this->refund->runBulk($selection, $input, approval: $approved))->toBe([
+                ['key' => '42', 'status' => 'completed'],
+                ['key' => '43', 'status' => 'rejected'],
+            ])->and($this->order->fresh()->refunded)->toBe(0);
+    });
+
+    it('skips an order restored while a bulk delete is running without approval', function (): void {
+        $delete = $this->orders->readIdentifierUsing(static fn (RestorableOrder $record): int => $record->refunded)
+            ->actions([DeleteAction::make()])->getAction('delete');
+        $selection = $this->orders->selectRecords([42, 43]);
+        RestorableOrder::findOrFail(42)->increment('refunded');
+        $results = $delete->runBulk($selection, continueUsing: function (array $result): bool {
+            if ($result['key'] === '42') {
+                $this->order->delete();
+                $this->order->restore();
+            }
+
+            return true;
+        });
+        expect($results)->toBe([['key' => '42', 'status' => 'completed'], ['key' => '43', 'status' => 'rejected']])
+            ->and(RestorableOrder::sole()->id)->toBe(43);
+    });
+
+    it('rejects a deleted order even when the approved selection includes deleted records', function (): void {
+        $this->orders->list(RecordList::make()->filters([TrashedFilter::make()]));
+        $selection = $this->orders->selectRecords([43], filters: ['trashed' => ['value' => '1']]);
+        $input = $this->case['input'];
+        $approval = $this->refund->requestApproval($selection, $input);
+        $this->actingAs($this->reviewer);
+        $approval->approve();
+        $this->order->delete();
+        $this->actingAs($this->requester);
+
+        expect($this->refund->runBulk($selection, $input, approval: $approval))->toBe([['key' => '43', 'status' => 'rejected']])
+            ->and($this->order->fresh()->refunded)->toBe(0);
+    });
+
+    it('recovers only the outcome of an approved restore after its generation changes', function (): void {
+        $this->order->delete();
+        $restore = $this->orders->attributes([Attribute::make('refunded')])->actions([
+            RestoreAction::make()->requiresApproval($this->review)->retryable()
+                ->authorizeResultUsing(static fn (): bool => true)
+                ->resultDataUsing(static fn (): array => ['refunded' => 10]),
+        ])->getAction('restore');
+        $approval = $restore->requestApproval(43);
+        $this->actingAs($this->reviewer);
+        $approval->approve();
+        $this->actingAs($this->requester);
+        $requestId = fake()->uuid();
+        expect($restore->attempt(43, [], $requestId, approval: $approval)->outcome)->toBe('success')
+            ->and($restore->attempt(43, [], $requestId, approval: $approval)->data)->toBe([])
+            ->and($this->order->fresh()->generation)->toBe(1);
+        $this->requester->support = false;
+        expect(fn () => $restore->result($requestId))->toThrow(AuthorizationException::class);
+    });
+
+    it('only offers restore and force delete approvals for a trashed record', function (string $actionName): void {
+        $action = $this->orders->getAction($actionName);
+        Panel::make('staff')->resources([$this->orders])->pages([Page::make('review')->content([
+            Timeline::make()->subject(static fn (): RestorableOrder => RestorableOrder::withTrashed()->findOrFail(43))->sources([Approvals::forRecord($this->orders)]),
+        ])])->register();
+        $entries = fn () => $this->get('/staff/review', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.props.sources.0.entries');
+        $entries();
+        expect(fn () => $action->requestApproval(43))->toThrow(NotFoundHttpException::class);
+        $selection = $this->orders->selectRecords([43]);
+        $this->refund->requestApproval(43, $this->case['input']);
+        $this->order->delete();
+        $request = $action->requestApproval(43);
+        expect($action->getApproval()->findOpenRequest(43)->id)->toBe($request->id)
+            ->and(fn () => $action->requestApproval($selection))->toThrow(HttpException::class)
+            ->and(fn () => $this->refund->requestApproval(43, $this->case['input']))->toThrow(ModelNotFoundException::class);
+        $this->actingAs($this->reviewer);
+        expect(array_column($entries(), 'id'))->toBe([$request->id]);
+        $this->postJson('/staff/review', ['component' => 'timeline', 'method' => 'approvals:decide', 'arguments' => ['id' => $request->id, 'decision' => 'approve']])->assertOk();
+        $this->actingAs($this->requester);
+        $this->postJson('/staff/review', ['component' => 'timeline', 'method' => 'approvals:run', 'arguments' => ['id' => $request->id]])->assertOk();
+        expect(RestorableOrder::withTrashed()->find(43)?->generation)->toBe($actionName === 'restore' ? 1 : null);
+    })->with(['restore', 'forceDelete']);
 });
 
 it('binds a bulk approval to the exact selection and reports each record', function (): void {

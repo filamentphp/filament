@@ -31,7 +31,7 @@ trait CanBeInspected
      * Describes a policy ability together with its `authorize*Using()` callback, resolved for the caller
      * when it doesn't need a record.
      *
-     * @param  'viewAny' | 'create' | 'view' | 'update' | 'delete'  $ability
+     * @param  'viewAny' | 'create' | 'view' | 'update' | 'delete' | 'restore' | 'forceDelete'  $ability
      * @return array<string, mixed>
      *
      * @internal
@@ -44,11 +44,13 @@ trait CanBeInspected
             'view' => $this->authorizeRecordUsing,
             'update' => $this->authorizeEditUsing,
             'delete' => $this->authorizeDeleteUsing,
+            'restore' => $this->authorizeRestoreUsing,
+            'forceDelete' => $this->authorizeForceDeleteUsing,
         };
         $policy = Gate::getPolicyFor($this->getModel());
         $sources = array_filter([
             (is_object($policy) && method_exists($policy, $ability)) ? $policy::class . "::{$ability}()" : null,
-            $callback === null ? null : 'authorize' . ['viewAny' => 'Resource', 'create' => 'Create', 'view' => 'Record', 'update' => 'Edit', 'delete' => 'Delete'][$ability] . 'Using() callback',
+            $callback === null ? null : 'authorize' . (['viewAny' => 'Resource', 'view' => 'Record', 'update' => 'Edit'][$ability] ?? ucfirst($ability)) . 'Using() callback',
         ]);
 
         $gate = app(GateContract::class);
@@ -138,7 +140,11 @@ trait CanBeInspected
             Arr::set($facts['reads'], $read, ($reads === []) ? new ArrayObject : $reads);
         }
 
-        $facts['readIdentifier'] = $this->readIdentifierUsing === null ? Inspection::none() : $inspection->dynamic('readIdentifierUsing() callback');
+        $facts['readIdentifier'] = match (true) {
+            $this->readIdentifierUsing !== null => $inspection->dynamic('readIdentifierUsing() callback'),
+            $this->generationUsing !== null => $inspection->dynamic('generationUsing() callback'),
+            default => Inspection::none(),
+        };
         $facts['liveUpdates'] = app(Realtime::class)->isObserving($this->getModel()) ? Inspection::fixed(true) : Inspection::none();
         $tracking = app(History::class)->getTracking($this->getModel());
         $facts['history'] = $tracking === null ? Inspection::none() : [

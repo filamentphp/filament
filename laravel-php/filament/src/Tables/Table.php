@@ -623,14 +623,16 @@ class Table extends Component
             $list->paginationMode($mode);
 
             if ($resource !== null) {
-                $source = $resource->scopedQuery($registeredList, $mode, $tab?->getModifyQueryUsing());
-            }
-
-            if (! $source instanceof Builder) {
+                $getQuery = $resource->prepareListQuery($registeredList, $mode, $tab?->getModifyQueryUsing());
+            } elseif ($source instanceof Builder) {
+                $getQuery = fn (bool $withTrashed): Builder => $this->modelQuery($source, $mode, $withTrashed);
+            } else {
                 throw new LogicException('A table query must return an Eloquent builder.');
             }
 
-            $query = $this->modelQuery(clone $source, $mode);
+            $prepared = $list->prepareFilters($filters, $context, $useDefaults);
+            $query = $getQuery($prepared->withTrashed);
+            $model = $query->getModel();
 
             if ($resource === null) {
                 // Apply ownership outside the source's grouped conditions, including raw `OR` clauses.
@@ -662,8 +664,8 @@ class Table extends Component
 
             $declared = [];
             $readable = $registeredTable !== null
-                ? $resource->readableTableAttributes($query->getModel(), $registeredTable, $requested, $aggregates, $declared)
-                : $this->visibleAttributes($query->getModel(), $requested);
+                ? $resource->readableTableAttributes($model, $registeredTable, $requested, $aggregates, $declared)
+                : $this->visibleAttributes($model, $requested);
 
             if ($registeredList?->hasExplicitOnly() && ($only = $registeredList->getOnly()) !== null) {
                 $readable = array_intersect_key($readable, array_flip($only));
@@ -675,7 +677,7 @@ class Table extends Component
                 $attributes = array_intersect_key($attributes, array_flip($only));
             }
 
-            $selection = $list->select($attributes, $filters, $sort, $direction, $page, $perPage, table: $this, tableContext: $context, useDefaults: $useDefaults, model: $query->getModel(), declared: $declared);
+            $selection = $list->select($attributes, $prepared, $sort, $direction, $page, $perPage, table: $this, tableContext: $context, model: $model, declared: $declared);
             $selection->columnInputs = $requirements;
             $inputs = clone $selection;
             $inputs->attributes += array_diff_key($this->viewableAttributes($readable), $bound);
