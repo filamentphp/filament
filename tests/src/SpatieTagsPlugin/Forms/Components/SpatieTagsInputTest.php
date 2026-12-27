@@ -6,7 +6,10 @@ use Filament\SpatieLaravelTagsPlugin\Types\AllTagTypes;
 use Filament\Tests\Fixtures\Livewire\Livewire;
 use Filament\Tests\Fixtures\Livewire\SpatieTagsInputForm;
 use Filament\Tests\Fixtures\Models\Article;
+use Filament\Tests\Fixtures\Models\ArticleWithScopedTags;
+use Filament\Tests\Fixtures\Models\ScopedTag;
 use Filament\Tests\TestCase;
+use Illuminate\Support\Facades\DB;
 use Spatie\Tags\Tag;
 
 use function Filament\Tests\livewire;
@@ -192,6 +195,30 @@ describe('integration', function (): void {
         $tagNames = $freshRecord->getRelationValue('tags')->pluck('name')->sort()->values()->all();
 
         expect($tagNames)->toBe(['New1', 'New2']);
+    });
+
+    it('uses the tag class of the record when saving tags of any type', function (): void {
+        $hiddenTag = Tag::findOrCreate('Laravel', 'hidden');
+        $record = ArticleWithScopedTags::query()->create(['title' => 'Article']);
+
+        livewire(SpatieTagsInputForm::class, ['record' => $record])
+            ->fillForm([
+                'tags' => ['Laravel'],
+            ])
+            ->call('saveOnly');
+
+        $attachedTagIds = DB::table('taggables')
+            ->where('taggable_type', $record->getMorphClass())
+            ->where('taggable_id', $record->getKey())
+            ->pluck('tag_id')
+            ->all();
+
+        expect($attachedTagIds)
+            ->toHaveCount(1)
+            ->not->toContain($hiddenTag->getKey())
+            ->and(ScopedTag::query()->find($attachedTagIds[0]))
+            ->getTranslation('name', 'en')->toBe('Laravel')
+            ->type->toBeNull();
     });
 
     it('can clear all tags on save', function (): void {

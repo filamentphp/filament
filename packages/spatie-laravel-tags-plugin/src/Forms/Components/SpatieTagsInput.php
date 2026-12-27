@@ -66,7 +66,10 @@ class SpatieTagsInput extends TagsInput
             return;
         }
 
-        $tagClassName = config('tags.tag_model', Tag::class);
+        $recordClassName = $record::class;
+        $tagClassName = method_exists($recordClassName, 'getTagClassName')
+            ? $recordClassName::getTagClassName()
+            : config('tags.tag_model', Tag::class);
 
         $tags = collect($this->resolveAttachedTags($record, $state))->map(function (string | Model $tag) use ($tagClassName) { /** @phpstan-ignore argument.templateType */
             if ($tag instanceof Model) {
