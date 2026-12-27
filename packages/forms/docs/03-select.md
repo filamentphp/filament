@@ -836,21 +836,33 @@ MorphToSelect::make('commentable')
 
 ## Using an Eloquent query for options
 
-If the field stores the key of a model but should not save through an Eloquent relationship, you may use the `query()` method instead of `relationship()`. Filament uses the model's primary key as each option's value, and the `titleAttribute` column as its label:
+If the field stores the key of a model but should not save through an Eloquent relationship, you may use the `optionsQuery()` method instead of `relationship()`. Filament uses the model's primary key as each option's value, and the `titleAttribute` column as its label:
 
 ```php
 use App\Models\User;
 use Filament\Forms\Components\Select;
 
 Select::make('reviewer_id')
-    ->query(User::query()->where('is_active', true), titleAttribute: 'name')
+    ->optionsQuery(User::query()->where('is_active', true), titleAttribute: 'name')
     ->searchable(['name', 'email'])
     ->preload()
 ```
 
 The query constrains the options, the search results, and the labels of selected values, so a value outside the query fails [valid options validation](#valid-options-validation-in-rule). Searching uses the `titleAttribute` column unless you pass columns to `searchable()`. A searchable select loads its first options when you call `preload()`, and every search and preloaded result is limited by [`optionsLimit()`](#limiting-the-number-of-options).
 
-<UtilityInjection set="formFields">As well as allowing a static query, the `query()` method also accepts a function to dynamically calculate it. You can inject various utilities into the function as parameters.</UtilityInjection>
+You may also pass a function that returns a new query, for example to scope the options to another field's value:
+
+```php
+use App\Models\User;
+use Filament\Forms\Components\Select;
+use Filament\Schemas\Components\Utilities\Get;
+use Illuminate\Database\Eloquent\Builder;
+
+Select::make('reviewer_id')
+    ->optionsQuery(fn (Get $get): Builder => User::query()->where('team_id', $get('team_id')), titleAttribute: 'name')
+```
+
+<UtilityInjection set="formFields">As well as allowing static values, the `query` and `titleAttribute` arguments of the `optionsQuery()` method also accept functions to dynamically calculate them. You can inject various utilities into the functions as parameters.</UtilityInjection>
 
 To customize the label of each option, you may use the `getOptionLabelFromRecordUsing()` method to transform an option's Eloquent model into a label:
 
@@ -859,7 +871,7 @@ use App\Models\User;
 use Filament\Forms\Components\Select;
 
 Select::make('reviewer_id')
-    ->query(User::query(), titleAttribute: 'name')
+    ->optionsQuery(User::query(), titleAttribute: 'name')
     ->getOptionLabelFromRecordUsing(fn (User $record): string => "{$record->name} ({$record->email})")
     ->searchable(['name', 'email'])
 ```
@@ -1345,7 +1357,7 @@ Select::make('technologies')
         ->all()),
 ```
 
-If you are using the `relationship()` or `query()` method, the `getOptionLabelUsing()` or `getOptionLabelsUsing()` methods will be automatically defined for you, so you don't need to worry about them.
+If you are using the `relationship()` or `optionsQuery()` method, the `getOptionLabelUsing()` or `getOptionLabelsUsing()` methods will be automatically defined for you, so you don't need to worry about them.
 
 ### Number of selected items validation
 

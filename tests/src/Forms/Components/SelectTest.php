@@ -1429,14 +1429,14 @@ describe('validation', function (): void {
     });
 });
 
-describe('`query()` options and search', function (): void {
+describe('`optionsQuery()` options and search', function (): void {
     it('searches and resolves selected labels within the query, including its `orWhere()` constraints', function (): void {
         $product = Team::factory()->create(['name' => 'Product', 'slug' => 'design']);
         $support = Team::factory()->create(['name' => 'Support']);
         $excluded = Team::factory()->create(['name' => 'Product Design']);
 
         $select = Select::make('team_id')
-            ->query(
+            ->optionsQuery(
                 Team::query()->whereKey($product->getKey())->orWhere('name', 'Support'),
                 titleAttribute: 'name',
             )
@@ -1469,7 +1469,7 @@ describe('`query()` options and search', function (): void {
         $alpha = Team::factory()->create(['name' => 'Alpha']);
 
         $select = Select::make('team_id')
-            ->query(Team::query(), titleAttribute: 'name')
+            ->optionsQuery(Team::query(), titleAttribute: static fn (): string => 'name')
             ->optionsLimit(1)
             ->container(Schema::make(Livewire::make())->statePath('data'));
 
@@ -1488,7 +1488,7 @@ describe('`query()` options and search', function (): void {
         $select = Select::make('team_ids')
             ->multiple()
             ->preload()
-            ->query(static fn (): Builder => Team::query(), titleAttribute: 'name')
+            ->optionsQuery(static fn (): Builder => Team::query(), titleAttribute: 'name')
             ->getOptionLabelFromRecordUsing(static fn (Team $record): string => "{$record->name} ({$record->slug})")
             ->container(Schema::make(Livewire::make())->statePath('data'));
 
@@ -1504,7 +1504,7 @@ describe('`query()` options and search', function (): void {
         Post::factory()->create(['json' => ['title' => 'Roadmap']]);
 
         $select = Select::make('post_id')
-            ->query(Post::query(), titleAttribute: 'json->title')
+            ->optionsQuery(Post::query(), titleAttribute: 'json->title')
             ->searchable()
             ->container(Schema::make(Livewire::make())->statePath('data'));
 
@@ -1514,14 +1514,14 @@ describe('`query()` options and search', function (): void {
         expect($select->getOptionLabel(withDefault: false))->toBe('Launch notes');
     });
 
-    it('evaluates the `query()` function for each `Repeater` item', function (): void {
+    it('evaluates the `optionsQuery()` function for each `Repeater` item', function (): void {
         $alpha = Team::factory()->create(['name' => 'Alpha', 'description' => 'Shared']);
         $bravo = Team::factory()->create(['name' => 'Bravo', 'description' => 'Shared']);
 
         $repeater = Repeater::make('items')->schema([
             TextInput::make('name'),
             Select::make('team_id')
-                ->query(static fn (Get $get): Builder => Team::query()->where('name', $get('name')), titleAttribute: 'name')
+                ->optionsQuery(static fn (Get $get): Builder => Team::query()->where('name', $get('name')), titleAttribute: 'name')
                 ->searchable(['description']),
         ]);
 
@@ -2989,12 +2989,12 @@ describe('browser interactions', function (): void {
         'grouped options' => true,
     ]);
 
-    it('can search and select options configured with `query()` in the browser', function (): void {
+    it('can search and select options configured with `optionsQuery()` in the browser', function (): void {
         $this->actingAs(User::factory()->create());
         Team::factory()->create(['name' => 'Cedar Team', 'slug' => 'public-cedar']);
         Team::factory()->create(['name' => 'Private Team', 'slug' => 'private-cedar']);
 
-        $page = visit('/select-browser-test?hasQuerySelect=1');
+        $page = visit('/select-browser-test?hasOptionsQuerySelect=1');
 
         $page
             ->click('[data-testid="query-select"] .fi-select-input-btn')

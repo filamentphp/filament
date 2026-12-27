@@ -134,9 +134,9 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
 
     protected string | Closure | null $relationshipTitleAttribute = null;
 
-    protected Builder | Closure | null $query = null;
+    protected Builder | Closure | null $optionsQuery = null;
 
-    protected ?string $queryTitleAttribute = null;
+    protected string | Closure | null $optionsQueryTitleAttribute = null;
 
     protected string | Closure | null $position = null;
 
@@ -728,8 +728,8 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
             $columns ??= [$relationshipTitleAttribute];
         }
 
-        if ($this->hasQuery() && (filled($queryTitleAttribute = $this->getQueryTitleAttribute()))) {
-            $columns ??= [$queryTitleAttribute];
+        if ($this->hasOptionsQuery() && (filled($optionsQueryTitleAttribute = $this->getOptionsQueryTitleAttribute()))) {
+            $columns ??= [$optionsQueryTitleAttribute];
         }
 
         return $columns;
@@ -821,14 +821,14 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
     /**
      * @param  Builder<Model> | Closure  $query
      */
-    public function query(Builder | Closure $query, string $titleAttribute): static
+    public function optionsQuery(Builder | Closure $query, string | Closure $titleAttribute): static
     {
-        $this->query = $query;
-        $this->queryTitleAttribute = $titleAttribute;
+        $this->optionsQuery = $query;
+        $this->optionsQueryTitleAttribute = $titleAttribute;
 
-        $this->options(static fn (Select $component): ?array => $component->getOptionsFromQuery());
+        $this->options(static fn (Select $component): ?array => $component->getOptionsFromOptionsQuery());
 
-        $this->getSearchResultsUsing(static fn (Select $component, ?string $search): array => $component->getSearchResultsFromQuery($search));
+        $this->getSearchResultsUsing(static fn (Select $component, ?string $search): array => $component->getSearchResultsFromOptionsQuery($search));
 
         $this->getOptionLabelUsing(static function (Select $component, mixed $value): ?string {
             if (blank($value)) {
@@ -836,31 +836,31 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
             }
 
             // Look up the canonical key, so that a value the database coerces, such as `01` for `1`, is not accepted.
-            return $component->getOptionLabelsFromQuery($component->getQuery()->whereKey($value))[$value] ?? null;
+            return $component->getOptionLabelsFromOptionsQuery($component->getOptionsQuery()->whereKey($value))[$value] ?? null;
         });
 
-        $this->getOptionLabelsUsing(static fn (Select $component, array $values): array => $component->getOptionLabelsFromQuery(
-            $component->getQuery()->whereKey($values),
+        $this->getOptionLabelsUsing(static fn (Select $component, array $values): array => $component->getOptionLabelsFromOptionsQuery(
+            $component->getOptionsQuery()->whereKey($values),
         ));
 
         return $this;
     }
 
-    public function hasQuery(): bool
+    public function hasOptionsQuery(): bool
     {
-        return $this->query !== null;
+        return $this->optionsQuery !== null;
     }
 
     /**
      * @return Builder<Model>
      */
-    public function getQuery(): Builder
+    public function getOptionsQuery(): Builder
     {
-        if (! $this->hasQuery()) {
-            throw new LogicException("The [{$this->getStatePath()}] select must have a [query()] set.");
+        if (! $this->hasOptionsQuery()) {
+            throw new LogicException("The [{$this->getStatePath()}] select must have an [optionsQuery()] set.");
         }
 
-        $query = clone $this->evaluate($this->query);
+        $query = clone $this->evaluate($this->optionsQuery);
 
         // Group the query's own constraints, so that an `orWhere()` cannot bypass the search and key constraints added after it.
         $baseQuery = $query->getQuery();
@@ -875,38 +875,32 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
         return $query;
     }
 
-    public function getQueryTitleAttribute(): ?string
+    public function getOptionsQueryTitleAttribute(): ?string
     {
-        return $this->queryTitleAttribute;
+        return $this->evaluate($this->optionsQueryTitleAttribute);
     }
 
     /**
      * @return array<string | int, string> | null
      */
-    public function getOptionsFromQuery(): ?array
+    protected function getOptionsFromOptionsQuery(): ?array
     {
         if ($this->isSearchable() && (! $this->isPreloaded())) {
             return null;
         }
 
-        return $this->getSearchResultsFromQuery(null);
+        return $this->getSearchResultsFromOptionsQuery(null);
     }
 
     /**
      * @return array<string | int, string>
      */
-    public function getSearchResultsFromQuery(?string $search): array
+    protected function getSearchResultsFromOptionsQuery(?string $search): array
     {
-        $query = $this->getQuery();
+        $query = $this->getOptionsQuery();
 
         if (filled($search)) {
-            /** @var Connection $databaseConnection */
-            $databaseConnection = $query->getConnection();
-
-            $this->applySearchConstraint(
-                $query,
-                generate_search_term_expression($search, $this->isSearchForcedCaseInsensitive(), $databaseConnection),
-            );
+            $this->applySearchConstraint($query, $search);
         }
 
         if ($this->isSearchable()) {
@@ -915,20 +909,20 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
             $query->limit(min($query->getQuery()->limit ?? $limit, $limit));
         }
 
-        if (empty($query->getQuery()->orders)) {
-            $titleAttribute = $this->getQueryTitleAttribute();
+        if (blank(get_query_orders($query))) {
+            $titleAttribute = $this->getOptionsQueryTitleAttribute();
 
             $query->orderBy(str_contains($titleAttribute, '->') ? $titleAttribute : $query->qualifyColumn($titleAttribute));
         }
 
-        return $this->getOptionLabelsFromQuery($query);
+        return $this->getOptionLabelsFromOptionsQuery($query);
     }
 
     /**
      * @param  Builder<Model>  $query
      * @return array<string | int, string>
      */
-    protected function getOptionLabelsFromQuery(Builder $query): array
+    protected function getOptionLabelsFromOptionsQuery(Builder $query): array
     {
         if ($this->hasOptionLabelFromRecordUsingCallback()) {
             return $query
@@ -937,7 +931,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
                 ->all();
         }
 
-        $titleAttribute = $this->getQueryTitleAttribute();
+        $titleAttribute = $this->getOptionsQueryTitleAttribute();
 
         return $query
             ->pluck(
@@ -1852,7 +1846,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
             return true;
         }
 
-        if ($this->hasRelationship() || $this->hasQuery()) {
+        if ($this->hasRelationship() || $this->hasOptionsQuery()) {
             return (! $this->isSearchable()) || $this->isPreloaded();
         }
 
@@ -1874,7 +1868,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
 
     public function hasInitialNoOptionsMessage(): bool
     {
-        if ($this->hasRelationship() || $this->hasQuery()) {
+        if ($this->hasRelationship() || $this->hasOptionsQuery()) {
             return (! $this->isSearchable()) || $this->isPreloaded();
         }
 
