@@ -9,7 +9,7 @@ ignore ./node_modules
 require (
 	github.com/acme/billing v0.0.0
 	github.com/filamentphp/filament-laravel-go v0.0.0
-	go.laravel.com v0.6.0
+	go.laravel.com v0.7.0
 )
 
 require (

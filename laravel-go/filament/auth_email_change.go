@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"crypto/sha256"
-	"database/sql"
 	"errors"
 	"fmt"
 	"net/http"
@@ -151,7 +150,7 @@ func reserveEmailChangeVersion(ctx context.Context, key string) (uint64, error) 
 
 // Commit callbacks may run out of order. Direct edits and consumed requests
 // retain only their version so a delayed callback cannot revive an older link.
-func publishEmailChange[U any](ctx context.Context, user *U, pending pendingEmailChange) (bool, error) {
+func publishEmailChange[U auth.Authenticatable](ctx context.Context, user *U, pending pendingEmailChange) (bool, error) {
 	key := emailChangeKey(user)
 	published := false
 	err := cache.Lock(key+":lock", time.Minute).BlockRun(ctx, 5*time.Second, func(ctx context.Context) error {
@@ -159,13 +158,13 @@ func publishEmailChange[U any](ctx context.Context, user *U, pending pendingEmai
 		if err != nil || committed.Version >= pending.Version {
 			return err
 		}
-		// tenantquery:allow model.Find: A change on another panel may have already updated this global account.
-		account, err := model.Find[U](db.Writer(ctx), persistenceKey(user))
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		// A change on another panel may have already updated this global account.
+		account, err := auth.ModelUsers[U]{}.Find(ctx, persistenceKey(user))
+		if err != nil {
 			return err
 		}
 		expected := cmp.Or(pending.PreviousEmail, accountString(user, "Email"))
-		published = err == nil && accountString(&account, "Email") == expected
+		published = account != nil && accountString(account, "Email") == expected
 		if !published {
 			pending = pendingEmailChange{Version: pending.Version}
 		}

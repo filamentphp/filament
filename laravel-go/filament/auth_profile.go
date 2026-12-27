@@ -6,10 +6,8 @@ import (
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
-	"database/sql"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"reflect"
@@ -234,7 +232,7 @@ func (a *PanelLogin[U]) registerProfileRoutes(route *routing.Router, screen auth
 func (a *PanelLogin[U]) lockedAccount(ctx context.Context) (*U, error) {
 	// tenantquery:allow model.Query: Profile changes lock the signed-in user's account independently of tenant membership.
 	user, err := model.Query[U]().LockForUpdate().Find(ctx, auth.ID(ctx))
-	if errors.Is(err, sql.ErrNoRows) {
+	if db.IsNotFound(err) {
 		return nil, auth.Deny("Forbidden")
 	}
 	if err != nil {
