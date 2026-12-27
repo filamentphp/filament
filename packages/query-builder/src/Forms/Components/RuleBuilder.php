@@ -13,6 +13,7 @@ use Filament\QueryBuilder\View\QueryBuilderIconAlias;
 use Filament\Schemas\Components\Actions;
 use Filament\Schemas\Components\Flex;
 use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Schema;
 use Filament\Support\Enums\Alignment;
 use Filament\Support\Enums\Size;
 use Filament\Support\Facades\FilamentIcon;
@@ -33,7 +34,7 @@ class RuleBuilder extends Builder
 
     protected int $nestingDepth = 1;
 
-    protected ?RuleBuilder $rootRuleBuilder = null;
+    protected ?self $rootRuleBuilder = null;
 
     protected function setUp(): void
     {
@@ -41,19 +42,19 @@ class RuleBuilder extends Builder
 
         $this
             ->label(__('filament-query-builder::query-builder.form.rules.label'))
-            ->blocks(function (): array {
+            ->blocks(static function (RuleBuilder $component): array {
                 $blocks = array_map(
                     static fn (Constraint | array $constraints): Builder\Block | array => is_array($constraints)
                         ? array_map(static fn (Constraint $constraint): Builder\Block => $constraint->getBuilderBlock(), $constraints)
                         : $constraints->getBuilderBlock(),
-                    $this->getGroupedConstraints(),
+                    $component->getGroupedConstraints(),
                 );
 
                 $orBlock = Builder\Block::make(static::OR_BLOCK_NAME)
                     ->label(__('filament-query-builder::query-builder.form.or_groups.block.label'))
                     ->icon(FilamentIcon::resolve(QueryBuilderIconAlias::OR_GROUP_BLOCK) ?? Heroicon::Slash)
                     ->schema([
-                        Flex::make(function (Flex $component): array {
+                        Flex::make(static function (Flex $component): array {
                             /** @var RuleBuilder $builder */
                             $builder = $component->getContainer()->getParentComponent()->getContainer()->getParentComponent();
 
@@ -65,14 +66,14 @@ class RuleBuilder extends Builder
                                             static::make('rules')
                                                 ->hiddenLabel()
                                                 ->partiallyRenderAfterActionsCalled($builder->shouldPartiallyRenderAfterActionsCalled())
-                                                ->constraints($this->getGroupedConstraints())
-                                                ->blockPickerColumns($this->getBlockPickerColumns())
-                                                ->blockPickerWidth($this->getBlockPickerWidth())
-                                                ->maxRules($this->getMaxRules())
-                                                ->maxNestingDepth($this->getMaxNestingDepth())
-                                                ->nestingDepth($this->getNestingDepth() + 1)
-                                                ->rootRuleBuilder($this->getRootRuleBuilder()),
-                                            Actions::make(function (Actions $component): array {
+                                                ->constraints($builder->getGroupedConstraints())
+                                                ->blockPickerColumns($builder->getBlockPickerColumns())
+                                                ->blockPickerWidth($builder->getBlockPickerWidth())
+                                                ->maxRules($builder->getMaxRules())
+                                                ->maxNestingDepth($builder->getMaxNestingDepth())
+                                                ->nestingDepth($builder->getNestingDepth() + 1)
+                                                ->rootRuleBuilder($builder->getRootRuleBuilder()),
+                                            Actions::make(static function (Actions $component): array {
                                                 /** @var Repeater $repeater */
                                                 $repeater = $component->getContainer()->getParentComponent()->getContainer()->getParentComponent();
 
@@ -84,7 +85,7 @@ class RuleBuilder extends Builder
                                                         ->iconButton()
                                                         ->size(Size::Small)
                                                         ->action($repeater->getAction($deleteActionName)(['item' => (string) str($component->getContainer()->getParentComponent()->getContainer()->getStatePath(isAbsolute: false))->beforeLast('.data')])->getLivewireClickHandler())
-                                                        ->visible(fn (Get $get): bool => blank($get('rules')) && (count($repeater->getRawState()) > 2)),
+                                                        ->visible(static fn (Get $get): bool => blank($get('rules')) && (count($repeater->getRawState()) > 2)),
                                                 ];
                                             })->grow(false),
                                         ])
@@ -94,23 +95,23 @@ class RuleBuilder extends Builder
                                                 'aria-label' => __('filament-query-builder::query-builder.form.or_groups.group.label'),
                                             ]),
                                     ])
-                                    ->addAction(fn (Action $action, Repeater $component) => $action
+                                    ->addAction(static fn (Action $action, Repeater $component) => $action
                                         ->label(__('filament-query-builder::query-builder.actions.add_rule_group.label'))
                                         ->icon(FilamentIcon::resolve(QueryBuilderIconAlias::OR_GROUP_ADD_GROUP_ACTION) ?? Heroicon::Plus)
-                                        ->hidden(fn (): bool => filled(array_filter($component->getRawState(), fn (array $itemState): bool => blank($itemState['rules']))))
-                                        ->disabled(fn (): bool => $this->isAtRuleLimit())
-                                        ->tooltip(fn (): ?string => $this->getRuleLimitReachedTooltip()))
+                                        ->hidden(static fn (): bool => filled(array_filter($component->getRawState() ?? [], static fn (array $itemState): bool => blank($itemState['rules'] ?? null))))
+                                        ->disabled(static fn (): bool => $builder->isAtRuleLimit())
+                                        ->tooltip(static fn (): ?string => $builder->getRuleLimitReachedTooltip()))
                                     ->addActionAlignment(Alignment::End)
                                     ->labelBetweenItems(__('filament-query-builder::query-builder.item_separators.or'))
                                     ->itemHeaders(false)
                                     ->defaultItems(2)
                                     ->minItems(2)
                                     ->cloneable()
-                                    ->cloneAction(fn (Action $action) => $action
-                                        ->disabled(fn (): bool => $this->isAtRuleLimit())
-                                        ->tooltip(fn (): ?string => $this->getRuleLimitReachedTooltip()))
+                                    ->cloneAction(static fn (Action $action) => $action
+                                        ->disabled(static fn (): bool => $builder->isAtRuleLimit())
+                                        ->tooltip(static fn (): ?string => $builder->getRuleLimitReachedTooltip()))
                                     ->hiddenLabel()
-                                    ->generateUuidUsing(fn (): string => Str::random(4))
+                                    ->generateUuidUsing(static fn (): string => Str::random(4))
                                     ->partiallyRenderAfterActionsCalled($builder->shouldPartiallyRenderAfterActionsCalled()),
                                 Actions::make([
                                     Action::make($cloneActionName = $builder->getCloneActionName())
@@ -119,8 +120,8 @@ class RuleBuilder extends Builder
                                         ->color('gray')
                                         ->iconButton()
                                         ->size(Size::Small)
-                                        ->disabled(fn (): bool => $builder->isAtRuleLimit())
-                                        ->tooltip(fn (): ?string => $builder->getRuleLimitReachedTooltip())
+                                        ->disabled(static fn (): bool => $builder->isAtRuleLimit())
+                                        ->tooltip(static fn (): ?string => $builder->getRuleLimitReachedTooltip())
                                         ->action($builder->getAction($cloneActionName)(['item' => (string) str($component->getContainer()->getStatePath(isAbsolute: false))->beforeLast('.data')])->getLivewireClickHandler()),
                                     Action::make($deleteActionName = $builder->getDeleteActionName())
                                         ->label(__('filament-forms::components.builder.actions.delete.label'))
@@ -144,22 +145,100 @@ class RuleBuilder extends Builder
 
                 return $blocks;
             })
-            ->addAction(fn (Action $action) => $action
+            ->addAction(static fn (Action $action) => $action
                 ->label(__('filament-query-builder::query-builder.actions.add_rule.label'))
                 ->icon(FilamentIcon::resolve(QueryBuilderIconAlias::ADD_RULE_ACTION) ?? Heroicon::Plus)
-                ->disabled(fn (): bool => $this->isAtRuleLimit())
-                ->tooltip(fn (): ?string => $this->getRuleLimitReachedTooltip()))
-            ->addBetweenAction(fn (Action $action) => $action->hidden())
+                ->disabled(static fn (RuleBuilder $component): bool => $component->isAtRuleLimit())
+                ->tooltip(static fn (RuleBuilder $component): ?string => $component->getRuleLimitReachedTooltip()))
+            ->addBetweenAction(static fn (Action $action) => $action->hidden())
             ->addActionAlignment(Alignment::Start)
             ->labelBetweenItems(__('filament-query-builder::query-builder.item_separators.and'))
             ->blockHeaders(false)
             ->cloneable()
-            ->cloneAction(fn (Action $action) => $action
-                ->disabled(fn (): bool => $this->isAtRuleLimit())
-                ->tooltip(fn (): ?string => $this->getRuleLimitReachedTooltip()))
-            ->generateUuidUsing(fn (): string => Str::random(4))
+            ->cloneAction(static fn (Action $action) => $action
+                ->disabled(static fn (RuleBuilder $component): bool => $component->isAtRuleLimit())
+                ->tooltip(static fn (RuleBuilder $component): ?string => $component->getRuleLimitReachedTooltip()))
+            ->generateUuidUsing(static fn (): string => Str::random(4))
             ->partiallyRenderAfterActionsCalled(false)
             ->extraAttributes(['class' => 'fi-fo-builder-not-contained']);
+    }
+
+    /**
+     * @return array<Schema>
+     */
+    public function getDefaultChildSchemas(): array
+    {
+        // Rules can be filled from the URL or the session, so rules that do not match a constraint or do not have the structure of a rule are removed before their schemas are built.
+        $rawState = $this->getRawState();
+        $validRules = $this->getValidRules($rawState);
+
+        if ($validRules !== $rawState) {
+            $this->rawState($validRules);
+        }
+
+        return parent::getDefaultChildSchemas();
+    }
+
+    /**
+     * @return array<array<string, mixed>>
+     */
+    protected function getValidRules(mixed $rules): array
+    {
+        if (! is_array($rules)) {
+            return [];
+        }
+
+        return array_filter($rules, function (mixed $rule): bool {
+            if (! is_array($rule)) {
+                return false;
+            }
+
+            $type = $rule['type'] ?? null;
+
+            if (! is_string($type)) {
+                return false;
+            }
+
+            $data = $rule['data'] ?? [];
+
+            if (! is_array($data)) {
+                return false;
+            }
+
+            if ($type === static::OR_BLOCK_NAME) {
+                $groups = $data[static::OR_BLOCK_GROUPS_REPEATER_NAME] ?? [];
+
+                if (! is_array($groups)) {
+                    return false;
+                }
+
+                foreach ($groups as $group) {
+                    if (! is_array($group)) {
+                        return false;
+                    }
+
+                    if (! is_array($group['rules'] ?? [])) {
+                        return false;
+                    }
+                }
+
+                return true;
+            }
+
+            if (! $this->getConstraint($type) instanceof Constraint) {
+                return false;
+            }
+
+            $operator = $data[Constraint::OPERATOR_SELECT_NAME] ?? null;
+
+            if (($operator !== null) && (! is_string($operator))) {
+                return false;
+            }
+
+            $settings = $data['settings'] ?? null;
+
+            return ($settings === null) || is_array($settings);
+        });
     }
 
     protected function getBlockGroup(Builder\Block $block): ?string
@@ -226,14 +305,14 @@ class RuleBuilder extends Builder
         return $this->nestingDepth;
     }
 
-    public function rootRuleBuilder(RuleBuilder $ruleBuilder): static
+    public function rootRuleBuilder(self $ruleBuilder): static
     {
         $this->rootRuleBuilder = $ruleBuilder;
 
         return $this;
     }
 
-    public function getRootRuleBuilder(): RuleBuilder
+    public function getRootRuleBuilder(): self
     {
         return $this->rootRuleBuilder ?? $this;
     }

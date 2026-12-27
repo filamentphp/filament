@@ -121,6 +121,19 @@ it('uses the last `darkBackground()` candidate as the fallback when no candidate
     expect($map['dark:bg'])->toBe(400);
 });
 
+it('resolves a large palette in linear time', function () use ($defaultButtonColorMap): void {
+    // Every shade but the last is rejected as a text color, and the last is accepted for every
+    // background, which took quadratic time when rejected shades were scanned again for each one.
+    $palette = [...array_fill(0, 100000, 'rgb(0, 0, 0)'), 'rgb(255, 255, 255)'];
+
+    $startedAt = hrtime(true);
+
+    $map = $defaultButtonColorMap($palette)->get();
+
+    expect((hrtime(true) - $startedAt) / 1e9)->toBeLessThan(5.0)
+        ->and($map['text'])->toBe(100000);
+});
+
 it('falls back to white text for every slot when `minContrastRatio()` is unreachable', function () use ($defaultButtonColorMap): void {
     $map = $defaultButtonColorMap(Color::Red)
         ->minContrastRatio(50.0) // never satisfiable: forces every bg → white text

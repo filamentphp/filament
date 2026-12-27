@@ -51,10 +51,12 @@ it('generates JavaScript components with framework and TypeScript options', func
         ->not->toContain('protected string $view', 'Filament\\Forms');
     expect(File::exists(base_path($entry)))->toBeTrue();
     expect(File::exists(resource_path('views/filament/schemas/components/sales-chart.blade.php')))->toBeFalse();
-    if (in_array($framework, ['vue', 'svelte'])) {
+
+    if (in_array($framework, ['vue', 'svelte'], true)) {
         expect(File::get(resource_path("js/filament/schemas/components/SalesChart.{$framework}")))
             ->toContain('configuration.message')->not->toContain('<input', 'onChange');
     }
+
     if ($isTypeScript) {
         expect(File::json(base_path('tsconfig.json')))
             ->toHaveKey('compilerOptions.jsx', 'react-jsx')
@@ -251,7 +253,7 @@ it('requires installed Vite before selecting renderer dependencies', function (b
         '--skip-build' => true,
         '--no-interaction' => true,
     ])
-        ->expectsOutputToContain('Install your application\'s existing JavaScript dependencies, including Vite, before generating a JavaScript renderer.')
+        ->expectsOutputToContain("Install your application's existing JavaScript dependencies, including Vite, before generating a JavaScript renderer.")
         ->assertFailed();
 
     expect(File::exists($componentPath))->toBeFalse();

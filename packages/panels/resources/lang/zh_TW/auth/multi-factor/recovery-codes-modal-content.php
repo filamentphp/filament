@@ -1,22 +1,24 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'actions' => [
 
-        'Click to',
+        '點擊即可一次',
 
         'copy' => [
             'label' => '複製',
         ],
 
-        'or',
+        '或',
 
         'download' => [
             'label' => '下載',
         ],
 
-        'all the codes at once.',
+        '所有復原碼。',
 
     ],
 

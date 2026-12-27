@@ -24,7 +24,7 @@ class PostsTableWithCursorPagination extends Component implements HasActions, Ha
         return $table
             ->query(Post::query())
             ->paginationMode(PaginationMode::Cursor)
-            ->groups(fn () => [
+            ->groups(fn (): array => [
                 Tables\Grouping\Group::make('title'),
             ])
             ->columns([

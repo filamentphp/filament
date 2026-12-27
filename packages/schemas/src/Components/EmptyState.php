@@ -33,7 +33,7 @@ class EmptyState extends Component implements HasEmbeddedView
 
     protected string | Htmlable | Closure $heading;
 
-    const FOOTER_SCHEMA_KEY = 'footer';
+    public const FOOTER_SCHEMA_KEY = 'footer';
 
     final public function __construct(string | Htmlable | Closure $heading)
     {
@@ -62,9 +62,7 @@ class EmptyState extends Component implements HasEmbeddedView
     {
         $schema = parent::configureChildSchema($schema, $key);
 
-        if (in_array($key, [
-            static::FOOTER_SCHEMA_KEY,
-        ])) {
+        if ($key == static::FOOTER_SCHEMA_KEY) {
             $schema
                 ->inline()
                 ->embeddedInParentComponent();

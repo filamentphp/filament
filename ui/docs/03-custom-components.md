@@ -1,0 +1,344 @@
+---
+title: Custom components
+---
+
+## Introduction
+
+A custom component's backend sends a node with its own `type` and props. Register a React renderer for that `type` in the `components` option of `createPageResolver()`. For example, the [Laravel PHP](../../laravel-php/docs/03-schemas/05-custom-components.md#building-custom-components) example sends `status-card` with a `status` prop, and the [Laravel Rust](../../laravel-rust/docs/03-schemas/05-custom-components.md) and [Laravel Go](../../laravel-go/docs/03-schemas/05-custom-components.md) examples send `badge` with a `label` prop:
+
+```tsx
+import { createPageResolver } from '@filament-hq/ui/pages'
+import { createInertiaApp, type ResolvedComponent } from '@inertiajs/react'
+
+const pages = import.meta.glob<{ default: ResolvedComponent }>(
+    './pages/**/*.tsx',
+)
+
+void createInertiaApp({
+    resolve: createPageResolver(
+        async (name) => (await pages[`./pages/${name}.tsx`]()).default,
+        {
+            components: {
+                'status-card': ({ status }: { status: string }) => <p>{status}</p>,
+                badge: ({ label }: { label: string }) => <span>{label}</span>,
+            },
+        },
+    ),
+})
+```
+
+Registering a built-in `type`, such as `text-input`, replaces Filament's renderer with yours. A new renderer doesn't inherit the original renderer's settings.
+
+An app page that renders a `Schema` itself, outside a panel, calls `registerComponents()` with the same map before it renders.
+
+Filament calls the renderer as a function, so don't call React hooks in it directly. Put the component in its own file, such as `resources/js/filament/status-card.tsx`, call hooks there, and put its CSS in the panel's [theme](themes#styling-custom-components).
+
+## Reusing a built-in renderer
+
+If your component sends the same props and child schemas as a built-in, register its original renderer under your own `type`. `builtInRenderers` includes the settings Filament uses for [value conversion](custom-fields#converting-values-when-props-change), cloning, slots, repeated IDs and visibility:
+
+```tsx
+import { builtInRenderers, registerComponents } from '@filament-hq/ui/react'
+
+registerComponents({
+    amount: builtInRenderers['text-input'],
+    members: builtInRenderers.repeater,
+})
+```
+
+Your backend still supplies the component's methods and state. For example, a repeater needs item keys, item schemas and the methods for the edits you enable. Keep the original `type` for structural nodes such as `slot` and `form` so Filament can find named slots and fill modal forms.
+
+An alias shares the original function, so change settings only on a new wrapper. Pass it the original context and copy the built-in settings onto it, even when replacing the same `type`:
+
+```tsx
+import { builtInRenderers, type ComponentRenderer, registerComponents, type SelectFieldProps } from '@filament-hq/ui/react'
+
+const select: ComponentRenderer<SelectFieldProps> = (props, context) => (
+    <div className="app-select">{builtInRenderers.select(props, context)}</div>
+)
+
+registerComponents({ select: Object.assign(select, builtInRenderers.select) })
+```
+
+### Reusing standalone images
+
+Use the exported `Image` and `ImageProps` in a custom renderer, or register `builtInRenderers.image` under your component's type:
+
+```tsx
+import { Image, type ImageProps, registerComponents } from '@filament-hq/ui/react'
+
+registerComponents({
+    'office-image': (props: ImageProps) => <Image {...props} />,
+})
+```
+
+Send `url`, `alt`, `imageWidth`, `imageHeight`, `alignment`, `tooltip` and `circular`, with optional `extraAttributes`. Dimensions accept numbers in pixels or CSS lengths; the defaults are automatic width, `8rem` height, `start` alignment, no tooltip and `false` for `circular`.
+
+Provide meaningful `alt` for informative images or an empty string for decoration. Decorative images are hidden from assistive technology and ignore tooltips; informative tooltips describe the image on hover and focus, and an identical tooltip is omitted to avoid repeating the alt text. Relative, HTTP(S), `blob:` and `data:image/` URLs are accepted, and image-serving endpoints must authorize private-file access regardless of visibility.
+
+Expressions and hidden state use the same schema rendering APIs as other components. Extra attributes cannot replace the image's source, dimensions or accessible name, or add event handlers. They may add `srcset` and `sizes` for responsive images.
+
+## Rendering a component
+
+A renderer receives the node's `props` and a `ComponentRendererContext` object. Destructure the properties you need:
+
+- `children`, its rendered child components.
+- `schema`, its child nodes.
+- `key`, its absolute key, or `''` when it has none.
+- `layout`, its child schema's `SchemaLayout`.
+- `slots`, its rendered [named slots](#rendering-named-slots).
+- `surfaces`, its [modal definitions](actions-and-modals#opening-a-modal-from-a-custom-component), if any.
+
+Render `children` to show the component's children in their [layout](pages-and-schemas#laying-out-a-schema):
+
+```tsx
+import { registerComponents } from '@filament-hq/ui/react'
+import type { ReactNode } from 'react'
+
+interface CardProps {
+    title: string
+    children: ReactNode
+}
+
+export function Card({ title, children }: CardProps) {
+    return (
+        <div className="app-card">
+            <h3>{title}</h3>
+            {children}
+        </div>
+    )
+}
+
+registerComponents({
+    card: (props: { title: string }, { children }) => (
+        <Card {...props}>{children}</Card>
+    ),
+})
+```
+
+To wrap the children yourself, render `<Schema schema={schema} layout={layout} />` instead. Pass `list="ul"` or `list="ol"` to render each visible child in a `<li>`.
+
+When the backend defers your component, `Schema` shows the loading indicator and handles retries before calling your renderer. When it defers only the child schema, your renderer runs immediately. Render `children` or pass the child nodes to `Schema` as usual so Filament can detect when they come into view.
+
+### Checking for visible children
+
+Use `useSchemaVisibility()` inside your React component to show a placeholder when no child is visible. It checks `hidden`, `hiddenWhen` and the renderer's `hideWhenEmpty` setting against the surrounding form:
+
+```tsx
+import { type ComponentRenderer, Schema, type SchemaComponent, useSchemaVisibility } from '@filament-hq/ui/react'
+
+function Summary({ schema }: { schema: SchemaComponent[] }) {
+    const isVisible = useSchemaVisibility()
+
+    return schema.some(isVisible) ? <Schema schema={schema} /> : <p>No details</p>
+}
+
+export const summary: ComponentRenderer = (_props, { schema }) => <Summary schema={schema} />
+summary.layoutOnly = true
+```
+
+Set `layoutOnly` on a layout that shares the surrounding state. This keeps actions without triggers registered outside the layout so they don't count as visible children.
+
+### Arranging children with flex
+
+Use the built-in `flex` renderer, or pass the child schema and layout to `Flex` from your own renderer:
+
+```tsx
+import { type ComponentRenderer, Flex, type FlexProps } from '@filament-hq/ui/react'
+
+export const split: ComponentRenderer<FlexProps> = (props, { schema, layout }) => (
+    <Flex {...props} schema={schema} layout={layout} />
+)
+split.layoutOnly = true
+```
+
+`FlexProps` supplies `from` (`default`, `sm`, `md`, `lg`, `xl`, `2xl`), `alignment` and `verticalAlignment`. `default` keeps a row at every width; the other breakpoints stack children below the same widths as the schema grid. Horizontal alignment defaults to `start`, and vertical alignment defaults to `start`.
+
+Each child node may set top-level `grow: false` to keep its natural width. Omission enables equal growth; `growWhen` supplies a boolean expression against the surrounding form state. `Schema` applies growth to custom components, fields and entries without passing these settings to their renderers.
+
+Flex uses the child schema's gap, ignores its grid columns and immediate child spans, and preserves the schema's reading and keyboard order in left-to-right and right-to-left pages. It does not add a form or state scope.
+
+### Rendering formatted content
+
+For a prop that accepts ordinary strings and explicit HTML, use `TextContent`. In [Laravel PHP](../../laravel-php/docs/03-schemas/04-primes.md#rendering-html), send the result of `Filament\Html::content()`. In Laravel Rust and Laravel Go, pass `HtmlString` or `HTMLString` directly.
+
+Render a string as a React child. Explicit HTML arrives as an object with `html` and `plain`. Sanitize `html` before rendering it. If you render on the server, keep the plain text until React hydrates the component:
+
+```tsx
+import { sanitizeRichContent, type TextContent } from '@filament-hq/ui/react'
+import { useSyncExternalStore } from 'react'
+
+const subscribe = () => () => {}
+
+export function OrderNotes({ content }: { content: TextContent }) {
+    const source = useSyncExternalStore(
+        subscribe,
+        () => typeof content === 'string' ? null : content.html,
+        () => null,
+    )
+    const plain = typeof content === 'string' ? content : content.plain
+
+    if (!source) {
+        return <p>{plain}</p>
+    }
+
+    const { html } = sanitizeRichContent(source, { inline: true })
+
+    return html ? <p dangerouslySetInnerHTML={{ __html: html }} /> : <p>{plain}</p>
+}
+```
+
+The browser filters HTML with DOMPurify. For Markdown sources, `markdown: true` converts Markdown to HTML with `marked` first. `inline: true` keeps `a`, `b`, `br`, `code`, `em`, `i` and `strong`. Block content also allows `blockquote`, `del`, `div`, `h1` through `h6`, `hr`, `li`, `ol`, `p`, `pre`, `s`, `span`, `sub`, `sup`, `table`, `tbody`, `td`, `tfoot`, `th`, `thead`, `tr`, `u` and `ul`.
+
+Only links keep an attribute, `href`, for HTTP, HTTPS or relative URLs. Use `links: false` inside another control to keep link text without adding a second interactive element. Your app must authorize the content, escape interpolated data and decide which destinations to allow.
+
+Use `content.plain` for a copy button's label and clipboard value. `sanitizeRichContent()` also returns `plain` for sources such as Markdown, joining blocks and line breaks with spaces and collapsing whitespace. Without browser DOM support, the function returns two empty strings, so you can fall back to `content.plain`.
+
+### Hiding a component when its children are hidden
+
+Set `hideWhenEmpty` on a renderer that only wraps its children. Filament then hides the component when every child is hidden:
+
+```tsx
+import { type ComponentRenderer, registerComponents, Schema } from '@filament-hq/ui/react'
+
+const steps: ComponentRenderer = (_props, { schema, layout }) => (
+    <Schema schema={schema} layout={layout} list="ol" className="app-steps" />
+)
+steps.hideWhenEmpty = true
+
+registerComponents({ steps })
+```
+
+Returning `null` from a child renderer doesn't hide the child's grid cell. Hide a component with `hidden()` or a `hiddenWhen` expression on the backend.
+
+### Rendering named slots
+
+The backend adds named slots with `slot()` in Laravel PHP and Laravel Rust, or `Slot()` in Laravel Go. A renderer receives them by name, such as `afterHeader` and `footer` on a section:
+
+```tsx
+import { registerComponents } from '@filament-hq/ui/react'
+
+registerComponents({
+    card: (_props, { children, slots }) => (
+        <article className="app-card">
+            {slots.afterHeader}
+            {children}
+            {slots.footer}
+        </article>
+    ),
+})
+```
+
+By default, a slot with nothing visible is absent from `slots`. Set `preserveEmptySlots` on a renderer to receive `null` for an empty slot and use `Object.hasOwn(slots, name)` to distinguish it from a missing slot. For example, an empty `addButton` slot suppresses a repeater's default Add button.
+
+Fields in a slot belong to the enclosing form, so a required field in a slot you don't render can still block submission.
+
+### Following expressions
+
+When the backend gives a setting an expression, such as a heading that follows another field, Filament evaluates it as the user types and passes your renderer the result as an ordinary prop. Your component needs no code of its own to follow it.
+
+### Reusing the disclosure
+
+`Disclosure`, `DisclosureTrigger` and `DisclosurePanel` are the collapsible parts that sections use. Give the trigger an accessible name:
+
+```tsx
+import { Disclosure, DisclosurePanel, DisclosureTrigger } from '@filament-hq/ui/react'
+
+export function DeliveryOptions() {
+    return (
+        <Disclosure collapsed>
+            <DisclosureTrigger>Delivery options</DisclosureTrigger>
+            <DisclosurePanel>
+                <p>Delivery takes 3–5 working days.</p>
+            </DisclosurePanel>
+        </Disclosure>
+    )
+}
+```
+
+The panel stays mounted while collapsed, so its fields keep their values and still validate. When a field inside is invalid, the form opens the disclosure before focusing the field.
+
+## Calling methods on the server
+
+`useComponentMethod()` calls the component's server methods. Pass it the renderer's `key`. `call()` runs a method that only reads, with the current form values, and resolves to its result:
+
+```tsx
+import { useComponentMethod } from '@filament-hq/ui/react'
+
+// Inside your React component:
+const { call } = useComponentMethod(componentKey)
+
+async function renderPreview(text: string, signal: AbortSignal) {
+    const result = await call<{ html: string }>('render', { text }, signal)
+
+    return result.html
+}
+```
+
+Abort the previous call when its input changes or the component unmounts. This example returns HTML, so sanitize it on the server before rendering it with `dangerouslySetInnerHTML`.
+
+### Changing the form's state from a method
+
+`write()` runs a method that changes the form's state. The template picker in [Laravel PHP](../../laravel-php/docs/03-schemas/05-custom-components.md#changing-the-forms-state-from-a-method), [Laravel Go](../../laravel-go/docs/03-schemas/05-custom-components.md#changing-the-forms-state-from-a-method) and [Laravel Rust](../../laravel-rust/docs/03-schemas/05-custom-components.md#changing-the-forms-state-from-a-method) has an `apply` method that sets `site_name` to `Acme Inc.`.
+
+Register the renderer under `template-picker` and pass its absolute `key` to the React component:
+
+```tsx
+import { Button, registerComponents, useComponentMethod } from '@filament-hq/ui/react'
+
+interface TemplatePickerProps {
+    componentKey: string
+}
+
+export function TemplatePicker({ componentKey }: TemplatePickerProps) {
+    const { write } = useComponentMethod(componentKey)
+
+    return (
+        <Button onClick={() => write('apply', {}).catch(() => {})}>
+            Apply template
+        </Button>
+    )
+}
+
+registerComponents({
+    'template-picker': (_props, { key }) => <TemplatePicker componentKey={key} />,
+})
+```
+
+The method runs after the user's pending changes, then the form applies the new values and renders again. The form shows failures itself, so you only need to catch them.
+
+Outside a form, `write()` sends empty state and doesn't update other components, so handle its errors in your component.
+
+## Shipping components in a package
+
+A Filament package, such as a Composer package, Rust crate or Go module with a custom field, ships its React components in a `ui` directory beside its code. The directory is an npm package with:
+
+- A `name`, under which the Vite plugin copies it into `node_modules`.
+- The `files` it ships.
+- A `./components` export of a module that exports a `components` map by `type`.
+- The `peerDependencies` its components import, each as an exact version or a caret range. `@filament-hq/ui` needs no entry.
+
+```json
+{
+    "name": "@acme/filament-rating",
+    "type": "module",
+    "files": ["components.tsx", "rating.css", "rating.tsx"],
+    "exports": {
+        "./components": "./components.tsx",
+        "./rating.css": "./rating.css"
+    },
+    "peerDependencies": {
+        "react": "^19.0.0"
+    }
+}
+```
+
+```tsx
+import { rating } from './rating'
+
+export const components = { rating }
+```
+
+Apps list the package in the Vite plugin's [`packages` option](overview#copying-filament-packages). `createPageResolver()` registers its components before the app's, so an app may still replace one by registering the same `type`.
+
+Export the package's CSS too, and tell apps to import it in their [theme](themes#styling-custom-components), such as `@import '@acme/filament-rating/rating.css';`.

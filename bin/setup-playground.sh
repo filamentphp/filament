@@ -11,7 +11,7 @@ git clone git@github.com:filamentphp/demo.git -b 4.x playground &> /dev/null
 
 echo "Configuring application..."
 
-cd playground
+cd playground || exit 1
 
 rm composer.json
 mv composer-local.json composer.json
@@ -27,5 +27,3 @@ if [ -x "$(command -v valet)" ];
 then
     valet link filament
 fi
-
-cd ..

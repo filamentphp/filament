@@ -42,13 +42,13 @@ class TestsSchemas
             Assert::assertInstanceOf(
                 Component::class,
                 $componentInstance,
-                "Failed asserting that a component [{$key}] exists on the schema with the name [{$schema}] on the [{$livewireClass}] component."
+                "Failed asserting that a component [{$key}] exists on the schema with the name [{$schema}] on the [{$livewireClass}] component.",
             );
 
-            if ($checkComponentUsing) {
+            if ($checkComponentUsing instanceof Closure) {
                 Assert::assertTrue(
                     $checkComponentUsing($componentInstance),
-                    "Failed asserting that a component [{$key}] and provided configuration exists on the schema with the name [{$schema}] on the [{$livewireClass}] component."
+                    "Failed asserting that a component [{$key}] and provided configuration exists on the schema with the name [{$schema}] on the [{$livewireClass}] component.",
                 );
             }
 
@@ -77,7 +77,7 @@ class TestsSchemas
 
             Assert::assertNull(
                 $componentInstance,
-                "Failed asserting that a component [{$key}] does not exist on the schema with the name [{$schema}] on the [{$livewireClass}] component."
+                "Failed asserting that a component [{$key}] does not exist on the schema with the name [{$schema}] on the [{$livewireClass}] component.",
             );
 
             return $this;
@@ -106,7 +106,7 @@ class TestsSchemas
             Assert::assertArrayHasKey(
                 $key,
                 $components,
-                "Failed asserting that a component [{$key}] is visible on the schema with the name [{$schema}] on the [{$livewireClass}] component."
+                "Failed asserting that a component [{$key}] is visible on the schema with the name [{$schema}] on the [{$livewireClass}] component.",
             );
 
             return $this;
@@ -135,7 +135,7 @@ class TestsSchemas
             Assert::assertArrayNotHasKey(
                 $key,
                 $components,
-                "Failed asserting that a component [{$key}] is hidden on the schema with the name [{$schema}] on the [{$livewireClass}] component."
+                "Failed asserting that a component [{$key}] is hidden on the schema with the name [{$schema}] on the [{$livewireClass}] component.",
             );
 
             return $this;
@@ -153,7 +153,7 @@ class TestsSchemas
             Assert::assertInstanceOf(
                 Schema::class,
                 $schema,
-                "Failed asserting that a schema with the name [{$name}] exists on the [{$livewireClass}] component."
+                "Failed asserting that a schema with the name [{$name}] exists on the [{$livewireClass}] component.",
             );
 
             return $this;
@@ -191,7 +191,7 @@ class TestsSchemas
                         Assert::assertEquals(
                             $value,
                             $components[$key]->getState(),
-                            "Failed asserting that a component [{$key}] has the expected state in the [{$schema}] schema on the [{$livewireClass}] component."
+                            "Failed asserting that a component [{$key}] has the expected state in the [{$schema}] schema on the [{$livewireClass}] component.",
                         );
                     } else {
                         $this->assertSet((filled($schemaStatePath) ? "{$schemaStatePath}." : '') . $key, $value);
@@ -225,7 +225,7 @@ class TestsSchemas
             Assert::assertEquals(
                 $state,
                 $componentInstance->getState(),
-                "Failed asserting that a component [{$key}] has the expected state in the [{$livewireClass}] component."
+                "Failed asserting that a component [{$key}] has the expected state in the [{$livewireClass}] component.",
             );
 
             return $this;
@@ -254,7 +254,7 @@ class TestsSchemas
             Assert::assertNotEquals(
                 $state,
                 $componentInstance->getState(),
-                "Failed asserting that a component [{$key}] does not have the expected state in the [{$livewireClass}] component."
+                "Failed asserting that a component [{$key}] does not have the expected state in the [{$livewireClass}] component.",
             );
 
             return $this;
@@ -281,7 +281,7 @@ class TestsSchemas
             Assert::assertArrayHasKey(
                 $step - 1,
                 $wizard->getDefaultChildComponents(),
-                "Wizard does not have a step [{$step}]."
+                "Wizard does not have a step [{$step}].",
             );
 
             return $this;
@@ -308,7 +308,7 @@ class TestsSchemas
             Assert::assertEquals(
                 $step,
                 $current = $wizard->getCurrentStepIndex() + 1,
-                "Failed asserting that wizard is on step [{$step}], current step is [{$current}]."
+                "Failed asserting that wizard is on step [{$step}], current step is [{$current}].",
             );
 
             return $this;

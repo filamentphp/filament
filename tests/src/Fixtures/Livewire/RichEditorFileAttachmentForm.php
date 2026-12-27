@@ -12,6 +12,7 @@ use Filament\Schemas\Schema;
 use Filament\Tests\Fixtures\Models\MediaPostWithRichContent;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Component;
 use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
@@ -27,9 +28,12 @@ class RichEditorFileAttachmentForm extends Component implements HasActions, HasS
 
     public array $componentFileAttachments = [];
 
-    public function mount(?int $recordId = null): void
+    public bool $isContentSavedManually = false;
+
+    public function mount(?int $recordId = null, bool $isContentSavedManually = false): void
     {
         $this->recordId = $recordId;
+        $this->isContentSavedManually = $isContentSavedManually;
         $this->form->fill();
     }
 
@@ -38,7 +42,10 @@ class RichEditorFileAttachmentForm extends Component implements HasActions, HasS
         return $form
             ->schema([
                 TextInput::make('title'),
-                RichEditor::make('content'),
+                RichEditor::make('content')
+                    ->when($this->isContentSavedManually, static fn (RichEditor $component): RichEditor => $component
+                        ->dehydrated(false)
+                        ->saveRelationshipsUsing(static fn (RichEditor $component) => $component->saveFileAttachmentsToRecord())),
             ])
             ->model($this->recordId ? MediaPostWithRichContent::find($this->recordId) : MediaPostWithRichContent::class)
             ->statePath('data');
@@ -56,6 +63,20 @@ class RichEditorFileAttachmentForm extends Component implements HasActions, HasS
         $record = MediaPostWithRichContent::create($data);
         $this->form->model($record)->saveRelationships();
         $this->recordId = $record->getKey();
+    }
+
+    public function createWithAttachmentsAndRollBack(array $attachmentIds, array $formData): void
+    {
+        DB::beginTransaction();
+
+        try {
+            $this->createWithAttachments($attachmentIds, $formData);
+        } finally {
+            DB::rollBack();
+
+            $this->form->model(MediaPostWithRichContent::class);
+            $this->recordId = null;
+        }
     }
 
     public function saveWithAttachments(array $attachmentIds, array $formData): void

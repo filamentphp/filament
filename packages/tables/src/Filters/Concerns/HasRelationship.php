@@ -12,6 +12,8 @@ use Illuminate\Database\Eloquent\Relations\Relation;
 use LogicException;
 use Znck\Eloquent\Relations\BelongsToThrough;
 
+use function Filament\Support\get_query_orders;
+
 trait HasRelationship
 {
     protected ?Closure $modifyRelationshipQueryUsing = null;
@@ -112,17 +114,17 @@ trait HasRelationship
 
     public function getRelationshipQuery(): ?Builder
     {
-        $relationship = Relation::noConstraints(fn () => $this->getRelationship());
+        $relationship = app(RelationshipJoiner::class)->getRelationshipWithoutConstraints(fn () => $this->getRelationship());
 
         $relationshipQuery = app(RelationshipJoiner::class)->prepareQueryForNoConstraints($relationship);
 
-        if ($this->getModifyRelationshipQueryUsing()) {
+        if ($this->getModifyRelationshipQueryUsing() instanceof Closure) {
             $relationshipQuery = $this->evaluate($this->modifyRelationshipQueryUsing, [
                 'query' => $relationshipQuery,
             ]) ?? $relationshipQuery;
         }
 
-        if (empty($relationshipQuery->getQuery()->orders)) {
+        if (blank(get_query_orders($relationshipQuery))) {
             $relationshipQuery->orderBy($relationshipQuery->qualifyColumn($this->getRelationshipTitleAttribute()));
         }
 

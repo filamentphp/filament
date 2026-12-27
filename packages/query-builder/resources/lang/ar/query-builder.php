@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'label' => 'منشئ الاستعلام',
@@ -14,6 +16,8 @@ return [
 
             'block' => [
                 'label' => 'فصل (أو)',
+
+                'picker_group' => 'المنطق',
 
                 'or' => 'أو',
             ],

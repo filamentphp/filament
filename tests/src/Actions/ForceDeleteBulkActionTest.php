@@ -24,6 +24,7 @@ it('can render `ForceDeleteBulkAction`', function (): void {
 it('can mount `ForceDeleteBulkAction` confirmation modal', function (): void {
     $ticket = Ticket::factory()->create();
     $departments = Department::factory()->count(3)->hasAttached($ticket)->create();
+
     foreach ($departments as $department) {
         $department->delete();
     }
@@ -38,6 +39,7 @@ it('can mount `ForceDeleteBulkAction` confirmation modal', function (): void {
 it('can permanently delete selected soft deleted records using `ForceDeleteBulkAction`', function (): void {
     $ticket = Ticket::factory()->create();
     $departments = Department::factory()->count(3)->hasAttached($ticket)->create();
+
     foreach ($departments as $department) {
         $department->delete();
     }
@@ -58,6 +60,7 @@ it('can permanently delete selected soft deleted records using `ForceDeleteBulkA
 it('can show success notification after force deleting records', function (): void {
     $ticket = Ticket::factory()->create();
     $departments = Department::factory()->count(2)->hasAttached($ticket)->create();
+
     foreach ($departments as $department) {
         $department->delete();
     }

@@ -300,3 +300,5 @@ To trigger that action from JavaScript, you can use the [`$wire` utility](https:
 ```js
 $wire.mountAction('test', { id: 12345 })
 ```
+
+The first argument of `mountAction()` is the name of the action passed to `make()`, not the name of the method that returns it. In this example, `mountAction('testAction')` does not mount the action.

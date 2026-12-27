@@ -44,7 +44,7 @@ class TextColorExtension extends Mark
         return [
             'data-color' => [
                 'parseHTML' => fn ($DOMNode) => $DOMNode->getAttribute('data-color') ?: null,
-                'renderHTML' => function ($attributes) {
+                'renderHTML' => function ($attributes): array {
                     $value = null;
 
                     if (is_array($attributes)) {

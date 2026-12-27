@@ -144,7 +144,7 @@ trait HasSubNavigation
 
         $parentItems->except([''])->each(function (Collection $parentItemItems, string $parentItemKey) use ($items): void {
             $parent = $items->first(
-                fn (NavigationItem $item): bool => $item->getKey() === $parentItemKey || (($label = $item->getLabel()) instanceof Htmlable ? $label->toHtml() : $label) === $parentItemKey
+                fn (NavigationItem $item): bool => $item->getKey() === $parentItemKey || (($label = $item->getLabel()) instanceof Htmlable ? $label->toHtml() : $label) === $parentItemKey,
             );
 
             if (! $parent) {

@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'column_manager' => [
@@ -47,7 +49,7 @@ return [
     'columns' => [
 
         'actions' => [
-            'label' => 'Akce|Akce',
+            'label' => 'Akce|Akce|Akce',
         ],
 
         'editable' => [

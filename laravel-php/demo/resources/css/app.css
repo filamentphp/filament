@@ -1,0 +1,29 @@
+@import '@filament-hq/ui/theme.css';
+
+.fi-development {
+    max-width: 48rem;
+    margin-inline: auto;
+    padding: 15vh 1.5rem 3rem;
+    color: var(--fi-text-color);
+
+    & h1 {
+        margin-block: 1rem;
+        font-size: clamp(2rem, 5vw, 3rem);
+        line-height: 1.1;
+        font-weight: 600;
+        letter-spacing: -0.03em;
+    }
+
+    & p {
+        line-height: 1.6;
+    }
+}
+
+.fi-development-eyebrow {
+    font-weight: 500;
+}
+
+.fi-development-note {
+    margin-top: 2rem;
+    color: var(--fi-muted-color);
+}

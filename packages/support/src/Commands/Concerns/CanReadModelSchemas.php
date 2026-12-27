@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use ReflectionClass;
 use ReflectionException;
+use ReflectionType;
 
 trait CanReadModelSchemas
 {
@@ -45,6 +46,14 @@ trait CanReadModelSchemas
     /**
      * @param  class-string<Model>  $model
      */
+    protected function isModelAttributeHidden(string $attribute, string $model): bool
+    {
+        return in_array($attribute, app($model)->getHidden(), strict: true);
+    }
+
+    /**
+     * @param  class-string<Model>  $model
+     */
     protected function guessBelongsToRelationshipName(string $column, string $model): ?string
     {
         /** @var Model $modelInstance */
@@ -66,13 +75,13 @@ trait CanReadModelSchemas
             $type = $modelInstanceReflection->getMethod($guessedRelationshipName)->getReturnType();
 
             if (
-                (! $type) ||
+                (! $type instanceof ReflectionType) ||
                 (! method_exists($type, 'getName')) ||
                 ($type->getName() !== BelongsTo::class)
             ) {
                 return null;
             }
-        } catch (ReflectionException $exception) {
+        } catch (ReflectionException) {
             return null;
         }
 
@@ -154,7 +163,7 @@ trait CanReadModelSchemas
 
         $values = is_null($values) ? [] : match ($type) {
             'string', 'char', 'binary', 'bit' => ['length' => (int) $values[0]],
-            'enum' => ['values' => array_map(fn (string $value): string => trim($value, '\''), $values)],
+            'enum' => ['values' => array_map(fn (string $value): string => trim($value, "'"), $values)],
             default => [],
         };
 
@@ -185,7 +194,7 @@ trait CanReadModelSchemas
     protected function recordSkippedColumn(string $model, array $column): void
     {
         // A column that is already `$hidden` is excluded from the model's array representation, so it cannot cause errors and does not need a warning.
-        if (in_array($column['name'], app($model)->getHidden(), strict: true)) {
+        if ($this->isModelAttributeHidden($column['name'], $model)) {
             return;
         }
 
@@ -281,7 +290,7 @@ trait CanReadModelSchemas
 
         return array_filter(
             $casts,
-            fn (mixed $cast): bool => is_string($cast) ? enum_exists($cast) : false,
+            fn (mixed $cast): bool => is_string($cast) && enum_exists($cast),
         );
     }
 }

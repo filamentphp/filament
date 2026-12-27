@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 use Filament\Support\Markdown;
 use Filament\Tests\TestCase;
 

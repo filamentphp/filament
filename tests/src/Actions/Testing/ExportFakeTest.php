@@ -51,6 +51,7 @@ it('records real form preparation but skips custom job construction and file gen
     $saved = [];
     Export::saved(function (Export $export) use (&$saved): void {
         $saved[] = $export->file_name;
+
         if (! $export->file_name) {
             $export->getFileDisk()->put($export->getFileDirectory() . '/stale.csv', 'stale');
         }

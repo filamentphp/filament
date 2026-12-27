@@ -6,6 +6,8 @@ use BackedEnum;
 use Closure;
 use Filament\Actions\Concerns\InteractsWithRecord;
 use Filament\Actions\View\ActionsIconAlias;
+use Filament\Schemas\Components\Component;
+use Filament\Schemas\Schema;
 use Filament\Support\Components\Contracts\HasEmbeddedView;
 use Filament\Support\Components\ViewComponent;
 use Filament\Support\Concerns\HasBadge;
@@ -145,7 +147,7 @@ class ActionGroup extends ViewComponent implements Arrayable, HasEmbeddedView
         foreach ($actions as $action) {
             $action->group($this);
 
-            if ($action instanceof ActionGroup) {
+            if ($action instanceof self) {
                 $action->defaultDropdownPlacement('right-top');
 
                 $this->flatActions = [
@@ -314,8 +316,11 @@ class ActionGroup extends ViewComponent implements Arrayable, HasEmbeddedView
             $icon = $icon->value;
         }
 
+        $actions = $this->getActions();
+        $visibleActions = array_filter($actions, fn (Action | ActionGroup $action): bool => $action->isVisible());
+
         return [
-            'actions' => collect($this->getActions())->toArray(),
+            'actions' => collect(array_is_list($actions) ? array_values($visibleActions) : $visibleActions)->toArray(),
             'color' => $this->getColor(),
             'dropdownMaxHeight' => $this->getDropdownMaxHeight(),
             'dropdownOffset' => $this->getDropdownOffset(),
@@ -417,10 +422,10 @@ class ActionGroup extends ViewComponent implements Arrayable, HasEmbeddedView
     {
         $schemaContainer = $this->getSchemaContainer();
 
-        while ($schemaContainer) {
+        while ($schemaContainer instanceof Schema) {
             $parentComponent = $schemaContainer->getParentComponent();
 
-            if (! $parentComponent) {
+            if (! $parentComponent instanceof Component) {
                 break;
             }
 
@@ -438,14 +443,14 @@ class ActionGroup extends ViewComponent implements Arrayable, HasEmbeddedView
     {
         $schemaContainer = $this->getSchemaContainer();
 
-        while ($schemaContainer) {
+        while ($schemaContainer instanceof Schema) {
             if (filled($schemaContainer->getStatePath(isAbsolute: false))) {
                 return $schemaContainer->getStateSnapshot();
             }
 
             $parentComponent = $schemaContainer->getParentComponent();
 
-            if (! $parentComponent) {
+            if (! $parentComponent instanceof Component) {
                 return $schemaContainer->getStateSnapshot();
             }
 
@@ -496,7 +501,7 @@ class ActionGroup extends ViewComponent implements Arrayable, HasEmbeddedView
                 continue;
             }
 
-            if ($action instanceof ActionGroup && (! $action->hasDropdown())) {
+            if ($action instanceof self && (! $action->hasDropdown())) {
                 if (count($singleActions)) {
                     $actionLists[] = $singleActions;
                     $singleActions = [];
@@ -504,7 +509,7 @@ class ActionGroup extends ViewComponent implements Arrayable, HasEmbeddedView
 
                 $actionLists[] = array_filter(
                     $action->getActions(),
-                    fn ($action): bool => $action->isVisible(),
+                    fn (\Filament\Actions\Action | ActionGroup $action): bool => $action->isVisible(),
                 );
             } else {
                 $singleActions[] = $action;
@@ -600,7 +605,7 @@ class ActionGroup extends ViewComponent implements Arrayable, HasEmbeddedView
             return $defaultView;
         }
 
-        throw new LogicException('Class [' . static::class . '] extends [' . ActionGroup::class . '] but does not have a [$triggerView] property defined.');
+        throw new LogicException('Class [' . static::class . '] extends [' . self::class . '] but does not have a [$triggerView] property defined.');
     }
 
     /**
@@ -775,7 +780,7 @@ class ActionGroup extends ViewComponent implements Arrayable, HasEmbeddedView
         $this->flatActions = [];
 
         foreach ($this->actions as $action) {
-            if ($action instanceof ActionGroup) {
+            if ($action instanceof self) {
                 $this->flatActions = [
                     ...$this->flatActions,
                     ...$action->getFlatActions(),

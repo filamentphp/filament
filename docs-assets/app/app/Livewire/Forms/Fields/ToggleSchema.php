@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Livewire\Forms\Fields;
 
 use Filament\Forms\Components\Toggle;
@@ -8,6 +10,9 @@ use Filament\Support\Icons\Heroicon;
 
 class ToggleSchema
 {
+    /**
+     * @return array<Group>
+     */
     public static function schema(): array
     {
         return [

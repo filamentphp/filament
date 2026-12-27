@@ -13,6 +13,7 @@ use Filament\Tests\Fixtures\Notifications\CustomNotification;
 use Filament\Tests\TestCase;
 use Illuminate\Notifications\DatabaseNotification as DatabaseNotificationModel;
 use Illuminate\Support\Str;
+use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
 use PHPUnit\Framework\AssertionFailedError;
 
@@ -308,7 +309,7 @@ describe('delivery', function (): void {
 
         $this->postJson(Livewire::getUpdateUri(), [
             'components' => array_map(
-                static fn ($component): array => [
+                static fn (Testable $component): array => [
                     'snapshot' => json_encode($component->snapshot),
                     'updates' => [],
                     'calls' => [[
@@ -682,7 +683,7 @@ it('does not apply an unsafe view when restoring via `fromArray()`', function ()
 
 it('can accumulate safe views across multiple calls to `safeViews()`', function (): void {
     Notification::configureUsing(
-        static fn (Notification $notification) => $notification
+        static fn (Notification $notification): Notification => $notification
             ->safeViews('notifications::first')
             ->safeViews(['notifications::second']),
         during: static function (): void {
@@ -715,6 +716,38 @@ describe('serialization', function (): void {
             ->and($customSizeNotification->toArray())
             ->icon->toBe('heroicon-s-bell')
             ->iconSize->toBe('custom');
+    });
+
+    it('does not serialize or render hidden actions', function (): void {
+        $notification = Notification::make()
+            ->title('Saved')
+            ->actions([
+                Action::make('hidden')->url('https://example.com/hidden')->hidden(),
+                Action::make('invisible')->url('https://example.com/invisible')->visible(false),
+                Action::make('unauthorized')->url('https://example.com/unauthorized')->authorize(false),
+                ActionGroup::make([Action::make('hiddenGroup')->url('https://example.com/hidden-group')])->hidden(),
+                ActionGroup::make([
+                    Action::make('groupedHidden')->url('https://example.com/grouped-hidden')->hidden(),
+                    Action::make('grouped')->url('https://example.com/grouped'),
+                ]),
+                Action::make('visible')->url('https://example.com/visible'),
+            ]);
+
+        $array = $notification->toArray();
+
+        expect($array['actions'])->toHaveCount(2)
+            ->and(array_keys($array['actions']))->toBe([0, 1])
+            ->and($array['actions'][0]['actions'])->toHaveCount(1)
+            ->and($array['actions'][0]['actions'][0]['name'])->toBe('grouped')
+            ->and($array['actions'][1]['name'])->toBe('visible')
+            ->and(json_encode($array))->not->toContain('hidden')
+            ->not->toContain('invisible')
+            ->not->toContain('unauthorized')
+            ->and(json_encode($notification->toBroadcast()->data))->not->toContain('example.com/hidden')
+            ->and($notification->toHtml())->toContain('example.com/visible')
+            ->not->toContain('example.com/hidden')
+            ->not->toContain('example.com/invisible')
+            ->not->toContain('example.com/unauthorized');
     });
 
     it('restores notification icon sizes via `fromArray()`', function (): void {

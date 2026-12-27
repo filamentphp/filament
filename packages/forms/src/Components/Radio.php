@@ -50,7 +50,7 @@ class Radio extends Field implements Contracts\CanDisableOptions, HasEmbeddedVie
     public function shouldRenderRequiredMarkDescription(): bool
     {
         return parent::shouldRenderRequiredMarkDescription()
-            && (! ($this->isRequired() && (! $this->isDisabled())));
+            && (! $this->isRequired() || $this->isDisabled());
     }
 
     public function toEmbeddedHtml(): string

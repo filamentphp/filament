@@ -769,7 +769,7 @@ Action::make('second')
 ```
 
 > [!WARNING]
-> `getValidatedData()` validates the data without submitting the parent action. It skips `beforeStateDehydrated()` hooks, so a newly uploaded file can remain a `TemporaryUploadedFile` instead of a stored path. It also skips `mutateDataUsing()`, `beforeFormValidated()`, and `afterFormValidated()`.
+> `getValidatedData()` validates the data without submitting the parent action. It skips `beforeStateDehydrated()` hooks, so a newly uploaded file can remain a `TemporaryUploadedFile` instead of a stored path, and the content of a [rich editor](../forms/rich-editor) can contain the `data-id` of a new upload as the browser submitted it instead of a stored path. It also skips `mutateDataUsing()`, `beforeFormValidated()`, and `afterFormValidated()`. Use the data to check what the user has entered, not to save it.
 
 ### Filling in the data of a parent action
 
@@ -1030,6 +1030,17 @@ Action::make('editPostMetadata')
     ->action(function (): void {
         // ...
     })
+```
+
+## Changing the maximum number of nested actions
+
+A Livewire component can have up to 20 actions mounted at once, including each child action opened from the modal of another action. When 20 actions are mounted, running another action from the top modal does nothing, even if it does not open a modal, and the actions that are already mounted stay open. You can change this limit by overriding the `getMaxMountedActions()` method on the Livewire component, such as a page:
+
+```php
+protected function getMaxMountedActions(): int
+{
+    return 30;
+}
 ```
 
 ## Optimizing modal configuration methods

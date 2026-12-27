@@ -112,9 +112,9 @@ class FileUpload extends BaseFileUpload implements HasEmbeddedView
         $this->automaticallyResizeImagesToWidth('500');
         $this->loadingIndicatorPosition('center bottom');
         $this->panelLayout('compact circle');
-        $this->removeUploadedFileButtonPosition(fn (FileUpload $component) => $component->hasImageEditor() ? 'left bottom' : 'center bottom');
-        $this->uploadButtonPosition(fn (FileUpload $component) => $component->hasImageEditor() ? 'right bottom' : 'center bottom');
-        $this->uploadProgressIndicatorPosition(fn (FileUpload $component) => $component->hasImageEditor() ? 'right bottom' : 'center bottom');
+        $this->removeUploadedFileButtonPosition(static fn (FileUpload $component): string => $component->hasImageEditor() ? 'left bottom' : 'center bottom');
+        $this->uploadButtonPosition(static fn (FileUpload $component): string => $component->hasImageEditor() ? 'right bottom' : 'center bottom');
+        $this->uploadProgressIndicatorPosition(static fn (FileUpload $component): string => $component->hasImageEditor() ? 'right bottom' : 'center bottom');
 
         return $this;
     }
@@ -509,7 +509,7 @@ class FileUpload extends BaseFileUpload implements HasEmbeddedView
 
     public function imageEditorMode(int $mode): static
     {
-        if (! in_array($mode, [1, 2, 3])) {
+        if (! in_array($mode, [1, 2, 3], true)) {
             throw new InvalidArgumentException("The file upload editor mode must be either 1, 2 or 3. [{$mode}] given, which is unsupported. See https://github.com/fengyuanchen/cropperjs/blob/v1/README.md#viewmode for more information on the available modes. Mode 0 is not supported, as it does not allow configuration via manual inputs.");
         }
 
@@ -1015,7 +1015,7 @@ class FileUpload extends BaseFileUpload implements HasEmbeddedView
                     x-show="isEditorOpen"
                     x-cloak
                     x-on:click.stop=""
-                    x-trap.noscroll="isEditorOpen"
+                    x-trap.noscroll="isEditorTrapActive"
                     x-on:keydown.escape.prevent.stop="closeEditor"
                     <?= (new FilamentComponentAttributeBag)->class([
                         'fi-fo-file-upload-editor',

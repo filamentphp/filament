@@ -5,6 +5,7 @@ use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\TestCase;
 use Filament\View\PanelsRenderHook;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Route;
 
 uses(TestCase::class);
@@ -176,6 +177,39 @@ it('keeps `aria-expanded` in sync with the panel after a Livewire request', func
         ->click('nav[aria-label="Topbar"]')
         ->assertMissing('button[aria-haspopup="listbox"]')
         ->assertAttribute('[data-testid="dropdown-trigger"]', 'aria-expanded', 'false')
+        ->assertNoSmoke();
+});
+
+it('does not freeze the page when a dropdown is removed along with an ancestor outside of Alpine', function (): void {
+    Artisan::call('filament:assets');
+
+    $this->actingAs(User::factory()->create());
+
+    // Alpine only destroys the components inside a removed element if it has initialized that element,
+    // so the dropdown must be outside of any Alpine or Livewire component.
+    FilamentView::registerRenderHook(PanelsRenderHook::BODY_END, static fn (): string => Blade::render(<<<'BLADE'
+        <div data-testid="removable-container">
+            <x-filament::dropdown>
+                <x-slot name="trigger">
+                    <x-filament::button data-testid="removable-dropdown-trigger">
+                        Removable
+                    </x-filament::button>
+                </x-slot>
+
+                Content
+            </x-filament::dropdown>
+        </div>
+        BLADE));
+
+    $page = visit('/dropdown-browser-test')
+        ->assertAttribute('[data-testid="removable-dropdown-trigger"]', 'aria-expanded', 'false');
+
+    $page->script('document.querySelector(\'[data-testid="removable-container"]\').remove()');
+
+    $page
+        ->assertNotPresent('[data-testid="removable-container"]')
+        ->click('[data-testid="menu-dropdown-trigger"]')
+        ->assertVisible('[data-testid="menu-dropdown-first-item"]')
         ->assertNoSmoke();
 });
 

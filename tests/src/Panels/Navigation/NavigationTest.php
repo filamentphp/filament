@@ -16,6 +16,7 @@ use Filament\Tests\Fixtures\Pages\Settings;
 use Filament\Tests\Fixtures\Resources\Users\Pages\ListUsers;
 use Filament\Tests\Fixtures\Resources\Users\UserResource;
 use Filament\Tests\Panels\Navigation\TestCase;
+use Illuminate\Contracts\Support\Arrayable;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Blade;
@@ -62,6 +63,9 @@ it('matches and orders `Htmlable` navigation group labels and parents', function
 it('supports `Htmlable` group and parent labels in sub-navigation', function (): void {
     $page = new class extends Page
     {
+        /**
+         * @return array<NavigationGroup | NavigationItem>
+         */
         public function getSubNavigation(): array
         {
             return [
@@ -137,10 +141,10 @@ describe('registration and ordering', function (): void {
 
         expect($groups)->each->toBeInstanceOf(NavigationGroup::class);
 
-        $allItems = $groups->flatMap(fn (NavigationGroup $group) => $group->getItems());
+        $allItems = $groups->flatMap(fn (NavigationGroup $group): array | Arrayable => $group->getItems());
         expect($allItems)->each->toBeInstanceOf(NavigationItem::class);
 
-        $itemLabels = $allItems->map(fn (NavigationItem $item) => $item->getLabel());
+        $itemLabels = $allItems->map(fn (NavigationItem $item): string | Htmlable => $item->getLabel());
 
         expect($itemLabels)
             ->toContain('Dashboard')
@@ -149,19 +153,19 @@ describe('registration and ordering', function (): void {
             ->toContain('Posts')
             ->toContain('Products');
 
-        $groupLabels = $groups->map(fn (NavigationGroup $group) => $group->getLabel());
+        $groupLabels = $groups->map(fn (NavigationGroup $group): string | Htmlable | null => $group->getLabel());
         expect($groupLabels)->toContain(null)->toContain('Blog')->toContain('Shop');
 
-        $blogItemLabels = collect($groups->first(fn (NavigationGroup $group) => $group->getLabel() === 'Blog')->getItems())
-            ->map(fn (NavigationItem $item) => $item->getLabel());
+        $blogItemLabels = collect($groups->first(fn (NavigationGroup $group): bool => $group->getLabel() === 'Blog')->getItems())
+            ->map(fn (NavigationItem $item): string | Htmlable => $item->getLabel());
         expect($blogItemLabels)->toContain('Posts')->toContain('Post Categories');
 
-        $shopItemLabels = collect($groups->first(fn (NavigationGroup $group) => $group->getLabel() === 'Shop')->getItems())
-            ->map(fn (NavigationItem $item) => $item->getLabel());
+        $shopItemLabels = collect($groups->first(fn (NavigationGroup $group): bool => $group->getLabel() === 'Shop')->getItems())
+            ->map(fn (NavigationItem $item): string | Htmlable => $item->getLabel());
         expect($shopItemLabels)->toContain('Products');
 
         // Verify Dashboard appears first (has lowest sort order)
-        $defaultGroupItems = collect($groups->first(fn (NavigationGroup $group) => $group->getLabel() === null)->getItems());
+        $defaultGroupItems = collect($groups->first(fn (NavigationGroup $group): bool => $group->getLabel() === null)->getItems());
         expect($defaultGroupItems->first()->getLabel())->toBe('Dashboard');
     });
 
@@ -248,6 +252,26 @@ describe('registration and ordering', function (): void {
         expect($groupLabels)->toBe([null, 'Reports', 'Shop', 'Blog']);
     });
 
+    it('orders numeric navigation group labels by their registration order', function (): void {
+        Filament::getCurrentOrDefaultPanel()
+            ->navigationGroups([
+                NavigationGroup::make('1'),
+                NavigationGroup::make('0'),
+            ])
+            ->navigationItems([
+                NavigationItem::make('Zero')->group('0')->url('/zero'),
+                NavigationItem::make('One')->group('1')->url('/one'),
+            ]);
+
+        $groupLabels = collect(Filament::getNavigation())
+            ->map(fn (NavigationGroup $group): ?string => $group->getLabel())
+            ->filter(static fn (?string $label): bool => in_array($label, ['0', '1'], true))
+            ->values()
+            ->all();
+
+        expect($groupLabels)->toBe(['1', '0']);
+    });
+
     it('orders navigation groups registered from a `UnitEnum` by their `cases()` order', function (): void {
         // Items are registered in reverse `cases()` order to prove the sort
         // follows enum order, not registration order.
@@ -267,8 +291,8 @@ describe('registration and ordering', function (): void {
             ->values()
             ->all();
 
-        $usersPosition = array_search('User Management', $groupLabels);
-        $settingsPosition = array_search('System Settings', $groupLabels);
+        $usersPosition = array_search('User Management', $groupLabels, true);
+        $settingsPosition = array_search('System Settings', $groupLabels, true);
 
         expect($usersPosition)->not->toBeFalse();
         expect($settingsPosition)->not->toBeFalse();
@@ -277,7 +301,7 @@ describe('registration and ordering', function (): void {
 });
 
 describe('navigation parent-child', function (): void {
-    it('can group a navigation item under a resource\'s default item by referencing the resource class name', function (): void {
+    it("can group a navigation item under a resource's default item by referencing the resource class name", function (): void {
         // `UserResource`'s default navigation item is automatically keyed
         // with `->key(static::class)`, so it can now be targeted as a parent
         // by class name alone, without needing to match its label.
@@ -288,14 +312,14 @@ describe('navigation parent-child', function (): void {
         ]);
 
         $allItems = collect(Filament::getNavigation())
-            ->flatMap(fn (NavigationGroup $group) => $group->getItems());
+            ->flatMap(fn (NavigationGroup $group): array | Arrayable => $group->getItems());
 
-        $users = $allItems->first(fn (NavigationItem $item) => $item->getLabel() === 'Users');
+        $users = $allItems->first(fn (NavigationItem $item): bool => $item->getLabel() === 'Users');
 
         expect($users)->not->toBeNull();
 
         $childLabels = $users->getChildItems()
-            ->map(fn (NavigationItem $item) => $item->getLabel())
+            ->map(fn (NavigationItem $item): string | Htmlable => $item->getLabel())
             ->all();
 
         expect($childLabels)->toContain('Impersonations');
@@ -312,12 +336,12 @@ describe('navigation parent-child', function (): void {
         ]);
 
         $allItems = collect(Filament::getNavigation())
-            ->flatMap(fn (NavigationGroup $group) => $group->getItems());
+            ->flatMap(fn (NavigationGroup $group): array | Arrayable => $group->getItems());
 
-        $users = $allItems->first(fn (NavigationItem $item) => $item->getLabel() === 'Users');
+        $users = $allItems->first(fn (NavigationItem $item): bool => $item->getLabel() === 'Users');
 
         $childLabels = $users->getChildItems()
-            ->map(fn (NavigationItem $item) => $item->getLabel())
+            ->map(fn (NavigationItem $item): string | Htmlable => $item->getLabel())
             ->all();
 
         expect($childLabels)->toContain('Impersonations');
@@ -340,12 +364,12 @@ describe('navigation parent-child', function (): void {
         Filament::getNavigation();
 
         $allItems = collect(Filament::getNavigation())
-            ->flatMap(fn (NavigationGroup $group) => $group->getItems());
+            ->flatMap(fn (NavigationGroup $group): array | Arrayable => $group->getItems());
 
-        $users = $allItems->first(fn (NavigationItem $item) => $item->getLabel() === 'Users');
+        $users = $allItems->first(fn (NavigationItem $item): bool => $item->getLabel() === 'Users');
 
         $childLabels = $users->getChildItems()
-            ->map(fn (NavigationItem $item) => $item->getLabel())
+            ->map(fn (NavigationItem $item): string | Htmlable => $item->getLabel())
             ->all();
 
         expect($childLabels)->toHaveCount(2);
@@ -366,12 +390,12 @@ describe('navigation parent-child', function (): void {
         ]);
 
         $allItems = collect(Filament::getNavigation())
-            ->flatMap(fn (NavigationGroup $group) => $group->getItems());
+            ->flatMap(fn (NavigationGroup $group): array | Arrayable => $group->getItems());
 
-        $users = $allItems->first(fn (NavigationItem $item) => $item->getLabel() === 'Users');
+        $users = $allItems->first(fn (NavigationItem $item): bool => $item->getLabel() === 'Users');
 
         $childLabels = $users->getChildItems()
-            ->map(fn (NavigationItem $item) => $item->getLabel())
+            ->map(fn (NavigationItem $item): string | Htmlable => $item->getLabel())
             ->values()
             ->all();
 
@@ -386,13 +410,13 @@ describe('navigation parent-child', function (): void {
         ]);
 
         $allItems = collect(Filament::getNavigation())
-            ->flatMap(fn (NavigationGroup $group) => $group->getItems());
+            ->flatMap(fn (NavigationGroup $group): array | Arrayable => $group->getItems());
 
-        $itemLabels = $allItems->map(fn (NavigationItem $item) => $item->getLabel());
+        $itemLabels = $allItems->map(fn (NavigationItem $item): string | Htmlable => $item->getLabel());
 
         expect($itemLabels)->not->toContain('Impersonations');
 
-        $users = $allItems->first(fn (NavigationItem $item) => $item->getLabel() === 'Users');
+        $users = $allItems->first(fn (NavigationItem $item): bool => $item->getLabel() === 'Users');
 
         expect($users->getChildItems())->toBeEmpty();
     });
@@ -500,7 +524,7 @@ describe('navigation item key', function (): void {
         expect($item->getKey())->toBe('settings-page-key');
     });
 
-    it('gives a resource\'s default navigation item a key matching the resource class', function (): void {
+    it("gives a resource's default navigation item a key matching the resource class", function (): void {
         $items = UserResource::getNavigationItems();
 
         expect($items)->toHaveCount(1);
@@ -514,6 +538,9 @@ describe('sub-navigation parent-child', function (): void {
         {
             protected string $view = 'filament-panels::pages.page';
 
+            /**
+             * @return array<NavigationItem>
+             */
             public function getSubNavigation(): array
             {
                 return [
@@ -546,6 +573,9 @@ describe('sub-navigation parent-child', function (): void {
         {
             protected string $view = 'filament-panels::pages.page';
 
+            /**
+             * @return array<NavigationItem>
+             */
             public function getSubNavigation(): array
             {
                 return [
@@ -567,8 +597,8 @@ describe('sub-navigation parent-child', function (): void {
 
         expect($items)->toHaveCount(2);
 
-        $settings = $items->first(fn ($i) => $i->getLabel() === 'Settings');
-        $users = $items->first(fn ($i) => $i->getLabel() === 'Users');
+        $settings = $items->first(fn ($i): bool => $i->getLabel() === 'Settings');
+        $users = $items->first(fn ($i): bool => $i->getLabel() === 'Users');
 
         expect($settings)->not()->toBeNull();
         expect($settings->getChildItems())->toBeEmpty();
@@ -583,6 +613,9 @@ describe('sub-navigation parent-child', function (): void {
         {
             protected string $view = 'filament-panels::pages.page';
 
+            /**
+             * @return array<NavigationItem>
+             */
             public function getSubNavigation(): array
             {
                 return [
@@ -609,6 +642,9 @@ describe('sub-navigation parent-child', function (): void {
         {
             protected string $view = 'filament-panels::pages.page';
 
+            /**
+             * @return array<NavigationGroup | NavigationItem>
+             */
             public function getSubNavigation(): array
             {
                 return [
@@ -626,7 +662,7 @@ describe('sub-navigation parent-child', function (): void {
 
         $navigation = $page->getCachedSubNavigation();
 
-        $systemGroup = collect($navigation)->first(fn ($g) => $g->getLabel() === 'System');
+        $systemGroup = collect($navigation)->first(fn ($g): bool => $g->getLabel() === 'System');
         expect($systemGroup)->not()->toBeNull();
 
         $items = collect($systemGroup->getItems());
@@ -644,6 +680,9 @@ describe('sub-navigation parent-child', function (): void {
         {
             protected string $view = 'filament-panels::pages.page';
 
+            /**
+             * @return array<NavigationItem>
+             */
             public function getSubNavigation(): array
             {
                 return [
@@ -670,7 +709,7 @@ describe('sub-navigation parent-child', function (): void {
         $childItems = $items[0]->getChildItems();
         expect($childItems)->toHaveCount(2);
 
-        $childLabels = $childItems->map(fn (NavigationItem $item) => $item->getLabel())->all();
+        $childLabels = $childItems->map(fn (NavigationItem $item): string | Htmlable => $item->getLabel())->all();
         expect($childLabels)->toContain('Roles');
         expect($childLabels)->toContain('Permissions');
     });
@@ -680,6 +719,9 @@ describe('sub-navigation parent-child', function (): void {
         {
             protected string $view = 'filament-panels::pages.page';
 
+            /**
+             * @return array<NavigationItem>
+             */
             public function getSubNavigation(): array
             {
                 return [
@@ -713,6 +755,9 @@ describe('sub-navigation parent-child', function (): void {
         {
             protected string $view = 'filament-panels::pages.page';
 
+            /**
+             * @return array<NavigationItem>
+             */
             public function getSubNavigation(): array
             {
                 return [
@@ -737,7 +782,7 @@ describe('sub-navigation parent-child', function (): void {
         $childItems = $items[0]->getChildItems();
         expect($childItems)->toHaveCount(2);
 
-        $childLabels = $childItems->map(fn (NavigationItem $item) => $item->getLabel())->all();
+        $childLabels = $childItems->map(fn (NavigationItem $item): string | Htmlable => $item->getLabel())->all();
         expect($childLabels)->toContain('Roles');
         expect($childLabels)->toContain('Permissions');
     });
@@ -747,6 +792,9 @@ describe('sub-navigation parent-child', function (): void {
         {
             protected string $view = 'filament-panels::pages.page';
 
+            /**
+             * @return array<NavigationItem>
+             */
             public function getSubNavigation(): array
             {
                 return [
@@ -768,7 +816,7 @@ describe('sub-navigation parent-child', function (): void {
         $navigation = $page->getCachedSubNavigation();
         $childItems = $navigation[0]->getItems()[0]->getChildItems();
 
-        expect($childItems->map(fn (NavigationItem $item) => $item->getLabel())->values()->all())
+        expect($childItems->map(fn (NavigationItem $item): string | Htmlable => $item->getLabel())->values()->all())
             ->toBe(['Permissions', 'Roles']);
     });
 
@@ -777,6 +825,9 @@ describe('sub-navigation parent-child', function (): void {
         {
             protected string $view = 'filament-panels::pages.page';
 
+            /**
+             * @return array<NavigationItem>
+             */
             public function getSubNavigation(): array
             {
                 return [
@@ -809,7 +860,7 @@ describe('cluster sub-navigation', function (): void {
 
         $groupLabels = collect($subNavigation)
             ->filter(fn (NavigationGroup $group) => filled($group->getLabel()))
-            ->map(fn (NavigationGroup $group) => $group->getLabel())
+            ->map(fn (NavigationGroup $group): string | Htmlable | null => $group->getLabel())
             ->values()
             ->all();
 

@@ -1,0 +1,234 @@
+<?php
+
+namespace Filament\Tables\Columns;
+
+use BackedEnum;
+use Closure;
+use DateTimeInterface;
+use Filament\Concerns\HasAttributeCase;
+use Filament\Context;
+use Filament\Contracts\HasAttribute;
+use Filament\Expression;
+use Filament\Resources\Attribute;
+use Filament\Resources\Record;
+use Filament\Schemas\Concerns\HasName;
+use Filament\Subject\HasRequiredAttributes;
+use Illuminate\Support\Str;
+use LogicException;
+
+abstract class Column
+{
+    use HasAttributeCase;
+    use HasName;
+    use HasRequiredAttributes;
+
+    protected Attribute $attribute;
+
+    protected bool $hasSortable = false;
+
+    /** @var string | Expression<string | null> | Closure(mixed ...): (string | null) | null */
+    protected string | Expression | Closure | null $label = null;
+
+    protected bool $hasState = false;
+
+    protected mixed $state = null;
+
+    protected ?Closure $formatStateUsing = null;
+
+    /** @var array{string, string | Closure, string | Closure} | null */
+    protected ?array $aggregate = null;
+
+    public function counts(string | Closure | null $relationships): static
+    {
+        return $this->aggregate('count', $relationships, '*');
+    }
+
+    public function exists(string | Closure | null $relationships): static
+    {
+        return $this->aggregate('exists', $relationships, '*');
+    }
+
+    public function avg(string | Closure | null $relationship, string | Closure | null $column): static
+    {
+        return $this->aggregate('avg', $relationship, $column);
+    }
+
+    public function sum(string | Closure | null $relationship, string | Closure | null $column): static
+    {
+        return $this->aggregate('sum', $relationship, $column);
+    }
+
+    public function min(string | Closure | null $relationship, string | Closure | null $column): static
+    {
+        return $this->aggregate('min', $relationship, $column);
+    }
+
+    public function max(string | Closure | null $relationship, string | Closure | null $column): static
+    {
+        return $this->aggregate('max', $relationship, $column);
+    }
+
+    protected function aggregate(string $operation, string | Closure | null $relationship, string | Closure | null $column): static
+    {
+        $this->aggregate = ($relationship === null || $column === null) ? null : [$operation, $relationship, $column];
+        $this->hasState = false;
+
+        return $this;
+    }
+
+    /** @internal */
+    public function hasAggregate(): bool
+    {
+        return $this->aggregate !== null;
+    }
+
+    /** @return array{string, string, string} | null */
+    public function getAggregate(Context $context): ?array
+    {
+        if ($this->aggregate === null) {
+            return null;
+        }
+
+        [$operation, $relationship, $column] = $this->aggregate;
+        $relationship = $context->evaluate($relationship, parameters: ['column' => $this]);
+
+        if ($relationship === null) {
+            return null;
+        }
+
+        $column = $context->evaluate($column, parameters: ['column' => $this]);
+
+        if ($column === null) {
+            return null;
+        }
+
+        if (! is_string($relationship) || ! is_string($column)) {
+            throw new LogicException('Expected a relationship and a column name.');
+        }
+
+        return [$operation, $relationship, $column];
+    }
+
+    public function __construct(
+        protected string $name,
+    ) {
+        $this->attribute = Attribute::make($name);
+    }
+
+    public static function fromAttribute(HasAttribute $case): static
+    {
+        $attribute = $case->getAttribute();
+        $column = static::make($attribute->getName());
+        $column->attributeCase = $case;
+        $column->attribute->attributeCase($case);
+
+        if (($label = $attribute->getLabel()) !== null) {
+            $column->label($label);
+        }
+
+        // An attribute's sort callback takes form context, which sorting a list doesn't have.
+        if ($attribute->getSortableCondition() === true) {
+            $column->sortable();
+        }
+
+        return $column;
+    }
+
+    public function __clone(): void
+    {
+        $this->attribute = clone $this->attribute;
+    }
+
+    abstract public function getType(): string;
+
+    /** @param string | Expression<string | null> | Closure(mixed ...): (string | null) | null $label */
+    public function label(string | Expression | Closure | null $label): static
+    {
+        $this->label = $label;
+
+        return $this;
+    }
+
+    public function getLabel(Context $context): string
+    {
+        return $context->evaluate($this->label, parameters: ['column' => $this]) ?? static::generateDefaultLabel(Str::beforeLast($this->getName(), '.'));
+    }
+
+    public function sortable(bool | Closure $condition = true): static
+    {
+        $this->hasSortable = true;
+        $this->attribute->sortable($condition);
+
+        return $this;
+    }
+
+    public function getAttribute(): ?Attribute
+    {
+        return $this->hasState || $this->aggregate !== null || str_contains($this->name, '.') ? null : $this->attribute;
+    }
+
+    /** @internal */
+    public function readsRelationship(): bool
+    {
+        return ! $this->hasState && $this->aggregate === null && str_contains($this->name, '.');
+    }
+
+    /** @internal */
+    public function allowsSort(Attribute $attribute): bool
+    {
+        return ! $this->hasState && ((! $this->hasSortable) || ($attribute === $this->attribute) || $this->attribute->isSortable());
+    }
+
+    /** @param scalar | DateTimeInterface | Closure | null $state */
+    public function state(mixed $state): static
+    {
+        $this->aggregate = null;
+        $this->hasState = true;
+        $this->state = $state;
+
+        return $this;
+    }
+
+    public function formatStateUsing(?Closure $callback): static
+    {
+        $this->formatStateUsing = $callback;
+
+        return $this;
+    }
+
+    /** @return array<string, mixed> */
+    public function getProps(Context $context, mixed $state): array
+    {
+        return [];
+    }
+
+    /** @return array{type: string, props: array<string, mixed>} */
+    public function render(Context $context, Record $record): array
+    {
+        $parameters = ['column' => $this, 'record' => $record];
+        $state = $this->hasState ? $context->evaluate($this->state, parameters: $parameters) : ($record->attributes[$this->getName()] ?? null);
+
+        if ($this->formatStateUsing !== null) {
+            $state = $context->evaluate($this->formatStateUsing, parameters: [...$parameters, 'state' => $state]);
+        }
+
+        $state = $this->normalizeState($state);
+        $props = $this->getProps($context, $state);
+        $props['state'] = is_int($state) && abs($state) > 9_007_199_254_740_991 ? (string) $state : $state;
+
+        return ['type' => $this->getType(), 'props' => $props];
+    }
+
+    protected function normalizeState(mixed $state): string | int | float | bool | null
+    {
+        if ($state instanceof BackedEnum) {
+            $state = $state->value;
+        }
+
+        if (($state !== null) && (! is_scalar($state))) {
+            throw new LogicException('A table cell must be a scalar or null.');
+        }
+
+        return $state;
+    }
+}

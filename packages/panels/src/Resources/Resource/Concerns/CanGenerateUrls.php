@@ -23,7 +23,6 @@ trait CanGenerateUrls
                 $panel,
                 $tenant,
                 $shouldGuessMissingParameters,
-                configuration: null,
             ));
         }
 

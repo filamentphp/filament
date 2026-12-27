@@ -34,7 +34,7 @@ trait HasRoutes
         $middleware = static::getRouteMiddleware($panel);
         $routePath = static::getRoutePath($panel);
 
-        if ($configuration) {
+        if ($configuration instanceof PageConfiguration) {
             $middleware = [
                 ...$middleware,
                 "page-configuration:{$configuration->getKey()}",

@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'title' => 'পৃষ্ঠা লোড করার সময় ত্রুটি',

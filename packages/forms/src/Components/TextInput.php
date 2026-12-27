@@ -2,7 +2,6 @@
 
 namespace Filament\Forms\Components;
 
-use BackedEnum;
 use Closure;
 use Filament\Forms\Components\Contracts\CanHaveNumericState;
 use Filament\Schemas\Components\Concerns\CanStripCharactersFromState;
@@ -57,12 +56,12 @@ class TextInput extends Field implements CanHaveNumericState, Contracts\CanBeLen
     /**
      * @var scalar | Closure | null
      */
-    protected $maxValue = null;
+    protected $maxValue;
 
     /**
      * @var scalar | Closure | null
      */
-    protected $minValue = null;
+    protected $minValue;
 
     protected string | Closure | null $telRegex = null;
 
@@ -72,8 +71,16 @@ class TextInput extends Field implements CanHaveNumericState, Contracts\CanBeLen
     {
         parent::setUp();
 
-        $this->string(static fn (TextInput $component): bool => ! $component->isNumeric());
+        $this->textualState(static fn (TextInput $component): bool => ! $component->isNumeric());
         $this->rule('numeric', static fn (TextInput $component): bool => $component->isNumeric());
+        $this->rule(static fn (TextInput $component): Closure => static function (string $attribute, mixed $value, Closure $fail) use ($component): void {
+            // Numbers too large for a float, such as `1e999`, pass the `numeric` rule but are saved as `INF`.
+            if ((! is_numeric($value)) || is_finite(floatval($value))) {
+                return;
+            }
+
+            $fail($component->getValidationMessages()['numeric'] ?? 'validation.numeric')->translate();
+        }, static fn (TextInput $component): bool => $component->isNumeric());
         $this->rule('integer', static fn (TextInput $component): bool => $component->isInteger());
     }
 
@@ -186,7 +193,7 @@ class TextInput extends Field implements CanHaveNumericState, Contracts\CanBeLen
     public function copyable(
         bool | Closure $condition = true,
         string | Closure | null $copyMessage = null,
-        int | Closure | null $copyMessageDuration = null
+        int | Closure | null $copyMessageDuration = null,
     ): static {
         $this->isCopyable = $condition;
 
@@ -209,7 +216,7 @@ class TextInput extends Field implements CanHaveNumericState, Contracts\CanBeLen
     {
         $this->isTel = $condition;
 
-        $this->regex(static fn (TextInput $component) => $component->evaluate($condition) ? $component->getTelRegex() : null);
+        $this->regex(static fn (TextInput $component): ?string => $component->evaluate($condition) ? $component->getTelRegex() : null);
 
         return $this;
     }
@@ -245,7 +252,7 @@ class TextInput extends Field implements CanHaveNumericState, Contracts\CanBeLen
     /**
      * @return scalar | null
      */
-    public function getMaxValue()
+    public function getMaxValue(): mixed
     {
         return $this->evaluate($this->maxValue);
     }
@@ -253,7 +260,7 @@ class TextInput extends Field implements CanHaveNumericState, Contracts\CanBeLen
     /**
      * @return scalar | null
      */
-    public function getMinValue()
+    public function getMinValue(): mixed
     {
         return $this->evaluate($this->minValue);
     }
@@ -262,15 +269,25 @@ class TextInput extends Field implements CanHaveNumericState, Contracts\CanBeLen
     {
         if ($type = $this->evaluate($this->type)) {
             return $type;
-        } elseif ($this->isEmail()) {
+        }
+
+        if ($this->isEmail()) {
             return 'email';
-        } elseif ($this->isNumeric()) {
+        }
+
+        if ($this->isNumeric()) {
             return 'number';
-        } elseif ($this->isPassword()) {
+        }
+
+        if ($this->isPassword()) {
             return 'password';
-        } elseif ($this->isTel()) {
+        }
+
+        if ($this->isTel()) {
             return 'tel';
-        } elseif ($this->isUrl()) {
+        }
+
+        if ($this->isUrl()) {
             return 'url';
         }
 
@@ -343,7 +360,7 @@ class TextInput extends Field implements CanHaveNumericState, Contracts\CanBeLen
             && (! ($this->isRequired() && (! $this->isDisabled()) && (! $this->isReadOnly()) && (
                 $this->isPasswordRevealable()
                 || filled($this->getMask())
-                || (! in_array(strtolower($this->getType()), ['hidden', 'range', 'color', 'button', 'submit', 'reset', 'image']))
+                || (! in_array(strtolower($this->getType()), ['hidden', 'range', 'color', 'button', 'submit', 'reset', 'image'], true))
             )));
     }
 
@@ -359,11 +376,9 @@ class TextInput extends Field implements CanHaveNumericState, Contracts\CanBeLen
         $mask = $this->getMask();
         $prefixActions = $this->getPrefixActions();
         $prefixIcon = $this->getPrefixIcon();
-        $prefixIconColor = $this->getPrefixIconColor();
         $prefixLabel = $this->getPrefixLabel();
         $suffixActions = $this->getSuffixActions();
         $suffixIcon = $this->getSuffixIcon();
-        $suffixIconColor = $this->getSuffixIconColor();
         $suffixLabel = $this->getSuffixLabel();
         $statePath = $this->getStatePath();
         $placeholder = $this->getPlaceholder();
@@ -408,7 +423,7 @@ class TextInput extends Field implements CanHaveNumericState, Contracts\CanBeLen
                 'step' => $this->getStep(),
                 'type' => $type,
                 $this->applyStateBindingModifiers($isPasswordRevealable ? 'wire:model.fill' : 'wire:model') => $statePath,
-                'x-bind:type' => $isPasswordRevealable ? 'isPasswordRevealed ? \'text\' : \'password\'' : null,
+                'x-bind:type' => $isPasswordRevealable ? "isPasswordRevealed ? 'text' : 'password'" : null,
                 'x-mask' . ($mask instanceof RawJs ? ':dynamic' : '') => filled($mask) ? $mask : null,
             ], escape: false)
             ->class([
@@ -454,18 +469,6 @@ class TextInput extends Field implements CanHaveNumericState, Contracts\CanBeLen
     {
         $state = $this->stripCharactersFromState($state);
         $state = $this->trimState($state);
-
-        // `parent::` only converts enums to their value after this, so convert integer-backed enums here.
-        // Custom validation mutations must still receive the original enum.
-        if ((! $this->mutateStateForValidationUsing) && (! $this->isNumeric()) && ($state instanceof BackedEnum) && is_int($state->value)) {
-            $state = $state->value;
-        }
-
-        // A non-numeric input is validated with the `string` rule, which rejects integers and
-        // floats written into the state from PHP (`$set()`, `default()`, `formatStateUsing()`).
-        if ((! $this->isNumeric()) && (is_int($state) || is_float($state))) {
-            $state = (string) $state;
-        }
 
         return parent::mutateStateForValidation($state);
     }

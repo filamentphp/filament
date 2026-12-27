@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'column_manager' => [
@@ -248,7 +250,7 @@ return [
 
     'selection_indicator' => [
 
-        'selected_count' => '1 запис избран|:count записи избрани',
+        'selected_count' => ':count запис избран|:count записи избрани',
 
         'actions' => [
 

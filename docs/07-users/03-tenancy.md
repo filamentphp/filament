@@ -301,6 +301,8 @@ public static function isTenantSubscriptionRequired(Panel $panel): bool
 
 If you're using the `requiresTenantSubscription()` configuration method, then you can return `false` from this method to allow access to the resource or page as an exception.
 
+Global search only includes results from resources that require a subscription when it is used on a page that also requires one. For example, it does not include them on the tenant profile page, which never requires a subscription.
+
 ### Writing a custom billing integration
 
 Billing integrations are quite simple to write. You just need a class that implements the `Filament\Billing\Providers\Contracts\BillingProvider` interface. This interface has two methods.

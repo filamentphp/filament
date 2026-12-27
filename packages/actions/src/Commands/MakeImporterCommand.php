@@ -88,7 +88,6 @@ class MakeImporterCommand extends Command
             ),
             new InputOption(
                 name: 'model-namespace',
-                shortcut: null,
                 mode: InputOption::VALUE_REQUIRED,
                 description: 'The namespace of the model class, [' . app()->getNamespace() . 'Models] by default',
             ),
@@ -178,7 +177,7 @@ class MakeImporterCommand extends Command
             default: 'create',
         );
 
-        if (in_array($this->resolutionMode, ['upsert', 'update'])) {
+        if (in_array($this->resolutionMode, ['upsert', 'update'], true)) {
             $this->resolutionColumn = text(
                 label: 'What column should be used to find existing records?',
                 placeholder: 'slug',

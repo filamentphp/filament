@@ -1,10 +1,12 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
-    'title' => 'Kayıt Ol',
+    'title' => 'Kayıt ol',
 
-    'heading' => 'Üye Ol',
+    'heading' => 'Üye ol',
 
     'actions' => [
 
@@ -27,7 +29,7 @@ return [
 
         'password' => [
             'label' => 'Şifre',
-            'validation_attribute' => 'password',
+            'validation_attribute' => 'şifre',
         ],
 
         'password_confirmation' => [

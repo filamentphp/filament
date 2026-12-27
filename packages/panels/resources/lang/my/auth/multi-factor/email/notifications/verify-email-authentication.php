@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
     'subject' => 'သင့်အကောင့်ဝင်ကုဒ်',
     'lines' => [

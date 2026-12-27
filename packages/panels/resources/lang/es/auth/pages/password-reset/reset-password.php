@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'title' => 'Restablecer su contraseña',
@@ -9,7 +11,7 @@ return [
     'form' => [
 
         'email' => [
-            'label' => 'Restablecer contraseña',
+            'label' => 'Correo electrónico',
         ],
 
         'password' => [

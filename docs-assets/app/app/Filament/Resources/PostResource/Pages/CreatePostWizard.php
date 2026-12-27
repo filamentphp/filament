@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Filament\Resources\PostResource\Pages;
 
 use App\Filament\Resources\PostResource;
@@ -16,6 +18,9 @@ class CreatePostWizard extends CreateRecord
 
     protected static string $resource = PostResource::class;
 
+    /**
+     * @return array<Step>
+     */
     protected function getSteps(): array
     {
         return [

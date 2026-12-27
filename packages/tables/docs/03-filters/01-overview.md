@@ -196,6 +196,9 @@ TernaryFilter::make('trashed')
     ]))
 ```
 
+> [!NOTE]
+> Group any `orWhere()` conditions inside a `where()` callback so the query's other conditions still apply.
+
 ## Excluding filters when resolving records
 
 When a user interacts with a table record (e.g., clicking an action button), Filament resolves that record from the database. By default, any active filter conditions are applied when resolving the record.

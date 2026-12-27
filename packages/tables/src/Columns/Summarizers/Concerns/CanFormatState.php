@@ -81,7 +81,7 @@ trait CanFormatState
         return $this;
     }
 
-    public function numeric(int | Closure | null $decimalPlaces = null, string | Closure | null | ArgumentValue $decimalSeparator = ArgumentValue::Default, string | Closure | null | ArgumentValue $thousandsSeparator = ArgumentValue::Default, int | Closure | null $maxDecimalPlaces = null, string | BackedEnum | Closure | null $locale = null): static
+    public function numeric(int | Closure | null $decimalPlaces = null, string | Closure | ArgumentValue | null $decimalSeparator = ArgumentValue::Default, string | Closure | ArgumentValue | null $thousandsSeparator = ArgumentValue::Default, int | Closure | null $maxDecimalPlaces = null, string | BackedEnum | Closure | null $locale = null): static
     {
         $this->formatStateUsing(static function ($state, Summarizer $summarizer) use ($decimalPlaces, $decimalSeparator, $locale, $maxDecimalPlaces, $thousandsSeparator): ?string {
             if (blank($state)) {
@@ -100,11 +100,17 @@ trait CanFormatState
                 ($decimalSeparator !== ArgumentValue::Default) ||
                 ($thousandsSeparator !== ArgumentValue::Default)
             ) {
-                return number_format(
-                    $state,
-                    $decimalPlaces,
-                    $decimalSeparator === ArgumentValue::Default ? '.' : $decimalSeparator,
-                    $thousandsSeparator === ArgumentValue::Default ? ',' : $thousandsSeparator,
+                $decimalSeparator = $decimalSeparator === ArgumentValue::Default ? '.' : $decimalSeparator;
+                $thousandsSeparator = $thousandsSeparator === ArgumentValue::Default ? ',' : $thousandsSeparator;
+
+                if ($decimalPlaces !== null) {
+                    return number_format($state, $decimalPlaces, $decimalSeparator, $thousandsSeparator);
+                }
+
+                // Keep the same decimal places as `Number::format()` would, then swap in the custom separators.
+                return strtr(
+                    Number::format($state, maxPrecision: $summarizer->evaluate($maxDecimalPlaces), locale: 'en'),
+                    [',' => $thousandsSeparator ?? ',', '.' => $decimalSeparator ?? '.'],
                 );
             }
 
@@ -164,6 +170,8 @@ trait CanFormatState
         ]);
 
         if ($isHtml) {
+            $state ??= '';
+
             if ($this->isMarkdown()) {
                 $state = Str::markdown($state, $this->getCommonMarkOptions(), $this->getCommonMarkExtensions());
             }

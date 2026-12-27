@@ -1,0 +1,123 @@
+{
+    "description": "Fixed and callback defaults keep their order through fill, label resolution and submission. Only absent values use defaults, including in repeater items. Fill callbacks distinguish an implicit empty list from a loaded null.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/select-defaults",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "key": "form",
+                                    "props": {
+                                        "$etc": true,
+                                        "state": {
+                                            "fixed": ["b", "a"],
+                                            "single": "b",
+                                            "derived": ["a", "b"]
+                                        }
+                                    },
+                                    "schema": [
+                                        "$any",
+                                        "$any",
+                                        {
+                                            "$etc": true,
+                                            "key": "form.derived",
+                                            "props": {
+                                                "$etc": true,
+                                                "optionLabels": {
+                                                    "a": "A",
+                                                    "b": "B"
+                                                }
+                                            }
+                                        },
+                                        "$any"
+                                    ]
+                                },
+                                {
+                                    "$etc": true,
+                                    "key": "fill",
+                                    "props": {
+                                        "$etc": true,
+                                        "state": {
+                                            "implicit": ["b"],
+                                            "null": [],
+                                            "empty": [],
+                                            "filled": ["a"],
+                                            "blank": "",
+                                            "scalar": ["b"],
+                                            "rows": ["0", "1", "2"],
+                                            "rows.0.name": "b",
+                                            "rows.0.tags": [],
+                                            "rows.1.name": "b",
+                                            "rows.1.tags": ["b", "a"],
+                                            "rows.2.name": "b",
+                                            "rows.2.tags": []
+                                        }
+                                    }
+                                },
+                                {
+                                    "$etc": true,
+                                    "key": "reactive",
+                                    "props": {
+                                        "$etc": true,
+                                        "state": {
+                                            "mode": "multiple",
+                                            "first": "b",
+                                            "choice": ["b", "a"]
+                                        }
+                                    }
+                                },
+                                "$any"
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/select-defaults",
+                "json": { "component": "form", "method": "submit", "state": {} }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": {
+                        "fixed": ["b", "a"],
+                        "single": "b",
+                        "derived": ["a", "b"]
+                    },
+                    "submitted": {
+                        "state": "$any",
+                        "schema": [
+                            "$any",
+                            "$any",
+                            "$any",
+                            {
+                                "type": "text",
+                                "key": "form.received",
+                                "props": {
+                                    "$etc": true,
+                                    "content": "derived.0: \"a\", derived.1: \"b\", fixed.0: \"b\", fixed.1: \"a\", single: \"b\""
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        }
+    ]
+}

@@ -1,0 +1,231 @@
+<?php
+
+namespace App\Providers;
+
+use Acme\Billing\BillingPlugin;
+use App\Filament\Auth\EmailVerificationPrompt;
+use App\Filament\Auth\Login;
+use App\Filament\Auth\Register;
+use App\Filament\Billing;
+use App\Filament\Callouts;
+use App\Filament\Contact;
+use App\Filament\CountryAttribute;
+use App\Filament\Dashboard;
+use App\Filament\Discussions;
+use App\Filament\EmptyStates;
+use App\Filament\FileUploads;
+use App\Filament\FollowUpCalls;
+use App\Filament\Icons;
+use App\Filament\Posts;
+use App\Filament\ProductResource;
+use App\Filament\Products;
+use App\Filament\ProjectAttribute;
+use App\Filament\ProjectResource;
+use App\Filament\Projects;
+use App\Filament\ProjectViews;
+use App\Filament\Publishing;
+use App\Filament\RegisterOrganization;
+use App\Filament\Sections;
+use App\Filament\Settings;
+use App\Filament\Site;
+use App\Filament\Tables;
+use App\Filament\Teams;
+use App\Filament\WorkspaceProjects;
+use App\Models\Organization;
+use App\Models\Project;
+use App\Models\ProjectTemplate;
+use App\Models\User;
+use Filament\Actions\Action;
+use Filament\Actions\CreateAction;
+use Filament\Facades\FilamentHistory;
+use Filament\Facades\FilamentRealtime;
+use Filament\Forms\Components\TextInput;
+use Filament\Heroicon;
+use Filament\History\Tracking;
+use Filament\Navigation\NavigationGroup;
+use Filament\Page;
+use Filament\Pages\Tenancy\EditTenantProfile;
+use Filament\Panel;
+use Filament\Resources\Attribute;
+use Filament\Resources\DataSource;
+use Filament\Resources\Filters\SelectFilter;
+use Filament\Resources\Pages\ListRecords;
+use Filament\Resources\Record;
+use Filament\Resources\RecordList;
+use Filament\Resources\Resource;
+use Filament\Schema;
+use Filament\Schemas\Components\CollaborationCenter;
+use Filament\Schemas\Components\Inbox;
+use Filament\Schemas\Components\Section;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Table;
+use Illuminate\Container\Attributes\CurrentUser;
+use Illuminate\Container\Attributes\RouteParameter;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\Route;
+use Illuminate\Support\ServiceProvider;
+
+class FilamentServiceProvider extends ServiceProvider
+{
+    public function boot(): void
+    {
+        FilamentHistory::observe(Project::class, Tracking::make()
+            ->fields(['name'])
+            ->when(static fn (Project $record): bool => $record->organization_id === null));
+
+        if (config('app.shared_project')) {
+            FilamentRealtime::observe(Project::class);
+        }
+
+        $products = ProductResource::make();
+
+        Panel::make('admin')
+            ->brandName('Admin')
+            ->databaseNotifications()
+            ->login(Login::class)
+            ->profile()
+            ->emailChangeVerification()
+            ->canAccessPanel(static fn (User $user): bool => $user->is_admin)
+            ->viteTheme('resources/css/filament/admin/theme.css')
+            ->navigationGroups([NavigationGroup::make('Settings')->icon(Heroicon::OutlinedCog6Tooth)])
+            ->resources([ProjectResource::class, $products])
+            ->plugin(BillingPlugin::make()->currency('GBP'))
+            ->pages([
+                Dashboard::make()->navigationIcon(Heroicon::OutlinedHome)->activeNavigationIcon(Heroicon::Home)->subheading('Your workspace at a glance.'),
+                Sections::class,
+                Callouts::class,
+                EmptyStates::class,
+                Icons::class,
+                Contact::class,
+                Publishing::class,
+                Teams::class,
+                Projects::class,
+                Discussions::class,
+                Page::make('collaboration-center')->title('Collaboration center')->content([CollaborationCenter::make()]),
+                app(Products::class, ['products' => $products]),
+                Tables::class,
+                FileUploads::class,
+                Site::make()->navigationGroup('Settings'),
+                Billing::make()->navigationGroup('Settings'),
+                Settings::make()->navigationGroup('Settings')->navigationLabel('Preferences'),
+            ])
+            ->register();
+
+        $workspace = Panel::make('workspace');
+
+        Panel::make('app')
+            ->brandName('App')
+            ->middleware(['auth'])
+            ->resources([
+                Resource::make(ProjectTemplate::class)
+                    ->table(Table::make()->columns([TextColumn::make('name')->sortable()])->defaultSort('name'))
+                    ->pages(['index' => ListRecords::route('/')->subheading('These templates are shared across all workspaces.')]),
+                Resource::make(Organization::class)
+                    ->modelLabel('workspace')
+                    ->authorizeResourceUsing(static fn (User $user): bool => $user->is_admin)
+                    ->modifyQueryUsing(static fn (Builder $query, User $user) => $query->where('user_id', $user->id))
+                    ->table(Table::make()
+                        ->columns([TextColumn::make('slug')->label('Workspace')->sortable()])
+                        ->defaultSort('slug')
+                        ->recordUrl(static fn (Record $record): string => $workspace->getResource('projects')->getUrl(tenant: Organization::query()->findOrFail($record->key))))
+                    ->pages(['index' => ListRecords::route('/')->subheading('Select a workspace to view its projects.')]),
+            ])
+            ->pages([Page::make('dashboard'), Posts::class])
+            ->register();
+
+        $templates = Resource::make(ProjectTemplate::class)
+            ->scopeToTenant(false)
+            ->attributes([Attribute::make('name')]);
+
+        $projects = Resource::make(Project::class)
+            ->attributes(ProjectAttribute::class)
+            ->recordTitleAttribute('name')
+            ->relationships(['brief'])
+            ->lists(['briefed' => RecordList::make()->modifyQueryUsing(static fn (Builder $query) => $query->whereHas('brief'))])
+            ->dataSource(static fn (DataSource $source) => $source
+                ->lists(['briefed'])
+                ->only(['name', 'created_at', 'brief.summary']))
+            ->form(Schema::make()->components([
+                TextInput::make('name')->label('Project name')->required()->maxLength(100),
+                Section::make()->relationship('brief')->contained(false)->schema([
+                    TextInput::make('summary')->label('Brief summary')->required()->maxLength(255),
+                ]),
+            ]))
+            ->actions([
+                CreateAction::make()
+                    ->mutateDataUsing(static fn (array $data, User $user): array => [...$data, 'owner' => (string) $user->id])
+                    ->preserveFormDataWhenCreatingAnother(['brief.summary']),
+            ]);
+
+        $workspace->brandName('Workspace')
+            ->login(Login::class)
+            ->canAccessPanel(true)
+            ->tenant(Organization::class, slugAttribute: 'slug')
+            ->tenantRegistration(RegisterOrganization::make()
+                ->redirectUrl(static fn (Organization $tenant): string => $workspace->getResource('projects')->getUrl(tenant: $tenant)))
+            ->tenantProfile(EditTenantProfile::make()->label('Workspace profile'))
+            ->searchableTenantMenu()
+            ->tenantMenuItems([
+                Action::make('workspaces')->icon(Heroicon::Squares2x2)->url('/app/organizations')
+                    ->visible(static fn (#[CurrentUser] User $user): bool => $user->is_admin),
+            ])
+            ->resources([
+                $projects
+                    ->table(Table::make()->columns([TextColumn::make('name')->sortable()])->emptyStateHeading('No projects'))
+                    ->pages([
+                        'index' => ListRecords::route('/list')
+                            ->title('Project list')
+                            ->navigationLabel('Project list')
+                            ->headerActions([
+                                $projects->getAction('create')->successRedirectUrl(static fn (): string => $projects->getUrl()),
+                                Action::make('openEditor')->label('Open project editor')
+                                    ->color('gray')
+                                    ->url(static fn (#[RouteParameter] Organization $tenant): string => route('filament.workspace.pages.projects', ['tenant' => $tenant->slug])),
+                            ]),
+                    ]),
+                $templates,
+            ])
+            ->pages([
+                app(WorkspaceProjects::class, ['templates' => $templates, 'projects' => $projects]),
+                Page::make('inbox')->content([Inbox::make()->sources([FollowUpCalls::items(...)])]),
+                Page::make('views')->title('Browser views')->content([app(ProjectViews::class)]),
+            ])
+            ->register();
+
+        Panel::make('account')
+            ->brandName('Workspace')
+            ->login()
+            ->profile(isSimple: false)
+            ->canAccessPanel(true)
+            ->registration(Register::class)
+            ->passwordReset()
+            ->emailVerification(EmailVerificationPrompt::class)
+            ->register();
+
+        Route::middleware('auth')->group(static function (): void {
+            $countries = [
+                'fr' => ['name' => 'France', 'region' => 'Europe'],
+                'it' => ['name' => 'Italy', 'region' => 'Europe'],
+                'jp' => ['name' => 'Japan', 'region' => 'Asia'],
+                'kr' => ['name' => 'South Korea', 'region' => 'Asia'],
+                'ca' => ['name' => 'Canada', 'region' => 'Americas'],
+                'br' => ['name' => 'Brazil', 'region' => 'Americas'],
+            ];
+
+            DataSource::make('countries')
+                ->attributes(CountryAttribute::class)
+                ->recordTitleAttribute('name')
+                ->list(RecordList::make()
+                    ->filters([SelectFilter::make('region')->options(['Europe' => 'Europe', 'Asia' => 'Asia', 'Americas' => 'Americas'])])
+                    ->defaultSort('name')
+                    ->paginated([5]))
+                ->records(static fn (array $filters, string $sortDirection, ?string $search, ?array $keys): array => collect($countries)
+                    ->filter(static fn (array $country, string $key): bool => (($filters['region'] ?? $country['region']) === $country['region'])
+                        && (($search === null) || str_contains(mb_strtolower($country['name']), mb_strtolower($search)))
+                        && (($keys === null) || in_array($key, $keys, true)))
+                    ->sortBy('name', descending: $sortDirection === 'desc')
+                    ->all())
+                ->register();
+        });
+    }
+}

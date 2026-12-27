@@ -18,6 +18,7 @@ use Filament\Support\View\ComponentAttributeBag as FilamentComponentAttributeBag
 use Filament\Support\View\Components\InputComponent\WrapperComponent\IconComponent;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Support\Arr;
+use Illuminate\Support\HtmlString;
 use Illuminate\Support\MessageBag;
 use Illuminate\Support\ViewErrorBag;
 use Illuminate\View\ComponentAttributeBag;
@@ -45,25 +46,25 @@ class Field extends Component implements Contracts\HasValidationRules
 
     protected bool $shouldRenderRequiredMarkDescription = true;
 
-    const ABOVE_LABEL_SCHEMA_KEY = 'above_label';
+    public const ABOVE_LABEL_SCHEMA_KEY = 'above_label';
 
-    const BELOW_LABEL_SCHEMA_KEY = 'below_label';
+    public const BELOW_LABEL_SCHEMA_KEY = 'below_label';
 
-    const BEFORE_LABEL_SCHEMA_KEY = 'before_label';
+    public const BEFORE_LABEL_SCHEMA_KEY = 'before_label';
 
-    const AFTER_LABEL_SCHEMA_KEY = 'after_label';
+    public const AFTER_LABEL_SCHEMA_KEY = 'after_label';
 
-    const ABOVE_CONTENT_SCHEMA_KEY = 'above_content';
+    public const ABOVE_CONTENT_SCHEMA_KEY = 'above_content';
 
-    const BELOW_CONTENT_SCHEMA_KEY = 'below_content';
+    public const BELOW_CONTENT_SCHEMA_KEY = 'below_content';
 
-    const BEFORE_CONTENT_SCHEMA_KEY = 'before_content';
+    public const BEFORE_CONTENT_SCHEMA_KEY = 'before_content';
 
-    const AFTER_CONTENT_SCHEMA_KEY = 'after_content';
+    public const AFTER_CONTENT_SCHEMA_KEY = 'after_content';
 
-    const ABOVE_ERROR_MESSAGE_SCHEMA_KEY = 'above_error_message';
+    public const ABOVE_ERROR_MESSAGE_SCHEMA_KEY = 'above_error_message';
 
-    const BELOW_ERROR_MESSAGE_SCHEMA_KEY = 'below_error_message';
+    public const BELOW_ERROR_MESSAGE_SCHEMA_KEY = 'below_error_message';
 
     final public function __construct(string $name)
     {
@@ -78,7 +79,7 @@ class Field extends Component implements Contracts\HasValidationRules
         $name ??= static::getDefaultName();
 
         if ($name === null) {
-            throw new InvalidArgumentException("Field of class [$fieldClass] must have a unique name, passed to the [make()] method.");
+            throw new InvalidArgumentException("Field of class [{$fieldClass}] must have a unique name, passed to the [make()] method.");
         }
 
         $static = app($fieldClass, ['name' => $name]);
@@ -107,7 +108,7 @@ class Field extends Component implements Contracts\HasValidationRules
     {
         $casts = parent::getDefaultStateCasts();
 
-        if ($enumStateCast = $this->getEnumDefaultStateCast()) {
+        if (($enumStateCast = $this->getEnumDefaultStateCast()) instanceof StateCast) {
             $casts[] = $enumStateCast;
         }
 
@@ -258,10 +259,10 @@ class Field extends Component implements Contracts\HasValidationRules
             $schema
                 ->inline()
                 ->embeddedInParentComponent()
-                ->modifyActionsUsing(fn (Action $action) => $action
+                ->modifyActionsUsing(static fn (Action $action) => $action
                     ->defaultSize(Size::Small)
                     ->defaultView(Action::LINK_VIEW))
-                ->modifyActionGroupsUsing(fn (ActionGroup $actionGroup) => $actionGroup->defaultSize(Size::Small));
+                ->modifyActionGroupsUsing(static fn (ActionGroup $actionGroup) => $actionGroup->defaultSize(Size::Small));
         }
 
         return $schema;
@@ -338,7 +339,7 @@ class Field extends Component implements Contracts\HasValidationRules
         $descriptionIds = $this->getDescriptionIds();
 
         return [
-            'aria-describedby' => $descriptionIds ? e(implode(' ', $descriptionIds)) : null,
+            'aria-describedby' => $descriptionIds !== [] ? e(implode(' ', $descriptionIds)) : null,
             'aria-invalid' => $this->hasValidationError() ? 'true' : null,
         ];
     }
@@ -442,17 +443,17 @@ class Field extends Component implements Contracts\HasValidationRules
         $afterLabelSchema = $this->getChildSchema(static::AFTER_LABEL_SCHEMA_KEY)?->toHtmlString();
 
         $aboveContentSchema = $this->getChildSchema(static::ABOVE_CONTENT_SCHEMA_KEY);
-        $hasAboveContentSchema = $this->hasChildSchemaConfiguration(static::ABOVE_CONTENT_SCHEMA_KEY) || $aboveContentSchema;
+        $hasAboveContentSchema = $this->hasChildSchemaConfiguration(static::ABOVE_CONTENT_SCHEMA_KEY) || $aboveContentSchema instanceof Schema;
         $aboveContentSchema = $aboveContentSchema?->toHtmlString();
 
         $belowContentSchema = $this->getChildSchema(static::BELOW_CONTENT_SCHEMA_KEY)?->toHtmlString();
 
         $beforeContentSchema = $this->getChildSchema(static::BEFORE_CONTENT_SCHEMA_KEY);
-        $hasBeforeContentSchema = $this->hasChildSchemaConfiguration(static::BEFORE_CONTENT_SCHEMA_KEY) || $beforeContentSchema;
+        $hasBeforeContentSchema = $this->hasChildSchemaConfiguration(static::BEFORE_CONTENT_SCHEMA_KEY) || $beforeContentSchema instanceof Schema;
         $beforeContentSchema = $beforeContentSchema?->toHtmlString();
 
         $afterContentSchema = $this->getChildSchema(static::AFTER_CONTENT_SCHEMA_KEY);
-        $hasAfterContentSchema = $this->hasChildSchemaConfiguration(static::AFTER_CONTENT_SCHEMA_KEY) || $afterContentSchema;
+        $hasAfterContentSchema = $this->hasChildSchemaConfiguration(static::AFTER_CONTENT_SCHEMA_KEY) || $afterContentSchema instanceof Schema;
         $afterContentSchema = $afterContentSchema?->toHtmlString();
 
         $aboveErrorMessageSchema = $this->getChildSchema(static::ABOVE_ERROR_MESSAGE_SCHEMA_KEY)?->toHtmlString();
@@ -486,7 +487,7 @@ class Field extends Component implements Contracts\HasValidationRules
                 </<?= $labelTag ?>>
             <?php } ?>
 
-            <?php if ((filled($label) && (! $isLabelHidden)) || $hasInlineLabel || $aboveLabelSchema || $belowLabelSchema || $beforeLabelSchema || $afterLabelSchema || $labelPrefix || $labelSuffix) { ?>
+            <?php if ((filled($label) && (! $isLabelHidden)) || $hasInlineLabel || $aboveLabelSchema instanceof HtmlString || $belowLabelSchema instanceof HtmlString || $beforeLabelSchema instanceof HtmlString || $afterLabelSchema instanceof HtmlString || $labelPrefix || $labelSuffix) { ?>
                 <div
                     <?= (new FilamentComponentAttributeBag)->class([
                         'fi-fo-field-label-col',
@@ -532,7 +533,7 @@ class Field extends Component implements Contracts\HasValidationRules
                 </div>
             <?php } ?>
 
-            <?php if (filled($html) || $hasError || $aboveContentSchema || $belowContentSchema || $beforeContentSchema || $afterContentSchema || $aboveErrorMessageSchema || $belowErrorMessageSchema) { ?>
+            <?php if (filled($html) || $hasError || $aboveContentSchema instanceof HtmlString || $belowContentSchema instanceof HtmlString || $beforeContentSchema instanceof HtmlString || $afterContentSchema instanceof HtmlString || $aboveErrorMessageSchema instanceof HtmlString || $belowErrorMessageSchema instanceof HtmlString) { ?>
                 <div class="fi-fo-field-content-col">
                     <?php if ($hasAboveContentSchema) { ?>
                         <div class="fi-fo-field-content-slot">
@@ -544,7 +545,7 @@ class Field extends Component implements Contracts\HasValidationRules
                         <div
                             <?= (new FilamentComponentAttributeBag)->class([
                                 'fi-fo-field-content-ctn',
-                                'fi-empty' => ! ($beforeContentSchema || $afterContentSchema),
+                                'fi-empty' => ! $beforeContentSchema instanceof HtmlString && ! $afterContentSchema instanceof HtmlString,
                             ])->toHtml() ?>
                         >
                             <?php if ($hasBeforeContentSchema) { ?>

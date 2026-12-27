@@ -53,7 +53,7 @@ describe('configuration access', function (): void {
     });
 
     it('can use `withConfiguration()` to execute callback in configuration context', function (): void {
-        $result = ConfigurableSettings::withConfiguration('general', function () {
+        $result = ConfigurableSettings::withConfiguration('general', function (): ?string {
             $configuration = ConfigurableSettings::getConfiguration();
 
             return $configuration?->getKey();
@@ -142,12 +142,12 @@ describe('configuration factories and properties', function (): void {
         $panel = Filament::getCurrentOrDefaultPanel();
         $configurations = $panel->getPageConfigurations();
 
-        $generalConfiguration = collect($configurations)->first(fn ($configuration) => $configuration->getKey() === 'general');
+        $generalConfiguration = collect($configurations)->first(fn ($configuration): bool => $configuration->getKey() === 'general');
 
         /** @var ConfigurableSettingsConfiguration $generalConfiguration */
         expect($generalConfiguration->getSettingsCategory())->toBe('general');
 
-        $advancedConfiguration = collect($configurations)->first(fn ($configuration) => $configuration->getKey() === 'advanced');
+        $advancedConfiguration = collect($configurations)->first(fn ($configuration): bool => $configuration->getKey() === 'advanced');
 
         /** @var ConfigurableSettingsConfiguration $advancedConfiguration */
         expect($advancedConfiguration->getSettingsCategory())->toBe('advanced');

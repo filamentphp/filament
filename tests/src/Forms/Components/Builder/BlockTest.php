@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 use Filament\Forms\Components\Builder\Block;
 use Filament\Tests\TestCase;
 

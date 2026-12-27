@@ -132,7 +132,7 @@ class GridAction
                             JS),
                     ]),
             ])
-            ->action(function (array $arguments, array $data, RichEditor $component): void {
+            ->action(static function (array $arguments, array $data, RichEditor $component): void {
                 if ($data['isAsymmetric'] ?? false) {
                     $columns = [(int) ($data['startSpan'] ?? 1), (int) ($data['endSpan'] ?? 1)];
                 } else {

@@ -20,10 +20,12 @@ class XlsxExportContentGenerator
             $csvReader = CsvReader::from($disk->readStream($file));
             $csvReader->setEscape('');
             $csvReader->setDelimiter($csvDelimiter);
+            // A row with only one column is an empty line in the CSV file if its value is blank.
+            $csvReader->includeEmptyRecords();
             $csvResults = (new Statement)->process($csvReader);
 
             foreach ($csvResults->getRecords() as $row) {
-                $writer->addRow(Row::fromValues($row));
+                $writer->addRow(Row::fromValues($row ?: ['']));
             }
         };
 

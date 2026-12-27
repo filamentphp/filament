@@ -235,7 +235,6 @@ export default ({ isMenu = true } = {}) => ({
         // trigger is no longer in place.
         if (
             !this.shouldCheckTriggerVisibility &&
-            this.activeTrigger?.isConnected &&
             triggerContainer?.contains(this.activeTrigger)
         ) {
             return this.activeTrigger
@@ -252,7 +251,6 @@ export default ({ isMenu = true } = {}) => ({
                 : triggers[0]
 
         if (
-            this.activeTrigger?.isConnected &&
             triggerContainer?.contains(this.activeTrigger) &&
             (this.activeTrigger === visibleTrigger || !visibleTrigger)
         ) {

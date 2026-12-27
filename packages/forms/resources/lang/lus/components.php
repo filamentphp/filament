@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'builder' => [
@@ -284,7 +286,7 @@ return [
             'svg' => [
 
                 'messages' => [
-                    'confirmation' => 'SVG file tihdanglam hi a quality a hloh nasat theih em avangin recommend loh ani.\n I ti duh chiang em?',
+                    'confirmation' => "SVG file tihdanglam hi a quality a hloh nasat theih em avangin recommend loh ani.\n I ti duh chiang em?",
                     'disabled' => 'SVG files siam danglam theihna hi disabled ani a quality a hloh theih avangin.',
                 ],
 

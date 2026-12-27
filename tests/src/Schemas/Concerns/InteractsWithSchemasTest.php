@@ -139,6 +139,22 @@ it('renders schemas with default hook customization through Livewire and Blade',
         ->assertSeeHtml('data-parameterized-default-hook="applied"');
 });
 
+it('can update nullable typed schema state after hydration', function (string $componentClass, ?string $expectedOldName): void {
+    livewire($componentClass)
+        ->set('name', 'Test brand')
+        ->assertSet('name', 'Test brand')
+        ->assertSet('oldName', $expectedOldName)
+        ->set('name', 'Updated brand')
+        ->assertSet('name', 'Updated brand')
+        ->assertSet('oldName', 'Test brand')
+        ->call('create')
+        ->assertRedirect('/brands');
+})->with([
+    'without a property default' => [TestComponentWithUninitializedNullableSchemaState::class, null],
+    'with a null property default' => [TestComponentWithInitializedNullableSchemaState::class, null],
+    'with a property resolution override' => [TestComponentWithCustomNullableSchemaState::class, 'Initial brand'],
+]);
+
 it('cannot validate from a client-side call', function (string $method): void {
     // `validate()` and `validateOnly()` are not part of a component's client-callable
     // surface, but Livewire only withholds methods declared on its own base component,
@@ -497,6 +513,56 @@ class TestComponentWithListFields extends Livewire
     }
 }
 
+class TestComponentWithUninitializedNullableSchemaState extends Component implements HasSchemas
+{
+    use InteractsWithSchemas;
+
+    public ?string $name;
+
+    public ?string $oldName = null;
+
+    public function mount(): void
+    {
+        $this->form->fill();
+    }
+
+    public function form(Schema $schema): Schema
+    {
+        return $schema->components([
+            TextInput::make('name')
+                ->required()
+                ->afterStateUpdated(fn (?string $old): ?string => $this->oldName = $old),
+        ]);
+    }
+
+    public function create(): void
+    {
+        $this->form->getState();
+
+        $this->redirect('/brands');
+    }
+
+    public function render(): View
+    {
+        return view('livewire.form');
+    }
+}
+
+class TestComponentWithInitializedNullableSchemaState extends TestComponentWithUninitializedNullableSchemaState
+{
+    public ?string $name = null;
+}
+
+class TestComponentWithCustomNullableSchemaState extends TestComponentWithInitializedNullableSchemaState
+{
+    public function getPropertyValue($name)
+    {
+        return ($name === 'name')
+            ? ($this->name ?? 'Initial brand')
+            : parent::getPropertyValue($name);
+    }
+}
+
 class TestComponentWithValidation extends Livewire
 {
     public function form(Schema $form): Schema
@@ -803,7 +869,7 @@ class TestComponentWithDottedActions extends Livewire
                         ->hidden(fn (): bool => $this->restriction === 'hidden')
                         ->visible(fn (): bool => $this->restriction !== 'invisible')
                         ->disabled(fn (): bool => $this->restriction === 'disabled')
-                        ->authorize(fn (): bool => ! in_array($this->restriction, ['unauthorized', 'notification']))
+                        ->authorize(fn (): bool => ! in_array($this->restriction, ['unauthorized', 'notification'], true))
                         ->authorizationNotification(fn (): bool => $this->restriction === 'notification')
                         ->authorizationMessage('Access revoked')
                         ->registerModalActions([

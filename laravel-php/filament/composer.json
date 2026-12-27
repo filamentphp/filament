@@ -1,0 +1,57 @@
+{
+    "name": "filament/laravel",
+    "description": "Experimental Inertia-based Filament for Laravel PHP.",
+    "type": "library",
+    "license": "MIT",
+    "require": {
+        "php": "^8.4",
+        "ext-dom": "*",
+        "brick/math": "^1.0",
+        "illuminate/database": "^13.0",
+        "illuminate/json-schema": "^13.0",
+        "illuminate/support": "^13.0",
+        "illuminate/validation": "^13.0",
+        "inertiajs/inertia-laravel": "^3.0"
+    },
+    "require-dev": {
+        "laravel/pint": "^1.27",
+        "league/flysystem-aws-s3-v3": "^3.0",
+        "opis/json-schema": "^2.6",
+        "orchestra/testbench": "^11.0",
+        "pestphp/pest": "^4.0",
+        "phpstan/phpstan": "^2.1",
+        "rector/rector": "^2.0"
+    },
+    "autoload": {
+        "files": ["src/helpers.php", "testing.php"],
+        "psr-4": {
+            "Filament\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Filament\\Tests\\": "tests/"
+        }
+    },
+    "extra": {
+        "laravel": {
+            "providers": ["Filament\\FilamentServiceProvider"]
+        }
+    },
+    "config": {
+        "allow-plugins": {
+            "pestphp/pest-plugin": true
+        },
+        "sort-packages": true
+    },
+    "scripts": {
+        "test": "pest",
+        "analyse": "phpstan analyse --memory-limit=512M",
+        "cs": [
+            "@rector",
+            "@pint"
+        ],
+        "rector": "rector process src tests --config=../rector.php",
+        "pint": "pint --config=../../pint.json"
+    }
+}

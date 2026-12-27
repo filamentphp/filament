@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
     'label' => 'ပြန်လည်ရယူရေးကုဒ်များကို အသစ်ပြန်ထုတ်ရန်',
     'modal' => [

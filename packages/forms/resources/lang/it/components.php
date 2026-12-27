@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'builder' => [
@@ -302,7 +304,7 @@ return [
             'svg' => [
 
                 'messages' => [
-                    'confirmation' => 'La modifica dei file SVG non è consigliata in quanto può comportare una perdita di qualità durante il ridimensionamento.\n Sei sicuro di voler continuare?',
+                    'confirmation' => "La modifica dei file SVG non è consigliata in quanto può comportare una perdita di qualità durante il ridimensionamento.\n Sei sicuro di voler continuare?",
                     'disabled' => 'La modifica dei file SVG è disabilitata in quanto può comportare una perdita di qualità durante il ridimensionamento.',
                 ],
 
@@ -744,7 +746,7 @@ return [
             'align_center' => 'Allinea al centro',
             'align_end' => 'Allinea alla fine',
             'align_justify' => 'Giustifica',
-            'align_start' => 'Allinea all\'inizio',
+            'align_start' => "Allinea all'inizio",
             'attach_files' => 'Allega file',
             'blockquote' => 'Citazione',
             'bold' => 'Grassetto',

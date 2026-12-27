@@ -13,6 +13,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Support\Str;
+use ReflectionMethod;
 
 use function Filament\get_authorization_response;
 
@@ -72,11 +73,7 @@ trait InteractsWithRelationshipTable
     #[Unexposed]
     public static function getRelationshipName(): string
     {
-        if (isset(static::$relationship)) {
-            return static::$relationship;
-        }
-
-        return static::getRelatedResource()::getParentResourceRegistration()->getRelationshipName();
+        return static::$relationship ?? static::getRelatedResource()::getParentResourceRegistration()->getRelationshipName();
     }
 
     #[Unexposed]
@@ -129,11 +126,11 @@ trait InteractsWithRelationshipTable
                 foreach (['view', 'edit'] as $action) {
                     $action = $table->getAction($action);
 
-                    if (! $action) {
+                    if (! $action instanceof Action) {
                         continue;
                     }
 
-                    if ($actionGroup = $action->getRootGroup()) {
+                    if (($actionGroup = $action->getRootGroup()) instanceof ActionGroup) {
                         $actionName = $action->getName();
                         $actionGroup = $actionGroup->getClone()->record($record);
 
@@ -147,7 +144,7 @@ trait InteractsWithRelationshipTable
                                     continue;
                                 }
 
-                                if ($nestedAction = $findActionInGroup($groupedAction)) {
+                                if (($nestedAction = $findActionInGroup($groupedAction)) instanceof Action) {
                                     return $nestedAction;
                                 }
                             }
@@ -159,14 +156,14 @@ trait InteractsWithRelationshipTable
 
                         assert($action instanceof Action);
                     } else {
-                        $action = clone $action;
+                        $action = $action->getClone();
                     }
 
                     $action->record($record);
 
                     $actionGroup = $action->getGroup();
 
-                    while ($actionGroup) {
+                    while ($actionGroup instanceof ActionGroup) {
                         $actionGroup->record($record);
 
                         $actionGroup = $actionGroup->getGroup();
@@ -191,11 +188,11 @@ trait InteractsWithRelationshipTable
                 foreach (['view', 'edit'] as $action) {
                     $action = $table->getAction($action);
 
-                    if (! $action) {
+                    if (! $action instanceof Action) {
                         continue;
                     }
 
-                    if ($actionGroup = $action->getRootGroup()) {
+                    if (($actionGroup = $action->getRootGroup()) instanceof ActionGroup) {
                         $actionName = $action->getName();
                         $actionGroup = $actionGroup->getClone()->record($record);
 
@@ -209,7 +206,7 @@ trait InteractsWithRelationshipTable
                                     continue;
                                 }
 
-                                if ($nestedAction = $findActionInGroup($groupedAction)) {
+                                if (($nestedAction = $findActionInGroup($groupedAction)) instanceof Action) {
                                     return $nestedAction;
                                 }
                             }
@@ -221,14 +218,14 @@ trait InteractsWithRelationshipTable
 
                         assert($action instanceof Action);
                     } else {
-                        $action = clone $action;
+                        $action = $action->getClone();
                     }
 
                     $action->record($record);
 
                     $actionGroup = $action->getGroup();
 
-                    while ($actionGroup) {
+                    while ($actionGroup instanceof ActionGroup) {
                         $actionGroup->record($record);
 
                         $actionGroup = $actionGroup->getGroup();
@@ -457,7 +454,7 @@ trait InteractsWithRelationshipTable
 
         if (
             ($relatedResource = static::getRelatedResource()) &&
-            (blank($record) || ($record::class === $relatedResource::getModel()))
+            (blank($record) || is_a($record, $relatedResource::getModel()))
         ) {
             $method = match ($action) {
                 'update' => 'getEditAuthorizationResponse',
@@ -475,6 +472,16 @@ trait InteractsWithRelationshipTable
     protected function can(string $action, ?Model $record = null): bool
     {
         return $this->getAuthorizationResponse($action, $record)->allowed();
+    }
+
+    protected function getOverriddenAuthorizationResponse(string $method, ?Model $record = null): ?Response
+    {
+        // `AssociateAction`, `AttachAction`, `DetachAction`, `DissociateAction` and their bulk versions do not check model policies by default, so their `get*AuthorizationResponse()` methods are only used when a class overrides them.
+        if ((new ReflectionMethod($this, $method))->getDeclaringClass()->getName() === self::class) {
+            return null;
+        }
+
+        return $record instanceof Model ? $this->{$method}($record) : $this->{$method}();
     }
 
     #[Unexposed]

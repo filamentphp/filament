@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Filament\Widgets;
 
 use Filament\Widgets\StatsOverviewWidget as BaseWidget;
@@ -11,6 +13,9 @@ class StatsOverviewChart extends BaseWidget
 
     protected ?string $pollingInterval = null;
 
+    /**
+     * @return array<Stat>
+     */
     protected function getStats(): array
     {
         return [

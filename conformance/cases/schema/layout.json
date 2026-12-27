@@ -1,0 +1,327 @@
+{
+    "description": "Grids and spans configure immediate children without changing keys or form boundaries. Empty schemas keep layout metadata, hidden schemas withhold it, and repeater columns belong to items. Partial replacements reset omitted layouts; submissions retain nested layout.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/schema-layout",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "title": "Schema Layout",
+                            "heading": "Schema Layout",
+                            "methodsUrl": "/admin/schema-layout",
+                            "schemaLayout": {
+                                "columns": { "md": 2, "xl": 3 },
+                                "gap": "compact"
+                            },
+                            "schema": [
+                                {
+                                    "type": "section",
+                                    "key": "empty",
+                                    "props": {
+                                        "heading": "Empty",
+                                        "description": null
+                                    },
+                                    "schemaLayout": { "columns": { "lg": 4 } }
+                                },
+                                {
+                                    "type": "section",
+                                    "key": "hidden",
+                                    "hidden": true,
+                                    "props": {}
+                                },
+                                {
+                                    "type": "form",
+                                    "key": "layout",
+                                    "columnSpan": {
+                                        "default": "full",
+                                        "lg": 2
+                                    },
+                                    "schemaLayout": {
+                                        "columns": { "md": 2 },
+                                        "gap": "none"
+                                    },
+                                    "props": {
+                                        "submitActionLabel": "Save",
+                                        "successNotification": {
+                                            "title": "Saved"
+                                        },
+                                        "state": {
+                                            "mode": "wide",
+                                            "first": "Ada",
+                                            "last": "Lovelace",
+                                            "contacts": ["i1"],
+                                            "contacts.i1.city": "York",
+                                            "contacts.i1.country": "GB"
+                                        }
+                                    },
+                                    "schema": [
+                                        {
+                                            "$etc": true,
+                                            "type": "text-input",
+                                            "key": "layout.mode"
+                                        },
+                                        {
+                                            "type": "section",
+                                            "key": "layout.details",
+                                            "props": {
+                                                "heading": "Details",
+                                                "description": null
+                                            },
+                                            "columnSpan": {
+                                                "md": 2,
+                                                "xl": "full"
+                                            },
+                                            "schemaLayout": {
+                                                "columns": { "lg": 3 },
+                                                "gap": "compact"
+                                            },
+                                            "schema": [
+                                                {
+                                                    "$etc": true,
+                                                    "type": "text-input",
+                                                    "key": "layout.details.first",
+                                                    "columnSpan": {
+                                                        "default": 1,
+                                                        "lg": 2
+                                                    },
+                                                    "props": {
+                                                        "$etc": true,
+                                                        "name": "first"
+                                                    }
+                                                },
+                                                {
+                                                    "$etc": true,
+                                                    "type": "text-input",
+                                                    "key": "layout.details.last",
+                                                    "props": {
+                                                        "$etc": true,
+                                                        "name": "last"
+                                                    }
+                                                }
+                                            ]
+                                        },
+                                        {
+                                            "type": "repeater",
+                                            "key": "layout.contacts",
+                                            "props": "$any",
+                                            "schema": [
+                                                {
+                                                    "type": "repeater-item",
+                                                    "key": "layout.contacts.i1",
+                                                    "props": { "item": "i1" },
+                                                    "schemaLayout": {
+                                                        "columns": { "lg": 2 }
+                                                    },
+                                                    "schema": [
+                                                        {
+                                                            "$etc": true,
+                                                            "key": "layout.contacts.i1.city"
+                                                        },
+                                                        {
+                                                            "$etc": true,
+                                                            "key": "layout.contacts.i1.country"
+                                                        }
+                                                    ]
+                                                }
+                                            ]
+                                        }
+                                    ]
+                                },
+                                {
+                                    "type": "form",
+                                    "key": "other",
+                                    "props": {
+                                        "submitActionLabel": "Save",
+                                        "successNotification": {
+                                            "title": "Saved"
+                                        },
+                                        "state": { "first": "Separate" }
+                                    },
+                                    "schema": [
+                                        { "$etc": true, "key": "other.first" }
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/schema-layout",
+                "json": {
+                    "component": "layout",
+                    "method": "afterStateUpdated",
+                    "updated": ["mode"],
+                    "old": { "mode": "wide" },
+                    "state": {
+                        "mode": "narrow",
+                        "first": "Grace",
+                        "last": "Hopper",
+                        "contacts": ["i1"],
+                        "contacts.i1.city": "London",
+                        "contacts.i1.country": "GB"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "nodes": {
+                        "layout.details": {
+                            "type": "section",
+                            "key": "layout.details",
+                            "columnSpan": { "md": 2, "xl": "full" },
+                            "props": {
+                                "heading": "Details",
+                                "description": null
+                            },
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "type": "text-input",
+                                    "key": "layout.details.first",
+                                    "columnSpan": { "default": 1, "lg": 2 },
+                                    "props": { "$etc": true, "name": "first" }
+                                },
+                                {
+                                    "$etc": true,
+                                    "type": "text-input",
+                                    "key": "layout.details.last",
+                                    "props": { "$etc": true, "name": "last" }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/schema-layout",
+                "json": {
+                    "component": "layout.contacts",
+                    "method": "clone",
+                    "arguments": { "item": "i1" },
+                    "state": {
+                        "mode": "wide",
+                        "first": "Grace",
+                        "last": "Hopper",
+                        "contacts": ["i1"],
+                        "contacts.i1.city": "London",
+                        "contacts.i1.country": "GB"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "result": null,
+                    "nodes": {
+                        "layout.contacts": {
+                            "type": "repeater",
+                            "key": "layout.contacts",
+                            "props": "$any",
+                            "schema": [
+                                {
+                                    "type": "repeater-item",
+                                    "key": "layout.contacts.i1",
+                                    "props": { "item": "i1" },
+                                    "schemaLayout": { "columns": { "lg": 2 } },
+                                    "schema": ["$any", "$any"]
+                                },
+                                {
+                                    "type": "repeater-item",
+                                    "key": "$any",
+                                    "props": { "item": "$any" },
+                                    "schemaLayout": { "columns": { "lg": 2 } },
+                                    "schema": ["$any", "$any"]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/schema-layout",
+                "json": {
+                    "component": "layout",
+                    "method": "submit",
+                    "state": {
+                        "mode": "narrow",
+                        "first": "Grace",
+                        "last": "Hopper",
+                        "contacts": ["i1"],
+                        "contacts.i1.city": "London",
+                        "contacts.i1.country": "GB"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "submitted": {
+                        "state": {
+                            "mode": "wide",
+                            "first": "Ada",
+                            "last": "Lovelace",
+                            "contacts": ["i1"],
+                            "contacts.i1.city": "York",
+                            "contacts.i1.country": "GB"
+                        },
+                        "schema": [
+                            { "$etc": true, "key": "layout.mode" },
+                            {
+                                "type": "section",
+                                "key": "layout.details",
+                                "props": {
+                                    "heading": "Details",
+                                    "description": null
+                                },
+                                "columnSpan": { "md": 2, "xl": "full" },
+                                "schemaLayout": {
+                                    "columns": { "lg": 3 },
+                                    "gap": "compact"
+                                },
+                                "schema": ["$any", "$any"]
+                            },
+                            {
+                                "type": "repeater",
+                                "key": "layout.contacts",
+                                "props": "$any",
+                                "schema": [
+                                    {
+                                        "type": "repeater-item",
+                                        "key": "layout.contacts.i1",
+                                        "props": { "item": "i1" },
+                                        "schemaLayout": {
+                                            "columns": { "lg": 2 }
+                                        },
+                                        "schema": ["$any", "$any"]
+                                    }
+                                ]
+                            }
+                        ]
+                    }
+                }
+            }
+        }
+    ]
+}

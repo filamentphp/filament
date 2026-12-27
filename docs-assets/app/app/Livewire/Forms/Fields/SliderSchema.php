@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Livewire\Forms\Fields;
 
 use Filament\Forms\Components\Slider;
@@ -9,6 +11,9 @@ use Filament\Support\RawJs;
 
 class SliderSchema
 {
+    /**
+     * @return array<Group>
+     */
     public static function schema(): array
     {
         return [

@@ -7,11 +7,13 @@ use Filament\Actions\Concerns\CanCustomizeProcess;
 use Filament\Actions\Contracts\HasActions;
 use Filament\Actions\View\ActionsIconAlias;
 use Filament\Schemas\Contracts\HasSchemas;
+use Filament\Support\Contracts\TranslatableContentDriver;
 use Filament\Support\Facades\FilamentIcon;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\Pivot;
 use Illuminate\Support\Arr;
 
 class EditAction extends Action
@@ -31,7 +33,7 @@ class EditAction extends Action
 
         $this->label(__('filament-actions::edit.single.label'));
 
-        $this->modalHeading(fn (): string => __('filament-actions::edit.single.modal.heading', ['label' => $this->getRecordTitle()]));
+        $this->modalHeading(static fn (EditAction $action): string => __('filament-actions::edit.single.modal.heading', ['label' => $action->getRecordTitle()]));
 
         $this->modalSubmitActionLabel(__('filament-actions::edit.single.modal.actions.save.label'));
 
@@ -42,10 +44,10 @@ class EditAction extends Action
         $this->tableIcon(FilamentIcon::resolve(ActionsIconAlias::EDIT_ACTION) ?? Heroicon::PencilSquare);
         $this->groupedIcon(FilamentIcon::resolve(ActionsIconAlias::EDIT_ACTION_GROUPED) ?? Heroicon::PencilSquare);
 
-        $this->fillForm(function (HasActions & HasSchemas $livewire, Model $record, ?Table $table): array {
+        $this->fillForm(static function (EditAction $action, HasActions & HasSchemas $livewire, Model $record, ?Table $table): array {
             $translatableContentDriver = $livewire->makeFilamentTranslatableContentDriver();
 
-            if ($translatableContentDriver) {
+            if ($translatableContentDriver instanceof TranslatableContentDriver) {
                 $data = $translatableContentDriver->getRecordAttributesToArray($record);
             } else {
                 $data = $record->attributesToArray();
@@ -58,7 +60,7 @@ class EditAction extends Action
 
                 $pivotColumns = $relationship->getPivotColumns();
 
-                if ($translatableContentDriver) {
+                if ($translatableContentDriver instanceof TranslatableContentDriver) {
                     $data = [
                         ...$data,
                         ...Arr::only($translatableContentDriver->getRecordAttributesToArray($pivot), $pivotColumns),
@@ -71,15 +73,15 @@ class EditAction extends Action
                 }
             }
 
-            if ($this->mutateRecordDataUsing) {
-                $data = $this->evaluate($this->mutateRecordDataUsing, ['data' => $data]);
+            if ($action->mutateRecordDataUsing instanceof Closure) {
+                $data = $action->evaluate($action->mutateRecordDataUsing, ['data' => $data]);
             }
 
             return $data;
         });
 
-        $this->action(function (): void {
-            $this->process(function (array $data, HasActions & HasSchemas $livewire, Model $record, ?Table $table): void {
+        $this->action(static function (EditAction $action): void {
+            $action->process(static function (array $data, HasActions & HasSchemas $livewire, Model $record, ?Table $table): void {
                 $relationship = $table?->getRelationship();
 
                 $translatableContentDriver = $livewire->makeFilamentTranslatableContentDriver();
@@ -91,8 +93,17 @@ class EditAction extends Action
                     $pivotData = Arr::only($data, $pivotColumns);
 
                     if (count($pivotData)) {
-                        if ($translatableContentDriver) {
+                        if ($translatableContentDriver instanceof TranslatableContentDriver) {
                             $translatableContentDriver->updateRecord($pivot, $pivotData);
+                        } elseif (($relationship->getPivotClass() === Pivot::class) && (! in_array($pivot->getKeyName(), $pivotColumns, true))) {
+                            // Without its key, a pivot row can only be updated through the relationship,
+                            // which keeps the relationship's pivot constraints.
+                            $pivot->fill($pivotData);
+
+                            if ($pivot->isDirty()) {
+                                $relationship->updateExistingPivot($record, $pivot->getDirty());
+                                $pivot->syncOriginal();
+                            }
                         } else {
                             $pivot->update($pivotData);
                         }
@@ -101,14 +112,14 @@ class EditAction extends Action
                     $data = Arr::except($data, $pivotColumns);
                 }
 
-                if ($translatableContentDriver) {
+                if ($translatableContentDriver instanceof TranslatableContentDriver) {
                     $translatableContentDriver->updateRecord($record, $data);
                 } else {
                     $record->update($data);
                 }
             });
 
-            $this->success();
+            $action->success();
         });
     }
 

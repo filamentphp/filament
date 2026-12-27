@@ -15,7 +15,7 @@ trait CanPaginateRecords
     /**
      * @var int | string | null
      */
-    public $tableRecordsPerPage = null;
+    public $tableRecordsPerPage;
 
     #[Locked]
     public int | string | null $initialTableRecordsPerPage = null;

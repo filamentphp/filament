@@ -29,7 +29,7 @@ trait HasColor
      */
     public function colors(array | Closure $colors): static
     {
-        $this->color(function (Column $column, $state, ?Model $relatedRecord) use ($colors) {
+        $this->color(static function (Column $column, $state, ?Model $relatedRecord) use ($colors) {
             $colors = $column->evaluate($colors, [
                 'state' => $state,
                 'relatedRecord' => $relatedRecord,

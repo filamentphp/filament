@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Livewire\Forms\Fields;
 
 use Filament\Forms\Components\CodeEditor;
@@ -8,6 +10,9 @@ use Filament\Schemas\Components\Group;
 
 class CodeEditorSchema
 {
+    /**
+     * @return array<Group>
+     */
     public static function schema(): array
     {
         return [

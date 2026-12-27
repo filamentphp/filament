@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
     'direction' => 'ltr',
     'skip_to_content' => [

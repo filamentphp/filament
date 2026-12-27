@@ -77,6 +77,7 @@ it('can generate a page class with a generated form schema', function (): void {
     ]);
 
     assertFileExists($path = app_path('Filament/Pages/ManageSettings.php'));
+
     if (config('database.default') === 'testing') {
         expect(file_get_contents($path))
             ->toMatchSnapshot();
@@ -87,17 +88,17 @@ class Settings extends BaseSettings
 {
     public string $string;
 
-    public ?string $nullableString;
+    public ?string $nullableString = null;
 
     public bool $bool;
 
     public int $int;
 
-    public ?int $nullableInt;
+    public ?int $nullableInt = null;
 
     public float $float;
 
-    public ?float $nullableFloat;
+    public ?float $nullableFloat = null;
 
     public DateTimeInterface $dateTimeInterface;
 
@@ -111,25 +112,25 @@ class Settings extends BaseSettings
 
     public CarbonImmutable $carbonImmutable;
 
-    public ?DateTimeInterface $nullableDateTimeInterface;
+    public ?DateTimeInterface $nullableDateTimeInterface = null;
 
-    public ?DateTime $nullableDateTime;
+    public ?DateTime $nullableDateTime = null;
 
-    public ?DateTimeImmutable $nullableDateTimeImmutable;
+    public ?DateTimeImmutable $nullableDateTimeImmutable = null;
 
-    public ?CarbonInterface $nullableCarbonInterface;
+    public ?CarbonInterface $nullableCarbonInterface = null;
 
-    public ?Carbon $nullableCarbon;
+    public ?Carbon $nullableCarbon = null;
 
-    public ?CarbonImmutable $nullableCarbonImmutable;
+    public ?CarbonImmutable $nullableCarbonImmutable = null;
 
     public SettingsPropertyEnum $enum;
 
-    public ?SettingsPropertyEnum $nullableEnum;
+    public ?SettingsPropertyEnum $nullableEnum = null;
 
     public string $image;
 
-    public ?string $nullableImage;
+    public ?string $nullableImage = null;
 
     public string $id;
 

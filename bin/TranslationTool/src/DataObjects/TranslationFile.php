@@ -33,6 +33,7 @@ final class TranslationFile
     public function getDefaultFileUrl(Locale | string $locale, ?int $line = null): string
     {
         $url = 'file://' . $this->getFilePath($locale);
+
         if ($line !== null) {
             $url .= "#L{$line}";
         }
@@ -43,6 +44,7 @@ final class TranslationFile
     public function getVSCodeUrl(Locale | string $locale, ?int $line = null): string
     {
         $url = 'vscode://file/' . $this->getFilePath($locale);
+
         if ($line !== null) {
             $url .= ":{$line}";
         }
@@ -53,6 +55,7 @@ final class TranslationFile
     public function getPhpStormUrl(Locale | string $locale, ?int $line = null): string
     {
         $url = 'phpstorm://open?file=' . $this->getFilePath($locale);
+
         if ($line !== null) {
             $url .= "&line={$line}";
         }
@@ -63,6 +66,7 @@ final class TranslationFile
     public function getTranslations(Locale | string $locale): array
     {
         $filePath = $this->getFilePath($locale);
+
         if (! file_exists($filePath)) {
             return [];
         }

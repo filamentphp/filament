@@ -135,6 +135,12 @@ describe('formula injection protection', function (): void {
         // formula triggers, so they must still be escaped rather than skipped.
         ["\t5", "'\t5"],
         ["\r5", "'\r5"],
+        // League CSV drops a byte order mark from the start of a document, which
+        // would leave the character after it at the start of the first cell.
+        ["\u{FEFF}=1+1", "'\u{FEFF}=1+1"],
+        ["\u{FEFF}\u{FEFF}=1+1", "'\u{FEFF}\u{FEFF}=1+1"],
+        'UTF-16LE byte order mark' => ["\xFF\xFE=1+1", "'\xFF\xFE=1+1"],
+        'UTF-32BE byte order mark' => ["\x00\x00\xFE\xFF=1+1", "'\x00\x00\xFE\xFF=1+1"],
     ]);
 
     it('leaves purely numeric strings untouched when enabled, even when they start with a formula trigger', function (string $value): void {

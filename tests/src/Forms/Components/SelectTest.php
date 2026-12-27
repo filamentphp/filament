@@ -14,6 +14,7 @@ use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Concerns\InteractsWithSchemas;
 use Filament\Schemas\Contracts\HasSchemas;
 use Filament\Schemas\Schema;
+use Filament\Tests\Fixtures\Enums\IntegerBackedEnum;
 use Filament\Tests\Fixtures\Enums\StringBackedEnum;
 use Filament\Tests\Fixtures\Livewire\Livewire;
 use Filament\Tests\Fixtures\Models\Company;
@@ -21,13 +22,17 @@ use Filament\Tests\Fixtures\Models\Post;
 use Filament\Tests\Fixtures\Models\Team;
 use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\Fixtures\Models\UserWithEnumTeam;
+use Filament\Tests\Fixtures\Models\UserWithNativeQueryBuilder;
 use Filament\Tests\Fixtures\Pages\SelectBrowserTest;
 use Filament\Tests\TestCase;
 use Illuminate\Contracts\View\View;
+use Illuminate\Database\Connection;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Query\Expression;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
@@ -36,6 +41,7 @@ use Illuminate\Support\HtmlString;
 use Illuminate\Support\Js;
 use Illuminate\Validation\ValidationException;
 use Livewire\Component;
+use LogicException;
 use RuntimeException;
 
 use function Filament\Tests\livewire;
@@ -138,6 +144,13 @@ describe('configuration', function (): void {
 
             expect($select->getMaxItemsMessage())->toBe('Too many items');
         });
+
+        it('evaluates placeholder selection against the cloned select', function (): void {
+            $select = Select::make('category')
+                ->disablePlaceholderSelection(static fn (Select $component): bool => $component->isRequired());
+
+            expect($select->getClone()->required()->canSelectPlaceholder())->toBeFalse();
+        });
     });
 
     describe('option actions', function (): void {
@@ -223,6 +236,17 @@ describe('configuration', function (): void {
             $select->editOptionModalHeading('Edit Category');
 
             expect($select->getEditOptionModalHeading())->toBe('Edit Category');
+        });
+
+        it('can check visibility while configuring the edit option action', function (): void {
+            $select = Select::make('category')
+                ->options(['news' => 'News'])
+                ->editOptionForm([TextInput::make('name')])
+                ->editOptionAction(static fn (Action $action): Action => $action->label($action->isVisible() ? 'Edit category' : 'No category'));
+
+            Schema::make(Livewire::make())->components([$select])->fill(['category' => 'news'])->toHtml();
+
+            expect($select->getAction('editOption')->getLabel())->toBe('Edit category');
         });
 
         it('reapplies global scopes when resolving the `editOption` action', function (): void {
@@ -568,7 +592,7 @@ describe('options', function (): void {
                     'premium' => 'Premium',
                 ],
             ])
-            ->disableOptionWhen(fn (string $value): bool => in_array($value, ['archived', 'premium']));
+            ->disableOptionWhen(fn (string $value): bool => in_array($value, ['archived', 'premium'], true));
 
         expect($select->getEnabledOptions())->toBe([
             'active' => 'Active',
@@ -937,7 +961,7 @@ describe('validation', function (): void {
         $teams = Team::factory()->count(3)->create();
 
         livewire(TestComponentWithBelongsToManyRelationshipValidation::class, ['record' => $user])
-            ->fillForm(['teams' => $teams->take(2)->pluck('id')->map(fn ($id) => (string) $id)->all()])
+            ->fillForm(['teams' => $teams->take(2)->pluck('id')->map(fn ($id): string => (string) $id)->all()])
             ->call('save')
             ->assertHasNoFormErrors();
 
@@ -952,7 +976,7 @@ describe('validation', function (): void {
         $teams = Team::factory()->count(3)->create();
 
         livewire(TestComponentWithSearchableBelongsToManyRelationshipValidation::class, ['record' => $user])
-            ->fillForm(['teams' => $teams->take(2)->pluck('id')->map(fn ($id) => (string) $id)->all()])
+            ->fillForm(['teams' => $teams->take(2)->pluck('id')->map(fn ($id): string => (string) $id)->all()])
             ->call('save')
             ->assertHasNoFormErrors();
 
@@ -985,6 +1009,15 @@ describe('validation', function (): void {
             ->call('save')
             ->assertHasFormErrors(['statuses.1' => ['in']]);
     });
+
+    it('checks `disableOptionWhen()` with the option key that it is rendered with', function (string $field, mixed $state): void {
+        livewire(TestComponentWithStrictlyComparedDisabledOptions::class)
+            ->set("data.{$field}", $state)
+            ->call('save')
+            ->assertHasFormErrors([$field => ['in']]);
+    })->with([
+        'boolean' => ['isActive', '0'],
+    ]);
 
     it('passes validation when state is blank for single select', function (): void {
         livewire(TestComponentWithSelect::class)
@@ -1083,6 +1116,92 @@ describe('validation', function (): void {
 
         expect($form->getState())->toBe(['selection' => $state]);
     })->with([false, true])->with([false, true]);
+
+    it('can validate a `Select` configured with `enum()` without `options()`', function (bool $isMultiple): void {
+        $form = Schema::make(Livewire::make()->data([
+            'selection' => $isMultiple ? ['one'] : 'one',
+        ]))
+            ->statePath('data')
+            ->components([
+                Select::make('selection')
+                    ->enum(StringBackedEnum::class)
+                    ->multiple($isMultiple)
+                    ->required(),
+            ]);
+
+        expect($form->getState())->toBe([
+            'selection' => $isMultiple ? [StringBackedEnum::One] : StringBackedEnum::One,
+        ]);
+    })->with([false, true]);
+
+    it('can validate a `Select` configured with an integer `enum()` without `options()`', function (bool $isMultiple): void {
+        $form = Schema::make(Livewire::make()->data([
+            'selection' => $isMultiple ? ['0'] : '0',
+        ]))
+            ->statePath('data')
+            ->components([
+                Select::make('selection')
+                    ->enum(IntegerBackedEnum::class)
+                    ->multiple($isMultiple)
+                    ->required(),
+            ]);
+
+        expect($form->getState())->toBe([
+            'selection' => $isMultiple ? [IntegerBackedEnum::Zero] : IntegerBackedEnum::Zero,
+        ]);
+    })->with([false, true]);
+
+    it('can validate a `Select` configured with `enum()` as a `Closure` without `options()`', function (bool $isMultiple): void {
+        $form = Schema::make(Livewire::make()->data([
+            'selection' => $isMultiple ? ['two'] : 'two',
+        ]))
+            ->statePath('data')
+            ->components([
+                Select::make('selection')
+                    ->enum(static fn (): string => StringBackedEnum::class)
+                    ->multiple($isMultiple)
+                    ->required(),
+            ]);
+
+        expect($form->getState())->toBe([
+            'selection' => $isMultiple ? [StringBackedEnum::Two] : StringBackedEnum::Two,
+        ]);
+    })->with([false, true]);
+
+    it('rejects invalid and disabled values for a `Select` configured with `enum()` without `options()`', function (bool $isMultiple, mixed $value): void {
+        $form = Schema::make(Livewire::make()->data([
+            'selection' => $value,
+        ]))
+            ->statePath('data')
+            ->components([
+                Select::make('selection')
+                    ->enum(StringBackedEnum::class)
+                    ->disableOptionWhen(static fn (string $value): bool => $value === StringBackedEnum::Two->value)
+                    ->multiple($isMultiple)
+                    ->required(),
+            ]);
+
+        expect(fn (): array => $form->getState())->toThrow(ValidationException::class);
+    })->with([
+        'single invalid' => [false, 'invalid'],
+        'single disabled' => [false, 'two'],
+        'multiple invalid' => [true, ['invalid']],
+        'multiple disabled' => [true, ['one', 'two']],
+    ]);
+
+    it('throws a `LogicException` when `enum()` evaluates to `null` without `options()`', function (bool $isMultiple): void {
+        $form = Schema::make(Livewire::make()->data([
+            'selection' => $isMultiple ? ['one'] : 'one',
+        ]))
+            ->statePath('data')
+            ->components([
+                Select::make('selection')
+                    ->enum(static fn (): ?string => null)
+                    ->multiple($isMultiple),
+            ]);
+
+        expect(fn (): array => $form->getState())->toThrow(LogicException::class);
+    })->with([false, true]);
 
     it('preserves custom state casts through request validation and server-side `state()`', function (bool $isServerState): void {
         $form = Schema::make(Livewire::make()->data(['selection' => '0']))
@@ -1553,6 +1672,69 @@ describe('relationship options and search', function (): void {
             });
     });
 
+    it('loads relationship options without SQL inspection for custom drivers', function (bool $usesCustomLabels): void {
+        $author = User::factory()->create(['name' => 'Native Author']);
+        Post::resolveRelationUsing('nativeAuthor', static fn (Post $post): BelongsTo => $post->belongsTo(UserWithNativeQueryBuilder::class, 'author_id'));
+
+        $select = Select::make('author_id')->relationship('nativeAuthor', 'name');
+
+        if ($usesCustomLabels) {
+            $select->getOptionLabelFromRecordUsing(static fn (User $record): string => "Author: {$record->name}");
+        }
+
+        Schema::make(Livewire::make())->model(Post::class)->components([$select])->getComponents();
+
+        expect($select->getOptions())->toBe([$author->getKey() => $usesCustomLabels ? 'Author: Native Author' : 'Native Author']);
+    })->with([false, true]);
+
+    it('respects custom-driver `getOrders()` for relationship options and search', function (string $orderType, bool $isSearch): void {
+        foreach (['Alpha', 'Charlie', 'Bravo'] as $name) {
+            User::factory()->create(['name' => $name]);
+        }
+
+        $select = Select::make('author_id')->relationship('author', 'name', modifyQueryUsing: static function (Builder $query) use ($orderType): Builder {
+            $customQuery = new class($query->getQuery()) extends Builder
+            {
+                /** @var list<array<string, mixed>> */
+                public array $nativeOrders = [];
+
+                public function getConnection(): Connection
+                {
+                    return new Connection(null, config: ['driver' => 'custom']);
+                }
+
+                public function getOrders(): array
+                {
+                    return [...($this->getQuery()->orders ?? []), ...$this->nativeOrders];
+                }
+
+                public function toBase()
+                {
+                    $query = clone parent::toBase();
+                    $query->orders = $this->getOrders();
+
+                    return $query;
+                }
+            };
+            $customQuery->setModel($query->getModel());
+            $customQuery->nativeOrders = match ($orderType) {
+                'column' => [['column' => 'users.id', 'direction' => 'desc']],
+                'expression' => [['column' => new Expression('users.id'), 'direction' => 'desc']],
+                'raw' => [['type' => 'Raw', 'sql' => 'users.id desc']],
+                default => [],
+            };
+
+            return $customQuery;
+        });
+        Schema::make(Livewire::make())->model(Post::class)->components([$select])->getComponents();
+
+        $options = $isSearch ? $select->getSearchResults('') : $select->getOptions();
+
+        expect(array_values($options))->toBe($orderType === 'none'
+            ? ['Alpha', 'Bravo', 'Charlie']
+            : ['Bravo', 'Charlie', 'Alpha']);
+    })->with(['column', 'expression', 'raw', 'none'])->with([false, true]);
+
     it('can get `getSearchResults()` from `BelongsTo` relationship', function (): void {
         User::factory()->create(['name' => 'John Doe']);
         User::factory()->create(['name' => 'Jane Smith']);
@@ -1808,13 +1990,14 @@ describe('relationship state', function (): void {
 
         livewire(SelectWithHasManyRelationship::class, ['record' => $user])
             ->assertFormComponentExists('posts', function (Select $component) use ($orphanPosts): bool {
-                $component->state($orphanPosts->pluck('id')->map(fn ($id) => (string) $id)->all());
+                $component->state($orphanPosts->pluck('id')->map(fn ($id): string => (string) $id)->all());
                 $component->saveStateToRelationship();
 
                 return true;
             });
 
         expect($existingPost->fresh()->author_id)->toBeNull();
+
         foreach ($orphanPosts as $post) {
             expect($post->fresh()->author_id)->toBe($user->id);
         }
@@ -1873,6 +2056,105 @@ describe('relationship state', function (): void {
 
         expect($user->team_id)->toBe($teamA->id)
             ->and($user->fresh()->team_id)->toBe($teamA->id);
+    });
+
+    it('keeps records excluded by a query returned from `modifyQueryUsing` related when saving', function (): void {
+        $user = User::factory()->create();
+        $publishedPost = Post::factory()->create(['author_id' => $user->id, 'is_published' => true]);
+        $draftPost = Post::factory()->create(['author_id' => $user->id, 'is_published' => false]);
+        $includedTeam = Team::factory()->create(['name' => 'Alpha Team']);
+        $excludedTeam = Team::factory()->create(['name' => 'Beta Team']);
+        $user->teams()->attach([$includedTeam->id, $excludedTeam->id]);
+
+        Schema::make(Livewire::make())
+            ->model($user)
+            ->statePath('data')
+            ->components([
+                $postsSelect = Select::make('posts')
+                    ->multiple()
+                    ->relationship('posts', 'title', modifyQueryUsing: fn (Builder $query): Builder => $query->clone()->where('is_published', true)),
+                $teamsSelect = Select::make('teams')
+                    ->multiple()
+                    ->relationship('teams', 'name', modifyQueryUsing: fn (Builder $query): Builder => $query->clone()->where('teams.name', 'like', 'Alpha%')),
+            ])
+            ->fill([]);
+
+        expect($teamsSelect->getState())->toBe([$includedTeam->id]);
+
+        $postsSelect->state([]);
+        $postsSelect->saveStateToRelationship();
+
+        $teamsSelect->state([]);
+        $teamsSelect->saveStateToRelationship();
+
+        expect($publishedPost->fresh()->author_id)->toBeNull()
+            ->and($draftPost->fresh()->author_id)->toBe($user->id)
+            ->and($user->teams()->pluck('teams.id')->all())->toBe([$excludedTeam->id]);
+
+        $postsSelect->state([(string) $publishedPost->id]);
+        $postsSelect->saveStateToRelationship();
+
+        expect($publishedPost->fresh()->author_id)->toBe($user->id);
+    });
+
+    it('only loads records included by `modifyQueryUsing` into the state of a `HasMany` relationship', function (Closure $modifyQueryUsing): void {
+        $user = User::factory()->create();
+        $publishedPost = Post::factory()->create(['author_id' => $user->id, 'is_published' => true]);
+        $draftPost = Post::factory()->create(['author_id' => $user->id, 'is_published' => false]);
+
+        Schema::make(Livewire::make())
+            ->model($user)
+            ->statePath('data')
+            ->components([
+                $postsSelect = Select::make('posts')
+                    ->multiple()
+                    ->relationship('posts', 'title', modifyQueryUsing: $modifyQueryUsing),
+            ])
+            ->fill([]);
+
+        expect($postsSelect->getState())->toBe([$publishedPost->id]);
+
+        $postsSelect->saveStateToRelationship();
+
+        expect($publishedPost->fresh()->author_id)->toBe($user->id)
+            ->and($draftPost->fresh()->author_id)->toBe($user->id);
+    })->with([
+        'modified query' => [fn (Builder $query): Builder => $query->where('is_published', true)],
+        'returned query' => [fn (Builder $query): Builder => $query->clone()->where('is_published', true)],
+    ]);
+
+    it('does not load a record excluded by `modifyQueryUsing` into the state of a `HasOne` relationship', function (): void {
+        $user = User::factory()->create();
+        Post::factory()->create(['author_id' => $user->id, 'is_published' => true, 'rating' => 2]);
+
+        Schema::make(Livewire::make())
+            ->model($user)
+            ->statePath('data')
+            ->components([
+                $publishedPostSelect = Select::make('publishedPost')
+                    ->relationship('publishedPost', 'title', modifyQueryUsing: fn (Builder $query): Builder => $query->where('rating', '>=', 5)),
+            ])
+            ->fill([]);
+
+        expect($publishedPostSelect->getState())->toBeNull();
+    });
+
+    it('loads the related keys into the state of a `HasMany` relationship when `modifyQueryUsing` joins another table', function (): void {
+        User::factory()->count(5)->create();
+        $user = User::factory()->create();
+        $posts = Post::factory()->count(2)->create(['author_id' => $user->id]);
+
+        Schema::make(Livewire::make())
+            ->model($user)
+            ->statePath('data')
+            ->components([
+                $postsSelect = Select::make('posts')
+                    ->multiple()
+                    ->relationship('posts', 'title', modifyQueryUsing: fn (Builder $query): Builder => $query->join('users as owners', 'owners.id', '=', 'posts.author_id')),
+            ])
+            ->fill([]);
+
+        expect($postsSelect->getState())->toEqualCanonicalizing($posts->modelKeys());
     });
 
     it('treats saving a `HasManyThrough` relationship as a no-op', function (): void {
@@ -1939,7 +2221,7 @@ describe('relationship state', function (): void {
         livewire(SelectWithHasManyThroughRelationship::class, ['record' => $team])
             ->assertSchemaStateSet(function (array $state) use ($posts): array {
                 expect(collect($state['posts'])->sort()->values()->all())
-                    ->toBe($posts->pluck('id')->map(fn ($id) => (string) $id)->sort()->values()->all());
+                    ->toBe($posts->pluck('id')->map(fn ($id): string => (string) $id)->sort()->values()->all());
 
                 return [];
             });
@@ -1967,7 +2249,7 @@ describe('`BelongsToMany` relationship', function (): void {
 
         expect($user->teams)->toHaveCount(1);
 
-        $newTeamIds = $teams->take(2)->pluck('id')->map(fn ($id) => (string) $id)->all();
+        $newTeamIds = $teams->take(2)->pluck('id')->map(fn ($id): string => (string) $id)->all();
 
         livewire(TestComponentWithBelongsToManyMultipleSelect::class, ['record' => $user])
             ->fillForm(['teams' => $newTeamIds])
@@ -2032,7 +2314,7 @@ describe('`BelongsToMany` relationship', function (): void {
         $teams = Team::factory()->count(2)->create();
 
         livewire(TestSelectWithBelongsToManyAndPivotData::class, ['record' => $user])
-            ->fillForm(['teams' => $teams->pluck('id')->map(fn ($id) => (string) $id)->all()])
+            ->fillForm(['teams' => $teams->pluck('id')->map(fn ($id): string => (string) $id)->all()])
             ->call('save');
 
         $pivotRows = DB::table('team_user')
@@ -2050,7 +2332,7 @@ describe('`BelongsToMany` relationship', function (): void {
         $user->teams()->attach($teams);
 
         livewire(TestSelectWithBelongsToManyAndPivotData::class, ['record' => $user])
-            ->fillForm(['teams' => $teams->take(1)->pluck('id')->map(fn ($id) => (string) $id)->all()])
+            ->fillForm(['teams' => $teams->take(1)->pluck('id')->map(fn ($id): string => (string) $id)->all()])
             ->call('save');
 
         $pivotRows = DB::table('team_user')
@@ -2075,9 +2357,9 @@ describe('eager loading', function (): void {
         DB::flushQueryLog();
 
         livewire(SelectWithBelongsToManyRelationship::class, ['record' => $freshUser])
-            ->assertSchemaStateSet(function (array $state) use ($teams) {
+            ->assertSchemaStateSet(function (array $state) use ($teams): array {
                 expect(collect($state['teams'])->sort()->values()->all())
-                    ->toBe($teams->pluck('id')->map(fn ($id) => (string) $id)->sort()->values()->all());
+                    ->toBe($teams->pluck('id')->map(fn ($id): string => (string) $id)->sort()->values()->all());
 
                 return [];
             });
@@ -2091,9 +2373,9 @@ describe('eager loading', function (): void {
         DB::flushQueryLog();
 
         livewire(SelectWithBelongsToManyRelationship::class, ['record' => $eagerUser])
-            ->assertSchemaStateSet(function (array $state) use ($teams) {
+            ->assertSchemaStateSet(function (array $state) use ($teams): array {
                 expect(collect($state['teams'])->sort()->values()->all())
-                    ->toBe($teams->pluck('id')->map(fn ($id) => (string) $id)->sort()->values()->all());
+                    ->toBe($teams->pluck('id')->map(fn ($id): string => (string) $id)->sort()->values()->all());
 
                 return [];
             });
@@ -2117,9 +2399,9 @@ describe('eager loading', function (): void {
         DB::flushQueryLog();
 
         livewire(SelectWithBelongsToManyRelationshipAndModifyQuery::class, ['record' => $freshUser])
-            ->assertSchemaStateSet(function (array $state) use ($teams) {
+            ->assertSchemaStateSet(function (array $state) use ($teams): array {
                 expect(collect($state['teams'])->sort()->values()->all())
-                    ->toBe($teams->pluck('id')->map(fn ($id) => (string) $id)->sort()->values()->all());
+                    ->toBe($teams->pluck('id')->map(fn ($id): string => (string) $id)->sort()->values()->all());
 
                 return [];
             });
@@ -2133,9 +2415,9 @@ describe('eager loading', function (): void {
         DB::flushQueryLog();
 
         livewire(SelectWithBelongsToManyRelationshipAndModifyQuery::class, ['record' => $eagerUser])
-            ->assertSchemaStateSet(function (array $state) use ($teams) {
+            ->assertSchemaStateSet(function (array $state) use ($teams): array {
                 expect(collect($state['teams'])->sort()->values()->all())
-                    ->toBe($teams->pluck('id')->map(fn ($id) => (string) $id)->sort()->values()->all());
+                    ->toBe($teams->pluck('id')->map(fn ($id): string => (string) $id)->sort()->values()->all());
 
                 return [];
             });
@@ -2192,9 +2474,9 @@ describe('eager loading', function (): void {
         DB::flushQueryLog();
 
         livewire(SelectWithHasManyRelationship::class, ['record' => $freshUser])
-            ->assertSchemaStateSet(function (array $state) use ($posts) {
+            ->assertSchemaStateSet(function (array $state) use ($posts): array {
                 expect(collect($state['posts'])->sort()->values()->all())
-                    ->toBe($posts->pluck('id')->map(fn ($id) => (string) $id)->sort()->values()->all());
+                    ->toBe($posts->pluck('id')->map(fn ($id): string => (string) $id)->sort()->values()->all());
 
                 return [];
             });
@@ -2208,9 +2490,9 @@ describe('eager loading', function (): void {
         DB::flushQueryLog();
 
         livewire(SelectWithHasManyRelationship::class, ['record' => $eagerUser])
-            ->assertSchemaStateSet(function (array $state) use ($posts) {
+            ->assertSchemaStateSet(function (array $state) use ($posts): array {
                 expect(collect($state['posts'])->sort()->values()->all())
-                    ->toBe($posts->pluck('id')->map(fn ($id) => (string) $id)->sort()->values()->all());
+                    ->toBe($posts->pluck('id')->map(fn ($id): string => (string) $id)->sort()->values()->all());
 
                 return [];
             });
@@ -2220,6 +2502,34 @@ describe('eager loading', function (): void {
 
         $queriesSaved = $queriesWithoutEagerLoading - $queriesWithEagerLoading;
         expect($queriesSaved)->toBe(2, "Expected to save 2 queries with eager loading, but saved {$queriesSaved}");
+    });
+
+    it('remembers relationship options for `Repeater` items separately for each relationship query', function (): void {
+        Team::resolveRelationUsing('usersNamedAfterTeam', static fn (Team $team): BelongsToMany => $team->belongsToMany(User::class)
+            ->where('users.name', 'like', "{$team->name}%"));
+
+        $company = Company::factory()->create();
+        Team::factory()->count(2)->create(['company_id' => $company->id, 'name' => 'Alpha']);
+        Team::factory()->create(['company_id' => $company->id, 'name' => 'Beta']);
+        $alphaUser = User::factory()->create(['name' => 'Alpha User']);
+        $betaUser = User::factory()->create(['name' => 'Beta User']);
+
+        DB::enableQueryLog();
+
+        $repeater = livewire(RepeaterWithPreloadedSelectScopedByItem::class, ['record' => $company->fresh()])
+            ->instance()
+            ->getSchema('form')
+            ->getComponent('teams');
+
+        $options = collect($repeater->getItems())
+            ->map(static fn (Schema $item): array => [$item->getRecord()->name, array_keys(collect($item->getFlatComponents())->first(static fn ($component): bool => $component instanceof Select)->getOptions())])
+            ->values()
+            ->all();
+
+        expect($options)->toEqualCanonicalizing([['Alpha', [$alphaUser->id]], ['Alpha', [$alphaUser->id]], ['Beta', [$betaUser->id]]]);
+
+        // Items with the same relationship query share their options, so both "Alpha" teams only query them once.
+        expect(collect(DB::getQueryLog())->pluck('query')->filter(static fn (string $query): bool => str_contains($query, 'like') && str_contains($query, 'order by')))->toHaveCount(2);
     });
 
     it('can load state from a `BelongsToMany` relationship inside a Repeater using eager loaded data without additional queries', function (): void {
@@ -2237,11 +2547,12 @@ describe('eager loading', function (): void {
         DB::flushQueryLog();
 
         livewire(RepeaterWithSelectBelongsToManyRelationship::class, ['record' => $company->fresh()])
-            ->assertSchemaStateSet(function (array $state) use ($users) {
+            ->assertSchemaStateSet(function (array $state) use ($users): array {
                 expect($state['teams'])->toHaveCount(2);
+
                 foreach ($state['teams'] as $teamState) {
                     expect(collect($teamState['users'])->sort()->values()->all())
-                        ->toBe($users->pluck('id')->map(fn ($id) => (string) $id)->sort()->values()->all());
+                        ->toBe($users->pluck('id')->map(fn ($id): string => (string) $id)->sort()->values()->all());
                 }
 
                 return [];
@@ -2252,11 +2563,12 @@ describe('eager loading', function (): void {
         DB::flushQueryLog();
 
         livewire(RepeaterWithSelectBelongsToManyRelationshipEagerLoaded::class, ['record' => $company->fresh()])
-            ->assertSchemaStateSet(function (array $state) use ($users) {
+            ->assertSchemaStateSet(function (array $state) use ($users): array {
                 expect($state['teams'])->toHaveCount(2);
+
                 foreach ($state['teams'] as $teamState) {
                     expect(collect($teamState['users'])->sort()->values()->all())
-                        ->toBe($users->pluck('id')->map(fn ($id) => (string) $id)->sort()->values()->all());
+                        ->toBe($users->pluck('id')->map(fn ($id): string => (string) $id)->sort()->values()->all());
                 }
 
                 return [];
@@ -2603,7 +2915,7 @@ describe('browser interactions', function (): void {
         $page = visit('/select-browser-test?fallbackLabels=1');
 
         $page->assertSeeIn($single, $fallback)
-            ->assertScript('document.querySelector(\'' . $single . '\').textContent', $fallback)
+            ->assertScript("document.querySelector('" . $single . "').textContent", $fallback)
             ->assertScript('Array.from(document.querySelectorAll(\'[data-testid="fallback-multiple"] [data-value]\')).some(badge => badge.textContent === ' . Js::from($fallback) . ')', true)
             ->assertScript('Array.from(document.querySelectorAll(\'[data-testid="fallback-multiple"] button[aria-label]\')).some(button => button.getAttribute("aria-label").endsWith(' . Js::from($fallback) . '))', true)
             ->assertSeeIn('[data-testid="fallback-multiple"] b', 'Known & trusted')
@@ -2620,7 +2932,7 @@ describe('browser interactions', function (): void {
             ->assertSeeIn($refreshed . ' b', 'Callback & trusted')
             ->click('[data-testid="fallback-refreshed"] button[aria-label="Refresh label"]')
             ->assertSeeIn($refreshed, $fallback)
-            ->assertScript('document.querySelector(\'' . $refreshed . '\').textContent', $fallback)
+            ->assertScript("document.querySelector('" . $refreshed . "').textContent", $fallback)
             ->assertScript('window.fallbackMarker ?? null', null)
             ->assertMissing('[data-testid^="fallback-"] svg[onload]')
             ->assertNoAccessibilityIssues();
@@ -2640,7 +2952,7 @@ describe('browser interactions', function (): void {
         $page->assertSeeIn($launcher . ' b', 'Stale & trusted')
             ->click($toggle)
             ->assertMissing($launcher . ' b')
-            ->assertScript('document.querySelector(\'' . $launcher . '\').textContent', 'stale')
+            ->assertScript("document.querySelector('" . $launcher . "').textContent", 'stale')
             ->click($launcher)
             ->type($search, 'trusted')
             ->assertSeeIn($field . ' [role="option"][data-value="other"]', 'Other & trusted')
@@ -2653,7 +2965,7 @@ describe('browser interactions', function (): void {
             ->type($search, 'Stale')
             ->assertSeeIn($option, 'Stale & trusted')
             ->clear($search)
-            ->assertScript('Array.from(document.querySelectorAll(\'' . $field . ' [role="option"]\')).map(option => option.dataset.value)', ['stale', 'other']);
+            ->assertScript("Array.from(document.querySelectorAll('" . $field . ' [role="option"]\')).map(option => option.dataset.value)', ['stale', 'other']);
 
         if ($isGrouped) {
             $page->assertSeeIn($field . ' [role="group"][aria-label="Stale group"] [role="option"]', 'Stale & trusted')
@@ -3628,6 +3940,43 @@ class RepeaterWithSelectBelongsToManyRelationship extends Component implements H
     }
 }
 
+class RepeaterWithPreloadedSelectScopedByItem extends Component implements HasActions, HasSchemas
+{
+    use InteractsWithActions;
+    use InteractsWithSchemas;
+
+    public $data = [];
+
+    public Company $record;
+
+    public function mount(): void
+    {
+        $this->form->fill([]);
+    }
+
+    public function form(Schema $form): Schema
+    {
+        return $form
+            ->schema([
+                Repeater::make('teams')
+                    ->relationship('teams')
+                    ->schema([
+                        Select::make('users')
+                            ->relationship('usersNamedAfterTeam', 'name')
+                            ->multiple()
+                            ->preload(),
+                    ]),
+            ])
+            ->model($this->record)
+            ->statePath('data');
+    }
+
+    public function render(): View
+    {
+        return view('livewire.form');
+    }
+}
+
 class RepeaterWithSelectBelongsToManyRelationshipEagerLoaded extends Component implements HasActions, HasSchemas
 {
     use InteractsWithActions;
@@ -4317,6 +4666,33 @@ class TestComponentWithDisabledOptions extends Livewire
                         'archived' => 'Archived',
                     ])
                     ->disableOptionWhen(fn (string $value): bool => $value === 'archived'),
+            ])
+            ->statePath('data');
+    }
+
+    public function save(): void
+    {
+        $this->form->getState();
+    }
+}
+
+class TestComponentWithStrictlyComparedDisabledOptions extends Livewire
+{
+    public $data = [];
+
+    public function form(Schema $form): Schema
+    {
+        return $form
+            ->schema([
+                Select::make('rating')
+                    ->options([
+                        1 => 'One',
+                        3 => 'Three',
+                    ])
+                    ->disableOptionWhen(fn ($value): bool => $value === 3),
+                Select::make('isActive')
+                    ->boolean()
+                    ->disableOptionWhen(fn (string $value): bool => $value === '0'),
             ])
             ->statePath('data');
     }

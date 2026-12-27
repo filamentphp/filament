@@ -59,23 +59,36 @@ class KeyValue extends Field implements HasEmbeddedView
 
         $this->default([]);
 
+        $this->rule(static fn (KeyValue $component): Closure => static function (string $attribute, mixed $value, Closure $fail) use ($component): void {
+            foreach (app(KeyValueStateCast::class)->set($value) as $row) {
+                if ((! is_array($row['key'] ?? null)) && (! is_array($row['value'] ?? null))) {
+                    continue;
+                }
+
+                $fail($component->getValidationMessages()['string'] ?? 'validation.string')->translate();
+
+                return;
+            }
+        });
+
         $this->registerActions([
-            fn (KeyValue $component): Action => $component->getAddAction(),
-            fn (KeyValue $component): Action => $component->getDeleteAction(),
-            fn (KeyValue $component): Action => $component->getReorderAction(),
+            static fn (KeyValue $component): Action => $component->getAddAction(),
+            static fn (KeyValue $component): Action => $component->getDeleteAction(),
+            static fn (KeyValue $component): Action => $component->getReorderAction(),
         ]);
     }
 
     public function getAddAction(): Action
     {
         $action = Action::make($this->getAddActionName())
-            ->label(fn (KeyValue $component) => $component->getAddActionLabel())
+            ->schemaComponent($this)
+            ->label(static fn (KeyValue $component): string => $component->getAddActionLabel())
             ->color('gray')
             ->livewireClickHandlerEnabled(false)
             ->link()
-            ->visible(fn (): bool => $this->isAddable());
+            ->visible(static fn (KeyValue $component): bool => $component->isAddable());
 
-        if ($this->modifyAddActionUsing) {
+        if ($this->modifyAddActionUsing instanceof Closure) {
             $action = $this->evaluate($this->modifyAddActionUsing, [
                 'action' => $action,
             ]) ?? $action;
@@ -100,15 +113,15 @@ class KeyValue extends Field implements HasEmbeddedView
     {
         $action = Action::make($this->getDeleteActionName())
             ->schemaComponent($this)
-            ->label(static fn (KeyValue $component) => $component->getDeleteActionLabel())
+            ->label(static fn (KeyValue $component): string => $component->getDeleteActionLabel())
             ->icon(FilamentIcon::resolve(FormsIconAlias::COMPONENTS_KEY_VALUE_ACTIONS_DELETE) ?? Heroicon::Trash)
             ->color('danger')
             ->livewireClickHandlerEnabled(false)
             ->iconButton()
             ->size(Size::Small)
-            ->visible(fn (): bool => $this->isDeletable());
+            ->visible(static fn (KeyValue $component): bool => $component->isDeletable());
 
-        if ($this->modifyDeleteActionUsing) {
+        if ($this->modifyDeleteActionUsing instanceof Closure) {
             $action = $this->evaluate($this->modifyDeleteActionUsing, [
                 'action' => $action,
             ]) ?? $action;
@@ -133,28 +146,28 @@ class KeyValue extends Field implements HasEmbeddedView
     {
         $action = Action::make($this->getReorderActionName())
             ->schemaComponent($this)
-            ->label(static fn (KeyValue $component) => $component->getReorderActionLabel())
+            ->label(static fn (KeyValue $component): string => $component->getReorderActionLabel())
             ->icon(FilamentIcon::resolve(FormsIconAlias::COMPONENTS_KEY_VALUE_ACTIONS_REORDER) ?? Heroicon::ArrowsUpDown)
             ->color('gray')
             ->livewireClickHandlerEnabled(false)
             ->iconButton()
             ->size(Size::Small)
-            ->visible(fn (): bool => $this->isReorderable());
+            ->visible(static fn (KeyValue $component): bool => $component->isReorderable());
 
-        if ($this->modifyReorderActionUsing) {
+        if ($this->modifyReorderActionUsing instanceof Closure) {
             $action = $this->evaluate($this->modifyReorderActionUsing, [
                 'action' => $action,
             ]) ?? $action;
         }
 
-        if (! $this->modifyReorderActionUsing) {
+        if (! $this->modifyReorderActionUsing instanceof Closure) {
             $action->extraAttributes([
                 'x-bind:tabindex' => 'rows.length > 1 ? -1 : 0',
                 'x-bind:aria-hidden' => "rows.length > 1 ? 'true' : null",
             ], merge: true);
         }
 
-        return $action;
+        return $action->extraAttributes(['x-sortable-handle' => true], merge: true);
     }
 
     public function reorderAction(?Closure $callback): static
@@ -253,7 +266,7 @@ class KeyValue extends Field implements HasEmbeddedView
      */
     public function disableAddingRows(bool | Closure $condition = true): static
     {
-        $this->addable(fn (KeyValue $component): bool => ! $component->evaluate($condition));
+        $this->addable(static fn (KeyValue $component): bool => ! $component->evaluate($condition));
 
         return $this;
     }
@@ -263,7 +276,7 @@ class KeyValue extends Field implements HasEmbeddedView
      */
     public function disableDeletingRows(bool | Closure $condition = true): static
     {
-        $this->deletable(fn (KeyValue $component): bool => ! $component->evaluate($condition));
+        $this->deletable(static fn (KeyValue $component): bool => ! $component->evaluate($condition));
 
         return $this;
     }
@@ -273,7 +286,7 @@ class KeyValue extends Field implements HasEmbeddedView
      */
     public function disableEditingKeys(bool | Closure $condition = true): static
     {
-        $this->editableKeys(fn (KeyValue $component): bool => ! $component->evaluate($condition));
+        $this->editableKeys(static fn (KeyValue $component): bool => ! $component->evaluate($condition));
 
         return $this;
     }
@@ -283,7 +296,7 @@ class KeyValue extends Field implements HasEmbeddedView
      */
     public function disableEditingValues(bool | Closure $condition = true): static
     {
-        $this->editableValues(fn (KeyValue $component): bool => ! $component->evaluate($condition));
+        $this->editableValues(static fn (KeyValue $component): bool => ! $component->evaluate($condition));
 
         return $this;
     }
@@ -490,7 +503,6 @@ class KeyValue extends Field implements HasEmbeddedView
                                             x-text="rowDescription(row, index)"
                                         ></span>
                                         <div
-                                            x-sortable-handle
                                             class="fi-fo-key-value-table-row-sortable-handle"
                                         >
                                             <?= $reorderAction->toHtml() ?>

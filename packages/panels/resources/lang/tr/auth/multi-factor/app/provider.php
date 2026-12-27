@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'management_schema' => [
@@ -12,7 +14,7 @@ return [
 
             'messages' => [
                 'enabled' => 'Etkin',
-                'disabled' => 'Devre Dışı',
+                'disabled' => 'Devre dışı',
             ],
 
         ],
@@ -21,7 +23,7 @@ return [
 
     'login_form' => [
 
-        'label' => 'Use a code from your authenticator app',
+        'label' => 'Doğrulama uygulamanızdaki kodu kullanın',
 
         'code' => [
 

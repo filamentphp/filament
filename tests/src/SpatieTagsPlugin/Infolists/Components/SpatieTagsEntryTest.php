@@ -72,7 +72,7 @@ describe('state from tags', function (): void {
         $entry = SpatieTagsEntry::make('tags')
             ->container(
                 Schema::make(Livewire::make())
-                    ->record($record)
+                    ->record($record),
             );
 
         $state = $entry->getState();
@@ -91,7 +91,7 @@ describe('state from tags', function (): void {
             ->formatStateUsing(static fn (Tag $relatedRecord, string $state): string => "{$relatedRecord->getKey()}:{$state}")
             ->container(
                 Schema::make(Livewire::make())
-                    ->record($record)
+                    ->record($record),
             );
 
         foreach ($record->tags as $tag) {
@@ -109,7 +109,7 @@ describe('state from tags', function (): void {
             ->type('framework')
             ->container(
                 Schema::make(Livewire::make())
-                    ->record($record)
+                    ->record($record),
             );
 
         $state = $entry->getState();
@@ -130,7 +130,7 @@ describe('state from tags', function (): void {
             ->type(new AllTagTypes)
             ->container(
                 Schema::make(Livewire::make())
-                    ->record($record)
+                    ->record($record),
             );
 
         $state = $entry->getState();
@@ -148,7 +148,7 @@ describe('state from tags', function (): void {
         $entry = SpatieTagsEntry::make('tags')
             ->container(
                 Schema::make(Livewire::make())
-                    ->record($record)
+                    ->record($record),
             );
 
         $state = $entry->getState();
@@ -164,7 +164,7 @@ describe('state from tags', function (): void {
             ->state('Laravel')
             ->container(
                 Schema::make(Livewire::make())
-                    ->record($record)
+                    ->record($record),
             );
 
         expect($entry->getState())->toBe(['Laravel']);
@@ -180,7 +180,7 @@ describe('state from tags', function (): void {
         $entry = SpatieTagsEntry::make('tags')
             ->container(
                 Schema::make(Livewire::make())
-                    ->record($record)
+                    ->record($record),
             );
 
         $state = $entry->getState();

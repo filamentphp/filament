@@ -1,0 +1,96 @@
+.fi-topbar-database-notifications-btn {
+    @apply rounded-fi relative flex size-9 shrink-0 cursor-pointer items-center justify-center border-0 bg-transparent p-0;
+
+    color: var(--fi-text-color);
+
+    & > .fi-badge {
+        @apply absolute -end-1 -top-1 min-w-4 justify-center rounded-full px-1 py-0 text-xs;
+    }
+
+    &:hover {
+        background-color: var(--fi-hover-fill);
+    }
+
+    &:focus-visible {
+        outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+    }
+}
+
+.fi-modal-header:has(+ .fi-no-database) .fi-modal-header-content:has(> .fi-modal-header-after-ctn) {
+    grid-template-columns: minmax(0, max-content) auto;
+
+    & .fi-modal-header-after-ctn {
+        @apply justify-self-start;
+    }
+}
+
+.fi-no-database {
+    @apply -mt-fi-schema grid gap-4 outline-none;
+
+    & > .fi-ac {
+        @apply gap-x-fi-action flex flex-wrap items-center justify-between gap-y-2;
+    }
+
+    & button:is(:disabled, [aria-disabled='true']) {
+        @apply cursor-default opacity-50;
+    }
+}
+
+.fi-no-notifications-loading-ctn,
+.fi-no-database-empty {
+    @apply text-fi-muted grid justify-items-center gap-2 py-12;
+
+    & p {
+        @apply text-fi-text m-0 font-medium;
+    }
+
+    & .fi-btn {
+        @apply justify-self-center;
+    }
+}
+
+.fi-no-database-list {
+    @apply m-0 grid list-none p-0;
+
+    & > li {
+        @apply relative py-3 ps-4;
+
+        border-top: var(--fi-border-width) solid var(--fi-divider-color);
+    }
+
+    & .fi-no-notification {
+        @apply -mx-3 p-3;
+    }
+}
+
+.fi-no-database-actions {
+    @apply flex flex-wrap items-center gap-x-4;
+}
+
+.fi-no-database-meta {
+    @apply text-fi-caption text-fi-muted flex flex-wrap items-center justify-between gap-x-2;
+}
+
+.fi-no-database-actions,
+.fi-no-database-meta {
+    & button {
+        @apply rounded-fi min-h-9 cursor-pointer border-0 bg-transparent p-0 font-medium;
+
+        color: var(--fi-text-color);
+
+        &:hover:not(:disabled, [aria-disabled='true']) {
+            @apply underline underline-offset-2;
+        }
+
+        &:focus-visible {
+            outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+        }
+    }
+}
+
+.fi-no-notification-unread-ctn::before {
+    @apply absolute inset-y-4 start-0 w-0.5 rounded-full;
+
+    content: '';
+    background-color: var(--fi-focus-ring-color);
+}

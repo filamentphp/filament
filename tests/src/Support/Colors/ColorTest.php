@@ -44,7 +44,7 @@ it('generates colors from a HEX value', function (string $color): void {
     '#FFFFFF',
 ]);
 
-it('generates colors from a HEX value using Filament v3\'s algorithm', function (string $color): void {
+it("generates colors from a HEX value using Filament v3's algorithm", function (string $color): void {
     expect(Color::generateV3Palette($color))
         ->toMatchSnapshot();
 })->with([
@@ -66,7 +66,7 @@ it('generates colors from an RGB value', function (string $color): void {
     'rgb(255, 255, 255)',
 ]);
 
-it('generates colors from an RGB value using Filament v3\'s algorithm', function (string $color): void {
+it("generates colors from an RGB value using Filament v3's algorithm", function (string $color): void {
     expect(Color::generateV3Palette($color))
         ->toMatchSnapshot();
 })->with([

@@ -3,7 +3,6 @@
 namespace Filament\Forms\Components;
 
 use Closure;
-use Filament\Actions\Action;
 use Filament\Schemas\Components\Concerns\CanStripCharactersFromState;
 use Filament\Schemas\Components\Concerns\CanTrimState;
 use Filament\Schemas\Components\StateCasts\StripCharactersStateCast;
@@ -59,6 +58,13 @@ class TagsInput extends Field implements Contracts\HasAffixes, Contracts\HasNest
         $this->default([]);
 
         $this->rule('array');
+        $this->nestedRecursiveRule(static fn (TagsInput $component): Closure => static function (string $attribute, mixed $value, Closure $fail) use ($component): void {
+            if (! is_array($value)) {
+                return;
+            }
+
+            $fail($component->getValidationMessages()['string'] ?? 'validation.string')->translate();
+        });
 
         $this->afterStateHydrated(static function (TagsInput $component): void {
             $component->hydrateTags();
@@ -92,7 +98,7 @@ class TagsInput extends Field implements Contracts\HasAffixes, Contracts\HasNest
         }
 
         $state = explode($separator, $state ?? '');
-        $state = array_values(array_filter($state, static fn (string $tag): bool => filled($tag)));
+        $state = array_values(array_filter($state, filled(...)));
 
         $this->state($state);
     }
@@ -201,9 +207,8 @@ class TagsInput extends Field implements Contracts\HasAffixes, Contracts\HasNest
         if (is_array($state)) {
             $state = array_map(function (mixed $value): mixed {
                 $value = $this->stripCharactersFromState($value);
-                $value = $this->trimState($value);
 
-                return $value;
+                return $this->trimState($value);
             }, $state);
         } else {
             $state = $this->stripCharactersFromState($state);
@@ -228,12 +233,10 @@ class TagsInput extends Field implements Contracts\HasAffixes, Contracts\HasNest
         $placeholder = $this->getPlaceholder();
         $prefixActions = $this->getPrefixActions();
         $prefixIcon = $this->getPrefixIcon();
-        $prefixIconColor = $this->getPrefixIconColor();
         $prefixLabel = $this->getPrefixLabel();
         $statePath = $this->getStatePath();
         $suffixActions = $this->getSuffixActions();
         $suffixIcon = $this->getSuffixIcon();
-        $suffixIconColor = $this->getSuffixIconColor();
         $suffixLabel = $this->getSuffixLabel();
 
         $inputAttributes = $extraInputAttributeBag
@@ -254,16 +257,6 @@ class TagsInput extends Field implements Contracts\HasAffixes, Contracts\HasNest
                 'fi-input-has-inline-prefix' => $isPrefixInline && (count($prefixActions) || $prefixIcon || filled($prefixLabel)),
                 'fi-input-has-inline-suffix' => $isSuffixInline && (count($suffixActions) || $suffixIcon || filled($suffixLabel)),
             ]);
-
-        // Filter visible prefix/suffix actions
-        $prefixActions = array_filter(
-            $prefixActions,
-            static fn (Action $action): bool => $action->isVisible(),
-        );
-        $suffixActions = array_filter(
-            $suffixActions,
-            static fn (Action $action): bool => $action->isVisible(),
-        );
 
         $wrapperAttributes = $this->getExtraAttributeBag()
             ->merge([

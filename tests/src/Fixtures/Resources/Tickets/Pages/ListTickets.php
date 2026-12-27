@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Filament\Tests\Fixtures\Resources\Tickets\Pages;
 
 use Filament\Actions\CreateAction;
@@ -10,6 +12,9 @@ class ListTickets extends ListRecords
 {
     protected static string $resource = TicketResource::class;
 
+    /**
+     * @return array<CreateAction>
+     */
     protected function getHeaderActions(): array
     {
         return [

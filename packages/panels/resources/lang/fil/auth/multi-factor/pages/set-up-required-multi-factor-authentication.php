@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
     'title' => 'I-set up ang two-factor authentication (2FA)',
     'heading' => 'I-set up ang two-factor authentication',

@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Filament\Resources\PostResource\Widgets;
 
 use Filament\Widgets\StatsOverviewWidget;
@@ -7,6 +9,9 @@ use Filament\Widgets\StatsOverviewWidget\Stat;
 
 class PostStatsOverview extends StatsOverviewWidget
 {
+    /**
+     * @return array<Stat>
+     */
     protected function getStats(): array
     {
         return [

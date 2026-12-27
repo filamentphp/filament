@@ -50,9 +50,7 @@ class ViewManager
     {
         $name = static::normalizeRenderHookName($name);
 
-        if ($scopes === null) {
-            $scopes = [''];
-        }
+        $scopes ??= [''];
 
         if (! is_array($scopes)) {
             $scopes = [$scopes];

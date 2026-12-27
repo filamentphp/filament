@@ -1,0 +1,139 @@
+.fi-checkbox-input {
+    @apply rounded-fi-small relative inline-flex size-4 shrink-0 cursor-pointer items-center justify-center p-0 align-middle;
+
+    margin-block: calc(
+        (var(--fi-control-min-height) - var(--spacing, 0.25rem) * 4) / 2
+    );
+    border: 0;
+    background-color: var(--fi-control-bg);
+    color: var(--fi-button-color);
+    /* The edge is all that shows an unchecked box, so it needs the muted text color's contrast, not a field ring's. */
+    outline: var(--fi-border-width) solid var(--fi-muted-color);
+    box-shadow: var(--fi-control-shadow);
+    transition:
+        background-color var(--fi-motion-duration) var(--fi-motion-easing),
+        outline-color var(--fi-motion-duration) var(--fi-motion-easing),
+        box-shadow var(--fi-motion-duration) var(--fi-motion-easing);
+
+    /* Keep the hit target as tall as other controls without enlarging the check mark. */
+    &::before {
+        @apply absolute;
+
+        content: '';
+        width: var(--fi-control-min-height);
+        height: var(--fi-control-min-height);
+    }
+
+    &[data-checked] {
+        background-color: var(--fi-button-bg);
+        outline-color: var(--fi-button-bg);
+    }
+
+    &:hover:where(:not([data-checked], [data-disabled])) {
+        outline-color: var(--fi-text-color);
+    }
+
+    &:focus-visible {
+        outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+        box-shadow:
+            var(--fi-control-shadow),
+            0 0 0 var(--fi-focus-halo-width) var(--fi-focus-halo-color);
+    }
+
+    &.fi-invalid {
+        outline-color: var(--fi-danger-ring-color);
+
+        &[data-checked] {
+            background-color: var(--fi-danger-ring-color);
+        }
+
+        &:focus-visible {
+            box-shadow:
+                var(--fi-control-shadow),
+                0 0 0 var(--fi-focus-halo-width) var(--fi-danger-halo-color);
+        }
+    }
+
+    &[data-disabled] {
+        @apply cursor-not-allowed;
+
+        background-color: var(--fi-control-disabled-bg);
+        outline-color: var(--fi-control-ring-color);
+
+        &[data-checked] {
+            color: var(--fi-surface-bg);
+            background-color: var(--fi-muted-color);
+            outline-color: var(--fi-muted-color);
+        }
+    }
+
+    & .fi-checkbox-input-indicator {
+        @apply flex size-full;
+
+        & svg {
+            @apply size-full;
+        }
+    }
+}
+
+.fi-fo-checkbox,
+.fi-fo-toggle {
+    &:not([data-disabled]) .fi-fo-field-label {
+        @apply cursor-pointer;
+    }
+
+    & > .fi-fo-field-label-col > .fi-fo-field-label-ctn {
+        @apply wrap-anywhere;
+    }
+
+    &:is(
+            .fi-fo-checkbox-inline,
+            .fi-fo-toggle-inline,
+            .fi-fo-field-has-inline-label
+        )
+        > .fi-fo-field-label-col
+        > .fi-fo-field-label-ctn {
+        padding-block: calc(
+            (var(--fi-control-min-height) - var(--fi-line-height-tight)) / 2
+        );
+    }
+}
+
+/* Repeaters hide the label column. Move the control visually so it stays visible and keeps focus when the layout changes. */
+.fi-fo-checkbox-inline,
+.fi-fo-toggle-inline {
+    /* As far from its label as a radio is from its own. */
+    @apply gap-x-fi-control-inline;
+
+    grid-template-columns: auto minmax(0, 1fr);
+
+    & > .fi-fo-field-label-col,
+    & > .fi-fo-field-content-col {
+        @apply contents;
+
+        &
+            > :not(
+                .fi-checkbox-input,
+                .fi-toggle,
+                .fi-fo-field-content-ctn,
+                .fi-fo-field-label-ctn
+            ) {
+            @apply col-span-full;
+        }
+    }
+
+    & > .fi-fo-field-label-col > :has(+ .fi-fo-field-label-ctn),
+    & > .fi-fo-field-content-col > .fi-fo-field-content-slot {
+        @apply -order-3;
+    }
+
+    &
+        > .fi-fo-field-content-col
+        > :is(.fi-checkbox-input, .fi-toggle, .fi-fo-field-content-ctn) {
+        @apply -order-2 col-start-1;
+    }
+
+    & > .fi-fo-field-label-col > .fi-fo-field-label-ctn {
+        @apply -order-1 col-start-2;
+    }
+}

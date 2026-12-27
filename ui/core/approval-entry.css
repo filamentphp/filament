@@ -1,0 +1,89 @@
+.fi-sc-approval-entry {
+    @apply grid min-w-0 grid-cols-1 gap-2;
+
+    & > header {
+        @apply flex flex-wrap items-center gap-2;
+    }
+
+    & p,
+    & blockquote {
+        @apply m-0 whitespace-pre-wrap;
+    }
+
+    & > p {
+        @apply text-fi-muted;
+    }
+
+    & > p,
+    & dd + dd > span {
+        unicode-bidi: plaintext;
+
+        [dir='rtl'] & {
+            @apply text-right;
+        }
+    }
+
+    /* Inputs match a history entry's changed fields in the same timeline. */
+    & dl {
+        @apply rounded-fi-surface bg-fi-surface m-0 grid min-w-0 grid-cols-1;
+
+        outline: var(--fi-border-width) solid var(--fi-surface-ring-color);
+
+        & > div {
+            @apply grid grid-cols-1 gap-x-3 gap-y-1 px-3 py-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,3fr)];
+
+            & + div {
+                border-block-start: var(--fi-border-width) solid
+                    var(--fi-divider-color);
+            }
+        }
+    }
+
+    & dt {
+        @apply font-medium;
+    }
+
+    & dd {
+        @apply m-0 flex min-w-0 flex-wrap items-center gap-2 whitespace-pre-wrap;
+
+        & + dd {
+            @apply text-fi-caption text-fi-muted sm:col-start-2;
+        }
+    }
+
+    & blockquote {
+        @apply ps-3;
+
+        border-inline-start: var(--fi-border-width) solid
+            var(--fi-surface-ring-color);
+    }
+
+    & .fi-sc-approval-entry-actions {
+        @apply flex flex-wrap gap-2;
+    }
+}
+
+.fi-sc-approval-requested-values {
+    @apply rounded-fi-surface bg-fi-surface text-fi-muted text-fi-body grid gap-1 px-3 py-2 wrap-anywhere;
+
+    outline: var(--fi-border-width) solid var(--fi-surface-ring-color);
+
+    & strong {
+        @apply text-fi-text font-medium;
+    }
+}
+
+.fi-sc-approval-entry dd,
+.fi-sc-approval-requested-values > div {
+    & > span[aria-hidden] {
+        @apply text-fi-muted inline-block rtl:rotate-180;
+    }
+
+    & > .fi-sr-only {
+        @apply sr-only;
+    }
+}
+
+.fi-sc-approval-explanation {
+    @apply grid min-w-0 gap-2 text-start;
+}

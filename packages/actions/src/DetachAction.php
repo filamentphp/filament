@@ -25,7 +25,7 @@ class DetachAction extends Action
 
         $this->label(__('filament-actions::detach.single.label'));
 
-        $this->modalHeading(fn (): string => __('filament-actions::detach.single.modal.heading', ['label' => $this->getRecordTitle()]));
+        $this->modalHeading(static fn (DetachAction $action): string => __('filament-actions::detach.single.modal.heading', ['label' => $action->getRecordTitle()]));
 
         $this->modalSubmitActionLabel(__('filament-actions::detach.single.modal.actions.detach.label'));
 
@@ -39,8 +39,8 @@ class DetachAction extends Action
 
         $this->modalIcon(FilamentIcon::resolve(ActionsIconAlias::DETACH_ACTION_MODAL) ?? Heroicon::OutlinedXMark);
 
-        $this->action(function (): void {
-            $result = $this->process(function (Model $record, Table $table): bool {
+        $this->action(static function (DetachAction $action): void {
+            $result = $action->process(static function (Model $record, Table $table): bool {
                 /** @var BelongsToMany $relationship */
                 $relationship = $table->getRelationship();
 
@@ -64,12 +64,12 @@ class DetachAction extends Action
             });
 
             if ($result === false) {
-                $this->failure();
+                $action->failure();
 
                 return;
             }
 
-            $this->success();
+            $action->success();
         });
     }
 }

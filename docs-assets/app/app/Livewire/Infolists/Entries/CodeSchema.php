@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Livewire\Infolists\Entries;
 
 use Filament\Infolists\Components\CodeEntry;
@@ -9,6 +11,9 @@ use Phiki\Theme\Theme;
 
 class CodeSchema
 {
+    /**
+     * @return array<Group>
+     */
     public static function schema(): array
     {
         return [

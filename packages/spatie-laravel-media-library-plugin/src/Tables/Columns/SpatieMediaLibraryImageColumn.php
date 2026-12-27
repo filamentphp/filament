@@ -26,7 +26,7 @@ class SpatieMediaLibraryImageColumn extends ImageColumn
     {
         parent::setUp();
 
-        $this->defaultImageUrl(function (SpatieMediaLibraryImageColumn $column, Model $record, mixed $state, ?Model $relatedRecord): ?string {
+        $this->defaultImageUrl(static function (SpatieMediaLibraryImageColumn $column, Model $record, mixed $state, ?Model $relatedRecord): ?string {
             if ($column->hasRelationship($record)) {
                 $record = $column->getRelationshipResults($record);
             }
@@ -120,7 +120,7 @@ class SpatieMediaLibraryImageColumn extends ImageColumn
                         now()->addMinutes(config('filament.temporary_file_url_expiry_minutes', 30))->endOfHour(),
                         $conversion ?? '',
                     );
-                } catch (Throwable $exception) {
+                } catch (Throwable) {
                     // This driver does not support creating temporary URLs.
                 }
             }
@@ -159,7 +159,7 @@ class SpatieMediaLibraryImageColumn extends ImageColumn
                     )
                     ->when(
                         $this->hasMediaFilter(),
-                        fn (Collection $media) => $this->filterMedia($media)
+                        fn (Collection $media) => $this->filterMedia($media),
                     )
                     ->sortBy('order_column');
 

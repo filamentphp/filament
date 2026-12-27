@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+for patch in tests/patches/pest-browser-*.patch; do
+    if ! git apply --reverse --check --directory=vendor/pestphp/pest-plugin-browser "$patch" 2>/dev/null; then
+        git apply --directory=vendor/pestphp/pest-plugin-browser "$patch"
+    fi
+done

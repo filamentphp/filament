@@ -25,7 +25,7 @@ class OptimizeCommand extends Command
         if ($this->canCachePanelComponents()) {
             $tasks->put(
                 'Caching components',
-                fn (): bool => $this->callSilent('filament:cache-components') === static::SUCCESS
+                fn (): bool => $this->callSilent('filament:cache-components') === static::SUCCESS,
             );
         }
 

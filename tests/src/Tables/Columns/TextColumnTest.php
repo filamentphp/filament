@@ -15,10 +15,13 @@ use Filament\Support\Enums\Alignment;
 use Filament\Support\Enums\FontFamily;
 use Filament\Support\Enums\FontWeight;
 use Filament\Support\Enums\TextSize;
+use Filament\Support\Facades\FilamentTimezone;
 use Filament\Tables;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
+use Filament\Tests\Fixtures\Enums\IntegerBackedEnum;
 use Filament\Tests\Fixtures\Enums\NavigationGroupEnum;
+use Filament\Tests\Fixtures\Enums\StringBackedEnum;
 use Filament\Tests\Fixtures\Models\Company;
 use Filament\Tests\Fixtures\Models\Post;
 use Filament\Tests\Fixtures\Models\Team;
@@ -268,7 +271,7 @@ describe('rendering', function (): void {
             ->assertDontSeeHtml('one two three four five');
     });
 
-    it('renders an `html()` state through Filament\'s sanitizer', function (): void {
+    it("renders an `html()` state through Filament's sanitizer", function (): void {
         Post::factory()->create();
 
         livewire(RenderTextColumnWithHtml::class)
@@ -315,6 +318,12 @@ describe('rendering', function (): void {
         expect($formattedState)->toBe('1234.5');
     });
 
+    it('keeps the decimal places of `numeric()` formatted state with custom separators', function (): void {
+        expect(TextColumn::make('cost')->numeric(decimalSeparator: ',', thousandsSeparator: '.')->formatState(1234.5))->toBe('1.234,5')
+            ->and(TextColumn::make('cost')->numeric(thousandsSeparator: ' ', maxDecimalPlaces: 1)->formatState('1234.56'))->toBe('1 234.6')
+            ->and(TextColumn::make('cost')->numeric(decimalPlaces: 2, decimalSeparator: ',', thousandsSeparator: '.')->formatState(1234.5))->toBe('1.234,50');
+    });
+
     it('renders `date()` formatted state', function (): void {
         Post::factory()->create();
 
@@ -323,11 +332,37 @@ describe('rendering', function (): void {
             ->assertSeeHtml('2025-06-15');
     });
 
+    it('uses the default Filament timezone when displaying only the time of a timestamp', function (string $method, string $format): void {
+        config(['app.timezone' => 'UTC']);
+        FilamentTimezone::set('America/New_York');
+
+        $component = TextColumn::make('created_at');
+
+        expect($component->{$method}($format)->formatState('2025-01-15T01:30:45+00:00'))
+            ->toBe('20:30:45');
+    })->with([
+        'PHP time format' => ['time', 'H:i:s'],
+        'ISO time format' => ['isoTime', 'HH:mm:ss'],
+    ]);
+
+    it('keeps the app timezone when date formatting replaces time formatting', function (string $timeMethod, string $timeFormat, string $dateMethod, string $dateFormat): void {
+        config(['app.timezone' => 'UTC']);
+        FilamentTimezone::set('America/New_York');
+
+        $component = TextColumn::make('created_at');
+
+        expect($component->{$timeMethod}($timeFormat)->{$dateMethod}($dateFormat)->formatState('2025-01-15T01:30:45+00:00'))
+            ->toBe('2025-01-15');
+    })->with([
+        'PHP date format' => ['time', 'H:i:s', 'date', 'Y-m-d'],
+        'ISO date format' => ['isoTime', 'HH:mm:ss', 'isoDate', 'YYYY-MM-DD'],
+    ]);
+
     it('keeps wrapper `url()` links exclusive and respects click suppression', function (string $urlType, string $rendering): void {
         $post = Post::factory()->create(['title' => 'Quarterly report']);
         $url = ($urlType === 'record') ? "https://example.test/posts/{$post->getKey()}" : 'https://example.test/foo';
 
-        $component = livewire(RenderTextColumnWithUrl::class, compact('urlType', 'rendering'))
+        $component = livewire(RenderTextColumnWithUrl::class, ['urlType' => $urlType, 'rendering' => $rendering])
             ->assertSuccessful();
         $column = $component->instance()->getTable()->getColumn('title')->record($post);
 
@@ -399,6 +434,16 @@ describe('rendering', function (): void {
             ->record($post);
 
         expect($column->toEmbeddedHtml())->toContain("clipboard.writeText('!1, !2')");
+    });
+
+    it('copies non-finite numbers as text', function (): void {
+        $column = TextColumn::make('rating')
+            ->table(livewire(RenderTextColumnWithCopyable::class)->instance()->getTable())
+            ->state(INF)
+            ->copyable()
+            ->record(Post::factory()->create());
+
+        expect($column->toEmbeddedHtml())->toContain("clipboard.writeText('INF')");
     });
 
     it('renders an `icon()` as an SVG/`fi-icon` element', function (): void {
@@ -640,6 +685,17 @@ it('keeps inherited one-argument callers of `toOptimizedHtml()` compatible', fun
         ->toContain('Title');
 });
 describe('label formatting compatibility', function (): void {
+    it('renders plain backed enums with rich formatting', function (BackedEnum $state, string $mode, string $expected): void {
+        $column = TextColumn::make('status');
+        $column->{$mode}();
+
+        expect(e($column->formatState($state)))->toBe($expected);
+    })->with([
+        [StringBackedEnum::Two, 'html', 'two'],
+        [IntegerBackedEnum::Zero, 'html', '0'],
+        [StringBackedEnum::Two, 'markdown', "<p>two</p>\n"],
+    ]);
+
     it('resolves enum labels after the formatter but before rich formatting', function (string $mode, string $expected): void {
         $column = TextColumn::make('status')
             ->{$mode}()
@@ -658,7 +714,9 @@ describe('label formatting compatibility', function (): void {
     it('formats non-stringable labels according to their trust in rich modes', function (string $mode, string | Htmlable | null $label, string $expected): void {
         $state = new class($label) implements HasLabelContract
         {
-            public function __construct(protected string | Htmlable | null $label) {}
+            public function __construct(
+                protected string | Htmlable | null $label,
+            ) {}
 
             public function getLabel(): string | Htmlable | null
             {
@@ -742,11 +800,17 @@ it('renders labels and wrapper URLs accessibly in light and dark modes', functio
     Post::factory()->create(['title' => 'Quarterly report', 'content' => 'Review summary']);
     $this->actingAs(User::factory()->create());
 
-    $page = visit('/columns-browser-test');
+    $page = visit('/columns-browser-test', [
+        'permissions' => ['clipboard-read', 'clipboard-write'],
+    ]);
 
     $page
         ->assertNoSmoke()
         ->assertSeeIn('[data-testid="enum-label-column"]', 'User Management')
+        ->assertSeeIn('[data-testid="enum-value-column"]', 'Value: tw...')
+        ->assertSeeIn('[data-testid="enum-zero-column"]', '0')
+        ->click('[data-testid="enum-zero-column"] [role="button"]')
+        ->assertScript('navigator.clipboard.readText()', '0')
         ->assertCount('[data-testid="linked-column"] a', 1)
         ->assertMissing('[data-testid="disabled-column"] a')
         ->assertNoAccessibilityIssues()
@@ -788,7 +852,7 @@ class RenderTextColumnWithRelatedRecords extends Component implements HasActions
             TextColumn::make('users.name')
                 ->badge()
                 ->default('No users')
-                ->prefix(static fn (mixed $state, ?User $relatedRecord): string => $relatedRecord ? "{$state}:{$relatedRecord->getKey()}:" : '')
+                ->prefix(static fn (mixed $state, ?User $relatedRecord): string => $relatedRecord instanceof User ? "{$state}:{$relatedRecord->getKey()}:" : '')
                 ->formatStateUsing(static fn (Team $record, ?User $relatedRecord, string $state): string => "{$record->name}:" . ($relatedRecord?->email ?? 'none') . ":{$state}"),
         ]);
     }
@@ -1118,7 +1182,9 @@ enum TextColumnHasLabelEnum: string implements HasLabelContract
 
 class TextColumnHasIconState implements HasIconContract, Stringable
 {
-    public function __construct(protected string $value) {}
+    public function __construct(
+        protected string $value,
+    ) {}
 
     public function __toString(): string
     {

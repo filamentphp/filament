@@ -8,7 +8,7 @@
     {{
         $attributes
             ->merge([
-                'aria-label' => $label ?? __('filament::components/tabs.label'),
+                'aria-label' => \Filament\Support\htmlable_to_text($label) ?? __('filament::components/tabs.label'),
             ])
             ->class([
                 'fi-tabs',

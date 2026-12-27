@@ -74,7 +74,7 @@ it('binds generated field templates and preserves callbacks after updates', func
         ->assertScript("{$state}.live", 'After remount')
         ->assertNoSmoke();
 
-    if (! in_array($framework, ['js', 'js-ts'])) {
+    if (! in_array($framework, ['js', 'js-ts'], true)) {
         $browser->assertScript("performance.getEntriesByType('resource').some(entry => new URL(entry.name).pathname.startsWith('/js/tests/js-field-starters/chunks/'))", true);
     }
 
@@ -168,6 +168,7 @@ it('synchronizes composite state with deferred, live, blur and debounce bindings
         ->assertScript("{$state}.debounce.title", 'Last edit');
 
     $page->click('Replace from server');
+
     foreach (['deferred', 'live', 'blur', 'debounce'] as $name) {
         $page->assertValue('[id="form.' . $name . '"]', '')
             ->assertNotChecked('[data-field="' . $name . '"] input[type="checkbox"]')

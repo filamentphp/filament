@@ -1,0 +1,273 @@
+{
+    "description": "FileUpload advertises its policy, rejects inaccessible and malformed values and accepts a temporary reference issued for that component.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/file-upload?project=7",
+                "headers": {
+                    "X-Inertia": "true"
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "key": "files",
+                                    "schema": [
+                                        {
+                                            "type": "file-upload",
+                                            "key": "files.cover",
+                                            "props": {
+                                                "name": "cover",
+                                                "label": "Cover",
+                                                "helperText": null,
+                                                "required": true,
+                                                "disabled": false,
+                                                "live": null,
+                                                "direct": false,
+                                                "minSize": null,
+                                                "chunkSize": null,
+                                                "fetchFileInformation": true,
+                                                "maxSize": 1,
+                                                "acceptedFileTypes": [
+                                                    "image/png"
+                                                ],
+                                                "mimeTypeMap": {},
+                                                "multiple": false,
+                                                "minFiles": 0,
+                                                "maxFiles": 1,
+                                                "maxParallelUploads": 2,
+                                                "withFileNames": false,
+                                                "reorderable": false,
+                                                "deletable": true,
+                                                "pasteable": true,
+                                                "previewable": true,
+                                                "openable": false,
+                                                "downloadable": false,
+                                                "panelLayout": null,
+                                                "avatar": false,
+                                                "placeholder": "Choose file",
+                                                "uploadingMessage": "Uploading file...",
+                                                "uploadFailedMessage": "Upload failed.",
+                                                "image": null
+                                            }
+                                        },
+                                        {
+                                            "type": "file-upload",
+                                            "key": "files.photos",
+                                            "props": {
+                                                "name": "photos",
+                                                "label": "Photos",
+                                                "helperText": null,
+                                                "required": false,
+                                                "disabled": false,
+                                                "live": null,
+                                                "direct": false,
+                                                "minSize": null,
+                                                "chunkSize": null,
+                                                "fetchFileInformation": true,
+                                                "maxSize": 1,
+                                                "acceptedFileTypes": [
+                                                    "image/png"
+                                                ],
+                                                "mimeTypeMap": {},
+                                                "multiple": true,
+                                                "minFiles": 0,
+                                                "maxFiles": 2,
+                                                "maxParallelUploads": 1,
+                                                "withFileNames": true,
+                                                "reorderable": true,
+                                                "deletable": true,
+                                                "pasteable": true,
+                                                "previewable": true,
+                                                "openable": false,
+                                                "downloadable": false,
+                                                "panelLayout": "grid",
+                                                "avatar": false,
+                                                "placeholder": "Choose files",
+                                                "uploadingMessage": "Uploading file...",
+                                                "uploadFailedMessage": "Upload failed.",
+                                                "image": {
+                                                    "imageEditor": true,
+                                                    "circleCropper": false,
+                                                    "editableSvgs": false,
+                                                    "orientImagesFromExif": true,
+                                                    "imageAspectRatio": 1,
+                                                    "automaticallyCropImagesToAspectRatio": false,
+                                                    "automaticallyOpenImageEditorForAspectRatio": false,
+                                                    "imageEditorAspectRatioOptions": [],
+                                                    "automaticallyResizeImagesMode": "cover",
+                                                    "automaticallyResizeImagesToWidth": null,
+                                                    "automaticallyResizeImagesToHeight": null,
+                                                    "automaticallyUpscaleImagesWhenResizing": true,
+                                                    "imageEditorEmptyFillColor": null
+                                                }
+                                            }
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/file-upload",
+                "json": {
+                    "component": "files",
+                    "method": "submit",
+                    "state": {
+                        "cover": null,
+                        "photos": ["invalid"]
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "errors": {
+                        "cover": "$any",
+                        "photos": "$any"
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/file-upload",
+                "json": {
+                    "component": "files",
+                    "method": "submit",
+                    "state": {
+                        "cover": "uploads/cover.png",
+                        "photos": [
+                            {
+                                "reference": "tmp:unknown",
+                                "name": "cover.png"
+                            }
+                        ]
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "errors": {
+                        "cover": "$any",
+                        "photos": "$any"
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/file-upload",
+                "headers": {
+                    "X-Filament-Upload": "upload"
+                },
+                "fields": {
+                    "component": "files.cover",
+                    "state": "{\"cover\":null,\"photos\":[]}"
+                },
+                "file": {
+                    "name": "cover.png",
+                    "type": "image/png",
+                    "bytes": [
+                        137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72,
+                        68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 4, 0, 0, 0, 181, 28,
+                        12, 2, 0, 0, 0, 11, 73, 68, 65, 84, 120, 218, 99, 100,
+                        248, 15, 0, 1, 5, 1, 1, 39, 24, 227, 102, 0, 0, 0, 0,
+                        73, 69, 78, 68, 174, 66, 96, 130
+                    ]
+                }
+            },
+            "response": {
+                "status": 201
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/file-upload",
+                "headers": {
+                    "X-Filament-Upload": "metadata"
+                },
+                "json": {
+                    "component": "files.photos",
+                    "reference": "$upload"
+                }
+            },
+            "response": {
+                "status": 404
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/file-upload",
+                "json": {
+                    "component": "files",
+                    "method": "submit",
+                    "state": {
+                        "cover": "$upload",
+                        "photos": [
+                            {
+                                "reference": "uploads/photo.png",
+                                "name": "photo.png"
+                            }
+                        ]
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "errors": {
+                        "photos": "$any"
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/file-upload",
+                "json": {
+                    "component": "files",
+                    "method": "submit",
+                    "state": {
+                        "cover": "$upload",
+                        "photos": []
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "result": null,
+                    "submitted": {
+                        "$etc": true,
+                        "schema": ["$any", "$any"]
+                    }
+                }
+            }
+        }
+    ]
+}

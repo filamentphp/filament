@@ -54,7 +54,7 @@ describe('view', function (): void {
     it('throws `LogicException` from `getView()` when no view is defined', function (): void {
         $component = new ViewComponentWithoutView;
 
-        expect(static fn () => $component->getView())
+        expect(static fn (): string => $component->getView())
             ->toThrow(LogicException::class);
     });
 
@@ -197,7 +197,7 @@ describe('HTML rendering', function (): void {
     });
 
     it('preserves the missing-view exception when no renderer is provided', function (): void {
-        expect(static fn () => (new ViewComponentWithoutView)->toHtml())
+        expect(static fn (): string => (new ViewComponentWithoutView)->toHtml())
             ->toThrow(LogicException::class, 'does not have a [$view] property defined.');
     });
 });

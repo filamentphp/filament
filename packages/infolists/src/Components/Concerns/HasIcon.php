@@ -28,7 +28,7 @@ trait HasIcon
      */
     public function icons(array | Closure $icons): static
     {
-        $this->icon(function (Component $component, $state, ?Model $relatedRecord) use ($icons) {
+        $this->icon(static function (Component $component, $state, ?Model $relatedRecord) use ($icons) {
             $icons = $component->evaluate($icons, [
                 'state' => $state,
                 'relatedRecord' => $relatedRecord,

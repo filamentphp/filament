@@ -1,6 +1,7 @@
 <?php
 
 use Filament\Actions\Action;
+use Filament\Billing\Providers\Contracts\BillingProvider;
 use Filament\Facades\Filament;
 use Filament\GlobalSearch\GlobalSearchResult;
 use Filament\GlobalSearch\GlobalSearchResults;
@@ -9,12 +10,21 @@ use Filament\Livewire\GlobalSearch;
 use Filament\Resources\Resource;
 use Filament\Support\Facades\FilamentView;
 use Filament\Tests\Fixtures\Models\Post;
+use Filament\Tests\Fixtures\Models\Team;
 use Filament\Tests\Fixtures\Models\User;
+use Filament\Tests\Fixtures\Policies\DepartmentPolicy;
+use Filament\Tests\Fixtures\Resources\Departments\DepartmentResource;
 use Filament\Tests\Fixtures\Resources\Posts\PostResource;
 use Filament\Tests\Fixtures\Resources\Users\UserResource;
 use Filament\Tests\Panels\GlobalSearch\TestCase;
 use Filament\View\PanelsRenderHook;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\Sequence;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\SQLiteConnection;
+use Illuminate\Http\Request;
+use Illuminate\Routing\Route;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\DB;
@@ -71,7 +81,7 @@ describe('search results', function (): void {
         'much larger input' => [100000, ['%' . str_repeat("猫\u{3164}", 500) . '%']],
     ]);
 
-    it('bounds resource search before case folding can expand multibyte characters', function (string $search, array $expectedBindings): void {
+    it('bounds resource search before database case conversion', function (string $search, array $expectedBindings): void {
         $resource = new class extends PostResource
         {
             protected static ?bool $isGlobalSearchForcedCaseInsensitive = true;
@@ -82,9 +92,9 @@ describe('search results', function (): void {
         expect($queries)->toHaveCount(1)
             ->and($queries[0]['bindings'])->toBe($expectedBindings);
     })->with([
-        'character limit' => [str_repeat('İ', 1000) . 'extra', ['%' . str_repeat("i\u{0307}", 1000) . '%']],
-        '50 terms' => [str_repeat('İ ', 49) . '0', [...array_fill(0, 49, "%i\u{0307}%"), '%0%']],
-        '51 terms' => [str_repeat('İ ', 50) . '0', ['%' . str_repeat("i\u{0307} ", 50) . '0%']],
+        'character limit' => [str_repeat('İ', 1000) . 'extra', ['%' . str_repeat('İ', 1000) . '%']],
+        '50 terms' => [str_repeat('İ ', 49) . '0', [...array_fill(0, 49, '%İ%'), '%0%']],
+        '51 terms' => [str_repeat('İ ', 50) . '0', ['%' . str_repeat('İ ', 50) . '0%']],
     ]);
 
     it('preserves resource search words, quoted phrases, zero, and literal wildcards', function (string $search): void {
@@ -93,6 +103,13 @@ describe('search results', function (): void {
 
         expect(PostResource::getGlobalSearchResults($search)->pluck('title')->all())->toBe([$matchingPost->title]);
     })->with(['blue café_123%', '"red blue"', "red\u{1160}0", '0']);
+
+    it('finds resource records when the search contains a dotted capital `İ`', function (): void {
+        $matchingPost = Post::factory()->create(['title' => 'İstanbul gezisi']);
+        Post::factory()->create(['title' => 'Ankara gezisi']);
+
+        expect(PostResource::getGlobalSearchResults('İstanbul')->pluck('title')->all())->toBe([$matchingPost->title]);
+    });
 
     it('can retrieve results via custom search provider', function (): void {
         Filament::getCurrentOrDefaultPanel()->globalSearch(CustomSearchProvider::class);
@@ -209,6 +226,48 @@ describe('search results', function (): void {
 
         expect($categories[0])->toBe('users');
         expect($categories[1])->toBe('posts');
+    });
+
+    it('uses the related database driver when generating a relationship search pattern', function (): void {
+        $parentConnectionName = 'parent-search-test';
+        $relatedConnectionName = 'related-search-test';
+        $defaultConnection = DB::connection();
+
+        DB::extend('parent-search-test', fn (array $configuration): ParentSearchTestConnection => new ParentSearchTestConnection(
+            $defaultConnection->getPdo(),
+            $defaultConnection->getDatabaseName(),
+            $defaultConnection->getTablePrefix(),
+            $configuration,
+        ));
+
+        DB::extend('related-search-test', fn (array $configuration): RelatedSearchTestConnection => new RelatedSearchTestConnection(
+            $defaultConnection->getPdo(),
+            $defaultConnection->getDatabaseName(),
+            $defaultConnection->getTablePrefix(),
+            $configuration,
+        ));
+
+        config()->set("database.connections.{$parentConnectionName}", [
+            'driver' => 'parent-search-test',
+            'database' => $defaultConnection->getDatabaseName(),
+            'prefix' => $defaultConnection->getTablePrefix(),
+        ]);
+        config()->set("database.connections.{$relatedConnectionName}", [
+            'driver' => 'related-search-test',
+            'database' => $defaultConnection->getDatabaseName(),
+            'prefix' => $defaultConnection->getTablePrefix(),
+        ]);
+
+        try {
+            $query = HybridSearchPostResource::applyRelationshipSearch(HybridSearchPost::query(), 'MiXeD%_');
+
+            expect($query->getBindings())->toContain('%MiXeD\\%\\_%');
+        } finally {
+            DB::purge($parentConnectionName);
+            DB::purge($relatedConnectionName);
+            config()->offsetUnset("database.connections.{$parentConnectionName}");
+            config()->offsetUnset("database.connections.{$relatedConnectionName}");
+        }
     });
 
     it('keeps result links and independent actions reachable with the keyboard', function (string $panel): void {
@@ -437,6 +496,52 @@ describe('key bindings', function (): void {
     });
 });
 
+describe('access', function (): void {
+    it('requires access to every ancestor resource to globally search a nested resource', function (string $resource): void {
+        $post = Post::factory()->create();
+
+        Filament::getCurrentOrDefaultPanel()->resources([$resource]);
+
+        expect($resource::canGloballySearch())->toBeTrue();
+
+        livewire(GlobalSearch::class)
+            ->set('search', $post->title)
+            ->assertViewHas('results', static fn (GlobalSearchResults $results): bool => $results->getCategories()->has($resource::getPluralModelLabel()));
+
+        app()->bind(DepartmentPolicy::class . '::viewAny', static fn (): bool => false);
+
+        expect($resource::canGloballySearch())->toBeFalse()
+            ->and(PostResource::canGloballySearch())->toBeTrue();
+
+        livewire(GlobalSearch::class)
+            ->set('search', $post->title)
+            ->assertViewHas('results', static fn (GlobalSearchResults $results): bool => ! $results->getCategories()->has($resource::getPluralModelLabel()));
+    })->with([
+        'parent resource' => [GlobalSearchDepartmentPostResource::class],
+        'grandparent resource' => [GlobalSearchDepartmentPostCommentResource::class],
+    ]);
+
+    it('only globally searches a resource that requires a tenant subscription from pages that check the subscription', function (): void {
+        Filament::getCurrentOrDefaultPanel()
+            ->tenantBillingProvider(new GlobalSearchBillingProvider)
+            ->requiresTenantSubscription();
+
+        Filament::setTenant(Team::factory()->create(), isQuiet: true);
+
+        request()->setRouteResolver(static fn (): Route => (new Route('GET', 'page-without-subscription', []))->middleware('auth'));
+
+        expect(PostResource::canGloballySearch())->toBeFalse();
+
+        request()->setRouteResolver(static fn (): Route => (new Route('GET', 'page-with-subscription', []))->middleware(['auth', GlobalSearchSubscribedMiddleware::class]));
+
+        expect(PostResource::canGloballySearch())->toBeTrue();
+
+        request()->setRouteResolver(static fn (): Route => (new Route('GET', 'page-excluding-subscription', []))->middleware(['auth', GlobalSearchSubscribedMiddleware::class])->withoutMiddleware(GlobalSearchSubscribedMiddleware::class));
+
+        expect(PostResource::canGloballySearch())->toBeFalse();
+    });
+});
+
 describe('`globalSearchResourceOptIn()`', function (): void {
     it('excludes resources without explicit `$isGloballySearchable` when `globalSearchResourceOptIn()` is enabled', function (): void {
         Filament::getCurrentOrDefaultPanel()->globalSearchResourceOptIn();
@@ -488,6 +593,54 @@ class OptedInGlobalSearchResource extends Resource
     }
 }
 
+class GlobalSearchDepartmentPostResource extends Resource
+{
+    protected static ?string $model = Post::class;
+
+    protected static ?string $parentResource = DepartmentResource::class;
+
+    protected static ?string $recordTitleAttribute = 'title';
+
+    protected static ?string $pluralModelLabel = 'department posts';
+
+    protected static ?string $slug = 'global-search-department-posts';
+
+    public static function getGlobalSearchResultUrl(Model $record): ?string
+    {
+        return '#';
+    }
+}
+
+class GlobalSearchDepartmentPostCommentResource extends GlobalSearchDepartmentPostResource
+{
+    protected static ?string $parentResource = GlobalSearchDepartmentPostResource::class;
+
+    protected static ?string $pluralModelLabel = 'department post comments';
+
+    protected static ?string $slug = 'global-search-department-post-comments';
+}
+
+class GlobalSearchBillingProvider implements BillingProvider
+{
+    public function getRouteAction(): string | Closure | array
+    {
+        return static fn (): string => 'billing';
+    }
+
+    public function getSubscribedMiddleware(): string
+    {
+        return GlobalSearchSubscribedMiddleware::class;
+    }
+}
+
+class GlobalSearchSubscribedMiddleware
+{
+    public function handle(Request $request, Closure $next): mixed
+    {
+        return $next($request);
+    }
+}
+
 class CustomSearchProvider implements GlobalSearchProvider
 {
     public function getResults(string $query): ?GlobalSearchResults
@@ -525,5 +678,60 @@ class ActionSearchProvider implements GlobalSearchProvider
             ->category('Empty', [])
             ->category('Invoices', $results->take(1))
             ->category('Archived invoices', $results->skip(1));
+    }
+}
+
+class ParentSearchTestConnection extends SQLiteConnection
+{
+    public function getDriverName()
+    {
+        return 'pgsql';
+    }
+}
+
+class RelatedSearchTestConnection extends SQLiteConnection
+{
+    public function getDriverName()
+    {
+        return 'related-search-test';
+    }
+}
+
+class HybridSearchPost extends Post
+{
+    protected $connection = 'parent-search-test';
+
+    protected $table = 'posts';
+
+    public function author(): BelongsTo
+    {
+        return $this->belongsTo(HybridSearchUser::class, 'author_id');
+    }
+}
+
+class HybridSearchUser extends User
+{
+    protected $connection = 'related-search-test';
+
+    protected $table = 'users';
+}
+
+class HybridSearchPostResource extends Resource
+{
+    protected static ?string $model = HybridSearchPost::class;
+
+    public static function applyRelationshipSearch(Builder $query, string $search): Builder
+    {
+        static::applyGlobalSearchAttributeConstraints($query, $search);
+
+        return $query;
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    public static function getGloballySearchableAttributes(): array
+    {
+        return ['author.name'];
     }
 }

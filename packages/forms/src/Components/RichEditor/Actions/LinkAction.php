@@ -17,7 +17,7 @@ class LinkAction
             ->label(__('filament-forms::components.rich_editor.actions.link.label'))
             ->modalHeading(__('filament-forms::components.rich_editor.actions.link.modal.heading'))
             ->modalWidth(Width::Large)
-            ->fillForm(fn (array $arguments): array => [
+            ->fillForm(static fn (array $arguments): array => [
                 'url' => $arguments['url'] ?? null,
                 'shouldOpenInNewTab' => $arguments['shouldOpenInNewTab'] ?? false,
             ])
@@ -28,7 +28,7 @@ class LinkAction
                 Checkbox::make('shouldOpenInNewTab')
                     ->label(__('filament-forms::components.rich_editor.actions.link.modal.form.should_open_in_new_tab.label')),
             ])
-            ->action(function (array $arguments, array $data, RichEditor $component): void {
+            ->action(static function (array $arguments, array $data, RichEditor $component): void {
                 $isSingleCharacterSelection = ($arguments['editorSelection']['head'] ?? null) === ($arguments['editorSelection']['anchor'] ?? null);
 
                 if (blank($data['url'] ?? null)) {

@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Livewire\Forms\Fields;
 
 use Carbon\Carbon;
@@ -11,6 +13,9 @@ use Filament\Support\Icons\Heroicon;
 
 class DateTimePickerSchema
 {
+    /**
+     * @return array<Group>
+     */
     public static function schema(): array
     {
         return [

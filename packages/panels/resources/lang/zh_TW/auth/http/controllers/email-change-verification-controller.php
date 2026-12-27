@@ -1,8 +1,15 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'notifications' => [
+
+        'rejected' => [
+            'title' => '無法變更電子郵件地址',
+            'body' => '您的電子郵件地址尚未變更，請再試一次。',
+        ],
 
         'unavailable' => [
             'title' => '此電子郵件地址已無法使用。',

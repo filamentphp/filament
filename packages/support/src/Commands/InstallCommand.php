@@ -43,19 +43,16 @@ class InstallCommand extends Command
         return [
             new InputOption(
                 name: 'panels',
-                shortcut: null,
                 mode: InputOption::VALUE_NONE,
                 description: 'Install the panel builder and create the first panel',
             ),
             new InputOption(
                 name: 'scaffold',
-                shortcut: null,
                 mode: InputOption::VALUE_NONE,
                 description: 'Install the Filament packages for use outside of panels, in your Blade or Livewire application',
             ),
             new InputOption(
                 name: 'notifications',
-                shortcut: null,
                 mode: InputOption::VALUE_NONE,
                 description: 'Install the Filament flash notifications into the scaffolded layout file',
             ),
@@ -121,7 +118,7 @@ class InstallCommand extends Command
         ) {
             $layout = $filesystem->get(resource_path('views/layouts/app.blade.php'));
             $layout = (string) str($layout)
-                ->replace('{{ $slot }}', '{{ $slot }}' . PHP_EOL . PHP_EOL . '        @livewire(\'notifications\')');
+                ->replace('{{ $slot }}', '{{ $slot }}' . PHP_EOL . PHP_EOL . "        @livewire('notifications')");
             $filesystem->put(resource_path('views/layouts/app.blade.php'), $layout);
 
             $hasNotifications = true;
@@ -141,7 +138,7 @@ class InstallCommand extends Command
             ->filter(fn (string $package): bool => InstalledVersions::isInstalled("filament/{$package}"))
             ->map(function (string $package) use ($cssDirectory): string {
                 $packageCssPath = $this->getRelativePath(
-                    (string) InstalledVersions::getInstallPath("filament/{$package}") . '/resources/css/index.css',
+                    InstalledVersions::getInstallPath("filament/{$package}") . '/resources/css/index.css',
                     $cssDirectory,
                 );
 
@@ -151,7 +148,7 @@ class InstallCommand extends Command
 
         $paginationViewsPath = $this->escapeCssString(
             $this->getRelativePath(
-                (string) InstalledVersions::getInstallPath('laravel/framework') . '/src/Illuminate/Pagination/resources/views',
+                InstalledVersions::getInstallPath('laravel/framework') . '/src/Illuminate/Pagination/resources/views',
                 $cssDirectory,
             ),
         );

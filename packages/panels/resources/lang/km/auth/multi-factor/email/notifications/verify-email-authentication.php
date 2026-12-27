@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'subject' => 'នេះគឺជាកូដសម្រាប់ចូលរបស់អ្នក',

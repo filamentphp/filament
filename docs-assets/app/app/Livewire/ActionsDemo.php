@@ -22,6 +22,7 @@ use Filament\Support\Enums\Size;
 use Filament\Support\Enums\SlideOverPosition;
 use Filament\Support\Enums\Width;
 use Filament\Support\Icons\Heroicon;
+use Illuminate\Contracts\View\View;
 use Livewire\Component;
 
 class ActionsDemo extends Component implements HasActions, HasSchemas
@@ -135,7 +136,7 @@ class ActionsDemo extends Component implements HasActions, HasSchemas
             ->color('danger')
             ->requiresConfirmation()
             ->modalHeading('Delete post')
-            ->modalDescription('Are you sure you\'d like to delete this post? This cannot be undone.')
+            ->modalDescription("Are you sure you'd like to delete this post? This cannot be undone.")
             ->modalSubmitActionLabel('Yes, delete it')
             ->action(fn () => null);
     }
@@ -439,7 +440,7 @@ class ActionsDemo extends Component implements HasActions, HasSchemas
             ->tooltip('You do not have permission to edit this record.');
     }
 
-    public function render()
+    public function render(): View
     {
         return view('livewire.actions');
     }

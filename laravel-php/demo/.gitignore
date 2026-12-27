@@ -1,0 +1,12 @@
+/.env
+!/.env.example
+/vendor/
+/node_modules/
+/public/build/
+/public/hot
+/bootstrap/cache/*
+!/bootstrap/cache/.gitignore
+/database/*.sqlite*
+/.phpunit.cache/
+/.phpstan.cache/
+/.pint.cache

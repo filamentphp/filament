@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'title' => 'E-posta adresinizi doğrulayın',
@@ -9,7 +11,7 @@ return [
     'actions' => [
 
         'resend_notification' => [
-            'label' => 'Yeniden Gönder',
+            'label' => 'Yeniden gönder',
         ],
 
     ],

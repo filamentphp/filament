@@ -7,6 +7,7 @@ use Filament\Actions\Contracts\HasActions;
 use Filament\Schemas\Concerns\InteractsWithSchemas;
 use Filament\Schemas\Contracts\HasSchemas;
 use Filament\Schemas\Schema;
+use Illuminate\Contracts\View\View;
 use Illuminate\Support\Str;
 use Livewire\Component;
 
@@ -46,7 +47,7 @@ class FieldsDemo extends Component implements HasActions, HasSchemas
             ->components($schemaClass::schema());
     }
 
-    public function render()
+    public function render(): View
     {
         return view('livewire.forms.fields');
     }

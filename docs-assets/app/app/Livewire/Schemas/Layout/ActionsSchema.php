@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Livewire\Schemas\Layout;
 
 use Filament\Actions\Action;
@@ -13,6 +15,9 @@ use Filament\Support\Icons\Heroicon;
 
 class ActionsSchema
 {
+    /**
+     * @return array<Group>
+     */
     public static function schema(): array
     {
         return [

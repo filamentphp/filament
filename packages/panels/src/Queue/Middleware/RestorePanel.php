@@ -102,7 +102,7 @@ abstract class RestorePanel
                 }
             }
 
-            if ($restorationException) {
+            if ($restorationException instanceof Throwable) {
                 throw $restorationException;
             }
         }

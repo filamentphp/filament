@@ -1,6 +1,7 @@
 import { Select } from '../../../../support/resources/js/utilities/select.js'
 
 export default function selectFormComponent({
+    badgeColorClasses,
     canOptionLabelsWrap,
     canSelectPlaceholder,
     clearButtonLabel,
@@ -46,6 +47,7 @@ export default function selectFormComponent({
 
         init() {
             this.select = new Select({
+                badgeColorClasses,
                 canOptionLabelsWrap,
                 canSelectPlaceholder,
                 clearButtonLabel,

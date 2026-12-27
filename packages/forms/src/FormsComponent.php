@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Filament\Forms;
 
 use Filament\Actions\Concerns\InteractsWithActions;

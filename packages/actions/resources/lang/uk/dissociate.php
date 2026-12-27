@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'single' => [
@@ -8,7 +10,7 @@ return [
 
         'modal' => [
 
-            'heading' => 'Відокремлено :label',
+            'heading' => 'Відокремити :label',
 
             'actions' => [
 

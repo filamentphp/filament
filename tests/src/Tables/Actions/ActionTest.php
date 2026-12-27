@@ -2,7 +2,6 @@
 
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
-use Filament\Actions\AttachAction;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\DetachAction;
 use Filament\Actions\Testing\TestAction;
@@ -117,7 +116,7 @@ describe('calling actions', function (): void {
         expect($otherTicket->departments()->pluck('quantity')->all())->toEqual([99]);
     });
 
-    it('can validate an action\'s data', function (): void {
+    it("can validate an action's data", function (): void {
         livewire(PostsTable::class)
             ->callAction(TestAction::make('data')->table(), data: [
                 'payload' => null,
@@ -393,7 +392,7 @@ describe('arguments and halting', function (): void {
                 return $table->recordActions([
                     Action::make('available')
                         ->schema([TextInput::make('title')->required()])
-                        ->{$condition}(static fn (MountedActionArgumentsTable $livewire): bool => in_array($condition, ['visible', 'authorize']) ? $livewire->isAllowed : ! $livewire->isAllowed)
+                        ->{$condition}(static fn (MountedActionArgumentsTable $livewire): bool => in_array($condition, ['visible', 'authorize'], true) ? $livewire->isAllowed : ! $livewire->isAllowed)
                         ->beforeFormFilled(function () use (&$callbacks): void {
                             $callbacks[] = 'beforeFormFilled';
                         })
@@ -649,7 +648,7 @@ describe('arguments and halting', function (): void {
 
                 if ($keyUpdate === 'replace') {
                     $component->assertDispatched('record-key-called', recordKey: $otherRecordKey, title: 'Other');
-                } elseif (in_array($keyUpdate, ['unchanged', 'normalized'])) {
+                } elseif (in_array($keyUpdate, ['unchanged', 'normalized'], true)) {
                     $component->assertDispatched('record-key-called', recordKey: $recordKey, title: 'Original');
                 } else {
                     $component->assertNotDispatched('record-key-before-validation')
@@ -1025,7 +1024,7 @@ describe('arguments and halting', function (): void {
                     $instance->callMountedAction(['temporary' => true]);
                 }
 
-                if (in_array($outcome, ['success', 'cancel'])) {
+                if (in_array($outcome, ['success', 'cancel'], true)) {
                     expect($instance->mountedActions)->toBe([])
                         ->and($action->getArguments())->toBe(['configured' => 'keep', 'preserved' => 'normalized']);
                 } else {
@@ -1226,12 +1225,12 @@ describe('visibility and properties', function (): void {
 
     it('can state whether a table action exists with a given configuration', function (): void {
         livewire(PostsTable::class)
-            ->assertActionExists(TestAction::make('attachMultiple')->table(), fn (AttachAction $action) => $action->isMultiple())
-            ->assertActionDoesNotExist(TestAction::make(AttachAction::class)->table(), fn (AttachAction $action) => $action->isMultiple());
+            ->assertActionExists(TestAction::make('urlInNewTab')->table(), fn (Action $action): bool => $action->shouldOpenUrlInNewTab())
+            ->assertActionDoesNotExist(TestAction::make('urlNotInNewTab')->table(), fn (Action $action): bool => $action->shouldOpenUrlInNewTab());
 
         livewire(PostsTable::class)
-            ->assertTableActionExists('attachMultiple', fn (AttachAction $action) => $action->isMultiple())
-            ->assertTableActionDoesNotExist(AttachAction::class, fn (AttachAction $action) => $action->isMultiple());
+            ->assertTableActionExists('urlInNewTab', fn (Action $action): bool => $action->shouldOpenUrlInNewTab())
+            ->assertTableActionDoesNotExist('urlNotInNewTab', fn (Action $action): bool => $action->shouldOpenUrlInNewTab());
     });
 });
 

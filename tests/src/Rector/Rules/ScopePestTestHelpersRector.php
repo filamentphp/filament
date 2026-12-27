@@ -36,6 +36,9 @@ use Rector\Rector\AbstractRector;
 use Symplify\RuleDocGenerator\ValueObject\CodeSample\CodeSample;
 use Symplify\RuleDocGenerator\ValueObject\RuleDefinition;
 
+/**
+ * @see ScopePestTestHelpersRectorTest
+ */
 class ScopePestTestHelpersRector extends AbstractRector
 {
     private const array CALLBACK_ARGUMENT_POSITIONS = [
@@ -516,7 +519,7 @@ class ScopePestTestHelpersRector extends AbstractRector
                 return true;
             }
 
-            if ($argument->name?->toString() === 'callback' || ($index === $callbackPosition && $argument->name === null)) {
+            if ($argument->name?->toString() === 'callback' || ($index === $callbackPosition && ! $argument->name instanceof Identifier)) {
                 $callback = $argument->value;
 
                 break;
@@ -528,8 +531,8 @@ class ScopePestTestHelpersRector extends AbstractRector
             && ! $callback instanceof String_
             && ! $callback instanceof Array_
             && ! ($callback instanceof FuncCall && $callback->name instanceof Name && $callback->isFirstClassCallable())
-            && ! ($callback instanceof StaticCall && $callback->isFirstClassCallable())
-            && ! ($callback instanceof MethodCall && $callback->isFirstClassCallable());
+            && (! $callback instanceof StaticCall || ! $callback->isFirstClassCallable())
+            && (! $callback instanceof MethodCall || ! $callback->isFirstClassCallable());
     }
 
     private function stringMatchesHelperName(string $value, string $helperName): bool

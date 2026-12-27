@@ -1,0 +1,49 @@
+{
+    "name": "@filament-hq/ui",
+    "version": "0.0.0",
+    "private": true,
+    "description": "Filament's shared source frontend",
+    "license": "MIT",
+    "type": "module",
+    "scripts": {
+        "lint": "vp lint && npm run lint:css",
+        "lint:fix": "vp lint --fix && npm run lint:css -- --fix",
+        "lint:css": "stylelint --config stylelint.config.js 'core/**/*.css' '../laravel-*/demo/resources/css/**/*.css'",
+        "types:check": "tsc --noEmit"
+    },
+    "files": [
+        "core",
+        "react"
+    ],
+    "sideEffects": [
+        "**/*.css"
+    ],
+    "exports": {
+        "./components.css": "./core/components.css",
+        "./pages": "./react/pages.ts",
+        "./react": "./react/index.ts",
+        "./reverb": "./react/reverb.ts",
+        "./theme.css": "./core/theme.css"
+    },
+    "peerDependencies": {
+        "@inertiajs/react": "^3.8.0",
+        "@ui-sdk/core": "0.1.0-beta.24",
+        "@ui-sdk/react": "0.1.0-beta.24",
+        "dompurify": "^3.5.1",
+        "marked": "^18.4.2",
+        "react": "^19.0.0",
+        "react-dom": "^19.0.0",
+        "tailwindcss": "^4.1.0"
+    },
+    "devDependencies": {
+        "@types/node": "26.6.11",
+        "@types/react": "19.3.3",
+        "@types/react-dom": "19.3.0",
+        "axe-core": "4.14.1",
+        "heroicons": "2.2.0",
+        "pusher-js": "^8.6.0",
+        "stylelint": "18.2.0",
+        "typescript": "7.0.2",
+        "vite-plus": "1.8.0"
+    }
+}

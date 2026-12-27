@@ -203,6 +203,23 @@ public function table(Table $table): Table
 
 Please ensure that any pivot attributes are listed in the `withPivot()` method of the relationship *and* inverse relationship.
 
+### Persisting table state for each owner record
+
+When a relation manager [persists its table state in the user's session](../tables/overview#persisting-the-table-state-in-the-users-session), such as its filters, the same state is restored for every owner record. To remember separate state for each owner record, include its key in the [table identifier](../tables/overview#identifying-tables):
+
+```php
+use Filament\Tables\Table;
+
+public function table(Table $table): Table
+{
+    return $table
+        ->identifier('posts-' . $this->getOwnerRecord()->getKey())
+        ->persistFiltersInSession();
+}
+```
+
+Each owner record the user visits stores its own state, so the session grows with the number of records visited. The identifier also renames the pagination query string parameter for each owner record, unless you set a fixed [`queryStringIdentifier()`](../tables/overview#identifying-tables).
+
 ## Creating related records
 
 ### Creating with pivot attributes
@@ -307,7 +324,7 @@ public function table(Table $table): Table
 <AutoScreenshot name="panels/resources/relation-manager-attach" alt="Relation manager attach modal" />
 
 > [!CAUTION]
-> `AssociateAction`, `AttachAction`, `DetachAction`, and `DissociateAction` (and their bulk variants) only check the relation manager's `isReadOnly()` state — they do not consult any model policy method by default. Bulk delete, force-delete, and restore actions use the `deleteAny()`, `forceDeleteAny()`, and `restoreAny()` policy methods (one call for the whole batch) for performance. If you need per-record authorization on a bulk action, call [`authorizeIndividualRecords('ability')`](../tables/actions#authorizing-bulk-actions) on it, accepting the extra query cost.
+> `AssociateAction`, `AttachAction`, `DetachAction`, and `DissociateAction` (and their bulk variants) only check the relation manager's `isReadOnly()` state — they do not consult any model policy method by default. To authorize them in a relation manager or relation page, override its `getAssociateAuthorizationResponse()`, `getAttachAuthorizationResponse()`, `getDetachAuthorizationResponse()`, `getDetachAnyAuthorizationResponse()`, `getDissociateAuthorizationResponse()` or `getDissociateAnyAuthorizationResponse()` method, or use `authorize()` on the action. Bulk delete, force-delete, and restore actions use the `deleteAny()`, `forceDeleteAny()`, and `restoreAny()` policy methods (one call for the whole batch) for performance. If you need per-record authorization on a bulk action, call [`authorizeIndividualRecords('ability')`](../tables/actions#authorizing-bulk-actions) on it, accepting the extra query cost.
 
 ### Preloading the attachment modal select options
 
@@ -350,6 +367,9 @@ use Illuminate\Database\Eloquent\Builder;
 AttachAction::make()
     ->recordSelectOptionsQuery(fn (Builder $query) => $query->whereBelongsTo(auth()->user()))
 ```
+
+> [!NOTE]
+> Group any `orWhere()` conditions inside a `where()` callback so the query's other conditions still apply.
 
 ### Searching the options to attach across multiple columns
 
@@ -418,6 +438,9 @@ public static function configure(Table $table): Table
         ]);
 }
 ```
+
+> [!NOTE]
+> The table identifies records by their primary key, so `tableSelect()` does not support a `BelongsToMany` relationship with a custom related key. Use the default select dropdown for these relationships.
 
 > [!CAUTION]
 > Filtering the table's query (via `modifyQueryUsing()`, filters, or table arguments) is **presentational** — it only affects which records are displayed for selection. It is **not** a security boundary: a user who tampers with the submitted modal state can attach a record that was excluded from the visible table.
@@ -544,6 +567,9 @@ AssociateAction::make()
     ->recordSelectOptionsQuery(fn (Builder $query) => $query->whereBelongsTo(auth()->user()))
 ```
 
+> [!NOTE]
+> Group any `orWhere()` conditions inside a `where()` callback so the query's other conditions still apply.
+
 ### Searching the options to associate across multiple columns
 
 By default, the options available to `AssociateAction` will be searched in the `recordTitleAttribute()` of the table. If you wish to search across multiple columns, you can use the `recordSelectSearchColumns()` method:
@@ -598,7 +624,7 @@ Filament loads Eloquent records into memory before dissociating them for two rea
 - To allow individual records in the collection to be authorized with a model policy before dissociation (using `authorizeIndividualRecords('update')`, for example).
 - To ensure that model events are run when dissociating records, such as the `updating` and `updated` events in a model observer.
 
-If you do not require individual record policy authorization and model events, you can use the `fetchSelectedRecords(false)` method, which will not fetch the records into memory before dissociating them, and instead will dissociate them in a single query:
+If you do not require individual record policy authorization and model events, you can use the `fetchSelectedRecords(false)` method, which will not fetch the records into memory before dissociating them, and instead will dissociate them directly in the database:
 
 ```php
 use Filament\Actions\DissociateBulkAction;
@@ -1132,6 +1158,9 @@ public function table(Table $table): Table
 }
 ```
 
+> [!NOTE]
+> Group any `orWhere()` conditions inside a `where()` callback so the query's other conditions still apply.
+
 If you reuse a resource through [`$relatedResource`](nesting#creating-a-nested-resource) on a relation manager or [relation page](#relation-pages), the table still queries the configured relationship, not the resource's `getEloquentQuery()`. Use `modifyQueryUsing()` to apply any additional record constraints. These constraints determine which records are available; resource authorization methods and model policies determine which operations are allowed.
 
 > [!CAUTION]
@@ -1148,6 +1177,8 @@ If you reuse a resource through [`$relatedResource`](nesting#creating-a-nested-r
 > ```
 >
 > Learn more about scoping the options to [attach](#scoping-the-options-to-attach) or [associate](#scoping-the-options-to-associate).
+>
+> If the pivot table can contain more than one row for the same pair of records, and `modifyQueryUsing()` hides some of them, add a primary `id` column to the pivot table and list it in the `withPivot()` method of the relationship, as you would when [handling duplicates](#handling-duplicates). The same applies to rows hidden by `wherePivot()` when the relationship uses a custom pivot model with `using()`. Without a pivot key, editing or detaching a row updates or deletes every pivot row for that pair of records, including the hidden ones.
 
 ## Customizing the relation manager title
 

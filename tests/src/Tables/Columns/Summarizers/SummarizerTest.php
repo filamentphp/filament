@@ -1,5 +1,6 @@
 <?php
 
+use Filament\Support\Facades\FilamentTimezone;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\Summarizers\Average;
@@ -9,8 +10,10 @@ use Filament\Tables\Columns\Summarizers\Sum;
 use Filament\Tables\Columns\Summarizers\Summarizer;
 use Filament\Tables\Columns\Summarizers\Values;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Table;
 use Filament\Tests\Fixtures\Livewire\PostsTable;
 use Filament\Tests\Fixtures\Models\Post;
+use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\TestCase;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Database\SqlServerConnection;
@@ -48,7 +51,7 @@ describe('`Summarizer` base class', function (): void {
 
     it('can set `using()` callback', function (): void {
         $summarizer = Summarizer::make()
-            ->using(static fn () => 42);
+            ->using(static fn (): int => 42);
 
         expect($summarizer)->toBeInstanceOf(Summarizer::class);
     });
@@ -93,6 +96,23 @@ describe('`Summarizer` base class', function (): void {
             ->and($summarizer->query(Post::query()->orderByDesc('rating')->offset(1)->limit(1))->getState())->toEqual(7)
             ->and($summarizer->query(Post::query()->withGlobalScope('top-rating', static fn ($query) => $query->orderByDesc('rating')->limit(1)))->getState())->toEqual(19);
     });
+
+    it('keeps the decimal places of `numeric()` formatted state with custom separators', function (): void {
+        expect(Summarizer::make()->numeric(decimalSeparator: ',', thousandsSeparator: '.')->formatState(1234.5))->toBe('1.234,5')
+            ->and(Summarizer::make()->numeric(thousandsSeparator: ' ', maxDecimalPlaces: 1)->formatState('1234.56'))->toBe('1 234.6')
+            ->and(Summarizer::make()->numeric(decimalPlaces: 2, decimalSeparator: ',', thousandsSeparator: '.')->formatState(1234.5))->toBe('1.234,50');
+    });
+
+    it('can format `null` state with `html()` or `markdown()`', function (): void {
+        $summarizer = Average::make()->html();
+        TextColumn::make('rating')->summarize($summarizer);
+        $summarizer->query(Post::query());
+
+        expect($summarizer->getState())->toBeNull()
+            ->and($summarizer->formatState($summarizer->getState())->toHtml())->toBeEmpty()
+            ->and(Summarizer::make()->markdown()->formatState(null)->toHtml())->toBeEmpty()
+            ->and(Summarizer::make()->html()->placeholder('No data')->formatState(null)->toHtml())->toBe('No data');
+    });
 });
 
 describe('`Average` summarizer', function (): void {
@@ -111,7 +131,7 @@ describe('`Average` summarizer', function (): void {
 
     it('rejects SQL Server `distinct()` combined with unions or `having()` in a summary query', function (string $method, bool | array $distinct): void {
         $connection = app(SqlServerConnection::class, [
-            'pdo' => static fn () => throw new RuntimeException('No database connection is needed to reject this query.'),
+            'pdo' => static fn (): never => throw new RuntimeException('No database connection is needed to reject this query.'),
         ]);
         $query = $connection->query()->from('amounts')
             ->beforeQuery(static fn (Builder $query): Builder => $query->distinct($distinct));
@@ -122,7 +142,7 @@ describe('`Average` summarizer', function (): void {
             $query->{$method}($connection->query()->from('other_amounts'));
         }
 
-        expect(fn () => Average::make()->summarize($query, 'amount'))
+        expect(fn (): int | float | null => Average::make()->summarize($query, 'amount'))
             ->toThrow(LogicException::class, 'SQL Server average summaries do not support combining distinct()');
     })->with(['union', 'unionAll', 'having'])->with([[true], [['amount']]]);
 });
@@ -199,6 +219,26 @@ describe('`Count` summarizer', function (): void {
             ->and($document->getElementsByTagName('svg'))->toHaveCount(0)
             ->and(trim($document->textContent))->toBe('');
     })->with([null, false, '', ' ']);
+
+    it('keeps later relationship summaries in the same row within the table query after `icons()`', function (): void {
+        $listedPost = Post::factory()
+            ->for(User::factory()->state(['email' => 'listed@example.com']), 'author')
+            ->create(['is_published' => true]);
+        Post::factory()
+            ->for(User::factory()->state(['email' => 'excluded@example.com']), 'author')
+            ->create(['is_published' => true]);
+
+        $table = livewire(PostsTable::class)->instance()->getTable();
+        $query = Post::query()->whereKey($listedPost);
+
+        $iconCount = Count::make()->icons();
+        IconColumn::make('is_published')->boolean()->table($table)->summarize($iconCount);
+        $values = Values::make();
+        TextColumn::make('author.email')->table($table)->summarize($values);
+
+        expect($iconCount->query($query)->getState())->toHaveCount(1)
+            ->and($values->query($query)->getState())->toBe(['listed@example.com']);
+    });
 });
 
 describe('`Range` summarizer', function (): void {
@@ -285,6 +325,70 @@ describe('`Range` summarizer', function (): void {
             ->and(Range::make()->limit(2, null)->formatState(['ééé', '界界']))
             ->toBe(['éé', '界']);
     });
+
+    it('can override the timezone of `minimalDateTimeDifference()`', function (string $method, bool $usesClosure): void {
+        FilamentTimezone::set('America/New_York');
+
+        $range = Range::make()->minimalDateTimeDifference(
+            timezone: $usesClosure ? static fn (): string => 'Pacific/Auckland' : 'Pacific/Auckland',
+        );
+
+        $column = TextColumn::make('published_at')
+            ->table(livewire(PostsTable::class)->instance()->getTable())
+            ->summarize($range);
+
+        if ($method === 'timezone') {
+            $column->dateTime()->timezone('Pacific/Auckland');
+        } else {
+            $column->dateTime(timezone: 'Pacific/Auckland');
+        }
+
+        expect($column->formatState('2024-01-01 23:30:00'))->toBe('Jan 2, 2024 12:30:00')
+            ->and($range->formatState(['2024-01-01 23:30:00', '2024-01-01 23:45:00']))
+            ->toBe(['Jan 2, 2024 12:30:00', 'Jan 2, 2024 12:45:00']);
+    })->with(['timezone', 'dateTime'])->with([false, true]);
+
+    it('formats `minimalDateTimeDifference()` in the Filament timezone', function (string $method, bool $usesClosure): void {
+        FilamentTimezone::set('Pacific/Auckland');
+
+        $range = Range::make()->minimalDateTimeDifference(timezone: $usesClosure ? static fn (): ?string => null : null);
+
+        TextColumn::make('published_at')
+            ->{$method}()
+            ->table(livewire(PostsTable::class)->instance()->getTable())
+            ->summarize($range);
+
+        expect($range->formatState(['2024-01-01 10:00:00', '2024-01-01 12:00:00']))
+            ->toBe(['Jan 1, 2024', 'Jan 2, 2024']);
+    })->with([
+        '`dateTime()`' => ['dateTime'],
+        '`time()`' => ['time'],
+    ])->with([false, true]);
+
+    it('does not apply the Filament timezone to date-only ranges', function (): void {
+        FilamentTimezone::set('America/New_York');
+
+        $range = Range::make()->minimalDateTimeDifference();
+
+        TextColumn::make('published_at')
+            ->date()
+            ->table(livewire(PostsTable::class)->instance()->getTable())
+            ->summarize($range);
+
+        expect($range->formatState(['2024-01-01', '2024-01-02']))
+            ->toBe(['Jan 1, 2024', 'Jan 2, 2024']);
+    });
+
+    it('renders date ranges independently of row-dependent column timezones', function (bool $groupsOnly): void {
+        FilamentTimezone::set('Pacific/Auckland');
+
+        Post::factory()->create(['title' => 'Pacific/Auckland', 'is_published' => true, 'published_at' => '2024-01-01 23:30:00']);
+        Post::factory()->create(['title' => 'America/New_York', 'is_published' => true, 'published_at' => '2024-01-01 23:45:00']);
+
+        livewire(TableWithRowDependentRangeTimezones::class, ['groupsOnly' => $groupsOnly])
+            ->assertSee('Jan 2, 2024 12:30:00')
+            ->assertSee('Jan 2, 2024 12:45:00');
+    })->with([false, true]);
 });
 
 describe('`Sum` summarizer', function (): void {
@@ -343,3 +447,23 @@ describe('`Values` summarizer', function (): void {
         expect($summarizer->query(Post::query()->orderByDesc('rating'))->getState())->toBe([19, 7, 2]);
     });
 });
+
+class TableWithRowDependentRangeTimezones extends PostsTable
+{
+    public bool $groupsOnly = false;
+
+    public function table(Table $table): Table
+    {
+        return parent::table($table)
+            ->columns([
+                TextColumn::make('title'),
+                TextColumn::make('published_at')
+                    ->dateTime()
+                    ->timezone(static fn (Post $record, string $state): string => $record->title)
+                    ->summarize(Range::make()->minimalDateTimeDifference()),
+            ])
+            ->groups(['is_published'])
+            ->defaultGroup('is_published')
+            ->groupsOnly($this->groupsOnly);
+    }
+}

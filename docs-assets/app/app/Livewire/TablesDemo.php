@@ -64,6 +64,7 @@ use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Grouping\Group;
 use Filament\Tables\Table;
+use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
 use Livewire\Component;
 use stdClass;
@@ -885,7 +886,7 @@ class TablesDemo extends Component implements HasActions, HasSchemas, HasTable
             'Find out what Filament is and how it can help you build your next project. This comprehensive guide covers all the fundamentals you need to get started with the framework, including forms, tables, actions, and notifications.',
             'Discover the top 5 best features of Filament and how they can help you build your next project. From forms to tables, actions to notifications, learn what makes Filament unique and why thousands of developers choose it for their admin panels.',
             'Learn how to build a great Filament plugin and get it featured in the official plugin directory. We cover best practices for packaging, testing, and distributing your plugins to the community, including versioning and documentation strategies.',
-            'Learn how to customize Filament\'s UI with a theme and make it your own. Covers CSS hooks, color customization, font changes, and creating a cohesive brand experience across your entire admin panel and all of its components.',
+            "Learn how to customize Filament's UI with a theme and make it your own. Covers CSS hooks, color customization, font changes, and creating a cohesive brand experience across your entire admin panel and all of its components.",
             'Discover the latest Filament plugins that were released in August. Includes reviews, installation guides, and tips for integrating them into your existing admin panel setup. Each plugin is evaluated for code quality, documentation, and ease of use.',
         ];
 
@@ -912,7 +913,7 @@ class TablesDemo extends Component implements HasActions, HasSchemas, HasTable
             'Find out what Filament is and how it can help you build your next project. This comprehensive guide covers all the fundamentals you need to get started with the framework, including forms, tables, actions, and notifications.',
             'Discover the top 5 best features of Filament and how they can help you build your next project. From forms to tables, actions to notifications, learn what makes Filament unique and why thousands of developers choose it for their admin panels.',
             'Learn how to build a great Filament plugin and get it featured in the official plugin directory. We cover best practices for packaging, testing, and distributing your plugins to the community, including versioning and documentation strategies.',
-            'Learn how to customize Filament\'s UI with a theme and make it your own. Covers CSS hooks, color customization, font changes, and creating a cohesive brand experience across your entire admin panel and all of its components.',
+            "Learn how to customize Filament's UI with a theme and make it your own. Covers CSS hooks, color customization, font changes, and creating a cohesive brand experience across your entire admin panel and all of its components.",
             'Discover the latest Filament plugins that were released in August. Includes reviews, installation guides, and tips for integrating them into your existing admin panel setup. Each plugin is evaluated for code quality, documentation, and ease of use.',
         ];
 
@@ -1374,7 +1375,7 @@ class TablesDemo extends Component implements HasActions, HasSchemas, HasTable
         return $this->filtersTable($table)
             ->filters([
                 Filter::make('dummy')
-                    ->indicateUsing(fn () => [
+                    ->indicateUsing(fn (): array => [
                         Indicator::make('Posted by administrator')
                             ->removeField('one'),
                         Indicator::make('Less than 1 year old')
@@ -2443,9 +2444,9 @@ class TablesDemo extends Component implements HasActions, HasSchemas, HasTable
                 'updated_at' => '2025-02-18 11:00:00',
             ],
             [
-                'title' => 'Customizing Filament\'s UI with a theme',
+                'title' => "Customizing Filament's UI with a theme",
                 'slug' => 'theme-guide',
-                'description' => 'Learn how to customize Filament\'s UI with a theme and make it your own.',
+                'description' => "Learn how to customize Filament's UI with a theme and make it your own.",
                 'is_featured' => false,
                 'status' => 'reviewing',
                 'author_id' => $authorIds[3],
@@ -2594,7 +2595,7 @@ class TablesDemo extends Component implements HasActions, HasSchemas, HasTable
                     }),
                 TextColumn::make('author.name'),
             ])
-            ->recordClasses(fn (Post $record) => match ($record->status) {
+            ->recordClasses(fn (Post $record): ?string => match ($record->status) {
                 'draft' => '!bg-danger-50 dark:!bg-danger-400/10',
                 'reviewing' => '!bg-warning-50 dark:!bg-warning-400/10',
                 'published' => '!bg-success-50 dark:!bg-success-400/10',
@@ -2726,7 +2727,7 @@ class TablesDemo extends Component implements HasActions, HasSchemas, HasTable
         return $this->{$this->tableConfiguration}($table);
     }
 
-    public function render()
+    public function render(): View
     {
         return view('livewire.tables');
     }

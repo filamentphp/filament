@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Filament\Infolists\Commands\FileGenerators;
 
 use Filament\Infolists\Components\Entry;

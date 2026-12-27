@@ -32,6 +32,10 @@
         @apply w-full flex-1;
     }
 
+    & > .fi-sc-visibility-fieldset {
+        @apply min-w-auto;
+    }
+
     &.fi-from-default {
         @apply items-start;
 

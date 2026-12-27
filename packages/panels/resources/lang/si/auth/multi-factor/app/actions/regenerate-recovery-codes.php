@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'label' => 'ප්‍රතිසාධන කේත යළි උත්පාදනය කරන්න',

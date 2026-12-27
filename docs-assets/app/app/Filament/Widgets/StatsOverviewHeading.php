@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Filament\Widgets;
 
 use Filament\Widgets\StatsOverviewWidget as BaseWidget;
@@ -15,6 +17,9 @@ class StatsOverviewHeading extends BaseWidget
 
     protected ?string $description = 'An overview of some analytics.';
 
+    /**
+     * @return array<Stat>
+     */
     protected function getStats(): array
     {
         return [

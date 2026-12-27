@@ -1,10 +1,14 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'modal' => [
 
         'heading' => 'Сповіщення',
+
+        'unread_label' => 'Непрочитане сповіщення',
 
         'actions' => [
 
@@ -13,14 +17,14 @@ return [
             ],
 
             'mark_all_as_read' => [
-                'label' => 'Позначити як прочитане',
+                'label' => 'Позначити всі як прочитані',
             ],
 
         ],
 
         'empty' => [
-            'heading' => 'Немає повідомлень',
-            'description' => 'Будь ласка, перевірте пізніше',
+            'heading' => 'Немає сповіщень',
+            'description' => 'Перевірте пізніше.',
         ],
 
     ],

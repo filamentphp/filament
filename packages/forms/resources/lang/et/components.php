@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'builder' => [
@@ -284,7 +286,7 @@ return [
             'svg' => [
 
                 'messages' => [
-                    'confirmation' => 'SVG failide muutmine ei ole soovitatav, kuna see võib kvaliteeti halvendada.\n Kas oled kindel, et soovid jätkata?',
+                    'confirmation' => "SVG failide muutmine ei ole soovitatav, kuna see võib kvaliteeti halvendada.\n Kas oled kindel, et soovid jätkata?",
                     'disabled' => 'SVG failide muutmine on keelatud, kuna see võib kvaliteeti halvendada.',
                 ],
 

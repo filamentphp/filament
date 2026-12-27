@@ -1,8 +1,16 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'builder' => [
+
+        'reordering' => [
+            'item' => 'ブロック',
+            'position' => ':label、:count件中:position番目',
+            'moved' => ':labelを:count件中:position番目に移動しました',
+        ],
 
         'actions' => [
 
@@ -27,6 +35,7 @@ return [
                     ],
 
                 ],
+
             ],
 
             'add_between' => [
@@ -50,7 +59,6 @@ return [
             ],
 
             'delete' => [
-
                 'label' => '削除',
             ],
 
@@ -163,6 +171,8 @@ return [
     ],
 
     'file_upload' => [
+
+        'placeholder' => 'アップロードされたファイルはありません',
 
         'actions' => [
 
@@ -294,7 +304,7 @@ return [
             'svg' => [
 
                 'messages' => [
-                    'confirmation' => 'SVGファイルの編集は拡大縮小する際に品質の低下を引き起こす可能性があるため、お勧めしません。\n 続行しますか？',
+                    'confirmation' => "SVGファイルの編集は拡大縮小する際に品質の低下を引き起こす可能性があるため、お勧めしません。\n 続行しますか？",
                     'disabled' => '拡大縮小する際に品質が低下する可能性があるためSVGファイルの編集は無効になっています',
                 ],
 
@@ -314,6 +324,14 @@ return [
 
             'delete' => [
                 'label' => '行を削除',
+            ],
+
+            'move_down' => [
+                'label' => '下に移動',
+            ],
+
+            'move_up' => [
+                'label' => '上に移動',
             ],
 
             'reorder' => [
@@ -344,6 +362,12 @@ return [
                 'label' => '値',
             ],
 
+        ],
+
+        'reordering' => [
+            'row' => '行',
+            'position' => ':label、:count件中:position番目',
+            'moved' => ':labelを:count件中:position番目に移動しました',
         ],
 
     ],
@@ -404,6 +428,12 @@ return [
     ],
 
     'repeater' => [
+
+        'reordering' => [
+            'item' => '項目',
+            'position' => ':label、:count件中:position番目',
+            'moved' => ':labelを:count件中:position番目に移動しました',
+        ],
 
         'columns' => [
 
@@ -831,6 +861,8 @@ return [
             'false' => 'いいえ',
         ],
 
+        'error_message' => '選択肢を読み込めませんでした。もう一度お試しください。',
+
         'loading_message' => '読み込み中...',
 
         'max_items_message' => ':count個のみ選択されてます。',
@@ -840,6 +872,8 @@ return [
         'no_search_results_message' => '検索結果はありませんでした。',
 
         'placeholder' => 'オプションを選択',
+
+        'required_description' => '選択肢を選んでください。',
 
         'searching_message' => '検索中...',
 

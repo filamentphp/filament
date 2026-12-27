@@ -1,0 +1,32 @@
+{
+    "private": true,
+    "type": "module",
+    "description": "Stories for Filament's shared React components",
+    "scripts": {
+        "postinstall": "filament-ui --path ..",
+        "dev": "storybook dev --port 6006 --no-open",
+        "build": "storybook build --output-dir storybook-static",
+        "types:check": "tsc --noEmit"
+    },
+    "dependencies": {
+        "@inertiajs/react": "^3.11.0",
+        "@ui-sdk/core": "0.1.0-beta.24",
+        "@ui-sdk/react": "0.1.0-beta.24",
+        "dompurify": "^3.5.1",
+        "marked": "^18.4.2",
+        "pusher-js": "^8.6.0",
+        "react": "^19.3.1",
+        "react-dom": "^19.3.1"
+    },
+    "devDependencies": {
+        "@filament-hq/ui-vite-plugin": "file:../vite-plugin",
+        "@storybook/react-vite": "^11.0.5",
+        "@tailwindcss/node": "^4.3.5",
+        "@types/react": "19.3.3",
+        "@types/react-dom": "19.3.0",
+        "storybook": "^11.0.5",
+        "tailwindcss": "^4.3.5",
+        "typescript": "7.0.2",
+        "vite": "^8.4.3"
+    }
+}

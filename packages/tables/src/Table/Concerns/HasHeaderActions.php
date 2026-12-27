@@ -37,7 +37,10 @@ trait HasHeaderActions
         // visible. We cannot simply clear it, as the bulk actions defined in the header
         // of the table are also stored in this array, and we do not want to remove them,
         // only the bulk actions that are stored in the `$this->headerActions` array.
-        foreach ($this->headerActions as $existingAction) {
+        $existingActions = $this->headerActions;
+        $this->headerActions = [];
+
+        foreach ($existingActions as $existingAction) {
             if ($existingAction instanceof ActionGroup) {
                 /** @var array<Action> $flatExistingActions */
                 $flatExistingActions = $existingAction->getFlatActions();
@@ -47,8 +50,6 @@ trait HasHeaderActions
                 $this->removeCachedActions([$existingAction]);
             }
         }
-
-        $this->headerActions = [];
 
         $this->pushHeaderActions($actions);
 

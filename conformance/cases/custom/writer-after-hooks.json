@@ -1,0 +1,80 @@
+{
+    "description": "Pending field hooks can replace a writing method at the same key. Only the current, enabled writer can run.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/regressions",
+                "json": {
+                    "component": "writer.tool",
+                    "method": "run",
+                    "state": {
+                        "trigger": "new",
+                        "mode": "original",
+                        "marker": ""
+                    },
+                    "updated": ["trigger"]
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "result": "new",
+                    "state": { "mode": "new", "marker": "new" }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/regressions",
+                "json": {
+                    "component": "writer.tool",
+                    "method": "run",
+                    "state": {
+                        "trigger": "read",
+                        "mode": "original",
+                        "marker": ""
+                    },
+                    "updated": ["trigger"]
+                }
+            },
+            "response": { "status": 404 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/regressions",
+                "json": {
+                    "component": "writer.tool",
+                    "method": "run",
+                    "state": {
+                        "trigger": "missing",
+                        "mode": "original",
+                        "marker": ""
+                    },
+                    "updated": ["trigger"]
+                }
+            },
+            "response": { "status": 404 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/regressions",
+                "json": {
+                    "component": "writer.tool",
+                    "method": "run",
+                    "state": {
+                        "trigger": "disabled",
+                        "mode": "original",
+                        "marker": ""
+                    },
+                    "updated": ["trigger"]
+                }
+            },
+            "response": { "status": 403 }
+        }
+    ]
+}

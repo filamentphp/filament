@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'builder' => [
@@ -302,7 +304,7 @@ return [
             'svg' => [
 
                 'messages' => [
-                    'confirmation' => '不建议编辑 SVG 文件，因为在缩放时可能会导致画质损失。\n 确定要继续吗？',
+                    'confirmation' => "不建议编辑 SVG 文件，因为在缩放时可能会导致画质损失。\n 确定要继续吗？",
                     'disabled' => '已禁用 SVG 编辑，因为在缩放时可能会导致画质损失。',
                 ],
 

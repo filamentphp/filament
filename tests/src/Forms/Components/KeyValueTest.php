@@ -2,12 +2,14 @@
 
 namespace Filament\Tests\Forms\Components;
 
+use Filament\Actions\Action;
 use Filament\Forms\Components\KeyValue;
 use Filament\Schemas\Schema;
 use Filament\Tests\Fixtures\Livewire\Livewire;
 use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\TestCase;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Validation\ValidationException;
 
 use function Filament\Tests\livewire;
 
@@ -60,6 +62,34 @@ describe('`deletable()`', function (): void {
             ->deletable(static fn (): bool => false);
 
         expect($keyValue->isDeletable())->toBeFalse();
+    });
+});
+
+describe('validation', function (): void {
+    it('rejects rows with array keys or values', function (array $state): void {
+        $schema = Schema::make(Livewire::make()->data(['meta' => $state]))
+            ->statePath('data')
+            ->components([
+                KeyValue::make('meta'),
+            ]);
+
+        expect(fn () => $schema->getState())->toThrow(ValidationException::class);
+    })->with([
+        'nested value in a row list' => [[['key' => 'colour', 'value' => ['red']]]],
+        'nested value in the second row' => [[['key' => 'colour', 'value' => 'red'], ['key' => 'size', 'value' => ['large']]]],
+        'nested value in a map' => [['colour' => 'red', 'size' => ['large']]],
+        'nested first value in a map' => [['colour' => ['red'], 'size' => 'large']],
+    ]);
+
+    it('saves scalar rows as a map', function (): void {
+        $state = Schema::make(Livewire::make()->data(['meta' => [['key' => 'colour', 'value' => 'red'], ['key' => 'size', 'value' => null]]]))
+            ->statePath('data')
+            ->components([
+                KeyValue::make('meta'),
+            ])
+            ->getState();
+
+        expect($state)->toBe(['meta' => ['colour' => 'red', 'size' => null]]);
     });
 });
 
@@ -290,11 +320,11 @@ describe('configuration', function (): void {
 describe('action modifiers', function (): void {
     it('can modify add action via `addAction()` callback', function (): void {
         $keyValue = KeyValue::make('meta')
-            ->addAction(static fn ($action) => $action->label('New Row'));
+            ->addAction(static fn (Action $action): Action => $action->label($action->isVisible() ? 'New Row' : 'Locked'));
 
-        $action = $keyValue->getAddAction();
+        Schema::make(Livewire::make())->components([$keyValue])->fill()->toHtml();
 
-        expect($action->getLabel())->toBe('New Row');
+        expect($keyValue->getAction('add')->getLabel())->toBe('New Row');
     });
 
     it('can modify delete action via `deleteAction()` callback', function (): void {
@@ -313,6 +343,17 @@ describe('action modifiers', function (): void {
         $action = $keyValue->getReorderAction();
 
         expect($action->getColor())->toBe('primary');
+    });
+
+    it('uses the current field for shared add action visibility', function (): void {
+        $field = KeyValue::make('meta');
+        $locked = KeyValue::make('locked')->addable(false)
+            ->registerActions([$field->getActions(...)]);
+
+        Schema::make(Livewire::make())->components([$field, $locked])->fill();
+
+        expect($locked->getAction('add')->isVisible())->toBeFalse()
+            ->and($field->getAction('add')->isVisible())->toBeTrue();
     });
 
     it('returns fluent `$this` from `addAction()`', function (): void {
@@ -514,6 +555,7 @@ describe('browser interactions', function (): void {
             ->assertMissing('[data-testid="basic-key-value"] [data-reorder-direction]');
 
         $controls = '[data-testid="reorderable-key-value"] [data-reorder-direction]';
+
         foreach (range(1, 6) as $position) {
             $page->assertAttribute(':nth-match(' . $controls . ', ' . $position . ')', 'tabindex', '-1');
         }

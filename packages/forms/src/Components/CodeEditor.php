@@ -2,7 +2,6 @@
 
 namespace Filament\Forms\Components;
 
-use BackedEnum;
 use Closure;
 use Filament\Forms\Components\CodeEditor\Enums\Language;
 use Filament\Support\Components\Contracts\HasEmbeddedView;
@@ -25,22 +24,7 @@ class CodeEditor extends Field implements HasEmbeddedView
     {
         parent::setUp();
 
-        $this->string();
-    }
-
-    public function mutateStateForValidation(mixed $state): mixed
-    {
-        // `parent::` only converts enums to their value after this, so convert integer-backed enums here.
-        // Custom validation mutations must still receive the original enum.
-        if ((! $this->mutateStateForValidationUsing) && ($state instanceof BackedEnum) && is_int($state->value)) {
-            $state = $state->value;
-        }
-
-        if (is_int($state) || is_float($state)) {
-            $state = (string) $state;
-        }
-
-        return parent::mutateStateForValidation($state);
+        $this->textualState();
     }
 
     public function language(Language | string | Closure | null $language): static

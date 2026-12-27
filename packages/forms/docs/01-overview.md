@@ -55,6 +55,9 @@ use Filament\Forms\Components\TextInput;
 TextInput::make('socials.github_url')
 ```
 
+> [!WARNING]
+> When fields use dot notation to edit keys of an array, such as a JSON column cast to an array, the saved form data only contains the keys of fields that are saved. Keys of fields that are not saved, such as [disabled](#disabling-a-field) or [hidden](#hiding-a-field) fields, and keys with no field, are not included, so updating the model replaces the stored array and removes them. To keep them, merge the form data over the stored array before saving, at each level of nesting that your fields edit, so that the form's values take precedence. You can do this in [`mutateFormDataBeforeSave()`](../resources/editing-records#customizing-data-before-saving) on an Edit page or [`mutateDataUsing()`](../actions/edit#customizing-data-before-saving) on an Edit action. If no field under the array is saved, the array is left out of the form data and its stored value is kept.
+
 ## Validating fields
 
 In Laravel, validation rules are usually defined in arrays like `['required', 'max:255']` or a combined string like `required|max:255`. This is fine if you're exclusively working in the backend with simple form requests. But Filament is also able to give your users frontend validation, so they can fix their mistakes before any backend requests are made.
@@ -212,6 +215,8 @@ Toggle::make('is_admin')
 <UtilityInjection set="formFields">As well as allowing a static value, the `saved()` method also accepts a function to dynamically calculate it. You can inject various utilities into the function as parameters.</UtilityInjection>
 
 The `saved()` option does not override a disabled top-level schema. Calling `getState()` on that schema still validates it, but returns an empty array.
+
+Even when a disabled field is not saved, a skilled user could still change its value in the form's state. If other logic in the form depends on that value, such as another field's validation rules or a [relationship's `condition`](#conditionally-saving-data-to-a-relationship), read it from the record instead. The same applies to [hidden fields](#hiding-a-field).
 
 ### Disabling a field based on the current operation
 
@@ -1360,6 +1365,25 @@ If your schema auto-saves data to the database, like in a [resource](../resource
 > [!NOTE]
 > Even when a field is not saved, it is still validated. To learn more about this behavior, see the [validation](validation#disabling-validation-when-fields-are-not-saved) section.
 
+#### Understanding what is saved
+
+This table shows how each method affects a component:
+
+| Component | State returned from `getState()` | Relationships saved | Validated |
+| --- | --- | --- | --- |
+| No methods | Yes | Yes | Yes |
+| `disabled()` | No | No | Yes |
+| `disabled()->saved()` | Yes | Yes | Yes |
+| `disabled()->saveRelationshipsWhenDisabled()` | No | Yes | Yes |
+| `saved(false)` | No | No | Yes |
+| `hidden()` | No | No | No |
+| `hidden()->saveRelationshipsWhenHidden()` | No | Yes | [No](#saving-relationship-data-when-the-component-is-hidden) |
+
+When you use these methods on a layout component, such as a section, they apply to every component inside it:
+
+- If the layout component is excluded, for example with `disabled()`, `hidden()` or `saved(false)`, or its `schema()` is a disabled or hidden `Schema` object, the components inside it are excluded too, and they can't opt back in with their own methods. To save the relationships inside a disabled `Schema` object, use `saveRelationshipsWhenDisabled()` on the layout component.
+- If the layout component opts in, for example with `disabled()->saved()`, the components inside it are included in the same way as the layout component's row in the table. A component inside it that is disabled, hidden or not saved itself needs its own opt-in.
+
 ### Field rendering
 
 Each time a reactive field is updated, the HTML of the entire Livewire component that the schema belongs to is re-generated and sent to the frontend via a network request. In some cases, this may be overkill, especially if the schema is large and only certain components have changed.
@@ -1771,9 +1795,11 @@ Group::make()
 
 In this example, the customer's name is not `required()`, and the email address is only required when the `name` is filled. The `condition` function is used to check whether the `name` field is filled, and if it is, then the customer will be created / updated. Otherwise, the customer will not be created, or will be deleted if it already exists.
 
+If the `condition` depends on a field that is disabled or hidden, read that value from the record instead, as explained in [disabling a field](#disabling-a-field).
+
 ### Saving relationship data when the component is hidden
 
-By default, if a layout component using `relationship()` is hidden when the form is submitted, Filament skips it entirely — the related record is not created or updated, and any existing record is left untouched. This is usually what you want, since hidden components have no state to save.
+By default, if a layout component using `relationship()` is hidden when the form is submitted, Filament skips it entirely — the related record is not created or updated, and any existing record is left untouched. This is usually what you want.
 
 If you need Filament to save the relationship even when the component is hidden — for example, when its field values are populated by [defaults](#setting-the-default-value-of-a-field) — call `saveRelationshipsWhenHidden()`:
 
@@ -1790,6 +1816,11 @@ Group::make()
             ->default('admin'),
     ])
 ```
+
+`saveRelationshipsWhenHidden()` does not save a component that uses `saved(false)`.
+
+> [!NOTE]
+> `saveRelationshipsWhenHidden()` is intended for state that your application sets, such as defaults. Hidden components are not validated with the rest of the form, so a field that saves a relationship itself, such as a `Select` or `CheckboxList`, is not validated while it is hidden. The fields inside a hidden `relationship()` layout component are validated only when its related record is saved, after the rest of the form, and the user can't see any validation errors there. A hidden component's state is still sent from the browser, so if users should not be able to choose what is saved, check the state before saving, for example in a [lifecycle hook](../resources/editing-records#lifecycle-hooks).
 
 > [!WARNING]
 > Combining `saveRelationshipsWhenHidden()` with a `condition` that returns `false` while the component is hidden will cause any existing related record to be deleted when the form is submitted. If you only want to skip saving when the component is hidden, omit `saveRelationshipsWhenHidden()` and rely on the default behavior instead.

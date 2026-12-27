@@ -14,6 +14,7 @@ use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\Tables\TestCase;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\HtmlString;
 use Livewire\Component;
 use RuntimeException;
@@ -168,6 +169,15 @@ describe('file visibility and existence', function (): void {
     it('can set `checkFileExistence()` with a `Closure`', function (): void {
         expect(ImageColumn::make('avatar')->checkFileExistence(static fn (): bool => false)->shouldCheckFileExistence())->toBeFalse();
     });
+
+    it('returns `null` from `getImageUrl()` for stored paths that the disk cannot resolve', function (string $path): void {
+        Storage::fake('public');
+
+        expect(ImageColumn::make('avatar')->disk('public')->getImageUrl($path))->toBeNull();
+    })->with([
+        'outside the disk root' => '../../outside-the-disk.jpg',
+        'control character' => "avatars/a\x01b.jpg",
+    ]);
 });
 
 describe('dynamic stacking and limits', function (): void {
@@ -260,7 +270,7 @@ describe('rendering and escaping', function (): void {
             ->state(array_fill(0, $imageCount, 'https://example.com/avatar.jpg'))
             ->limit(3)
             ->limitedRemainingText($showRemainingCount)
-            ->limitedRemainingTextTooltip(static fn () => throw new RuntimeException('The hidden count tooltip must not be evaluated.'));
+            ->limitedRemainingTextTooltip(static fn (): never => throw new RuntimeException('The hidden count tooltip must not be evaluated.'));
 
         expect($column->toHtml())->not->toContain('+2');
     })->with([[3, true], [5, false]]);

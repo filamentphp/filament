@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'builder' => [
@@ -240,7 +242,7 @@ return [
             'svg' => [
 
                 'messages' => [
-                    'confirmation' => 'SVG fitxategiak editatzea ez da gomendagarria, eskala aldatzean kalitate-galera eragin dezakeelako.\n Ziur zaude jarraitu nahi duzula?',
+                    'confirmation' => "SVG fitxategiak editatzea ez da gomendagarria, eskala aldatzean kalitate-galera eragin dezakeelako.\n Ziur zaude jarraitu nahi duzula?",
                     'disabled' => 'SVG fitxategiak editatzea desgaituta dago, eskala aldatzean kalitate-galera eragin dezakeelako.',
                 ],
 

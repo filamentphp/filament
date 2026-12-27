@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Filament\Widgets;
 
 use Filament\Support\Icons\Heroicon;
@@ -14,6 +16,9 @@ class DashboardStatsOverview extends BaseWidget
 
     protected static ?int $sort = 0;
 
+    /**
+     * @return array<Stat>
+     */
     protected function getStats(): array
     {
         return [

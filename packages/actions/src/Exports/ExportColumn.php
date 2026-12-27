@@ -44,7 +44,7 @@ class ExportColumn extends Component
         $name ??= static::getDefaultName();
 
         if (blank($name)) {
-            throw new InvalidArgumentException("Export column of class [$exportColumnClass] must have a unique name, passed to the [make()] method.");
+            throw new InvalidArgumentException("Export column of class [{$exportColumnClass}] must have a unique name, passed to the [make()] method.");
         }
 
         $static = app($exportColumnClass, ['name' => $name]);
@@ -130,22 +130,22 @@ class ExportColumn extends Component
     {
         return $query->when(
             filled([$this->getRelationshipToAvg(), $this->getColumnToAvg()]),
-            fn ($query) => $query->withAvg($this->getRelationshipToAvg(), $this->getColumnToAvg())
+            fn ($query) => $query->withAvg($this->getRelationshipToAvg(), $this->getColumnToAvg()),
         )->when(
             filled($this->getRelationshipsToCount()),
-            fn ($query) => $query->withCount(Arr::wrap($this->getRelationshipsToCount()))
+            fn ($query) => $query->withCount(Arr::wrap($this->getRelationshipsToCount())),
         )->when(
             filled($this->getRelationshipsToExistenceCheck()),
-            fn ($query) => $query->withExists(Arr::wrap($this->getRelationshipsToExistenceCheck()))
+            fn ($query) => $query->withExists(Arr::wrap($this->getRelationshipsToExistenceCheck())),
         )->when(
             filled([$this->getRelationshipToMax(), $this->getColumnToMax()]),
-            fn ($query) => $query->withMax($this->getRelationshipToMax(), $this->getColumnToMax())
+            fn ($query) => $query->withMax($this->getRelationshipToMax(), $this->getColumnToMax()),
         )->when(
             filled([$this->getRelationshipToMin(), $this->getColumnToMin()]),
-            fn ($query) => $query->withMin($this->getRelationshipToMin(), $this->getColumnToMin())
+            fn ($query) => $query->withMin($this->getRelationshipToMin(), $this->getColumnToMin()),
         )->when(
             filled([$this->getRelationshipToSum(), $this->getColumnToSum()]),
-            fn ($query) => $query->withSum($this->getRelationshipToSum(), $this->getColumnToSum())
+            fn ($query) => $query->withSum($this->getRelationshipToSum(), $this->getColumnToSum()),
         );
     }
 
@@ -180,7 +180,7 @@ class ExportColumn extends Component
 
         return match ($parameterType) {
             Exporter::class => [$this->getExporter()],
-            Model::class, $record ? $record::class : null => [$record],
+            Model::class, $record instanceof Model ? $record::class : null => [$record],
             default => parent::resolveDefaultClosureDependencyForEvaluationByType($parameterType),
         };
     }

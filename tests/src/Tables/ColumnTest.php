@@ -35,10 +35,13 @@ use Filament\Tests\Fixtures\Models\Team;
 use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\Tables\TestCase;
 use Illuminate\Contracts\View\View;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Livewire\Component;
 use PHPUnit\Framework\AssertionFailedError;
+use PHPUnit\Framework\ExpectationFailedException;
 
 use function Filament\Tests\livewire;
 
@@ -74,6 +77,28 @@ describe('rendering and sorting', function (): void {
             ->assertCanSeeTableRecords($sortedDesc, inOrder: true);
     });
 
+    it('uses the model key to break ties when sorting by a joined table key', function (): void {
+        $authors = User::factory()->count(2)->create();
+        $posts = collect([0, 1, 1, 0])->map(static fn (int $authorIndex): Post => Post::factory()->for($authors[$authorIndex], 'author')->create());
+        Table::configureUsing(static fn (Table $table): Table => $table
+            ->defaultSort(static fn (Builder $query): Builder => $query
+                ->join('users', 'users.id', '=', 'posts.author_id')
+                ->select('posts.*')
+                ->orderByDesc('users.id'), 'desc'));
+
+        livewire(PostsTable::class)
+            ->assertCanSeeTableRecords([$posts[2], $posts[1], $posts[3], $posts[0]], inOrder: true);
+    });
+
+    it('preserves schema-qualified model key sorts on SQL Server', function (): void {
+        $posts = Post::factory()->count(3)->create();
+        Table::configureUsing(static fn (Table $table): Table => $table
+            ->defaultSort(static fn (Builder $query): Builder => $query->orderByDesc('dbo.posts.id')));
+
+        livewire(PostsTable::class)
+            ->assertCanSeeTableRecords($posts->reverse(), inOrder: true);
+    })->skip(fn (): bool => DB::connection()->getDriverName() !== 'sqlsrv', 'SQL Server rejects duplicate key sorts.');
+
     it('can sort records with relationship', function (): void {
         foreach (['Birch', 'Maple', 'Birch', 'Cedar', 'Ash'] as $authorName) {
             Post::factory()->for(User::factory()->state(['name' => $authorName]), 'author')->create();
@@ -84,7 +109,7 @@ describe('rendering and sorting', function (): void {
                 User::query()
                     ->select('name')
                     ->whereColumn('users.id', 'posts.author_id')
-                    ->limit(1)
+                    ->limit(1),
             )
             ->orderBy('posts.id')
             ->get();
@@ -94,7 +119,7 @@ describe('rendering and sorting', function (): void {
                 User::query()
                     ->select('name')
                     ->whereColumn('users.id', 'posts.author_id')
-                    ->limit(1)
+                    ->limit(1),
             )
             ->orderByDesc('posts.id')
             ->get();
@@ -122,7 +147,7 @@ describe('rendering and sorting', function (): void {
                     ->whereColumn('teams.id', 'users.team_id')
                     ->join('users', 'users.team_id', '=', 'teams.id')
                     ->whereColumn('users.id', 'posts.author_id')
-                    ->limit(1)
+                    ->limit(1),
             )
             ->orderBy('posts.id')
             ->get();
@@ -134,7 +159,7 @@ describe('rendering and sorting', function (): void {
                     ->whereColumn('teams.id', 'users.team_id')
                     ->join('users', 'users.team_id', '=', 'teams.id')
                     ->whereColumn('users.id', 'posts.author_id')
-                    ->limit(1)
+                    ->limit(1),
             )
             ->orderByDesc('posts.id')
             ->get();
@@ -204,7 +229,7 @@ describe('rendering and sorting', function (): void {
                 User::query()
                     ->select('json->foo')
                     ->whereColumn('users.id', 'posts.author_id')
-                    ->limit(1)
+                    ->limit(1),
             )
             ->orderBy('posts.id')
             ->get();
@@ -214,7 +239,7 @@ describe('rendering and sorting', function (): void {
                 User::query()
                     ->select('json->foo')
                     ->whereColumn('users.id', 'posts.author_id')
-                    ->limit(1)
+                    ->limit(1),
             )
             ->orderByDesc('posts.id')
             ->get();
@@ -237,7 +262,7 @@ describe('rendering and sorting', function (): void {
                 User::query()
                     ->select('json->bar->baz')
                     ->whereColumn('users.id', 'posts.author_id')
-                    ->limit(1)
+                    ->limit(1),
             )
             ->orderBy('posts.id')
             ->get();
@@ -247,7 +272,7 @@ describe('rendering and sorting', function (): void {
                 User::query()
                     ->select('json->bar->baz')
                     ->whereColumn('users.id', 'posts.author_id')
-                    ->limit(1)
+                    ->limit(1),
             )
             ->orderByDesc('posts.id')
             ->get();
@@ -662,7 +687,7 @@ describe('column properties and assertions', function (): void {
     it('enforces column visibility before mounting or calling an action object', function (bool $isHidden, bool $isGrouped, bool $hasModal): void {
         $post = Post::factory()->create();
 
-        $component = livewire(ColumnActionsTable::class, compact('isHidden', 'isGrouped', 'hasModal'))
+        $component = livewire(ColumnActionsTable::class, ['isHidden' => $isHidden, 'isGrouped' => $isGrouped, 'hasModal' => $hasModal])
             ->call('mountAction', 'column-action', [], ['table' => true, 'recordKey' => $post->getKey()]);
 
         if ($isHidden) {
@@ -993,7 +1018,7 @@ describe('column properties and assertions', function (): void {
         ]);
 
         livewire(PostsTable::class)
-            ->assertTableColumnExists('title2', function (TextColumn $column) {
+            ->assertTableColumnExists('title2', function (TextColumn $column): bool {
                 return $column->isSortable() &&
                     $column->isSearchable() &&
                     $column->getPrefix() == 'published';
@@ -1004,15 +1029,15 @@ describe('column properties and assertions', function (): void {
         ]);
 
         livewire(PostsTable::class)
-            ->assertTableColumnExists('title2', function (TextColumn $column) {
+            ->assertTableColumnExists('title2', function (TextColumn $column): bool {
                 return $column->getPrefix() == 'unpublished';
             }, $unpublishedPost);
 
-        $this->expectException('PHPUnit\Framework\ExpectationFailedException');
+        $this->expectException(ExpectationFailedException::class);
         $this->expectExceptionMessage('Failed asserting that a column with the name [title] and provided configuration exists on the [' . PostsTable::class . '] component');
 
         livewire(PostsTable::class)
-            ->assertTableColumnExists('title', function (TextColumn $column) {
+            ->assertTableColumnExists('title', function (TextColumn $column): bool {
                 return $column->isTime();
             }, $publishedPost);
     });
@@ -1176,17 +1201,17 @@ describe('relationship columns', function (): void {
         // Create posts with those authors (posts table has searchable 'title' column)
         $postByAlice = Post::factory()->create([
             'author_id' => $userAlice->id,
-            'title' => 'Alice\'s Post',
+            'title' => "Alice's Post",
         ]);
 
         $postByBob = Post::factory()->create([
             'author_id' => $userBob->id,
-            'title' => 'Bob\'s Post',
+            'title' => "Bob's Post",
         ]);
 
         $postByCharlie = Post::factory()->create([
             'author_id' => $userCharlie->id,
-            'title' => 'Charlie\'s Post',
+            'title' => "Charlie's Post",
         ]);
 
         livewire(PostsTableWithQualifiedColumns::class)
@@ -1201,7 +1226,7 @@ describe('relationship columns', function (): void {
             Post::factory()->create([
                 'author_id' => User::factory()->has(
                     Profile::factory()->state(['bio' => $bio]),
-                    'profile'
+                    'profile',
                 ),
             ]);
         }
@@ -1213,7 +1238,7 @@ describe('relationship columns', function (): void {
                     ->whereColumn('profiles.user_id', 'users.id')
                     ->join('users', 'users.id', '=', 'profiles.user_id')
                     ->whereColumn('users.id', 'posts.author_id')
-                    ->limit(1)
+                    ->limit(1),
             )
             ->orderBy('posts.id')
             ->get();
@@ -1225,7 +1250,7 @@ describe('relationship columns', function (): void {
                     ->whereColumn('profiles.user_id', 'users.id')
                     ->join('users', 'users.id', '=', 'profiles.user_id')
                     ->whereColumn('users.id', 'posts.author_id')
-                    ->limit(1)
+                    ->limit(1),
             )
             ->orderByDesc('posts.id')
             ->get();
@@ -1244,7 +1269,7 @@ describe('relationship columns', function (): void {
                     Profile::factory()->state([
                         'company_id' => Company::factory()->state(['name' => $companyName]),
                     ]),
-                    'profile'
+                    'profile',
                 ),
             ]);
         }
@@ -1257,7 +1282,7 @@ describe('relationship columns', function (): void {
                     ->join('profiles', 'profiles.company_id', '=', 'companies.id')
                     ->join('users', 'users.id', '=', 'profiles.user_id')
                     ->whereColumn('users.id', 'posts.author_id')
-                    ->limit(1)
+                    ->limit(1),
             )
             ->orderBy('posts.id')
             ->get();
@@ -1270,7 +1295,7 @@ describe('relationship columns', function (): void {
                     ->join('profiles', 'profiles.company_id', '=', 'companies.id')
                     ->join('users', 'users.id', '=', 'profiles.user_id')
                     ->whereColumn('users.id', 'posts.author_id')
-                    ->limit(1)
+                    ->limit(1),
             )
             ->orderByDesc('posts.id')
             ->get();
@@ -1289,7 +1314,7 @@ describe('relationship columns', function (): void {
             Profile::factory()->state([
                 'bio' => $searchBio,
             ]),
-            'profile'
+            'profile',
         )->create();
 
         $matchingPost = Post::factory()->for($matchingUser, 'author')->create();
@@ -1311,7 +1336,7 @@ describe('relationship columns', function (): void {
 
         $matchingUser = User::factory()->has(
             Profile::factory()->for($company, 'company'),
-            'profile'
+            'profile',
         )->create();
 
         $matchingPost = Post::factory()->for($matchingUser, 'author')->create();
@@ -1329,7 +1354,7 @@ describe('relationship columns', function (): void {
             $company = Company::factory()->create(['name' => 'Company ' . chr(65 + $i)]);  // A, B, C, D, E
             User::factory()->has(
                 Profile::factory()->for($company, 'company'),
-                'profile'
+                'profile',
             )->create();
         }
 
@@ -1340,7 +1365,7 @@ describe('relationship columns', function (): void {
                     ->whereColumn('companies.id', 'profiles.company_id')
                     ->join('profiles', 'profiles.company_id', '=', 'companies.id')
                     ->whereColumn('profiles.user_id', 'users.id')
-                    ->limit(1)
+                    ->limit(1),
             )
             ->orderBy('users.id')
             ->get();
@@ -1352,7 +1377,7 @@ describe('relationship columns', function (): void {
                     ->whereColumn('companies.id', 'profiles.company_id')
                     ->join('profiles', 'profiles.company_id', '=', 'companies.id')
                     ->whereColumn('profiles.user_id', 'users.id')
-                    ->limit(1)
+                    ->limit(1),
             )
             ->orderByDesc('users.id')
             ->get();
@@ -1371,9 +1396,9 @@ describe('relationship columns', function (): void {
             User::factory()->has(
                 Profile::factory()->has(
                     Setting::factory()->state(['theme' => $theme]),
-                    'setting'
+                    'setting',
                 ),
-                'profile'
+                'profile',
             )->create();
         }
 
@@ -1384,7 +1409,7 @@ describe('relationship columns', function (): void {
                     ->whereColumn('settings.profile_id', 'profiles.id')
                     ->join('profiles', 'profiles.id', '=', 'settings.profile_id')
                     ->whereColumn('profiles.user_id', 'users.id')
-                    ->limit(1)
+                    ->limit(1),
             )
             ->orderBy('users.id')
             ->get();
@@ -1396,7 +1421,7 @@ describe('relationship columns', function (): void {
                     ->whereColumn('settings.profile_id', 'profiles.id')
                     ->join('profiles', 'profiles.id', '=', 'settings.profile_id')
                     ->whereColumn('profiles.user_id', 'users.id')
-                    ->limit(1)
+                    ->limit(1),
             )
             ->orderByDesc('users.id')
             ->get();
@@ -1415,7 +1440,7 @@ describe('relationship columns', function (): void {
 
         $matchingUser = User::factory()->has(
             Profile::factory()->for($company, 'company'),
-            'profile'
+            'profile',
         )->create();
 
         $nonMatchingUsers = User::factory()->count(3)->create();
@@ -1432,9 +1457,9 @@ describe('relationship columns', function (): void {
         $matchingUser = User::factory()->has(
             Profile::factory()->has(
                 Setting::factory()->state(['theme' => $searchTheme]),
-                'setting'
+                'setting',
             ),
-            'profile'
+            'profile',
         )->create();
 
         $nonMatchingUsers = User::factory()->count(3)->create();
@@ -1463,7 +1488,7 @@ describe('relationship columns', function (): void {
                     ->select('url')
                     ->whereColumn('images.imageable_id', 'users.id')
                     ->where('images.imageable_type', User::class)
-                    ->limit(1)
+                    ->limit(1),
             )
             ->orderBy('users.id')
             ->get();
@@ -1474,7 +1499,7 @@ describe('relationship columns', function (): void {
                     ->select('url')
                     ->whereColumn('images.imageable_id', 'users.id')
                     ->where('images.imageable_type', User::class)
-                    ->limit(1)
+                    ->limit(1),
             )
             ->orderByDesc('users.id')
             ->get();
@@ -1507,7 +1532,7 @@ describe('relationship columns', function (): void {
                     ->where('images.imageable_type', User::class)
                     ->join('users', 'users.id', '=', 'images.imageable_id')
                     ->whereColumn('users.id', 'posts.author_id')
-                    ->limit(1)
+                    ->limit(1),
             )
             ->orderBy('posts.id')
             ->get();
@@ -1520,7 +1545,7 @@ describe('relationship columns', function (): void {
                     ->where('images.imageable_type', User::class)
                     ->join('users', 'users.id', '=', 'images.imageable_id')
                     ->whereColumn('users.id', 'posts.author_id')
-                    ->limit(1)
+                    ->limit(1),
             )
             ->orderByDesc('posts.id')
             ->get();
@@ -1555,7 +1580,7 @@ describe('relationship columns', function (): void {
                     ->join('profiles', 'profiles.id', '=', 'images.imageable_id')
                     ->join('users', 'users.id', '=', 'profiles.user_id')
                     ->whereColumn('users.id', 'posts.author_id')
-                    ->limit(1)
+                    ->limit(1),
             )
             ->orderBy('posts.id')
             ->get();
@@ -1569,7 +1594,7 @@ describe('relationship columns', function (): void {
                     ->join('profiles', 'profiles.id', '=', 'images.imageable_id')
                     ->join('users', 'users.id', '=', 'profiles.user_id')
                     ->whereColumn('users.id', 'posts.author_id')
-                    ->limit(1)
+                    ->limit(1),
             )
             ->orderByDesc('posts.id')
             ->get();
@@ -1664,12 +1689,12 @@ describe('relationship columns', function (): void {
         // Create users with profiles
         $userWithProfile1 = User::factory()->has(
             Profile::factory()->state(['bio' => 'Alpha bio']),
-            'profile'
+            'profile',
         )->create();
 
         $userWithProfile2 = User::factory()->has(
             Profile::factory()->state(['bio' => 'Beta bio']),
-            'profile'
+            'profile',
         )->create();
 
         // Create users without profiles (null relationship)
@@ -1720,7 +1745,7 @@ describe('relationship columns', function (): void {
         // Post with author that has profile
         $userWithProfile = User::factory()->has(
             Profile::factory()->state(['bio' => 'Alpha bio']),
-            'profile'
+            'profile',
         )->create();
         $postWithAuthorAndProfile = Post::factory()->create(['author_id' => $userWithProfile->id]);
 
@@ -1746,14 +1771,14 @@ describe('relationship columns', function (): void {
         $company = Company::factory()->create(['name' => 'Acme Corp']);
         $userWithProfileAndCompany = User::factory()->has(
             Profile::factory()->for($company, 'company'),
-            'profile'
+            'profile',
         )->create();
         $postComplete = Post::factory()->create(['author_id' => $userWithProfileAndCompany->id]);
 
         // Post with author and profile but no company
         $userWithProfileNoCompany = User::factory()->has(
             Profile::factory()->state(['company_id' => null]),
-            'profile'
+            'profile',
         )->create();
         $postNoCompany = Post::factory()->create(['author_id' => $userWithProfileNoCompany->id]);
 
@@ -1817,7 +1842,7 @@ describe('relationship columns', function (): void {
     it('can search records with nullable `HasOne` relationship', function (): void {
         $userWithProfile = User::factory()->has(
             Profile::factory()->state(['bio' => 'Unique bio search']),
-            'profile'
+            'profile',
         )->create();
 
         $userWithoutProfile = User::factory()->create();
@@ -1845,7 +1870,7 @@ describe('relationship columns', function (): void {
                     ->whereColumn('teams.id', 'users.team_id')
                     ->join('users', 'users.team_id', '=', 'teams.id')
                     ->whereColumn('users.id', 'posts.author_id')
-                    ->limit(1)
+                    ->limit(1),
             )
             ->orderBy('posts.id')
             ->get();
@@ -1857,7 +1882,7 @@ describe('relationship columns', function (): void {
                     ->whereColumn('teams.id', 'users.team_id')
                     ->join('users', 'users.team_id', '=', 'teams.id')
                     ->whereColumn('users.id', 'posts.author_id')
-                    ->limit(1)
+                    ->limit(1),
             )
             ->orderByDesc('posts.id')
             ->get();
@@ -1926,7 +1951,7 @@ describe('relationship columns', function (): void {
                     ->join('teams', 'teams.company_id', '=', 'companies.id')
                     ->join('users', 'users.team_id', '=', 'teams.id')
                     ->whereColumn('users.id', 'posts.author_id')
-                    ->limit(1)
+                    ->limit(1),
             )
             ->orderBy('posts.id')
             ->get();
@@ -1939,7 +1964,7 @@ describe('relationship columns', function (): void {
                     ->join('teams', 'teams.company_id', '=', 'companies.id')
                     ->join('users', 'users.team_id', '=', 'teams.id')
                     ->whereColumn('users.id', 'posts.author_id')
-                    ->limit(1)
+                    ->limit(1),
             )
             ->orderByDesc('posts.id')
             ->get();
@@ -2015,7 +2040,7 @@ describe('relationship columns', function (): void {
                     ->join('teams', 'teams.company_id', '=', 'companies.id')
                     ->join('users', 'users.team_id', '=', 'teams.id')
                     ->whereColumn('users.id', 'posts.author_id')
-                    ->limit(1)
+                    ->limit(1),
             )
             ->orderBy('posts.id')
             ->get();
@@ -2028,7 +2053,7 @@ describe('relationship columns', function (): void {
                     ->join('teams', 'teams.company_id', '=', 'companies.id')
                     ->join('users', 'users.team_id', '=', 'teams.id')
                     ->whereColumn('users.id', 'posts.author_id')
-                    ->limit(1)
+                    ->limit(1),
             )
             ->orderByDesc('posts.id')
             ->get();
@@ -2092,9 +2117,9 @@ describe('relationship columns', function (): void {
             User::factory()->has(
                 Profile::factory()->has(
                     Setting::factory()->state(['theme' => $theme]),
-                    'setting'
+                    'setting',
                 ),
-                'profile'
+                'profile',
             )->create();
         }
 
@@ -2104,7 +2129,7 @@ describe('relationship columns', function (): void {
                     ->select('theme')
                     ->join('profiles', 'profiles.id', '=', 'settings.profile_id')
                     ->whereColumn('profiles.user_id', 'users.id')
-                    ->limit(1)
+                    ->limit(1),
             )
             ->orderBy('users.id')
             ->get();
@@ -2115,7 +2140,7 @@ describe('relationship columns', function (): void {
                     ->select('theme')
                     ->join('profiles', 'profiles.id', '=', 'settings.profile_id')
                     ->whereColumn('profiles.user_id', 'users.id')
-                    ->limit(1)
+                    ->limit(1),
             )
             ->orderByDesc('users.id')
             ->get();
@@ -2132,15 +2157,15 @@ describe('relationship columns', function (): void {
         $userWithSetting = User::factory()->has(
             Profile::factory()->has(
                 Setting::factory()->state(['theme' => 'dark']),
-                'setting'
+                'setting',
             ),
-            'profile'
+            'profile',
         )->create();
 
         // User with profile but no setting
         $userWithProfileNoSetting = User::factory()->has(
             Profile::factory(),
-            'profile'
+            'profile',
         )->create();
 
         // User without profile (no setting possible)
@@ -2162,9 +2187,9 @@ describe('relationship columns', function (): void {
         $matchingUser = User::factory()->has(
             Profile::factory()->has(
                 Setting::factory()->state(['theme' => $searchTheme]),
-                'setting'
+                'setting',
             ),
-            'profile'
+            'profile',
         )->create();
 
         $nonMatchingUsers = User::factory()->count(3)->create();
@@ -2182,9 +2207,9 @@ describe('relationship columns', function (): void {
             User::factory()->has(
                 Profile::factory()->has(
                     Setting::factory()->state(['language' => $language]),
-                    'setting'
+                    'setting',
                 ),
-                'profile'
+                'profile',
             )->create();
         }
 
@@ -2194,7 +2219,7 @@ describe('relationship columns', function (): void {
                     ->select('language')
                     ->join('profiles', 'profiles.id', '=', 'settings.profile_id')
                     ->whereColumn('profiles.user_id', 'users.id')
-                    ->limit(1)
+                    ->limit(1),
             )
             ->orderBy('users.id')
             ->get();
@@ -2205,7 +2230,7 @@ describe('relationship columns', function (): void {
                     ->select('language')
                     ->join('profiles', 'profiles.id', '=', 'settings.profile_id')
                     ->whereColumn('profiles.user_id', 'users.id')
-                    ->limit(1)
+                    ->limit(1),
             )
             ->orderByDesc('users.id')
             ->get();
@@ -2223,9 +2248,9 @@ describe('relationship columns', function (): void {
         $matchingUser = User::factory()->has(
             Profile::factory()->has(
                 Setting::factory()->state(['language' => $searchLanguage]),
-                'setting'
+                'setting',
             ),
-            'profile'
+            'profile',
         )->create();
 
         $nonMatchingUsers = User::factory()->count(3)->create();
@@ -2243,9 +2268,9 @@ describe('relationship columns', function (): void {
             $user = User::factory()->has(
                 Profile::factory()->has(
                     Setting::factory()->state(['theme' => $theme]),
-                    'setting'
+                    'setting',
                 ),
-                'profile'
+                'profile',
             )->create();
 
             Post::factory()->create(['author_id' => $user->id]);
@@ -2258,7 +2283,7 @@ describe('relationship columns', function (): void {
                     ->join('profiles', 'profiles.id', '=', 'settings.profile_id')
                     ->join('users', 'users.id', '=', 'profiles.user_id')
                     ->whereColumn('users.id', 'posts.author_id')
-                    ->limit(1)
+                    ->limit(1),
             )
             ->orderBy('posts.id')
             ->get();
@@ -2270,7 +2295,7 @@ describe('relationship columns', function (): void {
                     ->join('profiles', 'profiles.id', '=', 'settings.profile_id')
                     ->join('users', 'users.id', '=', 'profiles.user_id')
                     ->whereColumn('users.id', 'posts.author_id')
-                    ->limit(1)
+                    ->limit(1),
             )
             ->orderByDesc('posts.id')
             ->get();
@@ -2287,16 +2312,16 @@ describe('relationship columns', function (): void {
         $userWithSetting = User::factory()->has(
             Profile::factory()->has(
                 Setting::factory()->state(['theme' => 'dark']),
-                'setting'
+                'setting',
             ),
-            'profile'
+            'profile',
         )->create();
         $postWithSetting = Post::factory()->create(['author_id' => $userWithSetting->id]);
 
         // Post with author with profile but no setting
         $userWithProfileNoSetting = User::factory()->has(
             Profile::factory(),
-            'profile'
+            'profile',
         )->create();
         $postNoSetting = Post::factory()->create(['author_id' => $userWithProfileNoSetting->id]);
 
@@ -2323,9 +2348,9 @@ describe('relationship columns', function (): void {
         $matchingUser = User::factory()->has(
             Profile::factory()->has(
                 Setting::factory()->state(['theme' => $searchTheme]),
-                'setting'
+                'setting',
             ),
-            'profile'
+            'profile',
         )->create();
 
         $matchingPost = Post::factory()->for($matchingUser, 'author')->create();
@@ -2345,9 +2370,9 @@ describe('relationship columns', function (): void {
             User::factory()->has(
                 Profile::factory()->has(
                     Setting::factory()->state(['language_id' => $language->id]),
-                    'setting'
+                    'setting',
                 ),
-                'profile'
+                'profile',
             )->create();
         }
 
@@ -2358,7 +2383,7 @@ describe('relationship columns', function (): void {
                     ->join('settings', 'settings.language_id', '=', 'languages.id')
                     ->join('profiles', 'profiles.id', '=', 'settings.profile_id')
                     ->whereColumn('profiles.user_id', 'users.id')
-                    ->limit(1)
+                    ->limit(1),
             )
             ->orderBy('users.id')
             ->get();
@@ -2370,7 +2395,7 @@ describe('relationship columns', function (): void {
                     ->join('settings', 'settings.language_id', '=', 'languages.id')
                     ->join('profiles', 'profiles.id', '=', 'settings.profile_id')
                     ->whereColumn('profiles.user_id', 'users.id')
-                    ->limit(1)
+                    ->limit(1),
             )
             ->orderByDesc('users.id')
             ->get();
@@ -2388,24 +2413,24 @@ describe('relationship columns', function (): void {
         $userWithLanguage = User::factory()->has(
             Profile::factory()->has(
                 Setting::factory()->state(['language_id' => $language->id]),
-                'setting'
+                'setting',
             ),
-            'profile'
+            'profile',
         )->create();
 
         // User with profile and setting but no language
         $userWithSettingNoLanguage = User::factory()->has(
             Profile::factory()->has(
                 Setting::factory()->state(['language_id' => null]),
-                'setting'
+                'setting',
             ),
-            'profile'
+            'profile',
         )->create();
 
         // User with profile but no setting
         $userWithProfileNoSetting = User::factory()->has(
             Profile::factory(),
-            'profile'
+            'profile',
         )->create();
 
         // User without profile
@@ -2428,9 +2453,9 @@ describe('relationship columns', function (): void {
             $user = User::factory()->has(
                 Profile::factory()->has(
                     Setting::factory()->state(['language_id' => $language->id]),
-                    'setting'
+                    'setting',
                 ),
-                'profile'
+                'profile',
             )->create();
             Post::factory()->create(['author_id' => $user->id]);
         }
@@ -2443,7 +2468,7 @@ describe('relationship columns', function (): void {
                     ->join('profiles', 'profiles.id', '=', 'settings.profile_id')
                     ->join('users', 'users.id', '=', 'profiles.user_id')
                     ->whereColumn('users.id', 'posts.author_id')
-                    ->limit(1)
+                    ->limit(1),
             )
             ->orderBy('posts.id')
             ->get();
@@ -2456,7 +2481,7 @@ describe('relationship columns', function (): void {
                     ->join('profiles', 'profiles.id', '=', 'settings.profile_id')
                     ->join('users', 'users.id', '=', 'profiles.user_id')
                     ->whereColumn('users.id', 'posts.author_id')
-                    ->limit(1)
+                    ->limit(1),
             )
             ->orderByDesc('posts.id')
             ->get();
@@ -2488,7 +2513,7 @@ describe('relationship columns', function (): void {
                     ->select('posts.title')
                     ->whereColumn('posts.author_id', 'users.id')
                     ->where('posts.is_published', true)
-                    ->limit(1)
+                    ->limit(1),
             )
             ->orderBy('users.id')
             ->get();
@@ -2499,7 +2524,7 @@ describe('relationship columns', function (): void {
                     ->select('posts.title')
                     ->whereColumn('posts.author_id', 'users.id')
                     ->where('posts.is_published', true)
-                    ->limit(1)
+                    ->limit(1),
             )
             ->orderByDesc('users.id')
             ->get();
@@ -2520,9 +2545,9 @@ describe('relationship columns', function (): void {
             User::factory()->has(
                 Profile::factory()->has(
                     Setting::factory()->state(['language_id' => $language->id]),
-                    'setting'
+                    'setting',
                 ),
-                'profile'
+                'profile',
             )->create();
         }
 
@@ -2537,7 +2562,7 @@ describe('relationship columns', function (): void {
                     ->join('settings', 'settings.language_id', '=', 'languages.id')
                     ->join('profiles', 'profiles.id', '=', 'settings.profile_id')
                     ->whereColumn('profiles.user_id', 'users.id')
-                    ->limit(1)
+                    ->limit(1),
             )
             ->orderBy('users.id')
             ->get();
@@ -2550,7 +2575,7 @@ describe('relationship columns', function (): void {
                     ->join('settings', 'settings.language_id', '=', 'languages.id')
                     ->join('profiles', 'profiles.id', '=', 'settings.profile_id')
                     ->whereColumn('profiles.user_id', 'users.id')
-                    ->limit(1)
+                    ->limit(1),
             )
             ->orderByDesc('users.id')
             ->get();

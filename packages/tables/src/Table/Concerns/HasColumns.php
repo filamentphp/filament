@@ -59,11 +59,26 @@ trait HasColumns
      */
     public function columns(array $components): static
     {
+        $existingActions = [];
+
+        foreach ($this->columns as $existingColumn) {
+            $existingAction = $existingColumn->getAction();
+
+            if (($existingAction === null) || ($existingAction instanceof Closure)) {
+                continue;
+            }
+
+            $existingActions[] = $existingAction;
+        }
+
         $this->columns = [];
         $this->columnGroups = [];
         $this->columnsLayout = [];
         $this->collapsibleColumnsLayout = null;
         $this->hasColumnsLayout = false;
+
+        $this->removeCachedActions($existingActions);
+
         $this->pushColumns($components);
 
         return $this;

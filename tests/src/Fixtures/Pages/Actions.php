@@ -15,6 +15,9 @@ class Actions extends Page
 {
     protected string $view = 'pages.actions';
 
+    /**
+     * @return array<Action>
+     */
     protected function getHeaderActions(): array
     {
         return [
@@ -335,7 +338,7 @@ class Actions extends Page
                         ->record($record)
                         ->schema([
                             TextInput::make('foo'),
-                        ])
+                        ]),
                 )
                 ->record(fn (array $arguments) => Post::findOrFail($arguments['post_id'])),
             Action::make('enforcementHidden')

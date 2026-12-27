@@ -8,7 +8,6 @@ use Carbon\Exceptions\InvalidFormatException;
 use Closure;
 use DateTime;
 use DateTimeInterface;
-use Filament\Actions\Action;
 use Filament\Schemas\Components\StateCasts\Contracts\StateCast;
 use Filament\Schemas\Components\StateCasts\DateTimeStateCast;
 use Filament\Support\Components\Contracts\HasEmbeddedView;
@@ -24,6 +23,7 @@ use Illuminate\Support\Js;
 use Illuminate\Validation\ValidationRuleParser;
 use Illuminate\Validation\Validator;
 use Illuminate\View\ComponentAttributeBag;
+use Throwable;
 
 class DateTimePicker extends Field implements Contracts\HasAffixes, HasEmbeddedView
 {
@@ -123,11 +123,9 @@ class DateTimePicker extends Field implements Contracts\HasAffixes, HasEmbeddedV
         $defaultFocusedDate = $this->getDefaultFocusedDate();
         $prefixActions = $this->getPrefixActions();
         $prefixIcon = $this->getPrefixIcon();
-        $prefixIconColor = $this->getPrefixIconColor();
         $prefixLabel = $this->getPrefixLabel();
         $suffixActions = $this->getSuffixActions();
         $suffixIcon = $this->getSuffixIcon();
-        $suffixIconColor = $this->getSuffixIconColor();
         $suffixLabel = $this->getSuffixLabel();
         $statePath = $this->getStatePath();
         $placeholder = $this->getPlaceholder();
@@ -141,28 +139,13 @@ class DateTimePicker extends Field implements Contracts\HasAffixes, HasEmbeddedV
 
         if ($isNative && (! $hasDate) && filled($minDate) && filled($maxDate) && ($minDate > $maxDate)) {
             // HTML interprets reversed time limits as an overnight range, unlike server validation.
-            $minDate = $maxDate = null;
+            $minDate = null;
+            $maxDate = null;
         }
 
-        // Mirror the snapshot Blade: the input's inline prefix/suffix classes
-        // are computed against the unfiltered prefix/suffix actions, while the
-        // wrapper Blade filtered actions before computing `$hasPrefix` /
-        // `$hasSuffix` for the prefix/suffix div rendering.
+        // The input's inline prefix/suffix classes count hidden prefix/suffix actions too.
         $hasInlinePrefix = count($prefixActions) || $prefixIcon || filled($prefixLabel);
         $hasInlineSuffix = count($suffixActions) || $suffixIcon || filled($suffixLabel);
-
-        // Filter visible prefix/suffix actions
-        $prefixActions = array_filter(
-            $prefixActions,
-            static fn (Action $action): bool => $action->isVisible(),
-        );
-        $suffixActions = array_filter(
-            $suffixActions,
-            static fn (Action $action): bool => $action->isVisible(),
-        );
-
-        $hasPrefix = count($prefixActions) || $prefixIcon || filled($prefixLabel);
-        $hasSuffix = count($suffixActions) || $suffixIcon || filled($suffixLabel);
 
         $wrapperAttributes = $extraAttributeBag
             ->merge([
@@ -260,9 +243,9 @@ class DateTimePicker extends Field implements Contracts\HasAffixes, HasEmbeddedV
                         <input
                             x-ref="button"
                             <?php if ((! $hasDate) || $isDisabled || $isReadOnly) { ?>
-                                x-on:keydown.enter.prevent.stop="if (<?= Js::from(! ($isDisabled || $isReadOnly)) ?>) { isOpen() ? selectDate() : togglePanelVisibility() }"
+                                x-on:keydown.enter.prevent.stop="if (<?= Js::from(! $isDisabled && ! $isReadOnly) ?>) { isOpen() ? selectDate() : togglePanelVisibility() }"
                             <?php } ?>
-                            <?php if (! ($isDisabled || $isReadOnly)) { ?>
+                            <?php if (! $isDisabled && ! $isReadOnly) { ?>
                                 x-on:click="togglePanelVisibility()"
                                 <?php if ($hasDate) { ?>
                                     x-on:keydown="handleTriggerKeydown($event)"
@@ -385,6 +368,30 @@ class DateTimePicker extends Field implements Contracts\HasAffixes, HasEmbeddedV
         );
     }
 
+    public function mutateStateForValidation(mixed $state): mixed
+    {
+        if (is_string($state) || is_int($state) || is_float($state)) {
+            try {
+                $date = Carbon::parse($state);
+            } catch (Throwable) {
+                $date = null;
+            }
+
+            // The state cast saves the submitted clock time and ignores any time zone offset,
+            // so the date limits must be checked against that clock time. Use the picker's internal
+            // format, since the date rules cannot parse every storage format, such as `d/m/Y`.
+            if (
+                $date instanceof Carbon &&
+                ($date->getTimezone()->getName() !== date_default_timezone_get()) &&
+                ((! $this->hasDate()) || validator(['state' => $state], ['state' => 'date'])->passes())
+            ) {
+                $state = $date->shiftTimezone(date_default_timezone_get())->format($this->getInternalFormat());
+            }
+        }
+
+        return parent::mutateStateForValidation($state);
+    }
+
     /**
      * @return array<StateCast>
      */
@@ -487,7 +494,7 @@ class DateTimePicker extends Field implements Contracts\HasAffixes, HasEmbeddedV
     {
         $this->maxDate = $date;
 
-        $this->rule(static function (DateTimePicker $component) {
+        $this->rule(static function (DateTimePicker $component): string | Closure {
             return $component->getDateLimitValidationRule('before_or_equal', $component->getMaxDate());
         }, static fn (DateTimePicker $component): bool => (bool) $component->getMaxDate());
 
@@ -498,7 +505,7 @@ class DateTimePicker extends Field implements Contracts\HasAffixes, HasEmbeddedV
     {
         $this->minDate = $date;
 
-        $this->rule(static function (DateTimePicker $component) {
+        $this->rule(static function (DateTimePicker $component): string | Closure {
             return $component->getDateLimitValidationRule('after_or_equal', $component->getMinDate());
         }, static fn (DateTimePicker $component): bool => (bool) $component->getMinDate());
 
@@ -604,7 +611,7 @@ class DateTimePicker extends Field implements Contracts\HasAffixes, HasEmbeddedV
      */
     public function withoutDate(bool | Closure $condition = true): static
     {
-        $this->date(fn (DateTimePicker $component): bool => ! $component->evaluate($condition));
+        $this->date(static fn (DateTimePicker $component): bool => ! $component->evaluate($condition));
 
         return $this;
     }
@@ -614,7 +621,7 @@ class DateTimePicker extends Field implements Contracts\HasAffixes, HasEmbeddedV
      */
     public function withoutSeconds(bool | Closure $condition = true): static
     {
-        $this->seconds(fn (DateTimePicker $component): bool => ! $component->evaluate($condition));
+        $this->seconds(static fn (DateTimePicker $component): bool => ! $component->evaluate($condition));
 
         return $this;
     }
@@ -624,7 +631,7 @@ class DateTimePicker extends Field implements Contracts\HasAffixes, HasEmbeddedV
      */
     public function withoutTime(bool | Closure $condition = true): static
     {
-        $this->time(fn (DateTimePicker $component): bool => ! $component->evaluate($condition));
+        $this->time(static fn (DateTimePicker $component): bool => ! $component->evaluate($condition));
 
         return $this;
     }
@@ -889,10 +896,10 @@ class DateTimePicker extends Field implements Contracts\HasAffixes, HasEmbeddedV
             if (! $defaultFocusedDate instanceof CarbonInterface) {
                 try {
                     $defaultFocusedDate = Carbon::createFromFormat($this->getFormat(), (string) $defaultFocusedDate, config('app.timezone'));
-                } catch (InvalidFormatException $exception) {
+                } catch (InvalidFormatException) {
                     try {
                         $defaultFocusedDate = Carbon::parse($defaultFocusedDate, config('app.timezone'));
-                    } catch (InvalidFormatException $exception) {
+                    } catch (InvalidFormatException) {
                         return null;
                     }
                 }

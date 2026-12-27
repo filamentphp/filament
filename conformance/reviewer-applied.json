@@ -1,0 +1,28 @@
+{
+    "record": { "price": 89, "stock": 24 },
+    "suggestion": { "price": "79", "stock": "24" },
+    "laterEdit": { "stock": 30 },
+    "applied": { "price": 79, "stock": 30 },
+    "unchanged": "Change at least one value.",
+    "equivalent": [
+        { "submitted": "", "saved": null },
+        { "submitted": null, "saved": "" },
+        { "submitted": 89.0, "saved": 89 },
+        { "submitted": "89", "saved": "89.00", "numeric": true },
+        { "submitted": "79.5", "saved": "79.50", "numeric": true },
+        { "submitted": "89.00", "saved": 89 }
+    ],
+    "different": [
+        { "submitted": "true", "saved": true },
+        { "submitted": "89", "saved": "89.00" },
+        { "submitted": "79.51", "saved": "79.50", "numeric": true },
+        { "submitted": 123, "saved": "00123" },
+        { "submitted": "00123", "saved": "123" },
+        { "submitted": "9007199254740993", "saved": 9007199254740992 }
+    ],
+    "notifications": {
+        "requestId": "filament:approval-requested",
+        "request": "Approval requested",
+        "apply": "Changes applied"
+    }
+}

@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'label' => 'Eksportujte :label',
@@ -62,12 +64,12 @@ return [
 
         'max_rows' => [
             'title' => 'Eksport je prevelik.',
-            'body' => 'Ne možete eksportovati više od 1 reda odjednom.|Ne možete eksportovati više od :count redova odjednom',
+            'body' => 'Ne možete eksportovati više od :count reda odjednom.|Ne možete eksportovati više od :count reda odjednom.|Ne možete eksportovati više od :count redova odjednom.',
         ],
 
         'started' => [
             'title' => 'Eksport započet',
-            'body' => 'Vaš eksport je započeo i 1 red će se obrađivati u pozadini. Dobit ćete obavijest s linkom za preuzimanje kada bude dovršeno. | Vaš eksport je započeo i :count redova će se obrađivati u pozadini. Dobit ćete obavijest s linkom za preuzimanje kada bude dovršeno.',
+            'body' => 'Vaš eksport je započeo i :count red će se obrađivati u pozadini. Dobit ćete obavijest s linkom za preuzimanje kada bude dovršeno.|Vaš eksport je započeo i :count reda će se obrađivati u pozadini. Dobit ćete obavijest s linkom za preuzimanje kada bude dovršeno.|Vaš eksport je započeo i :count redova će se obrađivati u pozadini. Dobit ćete obavijest s linkom za preuzimanje kada bude dovršeno.',
         ],
 
     ],

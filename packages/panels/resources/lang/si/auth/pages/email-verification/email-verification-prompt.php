@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'title' => 'ඔබගේ විද්‍යුත් තැපැල් ලිපිනය සත්‍යාපනය කරන්න',

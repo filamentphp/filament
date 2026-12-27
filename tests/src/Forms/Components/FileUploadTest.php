@@ -214,7 +214,7 @@ describe('validation', function (): void {
 
         $rules = $field->getValidationRules();
 
-        $stringRules = array_filter($rules, fn ($rule) => is_string($rule));
+        $stringRules = array_filter($rules, is_string(...));
         expect($stringRules)->not->toContain('mimetypes:image/png');
     });
 
@@ -614,6 +614,57 @@ describe('preventing existing file path tampering', function (): void {
         $field->deleteUploadedFile((string) $fileKey);
 
         expect($deletedFiles)->toBe(['uploads/tampered.jpg']);
+    });
+
+    it('fails validation for a non-string path when using `preventFilePathTampering()`', function (mixed $file): void {
+        $user = User::factory()->create(['status' => 'uploads/original.jpg']);
+
+        livewire(TestComponentWithFileUploadRecordPreventingTampering::class, ['record' => $user])
+            ->set('data.status', ['k' => $file])
+            ->call('save')
+            ->assertHasFormErrors(['status']);
+
+        expect($user->refresh()->status)->toBe('uploads/original.jpg');
+    })->with([
+        'integer' => [7],
+        'float' => [1.5],
+        'boolean' => [true],
+    ]);
+
+    it('returns `null` for a non-string path from `getUploadedFiles()` when using `preventFilePathTampering()`', function (): void {
+        Storage::fake('local');
+        Storage::disk('local')->put('7', 'other');
+
+        $user = User::factory()->create(['status' => 'uploads/original.jpg']);
+
+        $component = livewire(TestComponentWithFileUploadRecordPreventingTampering::class, ['record' => $user])
+            ->set('data.status', ['k' => 7])
+            ->instance();
+
+        expect($component->form->getComponents()[0]->getUploadedFiles())->toBe(['k' => null]);
+    });
+
+    it('does not delete a non-string path via `deleteUploadedFile()` when using `preventFilePathTampering()`', function (): void {
+        Storage::fake('local');
+        Storage::disk('local')->put('7', 'other');
+
+        $user = User::factory()->create(['status' => 'uploads/original.jpg']);
+
+        $deletedFiles = [];
+
+        $component = livewire(TestComponentWithFileUploadRecordPreventingTampering::class, ['record' => $user])
+            ->set('data.status', ['k' => 7])
+            ->instance();
+
+        $field = $component->form->getComponents()[0];
+        $field->deleteUploadedFileUsing(function (string $file) use (&$deletedFiles): void {
+            $deletedFiles[] = $file;
+        });
+
+        $field->deleteUploadedFile('k');
+
+        expect($deletedFiles)->toBe([])
+            ->and($field->getRawState())->toHaveKey('k');
     });
 });
 
@@ -1867,6 +1918,59 @@ describe('configuration', function (): void {
             'ancestor save opt-in' => ['ancestor disabled but saved', true],
         ]);
 
+        it('only dehydrates stored file names of files in the upload', function (bool $isMultiple): void {
+            $livewire = Livewire::make();
+            $schema = Schema::make($livewire)
+                ->statePath('data')
+                ->components([
+                    FileUpload::make('attachment')
+                        ->fetchFileInformation(false)
+                        ->multiple($isMultiple)
+                        ->storeFileNamesIn('original_names'),
+                    FileUpload::make('empty')
+                        ->fetchFileInformation(false)
+                        ->multiple($isMultiple)
+                        ->storeFileNamesIn('empty_names'),
+                ])
+                ->fill([
+                    'attachment' => $isMultiple ? ['uploads/report.txt'] : 'uploads/report.txt',
+                    'original_names' => $isMultiple ? ['uploads/report.txt' => 'Report.txt'] : 'Report.txt',
+                ]);
+
+            if ($isMultiple) {
+                $livewire->data['original_names']['uploads/other.txt'] = 'Submitted.txt';
+            }
+
+            $livewire->data['empty_names'] = $isMultiple ? ['uploads/other.txt' => 'Submitted.txt'] : 'Submitted.txt';
+
+            $state = $schema->getState();
+
+            expect($state['original_names'])->toBe($isMultiple ? ['uploads/report.txt' => 'Report.txt'] : 'Report.txt')
+                ->and($state['empty_names'])->toBe($isMultiple ? [] : null);
+        })->with(['single' => false, 'multiple' => true]);
+
+        it('keeps stored file names when `dehydrateStateUsing()` changes the paths', function (bool $isMultiple): void {
+            $livewire = Livewire::make();
+            $schema = Schema::make($livewire)
+                ->statePath('data')
+                ->components([
+                    FileUpload::make('attachment')
+                        ->fetchFileInformation(false)
+                        ->multiple($isMultiple)
+                        ->storeFileNamesIn('original_names')
+                        ->dehydrateStateUsing(static fn (): string => 'changed'),
+                ])
+                ->fill([
+                    'attachment' => $isMultiple ? ['uploads/report.txt'] : 'uploads/report.txt',
+                    'original_names' => $isMultiple ? ['uploads/report.txt' => 'Report.txt'] : 'Report.txt',
+                ]);
+
+            expect($schema->getState())->toBe([
+                'attachment' => 'changed',
+                'original_names' => $isMultiple ? ['uploads/report.txt' => 'Report.txt'] : 'Report.txt',
+            ]);
+        })->with(['single' => false, 'multiple' => true]);
+
         it('dehydrates parent-relative file names only when a state-path ancestor is dehydrated', function (string $configuration, bool $shouldDehydrate): void {
             $group = Group::make([
                 FileUpload::make('attachment')
@@ -1958,7 +2062,7 @@ describe('configuration', function (): void {
         it('includes `maxFiles` rule when `maxFiles()` is set', function (): void {
             $upload = FileUpload::make('files')->maxFiles(5);
             $rules = $upload->getValidationRules();
-            $stringRules = array_filter($rules, fn ($rule) => is_string($rule));
+            $stringRules = array_filter($rules, is_string(...));
 
             expect($stringRules)->toContain('max:5');
         });
@@ -1966,7 +2070,7 @@ describe('configuration', function (): void {
         it('includes `minFiles` rule when `minFiles()` is set', function (): void {
             $upload = FileUpload::make('files')->minFiles(2);
             $rules = $upload->getValidationRules();
-            $stringRules = array_filter($rules, fn ($rule) => is_string($rule));
+            $stringRules = array_filter($rules, is_string(...));
 
             expect($stringRules)->toContain('min:2');
         });
@@ -1974,7 +2078,7 @@ describe('configuration', function (): void {
         it('always includes `array` rule', function (): void {
             $upload = FileUpload::make('files');
             $rules = $upload->getValidationRules();
-            $stringRules = array_filter($rules, fn ($rule) => is_string($rule));
+            $stringRules = array_filter($rules, is_string(...));
 
             expect($stringRules)->toContain('array');
         });
@@ -2439,6 +2543,18 @@ describe('rendering', function (): void {
             ->assertSuccessful();
     });
 
+    it('does not show escaped line breaks in SVG editing confirmation translations', function (): void {
+        foreach (glob(__DIR__ . '/../../../../packages/forms/resources/lang/*/components.php') as $translationFile) {
+            $locale = basename(dirname($translationFile));
+
+            expect(__('filament-forms::components.file_upload.editor.svg.messages.confirmation', [], $locale))
+                ->not->toContain('\\n');
+        }
+
+        expect(__('filament-forms::components.file_upload.editor.svg.messages.confirmation', [], 'en'))
+            ->toContain("\n");
+    });
+
     it('can render with `imageEditorViewportWidth()` and `imageEditorViewportHeight()`', function (): void {
         livewire(RenderFileUploadWithImageEditorViewport::class)
             ->assertSuccessful();
@@ -2498,6 +2614,144 @@ describe('browser rendering', function (): void {
         $page->inDarkMode()
             ->assertNoSmoke()
             ->assertNoAccessibilityIssues();
+    });
+
+    it('only adds files from drops and pastes, not linked URLs', function (): void {
+        $this->actingAs(User::factory()->create());
+
+        $field = '[data-testid="attachment-upload"]';
+
+        $page = visit('/file-upload-browser-test')
+            ->assertVisible("{$field} [data-testid=\"filepond\"]");
+
+        $page->page()->evaluate(<<<'JS'
+            (() => {
+                const field = document.querySelector('[data-testid="attachment-upload"] [data-testid="filepond"]')
+                const { left, top, width, height } = field.getBoundingClientRect()
+                const position = { clientX: left + (width / 2), clientY: top + (height / 2) }
+                const target = document.elementFromPoint(position.clientX, position.clientY)
+
+                const link = new DataTransfer()
+                link.setData('text/uri-list', `${location.origin}/storage/dropped-link.txt`)
+
+                for (const type of ['dragenter', 'dragover', 'drop']) {
+                    target.dispatchEvent(new DragEvent(type, { ...position, dataTransfer: link, bubbles: true, cancelable: true }))
+                }
+
+                const pastedLink = new DataTransfer()
+                pastedLink.setData('text/uri-list', `${location.origin}/storage/pasted-link.txt`)
+                document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: pastedLink, bubbles: true, cancelable: true }))
+
+                const pastedHtml = new DataTransfer()
+                pastedHtml.setData('text/html', `<p>Copied content</p><img src="${location.origin}/storage/pasted-image.txt">`)
+                document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: pastedHtml, bubbles: true, cancelable: true }))
+
+                const pastedFile = new DataTransfer()
+                pastedFile.items.add(new File(['Report'], 'pasted-file.txt', { type: 'text/plain' }))
+                document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: pastedFile, bubbles: true, cancelable: true }))
+            })()
+            JS);
+
+        $page
+            ->assertPresent("{$field} fieldset:has(legend:text-is(\"pasted-file.txt\"))")
+            ->assertNotPresent("{$field} fieldset:has(legend:text-is(\"dropped-link.txt\"))")
+            ->assertNotPresent("{$field} fieldset:has(legend:text-is(\"pasted-link.txt\"))")
+            ->assertNotPresent("{$field} fieldset:has(legend:text-is(\"pasted-image.txt\"))")
+            ->assertScript("performance.getEntriesByType('resource').filter((entry) => entry.name.includes('/storage/')).length", 0)
+            ->assertNoSmoke();
+    });
+
+    it('only gives pasted files to the upload that is focused or under the pointer', function (): void {
+        $this->actingAs(User::factory()->create());
+
+        $attachments = '[data-testid="attachments-upload"]';
+        $cover = '[data-testid="cover-upload"]';
+
+        $page = visit('/file-upload-paste-browser-test')
+            ->assertVisible("{$cover} [data-testid=\"filepond\"]");
+
+        $page->page()->evaluate(<<<'JS'
+            window.pasteFiles = (...names) => {
+                const clipboardData = new DataTransfer()
+
+                for (const name of names) {
+                    clipboardData.items.add(new File(['Report'], name, { type: 'text/plain' }))
+                }
+
+                document.activeElement.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }))
+            }
+            JS);
+
+        $attachmentsPond = $page->page()->locator("{$attachments} [data-testid=\"filepond\"]");
+        $attachmentsPond->hover();
+        $page->page()->evaluate("pasteFiles('pointed.txt')");
+        $page->page()->locator("{$attachments} fieldset:has(legend:text-is(\"pointed.txt\"))")->waitFor();
+        $page->assertNotPresent("{$cover} fieldset:has(legend:text-is(\"pointed.txt\"))");
+
+        $page->page()->locator('[data-testid="caption-input"]')->focus();
+        $page->page()->evaluate("pasteFiles('typing.txt')");
+
+        $page->page()->locator('.fi-header-heading')->click();
+        $page->page()->evaluate("pasteFiles('elsewhere.txt')");
+
+        $page->page()->locator("{$cover} .filepond--browser")->focus();
+        $page->page()->evaluate("pasteFiles('focused.txt')");
+        $page->page()->locator("{$cover} fieldset:has(legend:text-is(\"focused.txt\"))")->waitFor();
+
+        $page
+            ->assertNotPresent("{$attachments} fieldset:has(legend:text-is(\"focused.txt\"))")
+            ->assertNotPresent('fieldset:has(legend:text-is("typing.txt"))')
+            ->assertNotPresent('fieldset:has(legend:text-is("elsewhere.txt"))');
+
+        $page->page()->locator("{$cover} .filepond--browser")->focus();
+        $page->page()->evaluate(<<<'JS'
+            (async () => {
+                const canvas = document.createElement('canvas')
+                canvas.width = 20
+                canvas.height = 20
+
+                const image = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'))
+                const clipboardData = new DataTransfer()
+                clipboardData.items.add(new File([image], 'photo.png', { type: 'image/png' }))
+
+                document.activeElement.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }))
+            })()
+            JS);
+        $editButton = "{$cover} fieldset:has(legend:text-is(\"photo.png\")) .filepond--action-edit-item";
+        $page->page()->locator($editButton)->click();
+        $editor = $page->page()->locator("{$cover} [role=\"dialog\"]");
+        $editor->locator('img[src^="data:"]')->first()->waitFor(['state' => 'attached']);
+        $page->assertPresent("{$cover} [role=\"dialog\"]:focus-within");
+        $page->page()->evaluate("pasteFiles('while-editing.txt')");
+        $editor->getByRole('button', ['name' => 'Cancel', 'exact' => true])->click();
+        $editor->waitFor(['state' => 'hidden']);
+        $page->assertPresent("{$editButton}:focus");
+
+        $page->page()->locator("{$attachments} .filepond--browser")->focus();
+        $page->assertPresent("{$attachments}:focus-within");
+        $page->page()->evaluate("pasteFiles('after-editing.txt')");
+        $page->page()->locator("{$attachments} fieldset:has(legend:text-is(\"after-editing.txt\"))")->waitFor();
+
+        $page
+            ->assertPresent("{$cover} fieldset:has(legend:text-is(\"photo.png\"))")
+            ->assertNotPresent('fieldset:has(legend:text-is("while-editing.txt"))');
+
+        $page->page()->locator('.fi-header-heading')->click();
+        $attachmentsPond->hover();
+        $page->page()->evaluate("pasteFiles('over-limit.txt', 'also-over-limit.txt')");
+        $page->page()->evaluate("pasteFiles('fits.txt')");
+        $page->page()->locator("{$attachments} fieldset:has(legend:text-is(\"fits.txt\"))")->waitFor();
+
+        $page
+            ->assertNotPresent('fieldset:has(legend:text-is("over-limit.txt"))')
+            ->assertNotPresent('fieldset:has(legend:text-is("also-over-limit.txt"))');
+
+        $page->page()->locator('.fi-header-heading')->click();
+        $page->page()->evaluate("document.querySelector('[data-testid=\"attachments-upload\"]').style.display = 'none'");
+        $page->page()->evaluate("pasteFiles('only-shown.txt')");
+        $page->page()->locator("{$cover} fieldset:has(legend:text-is(\"only-shown.txt\"))")->waitFor();
+
+        $page->assertNoSmoke();
     });
 
     it('can remove a stored file through the Alpine scope', function (): void {
@@ -3138,6 +3392,16 @@ describe('state hydration', function (): void {
         expect(array_values($field->getRawState()))->toBe(['uploads/exists.jpg']);
     });
 
+    it('filters out stored paths that the disk cannot resolve', function () use ($makeField): void {
+        Storage::fake('local');
+        Storage::disk('local')->put('uploads/exists.jpg', 'data');
+
+        $field = $makeField(static fn (FileUpload $field) => $field->multiple());
+        $field->getContainer()->fill(['document' => ['uploads/exists.jpg', '../../outside-the-disk.jpg', "uploads/a\x01b.jpg"]]);
+
+        expect(array_values($field->getRawState()))->toBe(['uploads/exists.jpg']);
+    });
+
     it('filters out blank string files', function () use ($makeField): void {
         Storage::fake('local');
         Storage::disk('local')->put('uploads/file.jpg', 'data');
@@ -3171,9 +3435,17 @@ describe('`getUploadedFile()` branches', function (): void {
     it('returns `null` when the file does not exist and `$shouldFetchFileInformation` is true', function () use ($makeField): void {
         Storage::fake('local');
 
-        $field = $makeField(static fn (FileUpload $field) => $field);
+        $field = $makeField(static fn (FileUpload $field): FileUpload => $field);
 
         expect($field->getUploadedFile('uploads/missing.jpg', null))->toBeNull();
+    });
+
+    it('returns `null` when the disk cannot resolve the path and `$shouldFetchFileInformation` is true', function () use ($makeField): void {
+        Storage::fake('local');
+
+        $field = $makeField(static fn (FileUpload $field): FileUpload => $field);
+
+        expect($field->getUploadedFile('../../outside-the-disk.jpg', null))->toBeNull();
     });
 
     it('uses `storedFileNames[$file]` as the display name when the field is multiple', function () use ($makeField): void {
@@ -3194,7 +3466,7 @@ describe('`getUploadedFile()` branches', function (): void {
         Storage::fake('local');
         Storage::disk('local')->put('uploads/abc.jpg', 'data');
 
-        $field = $makeField(static fn (FileUpload $field) => $field);
+        $field = $makeField(static fn (FileUpload $field): FileUpload => $field);
 
         $result = $field->getUploadedFile('uploads/abc.jpg', 'single-name.jpg');
 
@@ -3254,6 +3526,7 @@ describe('`saveUploadedFile()` branches', function (): void {
     it('rejects custom file names outside the configured `directory()` before storing or moving', function (bool $moveFiles) use ($makeField, $makeTemporaryUploadedFile): void {
         $file = $makeTemporaryUploadedFile();
         $diskName = $moveFiles ? 'tmp-for-tests' : 'public';
+
         if (! $moveFiles) {
             Storage::fake($diskName);
         }
@@ -3277,6 +3550,7 @@ describe('`saveUploadedFile()` branches', function (): void {
     it('stores custom file names and normalized descendants beneath `directory()`', function (bool $moveFiles, bool $isRemote, ?string $directory, string $fileName, string $expectedPath) use ($makeField, $makeTemporaryUploadedFile): void {
         $file = $makeTemporaryUploadedFile(content: 'New document', isRemote: $isRemote);
         $diskName = $moveFiles ? 'tmp-for-tests' : 'public';
+
         if (! $moveFiles) {
             Storage::set($diskName, $isRemote ? FakeS3Disk::make() : Storage::fake($diskName));
         }
@@ -3357,7 +3631,7 @@ describe('`saveUploadedFile()` branches', function (): void {
             expect($state['document'])->toBe(['uploads/existing.txt', 'uploads/new-document.txt']);
         } else {
             Storage::disk('public')->assertMissing('uploads/new-document.txt');
-            expect($state)->toBe($isSchemaDisabled ? [] : ['name' => 'Original name', 'document' => ['uploads/existing.txt', $temporaryFile]]);
+            expect($state)->toBe($isSchemaDisabled ? [] : ['name' => 'Original name', 'document' => ['uploads/existing.txt']]);
         }
 
         expect($state['name'] ?? null)->toBe($isSchemaDisabled ? null : 'Original name')
@@ -3453,6 +3727,29 @@ describe('`saveUploadedFile()` branches', function (): void {
                 'mimetype' => 'image/png',
             ])
             ->and(Storage::disk('public')->get($path))->toBe($pngContents);
+    });
+
+    it('stores the server-detected `mimetype` instead of the temporary storage metadata when moving files', function () use ($makeField): void {
+        $temporaryDisk = FakeS3Disk::make();
+        config()->set('filesystems.disks.tmp-for-tests', $temporaryDisk->getConfig());
+        Storage::set('tmp-for-tests', $temporaryDisk);
+
+        $pngContents = UploadedFile::fake()->image('image.png')->getContent();
+        $temporaryFileName = TemporaryUploadedFile::generateHashNameWithOriginalNameEmbedded(UploadedFile::fake()->create('image.png'));
+        Storage::disk('tmp-for-tests')->put("livewire-tmp/{$temporaryFileName}", $pngContents, ['mimetype' => 'text/html']);
+
+        expect(Storage::disk('tmp-for-tests')->mimeType("livewire-tmp/{$temporaryFileName}"))->toBe('text/html');
+
+        $field = $makeField(static fn (FileUpload $field) => $field
+            ->disk('tmp-for-tests')
+            ->directory('uploads')
+            ->moveFiles());
+
+        $path = $field->saveUploadedFile(TemporaryUploadedFile::createFromLivewire($temporaryFileName));
+
+        expect(Storage::disk('tmp-for-tests')->get($path))->toBe($pngContents)
+            ->and(Storage::disk('tmp-for-tests')->mimeType($path))->toBe('image/png')
+            ->and(Storage::disk('tmp-for-tests')->exists("livewire-tmp/{$temporaryFileName}"))->toBeFalse();
     });
 
     it('persists the file to the configured local disk when visibility is `private`', function () use ($makeField, $makeTemporaryUploadedFile): void {

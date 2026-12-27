@@ -8,17 +8,23 @@ use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\MarkdownEditor;
 use Filament\Forms\Components\TableSelect\Livewire\TableSelectLivewireComponent;
 use Filament\Forms\Components\TextInput;
+use Filament\Tables\Columns\Column;
 use Filament\Tables\Columns\ColumnGroup;
+use Filament\Tables\Columns\Layout\Component as ColumnLayoutComponent;
 use Filament\Tables\Columns\Layout\Stack;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\Filter;
 use Filament\Tables\Table;
 use Filament\Tests\Fixtures\Livewire\PostsReorderableTable;
 use Filament\Tests\Fixtures\Models\Post;
+use Filament\Tests\Fixtures\Models\Team;
 use Filament\Tests\Fixtures\Models\User;
+use Filament\Tests\Fixtures\Models\UserWithNativeQueryBuilder;
 use Filament\Tests\Fixtures\Tables\PostsTableWithSessionPersistence;
+use Filament\Tests\Fixtures\Tables\UsersTable;
 use Filament\Tests\TestCase;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 
 use function Filament\Tests\livewire;
 
@@ -105,6 +111,51 @@ it('preserves an unsaved relationship parent on subsequent requests', function (
     ])
         ->set('tableSearch', 'search')
         ->assertSuccessful();
+});
+
+it('excludes attached records using the native relationship without discarding its constraint metadata', function (): void {
+    $team = Team::factory()->create();
+    $otherTeam = Team::factory()->create();
+    $attachedUser = User::factory()->create(['team_id' => $team->getKey()]);
+    $unattachedUser = User::factory()->create(['team_id' => $otherTeam->getKey()]);
+    $hiddenUser = User::factory()->create(['team_id' => $otherTeam->getKey(), 'name' => 'Hidden']);
+
+    Team::resolveRelationUsing('nativeUsers', static fn (Team $team): BelongsToMany => (new class(UserWithNativeQueryBuilder::query(), $team, 'team_user', 'team_id', 'user_id', 'id', 'id') extends BelongsToMany
+    {
+        protected array $parentConstraint;
+
+        public function addConstraints(): void
+        {
+            if (self::$constraints) {
+                $this->query->where('team_id', $this->parent->getKey());
+                $this->parentConstraint = $this->query->getQuery()->wheres[array_key_last($this->query->getQuery()->wheres)];
+            }
+        }
+
+        public function newUnattachedQuery(): Builder
+        {
+            $query = clone $this->query;
+            $constraintIndex = array_search($this->parentConstraint, $query->getQuery()->wheres, strict: true);
+
+            if ($constraintIndex === false) {
+                throw new LogicException('The native relationship constraint is missing.');
+            }
+
+            $query->getQuery()->wheres[$constraintIndex]['operator'] = '!=';
+
+            return $query;
+        }
+    })->where('name', '!=', 'Hidden'));
+
+    livewire(TableSelectLivewireComponent::class, [
+        'record' => $team,
+        'relationshipName' => 'nativeUsers',
+        'shouldIgnoreRelatedRecords' => true,
+        'tableConfiguration' => base64_encode(UsersTable::class),
+        'state' => [],
+    ])
+        ->assertCanSeeTableRecords([$unattachedUser])
+        ->assertCanNotSeeTableRecords([$attachedUser, $hiddenUser]);
 });
 
 describe('selection-only capabilities', function (): void {
@@ -369,6 +420,9 @@ class TableSelectCapabilityConfiguration
             ]);
     }
 
+    /**
+     * @return array<Column | ColumnLayoutComponent | ColumnGroup>
+     */
     protected static function columns(): array
     {
         return [
@@ -384,6 +438,9 @@ class TableSelectCapabilityConfiguration
 
 class TableSelectStackConfiguration extends TableSelectCapabilityConfiguration
 {
+    /**
+     * @return array<Stack>
+     */
     protected static function columns(): array
     {
         return [Stack::make(static fn (): array => parent::columns())->collapsible()];
@@ -392,6 +449,9 @@ class TableSelectStackConfiguration extends TableSelectCapabilityConfiguration
 
 class TableSelectGroupConfiguration extends TableSelectCapabilityConfiguration
 {
+    /**
+     * @return array<ColumnGroup>
+     */
     protected static function columns(): array
     {
         return [ColumnGroup::make('Post', static fn (): array => parent::columns())];

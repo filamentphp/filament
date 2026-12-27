@@ -178,7 +178,7 @@ class AppAuthentication implements MultiFactorAuthenticationProvider
         /** @var HasAppAuthentication $user */
         $user = Filament::auth()->user();
 
-        $secret = $secret ?? $this->getSecret($user);
+        $secret ??= $this->getSecret($user);
 
         if (! $shouldPreventCodeReuse) {
             return $this->google2FA->verifyKey($secret, $code, $this->getCodeWindow());
@@ -214,7 +214,7 @@ class AppAuthentication implements MultiFactorAuthenticationProvider
             if (
                 ($lastAcceptedTimestamp === false)
                 || (($lastAcceptedTimestamp !== null) && ($timestamp <= $lastAcceptedTimestamp))
-                || (($lock !== null) && (! $lock->isOwnedByCurrentProcess()))
+                || (($lock instanceof Lock) && (! $lock->isOwnedByCurrentProcess()))
             ) {
                 return false;
             }
@@ -279,6 +279,11 @@ class AppAuthentication implements MultiFactorAuthenticationProvider
                 return false;
             }
 
+            // Users who set up app authentication on a panel without recovery codes have none to verify.
+            if (blank($lockedUser->getAppAuthenticationRecoveryCodes())) { /** @phpstan-ignore-line */
+                return false;
+            }
+
             $remainingCodes = [];
             $isValid = false;
 
@@ -296,7 +301,7 @@ class AppAuthentication implements MultiFactorAuthenticationProvider
                 return false;
             }
 
-            if (($lock !== null) && (! $lock->isOwnedByCurrentProcess())) {
+            if (($lock instanceof Lock) && (! $lock->isOwnedByCurrentProcess())) {
                 return false;
             }
 

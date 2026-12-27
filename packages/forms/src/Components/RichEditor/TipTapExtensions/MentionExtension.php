@@ -3,6 +3,7 @@
 namespace Filament\Forms\Components\RichEditor\TipTapExtensions;
 
 use DOMElement;
+use DOMNode;
 use Tiptap\Core\Node;
 use Tiptap\Utils\HTML;
 
@@ -30,7 +31,7 @@ class MentionExtension extends Node
     {
         $removeContent = static function (DOMElement $element): array {
             // `mention` nodes are leaves; their display text comes from attributes.
-            while ($element->firstChild !== null) {
+            while ($element->firstChild instanceof DOMNode) {
                 $element->removeChild($element->firstChild);
             }
 
@@ -57,24 +58,24 @@ class MentionExtension extends Node
         return [
             'id' => [
                 'parseHTML' => static fn ($DOMNode) => (($id = $DOMNode->getAttribute('data-id')) === '') ? null : $id,
-                'renderHTML' => fn ($attributes) => ['data-id' => $attributes->id ?? null],
+                'renderHTML' => fn ($attributes): array => ['data-id' => $attributes->id ?? null],
             ],
             'label' => [
                 'parseHTML' => fn ($DOMNode) => $DOMNode->getAttribute('data-label') ?: null,
-                'renderHTML' => fn ($attributes) => ['data-label' => $attributes->label ?? null],
+                'renderHTML' => fn ($attributes): array => ['data-label' => $attributes->label ?? null],
             ],
             'char' => [
                 'parseHTML' => fn ($DOMNode) => $DOMNode->getAttribute('data-char') ?: '@',
-                'renderHTML' => fn ($attributes) => ['data-char' => $attributes->char ?? '@'],
+                'renderHTML' => fn ($attributes): array => ['data-char' => $attributes->char ?? '@'],
             ],
             'href' => [
                 'parseHTML' => fn ($DOMNode) => $DOMNode->getAttribute('href') ?: null,
-                'renderHTML' => fn ($attributes) => ['href' => $attributes->href ?? null],
+                'renderHTML' => fn ($attributes): array => ['href' => $attributes->href ?? null],
             ],
             'extra' => [
                 'default' => null,
                 'parseHTML' => fn ($DOMNode) => null,
-                'renderHTML' => fn ($attributes) => [],
+                'renderHTML' => fn ($attributes): array => [],
                 'rendered' => false,
             ],
         ];

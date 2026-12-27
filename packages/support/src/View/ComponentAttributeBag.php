@@ -275,7 +275,7 @@ class ComponentAttributeBag extends BaseComponentAttributeBag
                     }
                 }
 
-                $parts = array_filter([$defaultValue, $value], fn ($part) => ($part !== '') && ($part !== null));
+                $parts = array_filter([$defaultValue, $value], fn ($part): bool => ($part !== '') && ($part !== null));
 
                 if ($parts !== []) {
                     $result[$key] = implode(' ', array_unique($parts));

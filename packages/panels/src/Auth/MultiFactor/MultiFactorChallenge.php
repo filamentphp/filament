@@ -178,7 +178,21 @@ class MultiFactorChallenge
                 ->statePath($provider->getId())
                 ->when(
                     count($enabledProviders) > 1,
-                    fn (Group $group) => $group->visible(static fn (Get $get): bool => $get('provider') === $provider->getId()),
+                    fn (Group $group) => $group->visible(static function (Get $get) use ($enabledProviders, $provider): bool {
+                        // The picker's `OptionStateCast` turns integer-like provider IDs such as `'2'`
+                        // into integers, so the selection is compared with the ID as a string.
+                        $selectedProviderId = $get->string('provider', isNullable: true);
+
+                        // Security: hidden challenges are not validated, so a challenge is only hidden
+                        // while another enabled provider is selected. A selection that identifies no
+                        // enabled provider, such as a missing picker or a tampered value, keeps every
+                        // challenge visible instead of letting an empty challenge pass.
+                        if (($selectedProviderId === null) || (! array_key_exists($selectedProviderId, $enabledProviders))) {
+                            return true;
+                        }
+
+                        return $selectedProviderId === $provider->getId();
+                    }),
                 ))
             ->all();
     }

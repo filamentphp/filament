@@ -1,0 +1,62 @@
+<?php
+
+namespace Filament\Resources\Concerns;
+
+use Filament\Resources\Pages\Page;
+use Illuminate\Database\Eloquent\Model;
+use LogicException;
+
+trait HasPages
+{
+    /** @var array<string, Page> */
+    protected array $pages = [];
+
+    /** @param array<string, Page> $pages */
+    public function pages(array $pages): static
+    {
+        if ($this->registeredSlug !== null) {
+            throw new LogicException('Set the resource pages before registering it on a panel.');
+        }
+
+        $this->pages = $pages;
+
+        return $this;
+    }
+
+    /** @return array<string, Page> */
+    public function getPages(): array
+    {
+        return $this->pages;
+    }
+
+    public function hasPage(string $name): bool
+    {
+        return isset($this->getPages()[$name]);
+    }
+
+    /** @param array<array-key, mixed> $parameters */
+    public function getUrl(
+        ?string $name = null,
+        array $parameters = [],
+        bool $isAbsolute = true,
+        ?string $panel = null,
+        ?Model $tenant = null,
+    ): string {
+        if ($panel === null) {
+            $current = request()->route('filamentPanel');
+            $panel = is_string($current) && isset($this->panels[$current]) ? $current : null;
+
+            if (($panel === null) && (count($this->panels) === 1)) {
+                $panel = array_key_first($this->panels);
+            }
+        }
+
+        if ($panel === null) {
+            throw new LogicException('Register the resource on a panel and specify the panel when there is more than one.');
+        }
+
+        $registered = $this->panels[$panel] ?? throw new LogicException("This resource is not registered on panel [{$panel}].");
+
+        return $registered->resourcePageUrl($this, $name ?? 'index', $parameters, $isAbsolute, $tenant);
+    }
+}

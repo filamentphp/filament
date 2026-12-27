@@ -79,7 +79,7 @@ class Notification extends ViewComponent implements Arrayable, HasEmbeddedView
 
         return [
             'id' => $this->getId(),
-            'actions' => array_map(fn (Action | ActionGroup $action): array => $action->toArray(), $this->getActions()),
+            'actions' => array_map(fn (Action | ActionGroup $action): array => $action->toArray(), $this->getVisibleActions()),
             'body' => $this->getBody(),
             'color' => $this->getColor(),
             'duration' => $this->getDuration(),
@@ -105,7 +105,7 @@ class Notification extends ViewComponent implements Arrayable, HasEmbeddedView
         // on the child class instead.
         if (
             ($static::class !== self::class) &&
-            (get_called_class() === self::class)
+            (static::class === self::class)
         ) {
             return $static::fromArray($data);
         }
@@ -254,7 +254,7 @@ class Notification extends ViewComponent implements Arrayable, HasEmbeddedView
         return $static;
     }
 
-    public static function assertNotified(Notification | string | null $notification = null): void
+    public static function assertNotified(self | string | null $notification = null): void
     {
         app(NotificationMailbox::class)->flush();
 
@@ -271,7 +271,7 @@ class Notification extends ViewComponent implements Arrayable, HasEmbeddedView
             $expectedNotification = $notifications->first(fn (Notification $mountedNotification): bool => $mountedNotification->title === $notification);
         }
 
-        if ($notification instanceof Notification) {
+        if ($notification instanceof self) {
             $expectedNotificationArray = collect($notification->toArray())->except(['id'])->toArray();
 
             $expectedNotification = $notifications->first(
@@ -290,10 +290,10 @@ class Notification extends ViewComponent implements Arrayable, HasEmbeddedView
 
         Assert::assertNotNull($expectedNotification, 'A notification was not sent');
 
-        if ($notification instanceof Notification) {
+        if ($notification instanceof self) {
             Assert::assertSame(
                 collect($expectedNotification)->except(['id'])->toArray(),
-                collect($notification->toArray())->except(['id'])->toArray()
+                collect($notification->toArray())->except(['id'])->toArray(),
             );
 
             return;
@@ -302,7 +302,7 @@ class Notification extends ViewComponent implements Arrayable, HasEmbeddedView
         Assert::assertSame($expectedNotification->title, $notification);
     }
 
-    public static function assertNotNotified(Notification | string | null $notification = null): void
+    public static function assertNotNotified(self | string | null $notification = null): void
     {
         app(NotificationMailbox::class)->flush();
 
@@ -319,7 +319,7 @@ class Notification extends ViewComponent implements Arrayable, HasEmbeddedView
             $expectedNotification = $notifications->first(fn (Notification $mountedNotification): bool => $mountedNotification->title === $notification);
         }
 
-        if ($notification instanceof Notification) {
+        if ($notification instanceof self) {
             $expectedNotificationArray = collect($notification->toArray())->except(['id'])->toArray();
 
             $expectedNotification = $notifications->first(
@@ -336,21 +336,21 @@ class Notification extends ViewComponent implements Arrayable, HasEmbeddedView
             return;
         }
 
-        if ($notification instanceof Notification) {
+        if ($notification instanceof self) {
             Assert::assertNotSame(
                 collect($expectedNotification)->except(['id'])->toArray(),
                 collect($notification->toArray())->except(['id'])->toArray(),
-                'The notification with the given configuration was sent'
+                'The notification with the given configuration was sent',
             );
 
             return;
         }
 
-        if ($expectedNotification instanceof Notification) {
+        if ($expectedNotification instanceof self) {
             Assert::assertNotSame(
                 $expectedNotification->title,
                 $notification,
-                'The notification with the given title was sent'
+                'The notification with the given title was sent',
             );
         }
     }
@@ -433,7 +433,7 @@ class Notification extends ViewComponent implements Arrayable, HasEmbeddedView
                     </div>
                 <?php } ?>
 
-                <?php if ($actions = $this->getActions()) { ?>
+                <?php if ($actions = $this->getVisibleActions()) { ?>
                     <div class="fi-ac fi-no-notification-actions">
                         <?php foreach ($actions as $action) { ?>
                             <?= $action->toHtml() ?>

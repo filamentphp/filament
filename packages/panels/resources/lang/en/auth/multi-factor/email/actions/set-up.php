@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'label' => 'Set up',
@@ -8,7 +10,7 @@ return [
 
         'heading' => 'Set up email verification codes',
 
-        'description' => 'You\'ll need to enter the 6-digit code we send you by email each time you sign in or perform sensitive actions. Check your email for a 6-digit code to complete the setup.',
+        'description' => "You'll need to enter the 6-digit code we send you by email each time you sign in or perform sensitive actions. Check your email for a 6-digit code to complete the setup.",
 
         'form' => [
 
@@ -27,7 +29,7 @@ return [
                         'notifications' => [
 
                             'resent' => [
-                                'title' => 'We\'ve sent you a new code by email',
+                                'title' => "We've sent you a new code by email",
                             ],
 
                             'throttled' => [

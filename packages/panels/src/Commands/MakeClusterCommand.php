@@ -75,7 +75,6 @@ class MakeClusterCommand extends Command
         return [
             new InputOption(
                 name: 'panel',
-                shortcut: null,
                 mode: InputOption::VALUE_REQUIRED,
                 description: 'The panel to create the cluster in',
             ),
@@ -183,7 +182,7 @@ class MakeClusterCommand extends Command
                 return array_filter($keyedNamespaces, fn (string $namespace): bool => str($namespace)->replace(['\\', '/'], '')->contains($search, ignoreCase: true));
             },
         );
-        $this->clustersDirectory = $directories[array_search($this->clustersNamespace, $namespaces)];
+        $this->clustersDirectory = $directories[array_search($this->clustersNamespace, $namespaces, true)];
     }
 
     protected function configureFqn(): void

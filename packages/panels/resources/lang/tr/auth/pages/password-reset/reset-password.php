@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'title' => 'Şifrenizi sıfırlayın',
@@ -14,7 +16,7 @@ return [
 
         'password' => [
             'label' => 'Şifre',
-            'validation_attribute' => 'password',
+            'validation_attribute' => 'şifre',
         ],
 
         'password_confirmation' => [

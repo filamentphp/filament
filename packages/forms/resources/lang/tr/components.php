@@ -1,8 +1,16 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'builder' => [
+
+        'reordering' => [
+            'item' => 'Blok',
+            'position' => ':label, konum: :position / :count',
+            'moved' => ':label, :position / :count konumuna taşındı',
+        ],
 
         'actions' => [
 
@@ -60,12 +68,12 @@ return [
 
                 'modal' => [
 
-                    'heading' => 'Bloğu Düzenle',
+                    'heading' => 'Bloğu düzenle',
 
                     'actions' => [
 
                         'save' => [
-                            'label' => 'Değişiklikleri Kaydet',
+                            'label' => 'Değişiklikleri kaydet',
                         ],
 
                     ],
@@ -104,6 +112,14 @@ return [
 
         ],
 
+        'block_picker' => [
+
+            'no_search_results_message' => 'Arama kriterlerinize uyan blok yok.',
+
+            'search_prompt' => 'Blok ara',
+
+        ],
+
     ],
 
     'color_picker' => [
@@ -136,6 +152,8 @@ return [
 
     'checkbox_list' => [
 
+        'required_description' => 'En az bir seçenek seçin.',
+
         'actions' => [
 
             'deselect_all' => [
@@ -151,6 +169,8 @@ return [
     ],
 
     'file_upload' => [
+
+        'placeholder' => 'Yüklenmiş dosya yok',
 
         'actions' => [
 
@@ -282,7 +302,7 @@ return [
             'svg' => [
 
                 'messages' => [
-                    'confirmation' => 'SVG dosyalarını düzenleme, ölçeklendirme yaptığınızda kalite kaybına neden olabileceği için tavsiye edilmez.\n Devam etmek istediğinize emin misiniz?',
+                    'confirmation' => "SVG dosyalarını düzenleme, ölçeklendirme yaptığınızda kalite kaybına neden olabileceği için tavsiye edilmez.\n Devam etmek istediğinize emin misiniz?",
                     'disabled' => 'SVG dosyalarını düzenleme, ölçeklendirme yaptığınızda kalite kaybına neden olduğu için engellendi.',
                 ],
 
@@ -302,6 +322,14 @@ return [
 
             'delete' => [
                 'label' => 'Satır sil',
+            ],
+
+            'move_down' => [
+                'label' => 'Aşağı taşı',
+            ],
+
+            'move_up' => [
+                'label' => 'Yukarı taşı',
             ],
 
             'reorder' => [
@@ -332,6 +360,12 @@ return [
                 'label' => 'Değer',
             ],
 
+        ],
+
+        'reordering' => [
+            'row' => 'Satır',
+            'position' => ':label, konum: :position / :count',
+            'moved' => ':label, :position / :count konumuna taşındı',
         ],
 
     ],
@@ -392,6 +426,12 @@ return [
     ],
 
     'repeater' => [
+
+        'reordering' => [
+            'item' => 'Öğe',
+            'position' => ':label, konum: :position / :count',
+            'moved' => ':label, :position / :count konumuna taşındı',
+        ],
 
         'actions' => [
 
@@ -491,6 +531,10 @@ return [
 
                 ],
 
+            ],
+
+            'close_panel' => [
+                'label' => 'Paneli kapat',
             ],
 
             'custom_block' => [
@@ -657,6 +701,28 @@ return [
 
         ],
 
+        'custom_blocks' => [
+
+            'actions' => [
+
+                'delete' => [
+                    'label' => 'Bloğu sil',
+                ],
+
+                'edit' => [
+                    'label' => 'Bloğu düzenle',
+                ],
+
+            ],
+
+            'no_search_results_message' => 'Arama kriterlerinize uyan blok yok.',
+
+            'search_label' => 'Blok ara',
+
+            'search_prompt' => 'Blok ara',
+
+        ],
+
         'file_attachments_accepted_file_types_message' => 'Yüklenen dosyalar şu türlerden olmalıdır: :values.',
 
         'file_attachments_max_size_message' => 'Yüklenen dosyalar :max kilobayttan büyük olmamalıdır.',
@@ -695,7 +761,7 @@ return [
             'h5' => 'Başlık 5',
             'h6' => 'Başlık 6',
             'grid' => 'Grid',
-            'grid_delete' => 'Grid\'i sil',
+            'grid_delete' => "Grid'i sil",
             'highlight' => 'Vurgula',
             'horizontal_rule' => 'Yatay çizgi',
             'italic' => 'Eğik',
@@ -734,6 +800,10 @@ return [
 
         'actions' => [
 
+            'clear' => [
+                'label' => 'Seçimi temizle',
+            ],
+
             'create_option' => [
 
                 'label' => 'Oluştur',
@@ -749,7 +819,7 @@ return [
                         ],
 
                         'create_another' => [
-                            'label' => 'Oluştur & Yeni oluştur',
+                            'label' => 'Oluştur & yeni oluştur',
                         ],
 
                     ],
@@ -778,12 +848,18 @@ return [
 
             ],
 
+            'remove_option' => [
+                'label' => ':label seçeneğini kaldır',
+            ],
+
         ],
 
         'boolean' => [
             'true' => 'Evet',
             'false' => 'Hayır',
         ],
+
+        'error_message' => 'Seçenekler yüklenemedi. Lütfen tekrar deneyin.',
 
         'loading_message' => 'Yükleniyor...',
 
@@ -795,7 +871,11 @@ return [
 
         'placeholder' => 'Bir seçenek seçin',
 
+        'required_description' => 'Bir seçenek seçin.',
+
         'searching_message' => 'Aranıyor...',
+
+        'search_label' => 'Ara',
 
         'search_prompt' => 'Aramak için yazmaya başlayın...',
 
@@ -841,6 +921,8 @@ return [
     ],
 
     'toggle_buttons' => [
+
+        'required_description' => 'En az bir seçenek seçin.',
 
         'boolean' => [
             'true' => 'Evet',

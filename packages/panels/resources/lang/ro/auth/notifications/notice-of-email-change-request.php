@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'subject' => 'Adresa dumneavoastră de email este în curs de schimbare',

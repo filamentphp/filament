@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
     'throttled' => [
         'title' => 'ကြိုးစားမှု များလွန်းနေပါသည်',

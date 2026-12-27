@@ -36,7 +36,7 @@ trait CanConfigureVite
             $contents = preg_replace($configPattern, '$0' . "\n    build: {\n        {$options}: { preserveEntrySignatures: 'exports-only' },\n    },", $contents, 1);
         }
 
-        if (in_array($framework, ['vue', 'svelte'])) {
+        if (in_array($framework, ['vue', 'svelte'], true)) {
             $package = $framework === 'vue' ? '@vitejs/plugin-vue' : '@sveltejs/vite-plugin-svelte';
             $importPattern = $framework === 'vue'
                 ? '/import\s+(\w+)\s+from\s+[\'"]@vitejs\/plugin-vue[\'"]/'
@@ -122,7 +122,7 @@ trait CanConfigureVite
         $path = base_path('node_modules/vite/package.json');
 
         if (! $this->filesystem->exists($path)) {
-            $this->components->error('Install your application\'s existing JavaScript dependencies, including Vite, before generating a JavaScript renderer.');
+            $this->components->error("Install your application's existing JavaScript dependencies, including Vite, before generating a JavaScript renderer.");
 
             throw new FailureCommandOutput;
         }

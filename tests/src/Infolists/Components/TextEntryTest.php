@@ -2,6 +2,10 @@
 
 namespace Filament\Tests\Infolists\Components;
 
+use BackedEnum;
+use Filament\Actions\Action;
+use Filament\Actions\Concerns\InteractsWithActions;
+use Filament\Actions\Contracts\HasActions;
 use Filament\Forms\Components\RichEditor\RichContentAttribute;
 use Filament\Infolists\Components\ColorEntry;
 use Filament\Infolists\Components\IconEntry;
@@ -12,8 +16,11 @@ use Filament\Schemas\Contracts\HasSchemas;
 use Filament\Schemas\Schema;
 use Filament\Support\Contracts\HasLabel;
 use Filament\Support\Enums\TextSize;
+use Filament\Support\Facades\FilamentTimezone;
 use Filament\Support\Icons\Heroicon;
+use Filament\Tests\Fixtures\Enums\IntegerBackedEnum;
 use Filament\Tests\Fixtures\Enums\NavigationGroupEnum;
+use Filament\Tests\Fixtures\Enums\StringBackedEnum;
 use Filament\Tests\Fixtures\Livewire\Livewire;
 use Filament\Tests\Fixtures\Models\Company;
 use Filament\Tests\Fixtures\Models\Post;
@@ -153,6 +160,40 @@ it('injects `$state` and `$relatedRecord` into nested numeric configuration', fu
     expect($formattedState)->toBe('1234.5');
 });
 
+it('keeps the decimal places of `numeric()` formatted state with custom separators', function (): void {
+    $container = Schema::make(Livewire::make());
+
+    expect(TextEntry::make('cost')->numeric(decimalSeparator: ',', thousandsSeparator: '.')->container($container)->formatState(1234.5))->toBe('1.234,5')
+        ->and(TextEntry::make('cost')->numeric(thousandsSeparator: ' ', maxDecimalPlaces: 1)->container($container)->formatState('1234.56'))->toBe('1 234.6')
+        ->and(TextEntry::make('cost')->numeric(decimalPlaces: 2, decimalSeparator: ',', thousandsSeparator: '.')->container($container)->formatState(1234.5))->toBe('1.234,50');
+});
+
+it('uses the default Filament timezone when displaying only the time of a timestamp', function (string $method, string $format): void {
+    config(['app.timezone' => 'UTC']);
+    FilamentTimezone::set('America/New_York');
+
+    $component = TextEntry::make('created_at')->container(Schema::make(Livewire::make())->record(new Post));
+
+    expect($component->{$method}($format)->formatState('2025-01-15T01:30:45+00:00'))
+        ->toBe('20:30:45');
+})->with([
+    'PHP time format' => ['time', 'H:i:s'],
+    'ISO time format' => ['isoTime', 'HH:mm:ss'],
+]);
+
+it('keeps the app timezone when date formatting replaces time formatting', function (string $timeMethod, string $timeFormat, string $dateMethod, string $dateFormat): void {
+    config(['app.timezone' => 'UTC']);
+    FilamentTimezone::set('America/New_York');
+
+    $component = TextEntry::make('created_at')->container(Schema::make(Livewire::make())->record(new Post));
+
+    expect($component->{$timeMethod}($timeFormat)->{$dateMethod}($dateFormat)->formatState('2025-01-15T01:30:45+00:00'))
+        ->toBe('2025-01-15');
+})->with([
+    'PHP date format' => ['time', 'H:i:s', 'date', 'Y-m-d'],
+    'ISO date format' => ['isoTime', 'HH:mm:ss', 'isoDate', 'YYYY-MM-DD'],
+]);
+
 it('uses the displayed collapsed-list state for the clipboard', function (): void {
     $entry = TextEntry::make('items')
         ->state([1, 2])
@@ -162,6 +203,15 @@ it('uses the displayed collapsed-list state for the clipboard', function (): voi
         ->container(Schema::make(Livewire::make()));
 
     expect($entry->toEmbeddedHtml())->toContain("clipboard.writeText('!1, !2')");
+});
+
+it('copies non-finite numbers as text', function (): void {
+    $entry = TextEntry::make('rating')
+        ->state(INF)
+        ->copyable()
+        ->container(Schema::make(Livewire::make()));
+
+    expect($entry->toEmbeddedHtml())->toContain("clipboard.writeText('INF')");
 });
 
 it('renders array state as JSON instead of crashing', function (): void {
@@ -355,6 +405,17 @@ it('defaults `isLimitedListExpandable()` to `false`', function (): void {
 });
 
 describe('formatting trust boundaries', function (): void {
+    it('renders plain backed enums with rich formatting', function (BackedEnum $state, string $mode, string $expected): void {
+        $entry = TextEntry::make('status')->container(Schema::make());
+        $entry->{$mode}();
+
+        expect(e($entry->formatState($state)))->toBe($expected);
+    })->with([
+        [StringBackedEnum::Two, 'html', 'two'],
+        [IntegerBackedEnum::Zero, 'html', '0'],
+        [StringBackedEnum::Two, 'markdown', "<p>two</p>\n"],
+    ]);
+
     it('keeps plain formatter output and string affixes untrusted', function (): void {
         $entry = TextEntry::make('content')
             ->container(Schema::make())
@@ -457,7 +518,9 @@ describe('formatting trust boundaries', function (): void {
     it('formats non-stringable labels according to their trust in rich modes', function (string $mode, string | Htmlable | null $label, string $expected): void {
         $state = new class($label) implements HasLabel
         {
-            public function __construct(protected string | Htmlable | null $label) {}
+            public function __construct(
+                protected string | Htmlable | null $label,
+            ) {}
 
             public function getLabel(): string | Htmlable | null
             {
@@ -641,12 +704,26 @@ it('renders labels and wrapper URLs', function (): void {
 
     $this->actingAs(User::factory()->create());
 
-    visit('/infolist-entries-browser-test')
+    visit('/infolist-entries-browser-test', [
+        'permissions' => ['clipboard-read', 'clipboard-write'],
+    ])
         ->assertNoSmoke()
         ->assertSeeIn('[data-testid="enum-label"]', 'User Management')
+        ->assertSeeIn('[data-testid="enum-value-entry"]', 'Value: tw...')
+        ->assertSeeIn('[data-testid="enum-zero-entry"]', '0')
+        ->click('[data-testid="enum-zero-entry"] [role="button"]')
+        ->assertScript('navigator.clipboard.readText()', '0')
         ->assertSeeIn('[data-testid="trusted-label"]', 'Label: <strong>Alpha beta</strong> (label)')
         ->assertNotPresent('[data-testid="trusted-label"] strong')
         ->assertCount('[data-testid="linked-entry"] a', 1);
+});
+
+it("renders an `action()` shared by several entries with each entry's own key", function (): void {
+    livewire(TestComponentWithSharedActionTextEntries::class)
+        ->assertSeeHtml('\\u0022schemaComponent\\u0022:\\u0022infolist.first\\u0022')
+        ->assertSeeHtml('\\u0022schemaComponent\\u0022:\\u0022infolist.second\\u0022')
+        ->call('mountAction', 'open', [], ['schemaComponent' => 'infolist.second'])
+        ->assertMountedActionModalSee('Second value');
 });
 
 class TestComponentWithTextEntry extends Component implements HasSchemas
@@ -1053,6 +1130,34 @@ class RenderTextEntryWithClosureExpandableLimitedList extends Component implemen
         return $schema->state(['tags' => ['A', 'B', 'C', 'D']])->components([
             TextEntry::make('tags')->listWithLineBreaks()->limitList(2)->expandableLimitedList(static fn (): bool => true),
         ]);
+    }
+
+    public function render(): string
+    {
+        return '<div>{{ $this->infolist }}</div>';
+    }
+}
+
+class TestComponentWithSharedActionTextEntries extends Component implements HasActions, HasSchemas
+{
+    use InteractsWithActions;
+    use InteractsWithSchemas;
+
+    public function infolist(Schema $schema): Schema
+    {
+        $action = Action::make('open')
+            ->modalDescription(static fn (TextEntry $component): string => $component->getState())
+            ->modalSubmitAction(false);
+
+        return $schema
+            ->state([
+                'first' => 'First value',
+                'second' => 'Second value',
+            ])
+            ->components([
+                TextEntry::make('first')->action($action),
+                TextEntry::make('second')->action($action),
+            ]);
     }
 
     public function render(): string

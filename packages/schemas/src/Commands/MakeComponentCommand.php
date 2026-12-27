@@ -137,8 +137,8 @@ class MakeComponentCommand extends Command
 
                 return static::FAILURE;
             }
-
-            $this->framework = $framework = $frameworks[0] ?? null;
+            $this->framework = $frameworks[0] ?? null;
+            $framework = $frameworks[0] ?? null;
             $this->isTypeScript = $this->option('typescript') || $this->option('ts');
             $this->rendererFiles = [];
 
@@ -304,7 +304,7 @@ class MakeComponentCommand extends Command
         $stubPrefix = ucfirst($this->framework) . ($this->isTypeScript ? 'TypeScript' : '');
         $this->rendererFiles = [resource_path($entry) => $stubPrefix . 'SchemaComponentRenderer'];
 
-        if (in_array($this->framework, ['vue', 'svelte'])) {
+        if (in_array($this->framework, ['vue', 'svelte'], true)) {
             $this->rendererFiles[resource_path("{$directory}/{$basename}.{$this->framework}")] = $stubPrefix . 'SchemaComponent';
         }
     }

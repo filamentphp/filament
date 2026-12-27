@@ -14,15 +14,19 @@ use Filament\Actions\Exports\Models\Export;
 use Filament\Actions\Testing\TestAction;
 use Filament\Notifications\Livewire\Notifications;
 use Filament\Notifications\NotificationMailbox;
+use Filament\Tables\Table;
 use Filament\Tests\Actions\TestCase;
 use Filament\Tests\Fixtures\Exports\ActionPostExporter;
 use Filament\Tests\Fixtures\Exports\ExportActions;
 use Filament\Tests\Fixtures\Exports\ExportTable;
 use Filament\Tests\Fixtures\Models\Post;
+use Filament\Tests\Fixtures\Models\PostMetadata;
 use Filament\Tests\Fixtures\Models\User;
 use Illuminate\Bus\ChainedBatch;
 use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Storage;
 use League\Csv\Reader as CsvReader;
@@ -88,6 +92,7 @@ it('submits a real form and completes a synchronous export using the configured 
         $reader = new Reader;
         $reader->open(Storage::disk('local')->path($export->getFileDirectory() . '/selected-posts.xlsx'));
         $rows = [];
+
         foreach ($reader->getSheetIterator() as $sheet) {
             foreach ($sheet->getRowIterator() as $row) {
                 $rows[] = $row->toArray();
@@ -185,6 +190,7 @@ it('preserves job construction and serialized chain ordering and configuration',
     Bus::fake();
     ExportActions::$formats = $formats;
     $constructed = [];
+
     foreach ([PrepareCsvExport::class, CreateXlsxFile::class, ExportCompletion::class] as $jobClass) {
         app()->resolving($jobClass, function (object $job) use (&$constructed): void {
             $constructed[] = $job::class;
@@ -289,6 +295,95 @@ it('keeps table filters search order and both query modifiers in the preparation
         return true;
     });
 });
+
+it('exports every record once in the order of the table when the records are split into chunks', function (Closure $sort, array $expectedNumbers): void {
+    ExportAction::configureUsing(static fn (ExportAction $action) => $action->chunkSize(1));
+    Table::configureUsing(static fn (Table $table) => $table->defaultSort($sort));
+
+    foreach (range(1, 30) as $number) {
+        Post::factory()->create(['title' => "Post {$number}", 'rating' => ($number % 3) + 3]);
+    }
+
+    livewire(ExportTable::class)
+        ->callAction(TestAction::make('export')->table(), data: ['minimum' => 3])
+        ->assertHasNoFormErrors();
+
+    $export = Export::query()->sole();
+    $csv = CsvReader::fromString(implode('', iterator_to_array(app(CsvExportContentGenerator::class)($export), preserve_keys: false)));
+    $csv->setHeaderOffset(0);
+
+    expect($export->successful_rows)->toBe(30)
+        ->and(array_column(iterator_to_array($csv->getRecords()), 'Title'))->toBe(
+            array_map(static fn (int $number): string => "Post {$number}", $expectedNumbers),
+        );
+})->with([
+    'column with repeated values' => [
+        static fn (Builder $query): Builder => $query->orderBy('rating'),
+        [...range(3, 30, 3), ...range(1, 28, 3), ...range(2, 29, 3)],
+    ],
+    'descending primary key' => [static fn (Builder $query): Builder => $query->orderByDesc('posts.id'), range(30, 1)],
+    'repeated primary key' => [static fn (Builder $query): Builder => $query->orderBy('posts.id')->orderBy('posts.id'), range(1, 30)],
+    'descending mixed primary key spellings' => [static fn (Builder $query): Builder => $query->orderByDesc('id')->orderBy('posts.id'), range(30, 1)],
+    'ascending mixed primary key spellings' => [static fn (Builder $query): Builder => $query->orderBy('posts.id')->orderByDesc('id'), range(1, 30)],
+    'same raw expression with different bindings' => [
+        static fn (Builder $query): Builder => $query
+            ->orderByRaw('case when rating = ? then 0 else 1 end', [5])
+            ->orderByRaw('case when rating = ? then 0 else 1 end', [4]),
+        [...range(2, 29, 3), ...range(1, 28, 3), ...range(3, 30, 3)],
+    ],
+]);
+
+it('exports in the order of a table column that sorts by a relationship aggregate', function (bool $isDefaultSort): void {
+    if ($isDefaultSort) {
+        Table::configureUsing(static fn (Table $table) => $table->defaultSort('metadata_count', 'desc'));
+    }
+
+    $postWithMetadata = Post::factory()->create(['title' => 'With metadata', 'rating' => 5]);
+    PostMetadata::factory()->for($postWithMetadata)->create();
+    Post::factory()->create(['title' => 'Without metadata', 'rating' => 5]);
+
+    $livewire = livewire(ExportTable::class);
+
+    if (! $isDefaultSort) {
+        $livewire->sortTable('metadata_count', 'desc');
+    }
+
+    $livewire
+        ->callAction(TestAction::make('export')->table(), data: ['minimum' => 3])
+        ->assertHasNoFormErrors();
+
+    $export = Export::query()->sole();
+    $csv = CsvReader::fromString(implode('', iterator_to_array(app(CsvExportContentGenerator::class)($export), preserve_keys: false)));
+    $csv->setHeaderOffset(0);
+
+    expect($export->successful_rows)->toBe(2)
+        ->and(array_column(iterator_to_array($csv->getRecords()), 'Title'))->toBe(['With metadata', 'Without metadata']);
+})->with([
+    'sorted by the user' => [false],
+    'default sort' => [true],
+]);
+
+it('does not multiply joined export rows across chunks when no sort is configured on PostgreSQL', function (): void {
+    $users = User::factory()->count(2)->create();
+    ExportAction::configureUsing(static fn (ExportAction $action) => $action->chunkSize(1));
+    Table::configureUsing(static fn (Table $table) => $table
+        ->defaultKeySort(false)
+        ->modifyQueryUsing(static fn (Builder $query): Builder => $query
+            ->crossJoin('users')
+            ->whereIn('users.id', $users->modelKeys())
+            ->select('posts.*')));
+    Post::factory()->create(['title' => 'First', 'rating' => 4]);
+    Post::factory()->create(['title' => 'Second', 'rating' => 4]);
+
+    livewire(ExportTable::class)
+        ->callAction(TestAction::make('export')->table(), data: ['minimum' => 3])
+        ->assertHasNoFormErrors();
+
+    $csv = CsvReader::fromString(implode('', iterator_to_array(app(CsvExportContentGenerator::class)(Export::query()->sole()))));
+    $csv->setHeaderOffset(0);
+
+    expect(array_column(iterator_to_array($csv->getRecords()), 'Title'))->toBe(['First', 'First', 'Second', 'Second']);
+})->skip(fn (): bool => DB::connection()->getDriverName() !== 'pgsql', 'PostgreSQL-specific preparation behavior.');
 
 it('honors nullable queue settings and explicit connections when dispatching and notifying', function (string $defaultConnection, ?string $connection, ?string $queue, ?string $batchName, bool $expectsStartedNotification): void {
     config()->set([
