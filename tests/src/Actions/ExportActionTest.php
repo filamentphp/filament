@@ -744,7 +744,7 @@ class TicketDepartmentsExportTable extends ExportActions implements HasTable
                     ->columnMapping(false)
                     ->fileDisk('local')
                     ->formats([ExportFormat::Csv])
-                    ->authorizeIndividualRecords($this->shouldAuthorizeIndividualRecords ? static fn (Department $record): bool => in_array((int) $record->quantity, [1, 3, 5]) : null)
+                    ->authorizeIndividualRecords($this->shouldAuthorizeIndividualRecords ? static fn (Department $record): bool => in_array((int) $record->quantity, [1, 3, 5], true) : null)
                     ->chunkSelectedRecords($this->selectedRecordsChunkSize),
             ]);
     }
