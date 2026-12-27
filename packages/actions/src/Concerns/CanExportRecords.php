@@ -203,12 +203,11 @@ trait CanExportRecords
                 ]) ?? $query;
             }
 
-            $records = $action instanceof ExportBulkAction
-                ? $action->getIndividuallyAuthorizedSelectedRecords()
-                    ->map(static fn (mixed $record): mixed => ($record instanceof Model) ? $record->getKey() : $record)
-                    ->values()
-                    ->collect()
-                : null;
+            $records = $action instanceof ExportBulkAction ? $action->getIndividuallyAuthorizedSelectedRecords() : null;
+
+            if ($records && $action->shouldFetchSelectedRecords()) {
+                $records = $records->map(static fn (Model $record): mixed => $record->getKey())->values()->collect();
+            }
 
             $totalRows = $records ? $records->count() : $query->toBase()->getCountForPagination();
 
