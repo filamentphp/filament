@@ -1090,10 +1090,7 @@ async fn resource_pages_authorize_navigation_visits_and_methods_and_scope_the_de
     Ok(())
 }
 
-#[laravel::test]
-async fn resource_page_tabs_scope_records_row_links_and_deferred_counts() -> laravel::Result<()> {
-    let cases: Value =
-        serde_json::from_str(include_str!("../../../conformance/resource-pages.json"))?;
+fn resource_page_tabs_app() -> Application {
     let resources = ["projects", "catalogue"].map(|slug| {
         Resource::<_, User>::new(Project::query)
             .slug(slug)
@@ -1125,7 +1122,14 @@ async fn resource_page_tabs_scope_records_row_links_and_deferred_counts() -> lar
                     .default_active_tab("recent"),
             )])
     });
-    let app = app([panel().resources(resources).pages([])]);
+    app([panel().resources(resources).pages([])])
+}
+
+#[laravel::test]
+async fn resource_page_tabs_scope_records_row_links_and_deferred_counts() -> laravel::Result<()> {
+    let cases: Value =
+        serde_json::from_str(include_str!("../../../conformance/resource-pages.json"))?;
+    let app = resource_page_tabs_app();
     app.scope(seed_projects).await?;
     let keys = |props: &Value| -> Value {
         props["records"]
