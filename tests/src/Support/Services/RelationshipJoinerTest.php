@@ -379,16 +379,16 @@ it('preserves offset constraints in retained subqueries', function (): void {
     }
 
     $user = User::factory()->create();
-    $teams = Team::factory()->count(3)->create(['name' => 'Group']);
-    $user->teams()->attach($teams, ['role' => 'member']);
+    $team = Team::factory()->create(['name' => 'Group']);
+    $user->teams()->attach($team, ['role' => 'member']);
     $relationship = Relation::noConstraints(fn (): BelongsToMany => $user->teams())
         ->wherePivot('role', 'member')
-        ->whereExists(static fn (Builder $query): Builder => $query->select('previous.id')->from('teams as previous')
-            ->whereColumn('previous.id', '<=', 'teams.id')->orderBy('previous.id')->groupLimit(1, 'previous.name')->offset(1));
+        ->whereNotExists(static fn (Builder $query): Builder => $query->select('previous.id')->from('teams as previous')
+            ->where('previous.id', $team->getKey())->orderBy('previous.id')->groupLimit(1, 'previous.name')->offset(1));
 
     $preparedQuery = app(RelationshipJoiner::class)->prepareQueryForNoConstraints($relationship);
 
-    expect($preparedQuery->orderBy('teams.id')->get()->modelKeys())->toBe([$teams[1]->getKey(), $teams[2]->getKey()]);
+    expect($preparedQuery->get()->modelKeys())->toBe([$team->getKey()]);
 });
 
 it('inserts pivot bindings after existing first join bindings and before later join bindings', function (): void {
