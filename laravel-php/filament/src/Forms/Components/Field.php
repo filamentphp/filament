@@ -3,26 +3,33 @@
 namespace Filament\Forms\Components;
 
 use Closure;
+use Filament\Concerns\HasAttributeCase;
 use Filament\Context;
+use Filament\Contracts\HasAttribute;
 use Filament\Expression;
 use Filament\Forms\Concerns\CanBeValidated;
+use Filament\Inspection;
+use Filament\Persistence\Association;
 use Filament\Schema;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Concerns\CanLimitItemsForProcessing;
 use Filament\Schemas\Concerns\HasContentSlots;
 use Filament\Schemas\Concerns\HasHint;
 use Filament\Schemas\Concerns\HasName;
+use Filament\Schemas\Contracts\RendersDisabledState;
 use Filament\Schemas\Slot;
+use Filament\Schemas\TableColumn;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Str;
 use LogicException;
 use stdClass;
 
-abstract class Field extends Component
+abstract class Field extends Component implements RendersDisabledState
 {
     use CanBeValidated;
     use CanLimitItemsForProcessing;
+    use HasAttributeCase;
     use HasContentSlots;
     use HasHint;
     use HasName;
@@ -30,6 +37,11 @@ abstract class Field extends Component
     public const DEFAULT_MAX_ITEMS_FOR_PROCESSING = 100;
 
     protected ?string $attribute = null;
+
+    public function getAssociation(): ?Association
+    {
+        return null;
+    }
 
     /** @var bool | Closure(mixed ...): bool */
     protected bool | Closure $isTrimmed = false;
@@ -53,6 +65,11 @@ abstract class Field extends Component
     public function showsConflictValues(Context $context): bool
     {
         return false;
+    }
+
+    public function canPreserveValue(Context $context): bool
+    {
+        return true;
     }
 
     /**
@@ -107,6 +124,47 @@ abstract class Field extends Component
     public function getSimpleItem(): ?string
     {
         return null;
+    }
+
+    /**
+     * The items for a filled value, after `fillUsing()`, or for a map or list a callback set with an entry that isn't an
+     * item, for a field with an item schema. Override it when the field's stored value has another shape.
+     */
+    public function getFilledItems(mixed $value): mixed
+    {
+        return $value;
+    }
+
+    /**
+     * The value callbacks and the field's rules read for a field with an item schema, such as through `$get()` and
+     * `$state`. It receives the items by their keys, or what a callback just set.
+     */
+    public function getCallbackState(mixed $value): mixed
+    {
+        return $value;
+    }
+
+    /**
+     * The names of the two fields each item holds, its key and its value, for a field with an item schema that submits a
+     * map, such as a key-value field, or `null` for a list. The form leaves out items without a key, the last item with a
+     * key wins, and a handler's error for a key belongs to that item's value.
+     *
+     * @return array{string, string} | null
+     */
+    public function getMapItem(): ?array
+    {
+        return null;
+    }
+
+    /**
+     * Whether one item belongs in the submitted value, for a field with an item schema. `$item` holds the values its fields
+     * submit. The form leaves out the others and still maps a handler's errors to the right items.
+     *
+     * @param  array<array-key, mixed>  $item
+     */
+    public function shouldSubmitItem(array $item): bool
+    {
+        return true;
     }
 
     public function getItemIdentity(): ?string
@@ -191,9 +249,37 @@ abstract class Field extends Component
     /** @var bool | Expression<bool> | Closure(mixed ...): bool */
     protected bool | Expression | Closure $shouldAllowHtmlValidationMessages = false;
 
-    public function __construct(protected string $name)
-    {
+    public function __construct(
+        protected string $name,
+    ) {
         $this->key = $name;
+    }
+
+    public static function fromAttribute(HasAttribute $case): static
+    {
+        $attribute = $case->getAttribute();
+        $field = static::make($attribute->getName());
+        $field->attributeCase = $case;
+
+        if (($label = $attribute->getLabel()) !== null) {
+            $field->label($label);
+        }
+
+        foreach ($attribute->getRules() as [$rules, $condition]) {
+            $field->rules($rules, $condition);
+        }
+
+        return $field;
+    }
+
+    public function isHidden(Context $context): bool
+    {
+        return parent::isHidden($context) || $this->getAttributeViewResponse($context)->denied();
+    }
+
+    public function isDisabled(Context $context): bool
+    {
+        return parent::isDisabled($context) || $this->getAttributeUpdateResponse($context)->denied();
     }
 
     public function statePath(?string $path): static
@@ -216,6 +302,18 @@ abstract class Field extends Component
     public function getLabel(Context $context): string
     {
         return $this->evaluate($this->label, $context) ?? static::generateDefaultLabel($this->getName());
+    }
+
+    /** @internal Whether `Repeater::table()` can derive this field's column without running callbacks or expressions. */
+    public function hasFixedTableColumn(): bool
+    {
+        return ($this->label === null || (is_string($this->label) && filled($this->label))) && is_bool($this->isMarkedAsRequired ?? $this->isRequired);
+    }
+
+    /** @internal The column `Repeater::table()` derives from this field's label and required indicator. */
+    public function getTableColumn(Context $context): TableColumn
+    {
+        return TableColumn::make($this->getLabel($context))->markAsRequired(($this->isMarkedAsRequired ?? $this->isRequired) === true);
     }
 
     protected static function lcfirstPreservingAcronyms(string $value): string
@@ -327,6 +425,36 @@ abstract class Field extends Component
         return $this->evaluateBoolean($this->isRequired, $context);
     }
 
+    /**
+     * Describes the settings a callback or expression decides, resolved for the inspection's caller and form state.
+     *
+     * @return array<string, array<string, mixed>>
+     *
+     * @internal
+     */
+    public function getDynamicSettings(Inspection $inspection, Context $context): array
+    {
+        $settings = [];
+
+        foreach ($this->getInspectedSettings($context) as $name => [$value, $resolve]) {
+            if (($value instanceof Closure) || ($value instanceof Expression)) {
+                $settings[$name] = $inspection->setting($value, "{$name}()", $resolve);
+            }
+        }
+
+        return $settings;
+    }
+
+    /** @return array<string, array{mixed, Closure(): mixed}> */
+    protected function getInspectedSettings(Context $context): array
+    {
+        return [
+            'required' => [$this->isRequired, fn (): bool => $this->isRequired($context)],
+            'hidden' => [$this->isHidden, fn (): bool => $this->isHidden($context)],
+            'disabled' => [$this->isDisabled, fn (): bool => $this->isDisabled($context)],
+        ];
+    }
+
     public function default(mixed $state): static
     {
         $this->default = $state;
@@ -396,6 +524,7 @@ abstract class Field extends Component
     public function fillValue(Context $context, mixed $value): mixed
     {
         $value = $this->fillUsing === null ? $value : $this->evaluate($this->fillUsing, $context, ['state' => $value, 'rawState' => $value]);
+        $value = $this->getFilledItems($value);
 
         if (($name = $this->getSimpleItem()) !== null) {
             $value = $value instanceof stdClass ? (array) $value : $value;
@@ -640,6 +769,58 @@ abstract class Field extends Component
     protected function getTypeRules(Context $context): array
     {
         return [];
+    }
+
+    /**
+     * The JSON Schema of the value an API or agent sends for this field, without its presence or `null`. Uses only fixed settings,
+     * so a setting from a callback or expression leaves the value unrestricted. Describes nothing by default.
+     *
+     * @return array<string, mixed>
+     *
+     * @internal
+     */
+    public function getJsonSchema(bool $isRequired): array
+    {
+        return [];
+    }
+
+    /**
+     * Describes the field's input from its fixed settings, or returns `null` when the API ignores its value.
+     * A field that rejects a missing value is required unless a default fills it, and never accepts `null`.
+     *
+     * @return array{schema: array<string, mixed>, required: bool, nullable: bool} | null
+     *
+     * @internal
+     */
+    public function describeInput(): ?array
+    {
+        $isSubmitted = static::fixedSetting($this->isSubmitted);
+        $isHidden = static::fixedSetting($this->isHidden);
+        $isDisabled = static::fixedSetting($this->isDisabled);
+
+        if (($isSubmitted === false)
+            || (($isHidden === true) && (static::fixedSetting($this->isSubmittedWhenHidden) === false))
+            || (($isDisabled === true) && (static::fixedSetting($this->isSubmittedWhenDisabled) === false))) {
+            return null;
+        }
+
+        $isRequired = ($isSubmitted === true) && ($isHidden === false) && ($isDisabled === false)
+            && ((static::fixedSetting($this->isRequired) === true) || $this->requiresValue());
+        $hasDefault = ($this->fillUsing !== null) || ! in_array($this->default, [null, '', []], true);
+
+        return ['schema' => $this->getJsonSchema($isRequired), 'required' => $isRequired && ! $hasDefault, 'nullable' => ! $isRequired];
+    }
+
+    /** Whether a fixed setting other than `required()` rejects a missing value. */
+    protected function requiresValue(): bool
+    {
+        return false;
+    }
+
+    /** Returns `null` for a setting that a callback or expression supplies. */
+    protected static function fixedSetting(mixed $setting): mixed
+    {
+        return ($setting instanceof Closure || $setting instanceof Expression) ? null : $setting;
     }
 
     /**

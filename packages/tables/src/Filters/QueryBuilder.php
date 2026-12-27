@@ -237,7 +237,7 @@ class QueryBuilder extends BaseFilter
             $this->tapOperatorFromRule(
                 $rule,
                 $ruleBuilderBlockContainer,
-                fn (Operator $operator) => $operator->applyToBaseQuery($query),
+                fn (Operator $operator): Builder => $operator->applyToBaseQuery($query),
             );
         }
 
@@ -275,7 +275,7 @@ class QueryBuilder extends BaseFilter
             $this->tapOperatorFromRule(
                 $rule,
                 $ruleBuilderBlockContainer,
-                fn (Operator $operator) => $operator->applyToBaseFilterQuery($query),
+                fn (Operator $operator): Builder => $operator->applyToBaseFilterQuery($query),
             );
         }
 

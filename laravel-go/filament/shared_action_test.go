@@ -114,7 +114,7 @@ func TestSharedActionRunsAgainstAFreshScopedModelIndependentlyOfReadsAndUI(t *te
 	if record, err := projects.Find(ctx, 42); err != nil || record != nil {
 		t.Fatalf("got %+v, %v, want a denied detail read", record, err)
 	}
-	if page, err := projects.Paginate(ctx); err != nil || page.Total() != 0 {
+	if page, err := projects.Paginate(ctx); err != nil || recordTotal(t, page) != 0 {
 		t.Fatalf("got %+v, %v, want an empty list", page, err)
 	}
 	projects.AuthorizeResourceUsing(func(context.Context) error { panic("read policy ran") })

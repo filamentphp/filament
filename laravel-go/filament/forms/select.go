@@ -5,50 +5,48 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"reflect"
+	"math"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/internal/fields"
-	"github.com/filamentphp/filament-laravel-go/internal/keys"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 )
 
 // SelectOption is one option of a [Select] or [Radio]: the value the form
 // submits and the label the user sees. For selects, [NewSelectOptionGroup]
 // makes a group of options shown under Label, with no value of its own.
-type SelectOption struct {
-	Value    string
-	Label    string
-	Disabled bool
-	Options  []SelectOption
-	key      any
-	rich     *optionLabel
+type SelectOption = filament.SelectOption
+
+// SelectOptionPage holds one page of matching options and whether another page follows.
+type SelectOptionPage struct {
+	Options []SelectOption `json:"options"`
+	HasMore bool           `json:"hasMore"`
 }
 
-type optionLabel struct {
-	HTML  string `json:"html"`
-	Plain string `json:"plain"`
+// NewSelectOption keeps the original key, which a [Select] or [Radio] submits
+// database comparisons use. The browser and DisableOptionWhen see its string
+// representation and plain text.
+func NewSelectOption[K filament.SelectOptionKey, V string | filament.HTMLString](value K, label V) SelectOption {
+	return filament.NewSelectOption(value, label)
 }
 
-// NewSelectOption keeps the original key for database comparisons. Forms
-// submit its string representation and use plain text for DisableOptionWhen.
-func NewSelectOption[K ~string | ~int | ~int8 | ~int16 | ~int32 | ~int64 | ~uint | ~uint8 | ~uint16 | ~uint32 | ~uint64, V string | filament.HTMLString](value K, label V) SelectOption {
-	option := SelectOption{Label: string(label)}
-	if text, ok := any(value).(string); ok {
-		option.Value = text
-	} else {
-		option.Value = keys.String(reflect.ValueOf(value))
-		option.key = value
-	}
-	if markup, ok := any(label).(filament.HTMLString); ok {
-		option.Label = markup.Plain()
-		option.rich = &optionLabel{HTML: string(markup), Plain: option.Label}
+// SelectOptions returns an option for each value, in order, labelled by its
+// Label method and keeping the value as its key, such as for each constant
+// of a named string or integer type.
+func SelectOptions[T interface {
+	filament.SelectOptionKey
+	filament.HasLabel
+}](values ...T,
+) []SelectOption {
+	options := make([]SelectOption, len(values))
+	for index, value := range values {
+		options[index] = NewSelectOption(value, value.Label())
 	}
 
-	return option
+	return options
 }
 
 // NewSelectOptionGroup returns a group of options shown together under
@@ -57,75 +55,6 @@ func NewSelectOption[K ~string | ~int | ~int8 | ~int16 | ~int32 | ~int64 | ~uint
 func NewSelectOptionGroup(label string, options ...SelectOption) SelectOption {
 	return SelectOption{Label: label, Options: append([]SelectOption{}, options...)}
 }
-
-// Key returns the original typed key unless Value has been replaced.
-func (o SelectOption) Key() any {
-	if o.key != nil && keys.String(reflect.ValueOf(o.key)) == o.Value {
-		return o.key
-	}
-
-	return o.Value
-}
-
-// MarshalJSON sends an option as `{"value", "label"}`, with `"disabled":
-// true` when it is, and a group as `{"label", "options"}`.
-func (o SelectOption) MarshalJSON() ([]byte, error) {
-	if o.isGroup() {
-		return json.Marshal(selectOptionGroupJSON{Label: o.Label, Options: o.Options})
-	}
-
-	return json.Marshal(selectOptionJSON{Value: o.Value, Label: o.wireLabel(), Disabled: o.Disabled})
-}
-
-// UnmarshalJSON restores labels when an options expression returns a group
-// or a list of options. Never take the plain text from the encoded label.
-func (o *SelectOption) UnmarshalJSON(data []byte) error {
-	var option struct {
-		Value    string          `json:"value"`
-		Label    json.RawMessage `json:"label"`
-		Disabled bool            `json:"disabled"`
-		Options  []SelectOption  `json:"options"`
-	}
-	if err := json.Unmarshal(data, &option); err != nil {
-		return err
-	}
-	if len(option.Label) > 0 && option.Label[0] == '{' {
-		var label optionLabel
-		if err := json.Unmarshal(option.Label, &label); err != nil {
-			return err
-		}
-		*o = NewSelectOption(option.Value, filament.HTMLString(label.HTML))
-	} else {
-		*o = SelectOption{Value: option.Value}
-		if err := json.Unmarshal(option.Label, &o.Label); err != nil {
-			return err
-		}
-	}
-	o.Disabled, o.Options = option.Disabled, option.Options
-
-	return nil
-}
-
-func (o SelectOption) wireLabel() any {
-	if o.rich != nil && o.Label == o.rich.Plain {
-		return *o.rich
-	}
-
-	return o.Label
-}
-
-type selectOptionJSON struct {
-	Value    string `json:"value"`
-	Label    any    `json:"label"`
-	Disabled bool   `json:"disabled,omitzero"`
-}
-
-type selectOptionGroupJSON struct {
-	Label   string         `json:"label"`
-	Options []SelectOption `json:"options"`
-}
-
-func (o SelectOption) isGroup() bool { return o.Options != nil }
 
 // Select is a field for choosing one option, or several with
 // [Select.Multiple]. Options can be fixed, depend on other fields' values, or
@@ -140,15 +69,20 @@ type Select struct {
 	stateName          string
 	value              func(*filament.Context) (any, error)
 	dynamicDefault     bool
+	defaultFills       bool
 	placeholder        filament.Prop[string]
 	loadingPlaceholder filament.Prop[string]
 	native             filament.Prop[bool]
 	management         optionManagement
 	hasPlaceholder     bool
 	multiple           filament.Prop[bool]
+	hasMultiple        bool
 	searchable         filament.Prop[bool]
+	hasSearchable      bool
+	relationship       relationshipOptions
 	options            filament.Prop[[]SelectOption]
-	search             func(ctx *filament.Context, search string) ([]SelectOption, error)
+	search             func(ctx *filament.Context, search *string) ([]SelectOption, error)
+	optionsPage        func(ctx *filament.Context, search *string, page, perPage int) (SelectOptionPage, error)
 	optionLabels       func(ctx *filament.Context, values []string) ([]SelectOption, error)
 	disabling          optionDisabling
 	searchDebounce     filament.Prop[time.Duration]
@@ -159,6 +93,9 @@ type Select struct {
 	selectable         filament.Prop[bool]
 	itemCount          itemCount
 	messages           selectMessages
+	boolean            bool
+	trueLabel          string
+	falseLabel         string
 }
 
 // selectMessages holds the select's own text, each sent as Classic's English
@@ -189,6 +126,26 @@ func NewSelect(name string) *Select {
 	}
 	field.FieldBase = filament.NewFieldBase(field, "select", name)
 	field.Affixes = NewAffixes(field)
+	fields.DescribeInputUsing(field, field.jsonSchema, field.requiresValue, func() bool { return field.defaultFills })
+	fields.InspectSettingsUsing(field, func() map[string]any { return map[string]any{"multiple": field.multiple} })
+
+	return field
+}
+
+// NewSelectFromAttribute returns a select named after the case, with its
+// attribute's label, rules and options set by [filament.Attribute.Options].
+// Without them, the options come from the field type of each request's
+// subject, as [filament.Attribute.GetOptions] infers them.
+func NewSelectFromAttribute(attributeCase filament.HasAttribute) *Select {
+	field := filament.FromAttribute(attributeCase, NewSelect)
+	switch options := fields.AttributeOptions(attributeCase.Attribute()).(type) {
+	case []SelectOption:
+		field.Options(options)
+	case func(*filament.Context) ([]SelectOption, error):
+		field.Options(options)
+	case filament.Expression[[]SelectOption]:
+		field.Options(options)
+	}
 
 	return field
 }
@@ -220,44 +177,68 @@ func NewSelect(name string) *Select {
 //		Options([][2]string{{"draft", "Draft"}, {"published", "Published"}})
 //
 // Put options under a label with [NewSelectOptionGroup]. A submitted value
-// must be one of the options, in a group or not, unless you set
-// [Select.GetSearchResultsUsing]. Then these options appear when the search
-// is empty, and [Select.GetOptionLabelsUsing] labels and validates every
-// choice.
+// must be one of the enabled options, in a group or not.
+//
+// Remote callbacks take a *string search after ctx. It is nil for initial
+// options and holds the user's text when [Select.Searchable] is enabled.
+// To load pages on demand instead of at render, also accept page (starting
+// at 1) and perPage and return a [SelectOptionPage]. Both remote forms
+// require [Select.GetOptionLabelsUsing] to label and validate choices.
 //
 // Make each field a callback reads live with [filament.FieldBase.Live] to refresh its
 // options when that field changes. Read values
 // with [filament.Context.Get]. They come from the browser without validation, so
 // authorize the user with ctx before querying with them.
-func (s *Select) Options[V optionSetting](options V) *Select {
-	s.options = optionsProp(options)
+//
+// Options replaces [Select.Boolean].
+func (s *Select) Options[V filament.SelectOptionSetting | func(ctx *filament.Context, search *string) ([]SelectOption, error) | func(ctx *filament.Context, search *string, page, perPage int) (SelectOptionPage, error)](options V) *Select {
+	s.boolean = false
+	s.search = nil
+	s.optionsPage = nil
+	s.options = filament.Prop[[]SelectOption]{}
+	switch options := any(options).(type) {
+	case []SelectOption:
+		s.options = filament.NewSelectOptionsProp(options)
+	case [][2]string:
+		s.options = filament.NewSelectOptionsProp(options)
+	case filament.Expression[[]SelectOption]:
+		s.options = filament.NewSelectOptionsProp(options)
+	case func(*filament.Context) ([]SelectOption, error):
+		s.options = filament.NewSelectOptionsProp(options)
+	case func(*filament.Context, *string) ([]SelectOption, error):
+		s.search = options
+	case func(*filament.Context, *string, int, int) (SelectOptionPage, error):
+		s.optionsPage = options
+	}
+	if s.relationship.association != nil && !s.searchesServer() && !s.relationship.customLabels {
+		// A local list labels and validates its own options; saving still authorizes each related record.
+		s.optionLabels = nil
+	}
 
 	return s
 }
 
-type optionSetting interface {
-	[]SelectOption | [][2]string | func(ctx *filament.Context) ([]SelectOption, error) | filament.Expression[[]SelectOption]
+// Boolean replaces the options with Yes and No and submits a bool or nil.
+// The browser holds "1" and "0".
+func (s *Select) Boolean() *Select {
+	s.Options([]SelectOption{})
+	s.boolean, s.trueLabel, s.falseLabel = true, "Yes", "No"
+
+	return s
 }
 
-func optionsProp[V optionSetting](options V) filament.Prop[[]SelectOption] {
-	switch options := any(options).(type) {
-	case []SelectOption:
-		fixed := slices.Clone(options)
-		for index := range fixed {
-			fixed[index].Options = slices.Clone(fixed[index].Options)
-		}
+// BooleanTrueLabel replaces the Yes label set by [Select.Boolean].
+func (s *Select) BooleanTrueLabel(label string) *Select {
+	s.trueLabel = label
 
-		return filament.NewProp[[]SelectOption](fixed)
-	case [][2]string:
-		fixed := make([]SelectOption, len(options))
-		for index, pair := range options {
-			fixed[index] = NewSelectOption(pair[0], pair[1])
-		}
+	return s
+}
 
-		return filament.NewProp[[]SelectOption](fixed)
-	default:
-		return filament.NewProp[[]SelectOption](options)
-	}
+// BooleanFalseLabel replaces the No label set by [Select.Boolean].
+func (s *Select) BooleanFalseLabel(label string) *Select {
+	s.falseLabel = label
+
+	return s
 }
 
 // Native uses the browser's own select by default. Searchable and multiple
@@ -279,22 +260,19 @@ func (s *Select) LoadingPlaceholder[V string | func(ctx *filament.Context) (stri
 func (s *Select) WithoutLoadingPlaceholder() *Select { return s.LoadingPlaceholder("") }
 
 // Searchable sets whether the user can filter the options by typing: a
-// bool, a callback, or an [filament.Expression] the browser follows. A select that searches
-// the server always can.
-func (s *Select) Searchable[V bool | func(ctx *filament.Context) (bool, error) | filament.Expression[bool]](searchable V) *Select {
-	s.searchable = filament.NewProp[bool](searchable)
-
-	return s
-}
-
-// GetSearchResultsUsing searches the server for options as the user types.
-// The results may include groups. Also set [Select.GetOptionLabelsUsing],
-// which labels and validates chosen values. Nil removes the search.
-//
-// search and ctx.State come from the browser without validation, so
-// authorize the user with ctx before querying with them.
-func (s *Select) GetSearchResultsUsing(search func(ctx *filament.Context, search string) ([]SelectOption, error)) *Select {
-	s.search = search
+// bool, a callback, or an [filament.Expression] the browser follows. Until
+// it's set, a select with local options or a relationship follows
+// [Select.Multiple], and remote options don't search. A list of columns
+// enables search across those columns of a relationship.
+func (s *Select) Searchable[V bool | []string | func(ctx *filament.Context) (bool, error) | filament.Expression[bool]](searchable V) *Select {
+	s.hasSearchable = true
+	s.relationship.columns = nil
+	if columns, ok := any(searchable).([]string); ok {
+		s.relationship.columns = slices.Clone(columns)
+		s.searchable = filament.NewProp[bool](true)
+	} else {
+		s.searchable = filament.NewProp[bool](searchable)
+	}
 
 	return s
 }
@@ -310,9 +288,8 @@ func (s *Select) SearchDebounce[V time.Duration | func(ctx *filament.Context) (t
 
 // OptionsLimit sets the most matching options the list shows while the
 // user can filter it, 50 until you set it: a positive int, a callback, or
-// an [filament.Expression] the browser follows. It limits what the browser
-// shows, not what a search callback returns, and chosen values keep their
-// labels.
+// an [filament.Expression] the browser follows. For paginated searches this
+// sets the page size. Otherwise it only limits what the browser shows.
 func (s *Select) OptionsLimit[V int | func(ctx *filament.Context) (int, error) | filament.Expression[int]](limit V) *Select {
 	s.optionsLimit = filament.NewProp[int](limit)
 
@@ -351,9 +328,17 @@ func (s *Select) WrapOptionLabels[V bool | func(ctx *filament.Context) (bool, er
 // including for a single select. Return canonical options in any order,
 // in groups or not, omitting unknown or unauthorized IDs. Missing and
 // disabled options fail validation. Use the same access scope as the
-// search. Nil removes the callback.
+// search.
 func (s *Select) GetOptionLabelsUsing(optionLabels func(ctx *filament.Context, values []string) ([]SelectOption, error)) *Select {
 	s.optionLabels = optionLabels
+	s.relationship.customLabels = true
+
+	return s
+}
+
+// WithoutOptionLabelsUsing removes the label callback when switching to local options.
+func (s *Select) WithoutOptionLabelsUsing() *Select {
+	s.optionLabels = nil
 
 	return s
 }
@@ -398,9 +383,11 @@ func (s *Select) DisableOptionsWhenSelectedInSiblingRepeaterItems() *Select {
 // the value a list: a bool, a callback that works it out from ctx each time
 // the form renders, validates and fills, such as for some users only, or an
 // [filament.Expression] the browser follows. A value of the other shape becomes this one: a
-// list keeps its first value, and a value becomes a list of it.
+// list keeps its first value, and a value becomes a list of it. Until it's
+// set, a relationship select is multiple for a belongs_to_many relationship.
 func (s *Select) Multiple[V bool | func(ctx *filament.Context) (bool, error) | filament.Expression[bool]](multiple V) *Select {
 	s.multiple = filament.NewProp[bool](multiple)
+	s.hasMultiple = true
 
 	return s
 }
@@ -436,11 +423,11 @@ func (s *Select) MaxItems[V int | func(ctx *filament.Context) (int, error) | fil
 func (s *Select) Default[V string | []string | func(ctx *filament.Context) (string, error) | func(ctx *filament.Context) ([]string, error) | filament.Expression[string] | filament.Expression[[]string]](value V) *Select {
 	switch value := any(value).(type) {
 	case []string:
-		s.value, s.dynamicDefault = defaultChoice[[]string](slices.Clone(value))
+		s.value, s.dynamicDefault, s.defaultFills = defaultChoice[[]string](slices.Clone(value))
 	case func(*filament.Context) ([]string, error), filament.Expression[[]string]:
-		s.value, s.dynamicDefault = defaultChoice[[]string](value)
+		s.value, s.dynamicDefault, s.defaultFills = defaultChoice[[]string](value)
 	default:
-		s.value, s.dynamicDefault = defaultChoice[string](value)
+		s.value, s.dynamicDefault, s.defaultFills = defaultChoice[string](value)
 	}
 
 	return s
@@ -513,10 +500,7 @@ func (s *Select) MaxItemsMessage[V string | func(ctx *filament.Context) (string,
 	return s
 }
 
-// Methods returns what the select's React component calls: search, for a
-// select with [Select.GetSearchResultsUsing], which takes `{ "search": "..." }`.
-// They only read: its changes reach the server through its form's
-// afterStateUpdated.
+// Methods exposes the configured read-only search, either search or optionsPage.
 func (s *Select) Methods() map[string]filament.Method {
 	methods := map[string]filament.Method{}
 
@@ -529,7 +513,11 @@ func (s *Select) Methods() map[string]filament.Method {
 				return nil, wire.InvalidArguments("arguments.search", "The search field is required.")
 			}
 
-			options, err := s.search(ctx.Clone(), *arguments.Search)
+			if err := s.checkSearchable(ctx); err != nil {
+				return nil, err
+			}
+
+			options, err := s.search(ctx.Clone(), arguments.Search)
 			if err != nil {
 				return nil, err
 			}
@@ -537,15 +525,80 @@ func (s *Select) Methods() map[string]filament.Method {
 			return s.checkedOptions(ctx, options)
 		})
 	}
+	if s.optionsPage != nil {
+		methods["optionsPage"] = filament.NewMethod(func(ctx *filament.Context, arguments struct {
+			Search json.RawMessage `json:"search"`
+			Page   int             `json:"page"`
+		},
+		) (SelectOptionPage, error) {
+			var search *string
+			if err := json.Unmarshal(arguments.Search, &search); err != nil {
+				return SelectOptionPage{}, wire.InvalidArguments("arguments.search", "The search field is required.")
+			}
+			if search != nil {
+				if err := s.checkSearchable(ctx); err != nil {
+					return SelectOptionPage{}, err
+				}
+			}
+
+			if arguments.Page < 1 || arguments.Page > math.MaxUint32 {
+				return SelectOptionPage{}, wire.InvalidArguments("arguments.page", "The page must be a positive integer.")
+			}
+
+			perPage, err := s.resolveOptionsLimit(ctx)
+			if err != nil {
+				return SelectOptionPage{}, err
+			}
+
+			results, err := s.optionsPage(ctx.Clone(), search, arguments.Page, perPage)
+			if err != nil {
+				return SelectOptionPage{}, err
+			}
+
+			count := len(results.Options)
+			for _, option := range results.Options {
+				if isOptionGroup(option) {
+					count += len(option.Options) - 1
+				}
+			}
+			if count > perPage {
+				return SelectOptionPage{}, errors.New("filament: a search page cannot exceed OptionsLimit")
+			}
+
+			results.Options, err = s.checkedOptions(ctx, results.Options)
+
+			return results, err
+		})
+	}
 
 	return methods
 }
 
+func (s *Select) checkSearchable(ctx *filament.Context) error {
+	searchable, err := s.searchableSetting().Resolve(ctx)
+	if s.relationship.association != nil {
+		searchable, err = s.relationshipSearchable(ctx)
+	}
+	if err != nil {
+		return err
+	}
+	if !searchable {
+		return wire.InvalidArguments("arguments.search", "This select is not searchable.")
+	}
+
+	return nil
+}
+
 // BrowserState converts filled numbers and bools to text, as option values
-// are, and a value of the other shape to this one's: a list keeps its first
-// value, and a value becomes a list of it, without repeats. A multiple
-// select filled with nil starts with nothing chosen.
+// are, with bools as "1" and "0" for [Select.Boolean], and a value of the
+// other shape to this one's: a list keeps its first value, and a value
+// becomes a list of it, without repeats. A multiple select filled with nil
+// starts with nothing chosen.
 func (s *Select) BrowserState(ctx *filament.Context, value any) (any, error) {
+	if s.boolean {
+		value = booleanText(value)
+	}
+
 	multiple, err := s.multiple.Resolve(ctx)
 	if err != nil {
 		return nil, err
@@ -604,11 +657,76 @@ func (s *Select) SubmittedState(ctx *filament.Context, value any) (any, error) {
 	return []any{}, nil
 }
 
+// SubmitValue submits each chosen option's [SelectOption.Key], or a bool for
+// [Select.Boolean]. It converts after validation, so rules compare the text
+// the browser holds. A value that isn't an option's stays as it is.
+func (s *Select) SubmitValue(ctx *filament.Context, value any) (any, error) {
+	values := selectedValues(value)
+	if len(values) == 0 {
+		return value, nil
+	}
+
+	var options []SelectOption
+	if !s.boolean {
+		// Validation bounds the values, but a repeater item's snapshot submits
+		// without it.
+		if s.searchesServer() {
+			values = firstUniqueValues(values)
+		}
+
+		var err error
+		options, err = s.validOptions(ctx, values)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	return submittedChoice(value, options, s.boolean), nil
+}
+
+func submittedChoice(value any, options []SelectOption, boolean bool) any {
+	keys := map[string]any{"1": true, "0": false}
+	if !boolean {
+		// An enabled option wins a shared value, but a field submitted while
+		// disabled or hidden can hold a disabled option's value without
+		// validation.
+		keys = make(map[string]any, len(options))
+		for _, disabled := range []bool{false, true} {
+			for _, option := range options {
+				if _, seen := keys[option.Value]; !seen && option.Disabled == disabled {
+					keys[option.Value] = option.Key()
+				}
+			}
+		}
+	}
+
+	key := func(item any) any {
+		if text, isText := item.(string); isText {
+			if key, found := keys[text]; found {
+				return key
+			}
+		}
+
+		return item
+	}
+
+	if items, isList := value.([]any); isList {
+		converted := make([]any, len(items))
+		for index, item := range items {
+			converted[index] = key(item)
+		}
+
+		return converted
+	}
+
+	return key(value)
+}
+
 // LocalItemSupport excludes server searches and option callbacks. The mode
 // must be fixed to convert a new item's default to its browser representation.
 func (s *Select) LocalItemSupport() filament.LocalItemSupport {
 	messages := &s.messages
-	if s.search != nil || s.optionLabels != nil || len(s.disabling.predicates) > 0 || s.managesOptions() ||
+	if s.searchesServer() || s.optionLabels != nil || len(s.disabling.predicates) > 0 || s.managesOptions() ||
 		filament.HasCallbacks(s.options, s.placeholder, s.native, s.loadingPlaceholder, s.multiple, s.searchable, s.searchDebounce,
 			s.optionsLimit, s.searchLabels, s.searchValues, s.wrapLabels, s.selectable, s.itemCount.min, s.itemCount.max,
 			messages.noOptions, messages.noSearchResults, messages.searchPrompt, messages.searching,
@@ -692,7 +810,7 @@ func (s *Select) ValidateState(ctx *filament.Context, value any, field filament.
 	// Resolving options may query the database, so a select that searches the
 	// server accepts at most as many values as it labels when it renders,
 	// whatever MaxItems or its message says.
-	if s.search != nil && len(values) > maxLabels {
+	if s.searchesServer() && len(values) > maxLabels {
 		return fmt.Sprintf("The %s field must not have more than %d items.", field.ValidationLabel(), maxLabels), nil
 	}
 
@@ -702,7 +820,7 @@ func (s *Select) ValidateState(ctx *filament.Context, value any, field filament.
 		}
 	}
 
-	options, err := s.selectedOptions(ctx, values)
+	options, err := s.validOptions(ctx, values)
 	if err != nil {
 		return "", err
 	}
@@ -718,13 +836,20 @@ func (s *Select) ValidateState(ctx *filament.Context, value any, field filament.
 	return "", nil
 }
 
-// Validate reports a select with only one of GetSearchResultsUsing and
-// GetOptionLabelsUsing, and fixed settings no request can use.
+// Validate reports unpaired search and label callbacks and invalid fixed settings.
 func (s *Select) Validate() error {
 	var problems []string
 
-	if (s.search == nil) != (s.optionLabels == nil) {
-		problems = append(problems, "it must configure GetSearchResultsUsing and GetOptionLabelsUsing together; the label callback validates chosen values")
+	if s.relationship.association != nil {
+		if err := s.relationship.validate(); err != nil {
+			problems = append(problems, err.Error())
+		}
+	} else if setting := s.relationship.configuredSetting(); setting != "" {
+		problems = append(problems, setting+" requires a Relationship")
+	}
+
+	if s.searchesServer() != (s.optionLabels != nil) {
+		problems = append(problems, "it must configure remote Options and GetOptionLabelsUsing together; the label callback validates chosen values")
 	}
 
 	if options, ok := s.options.Value(); ok && hasNestedGroup(options) {
@@ -767,22 +892,9 @@ func (s *Select) Props(ctx *filament.Context, field filament.ResolvedField) (any
 	}
 
 	labels := map[string]any{}
-
-	// The browser decides which values the state holds, and each label may
-	// query the database, so each value is looked up once, and only the
-	// first ones.
-	values := selectedValues(ctx.State.Get(field.StatePath()))
-	seen := map[string]bool{}
-	values = slices.DeleteFunc(values, func(value string) bool {
-		repeated := seen[value]
-		seen[value] = true
-
-		return repeated
-	})
-
-	values = values[:min(len(values), maxLabels)]
+	values := firstUniqueValues(selectedValues(ctx.State.Get(field.StatePath())))
 	selectedOptions := flattenOptions(options)
-	if s.search != nil {
+	if s.searchesServer() {
 		selectedOptions, err = s.selectedOptions(ctx, values)
 		if err != nil {
 			return nil, err
@@ -791,14 +903,14 @@ func (s *Select) Props(ctx *filament.Context, field filament.ResolvedField) (any
 	available := enabledLabels(selectedOptions)
 	for _, option := range selectedOptions {
 		if _, exists := available[option.Value]; !exists {
-			available[option.Value] = option.wireLabel()
+			available[option.Value] = option.WireLabel()
 		}
 	}
 
 	for _, value := range values {
 		if label, ok := available[value]; ok {
 			labels[value] = label
-		} else if s.search != nil {
+		} else if s.searchesServer() {
 			// Override any label remembered from an earlier search.
 			labels[value] = value
 		}
@@ -813,13 +925,9 @@ func (s *Select) Props(ctx *filament.Context, field filament.ResolvedField) (any
 		return nil, errors.New("filament: search debounce must be zero or at least one millisecond")
 	}
 
-	limit, err := s.optionsLimit.Resolve(ctx)
+	limit, err := s.resolveOptionsLimit(ctx)
 	if err != nil {
 		return nil, err
-	}
-
-	if limit < 1 {
-		return nil, errors.New("filament: a select's options limit must be a positive integer")
 	}
 
 	props := map[string]any{
@@ -832,8 +940,8 @@ func (s *Select) Props(ctx *filament.Context, field filament.ResolvedField) (any
 		"native":             s.native,
 		"loadingPlaceholder": filament.MapProp(s.loadingPlaceholder, wire.TextOrNull),
 		"multiple":           s.multiple,
-		"searchable":         s.searchable,
-		"searchesServer":     s.search != nil,
+		"searchable":         s.searchableSetting(),
+		"searchesServer":     s.searchesServer(),
 		"options":            filament.ResolvedProp(options, s.options),
 		"optionLabels":       labels,
 
@@ -850,14 +958,112 @@ func (s *Select) Props(ctx *filament.Context, field filament.ResolvedField) (any
 	if s.managesOptions() {
 		props["managesOptions"] = true
 	}
-	if s.search != nil {
-		props["searchable"] = true
+	if s.optionsPage != nil {
+		props["searchesPages"] = true
+	}
+	if s.relationship.association != nil {
+		enabled, err := s.relationshipSearchable(ctx)
+		if err != nil {
+			return nil, err
+		}
+		props["searchable"] = enabled
 	}
 	if s.disabling.configured() {
 		props["options"] = options
 	}
 
 	return props, nil
+}
+
+// requiresValue reports whether a fixed multiple select with a fixed minimum
+// number of items rejects a missing value.
+func (s *Select) requiresValue() bool {
+	multiple, fixed := s.multiple.Value()
+
+	return fixed && multiple && fixedCount(s.itemCount.min) > 0
+}
+
+// jsonSchema lists fixed options unless the server searches or labels them. A
+// required multiple select needs at least one.
+func (s *Select) jsonSchema(required bool) map[string]any {
+	multiple, fixed := s.multiple.Value()
+	if !fixed {
+		return map[string]any{}
+	}
+
+	value := map[string]any{"type": "string"}
+	if !s.searchesServer() && s.optionLabels == nil {
+		if values := fixedOptionValues(s.options, s.boolean); values != nil {
+			value["enum"] = values
+		}
+	}
+	if !multiple {
+		return value
+	}
+
+	schema := map[string]any{"type": "array", "items": value, "uniqueItems": true}
+	minimum := 0
+	if required {
+		minimum = 1
+	}
+	if minItems := max(fixedCount(s.itemCount.min), minimum); minItems > 0 {
+		schema["minItems"] = minItems
+	}
+	if maxItems := fixedCount(s.itemCount.max); maxItems > 0 {
+		schema["maxItems"] = maxItems
+	}
+
+	return schema
+}
+
+// fixedOptionValues returns the values of fixed options that aren't disabled,
+// or nil when a callback or expression supplies them. It ignores
+// DisableOptionWhen, whose conditions may depend on the form.
+func fixedOptionValues(setting filament.Prop[[]SelectOption], boolean bool) []any {
+	if boolean {
+		return []any{"1", "0"}
+	}
+	options, fixed := setting.Value()
+	if !fixed {
+		return nil
+	}
+
+	return enabledValues(flattenOptions(options))
+}
+
+// fixedCount returns a fixed, positive item count, or 0.
+func fixedCount(setting filament.Prop[int]) int {
+	if count, fixed := setting.Value(); fixed && count > 0 {
+		return count
+	}
+
+	return 0
+}
+
+// searchableSetting follows Multiple, as in Classic, until Searchable is set.
+// Remote options search only when Searchable says so.
+func (s *Select) searchableSetting() filament.Prop[bool] {
+	if s.hasSearchable || s.searchesServer() {
+		return s.searchable
+	}
+
+	return s.multiple
+}
+
+func (s *Select) searchesServer() bool {
+	return s.search != nil || s.optionsPage != nil
+}
+
+func (s *Select) resolveOptionsLimit(ctx *filament.Context) (int, error) {
+	limit, err := s.optionsLimit.Resolve(ctx)
+	if err != nil {
+		return 0, err
+	}
+	if limit < 1 {
+		return 0, errors.New("filament: a select's options limit must be a positive integer")
+	}
+
+	return limit, nil
 }
 
 // placeholderProp returns the placeholder as set, or, as in Classic,
@@ -874,9 +1080,23 @@ func (s *Select) placeholderProp(field filament.ResolvedField) any {
 }
 
 func (s *Select) loadedOptions(ctx *filament.Context) ([]SelectOption, error) {
-	options, err := s.options.Resolve(ctx)
+	if s.optionsPage != nil {
+		return []SelectOption{}, nil
+	}
+
+	var options []SelectOption
+	var err error
+	if s.search != nil {
+		options, err = s.search(ctx.Clone(), nil)
+	} else {
+		options, err = s.options.Resolve(ctx)
+	}
 	if err != nil {
 		return nil, err
+	}
+
+	if s.boolean {
+		options = []SelectOption{NewSelectOption("1", s.trueLabel), NewSelectOption("0", s.falseLabel)}
 	}
 
 	return s.checkedOptions(ctx, options)
@@ -951,7 +1171,7 @@ func (d *optionDisabling) apply(ctx *filament.Context, options []SelectOption, s
 	options = slices.Clone(options)
 	for index := range options {
 		option := &options[index]
-		if option.isGroup() {
+		if isOptionGroup(*option) {
 			grouped, err := d.apply(ctx, option.Options, siblingChoices)
 			if err != nil {
 				return nil, err
@@ -1011,7 +1231,7 @@ func (s *Select) selectedOptions(ctx *filament.Context, values []string) ([]Sele
 	matched := make(map[string]SelectOption, len(options))
 	for _, option := range options {
 		if requested[option.Value] {
-			if previous, exists := matched[option.Value]; exists && (previous.wireLabel() != option.wireLabel() || previous.Disabled != option.Disabled) {
+			if previous, exists := matched[option.Value]; exists && (previous.WireLabel() != option.WireLabel() || previous.Disabled != option.Disabled) {
 				return nil, errors.New("the select label callback returned conflicting options for the same value")
 			}
 			matched[option.Value] = option
@@ -1027,11 +1247,36 @@ func (s *Select) selectedOptions(ctx *filament.Context, values []string) ([]Sele
 	return s.checkedOptions(ctx, ordered)
 }
 
+// validOptions returns selectedOptions for validating values and then
+// submitting them, which runs its callbacks once while the form values stay
+// the same.
+func (s *Select) validOptions(ctx *filament.Context, values []string) ([]SelectOption, error) {
+	if s.optionLabels == nil && len(s.disabling.predicates) == 0 && !s.disabling.siblings && !filament.HasCallbacks(s.options) {
+		return s.selectedOptions(ctx, values)
+	}
+
+	key := validOptionsKey{field: s, repeater: ctx.ParentRepeaterStatePath(), item: ctx.ParentRepeaterItemKey(), values: strings.Join(values, "\x00")}
+	options, err := fields.Remember(ctx, key, func() (any, error) { return s.selectedOptions(ctx, values) })
+	if err != nil {
+		return nil, err
+	}
+
+	return options.([]SelectOption), nil
+}
+
+type validOptionsKey struct {
+	field          *Select
+	repeater, item string
+	values         string
+}
+
 var errNestedGroup = errors.New("filament: select option groups cannot contain groups")
+
+func isOptionGroup(option SelectOption) bool { return option.Options != nil }
 
 func hasNestedGroup(options []SelectOption) bool {
 	return slices.ContainsFunc(options, func(option SelectOption) bool {
-		return slices.ContainsFunc(option.Options, SelectOption.isGroup)
+		return slices.ContainsFunc(option.Options, isOptionGroup)
 	})
 }
 
@@ -1040,7 +1285,7 @@ func hasNestedGroup(options []SelectOption) bool {
 func flattenOptions(options []SelectOption) []SelectOption {
 	flat := make([]SelectOption, 0, len(options))
 	for _, option := range options {
-		if option.isGroup() {
+		if isOptionGroup(option) {
 			flat = append(flat, option.Options...)
 		} else {
 			flat = append(flat, option)
@@ -1050,11 +1295,14 @@ func flattenOptions(options []SelectOption) []SelectOption {
 	return flat
 }
 
-func defaultChoice[T string | []string | bool](value any) (func(*filament.Context) (any, error), bool) {
+// defaultChoice returns the default's callback, whether it's dynamic, and
+// whether it fills a missing value: a dynamic one or a fixed one that isn't
+// blank.
+func defaultChoice[T string | []string | bool](value any) (func(*filament.Context) (any, error), bool, bool) {
 	setting := filament.NewProp[T](value)
-	_, fixed := setting.Value()
+	fixedValue, fixed := setting.Value()
 
-	return func(ctx *filament.Context) (any, error) { return setting.Resolve(ctx) }, !fixed
+	return func(ctx *filament.Context) (any, error) { return setting.Resolve(ctx) }, !fixed, !fixed || fields.Fills(fixedValue)
 }
 
 // maxLabels is the most chosen values a select looks up labels for when it
@@ -1113,6 +1361,42 @@ func stateText(value any) string {
 	return ""
 }
 
+// booleanText returns a bool, or each bool in a list, as "1" or "0".
+func booleanText(value any) any {
+	switch value := value.(type) {
+	case bool:
+		if value {
+			return "1"
+		}
+
+		return "0"
+	case []any:
+		converted := make([]any, len(value))
+		for index, item := range value {
+			converted[index] = booleanText(item)
+		}
+
+		return converted
+	}
+
+	return value
+}
+
+// firstUniqueValues returns the first maxLabels distinct values, in order.
+// The browser decides which values the state holds, and each label lookup
+// may query the database.
+func firstUniqueValues(values []string) []string {
+	seen := map[string]bool{}
+	values = slices.DeleteFunc(values, func(value string) bool {
+		repeated := seen[value]
+		seen[value] = true
+
+		return repeated
+	})
+
+	return values[:min(len(values), maxLabels)]
+}
+
 func selectedValues(value any) []string {
 	switch value := value.(type) {
 	case string:
@@ -1133,6 +1417,18 @@ func selectedValues(value any) []string {
 	return nil
 }
 
+// enabledValues returns the distinct values of the enabled options, in order.
+func enabledValues(options []SelectOption) []any {
+	values := []any{}
+	for _, option := range options {
+		if !option.Disabled && !slices.Contains(values, any(option.Value)) {
+			values = append(values, option.Value)
+		}
+	}
+
+	return values
+}
+
 // enabledLabels returns the label of each enabled option by value, the first
 // one's where options share a value, so each chosen value's label is one
 // lookup.
@@ -1141,7 +1437,7 @@ func enabledLabels(options []SelectOption) map[string]any {
 
 	for _, option := range options {
 		if _, seen := labels[option.Value]; !seen && !option.Disabled {
-			labels[option.Value] = option.wireLabel()
+			labels[option.Value] = option.WireLabel()
 		}
 	}
 

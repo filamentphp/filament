@@ -1,22 +1,29 @@
+/* Built-in buttons are squares inset evenly from the frame, with corners concentric to it. */
 .fi-input-wrp-reveal-btn,
-.fi-input-wrp-copy-btn {
-    @apply rounded-fi flex items-center self-center px-2 py-0;
+.fi-input-wrp-copy-btn,
+.fi-input-wrp-step-btn {
+    @apply flex shrink-0 items-center justify-center self-center p-0;
 
-    min-height: calc(
-        var(--fi-control-min-height) - var(--spacing, 0.25rem) * 2
-    );
+    width: var(--fi-inset-button-size);
+    height: var(--fi-inset-button-size);
     border: 0;
+    border-radius: var(--fi-inset-button-radius);
     background: transparent;
     color: var(--fi-muted-color);
     cursor: pointer;
+    transition:
+        background-color var(--fi-motion-duration) var(--fi-motion-easing),
+        color var(--fi-motion-duration) var(--fi-motion-easing);
 
-    &:hover {
+    &:hover:not([data-disabled], :disabled, [aria-disabled='true']) {
+        background-color: var(--fi-hover-fill);
         color: var(--fi-text-color);
     }
 
+    /* Inside the frame, the ring draws within the button, like other embedded buttons. */
     &:focus-visible {
         outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
-        outline-offset: var(--fi-focus-offset);
+        outline-offset: calc(var(--fi-focus-width) * -1);
     }
 
     &[data-disabled],
@@ -28,45 +35,10 @@
 }
 
 .fi-input-wrp-copy-ctn {
-    @apply relative flex shrink-0 self-center;
-}
+    @apply flex shrink-0 self-center;
 
-/* Copy feedback shows as a tooltip above the button and stays a live region while empty. */
-.fi-clipboard-feedback {
-    @apply bg-fi-surface rounded-fi text-fi-tight absolute end-0 bottom-full z-10 mb-2 w-max max-w-xs px-3 py-2 wrap-anywhere;
-
-    color: var(--fi-text-color);
-    box-shadow: var(--fi-overlay-shadow);
-    outline: var(--fi-border-width) solid var(--fi-surface-ring-color);
-
-    &:empty {
+    /* The copy button's tooltip shows the result, which stays a live region for screen readers. */
+    & > .fi-clipboard-feedback {
         @apply sr-only;
-    }
-}
-
-.fi-input-wrp-step-btn {
-    @apply rounded-fi text-fi-body flex items-center justify-center self-center px-2 py-0;
-
-    min-height: calc(
-        var(--fi-control-min-height) - var(--spacing, 0.25rem) * 2
-    );
-    border: 0;
-    background: transparent;
-    color: var(--fi-muted-color);
-    font: inherit;
-    cursor: pointer;
-
-    &:hover {
-        color: var(--fi-text-color);
-    }
-
-    &:focus-visible {
-        outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
-        outline-offset: var(--fi-focus-offset);
-    }
-
-    &[data-disabled] {
-        cursor: default;
-        opacity: var(--fi-opacity-disabled);
     }
 }

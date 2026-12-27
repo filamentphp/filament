@@ -128,6 +128,12 @@ func NewTextEntry(name string) *TextEntry {
 	return entry
 }
 
+// NewTextEntryFromAttribute returns a text entry named after the case, with its
+// attribute's label.
+func NewTextEntryFromAttribute(attributeCase filament.HasAttribute) *TextEntry {
+	return filament.FromAttribute(attributeCase, NewTextEntry)
+}
+
 // FormatStateUsing formats each value on the server as text or [filament.HTMLString].
 // The callback receives the value itself, such as one item of a list, which
 // [filament.Context.EntryState] also returns. Each format replaces the last.

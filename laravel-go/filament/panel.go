@@ -15,7 +15,10 @@ import (
 	"sync"
 	"weak"
 
+	"github.com/filamentphp/filament-laravel-go/internal/subjects"
+	"github.com/filamentphp/filament-laravel-go/internal/wire"
 	laravel "go.laravel.com"
+	"go.laravel.com/auth"
 	"go.laravel.com/config"
 	"go.laravel.com/inertia"
 	"go.laravel.com/routing"
@@ -38,6 +41,9 @@ type Panel struct {
 	id                       string
 	path                     string
 	brandName                string
+	notifications            notificationSettings
+	errorNotifications       errorNotifications
+	databaseNotifications    Prop[bool]
 	viteTheme                string
 	middlewareGroup          *web.Stack
 	middleware               []web.Middleware
@@ -68,9 +74,15 @@ type Panel struct {
 	requestPasswordResetPage func(*RequestPasswordResetPage)
 	resetPasswordPage        func(*ResetPasswordPage)
 	emailVerificationPage    func(*EmailVerificationPage)
+	panelPages               []*Page
+	plugins                  []*panelPlugin
+	registeringPlugin        *panelPlugin
 	pages                    []*Page
+	embeddableSchemas        []*Schema
+	orderedResources         []ResourceReader
 	resources                map[string]ResourceReader
 	apis                     []resourceAPI
+	dataSources              []resourceDataSource
 	groups                   []*NavigationGroup
 }
 
@@ -80,7 +92,7 @@ func NewPanel(id string) *Panel {
 	return &Panel{
 		id:                      id,
 		path:                    normalizePath(id),
-		pages:                   []*Page{NewPage("dashboard")},
+		panelPages:              []*Page{NewPage("dashboard")},
 		simpleProfilePage:       true,
 		emailChangeVerification: new(fixed(false)),
 		emailChangePrefix:       "email-change-verification",
@@ -108,6 +120,24 @@ func normalizePath(path string) string {
 func (p *Panel) BrandName(brandName string) *Panel {
 	p.brandName = brandName
 
+	return p
+}
+
+// NotificationDuration sets the default popup duration in milliseconds.
+func (p *Panel) NotificationDuration(milliseconds int) *Panel {
+	p.notifications.Duration = &milliseconds
+	return p
+}
+
+// NotificationsAlignment sets the horizontal position of popup notifications.
+func (p *Panel) NotificationsAlignment(alignment Alignment) *Panel {
+	p.notifications.Alignment = alignment
+	return p
+}
+
+// NotificationsVerticalAlignment sets the vertical position of popup notifications.
+func (p *Panel) NotificationsVerticalAlignment(alignment VerticalAlignment) *Panel {
+	p.notifications.VerticalAlignment = alignment
 	return p
 }
 
@@ -184,9 +214,14 @@ func (p *Panel) NavigationGroups(groups ...*NavigationGroup) *Panel {
 
 // Pages replaces the panel's pages. They appear in the navigation in this
 // order unless [Page.NavigationSort] changes it, and the panel's own path
-// redirects to the first.
+// redirects to the first. Inside a [Plugin]'s Register, it replaces that
+// plugin's pages instead, which follow the panel's own.
 func (p *Panel) Pages(pages ...*Page) *Panel {
-	p.pages = slices.Clone(pages)
+	if p.registeringPlugin != nil {
+		p.registeringPlugin.pages = slices.Clone(pages)
+	} else {
+		p.panelPages = slices.Clone(pages)
+	}
 
 	return p
 }
@@ -204,8 +239,12 @@ func (p *Panel) Resources(resources ...ResourceReader) *Panel {
 		}
 		resource.registerPanel(p)
 		p.resources[slug] = resource
+		p.orderedResources = append(p.orderedResources, resource)
 		if api := resource.resourceAPI(); api.enabled {
-			p.apis = append(p.apis, resourceAPI{resource, api})
+			p.apis = append(p.apis, resourceAPI{resource: resource, API: api, panel: p, actions: resource.apiActions()})
+		}
+		if source := resource.resourceDataSource(); source.enabled {
+			p.dataSources = append(p.dataSources, resourceDataSource{resource, source})
 		}
 	}
 
@@ -233,6 +272,24 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 	}
 	if err := p.bootTenancy(); err != nil {
 		return err
+	}
+	if err := p.bootTenantMenu(); err != nil {
+		return err
+	}
+	// Laravel may register the same package in more than one application.
+	p.pages = slices.Clip(p.panelPages)
+	for _, plugin := range p.plugins {
+		p.pages = append(p.pages, plugin.pages...)
+	}
+	for _, resource := range p.orderedResources {
+		if record, field, err := resource.listOwner(p); err == nil {
+			laravel.Builder[subjects.Lists](app).Register(record, field)
+		}
+		pages, err := resource.resourcePages()
+		if err != nil {
+			return err
+		}
+		p.pages = append(p.pages, pages...)
 	}
 
 	var screens []authScreen
@@ -276,6 +333,18 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 	if err != nil {
 		return err
 	}
+	if err := p.checkSchemas(); err != nil {
+		return err
+	}
+
+	inspected := laravel.Builder[inspectedPanels](app)
+	if inspected.panels == nil {
+		inspected.panels = map[string]*Panel{}
+		inspected.routes = map[*Panel]*inspectedRoutes{}
+		app.Commands(&inspectCommand{})
+	}
+	routes := &inspectedRoutes{byName: map[string]*routing.Route{}}
+	inspected.panels[p.id], inspected.routes[p] = p, routes
 
 	app.ViewFuncs(viteFuncs)
 	app.Middleware(func(stack *laravel.Middleware) {
@@ -292,31 +361,42 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 				p.auth.registerProfileRoutes(route, profileScreen, uploadLimits[profileScreen.page])
 			}
 		}
-		if len(p.pages) == 0 {
+		if len(p.pages) == 0 && !p.HasTenantRegistration() && !p.HasTenantProfile() {
+			route, path := p.tenantGroup(route, p.path)
+			p.schemaRoutes(route, path, routes)
+			p.dataRoutes(route, path, routes)
+
 			return
 		}
 		name := "filament." + p.id
 		assets := p.assets()
-		first := "/" + p.pages[0].slug
-		if navigation := p.navigation("", nil); len(navigation) > 0 {
-			first = navigation[0].Items[0].URL
+		if screen := p.tenancy.registration; screen != nil {
+			p.registerTenantScreen(route, p.path, name+".tenant.registration", screen, uploadLimits[screen.page])
 		}
-		route, path := p.tenantRoutes(route, func(r *web.Request) *web.Response {
-			destination := strings.TrimSuffix(p.requestPath(r), "/") + first
-			if !strings.HasPrefix(destination, "/") && !strings.HasPrefix(destination, r.Root()+"/") {
-				return inertia.Location(destination)
-			}
-
-			return web.Redirect(destination)
-		})
+		route, path := p.tenantRoutes(route, p.redirectToFirstPage)
+		p.schemaRoutes(route, path, routes)
+		p.dataRoutes(route, path, routes)
+		if screen := p.tenancy.profile; screen != nil {
+			p.registerTenantScreen(route, path, name+".tenant.profile", screen, uploadLimits[screen.page])
+		}
 
 		for _, page := range p.pages {
 			url := pageURL(path, page)
-			pageName := name + ".pages." + page.slug
+			pageName := p.pageRouteName(page)
+			pageRoute := route
+			if page.resource != nil {
+				pageRoute = route.Middleware(web.MiddlewareFunc(func(r *web.Request, next web.Next) *web.Response {
+					if err := page.resource.AuthorizeViewAny(p.withMemo(r, page)); err != nil {
+						return web.Fail(err)
+					}
+
+					return next(r)
+				}))
+			}
 
 			// Inertia renders the root view with the request this middleware
 			// passes on, so filamentVite reads the panel's assets from it.
-			route.Middleware(assets).Get(url, func(r *web.Request) *web.Response {
+			pageRoute.Middleware(assets).Get(url, func(r *web.Request) *web.Response {
 				return p.renderPage(r, page, pageView{url: methodsURL(r, tenantSignature(r)), current: page, actions: p.actions})
 			}).Name(pageName)
 
@@ -324,7 +404,7 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 			// than the app's default body limit, and decoding a body costs
 			// several times its size. The route's limit applies before any
 			// middleware reads the body, such as to find a CSRF token.
-			route.Post(url, p.callMethod(page, nil)).Name(pageName + ".methods").Limits(web.Limits{
+			pageRoute.Post(url, p.callMethod(page, nil)).Name(pageName + ".methods").Limits(web.Limits{
 				Body: maxEditBody, Uploads: uploadLimits[page], Files: 1,
 			})
 		}
@@ -335,7 +415,7 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 		if p.middlewareGroup != nil {
 			route = route.Middleware(web.MiddlewareFunc(p.limitFormBody)).Middleware((*p.middlewareGroup)...)
 		}
-		accountRoutes = route.Middleware(p.middleware...)
+		accountRoutes = route.Middleware(web.MiddlewareFunc(p.identifyPanel)).Middleware(p.middleware...)
 		if registerAuthRoutes == nil {
 			registerPages(accountRoutes)
 		}
@@ -345,8 +425,8 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 	} else {
 		app.Bare(register)
 	}
-	if p.hasOpenAPI || len(p.apis) > 0 {
-		app.API(p.registerAPIRoutes)
+	if p.hasAPIRoutes() {
+		app.API(func(route *routing.Router, _ *config.Config) { p.registerAPIRoutes(route, routes) })
 	}
 	if registerAuthRoutes != nil {
 		// Laravel registers application web routes after package web routes.
@@ -415,6 +495,14 @@ func (p *Panel) url(page *Page) string {
 	return pageURL(p.path, page)
 }
 
+func (p *Panel) pageRouteName(page *Page) string {
+	if page.resource != nil {
+		return resourceRouteName(p.id, page.resource.resourceSlug(), page.name)
+	}
+
+	return "filament." + p.id + ".pages." + page.slug
+}
+
 func pageURL(path string, page *Page) string {
 	return strings.TrimSuffix(path, "/") + "/" + page.slug
 }
@@ -466,11 +554,14 @@ func methodsSignature(r *web.Request) (string, bool) {
 }
 
 type panelProps struct {
-	ID         string            `json:"id"`
-	Path       string            `json:"path"`
-	BrandName  string            `json:"brandName"`
-	Navigation []navigationGroup `json:"navigation"`
-	Actions    []wireNode        `json:"actions,omitempty"`
+	TenantMenu            *tenantMenuProps           `json:"tenantMenu,omitempty"`
+	ID                    string                     `json:"id"`
+	Path                  string                     `json:"path"`
+	BrandName             string                     `json:"brandName"`
+	Notifications         notificationSettings       `json:"notifications,omitzero"`
+	DatabaseNotifications *databaseNotificationProps `json:"databaseNotifications,omitempty"`
+	Navigation            []navigationGroup          `json:"navigation"`
+	Actions               []wireNode                 `json:"actions,omitempty"`
 }
 
 type navigationGroup struct {
@@ -498,15 +589,29 @@ func (p *Panel) renderPage(r *web.Request, page *Page, view pageView) *web.Respo
 	if err != nil {
 		return web.Fail(err)
 	}
+	props.ErrorNotifications, err = errorNotificationProps(ctx, &p.errorNotifications, &page.errorNotifications)
+	if err != nil {
+		return web.Fail(err)
+	}
 
 	panel := panelProps{
-		ID:         p.id,
-		Path:       p.requestPath(ctx),
-		BrandName:  cmp.Or(p.brandName, config.From(ctx).App.Name),
-		Navigation: []navigationGroup{},
+		ID:            p.id,
+		Path:          p.requestPath(ctx),
+		BrandName:     cmp.Or(p.brandName, config.From(ctx).App.Name),
+		Notifications: p.notifications,
+		Navigation:    []navigationGroup{},
 	}
 	if view.current != nil {
-		panel.Navigation = p.navigation(panel.Path, view.current)
+		panel.Navigation, err = p.navigation(ctx, view.current)
+		if err != nil {
+			return web.Fail(err)
+		}
+		if tenant, ok := ctx.Value(tenantKey{}).(*identifiedTenant); ok && tenant.panel == p {
+			panel.TenantMenu, err = p.tenancy.menuProps(newContext(ctx, nil), view.current, tenant)
+			if err != nil {
+				return web.Fail(err)
+			}
+		}
 	}
 	if view.actions != nil {
 		state := NewFormState(nil)
@@ -520,21 +625,92 @@ func (p *Panel) renderPage(r *web.Request, page *Page, view pageView) *web.Respo
 		}
 	}
 
+	var pending []popup
+	if view.current != nil {
+		panel.DatabaseNotifications, pending, err = p.notificationProps(ctx, r)
+		if err != nil {
+			return web.Fail(err)
+		}
+	}
+	if messages := append(pullNotifications(r), pending...); len(messages) > 0 {
+		inertia.Flash(r, "filamentNotifications", messages)
+	}
+
 	return inertia.Render("filament/Page", inertia.Props{"panel": panel, "page": props})
 }
 
 func submissionFailure(r *web.Request, err error) *web.Response {
 	// A direct submission may contain secrets under custom field names.
-	if invalid, ok := errors.AsType[*web.InputError](err); ok && web.StatusOf(err) == http.StatusUnprocessableEntity && r.HasSession() && !r.ExpectsJSON() {
-		return web.Back().WithErrors(invalid)
+	if invalid, ok := errors.AsType[*web.InputError](err); ok && r.HasSession() && !r.ExpectsJSON() {
+		switch web.StatusOf(err) {
+		case http.StatusUnprocessableEntity, http.StatusTooManyRequests:
+			return web.Back().WithErrors(invalid)
+		}
 	}
 
 	return web.Fail(err)
 }
 
+func (p *Panel) redirectToFirstPage(r *web.Request) *web.Response {
+	ctx := p.withMemo(r, nil)
+	navigation, err := p.navigation(ctx, nil)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	var destination string
+	if len(navigation) > 0 {
+		destination = navigation[0].Items[0].URL
+	} else {
+		// Only hidden pages can be accessible but absent from navigation.
+		for _, page := range p.pages {
+			if !page.hiddenFromNavigation {
+				continue
+			}
+			allowed, err := page.canNavigate(ctx)
+			if err != nil {
+				return web.Fail(err)
+			}
+			if allowed {
+				destination = pageURL(p.requestPath(ctx), page)
+				break
+			}
+		}
+	}
+	if screen := p.tenancy.profile; destination == "" && screen != nil {
+		allowed, err := resourceAllowed(screen.authorize(newContext(ctx, nil)))
+		if err != nil {
+			return web.Fail(err)
+		}
+		if allowed {
+			destination = pageURL(p.requestPath(ctx), screen.page)
+		}
+	}
+	if destination == "" {
+		return web.Abort(http.StatusForbidden)
+	}
+	if !strings.HasPrefix(destination, "/") && !strings.HasPrefix(destination, r.Root()+"/") {
+		return inertia.Location(destination)
+	}
+
+	return web.Redirect(destination)
+}
+
+func (p *Page) canNavigate(ctx context.Context) (bool, error) {
+	if p.resource == nil {
+		return true, nil
+	}
+	if p.name != "index" {
+		return false, nil
+	}
+
+	return p.resource.CanViewAny(ctx)
+}
+
 // navigation returns the panel's navigation with current active. Pages
 // without a sort count as -1, and equal sorts keep their order in [Panel.Pages].
-func (p *Panel) navigation(path string, current *Page) []navigationGroup {
+func (p *Panel) navigation(ctx context.Context, current *Page) ([]navigationGroup, error) {
+	path := p.requestPath(ctx)
 	pages := slices.DeleteFunc(slices.Clone(p.pages), func(page *Page) bool { return page.hiddenFromNavigation })
 	slices.SortStableFunc(pages, func(first, second *Page) int { return cmp.Compare(first.navigationSort, second.navigationSort) })
 
@@ -543,7 +719,14 @@ func (p *Panel) navigation(path string, current *Page) []navigationGroup {
 	navigation := []navigationGroup{{}}
 	sorts := []int{-1}
 	for _, page := range pages {
-		active := page == current
+		allowed, err := page.canNavigate(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if !allowed {
+			continue
+		}
+		active := page == current || page.resource != nil && current != nil && page.resource == current.resource
 		icon := page.navigationIcon
 		if active {
 			icon = cmp.Or(page.activeNavigationIcon, icon)
@@ -583,7 +766,7 @@ func (p *Panel) navigation(path string, current *Page) []navigationGroup {
 		}
 	}
 
-	return sorted
+	return sorted, nil
 }
 
 type panelThemeKey struct{}
@@ -618,11 +801,15 @@ type methodRequest struct {
 	// in the order of their last change, whose hooks run. Other methods
 	// ignore it.
 	Updated []string `json:"updated"`
+	// Keep null entries distinct from empty strings until validation.
+	LoadedSchemas any `json:"loadedSchemas"`
 	// Old holds the value each field in Updated had when the server last saw
 	// it.
 	Old map[string]any `json:"old"`
 
+	loadedSchemas   map[string]bool
 	parentValidated bool
+	readOnly        bool
 
 	nested   *methodRequest
 	saved    bool
@@ -651,7 +838,7 @@ const (
 // Only JSON method calls can carry an edit baseline. Keep Laravel's original
 // text field limit for multipart forms, independently of the uploaded files.
 func (p *Panel) limitFormBody(request *web.Request, next web.Next) *web.Response {
-	if request.Method == http.MethodPost && !request.IsJSON() && request.RouteIs("filament."+p.id+".pages.*.methods") {
+	if request.Method == http.MethodPost && !request.IsJSON() && request.RouteIs("filament."+p.id+".pages.*.methods", "filament."+p.id+".resources.*.methods") {
 		limits := request.Limits()
 		limits.Body = maxMethodBody
 		request.SetLimits(limits)
@@ -663,6 +850,26 @@ func (p *Panel) limitFormBody(request *web.Request, next web.Next) *web.Response
 // maxNameBytes is the longest component key or method name, in bytes, a
 // request may send.
 const maxNameBytes = 1024
+
+func parseLoadedSchemas(value any) (map[string]bool, bool) {
+	if value == nil {
+		return nil, true
+	}
+	keys, ok := value.([]any)
+	if !ok || len(keys) > maxLoadedSchemas {
+		return nil, false
+	}
+	loaded := make(map[string]bool, len(keys))
+	for _, value := range keys {
+		key, ok := value.(string)
+		if !ok || len(key) > maxNameBytes {
+			return nil, false
+		}
+		loaded[key] = true
+	}
+
+	return loaded, true
+}
 
 // Rules requires the component and the method, each at most maxNameBytes
 // long.
@@ -706,6 +913,9 @@ func (p *Panel) callMethod(page *Page, afterSubmit web.Handler) web.Handler {
 	return func(r *web.Request) (result *web.Response) {
 		operations, upload := r.Header["X-Filament-Upload"]
 		keys, direct := r.Header["X-Filament-Form"]
+		if page.embedded && (upload || direct) {
+			return web.Abort(http.StatusForbidden)
+		}
 		size := r.ContentLength
 		if size < 0 && r.IsJSON() {
 			data, err := r.PeekBody(maxEditBody + 1)
@@ -739,13 +949,22 @@ func (p *Panel) callMethod(page *Page, afterSubmit web.Handler) web.Handler {
 					}
 				}
 				if err := page.submitForm(p.withMemo(r, page), key, input); err != nil {
+					if page.isLogin && errors.Is(err, auth.ErrTwoFactorRequired) {
+						// Resume the panel's own redirect after the application's challenge.
+						r.Session().Put("url.intended", p.authURL("login"))
+					}
 					return submissionFailure(r, err)
 				}
 				if afterSubmit != nil {
 					return afterSubmit(r)
 				}
 
-				return web.Redirect(withQuery(r, pageURL(p.requestPath(r), page)))
+				destination := pageURL(p.requestPath(r), page)
+				if page.resource != nil {
+					destination = strings.Replace(destination, "{record}", url.PathEscape(r.PathValue("record")), 1)
+				}
+
+				return web.Redirect(withQuery(r, destination))
 			}
 		}
 
@@ -788,9 +1007,20 @@ func (p *Panel) callMethod(page *Page, afterSubmit web.Handler) web.Handler {
 		if err != nil {
 			return web.Fail(err)
 		}
+		body.readOnly = page.embedded
+		var ok bool
+		body.loadedSchemas, ok = parseLoadedSchemas(body.LoadedSchemas)
+		if !ok {
+			return web.Fail(wire.InvalidArguments("loadedSchemas", "The loaded schemas are invalid."))
+		}
+
+		if body.Component == "filament:databaseNotifications" {
+			return p.callDatabaseNotifications(p.withMemo(r, page), &body)
+		}
 
 		// A late hook, render or encoding failure must not invite a retry
 		// after a save or an action that may already have written data.
+		var notifications []popup
 		if body.Method == submit || body.Method == "action" || body.Method == "surface" || body.Method == "readSurface" || body.Method == "applySurface" {
 			defer func() {
 				request, depth := body.innermost()
@@ -804,17 +1034,21 @@ func (p *Panel) callMethod(page *Page, afterSubmit web.Handler) web.Handler {
 					failure = result.Cause()
 				}
 				if failure != nil {
-					var response any
+					var response methodResponse
 					if request.saved || request.applied {
 						r.Report(web.Errorf(http.StatusInternalServerError, "filament: saved the form but could not reload it: %w", failure))
-						response = map[string]any{"result": nil, "savedWithoutReload": true}
+						response.SavedWithoutReload = true
 					} else {
 						r.Report(web.Errorf(http.StatusInternalServerError, "filament: could not render the action response: %w", failure))
-						response = methodResponse{Outcome: request.terminal.outcome, Message: request.terminal.message}
+						response = methodResponse{Outcome: request.terminal.outcome, RequestID: request.terminal.requestID, Message: request.terminal.message}
 					}
 					for range depth {
-						response = map[string]any{"result": response}
+						response = methodResponse{Result: response}
 					}
+					if notifications == nil {
+						notifications = pullNotifications(r)
+					}
+					response.Notifications = notifications
 					result = web.JSON(response)
 				}
 			}()
@@ -828,6 +1062,9 @@ func (p *Panel) callMethod(page *Page, afterSubmit web.Handler) web.Handler {
 		if !found {
 			return web.Abort(http.StatusNotFound)
 		}
+
+		notifications = pullNotifications(r)
+		response.Notifications = notifications
 
 		return web.JSON(response)
 	}

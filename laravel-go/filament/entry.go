@@ -23,6 +23,7 @@ type EntryBase[Self any] struct {
 	emptyTooltip    Prop[string]
 	action          actionComponent
 	state           *entrySetting
+	requires        Prop[[]string]
 	fallback        entrySetting
 	alignment       Prop[Alignment]
 	tooltip         Prop[string]
@@ -56,6 +57,8 @@ type EntryLabelBase[Self any] struct {
 	placeholder  Prop[string]
 	hiddenLabel  Prop[bool]
 	inlineLabel  *Prop[bool]
+
+	attributeCase HasAttribute
 }
 
 // NewEntryBase returns the base of the entry self. It panics if a path
@@ -72,7 +75,11 @@ func NewEntryLabelBase[Self any](self Self, name string) EntryLabelBase[Self] {
 		panic("filament: entry names must generate a nonblank label")
 	}
 
-	return EntryLabelBase[Self]{ComponentBase: NewComponentBase(self), hintBase: newHintBase(self), name: name, label: fixed(label)}
+	base := EntryLabelBase[Self]{ComponentBase: NewComponentBase(self), hintBase: newHintBase(self), name: name, label: fixed(label)}
+	base.nameKey = name
+	_, base.methods = any(self).(MethodComponent)
+
+	return base
 }
 
 // EntryName returns the entry's declared path relative to its container.
@@ -101,6 +108,47 @@ func (e *EntryBase[Self]) State(state any) Self {
 	return e.self
 }
 
+type requiredInput interface {
+	string | func(*Context) ([]string, error)
+}
+
+func requiredAttributes[V requiredInput](attributes []V) Prop[[]string] {
+	if names, ok := any(attributes).([]string); ok {
+		return fixed(slices.Clone(names))
+	}
+	if len(attributes) != 1 {
+		panic("filament: Requires takes attribute names or one callback")
+	}
+
+	return NewProp[[]string](attributes[0])
+}
+
+// Requires limits the resource subject supplied to this entry's calculation.
+func (e *EntryBase[Self]) Requires[V requiredInput](attributes ...V) Self {
+	e.requires = requiredAttributes(attributes)
+
+	return e.self
+}
+
+// WithoutRequires restores the default inputs for this entry.
+func (e *EntryBase[Self]) WithoutRequires() Self {
+	e.requires = Prop[[]string]{}
+
+	return e.self
+}
+
+func (e *EntryBase[Self]) displayAttributes(ctx *Context) ([]string, error) {
+	names, err := e.requires.Resolve(ctx)
+	if e.state == nil && !ctx.where.entryScope.fromState {
+		return append([]string{join(ctx.where.entryScope.subjectPath, e.name)}, names...), err
+	}
+	if names == nil && (e.state == nil || !e.state.hasCallback()) {
+		names = []string{}
+	}
+
+	return names, err
+}
+
 // Default replaces missing, nil or blank state and takes the same inputs as [EntryBase.State].
 // The browser receives all branches of a state rule, including unused defaults.
 func (e *EntryBase[Self]) Default(value any) Self {
@@ -114,6 +162,18 @@ func (e *EntryLabelBase[Self]) Label[V string | func(ctx *Context) (string, erro
 	e.label = OrIfBlank(NewProp[string](label), defaultLabel(e.name))
 
 	return e.self
+}
+
+// AttributeCase returns the case the entry was built from, such as by
+// infolists.NewTextEntryFromAttribute, or nil for an entry made with a name.
+func (e *EntryLabelBase[Self]) AttributeCase() HasAttribute { return e.attributeCase }
+
+// fromAttribute copies the label as Label would.
+func (e *EntryLabelBase[Self]) fromAttribute(attributeCase HasAttribute, attribute *Attribute) {
+	e.attributeCase = attributeCase
+	if attribute.label != nil {
+		e.label = OrIfBlank(*attribute.label, defaultLabel(e.name))
+	}
 }
 
 // Placeholder sets the text shown for a missing value, without changing it.
@@ -200,7 +260,7 @@ func (e *EntryBase[Self]) ownedSlots() []*slot {
 }
 
 func (e *EntryLabelBase[Self]) actionSlotPrefix() string {
-	if e.key == "" {
+	if e.ownKey() == "" {
 		return e.name + "."
 	}
 
@@ -278,7 +338,7 @@ func (e *EntryLabelBase[Self]) Slot[V SlotContent](name string, components V) Se
 	case "aboveLabel", "belowLabel", "beforeLabel", "afterLabel", "aboveContent", "belowContent", "beforeContent", "afterContent":
 	default:
 		kind := any(e.self).(Component).Node().Type
-		if kind == "repeatable-entry" || (kind == "text-entry" && name != "prefixActions" && name != "suffixActions") {
+		if kind == "repeatable-entry" || kind == "key-value-entry" || (kind == "text-entry" && name != "prefixActions" && name != "suffixActions") {
 			panic(fmt.Sprintf("filament: unsupported slot [%s] on [%s]", name, kind))
 		}
 	}
@@ -411,7 +471,7 @@ func (e *EntryLabelBase[Self]) HasEntryCallbacks() bool {
 // HasEntryCallbacks includes the state and fallback, even if the current
 // state doesn't need the fallback.
 func (e *EntryBase[Self]) HasEntryCallbacks() bool {
-	return e.EntryLabelBase.HasEntryCallbacks() || e.state != nil && e.state.using != nil ||
+	return e.EntryLabelBase.HasEntryCallbacks() || e.lazyState.configured() || e.state != nil && e.state.using != nil ||
 		e.fallback.using != nil || HasCallbacks(e.alignment, e.tooltip, e.emptyTooltip, e.url, e.openURLInNewTab)
 }
 
@@ -419,6 +479,9 @@ func (e *EntryBase[Self]) HasEntryCallbacks() bool {
 // binding this entry's subject or checking its visibility. Each call evaluates
 // the projection again. In presentation callbacks, use [Context.EntryState].
 func (e *EntryBase[Self]) ResolveState(ctx *Context) (any, error) {
+	if deferred, err := e.lazyState.deferred(ctx); err != nil || deferred && !e.loaded(ctx) {
+		return nil, err
+	}
 	scope := *ctx
 	scope.where.entryState = nil
 	resolved, err := e.resolveState(&scope)
@@ -484,16 +547,11 @@ func (e *EntryBase[Self]) EntryLink(ctx *Context) (url, tooltip string, err erro
 // EntryLabelProps returns the entry's label, placeholder, helper text, hint
 // and wrapper settings for Render.
 func (e *EntryLabelBase[Self]) EntryLabelProps(ctx *Context) (map[string]any, error) {
-	inlineLabel := fixed(ctx.where.entryScope.inlineLabel)
-	if e.inlineLabel != nil {
-		inlineLabel = *e.inlineLabel
-	}
-
 	props := map[string]any{
 		"label":       e.label,
 		"placeholder": MapProp(e.placeholder, wire.TextOrNull),
 		"hiddenLabel": e.hiddenLabel,
-		"inlineLabel": inlineLabel,
+		"inlineLabel": e.inlineLabelSetting(ctx),
 	}
 	if e.helperText.dynamic() || e.helperText.value != "" {
 		props["helperText"] = MapProp(e.helperText, wire.TextOrNull)
@@ -507,6 +565,20 @@ func (e *EntryLabelBase[Self]) EntryLabelProps(ctx *Context) (map[string]any, er
 	}
 
 	return props, e.hintProps(ctx, props)
+}
+
+func (e *EntryLabelBase[Self]) inlineLabelSetting(ctx *Context) Prop[bool] {
+	if e.inlineLabel != nil {
+		return *e.inlineLabel
+	}
+
+	return fixed(ctx.where.entryScope.inlineLabel)
+}
+
+func (e *EntryBase[Self]) loaded(ctx *Context) bool {
+	loaded := ctx.where.loadedState
+
+	return loaded != nil && loaded.component == any(e.self)
 }
 
 func (e *EntryBase[Self]) entryStatePath(ctx *Context) string {
@@ -545,7 +617,10 @@ func (e *EntryBase[Self]) resolveState(ctx *Context) (resolvedEntryState, error)
 	scope := ctx.where.entryScope
 	var source entrySetting
 	var resolved resolvedEntryState
-	if e.state != nil {
+	if e.loaded(ctx) {
+		// A group's raw value replaces the entry's own state, including nil.
+		source = entrySetting{Prop: fixed(ctx.where.loadedState.value)}
+	} else if e.state != nil {
 		source = *e.state
 		resolved.source = source.expr
 	} else if path := e.entryStatePath(ctx); path != "" {

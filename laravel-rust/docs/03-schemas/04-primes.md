@@ -4,7 +4,7 @@ title: Prime components
 
 ## Introduction
 
-Prime components display simple content. Use `Text` for plain, escaped text and [`UnorderedList`](#showing-an-unordered-list) for a bulleted list of components:
+Prime components display simple content. Use `Text` for plain, escaped text, [`Icon`](#showing-an-icon) for a standalone icon and [`UnorderedList`](#showing-an-unordered-list) for a bulleted list of components:
 
 ```rust
 use filament::schemas::Text;
@@ -245,6 +245,193 @@ Text::new("28o.-AK%D~xh*.:[4\"3)zPiC")
 Copying needs a secure (HTTPS) connection.
 
 <DynamicSetting language="rust" methods="copyable() copy_message()" expressions="browser" />
+
+## Showing an icon
+
+Pass a `Heroicon` or a registered [icon name or alias](../../../ui/docs/10-icons.md) to `Icon::new()`. The icon doesn't trigger an action or submit a form value:
+
+```rust
+use filament::Heroicon;
+use filament::schemas::Icon;
+
+Icon::new(Heroicon::Star)
+```
+
+You may replace the icon using `icon()`. An empty name hides it.
+
+<DynamicSetting language="rust" methods="new() icon()" expressions="browser" />
+
+### Providing an accessible label
+
+Screen readers ignore decorative icons. If the icon conveys information that isn't available as text, use `aria-label` to name it or `aria-labelledby` to reference existing text:
+
+```rust
+use filament::Heroicon;
+use filament::schemas::Icon;
+
+Icon::new(Heroicon::CheckCircle)
+    .extra_attributes([("aria-label", "Verified")])
+```
+
+### Setting the icon color
+
+Icons use `Color::Primary` by default. You may set any of the same [colors as text](#coloring-text), including [custom colors](#using-custom-colors):
+
+```rust
+use filament::{Color, Heroicon};
+use filament::schemas::Icon;
+
+Icon::new(Heroicon::ExclamationCircle)
+    .color(Color::Danger)
+```
+
+<DynamicSetting language="rust" methods="color()" expressions="browser" />
+
+### Setting the icon size
+
+Icons use `IconSize::Medium` by default. You may set the size to `IconSize::ExtraSmall`, `Small`, `Large`, `ExtraLarge` or `TwoExtraLarge`:
+
+```rust
+use filament::{Heroicon, IconSize};
+use filament::schemas::Icon;
+
+Icon::new(Heroicon::Star)
+    .size(IconSize::Large)
+```
+
+<DynamicSetting language="rust" methods="size()" expressions="browser" />
+
+### Adding a tooltip to the icon
+
+`tooltip()` shows plain text on hover and keyboard focus. It also names the icon for screen readers unless you provide an accessible label:
+
+```rust
+use filament::Heroicon;
+use filament::schemas::Icon;
+
+Icon::new(Heroicon::Clock)
+    .tooltip("Awaiting review")
+```
+
+<DynamicSetting language="rust" methods="tooltip()" expressions="browser" />
+
+## Showing an image
+
+You may display an image using `Image::new()`, passing its URL and alternative text. Pass `""` as the alternative text for a decorative image:
+
+```rust
+use filament::schemas::Image;
+
+Image::new("/images/team.png", "The team outside the office")
+```
+
+Only provide URLs the current user may access; hiding an image or knowing its URL never grants permission to read a private file, so its serving endpoint must enforce authorization. The browser accepts relative, HTTP(S), `blob:` and `data:image/` URLs, and does not render other URL schemes.
+
+You may replace these values using `url()` and `alt()`. Validate URLs derived from untrusted input before passing them to the component.
+
+<DynamicSetting language="rust" methods="url() alt()" expressions="browser" />
+
+### Sizing an image
+
+You may set the image's width and height using `image_width()` and `image_height()`. Pass a `u32` for pixels or a CSS string:
+
+```rust
+use filament::schemas::Image;
+
+Image::new("/images/team.png", "The team outside the office")
+    .image_width(240)
+    .image_height("auto")
+```
+
+The default width is automatic and the default height is `8rem`. Use `without_image_width()` and `without_image_height()` to restore these defaults. A callback restores them by returning `"auto"` for the width or `"8rem"` for the height.
+
+You may set both dimensions using `image_size()`. A later width or height replaces only that dimension:
+
+```rust
+use filament::schemas::Image;
+
+Image::new("/images/avatar.png", "Alex Morgan")
+    .image_size(48)
+    .image_width(64)
+```
+
+<DynamicSetting language="rust" methods="image_width() image_height() image_size()" expressions="browser" />
+
+Dimension callbacks return `ImageDimension`, which converts from a `u32` or a string:
+
+```rust
+use filament::Context;
+use filament::schemas::Image;
+
+Image::new("/images/team.png", "The team outside the office")
+    .image_width(|context: Context| async move {
+        Ok(if context.get("compact") == true {
+            120_u32.into()
+        } else {
+            "100%".into()
+        })
+    })
+```
+
+### Aligning an image
+
+You may align an image using `alignment()`, or the `align_start()`, `align_center()`, `align_end()`, `align_left()` and `align_right()` shortcuts. The default alignment is `Alignment::Start`:
+
+```rust
+use filament::schemas::Image;
+
+Image::new("/images/team.png", "The team outside the office")
+    .align_center()
+```
+
+Images follow the text direction: left aligns like start, and right like end.
+
+<DynamicSetting language="rust" methods="alignment()" expressions="browser" />
+
+### Making an image circular
+
+You may display a circular image using `circular(true)`. Pass `false` to undo it:
+
+```rust
+use filament::schemas::Image;
+
+Image::new("/images/avatar.png", "Alex Morgan")
+    .image_size(48)
+    .circular(true)
+```
+
+<DynamicSetting language="rust" methods="circular()" expressions="browser" />
+
+### Adding a tooltip to an image
+
+You may add a tooltip using `tooltip()`, and remove it using `without_tooltip()`. Decorative images and tooltips matching the alternative text don't show a tooltip. Don't put information the user needs only in a tooltip:
+
+```rust
+use filament::schemas::Image;
+
+Image::new("/images/team.png", "The team outside the office")
+    .tooltip("Taken at the launch")
+```
+
+<DynamicSetting language="rust" methods="tooltip()" expressions="browser" />
+
+### Adding image attributes
+
+Use `extra_attributes()` for classes and safe HTML attributes, including `srcset` and `sizes` for responsive images. Image settings control the source, dimensions and accessible name; event handlers and attributes that override those settings are ignored:
+
+```rust
+use std::collections::BTreeMap;
+use filament::schemas::Image;
+use serde_json::json;
+
+Image::new("/images/office.jpg", "Our London office")
+    .extra_attributes(BTreeMap::from([
+        ("loading".into(), json!("lazy")),
+        ("data-office".into(), json!("london")),
+    ]))
+```
+
+Custom components may send the same [`ImageProps`](../../../ui/docs/03-custom-components.md#reusing-standalone-images) and use the exported React `Image` component.
 
 ## Showing an unordered list
 

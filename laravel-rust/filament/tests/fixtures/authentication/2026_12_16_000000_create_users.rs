@@ -13,6 +13,7 @@ pub async fn migrate(connection: &Connection) -> laravel::Result<()> {
             table.boolean("newsletter").default(true);
             table.string("password");
             table.remember_token();
+            table.text("two_factor").nullable();
         })
         .await
 }

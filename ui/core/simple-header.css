@@ -19,8 +19,4 @@
     & > .fi-sc:not([data-columns], [data-gap]) {
         @apply gap-1;
     }
-
-    & .fi-btn-link {
-        @apply min-h-0;
-    }
 }

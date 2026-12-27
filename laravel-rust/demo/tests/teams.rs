@@ -94,4 +94,15 @@ async fn teams_preview_the_submitted_email_unless_preparing_another_invitation(a
             "result.schema.0.props.content",
             "Prepared for ada@example.com",
         );
+
+    for arguments in [json!({}), json!({"email": null}), json!({"email": 42})] {
+        app.post(TEAMS)
+            .json(json!({
+                "component":"shortcuts.tools.review", "method":"prepareSurface",
+                "arguments":{"surface":"modal", "mount":arguments}
+            }))
+            .await
+            .assert_ok()
+            .assert_json_path("result.schema.0.props.content", "No recipient selected.");
+    }
 }

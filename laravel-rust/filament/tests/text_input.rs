@@ -110,8 +110,7 @@ async fn a_text_input_sends_its_props() {
 #[laravel::test]
 async fn numeric_bounds_accept_plain_callbacks_and_optional_or_integer_expressions() {
     let trial = state("plan").is("trial");
-    let app = common::form_app(
-        Submitted::default().form().schema([
+    let app = common::form_app(Submitted::default().form().schema(vec![
             TextInput::new("plan"),
             TextInput::new("quantity")
                 .integer()
@@ -125,8 +124,7 @@ async fn numeric_bounds_accept_plain_callbacks_and_optional_or_integer_expressio
                 .numeric()
                 .min_value(when(trial, Some(2.0), None))
                 .max_value(|_| async { Ok(50.0) }),
-        ]),
-    );
+        ]));
 
     for (quantity, price, weight) in [(0, 51, -1), (11, 1, 2)] {
         app.post(METHODS)

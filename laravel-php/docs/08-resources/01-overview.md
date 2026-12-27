@@ -31,9 +31,11 @@ class ProjectResource extends Resource
 
 Filament infers the model `App\Models\Project` from `ProjectResource` and the slug `projects` from the model. To change these defaults, set `protected ?string $model` or override `getModel()` or `getSlug()`.
 
-This example lists every project in the model's query for users who can access the resource. Without explicit attributes, Filament uses the resource's [table columns](../tables/overview#inferring-resource-attributes-and-lists). Without either, callers receive just the key.
+This example lists every project in the model's query for users who can access the resource. Without explicit attributes, `find()` and `paginate()` use the resource's [table columns](../tables/overview#inferring-resource-attributes-and-lists). Without either, callers receive just the key. The [HTTP API](api) requires explicit attributes.
 
 To share an operation such as renaming a project between a modal and an import, define it in [`getActions()`](../actions/overview#sharing-an-action-across-interfaces).
+
+To let users [create records](../actions/create), define the resource form in `configureForm()` and register `CreateAction` in `getActions()`.
 
 ## Registering a resource on a panel
 
@@ -53,7 +55,9 @@ Panel::make('admin')
 
 Filament resolves resource classes through Laravel's container. Each call to `resources()` adds to the panel. Slugs must be unique within it and stay the same after registration.
 
-You may omit pages entirely with `pages([])`. To expose records over HTTP, [enable the read-only API](api).
+To add a navigation item and display the resource's table, [register a list page](listing-records). You may omit pages entirely with `pages([])`. To expose records and shared actions over HTTP, [enable the resource API](api).
+
+Signed-in users with access to the panel and resource can [embed the default table](../schemas/embedding) even without a list page or API. To opt out, call `embeddable(false)` on the table.
 
 ## Authorizing resource access
 
@@ -110,7 +114,38 @@ public function getViewAuthorizationResponse(Model $record): Response
 
 For a model already in scope, `canView($record)` returns a boolean. `authorizeView($record)` throws Laravel's `AuthorizationException` on denial, preserving the message and status. Neither method checks resource access or runs the resource query.
 
+### Checking delete access
+
+For a record already in scope, `canDelete($record)` checks the model policy's `delete()` method. A missing policy or method allows deletion unless `Gate::before()` denies it. Use `authorizeDelete($record)` to throw on denial or `getDeleteAuthorizationResponse($record)` to inspect the decision.
+
+Use `authorizeDeleteUsing()` to restrict deletion further. The callback can't override a policy denial.
+
+```php
+use App\Models\Project;
+use Filament\Resources\Resource;
+
+Resource::make(Project::class)
+    ->authorizeDeleteUsing(static fn (Project $record): bool => $record->getAttribute('status') === 'draft');
+```
+
 ## Restricting attributes
+
+To use every case of a [record attributes enum](attributes#using-attributes-on-a-resource), set `$attributes` on the resource class instead of overriding `getAttributes()`:
+
+```php
+namespace App\Filament\Resources\Orders;
+
+use App\Enums\OrderAttribute;
+use Closure;
+use Filament\Resources\Resource;
+
+class OrderResource extends Resource
+{
+    protected string | array | Closure | null $attributes = OrderAttribute::class;
+}
+```
+
+You may also call `OrderResource::make()->attributes(OrderAttribute::class)` when registering the resource. An override of `getAttributes()` takes precedence over both settings.
 
 Use `readable()` on an attribute or on a group of attributes that share a rule. For example, add this group to `getAttributes()` if your model has `budget` and `spent` columns:
 
@@ -134,16 +169,16 @@ Both the group and the attribute must allow access. The group keeps its attribut
 
 You may include Eloquent accessors and aggregate attributes. For example, call `withCount('tasks')` in `getEloquentQuery()` and add `Attribute::make('tasks_count')` to `getAttributes()`.
 
-If an accessor needs a relationship, eager load it in `getEloquentQuery()` with `with('organization')`, for example. Only use database columns for filtering and sorting.
+If an accessor needs a relationship, eager load it in `getEloquentQuery()` with `with('organization')`, for example. Only use database columns for filtering, sorting and searching.
 
 Filament omits hidden model attributes. Hiding a form field doesn't restrict a resource attribute.
 
 ## Filtering and sorting a list
 
-Filament passes the resource's default list to `configureList()`. Use `Filter` to match a scalar value or `SelectFilter` to accept only keys from a set of options:
+Filament passes the resource's default list to `configureList()`. Use `TextFilter` to match a scalar value or `SelectFilter` to accept only keys from a set of options:
 
 ```php
-use Filament\Resources\Filters\Filter;
+use Filament\Resources\Filters\TextFilter;
 use Filament\Resources\Filters\SelectFilter;
 use Filament\Resources\RecordList;
 
@@ -153,14 +188,14 @@ public function configureList(RecordList $list): RecordList
         ->filters([
             SelectFilter::make('status')
                 ->options(['open' => 'Open', 'closed' => 'Closed']),
-            Filter::make('cost')
+            TextFilter::make('cost')
                 ->attribute('budget'),
         ])
         ->defaultSort('name');
 }
 ```
 
-By default, a filter uses the attribute of the same name. In this example, `cost` filters `budget`. A record must match every supplied filter.
+By default, `TextFilter` and `SelectFilter` use the attribute of the same name. In this example, `cost` filters `budget`. A record must match every supplied filter. For a named condition or several fields, use [a custom filter](../tables/filters).
 
 For free-form filters on numeric columns, tables and the API check the value against the database column type. For example, if `budget` is an integer, `filter[cost]=abc` returns `400` from the API. Use a `SelectFilter` for a fixed set of choices to avoid a column lookup.
 
@@ -189,6 +224,22 @@ RecordList::make()
 All three methods accept callbacks that can request the current `$user` and container services. Returning `null` restores the inherited setting.
 
 In a `RecordList` subclass, override `getConfiguredDefaultPaginationPageOption()` to choose a default that named lists inherit. `getDefaultPaginationPageOption()` returns the size Filament will use for that list.
+
+## Choosing a pagination mode
+
+To skip the count on a list, use `PaginationMode::Simple` for numbered requests or `PaginationMode::Cursor` to read from a position in the sort order:
+
+```php
+use Filament\Resources\RecordList;
+use Filament\Tables\Enums\PaginationMode;
+
+RecordList::make()
+    ->paginationMode(PaginationMode::Cursor);
+```
+
+<DynamicSetting language="php" methods="paginationMode()" expressions="none" />
+
+Pass `PaginationMode::Default` to count matching records or `null` to restore the inherited mode. Named lists inherit the default list's mode. The [HTTP API](api#reading-a-list) ignores modes set only on the table.
 
 ## Defining named lists
 
@@ -245,7 +296,9 @@ Use `authorizeResourceUsing()` to further restrict resource access or `authorize
 
 Return a boolean or a Laravel authorization response. Name the parameters `$user` and `$record` when both have the same type.
 
-Callbacks for `attributes()`, `readable()` and `sortable()` can request the current `$user` and services from Laravel's container.
+Use `attributes(null)` to remove the declaration and restore table inference for direct reads. This also removes the resource's HTTP read routes. Pass `attributes([])` to keep the routes and return keys alone.
+
+Callbacks for `attributes()`, `readable()`, `searchable()` and `sortable()` can request the current `$user` and services from Laravel's container.
 
 ## Finding a record and listing records
 
@@ -278,4 +331,6 @@ Pass `app('filament.panels.admin')` to `projectNames()` after [checking access](
 
 `find()` returns a `Record` containing the model's `key` and readable `attributes`, or `null` for a missing or unavailable record. Omit `only` to receive all readable attributes.
 
-`paginate()` returns a Laravel length-aware paginator of records, starting on page 1. Omit `list` to use the default list. Filament throws `InvalidArgumentException` for unavailable lists, filters, sorts and page sizes.
+By default, `paginate()` returns a Laravel length-aware paginator of records, starting on page 1. Omit `list` to use the default list. Filament throws `InvalidArgumentException` for unavailable lists, filters, sorts, page sizes and cursors.
+
+With simple pagination, use `$page->hasMorePages()` instead of `$page->total()`. With cursor pagination, pass `$page->nextCursor()?->encode()` or `$page->previousCursor()?->encode()` as `cursor:` instead of `page:`. A `null` cursor means there's no page in that direction.

@@ -1,9 +1,12 @@
 //! Tables backed by resource lists, model queries or application-supplied records.
 
+mod aggregate;
 mod column;
 mod table;
 mod text_column;
 
+#[cfg(feature = "database")]
+pub(crate) use column::Cell;
 pub use column::{Column, ColumnState, IntoColumns};
 #[cfg(feature = "database")]
 pub use laravel::db::Direction;
@@ -11,6 +14,18 @@ pub use laravel::db::Direction;
 pub(crate) use table::{Caller, ResolveAccess};
 pub use table::{EmptyStateContent, ListOptions, Records, Table};
 pub use text_column::TextColumn;
+
+/// How a table or record list moves between pages.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum PaginationMode {
+    /// Numbered pages with the total number of matches.
+    #[default]
+    Default,
+    /// Numbered pages with a lookahead instead of a count.
+    Simple,
+    /// Seek before or after a record without counting or skipping rows.
+    Cursor,
+}
 
 /// The order requested from a standalone table's record provider.
 #[cfg(not(feature = "database"))]

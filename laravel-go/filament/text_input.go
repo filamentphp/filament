@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/filamentphp/filament-laravel-go/internal/fields"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 	"go.laravel.com/auth"
 	"go.laravel.com/validation"
@@ -82,9 +83,7 @@ type TextInput struct {
 	inputType      Prop[InputType]
 	value          Prop[string]
 	placeholder    Prop[string]
-	length         Prop[int]
-	maxLength      Prop[int]
-	minLength      Prop[int]
+	lengths        fields.TextLengths[Context, Prop[int]]
 	inputMode      Prop[string]
 	autocomplete   Prop[string]
 	autocapitalize Prop[string]
@@ -111,6 +110,7 @@ func NewTextInput(name string) *TextInput {
 	}
 	input.FieldBase = NewFieldBase(input, "text-input", name)
 	input.Affixes = NewAffixes(input)
+	input.input = inputHooks{schema: input.jsonSchema, fills: input.defaultFills}
 
 	return input
 }
@@ -171,6 +171,13 @@ func (t *TextInput) IsNumeric(ctx *Context) (bool, error) {
 
 // ShowsConflictValues withholds password values even for revealable inputs.
 func (t *TextInput) ShowsConflictValues(ctx *Context) (bool, error) {
+	inputType, err := t.inputType.Resolve(ctx)
+
+	return inputType != InputTypePassword, err
+}
+
+// CanPreserveValue excludes passwords from the next draft.
+func (t *TextInput) CanPreserveValue(ctx *Context) (bool, error) {
 	inputType, err := t.inputType.Resolve(ctx)
 
 	return inputType != InputTypePassword, err
@@ -300,9 +307,9 @@ func (t *TextInput) Placeholder[V string | func(ctx *Context) (string, error) | 
 // or an [Expression] the browser follows. It sets MaxLength and
 // MinLength too, and a length that isn't positive sets no limit.
 func (t *TextInput) Length[V int | func(ctx *Context) (int, error) | Expression[int]](length V) *TextInput {
-	t.length = NewProp[int](length)
-	t.maxLength = t.length
-	t.minLength = t.length
+	t.lengths.Exact = NewProp[int](length)
+	t.lengths.Max = t.lengths.Exact
+	t.lengths.Min = t.lengths.Exact
 
 	return t
 }
@@ -312,7 +319,7 @@ func (t *TextInput) Length[V int | func(ctx *Context) (int, error) | Expression[
 // callback, or an [Expression] the browser follows. A length that
 // isn't positive sets no limit.
 func (t *TextInput) MaxLength[V int | func(ctx *Context) (int, error) | Expression[int]](length V) *TextInput {
-	t.maxLength = NewProp[int](length)
+	t.lengths.Max = NewProp[int](length)
 
 	return t
 }
@@ -321,7 +328,7 @@ func (t *TextInput) MaxLength[V int | func(ctx *Context) (int, error) | Expressi
 // validates, or the fewest digits for a numeric or integer input, and takes
 // what MaxLength takes.
 func (t *TextInput) MinLength[V int | func(ctx *Context) (int, error) | Expression[int]](length V) *TextInput {
-	t.minLength = NewProp[int](length)
+	t.lengths.Min = NewProp[int](length)
 
 	return t
 }
@@ -401,7 +408,7 @@ func (t *TextInput) Datalist[V []string | func(ctx *Context) ([]string, error) |
 
 // LocalItemSupport requires a fixed conversion and default for new items.
 func (t *TextInput) LocalItemSupport() LocalItemSupport {
-	if HasCallbacks(t.inputType, t.placeholder, t.length, t.maxLength, t.minLength, t.inputMode, t.autocomplete,
+	if HasCallbacks(t.inputType, t.placeholder, t.lengths.Exact, t.lengths.Max, t.lengths.Min, t.inputMode, t.autocomplete,
 		t.autocapitalize, t.readOnly, t.telRegex, t.datalist, t.revealable, t.copyable, t.copyMessage, t.minValue, t.maxValue, t.step) || t.HasAffixCallbacks() {
 		return LocalItemSupport{}
 	}
@@ -507,7 +514,7 @@ func (t *TextInput) ValidateState(ctx *Context, value any, field ResolvedField) 
 		return field.RequiredError(nil), nil
 	}
 
-	if message, err := t.validateLength(ctx, field, len([]rune(text)), true, false); message != "" || err != nil {
+	if message, err := t.lengths.Validate(ctx, field.ValidationMessage, len([]rune(text)), true, false); message != "" || err != nil {
 		return message, err
 	}
 
@@ -545,8 +552,8 @@ func (t *TextInput) Props(*Context, ResolvedField) (any, error) {
 	props := map[string]any{
 		"type":           MapProp(t.inputType, func(inputType InputType) any { return inputType.known() }),
 		"placeholder":    MapProp(t.placeholder, wire.TextOrNull),
-		"maxLength":      MapProp(t.maxLength, wire.PositiveOrNull),
-		"minLength":      MapProp(t.minLength, wire.PositiveOrNull),
+		"maxLength":      MapProp(t.lengths.Max, wire.PositiveOrNull),
+		"minLength":      MapProp(t.lengths.Min, wire.PositiveOrNull),
 		"inputMode":      MapProp(t.inputMode, wire.TextOrNull),
 		"autocomplete":   MapProp(t.autocomplete, wire.TextOrNull),
 		"autocapitalize": MapProp(t.autocapitalize, wire.TextOrNull),
@@ -651,60 +658,49 @@ func (t *TextInput) validateNumber(ctx *Context, value any, field ResolvedField,
 		digits = ""
 	}
 
-	return t.validateLength(ctx, field, len(digits), digits != "", true)
+	return t.lengths.Validate(ctx, field.ValidationMessage, len(digits), digits != "", true)
 }
 
-// validateLength returns the validation message for a value of count
-// characters, or of count digits for a number, which counts only when
-// counted is true, or "". Length checks the exact length, and otherwise
-// MaxLength and MinLength each check theirs.
-func (t *TextInput) validateLength(ctx *Context, field ResolvedField, count int, counted, isNumber bool) (string, error) {
-	length, err := t.length.Resolve(ctx)
-	if err != nil {
-		return "", err
+// jsonSchema describes a number for a numeric input and text otherwise, with
+// its fixed bounds. Required text needs at least one character; empty optional
+// text is submitted as null.
+func (t *TextInput) jsonSchema(required bool) map[string]any {
+	inputType, fixed := t.inputType.Value()
+	if !fixed {
+		return map[string]any{}
 	}
 
-	if length > 0 {
-		if counted && count == length {
-			return "", nil
+	if inputType.isNumber() {
+		schema := map[string]any{"type": "number"}
+		if inputType == InputTypeInteger {
+			schema["type"] = "integer"
+		}
+		for name, setting := range map[string]Prop[*float64]{"minimum": t.minValue, "maximum": t.maxValue} {
+			if bound, fixed := setting.Value(); fixed && bound != nil {
+				schema[name] = *bound
+			}
 		}
 
-		if isNumber {
-			return strings.ReplaceAll(field.ValidationMessage("digits", "The :attribute field must be :digits digits."), ":digits", strconv.Itoa(length)), nil
-		}
-
-		return strings.ReplaceAll(field.ValidationMessage("size", "The :attribute field must be :size characters."), ":size", strconv.Itoa(length)), nil
+		return schema
 	}
 
-	maxLength, err := t.maxLength.Resolve(ctx)
-	if err != nil {
-		return "", err
+	schema := t.lengths.JSONSchema(required)
+	switch inputType {
+	case InputTypeEmail:
+		schema["format"] = "email"
+	case InputTypeURL:
+		schema["format"] = "uri"
 	}
 
-	if maxLength > 0 && (!counted || count > maxLength) {
-		message := field.ValidationMessage("max", "The :attribute field must not be greater than :max characters.")
-		if isNumber {
-			message = field.ValidationMessage("max_digits", "The :attribute field must not have more than :max digits.")
-		}
+	return schema
+}
 
-		return strings.ReplaceAll(message, ":max", strconv.Itoa(maxLength)), nil
-	}
+// defaultFills reports whether the default fills a missing value: text that
+// isn't empty, or a callback or expression.
+func (t *TextInput) defaultFills() bool {
+	value, fixed := t.value.Value()
 
-	minLength, err := t.minLength.Resolve(ctx)
-	if err != nil {
-		return "", err
-	}
-
-	if minLength > 0 && (!counted || count < minLength) {
-		message := field.ValidationMessage("min", "The :attribute field must be at least :min characters.")
-		if isNumber {
-			message = field.ValidationMessage("min_digits", "The :attribute field must have at least :min digits.")
-		}
-
-		return strings.ReplaceAll(message, ":min", strconv.Itoa(minLength)), nil
-	}
-
-	return "", nil
+	return !fixed || value != ""
 }
 
 func (t *TextInput) telPattern(ctx *Context, field ResolvedField) (*regexp.Regexp, error) {

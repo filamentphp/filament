@@ -6,7 +6,7 @@ title: Overview
 
 A `Table` displays a [resource list](../resources/overview), [records from a query](#displaying-records-from-a-query) or [records you supply](#supplying-your-own-records). Add it to a page's schema where you want it to appear.
 
-When the surrounding form refreshes or saves, or [polling](../schemas/polling) or [real-time updates](../schemas/realtime) refresh the table or a layout containing it, the table reloads the page, page size, sort and filters the user chose, and keeps their unfinished filter edits. If that reload fails, the table shows its initial page, page size, sort and filters.
+When the table or its surrounding layout refreshes, Filament keeps the current position, page size, sort, applied filters and unfinished filter edits. If the current page disappears, Filament loads the last remaining page with counted pagination or the first page with simple or cursor pagination. If the server rejects the table settings, Filament restores the initial settings.
 
 Use `table()` on the resource to configure its columns and list defaults. The callback receives a table without columns. This example uses the `Project` model and signed-in `User` from the [resources guide](../resources/overview#defining-a-resource), with an additional `active: bool` field on `Project`:
 
@@ -26,8 +26,7 @@ fn projects() -> Resource<Project, User> {
                 TextColumn::new(Project::status),
             ))
             .filters([SelectFilter::new(Project::status)
-                .options([("open", "Open"), ("closed", "Closed")])
-                .into()])
+                .options([("open", "Open"), ("closed", "Closed")])])
             .default_sort(Project::name)
             .paginated([10, 25]))
         .lists([("active", RecordList::new()
@@ -40,7 +39,9 @@ This example lets every caller read all projects. [Restrict the resource](../res
 
 ## Displaying a resource table
 
-Register the resource on the panel, then add its `get_table()` to a [page](../panels/pages). To display a [named list](../resources/overview#defining-named-lists), use `get_table_for_list()`:
+To display the table on its own [list page](../resources/listing-records), configure `pages()` on the resource before registering it on the panel.
+
+To place the table on another [page](../panels/pages), add `get_table()` to its content. To display a [named list](../resources/overview#defining-named-lists), use `get_table_for_list()`:
 
 ```rust
 use filament::resources::Resource;
@@ -63,7 +64,9 @@ The resource fills the table's `query()` with the list's records from the resour
 
 If middleware provides a [verified membership](../resources/overview#reading-records-with-a-verified-membership), use `get_table_from_extension()` or `get_table_for_list_from_extension()` instead. Filament reads the signed-in user or membership again on each request.
 
-Naming a list doesn't add a page or tab. The table uses the resource slug as its key. Use `key("active-projects")` to distinguish tables for the same resource on one page.
+Naming a list doesn't add a page or tab. The default list's table uses the resource slug as its key, and a named list's table adds a colon and the list name, such as `projects:active`. Use `key("active-projects")` to set another key, such as to show the same list twice on one page.
+
+Use `projects.get_table().lazy_loaded(true)` to [defer loading records](../schemas/overview#lazy-loading-a-read-only-component) until the table enters the viewport.
 
 The returned table is an ordinary table, so a page may change any of its settings. Replacing its `query()` replaces the resource's records.
 
@@ -73,19 +76,173 @@ Use the schema's [visibility settings](../schemas/overview#hiding-components) an
 
 `TextColumn::new("name")` and `TextColumn::new(Project::name)` display the same attribute. Unless you declare [attributes](../resources/overview#restricting-attributes), the resource's bound columns supply the readable attributes for both `find()` and `paginate()`. An explicit declaration, even an empty list or a callback, replaces that inference.
 
+The [resource API and OpenAPI document](../resources/api#updating-existing-resources) don't use table settings. Declare attributes on the resource to publish reads.
+
 The bound column names also supply the list's default `only()` selection. If you declare `budget` for individual lookups but leave it out of the table, add it to `only()` to include it in a list.
+
+### Displaying data from relationships
+
+Declare the direct relationships the resource may read with `relationships()`. Use a dot-separated path for a field on a single related record, or `counts()` for the number of related records:
+
+```rust
+use filament::resources::Resource;
+use filament::tables::TextColumn;
+
+use crate::models::{Project, User};
+
+fn projects() -> Resource<Project, User> {
+    Resource::new(Project::query)
+        .relationships((Project::organization, Project::tasks))
+        .table(|table| table
+            .columns([
+                TextColumn::new(Project::name),
+                TextColumn::new("organization.slug"),
+                TextColumn::new("tasks_count")
+                    .counts(Project::tasks),
+            ]))
+}
+```
+
+Restrict each relationship to records the caller may read. Filament applies the panel's tenant scope for each related model, not the policies of another resource.
+
+Only direct relationships are supported. You may pass a callback receiving the caller to `relationships()` or clear the selection with `without_relationships()`.
+
+Standalone queries and relationships the resource doesn't allow leave related columns blank. If you set `attributes()` explicitly, include `organization.slug` and `tasks_count` in the allowed attributes.
+
+The relationship and its fields must serialize under their original names. `find()` and `paginate()` omit related columns and aggregates.
+
+The HTTP API ignores dotted names and reads `tasks_count` from the model independently of the table. If it's only a table aggregate, exclude it from lists and lookups with the [API's `only()`](../resources/api#choosing-attributes-and-lists).
+
+Use `.api(Api::new().only([Project::name]))` to limit both record and list reads. To choose different fields for each, use `Api::record_only()` for lookups and `RecordList::only()` on each published list.
+
+#### Counting relationships
+
+`counts(Project::tasks)` counts tasks without loading them. To count only open tasks, define and allow a filtered `Project::open_tasks` relationship and call `counts(Project::open_tasks)`.
+
+#### Determining relationship existence
+
+Use `exists(Project::tasks)` to check whether the project has any tasks.
+
+#### Aggregating relationships
+
+`sum()`, `avg()`, `min()` and `max()` take a typed column on the related model. For example, to display the highest task ID:
+
+```rust
+use filament::tables::TextColumn;
+
+use crate::models::{Project, Task};
+
+fn highest_task_id<A>() -> TextColumn<A> {
+    TextColumn::new("tasks_max_id")
+        .max(Project::tasks, Task::id)
+}
+```
+
+Each column displays one aggregate. The last aggregate replaces the previous one. Use `without_aggregate()` to restore the column's ordinary binding. Put constraints on the relationship itself.
 
 ### Filtering and sorting records
 
-`filters()` displays a select for `SelectFilter` and a text input for `Filter`. The controls keep their state separate from a surrounding form. The resource's table settings also define its [filters, sorting](../resources/overview#filtering-and-sorting-a-list) and [page sizes](../resources/overview#setting-the-page-size) for `paginate()` and the API. Changing them on a page's table affects only that table.
+Use [`Filter`](filters) for a checkbox, toggle or custom filter form, or the [query builder](query-builder) to let users combine rules. `SelectFilter` displays a select and `TextFilter` displays a text input. The controls keep their state separate from a surrounding form.
 
-Users can open **Filters** and choose **Apply filters** to update the table. They can remove an applied filter from the toolbar or choose **Reset** to clear all filters.
+The resource's table settings also define its [filters, sorting](../resources/overview#filtering-and-sorting-a-list) and [page sizes](../resources/overview#setting-the-page-size) for `paginate()`. Changing them on a page's table affects only that table.
 
-`sortable(true)` makes the column sortable in the table. For `find()`, `paginate()` and the API, explicitly declared attributes decide sorting instead. Use `sortable(false)` on the column to hide sorting in the table.
+Users can open **Filters** and choose **Apply filters** to update the table. They can remove an applied filter from the toolbar or choose **Reset** to return to the default filters.
+
+`sortable(true)` makes the column sortable in the table. For `paginate()` and the API, explicitly declared attributes decide sorting instead. Use `sortable(false)` on the column to hide sorting in the table.
+
+### Using simple pagination
+
+By default, Filament counts the matching records and displays numbered pages. Use `PaginationMode::Simple` to skip the count and show **Previous** and **Next** instead:
+
+```rust
+use filament::tables::{PaginationMode, Table};
+
+fn simple_table<A>(table: Table<A>) -> Table<A> {
+    table.pagination_mode(PaginationMode::Simple)
+}
+```
+
+### Using cursor pagination
+
+Simple pagination still skips the records on earlier pages. To start at the last record you saw, use `PaginationMode::Cursor` and index the sort column and primary key together:
+
+```rust
+use filament::tables::{PaginationMode, Table};
+
+fn cursor_table<A>(table: Table<A>) -> Table<A> {
+    table.pagination_mode(PaginationMode::Cursor)
+}
+```
+
+<DynamicSetting language="rust" methods="pagination_mode()" expressions="none" />
+
+Pass `PaginationMode::Default` to `pagination_mode()` to count records or use `without_pagination_mode()` to clear the current setting and restore the [inherited mode](../resources/overview#choosing-a-pagination-mode).
+
+## Refreshing live lists
+
+[Observe the resource model](../schemas/realtime#observing-model-changes) and enable `realtime(true)` on each table that should refresh. This example assumes the resource defines `open` and `closed` lists filtered by status. When a project closes, both lists refresh their records and counts, even if the project was on another page or the closed list was empty:
+
+```rust
+use filament::resources::Resource;
+use filament::tables::Table;
+
+use crate::models::{Project, User};
+
+fn project_lists(projects: &Resource<Project, User>) -> [Table<User>; 2] {
+    [
+        projects.get_table_for_list("open")
+            .realtime(true),
+        projects.get_table_for_list("closed")
+            .realtime(true),
+    ]
+}
+```
+
+Filament rechecks access to the resource list on subscription and refresh. Subscribers can tell when the model changes within their tenant, even for records they can't see. Shared resources expose model-wide activity.
+
+Automatic tenant routing requires a direct relationship to the tenant's primary key. Load the tenant key before transferring a record. Delete a freshly loaded model without changing its tenant key.
+
+For [custom records](#supplying-your-own-records), include the tenant ID in the application-wide subject key. Use `subject_key("shipments.7")` if everyone with access to the page may know when tenant 7's shipments change.
+
+Otherwise, check access in `subject_key()`. In either case, return only authorized records from `records()`:
+
+```rust
+use filament::Context;
+use filament::resources::Record;
+use filament::tables::{ListOptions, Table, TextColumn};
+use laravel::OrAbort;
+
+use crate::models::User;
+
+fn shipments<Fut>(load_shipments: impl Fn(Context, ListOptions) -> Fut + Send + Sync + 'static) -> Table
+where
+    Fut: Future<Output = laravel::Result<Vec<Record<String>>>> + Send + 'static,
+{
+    Table::new()
+        .key("shipments")
+        .columns([TextColumn::new("status")])
+        .records(load_shipments)
+        .subject_key(|context: Context| async move {
+            let user = context.request().user::<User>().await?.or_abort(401)?;
+            if user.organization_id != 7 {
+                return Err(laravel::abort(403));
+            }
+
+            Ok("shipments.7".to_owned())
+        })
+        .realtime(true)
+}
+```
+
+Once the changes are available, call `realtime::broadcast_change_for_key("shipments.7").await` [with the same key](../schemas/realtime#refreshing-data-from-an-api). A separate count or summary can listen to the same key. For sources without change notifications, use [polling](../schemas/polling) instead.
+
+Filament combines nearby changes and refreshes on reconnect. If the connection drops or a refresh fails temporarily, users see an [out-of-date notice](../schemas/realtime#recovering-missed-updates) and can choose **Try again** without losing the previous results. Filament removes the list if access is refused.
 
 ## Customizing headings
 
-Use `label()` to change a column heading and `empty_state_heading()` to replace “No records”:
+Filament generates each column heading from its name. For example, `tasks_count` becomes “Tasks count” and `owner.name` uses the relationship name, “Owner”.
+
+Use `label()` to change a column heading and `empty_state_heading()` to replace the empty state's heading. It defaults to “No records”, or “No” followed by the resource's plural model label, such as “No projects”:
 
 ```rust
 use filament::tables::{Table, TextColumn};
@@ -144,6 +301,8 @@ Use `without_empty_state()` to remove a customization and restore the default.
 
 ## Formatting a column
 
+By default, a `TextColumn` bound to a model column of type `Timestamp` or `Option<Timestamp>` displays the date and time in UTC, such as `2026-04-03 12:09:51`. A column bound by name or a `format_state_using()` callback receives the original serialized value.
+
 Use `format_state_using()` to change the displayed value without changing the underlying attribute, sort order or filters:
 
 ```rust
@@ -176,9 +335,34 @@ fn reference<A>() -> TextColumn<A> {
 }
 ```
 
-A calculated column doesn't declare an attribute. To read an additional attribute in a callback, include it in both the resource's `attributes()` and the list's `only()`.
-
 Callbacks receive the original integers. Filament sends integers outside JavaScript's safe range to the renderer as decimal strings.
+
+### Loading attributes for a calculation
+
+Use `requires()` to read extra attributes in one column without adding them to the table or the resource's response:
+
+```rust
+use filament::resources::Record;
+use filament::tables::TextColumn;
+use serde_json::json;
+
+use crate::models::Project;
+
+fn over_budget<A>() -> TextColumn<A> {
+    TextColumn::new("over_budget")
+        .requires([Project::budget, Project::spent])
+        .state(|_, record: Record<String>| async move {
+            let budget = record.attributes.get("budget").and_then(|value| value.as_i64());
+            let spent = record.attributes.get("spent").and_then(|value| value.as_i64());
+
+            Ok(json!(budget.zip(spent).map(|(budget, spent)| spent > budget)))
+        })
+}
+```
+
+<DynamicSetting language="rust" methods="requires()" expressions="none" />
+
+Filament omits attributes excluded by Serde, the resource's read rules or an explicit `only()` on the list. Use `without_requires()` to clear the selection.
 
 ## Opening records
 
@@ -206,7 +390,7 @@ Use `without_record_url()` on a page's table to disable a link inherited from th
 With the `database` feature and a Laravel database driver, pass a model builder to `query()` to display records without registering a resource. Restrict the query to records the caller may see. Filament applies the table's filters, sorting and pagination to that selection:
 
 ```rust
-use filament::resources::filters::Filter;
+use filament::resources::filters::TextFilter;
 use filament::tables::{Table, TextColumn};
 use laravel::model::model;
 
@@ -226,7 +410,7 @@ Table::new()
             .sortable(true),
         TextColumn::new(Task::status),
     ])
-    .filters([Filter::new(Task::status)])
+    .filters([TextFilter::new(Task::status)])
     .default_sort(Task::name)
     .paginated([10, 25])
 ```
@@ -273,16 +457,17 @@ Table::new()
     .key("recent")
     .columns([TextColumn::new("name")])
     .records(|_, _| async {
-        Ok(vec![Record {
-            key: "p7".to_owned(),
-            attributes: [("name".to_owned(), "Oak".into())].into_iter().collect(),
-        }])
+        Ok(vec![Record::new("p7".to_owned(), [("name", "Oak".into())])])
     })
 ```
 
 The callback receives `Context` and `filament::tables::ListOptions`. Restrict the records to the current caller on every request and apply `filters`, `sort` and `direction` before paginating.
 
 With `paginated([10, 25])`, use `page` and `per_page` to load the requested page. Return `laravel::pagination::Paginator::new(rows, total, options.per_page, options.page)` with the count of all matching records.
+
+If the mode varies, check `options.pagination_mode` in `records()`. For simple pagination, return `filament::tables::Records::simple(rows, has_more)` or a Laravel `SimplePaginator`.
+
+For cursor pagination, use `options.cursor` (`None` on the first request) and return `Records::cursor(rows, previous, next)`. With the `database` feature, you may also return a Laravel `CursorPaginator`. Use `None` for a missing position. Filament protects your positions before sending them to the browser.
 
 Use `without_records()` to remove a custom provider before switching to `query()`.
 
@@ -310,3 +495,5 @@ filament::column_builders!(StatusColumn);
 ```
 
 Replace `TextColumn::new(Project::status)` with `StatusColumn::new(Project::status)`. The renderer receives the cell's `state`. Use `Column::props()` with an asynchronous callback receiving `Context` and the formatted state to supply additional props as a JSON object.
+
+To build the column from a [record attribute](../resources/attributes), use `Column::custom_from_attribute(OrderAttribute::Total, "status-column")` instead. The column gets the attribute's label and sortability as `TextColumn::from_attribute()` does, and `attribute_case()` returns the attribute.

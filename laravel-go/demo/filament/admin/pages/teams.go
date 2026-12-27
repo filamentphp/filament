@@ -156,17 +156,8 @@ func teamMembers() *forms.Repeater {
 		AddBetweenAction(func(action *actions.Action) *actions.Action {
 			return action.Label("Insert member").Icon(filament.HeroiconPlus)
 		}).
-		MoveUpAction(func(action *actions.Action) *actions.Action {
-			return action.IconButton().Icon(filament.HeroiconArrowUp)
-		}).
-		MoveDownAction(func(action *actions.Action) *actions.Action {
-			return action.IconButton().Icon(filament.HeroiconArrowDown)
-		}).
-		CloneAction(func(action *actions.Action) *actions.Action {
-			return action.Icon(filament.HeroiconDocumentDuplicate)
-		}).
 		DeleteAction(func(action *actions.Action) *actions.Action {
-			return action.Label("Remove").Color(filament.ColorDanger).
+			return action.Label("Remove").
 				Modal(schemas.NewModal().Heading("Remove this member?").Lazy(false).
 					Description(filament.When(filament.State("role").Is("lead"), "This removes a team lead. Save the form to apply the change.", "Save the form to apply the change.")).
 					Schema([]filament.Component{schemas.NewText("Only this member is removed. The rest of your unsaved team draft is kept.")}).

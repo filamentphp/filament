@@ -84,7 +84,7 @@ func (t *tree) poll(ctx context.Context, key string, state *FormState) (node wir
 		return node, false, nil
 	}
 
-	node, err = t.render(ctx, index, state, nil)
+	node, err = t.render(ctx, index, state, &targetRead{})
 
 	return node, true, err
 }
@@ -104,7 +104,7 @@ func (t *tree) checkPolling(index int) error {
 	if !settings.hasPollingConfiguration() {
 		return nil
 	}
-	if strings.TrimSpace(settings.key) == "" || t.entries[index].direct || !t.readOnlyBranch(index) {
+	if strings.TrimSpace(settings.ownKey()) == "" || t.entries[index].direct || !t.readOnlyBranch(index) {
 		return errors.New("filament: polling requires a keyed, read-only component in an ordinary page or form")
 	}
 	if interval, fixed := settings.pollingInterval.Value(); fixed {

@@ -7,22 +7,26 @@ import type { SchemaComponent } from '../core/contract'
 export function replaceNodes(
     schema: SchemaComponent[],
     nodes: Record<string, SchemaComponent>,
+    expected?: SchemaComponent,
 ): SchemaComponent[] {
-    return schema.map((component) => {
+    let result = schema
+    for (const [index, component] of schema.entries()) {
+        let next = component
         if (
+            (!expected || component === expected) &&
             component.key !== undefined &&
             Object.hasOwn(nodes, component.key)
         ) {
-            return nodes[component.key]
+            next = nodes[component.key]
+        } else if (!component.hidden && component.schema) {
+            const children = replaceNodes(component.schema, nodes, expected)
+            if (children !== component.schema)
+                next = { ...component, schema: children }
         }
 
-        // A hidden component holds nothing to replace.
-        if (component.hidden) {
-            return component
-        }
-
-        return component.schema
-            ? { ...component, schema: replaceNodes(component.schema, nodes) }
-            : component
-    })
+        if (next === component) continue
+        if (result === schema) result = schema.slice()
+        result[index] = next
+    }
+    return result
 }

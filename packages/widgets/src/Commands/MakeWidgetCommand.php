@@ -439,7 +439,7 @@ class MakeWidgetCommand extends Command
                 return array_filter($keyedNamespaces, fn (string $namespace): bool => str($namespace)->replace(['\\', '/'], '')->contains($search, ignoreCase: true));
             },
         );
-        $this->widgetsDirectory = $directories[array_search($this->widgetsNamespace, $namespaces)];
+        $this->widgetsDirectory = $directories[array_search($this->widgetsNamespace, $namespaces, true)];
     }
 
     protected function configureLocation(): void
@@ -665,7 +665,7 @@ class MakeWidgetCommand extends Command
         $stubPrefix = ucfirst($this->framework) . ($this->isTypeScript ? 'TypeScript' : '');
         $this->rendererFiles = [resource_path($entry) => $stubPrefix . 'WidgetRenderer'];
 
-        if (in_array($this->framework, ['vue', 'svelte'])) {
+        if (in_array($this->framework, ['vue', 'svelte'], true)) {
             $this->rendererFiles[resource_path("{$directory}/{$basename}.{$this->framework}")] = $stubPrefix . 'WidgetComponent';
         }
     }

@@ -7,9 +7,11 @@ use std::time::Duration;
 
 use filament::actions::Action;
 use filament::expression::{state, when};
-use filament::forms::{Form, Repeater, Select, SelectOption, TextInput};
+use filament::forms::{Form, Repeater, Select, SelectOption, SelectOptions, TextInput};
 use filament::infolists::TextEntry;
-use filament::schemas::{Breakpoint, Component, CustomComponent, EmptyState, Section, Span, Text};
+use filament::schemas::{
+    Breakpoint, Callout, Component, CustomComponent, EmptyState, Section, Span, Text,
+};
 use filament::tables::{Table, TextColumn};
 use filament::{Context, Page, Panel, Schema};
 use laravel::testing::prelude::*;
@@ -42,7 +44,8 @@ async fn a_well_configured_panel_boots() {
                     Select::new("city"),
                     CustomComponent::new("preview", json!({})).key("preview"),
                     Select::new("owner")
-                        .get_search_results_using(|_, _| async { Ok(Vec::<SelectOption>::new()) })
+                        .searchable(true)
+                        .options(SelectOptions::remote(|_, _| async { Ok(Vec::new()) }))
                         .get_option_labels_using(|_, _| async { Ok(Vec::new()) }),
                 ))]),
             ],
@@ -287,6 +290,23 @@ fn an_empty_state_rejects_slots_other_than_its_footer() {
 }
 
 #[test]
+#[should_panic(expected = "callout does not support child schemas")]
+fn a_callout_rejects_children_outside_its_footer_and_controls() {
+    let _ = Component::from(Callout::new("Note").schema([TextInput::new("note").required(true)]));
+}
+
+#[test]
+#[should_panic(expected = "callout does not support child schemas")]
+fn a_callout_rejects_slots_other_than_its_footer_and_controls() {
+    let _ = Component::from(
+        Callout::new("Note")
+            .footer("Try again")
+            .controls("2 GB")
+            .slot("header", [TextInput::new("note").required(true)]),
+    );
+}
+
+#[test]
 #[should_panic(expected = "text does not support child schemas")]
 fn text_rejects_named_slots() {
     let _ = Component::from(Text::new("Summary").slot("header", [TextInput::new("unseen")]));
@@ -328,28 +348,31 @@ fn text_rejects_schema_callbacks_without_running_them() {
 }
 
 #[laravel::test]
-async fn a_section_needs_a_key_to_persist_whether_it_is_collapsed() {
+async fn a_section_needs_a_key_or_a_fixed_heading_to_persist_whether_it_is_collapsed() {
     let persisting = [
-        Section::new("Billing")
+        Section::new(|_: Context| async { Ok("Billing".to_owned()) })
             .collapsible(true)
             .persist_collapsed(true),
         Section::new("Billing")
             .key("")
             .persist_collapsed(state("mode").is("closed")),
-        Section::new("Billing").persist_collapsed(|_: Context| async { Ok(false) }),
+        Section::new("").persist_collapsed(|_: Context| async { Ok(false) }),
     ];
     for section in persisting {
         let error =
             boot_error(Panel::new("admin").pages([Page::new("settings").content([section])])).await;
         assert!(
-            error.contains("it persists its collapsed state, so it needs key()"),
+            error.contains("it persists its collapsed state, so it needs key() or a fixed heading"),
             "{error}"
         );
     }
 
     common::configure([Panel::new("admin").pages([Page::new("settings").content([
         Section::new("Billing")
-            .key("billing")
+            .collapsible(true)
+            .persist_collapsed(true),
+        Section::new(|_: Context| async { Ok("Shipping".to_owned()) })
+            .key("shipping")
             .persist_collapsed(true),
         Section::new("Notes")
             .persist_collapsed(true)
@@ -409,7 +432,8 @@ async fn a_misconfigured_panel_reports_every_problem_once_with_its_location() {
     let settings = Form::new("settings").schema([
         Component::from(
             Select::new("owner")
-                .get_search_results_using(|_, _| async { Ok(Vec::<SelectOption>::new()) }),
+                .searchable(true)
+                .options(SelectOptions::remote(|_, _| async { Ok(Vec::new()) })),
         ),
         Select::new("city")
             .live(true)
@@ -460,9 +484,9 @@ async fn a_misconfigured_panel_reports_every_problem_once_with_its_location() {
     assert_eq!(
         error,
         [
-            r#"panel "admin", page "settings", form "settings", field "owner": a select must configure get_search_results_using() and get_option_labels_using() together; the label callback validates chosen values"#,
+            r#"panel "admin", page "settings", form "settings", field "owner": a select must configure remote options() and get_option_labels_using() together; the label callback validates chosen values"#,
             r#"panel "admin", page "settings", form "settings", field "city": partially_render_components_after_state_updated() names "region", which isn't a component in the form"#,
-            r#"panel "admin", page "settings", form "settings", field "status": a select must configure get_search_results_using() and get_option_labels_using() together; the label callback validates chosen values"#,
+            r#"panel "admin", page "settings", form "settings", field "status": a select must configure remote options() and get_option_labels_using() together; the label callback validates chosen values"#,
             r#"panel "admin", page "settings", form "settings", field "narrow": options_limit() must be a positive integer"#,
             r#"panel "admin", page "settings", form "settings", field "empty": its max_items() is 0; leave it unset for no maximum"#,
             r#"panel "admin", page "settings", form "settings", field "crossed": its min_items() is greater than its max_items()"#,
@@ -486,14 +510,15 @@ async fn a_selects_problems_are_listed_in_order() {
         .multiple(true)
         .default("news")
         .partially_render_components_after_state_updated(["country"])
-        .get_search_results_using(|_, _| async { Ok(Vec::<SelectOption>::new()) })]);
+        .searchable(true)
+        .options(SelectOptions::remote(|_, _| async { Ok(Vec::new()) }))]);
     let error =
         boot_error(Panel::new("admin").pages([Page::new("settings").content([settings])])).await;
 
     assert_eq!(
         error,
         [
-            r#"panel "admin", page "settings", form "settings", field "tags": a select must configure get_search_results_using() and get_option_labels_using() together; the label callback validates chosen values"#,
+            r#"panel "admin", page "settings", form "settings", field "tags": a select must configure remote options() and get_option_labels_using() together; the label callback validates chosen values"#,
             r#"panel "admin", page "settings", form "settings", field "tags": partially_render_components_after_state_updated() names "country", which isn't a component in the form"#,
         ]
         .join("\n"),
@@ -520,7 +545,8 @@ async fn a_select_option_group_cannot_contain_a_group() {
 async fn a_repeated_slug_or_key_is_reported_once() {
     let form = || {
         Form::new("settings").schema([Select::new("owner")
-            .get_search_results_using(|_, _| async { Ok(Vec::<SelectOption>::new()) })])
+            .searchable(true)
+            .options(SelectOptions::remote(|_, _| async { Ok(Vec::new()) }))])
     };
     let page = move || Page::new("settings").content([form(), form()]);
     let error = boot_error(Panel::new("admin").pages([page(), page(), page()])).await;
@@ -528,7 +554,7 @@ async fn a_repeated_slug_or_key_is_reported_once() {
     assert_eq!(
         error,
         [
-            r#"panel "admin", page "settings", form "settings", field "owner": a select must configure get_search_results_using() and get_option_labels_using() together; the label callback validates chosen values"#,
+            r#"panel "admin", page "settings", form "settings", field "owner": a select must configure remote options() and get_option_labels_using() together; the label callback validates chosen values"#,
             r#"panel "admin", page "settings": more than one component has the key "settings", so give one of them another key()"#,
             r#"panel "admin", page "settings": another page in the panel has the same slug"#,
         ]

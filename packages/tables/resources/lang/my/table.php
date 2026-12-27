@@ -160,7 +160,7 @@ return [
     'reorder_indicator' => 'မှတ်တမ်းများကို အစီအစဉ်တကျဖြစ်စေရန် ဆွဲရွှေ့ပြီး ချပါ။',
     'result_count' => '{0} ရလဒ်မရှိပါ|{1} ရလဒ် :count ခု|[2,*] ရလဒ် :count ခု',
     'selection_indicator' => [
-        'selected_count' => 'မှတ်တမ်း ၁ ခု ရွေးထားသည်|မှတ်တမ်း :count ခု ရွေးထားသည်',
+        'selected_count' => 'မှတ်တမ်း :count ခု ရွေးထားသည်',
         'actions' => [
             'select_all' => [
                 'label' => ':count ခုလုံးကို ရွေးရန်',

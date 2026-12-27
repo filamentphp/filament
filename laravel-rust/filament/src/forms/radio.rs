@@ -1,15 +1,16 @@
 use std::collections::BTreeMap;
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::option_disabling::{DisableOptionWhen, OptionDisabling};
+use super::select::{boolean_text, fixed_values, submitted_choice};
 use super::{
     BoxFuture, Field, FieldBase, FieldName, ResolvedField, SelectOption, SelectOptionLabel, to_text,
 };
 use crate::expression::Node;
 use crate::props::{Prop, Props};
 use crate::schemas::Responsive;
-use crate::{Context, GridDirection};
+use crate::{Attribute, Attributes, Context, GridDirection};
 
 const OPTION_ERROR: &str = "radio options cannot contain groups or empty values";
 
@@ -65,8 +66,25 @@ impl Radio {
         }
     }
 
+    /// Creates a radio group for the form value that `case` describes, with the attribute's label,
+    /// rules and options. Settings you call afterwards replace the attribute's, and `rules()` adds
+    /// to its rules.
+    #[must_use]
+    pub fn from_attribute(case: impl Attributes) -> Self {
+        let field = super::from_attribute(case, Self::new);
+        match field
+            .field
+            .attribute_case()
+            .and_then(Attribute::option_list)
+            .cloned()
+        {
+            Some(options) => field.options(options),
+            None => field,
+        }
+    }
+
     /// Sets the choices as `(value, label)` pairs or individual [`SelectOption`]s. Replaces
-    /// [`boolean()`](Self::boolean) and submits the selected value as a string.
+    /// [`boolean()`](Self::boolean) and submits the option's own value after validating its text.
     #[must_use]
     pub fn options(mut self, options: impl Into<Prop<Vec<SelectOption>>>) -> Self {
         self.options = options.into();
@@ -292,9 +310,9 @@ impl Field for Radio {
     fn browser_state<'a>(&'a self, _: &'a Context, value: Value) -> BoxFuture<'a, Value> {
         Box::pin(async move {
             Ok(match value {
-                Value::Bool(selected) => Value::String(u8::from(selected).to_string()),
+                Value::Bool(_) if self.boolean_labels.is_some() => boolean_text(value),
                 Value::String(text) if !text.is_empty() => Value::String(text),
-                Value::Number(_) => to_text(value),
+                Value::Number(_) | Value::Bool(_) => to_text(value),
                 _ => Value::Null,
             })
         })
@@ -304,12 +322,15 @@ impl Field for Radio {
         Box::pin(async move { Ok(if value == "" { Value::Null } else { value }) })
     }
 
-    fn submit_value(&self, value: Value) -> Value {
-        if self.boolean_labels.is_some() && !value.is_null() {
-            Value::Bool(value == "1")
-        } else {
-            value
-        }
+    fn submit_value<'a>(&'a self, context: &'a Context, value: Value) -> BoxFuture<'a, Value> {
+        Box::pin(async move {
+            Ok(match (self.boolean_labels.is_some(), value.as_str()) {
+                (true, Some("1")) => Value::Bool(true),
+                (true, Some("0")) => Value::Bool(false),
+                (false, Some(_)) => submitted_choice(value, self.loaded_options(context).await?),
+                _ => value,
+            })
+        })
     }
 
     fn validate_state<'a>(
@@ -332,6 +353,17 @@ impl Field for Radio {
                 "The selected :attribute is invalid.",
             )))
         })
+    }
+
+    fn json_schema(&self, _: bool) -> Value {
+        let mut schema = json!({"type": "string"});
+        if let Some(values) = fixed_values(
+            self.options.value().map(Vec::as_slice),
+            self.boolean_labels.is_some(),
+        ) {
+            schema["enum"] = json!(values);
+        }
+        schema
     }
 
     fn validate(&self) -> Result<(), Vec<String>> {

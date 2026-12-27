@@ -17,11 +17,12 @@ func Contact() *filament.Page {
 			Schema([]filament.Component{
 				schemas.NewSection("Contact details").
 					Description("Who should receive updates about this workspace?").
-					Columns(filament.Columns{"md": 2}).
 					Schema([]filament.Component{
-						forms.NewTextInput("first_name").Required(true),
-						forms.NewTextInput("last_name").Required(true),
-						forms.NewTextInput("email").Email().Required(true).ColumnSpanFull(),
+						schemas.NewFlex([]filament.Component{
+							forms.NewTextInput("first_name").Required(true),
+							forms.NewTextInput("last_name").Required(true).Grow(false),
+						}).From(filament.BreakpointMd),
+						forms.NewTextInput("email").Email().Required(true),
 					}),
 			}),
 	})

@@ -2,12 +2,57 @@
 
 mod action;
 mod action_group;
+#[cfg(feature = "database")]
+mod api;
+#[cfg(feature = "database")]
+mod approval;
+#[cfg(feature = "database")]
+mod approvals;
+#[cfg(feature = "database")]
+mod bulk;
+mod create_action;
+#[cfg(feature = "database")]
+mod delete_action;
 mod handle;
+#[cfg(feature = "database")]
+mod receipts;
+#[cfg(feature = "database")]
+mod resource_action;
+#[cfg(feature = "database")]
+mod reviewer;
 
 pub use action::{Action, FormFill, ParentActions, ParentForm};
+#[cfg(feature = "database")]
+pub(crate) use action::{ActionExposure, HandlerKind, ResourceAbility};
 pub use action_group::{ActionGroup, ActionGroupItem};
+#[cfg(feature = "database")]
+pub use api::{ActionApi, StaleRecord};
+#[cfg(feature = "database")]
+pub(crate) use api::{ActionResponse, Description, Exposed};
+#[cfg(feature = "database")]
+pub use approval::{
+    Approval, ApprovalContext, ApprovalDecision, ApprovalRequest, ApprovalRounds, ApprovalStatus,
+    DecideApproval, RequestApproval,
+};
+#[cfg(feature = "database")]
+pub use approvals::Approvals;
+#[cfg(feature = "database")]
+pub use bulk::{ActionFailed, BulkResult, BulkStatus, RunBulk};
+pub(crate) use create_action::ActionForm;
+#[cfg(feature = "database")]
+pub use create_action::{CreateAction, CreateData, PreservedData};
+#[cfg(feature = "database")]
+pub use delete_action::DeleteAction;
 pub(crate) use handle::Actions;
+#[cfg(feature = "database")]
+pub(crate) use handle::Placement;
 pub use handle::{ActionHandle, Handler, RegisteredAction};
+#[cfg(feature = "database")]
+pub(crate) use receipts::Pending;
+#[cfg(feature = "database")]
+pub(crate) use receipts::REQUEST_ID_PATTERN;
+#[cfg(feature = "database")]
+pub use receipts::{ActionReceipt, ActionReceiptIdentity, ActionReceipts, ResultContext};
 
 /// Adds the methods that choose how an action or an action group is drawn.
 macro_rules! trigger_methods {
@@ -30,7 +75,8 @@ macro_rules! trigger_methods {
             }
 
             /// Sets the trigger to use unless [`trigger()`](Self::trigger) or a shortcut such
-            /// as [`link()`](Self::link) sets one, regardless of order.
+            /// as [`link()`](Self::link) sets one, regardless of order. That trigger uses this
+            /// one's size unless it sets its own.
             #[must_use]
             pub fn default_trigger(mut self, trigger: impl Into<crate::schemas::Trigger>) -> Self {
                 self.triggers.set_default(trigger.into());

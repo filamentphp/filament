@@ -2543,6 +2543,18 @@ describe('rendering', function (): void {
             ->assertSuccessful();
     });
 
+    it('does not show escaped line breaks in SVG editing confirmation translations', function (): void {
+        foreach (glob(__DIR__ . '/../../../../packages/forms/resources/lang/*/components.php') as $translationFile) {
+            $locale = basename(dirname($translationFile));
+
+            expect(__('filament-forms::components.file_upload.editor.svg.messages.confirmation', [], $locale))
+                ->not->toContain('\\n');
+        }
+
+        expect(__('filament-forms::components.file_upload.editor.svg.messages.confirmation', [], 'en'))
+            ->toContain("\n");
+    });
+
     it('can render with `imageEditorViewportWidth()` and `imageEditorViewportHeight()`', function (): void {
         livewire(RenderFileUploadWithImageEditorViewport::class)
             ->assertSuccessful();
@@ -3423,7 +3435,7 @@ describe('`getUploadedFile()` branches', function (): void {
     it('returns `null` when the file does not exist and `$shouldFetchFileInformation` is true', function () use ($makeField): void {
         Storage::fake('local');
 
-        $field = $makeField(static fn (FileUpload $field) => $field);
+        $field = $makeField(static fn (FileUpload $field): FileUpload => $field);
 
         expect($field->getUploadedFile('uploads/missing.jpg', null))->toBeNull();
     });
@@ -3431,7 +3443,7 @@ describe('`getUploadedFile()` branches', function (): void {
     it('returns `null` when the disk cannot resolve the path and `$shouldFetchFileInformation` is true', function () use ($makeField): void {
         Storage::fake('local');
 
-        $field = $makeField(static fn (FileUpload $field) => $field);
+        $field = $makeField(static fn (FileUpload $field): FileUpload => $field);
 
         expect($field->getUploadedFile('../../outside-the-disk.jpg', null))->toBeNull();
     });
@@ -3454,7 +3466,7 @@ describe('`getUploadedFile()` branches', function (): void {
         Storage::fake('local');
         Storage::disk('local')->put('uploads/abc.jpg', 'data');
 
-        $field = $makeField(static fn (FileUpload $field) => $field);
+        $field = $makeField(static fn (FileUpload $field): FileUpload => $field);
 
         $result = $field->getUploadedFile('uploads/abc.jpg', 'single-name.jpg');
 

@@ -133,4 +133,9 @@
 /* Anchors the copy feedback above the copied text. */
 .fi-sc-text-copyable {
     @apply relative inline-block max-w-full align-top;
+
+    /* The value's tooltip shows the copy feedback, which stays a live region for screen readers. */
+    & > .fi-clipboard-feedback {
+        @apply sr-only;
+    }
 }

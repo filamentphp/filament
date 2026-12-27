@@ -366,6 +366,7 @@ test('polling batches use form state and discard responses for an older filter',
         ],
         (request) =>
             refreshResponse(request, (key) => total(request.state.period, key)),
+        pauseClock,
     )
     let release
     const waiting = new Promise((resolve) => {
@@ -393,6 +394,7 @@ test('polling batches use form state and discard responses for an older filter',
             json: refreshResponse(request, (key) => total('Old month', key)),
         })
     })
+    await page.clock.runFor(60)
     await expect.poll(() => first).toBe(false)
     await page.getByLabel('Period').fill('year')
     let fulfilled = false
@@ -401,9 +403,10 @@ test('polling batches use form state and discard responses for an older filter',
     })
     release()
     await expect.poll(() => fulfilled).toBe(true)
-    await page.waitForTimeout(100)
+    await page.clock.runFor(100)
     await expect(page.getByText('Old month', { exact: true })).toHaveCount(0)
     next()
+    await page.clock.runFor(60)
     await expect(page.getByText('year', { exact: true })).toHaveCount(2)
     await expect(page.getByLabel('Period')).toHaveValue('year')
 })
@@ -968,4 +971,32 @@ test('a table inside a polled section keeps its page and draft filters', async (
     await expect(page.getByText('Page 2')).toBeVisible()
     await expect(name).toHaveValue('Oak')
     await expect(name).toBeFocused()
+
+    // The page briefly disappears, but exists again before the slow read finishes.
+    const pending = []
+    await page.route('http://filament.test/', (route) => {
+        if (route.request().postDataJSON().method === 'getRecords')
+            pending.push(route)
+        else return route.fallback()
+    })
+    await expect.poll(() => pending.length).toBe(1)
+    const started = polls
+    await expect.poll(() => polls).toBeGreaterThan(started + 1)
+    expect(pending).toHaveLength(1)
+    await pending[0].fulfill({ json: { result: { ...table.props, total: 1 } } })
+    await expect
+        .poll(() => pending[1]?.request().postDataJSON().arguments.page)
+        .toBe(2)
+    await pending[1].fulfill({
+        json: {
+            result: { ...table.props, page: 2, records: [row('Restored')] },
+        },
+    })
+    await expect(page.getByText('Restored')).toBeVisible()
+    await expect(name).toHaveValue('Oak')
+    await expect.poll(() => pending.length).toBe(3)
+    await page.getByRole('button', { name: 'Apply filters' }).click()
+    await expect
+        .poll(() => pending[3]?.request().postDataJSON().arguments.filters)
+        .toEqual({ name: 'Oak' })
 })

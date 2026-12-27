@@ -137,7 +137,7 @@ class Entry extends Component
         foreach ($targets as $identifier => $target) {
             $entry = $this->getLivewire()->getSchemaComponent($target['entry']);
 
-            abort_unless(($entry instanceof Entry) && $entry->isStateLazyLoaded(), 403);
+            abort_unless(($entry instanceof self) && $entry->isStateLazyLoaded(), 403);
 
             $schema = $entry->getContainer();
 

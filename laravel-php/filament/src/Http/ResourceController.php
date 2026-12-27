@@ -4,7 +4,9 @@ namespace Filament\Http;
 
 use Filament\Panel;
 use Filament\Resources\InvalidSelection;
+use Filament\Resources\ListSelection;
 use Filament\Resources\Record;
+use Filament\Resources\Resource;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -33,25 +35,7 @@ class ResourceController
             if ($key !== null) {
                 abort_unless($api->hasRecord(), 404);
 
-                $model = app($resource->getModel());
-
-                if (in_array($model->getKeyType(), ['int', 'integer'], true)) {
-                    if (! preg_match('/\A-?[0-9]+\z/', $key)) {
-                        abort(404);
-                    }
-
-                    $digits = ltrim($key, '-0') ?: '0';
-                    $key = filter_var(str_starts_with($key, '-') ? "-{$digits}" : $digits, FILTER_VALIDATE_INT);
-
-                    if ($key === false) {
-                        abort(404);
-                    }
-                } elseif (in_array($model->getKeyName(), $model->uniqueIds(), true)) {
-                    // Let Eloquent validate UUIDs and ULIDs without fetching an unscoped record.
-                    $model->resolveRouteBindingQuery($model, $key, $model->getKeyName());
-                }
-
-                $record = $resource->find($key, $api->getRecordOnly()) ?? abort(404);
+                $record = $resource->findForApi($api, self::recordKey($resource, $key)) ?? abort(404);
 
                 return response()->json(['data' => $this->record($record, $slug, $fields)]);
             }
@@ -61,16 +45,42 @@ class ResourceController
 
             return response()->json([
                 'data' => array_map(fn (Record $record): array => $this->record($record, $slug, $fields), $page->items()),
-                'meta' => ['page' => $page->currentPage(), 'perPage' => $page->perPage(), 'total' => $page->total()],
+                'meta' => ListSelection::pagination($page),
             ]);
         } catch (InvalidSelection $exception) {
             return $this->invalid(match ($exception->field) {
                 'page' => 'page[number]',
+                'cursor' => 'page[cursor]',
                 'perPage' => 'page[size]',
+                'searchTerm' => 'searchTerm',
                 'sort', 'direction' => 'sort',
                 default => 'filter[' . substr($exception->field, strlen('filters.')) . ']',
             });
         }
+    }
+
+    /** @internal */
+    public static function recordKey(Resource $resource, string $key): int | string
+    {
+        $model = app($resource->getModel());
+
+        if (in_array($model->getKeyType(), ['int', 'integer'], true)) {
+            if (! preg_match('/\A-?[0-9]+\z/', $key)) {
+                abort(404);
+            }
+
+            $digits = ltrim($key, '-0') ?: '0';
+            $key = filter_var(str_starts_with($key, '-') ? "-{$digits}" : $digits, FILTER_VALIDATE_INT);
+
+            if ($key === false) {
+                abort(404);
+            }
+        } elseif (in_array($model->getKeyName(), $model->uniqueIds(), true)) {
+            // Let Eloquent validate UUIDs and ULIDs without fetching an unscoped record.
+            $model->resolveRouteBindingQuery($model, $key, $model->getKeyName());
+        }
+
+        return $key;
     }
 
     private function invalid(string $parameter): JsonResponse
@@ -84,7 +94,7 @@ class ResourceController
 
     /**
      * @param  array<string, true> | null  $fields
-     * @return array{type: string, id: string, attributes: object}
+     * @return array{type: string, id: string, attributes: object, meta?: array{readIdentifier: string}}
      */
     private function record(Record $record, string $slug, ?array $fields): array
     {
@@ -94,10 +104,11 @@ class ResourceController
             'type' => $slug,
             'id' => (string) $record->key,
             'attributes' => (object) array_filter($attributes, JsonApi::isAttribute(...), ARRAY_FILTER_USE_KEY),
+            ...($record->readIdentifier === null ? [] : ['meta' => ['readIdentifier' => $record->readIdentifier]]),
         ];
     }
 
-    /** @return array{array<string, true> | null, array{filters: array<string, string>, sort?: string, direction?: string, page?: int, perPage?: int}} */
+    /** @return array{array<string, true> | null, array{filters: array<string, string | array<string, string | list<string>>>, sort?: string, direction?: string, page?: int, perPage?: int, searchTerm?: string, cursor?: string}} */
     private function selection(string $query, string $slug, bool $lookup): array
     {
         // PHP's parsed query has already collapsed duplicates and normalized parameter names.
@@ -116,7 +127,7 @@ class ResourceController
                 throw new InvalidSelection('query');
             }
 
-            if (isset($seen[$field])) {
+            if (isset($seen[$field]) && ! str_ends_with($field, '[]')) {
                 throw new InvalidSelection($field);
             }
 
@@ -140,8 +151,41 @@ class ResourceController
                 throw new InvalidSelection($field);
             }
 
-            if (preg_match('/\Afilter\[(.+)\]\z/', $field, $matches) && JsonApi::isMember($matches[1])) {
-                $options['filters'][$matches[1]] = $value;
+            if (preg_match('/\Afilter\[([^\]]+)\](?:\[([^\]]+)\](\[\])?)?\z/', $field, $matches) && JsonApi::isMember($matches[1])) {
+                $name = $matches[1];
+
+                if (isset($matches[2])) {
+                    $data = $options['filters'][$name] ?? [];
+
+                    if (! JsonApi::isMember($matches[2]) || is_string($data)) {
+                        throw new InvalidSelection($field);
+                    }
+
+                    $key = $matches[2];
+
+                    if (isset($matches[3])) {
+                        $items = $data[$key] ?? [];
+
+                        if (is_string($items)) {
+                            throw new InvalidSelection($field);
+                        }
+
+                        $items[] = $value;
+                        $data[$key] = $items;
+                    } elseif (isset($data[$key])) {
+                        throw new InvalidSelection($field);
+                    } else {
+                        $data[$key] = $value;
+                    }
+
+                    $options['filters'][$name] = $data;
+                } elseif (isset($options['filters'][$name])) {
+                    throw new InvalidSelection($field);
+                } else {
+                    $options['filters'][$name] = $value;
+                }
+            } elseif ($field === 'page[cursor]') {
+                $options['cursor'] = $value;
             } elseif (in_array($field, ['page[number]', 'page[size]'], true)) {
                 $number = (int) $value;
 
@@ -150,6 +194,8 @@ class ResourceController
                 }
 
                 $options[$field === 'page[number]' ? 'page' : 'perPage'] = $number;
+            } elseif ($field === 'searchTerm') {
+                $options['searchTerm'] = $value;
             } elseif ($field === 'sort') {
                 $descending = str_starts_with($value, '-');
                 $sort = $descending ? substr($value, 1) : $value;

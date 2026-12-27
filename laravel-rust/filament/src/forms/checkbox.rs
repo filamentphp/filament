@@ -1,13 +1,13 @@
 use std::future::ready;
 
 use laravel::validation::{Field as RuleField, InputValue, Rule, RuleError, ValidationRule};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::field::FieldRules;
 use super::rule_shortcut::{RuleShortcut, sibling_repeater_item_states};
 use super::{AfterStateUpdated, BoxFuture, Field, FieldBase, ResolvedField};
-use crate::Context;
 use crate::props::{Prop, Props};
+use crate::{Attributes, Context};
 
 /// A checkbox for a `true` or `false` value, such as agreeing to terms.
 #[derive(Clone, Debug)]
@@ -15,7 +15,7 @@ pub struct Checkbox {
     pub(super) field: FieldBase,
     pub(super) default: Prop<bool>,
     pub(super) inline: Prop<bool>,
-    fix_indistinct_state: Option<Box<(RuleShortcut, AfterStateUpdated)>>,
+    fix_indistinct_state: IndistinctStateFix,
 }
 
 crate::field_builders!(Checkbox, own_default);
@@ -32,6 +32,14 @@ impl Checkbox {
             inline: Prop::fixed(true),
             fix_indistinct_state: None,
         }
+    }
+
+    /// Creates a checkbox for the form value that `case` describes, with the attribute's label and
+    /// rules. Settings you call afterwards replace the attribute's, and `rules()` adds to its
+    /// rules.
+    #[must_use]
+    pub fn from_attribute(case: impl Attributes) -> Self {
+        super::from_attribute(case, Self::new)
     }
 
     /// Sets whether the box starts checked when the form has no value: a `bool`, a closure that
@@ -83,26 +91,7 @@ impl Checkbox {
     #[must_use]
     pub fn fix_indistinct_state(mut self, condition: impl Into<Prop<bool>>) -> Self {
         let condition = condition.into();
-        let name = self.field.name.clone();
-        let fix = condition.clone();
-        let hook = AfterStateUpdated::new(move |context| {
-            let condition = fix.clone();
-            let name = name.clone();
-
-            async move { uncheck_sibling_items(&context, &name, &condition).await }
-        });
-        let distinct = RuleShortcut::distinct_when(condition.clone());
-        if let Some(previous) = &self.fix_indistinct_state {
-            previous.0.replace(&mut self.field, distinct.clone());
-            if let Some(hooks) = &mut self.field.after_state_updated {
-                hooks.replace(&previous.1, &hook);
-            }
-        } else {
-            self.field.add_rule_shortcut(distinct.clone());
-            let hooks = &mut self.field.after_state_updated;
-            *hooks = AfterStateUpdated::add(hooks.take(), hook.clone());
-        }
-        self.fix_indistinct_state = Some(Box::new((distinct, hook)));
+        set_fix_indistinct_state(&mut self.field, &mut self.fix_indistinct_state, &condition);
         self.live(condition)
     }
 }
@@ -152,9 +141,18 @@ impl Field for Checkbox {
     fn submitted_state<'a>(&'a self, _: &'a Context, value: Value) -> BoxFuture<'a, Value> {
         Box::pin(async move { Ok(submitted_boolean(&value).map_or(value, Value::Bool)) })
     }
+
+    /// A missing value is unchecked.
+    fn has_default(&self) -> bool {
+        true
+    }
+
+    fn json_schema(&self, _: bool) -> Value {
+        json!({"type": "boolean"})
+    }
 }
 
-struct Boolean;
+pub(super) struct Boolean;
 
 impl ValidationRule for Boolean {
     fn validate(&self, field: &RuleField<'_>) -> impl Future<Output = Result<(), RuleError>> {
@@ -167,13 +165,15 @@ impl ValidationRule for Boolean {
 }
 
 /// Whether a loaded value checks the box: anything but a blank value, `false`, `0` or `"0"`,
-/// as PHP's `boolval()` reads it.
+/// as PHP's `boolval()` reads it, or the text `"false"` in any case, as query strings spell it.
 pub(super) fn loaded_boolean(value: &Value) -> bool {
     match value {
         Value::Null => false,
         Value::Bool(checked) => *checked,
         Value::Number(number) => number.as_f64().is_some_and(|number| number != 0.0),
-        Value::String(text) => !text.trim().is_empty() && text != "0",
+        Value::String(text) => {
+            !text.trim().is_empty() && text != "0" && !text.eq_ignore_ascii_case("false")
+        }
         Value::Array(items) => !items.is_empty(),
         Value::Object(entries) => !entries.is_empty(),
     }
@@ -193,6 +193,38 @@ pub(super) fn submitted_boolean(value: &Value) -> Option<bool> {
         Value::String(text) if text == "1" => Some(true),
         _ => None,
     }
+}
+
+/// What [`set_fix_indistinct_state()`] added to a boolean field, which its next call replaces.
+pub(super) type IndistinctStateFix = Option<Box<(RuleShortcut, AfterStateUpdated)>>;
+
+/// Makes `field` distinct and unchecks it in its repeater's other items while `condition`
+/// holds, replacing what an earlier call added.
+pub(super) fn set_fix_indistinct_state(
+    field: &mut FieldBase,
+    fix: &mut IndistinctStateFix,
+    condition: &Prop<bool>,
+) {
+    let name = field.name.clone();
+    let unchecks = condition.clone();
+    let hook = AfterStateUpdated::new(move |context| {
+        let condition = unchecks.clone();
+        let name = name.clone();
+
+        async move { uncheck_sibling_items(&context, &name, &condition).await }
+    });
+    let distinct = RuleShortcut::distinct_when(condition.clone());
+    if let Some(previous) = fix {
+        previous.0.replace(field, distinct.clone());
+        if let Some(hooks) = &mut field.after_state_updated {
+            hooks.replace(&previous.1, &hook);
+        }
+    } else {
+        field.add_rule_shortcut(distinct.clone());
+        let hooks = &mut field.after_state_updated;
+        *hooks = AfterStateUpdated::add(hooks.take(), hook.clone());
+    }
+    *fix = Some(Box::new((distinct, hook)));
 }
 
 /// Unchecks the field `name` in its repeater's other items once it's checked and `condition`

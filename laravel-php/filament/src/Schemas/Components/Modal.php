@@ -41,6 +41,8 @@ class Modal extends Surface
 
     protected bool $hasActionForm = false;
 
+    protected ?Form $submitForm = null;
+
     /** @var Closure(mixed ...): array<string, mixed> | null */
     protected ?Closure $fillActionForm = null;
 
@@ -59,6 +61,8 @@ class Modal extends Surface
 
     /** @var string | Expression<string> | Closure(mixed ...): string | null */
     protected string | Expression | Closure | null $submitActionLabel = null;
+
+    protected ?string $defaultSubmitActionLabel = null;
 
     /** @var string | Expression<string> | Closure(mixed ...): string | null */
     protected string | Expression | Closure | null $cancelActionLabel = null;
@@ -237,7 +241,7 @@ class Modal extends Surface
 
     protected function defaultSubmitLabel(): string
     {
-        return $this->applyForm === null ? 'Confirm' : 'Submit';
+        return $this->defaultSubmitActionLabel ?? ($this->applyForm === null ? 'Confirm' : 'Submit');
     }
 
     /**
@@ -251,6 +255,39 @@ class Modal extends Surface
         $modal->heading ??= $heading;
 
         return $modal;
+    }
+
+    /**
+     * @internal
+     * @param  string | Closure(Context, string): string  $label
+     */
+    public function withDefaultSubmitActionLabel(string | Closure $label): static
+    {
+        $modal = clone $this;
+
+        if ($label instanceof Closure) {
+            if ($this->submitActionLabel === null) {
+                $modal->submitActionLabel(fn (Context $context): string => $label($context, $this->defaultSubmitLabel()));
+            }
+        } else {
+            $modal->defaultSubmitActionLabel = $label;
+        }
+
+        return $modal;
+    }
+
+    /**
+     * @internal
+     * @return array<string, mixed>
+     */
+    public function confirmation(Context $context, string $label): array
+    {
+        return [
+            'heading' => $context->evaluate($this->heading ?? $label),
+            'description' => $context->evaluate($this->description ?? 'Are you sure you would like to do this?'),
+            'submitActionLabel' => $context->evaluate($this->submitActionLabel ?? $this->defaultSubmitActionLabel ?? $label),
+            'cancelActionLabel' => $context->evaluate($this->cancelActionLabel ?? 'Cancel'),
+        ];
     }
 
     /** @internal */
@@ -270,6 +307,30 @@ class Modal extends Surface
     public function hasBody(): bool
     {
         return $this->applyForm !== null || $this->fill !== [] || $this->schema instanceof Closure || Schema::from($this->schema)->getComponents() !== [];
+    }
+
+    /**
+     * @param array<string, mixed> | Closure | null $fill
+     * @internal
+     */
+    public function withSubmitForm(Form $form, ?Action $another, string $label, array | Closure | null $fill): static
+    {
+        if ($this->hasBody()) {
+            throw new LogicException('Configure the form on the action or the modal, not both.');
+        }
+
+        $modal = clone $this;
+        $modal->isLazy ??= true;
+        $modal->submitActionLabel ??= $label;
+
+        if ($another !== null) {
+            $modal->extraFooterActions[] = $another;
+        }
+
+        $modal->submitForm = $form;
+        $modal->fillAction($fill);
+
+        return $modal->applyUsing('form', static fn (mixed $result): mixed => $result);
     }
 
     /**
@@ -294,29 +355,34 @@ class Modal extends Surface
         $modal->hasActionForm = true;
         $modal->applyForm = 'form';
         $modal->applyUsing = $handler;
-
-        if ($fill instanceof Closure) {
-            $modal->fillActionForm = $fill;
-        } elseif ($fill !== null && $fill !== []) {
-            $modal->fill(['form' => $fill]);
-        }
+        $modal->fillAction($fill);
 
         return $modal;
+    }
+
+    /** @param array<string, mixed> | Closure | null $fill */
+    private function fillAction(array | Closure | null $fill): void
+    {
+        if ($fill instanceof Closure) {
+            $this->fillActionForm = $fill;
+        } elseif ($fill !== null && $fill !== []) {
+            $this->fill(['form' => $fill]);
+        }
     }
 
     protected function resolveSchema(Component $owner, ?Context $context = null): Schema
     {
         $schema = parent::resolveSchema($owner, $context);
 
-        if (! $this->hasActionForm) {
+        if (! $this->hasActionForm && $this->submitForm === null) {
             return $schema;
         }
 
-        $form = Form::make('form')->schema($schema)->submitAction(false);
+        $form = $this->submitForm === null ? Form::make('form')->schema($schema)->submitAction(false) : clone $this->submitForm;
         $fill = $this->fillActionForm;
 
         if ($context !== null && $fill !== null) {
-            $form->fillUsing(static fn (): array => $context->inside('')->evaluate($fill, $owner));
+            $form->fillUsing(static fn (): array => $context->inside('')->evaluate($fill, $owner, ['schema' => $schema]));
         }
 
         return Schema::make()->components([$form]);

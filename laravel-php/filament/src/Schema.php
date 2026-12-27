@@ -2,14 +2,17 @@
 
 namespace Filament;
 
+use Closure;
 use Filament\Actions\Action;
 use Filament\Actions\ActionTrigger;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Item;
+use Filament\Infolists\Components\Entry;
 use Filament\Schemas\Columns;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Text;
+use Filament\Schemas\Concerns\CanBeLazyLoaded;
 use Filament\Schemas\Concerns\HasSubject;
 use Filament\Schemas\Contracts\HasDisplayItems;
 use Filament\Schemas\DisplayItems;
@@ -17,10 +20,12 @@ use Filament\Schemas\FormTargets;
 use Filament\Schemas\Slot;
 use Filament\Schemas\Tree;
 use Illuminate\Contracts\Support\Htmlable;
+use Illuminate\Contracts\View\View;
 use LogicException;
 
 class Schema
 {
+    use CanBeLazyLoaded;
     use HasSubject;
 
     /** @var list<Component> */
@@ -39,9 +44,57 @@ class Schema
 
     protected ?bool $isLabelInline = null;
 
-    public static function make(): static
+    protected ?string $name = null;
+
+    /** @var array<string, mixed> */
+    protected array $inputs = [];
+
+    /** @var View | Htmlable | Closure(mixed ...): (View | Htmlable | null) | null */
+    protected View | Htmlable | Closure | null $loadingPlaceholder = null;
+
+    /** @param View | Htmlable | Closure(mixed ...): (View | Htmlable | null) | null $loadingPlaceholder */
+    public function loadingPlaceholder(View | Htmlable | Closure | null $loadingPlaceholder): static
     {
-        return app(static::class);
+        $this->loadingPlaceholder = $loadingPlaceholder;
+
+        return $this;
+    }
+
+    public function getLoadingPlaceholder(Context $context): View | Htmlable | null
+    {
+        return $context->evaluate($this->loadingPlaceholder, parameters: ['schema' => $this]);
+    }
+
+    public static function make(?string $name = null): static
+    {
+        $schema = app(static::class);
+        $schema->name = $name;
+
+        return $schema;
+    }
+
+    public function getName(): ?string
+    {
+        return $this->name;
+    }
+
+    /** @param array<string, mixed> $rules */
+    public function inputs(array $rules): static
+    {
+        $this->inputs = $rules;
+
+        return $this;
+    }
+
+    /** @return array<string, mixed> */
+    public function getInputs(): array
+    {
+        return $this->inputs;
+    }
+
+    public function register(): void
+    {
+        Http\SchemaController::register($this);
     }
 
     /** @param list<Component | string | Htmlable> | self | Component | string | Htmlable $components */
@@ -118,7 +171,7 @@ class Schema
     /** @internal */
     public function supportsLocalItems(): bool
     {
-        return static::class === self::class && $this->subjectBinding === null;
+        return static::class === self::class && $this->subjectBinding === null && ! $this->hasLazyLoadingConfiguration();
     }
 
     public function inlineLabel(?bool $condition = true): static
@@ -251,8 +304,18 @@ class Schema
     {
         $keys = [];
         $targets ??= new FormTargets;
-        static::validateComponents(static::from($components)->getComponents(), '', $keys, $targets, allowsUpdates: $isPage);
+        static::validateComponents(static::from($components)->getRootComponents(), '', $keys, $targets, allowsUpdates: $isPage);
         $targets->validate();
+    }
+
+    /** @return list<Component> */
+    private function getRootComponents(): array
+    {
+        if ($this->hasLazyLoadingConfiguration()) {
+            throw new LogicException('A lazy child schema requires a keyed owner in an ordinary page or form.');
+        }
+
+        return $this->getComponents();
     }
 
     /**
@@ -284,10 +347,15 @@ class Schema
             }
 
             $polls = $component->hasPollingConfiguration();
-            $pollingReadOnly = $requiresPollingReadOnly || $polls;
+            $lazy = $component->hasLazyLoadingConfiguration();
+            $pollingReadOnly = $requiresPollingReadOnly || $polls || $lazy;
 
-            if (($pollingReadOnly && ! $component->allowsAutomaticRefresh()) || ($polls && (! filled($component->getKey()) || $direct))) {
-                throw new LogicException('Polling requires a keyed, read-only component in an ordinary page or form.');
+            if ($direct && $component instanceof Entry && $component->hasLazyLoadedStateConfiguration()) {
+                throw new LogicException('Lazy loading requires an ordinary form.');
+            }
+
+            if (($pollingReadOnly && ! $component->allowsAutomaticRefresh()) || (($polls || $lazy) && (! filled($component->getKey()) || $direct))) {
+                throw new LogicException('Polling and lazy loading require a keyed, read-only component in an ordinary page or form.');
             }
 
             $component->getPollingMilliseconds();
@@ -315,20 +383,31 @@ class Schema
                 $targets->deferChildren($key);
             }
 
+            if ($component instanceof Form) {
+                // The header and footer belong to the form's own state and submission scope.
+                $targets->register($key, $component);
+                static::validateComponents($component->getSchemaWithActions()->getRootComponents(), $key, $keys, $targets, $key, $displayOnly, $component->shouldSubmitDirectly(), allowsUpdates: false);
+
+                continue;
+            }
+
             $childFields = $allowsFields && (! $component instanceof Slot || $component->allowsFields);
             static::validateComponents($component->getSlots(), $key, $keys, $targets, $form, $displayOnly, $direct, $allowed, $readOnly, $childFields, $pollingReadOnly);
 
             if ($component instanceof HasDisplayItems) {
                 // Each item gets its own key namespace, even when its owner has no key.
                 $itemKeys = [];
-                static::validateComponents($component->getSchema()->getComponents(), '', $itemKeys, $targets, displayOnly: true, allowsUpdates: false, requiresPollingReadOnly: $pollingReadOnly);
+                static::validateComponents($component->getSchema()->getRootComponents(), '', $itemKeys, $targets, displayOnly: true, direct: $direct, allowsUpdates: false, requiresPollingReadOnly: $pollingReadOnly);
             } elseif ($component instanceof Field && ($schema = $component->getItemSchema()) !== null) {
                 static::validateComponents($schema->getComponents(), $key . '.*', $keys, $targets, $form, allowsUpdates: false);
-            } elseif ($component instanceof Form) {
-                $targets->register($key, $component);
-                static::validateComponents($component->getSchemaWithActions()->getComponents(), $key, $keys, $targets, $key, $displayOnly, $component->shouldSubmitDirectly(), allowsUpdates: false);
             } else {
-                static::validateComponents($component->getSchema()->getComponents(), $key, $keys, $targets, $form, $displayOnly, $direct, $allowed, $readOnly, $childFields, $pollingReadOnly);
+                $schema = $component->getSchema();
+
+                if ($schema->hasLazyLoadingConfiguration() && (! filled($component->getKey()) || $direct || $displayOnly)) {
+                    throw new LogicException('A lazy child schema requires a keyed owner in an ordinary page or form.');
+                }
+
+                static::validateComponents($schema->getComponents(), $key, $keys, $targets, $form, $displayOnly, $direct, $allowed, $readOnly, $childFields, $pollingReadOnly);
             }
         }
     }

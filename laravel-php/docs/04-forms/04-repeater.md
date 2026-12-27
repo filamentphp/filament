@@ -469,9 +469,31 @@ Repeater::make('members')
 
 `markAsRequired()` marks the heading only, so use `required()` on the field to validate it. The [column settings](../infolists/repeatable-entry#displaying-items-in-a-table) are shared with repeatable entries. A section occupies one cell, and the repeater's own buttons don't need columns.
 
-`simple()` and `table()` replace each other. `table(null)` returns to the default layout.
+`simple()` and `table()` replace each other. `table(false)` or `table(null)` returns to the default layout.
 
 Tables use the same [reordering controls](#reordering-items) as other repeaters. An empty table shows “No items” and keeps the add action available when allowed.
+
+### Using field labels as table headings
+
+Call `table()` without columns to use each field's label and required mark as its column heading. Use `markAsRequired(false)` on a required field to hide the mark without changing validation:
+
+```php
+use Filament\Forms\Components\Repeater;
+use Filament\Forms\Components\TextInput;
+
+Repeater::make('members')
+    ->table()
+    ->schema([
+        TextInput::make('name')
+            ->required(),
+        TextInput::make('email')
+            ->email(),
+    ]);
+```
+
+Filament can infer headings for a fixed list of fields with fixed labels and required marks. For other schemas, pass a `TableColumn` for each component to `table()`.
+
+If `required()` is dynamic, set the mark with `markAsRequired(true)` or `markAsRequired(false)`. A select whose `relationship()` name is a callback needs a fixed `label()`.
 
 ### Compact table repeaters
 
@@ -662,6 +684,8 @@ Repeater::make('members')
 ```
 
 Calling a method again replaces its callback, and passing `null` restores the default button.
+
+Item actions keep their default icon buttons when you customize them. Use `icon()` to change the icon, `color()` to override the default color (`danger` for delete, `gray` otherwise), or `link()` to show a link instead.
 
 ### Confirming repeater actions with a modal
 

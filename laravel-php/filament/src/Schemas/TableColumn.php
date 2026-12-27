@@ -28,7 +28,9 @@ class TableColumn
 
     protected int | string | Closure | null $width = null;
 
-    public function __construct(protected string | Closure $label) {}
+    public function __construct(
+        protected string | Closure $label,
+    ) {}
 
     public static function make(string | Closure $label): static
     {

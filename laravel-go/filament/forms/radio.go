@@ -6,6 +6,7 @@ import (
 
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/internal/fields"
+	"github.com/filamentphp/filament-laravel-go/internal/wire"
 )
 
 // Radio lets the user choose one option from a flat list.
@@ -15,6 +16,7 @@ type Radio struct {
 	stateName      string
 	value          func(*filament.Context) (any, error)
 	dynamicDefault bool
+	defaultFills   bool
 	options        filament.Prop[[]SelectOption]
 	optionsError   error
 	descriptions   filament.Prop[map[string]any]
@@ -34,6 +36,26 @@ var _ filament.Field = (*Radio)(nil)
 func NewRadio(name string) *Radio {
 	field := &Radio{stateName: name}
 	field.FieldBase = filament.NewFieldBase(field, "radio", name)
+	fields.DescribeInputUsing(field, field.jsonSchema, nil, func() bool { return field.defaultFills })
+
+	return field
+}
+
+// NewRadioFromAttribute returns a radio group named after the case, with its
+// attribute's label, rules and options set by [filament.Attribute.Options],
+// which mustn't hold groups. Without them, the options come from the field
+// type of each request's subject, as [filament.Attribute.GetOptions] infers
+// them.
+func NewRadioFromAttribute(attributeCase filament.HasAttribute) *Radio {
+	field := filament.FromAttribute(attributeCase, NewRadio)
+	switch options := fields.AttributeOptions(attributeCase.Attribute()).(type) {
+	case []SelectOption:
+		field.Options(options)
+	case func(*filament.Context) ([]SelectOption, error):
+		field.Options(options)
+	case filament.Expression[[]SelectOption]:
+		field.Options(options)
+	}
 
 	return field
 }
@@ -41,7 +63,7 @@ func NewRadio(name string) *Radio {
 // Options replaces any earlier options, including [Radio.Boolean]. It accepts
 // value and label pairs or the same options as [Select.Options], without
 // groups or empty values.
-func (r *Radio) Options[V optionSetting](options V) *Radio {
+func (r *Radio) Options[V filament.SelectOptionSetting](options V) *Radio {
 	r.boolean = false
 	r.optionsError = nil
 	if expression, ok := any(options).(filament.Expression[[]SelectOption]); ok {
@@ -53,9 +75,9 @@ func (r *Radio) Options[V optionSetting](options V) *Radio {
 
 			return options, validateRadioOptions(options)
 		})
-		r.options = optionsProp(expression)
+		r.options = filament.NewSelectOptionsProp(expression)
 	} else {
-		r.options = optionsProp(options)
+		r.options = filament.NewSelectOptionsProp(options)
 	}
 
 	return r
@@ -129,9 +151,9 @@ func (r *Radio) BooleanFalseLabel(label string) *Radio {
 func (r *Radio) Default[V string | bool | func(ctx *filament.Context) (string, error) | func(ctx *filament.Context) (bool, error) | filament.Expression[string] | filament.Expression[bool]](value V) *Radio {
 	switch value := any(value).(type) {
 	case bool, func(*filament.Context) (bool, error), filament.Expression[bool]:
-		r.value, r.dynamicDefault = defaultChoice[bool](value)
+		r.value, r.dynamicDefault, r.defaultFills = defaultChoice[bool](value)
 	default:
-		r.value, r.dynamicDefault = defaultChoice[string](value)
+		r.value, r.dynamicDefault, r.defaultFills = defaultChoice[string](value)
 	}
 
 	return r
@@ -258,16 +280,12 @@ func (r *Radio) DefaultState(ctx *filament.Context) (any, error) {
 	return r.value(ctx)
 }
 
-// BrowserState represents booleans as "1" and "0" and other choices as text.
+// BrowserState represents choices as text, using "1" and "0" for [Radio.Boolean].
 func (r *Radio) BrowserState(_ *filament.Context, value any) (any, error) {
-	if flag, ok := value.(bool); ok {
-		if flag {
-			return "1", nil
-		}
-
-		return "0", nil
+	if r.boolean {
+		value = booleanText(value)
 	}
-	if text := stateText(value); text != "" {
+	if text := stateText(wire.TextOf(value)); text != "" {
 		return text, nil
 	}
 
@@ -283,14 +301,23 @@ func (r *Radio) SubmittedState(_ *filament.Context, value any) (any, error) {
 	return value, nil
 }
 
-// SubmitValue converts a boolean choice only after validation, so Distinct
-// compares both option values instead of treating the field as a checkbox.
-func (r *Radio) SubmitValue(value any) any {
-	if r.boolean && value != nil {
-		return value == "1"
+// SubmitValue restores the option's key after validation so Distinct compares
+// the browser text instead of treating boolean choices as checkboxes.
+func (r *Radio) SubmitValue(ctx *filament.Context, value any) (any, error) {
+	if _, ok := value.(string); !ok {
+		return value, nil
 	}
 
-	return value
+	var options []SelectOption
+	if !r.boolean {
+		var err error
+		options, err = r.loadedOptions(ctx)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	return submittedChoice(value, options, r.boolean), nil
 }
 
 // Validate rejects groups and empty values in fixed options and every expression branch.
@@ -360,6 +387,15 @@ func (r *Radio) Props(ctx *filament.Context, _ filament.ResolvedField) (any, err
 	return props, nil
 }
 
+func (r *Radio) jsonSchema(bool) map[string]any {
+	schema := map[string]any{"type": "string"}
+	if values := fixedOptionValues(r.options, r.boolean); values != nil {
+		schema["enum"] = values
+	}
+
+	return schema
+}
+
 func (r *Radio) loadedOptions(ctx *filament.Context) ([]SelectOption, error) {
 	if r.optionsError != nil {
 		return nil, r.optionsError
@@ -380,7 +416,7 @@ func (r *Radio) loadedOptions(ctx *filament.Context) ([]SelectOption, error) {
 
 func validateRadioOptions(options []SelectOption) error {
 	for _, option := range options {
-		if option.isGroup() {
+		if isOptionGroup(option) {
 			return errors.New("filament: radio options cannot contain groups")
 		}
 		if option.Value == "" {

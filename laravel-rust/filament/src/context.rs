@@ -1,10 +1,17 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
-use std::sync::{Arc, Mutex, OnceLock};
+#[cfg(feature = "database")]
+use std::sync::Weak;
+use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 
 use laravel::http::Request;
+#[cfg(feature = "database")]
+use laravel_core::context::{Context as LaravelContext, Internals, RequestState};
 use serde_json::{Map, Value, json};
 
+use crate::Panel;
+#[cfg(feature = "database")]
+use crate::actions::Pending;
 use crate::forms::{CallbackFuture, FormState, get_path, item_keys, relative};
 use crate::infolists::EntryScope;
 use crate::panel::Settings;
@@ -14,6 +21,28 @@ use crate::subject::{Replacement, Scope};
 use crate::tree::{Memo, lock};
 use crate::upload::UploadTarget;
 
+#[cfg(feature = "database")]
+#[derive(Debug, Default)]
+pub(crate) struct ReceiptState {
+    pub(crate) pending: Option<Arc<Pending>>,
+    pub(crate) target: Option<Value>,
+    pub(crate) handler_started: bool,
+    pub(crate) data: Map<String, Value>,
+}
+
+/// The request and panel of the first context a panel request creates. The reference is weak
+/// so that request-local state never keeps the request alive.
+#[cfg(feature = "database")]
+#[derive(Default)]
+struct CurrentRequest(OnceLock<(Weak<Request>, Arc<Settings>)>);
+
+#[cfg(feature = "database")]
+impl CurrentRequest {
+    fn slot() -> Option<Arc<Self>> {
+        LaravelContext::current().and_then(|context| context.request().map(RequestState::local))
+    }
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct ActionState {
     pub(crate) replacement: Option<Value>,
@@ -21,9 +50,17 @@ pub(crate) struct ActionState {
     pub(crate) serialization_error: Option<serde_json::Error>,
 }
 
+pub(crate) const UNCOMMITTED: &str =
+    "The transaction has not committed yet. Check the result before continuing.";
+
 #[derive(Clone, Debug)]
 pub(crate) enum ActionStop {
-    Halt,
+    #[cfg(feature = "database")]
+    Accepted(String),
+    /// Accepted work whose enclosing transaction hasn't committed yet.
+    #[cfg(feature = "database")]
+    Uncommitted(String),
+    Halt(String),
     Cancel,
     Failure(String),
     PartialSuccess(String),
@@ -32,12 +69,16 @@ pub(crate) enum ActionStop {
 
 impl ActionStop {
     pub(crate) fn is_terminal(&self) -> bool {
-        matches!(self, Self::PartialSuccess(_) | Self::Unknown(_))
+        !matches!(self, Self::Halt(_) | Self::Cancel | Self::Failure(_))
     }
 
-    fn feedback(&self) -> (&'static str, &str) {
+    pub(crate) fn feedback(&self) -> (&'static str, &str) {
         match self {
-            Self::Halt => ("halt", ""),
+            #[cfg(feature = "database")]
+            Self::Accepted(_) => ("accepted", ""),
+            #[cfg(feature = "database")]
+            Self::Uncommitted(_) => ("unknown", UNCOMMITTED),
+            Self::Halt(message) => ("halt", message),
             Self::Cancel => ("cancel", ""),
             Self::Failure(message) => ("failure", message),
             Self::PartialSuccess(message) => ("partialSuccess", message),
@@ -48,6 +89,10 @@ impl ActionStop {
     pub(crate) fn write_to(&self, response: &mut Value) {
         let (outcome, message) = self.feedback();
         response["outcome"] = Value::from(outcome);
+        #[cfg(feature = "database")]
+        if let Self::Accepted(id) | Self::Uncommitted(id) = self {
+            response["requestId"] = Value::from(id.clone());
+        }
         if !message.is_empty() {
             response["message"] = Value::from(message);
         }
@@ -91,6 +136,8 @@ pub(crate) struct ParentRepeater {
     pub(crate) path: String,
     pub(crate) item_key: String,
     pub(crate) item_index: usize,
+    /// The one around the field itself.
+    pub(crate) outer: Option<Arc<ParentRepeater>>,
 }
 
 /// Works out the submitted data of the item at a state path, validating it when asked, for an
@@ -174,8 +221,13 @@ impl ItemSelector {
 /// Authentication alone does not grant access to a record. Authorize the user before querying
 /// with values from the form.
 #[derive(Clone, Debug)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "form submission, read-only projections, disabled ancestors and menu placement are independent"
+)]
 pub struct Context {
     pub(crate) panel: Arc<Settings>,
+    pub(crate) component_key: Option<Arc<str>>,
     pub(crate) form_key: Option<Arc<str>>,
     pub(crate) upload_target: Option<Arc<UploadTarget>>,
     pub(crate) form_uploads: Option<Arc<HashMap<String, Context>>>,
@@ -187,8 +239,14 @@ pub struct Context {
     pub(crate) item_scopes: Arc<HashMap<String, ItemScope>>,
     pub(crate) replacement: Option<Replacement>,
     pub(crate) action: Option<Arc<Mutex<ActionState>>>,
+    #[cfg(feature = "database")]
+    pub(crate) receipt: Option<Arc<Mutex<ReceiptState>>>,
     pub(crate) entry_scope: EntryScope,
     pub(crate) entry_state: Option<Arc<Value>>,
+    /// The state a lazy-loaded state group worked out for the entry being rendered.
+    pub(crate) lazy_loaded_state: Option<Arc<crate::infolists::LoadedState>>,
+    /// Whether the components render in a form that submits directly.
+    pub(crate) submits_directly: bool,
     /// Whether display projections are inside an automatic refresh's read-only subtree.
     pub(crate) requires_read_only: bool,
     upload_scope: Option<Arc<str>>,
@@ -202,6 +260,8 @@ pub struct Context {
     pub(crate) saved: Arc<OnceLock<SavedForm>>,
     pub(crate) terminal_action: Arc<OnceLock<(usize, Option<ActionStop>)>>,
     pub(crate) fill_paths: Arc<HashMap<String, BTreeSet<String>>>,
+    /// Absolute keys of lazy branches needed for modal fill bindings or an active edit.
+    pub(crate) revealed_schemas: Option<Arc<HashSet<String>>>,
     state: FormState,
     old: Value,
     pub(crate) later_updates: Option<Arc<HashSet<String>>>,
@@ -213,6 +273,9 @@ pub struct Context {
     container: Arc<[String]>,
     /// What the request worked out about its forms, which every context of the request shares.
     memo: Arc<Memo>,
+    /// The absolute key of the form whose fields with items convert what [`Context::get`] reads,
+    /// or `None` when the state holds values as the form submits them.
+    pub(crate) converts_for: Option<Arc<str>>,
     /// Whether a component around the form, outside it, is disabled, which disables the form's
     /// fields.
     disabled: bool,
@@ -226,10 +289,49 @@ pub struct Context {
     pub(crate) in_menu: bool,
 }
 
+/// The panel settings of a context outside any panel request.
+static DEFAULT_PANEL: LazyLock<Arc<Settings>> =
+    LazyLock::new(|| Arc::new(Panel::new("filament").settings));
+
 impl Context {
+    pub(crate) fn for_filters(&self) -> Self {
+        // Filter forms have their own state and memo, even inside another form or table.
+        Self::detached(Arc::clone(&self.request), Arc::clone(&self.panel))
+    }
+
     pub(crate) fn new(request: impl Into<Arc<Request>>, panel: Arc<Settings>) -> Self {
+        let context = Self::detached(request.into(), panel);
+        #[cfg(feature = "database")]
+        if let Some(current) = CurrentRequest::slot() {
+            current
+                .0
+                .get_or_init(|| (Arc::downgrade(&context.request), Arc::clone(&context.panel)));
+        }
+        context
+    }
+
+    /// The first panel context of the current HTTP request, otherwise one with an empty
+    /// request and default panel settings, for reads from application code.
+    pub(crate) fn current() -> Self {
+        #[cfg(feature = "database")]
+        if let Some(current) = CurrentRequest::slot()
+            && let Some((request, panel)) = current.0.get()
+            && let Some(request) = request.upgrade()
+        {
+            return Self::detached(request, Arc::clone(panel));
+        }
+        #[expect(
+            clippy::default_trait_access,
+            reason = "Laravel doesn't re-export the underlying HTTP request type"
+        )]
+        let request = Request::from_http(Default::default());
+        Self::detached(Arc::new(request), Arc::clone(&DEFAULT_PANEL))
+    }
+
+    fn detached(request: Arc<Request>, panel: Arc<Settings>) -> Self {
         Self {
             panel,
+            component_key: None,
             form_key: None,
             upload_target: None,
             form_uploads: None,
@@ -240,11 +342,15 @@ impl Context {
             item_scopes: Arc::default(),
             replacement: None,
             action: None,
+            #[cfg(feature = "database")]
+            receipt: None,
             entry_scope: EntryScope::default(),
             entry_state: None,
+            lazy_loaded_state: None,
+            submits_directly: false,
             requires_read_only: false,
             upload_scope: None,
-            request: request.into(),
+            request,
             arguments: Arc::default(),
             submit_result: None,
             surface_owner_key: None,
@@ -254,6 +360,7 @@ impl Context {
             saved: Arc::default(),
             terminal_action: Arc::default(),
             fill_paths: Arc::default(),
+            revealed_schemas: None,
             state: FormState::default(),
             old: Value::Null,
             later_updates: None,
@@ -262,12 +369,20 @@ impl Context {
             item_state: None,
             container: Arc::from([]),
             memo: Arc::default(),
+            converts_for: None,
             disabled: false,
             items: Arc::default(),
             paths: None,
             default_triggers: None,
             in_menu: false,
         }
+    }
+
+    /// The ID of the panel handling the request, such as `admin`, or `None` outside a panel
+    /// request, such as in a background job.
+    #[must_use]
+    pub fn panel_id(&self) -> Option<&str> {
+        (!Arc::ptr_eq(&self.panel, &DEFAULT_PANEL)).then_some(self.panel.id.as_str())
     }
 
     /// The untrusted arguments of the current action or surface.
@@ -278,7 +393,12 @@ impl Context {
 
     /// Returns an error that stops this action without closing its dialog.
     pub fn halt(&self) -> laravel::Error {
-        ActionStop::Halt.into()
+        self.halt_with_message("")
+    }
+
+    /// Stops the action and keeps its draft open with a message.
+    pub fn halt_with_message(&self, message: impl Into<String>) -> laravel::Error {
+        ActionStop::Halt(message.into()).into()
     }
 
     /// Returns an error that stops this action and dismisses its dialog.
@@ -533,6 +653,17 @@ impl Context {
         }
     }
 
+    /// The context beside the field whose item directly holds the component.
+    pub(crate) fn beside_items(&self) -> Self {
+        let levels = self.container.len().saturating_sub(2);
+        let mut context = self.at(&self.container[..levels]);
+        context.parent_repeater = self
+            .parent_repeater
+            .as_ref()
+            .and_then(|repeater| repeater.outer.clone());
+        context
+    }
+
     /// The stable key of the item whose schema is being resolved.
     #[must_use]
     pub fn item_key(&self) -> Option<&str> {
@@ -665,6 +796,16 @@ impl Context {
         }
     }
 
+    /// The same context in the container around this one, such as a slot's owner for the
+    /// content that the slot nests under its name.
+    pub(crate) fn in_parent_container(&self) -> Self {
+        let levels = self.container.len().saturating_sub(1);
+        Self {
+            container: Arc::from(&self.container[..levels]),
+            ..self.clone()
+        }
+    }
+
     /// The same request and state, for a component inside the container whose state path has
     /// the levels `container`. Display items keep their selectors throughout their schema.
     pub(crate) fn at(&self, container: &[String]) -> Self {
@@ -789,7 +930,9 @@ impl Context {
     /// The value at the state path `path` relative to the component's container, such as a sibling
     /// field's name, or `null` when the form has none. Each leading `../` leaves one level of the
     /// container, such as a repeater item, and a leading `/` starts from the form. Outside
-    /// repeaters and components with a `state_path()`, it reads the same as [`Context::state`].
+    /// repeaters and components with a `state_path()`, it reads the same as [`Context::state`],
+    /// except that a field can convert its value, as a [`KeyValue`](crate::forms::KeyValue) reads
+    /// as an object of its keys to their values.
     ///
     /// ```no_run
     /// use filament::Context;
@@ -806,14 +949,23 @@ impl Context {
     /// ```
     #[must_use]
     pub fn get(&self, path: &str) -> Value {
-        self.state.get(&relative(&self.container, &[], path))
+        let path = relative(&self.container, &[], path);
+        let value = self.state.get(&path);
+
+        match &self.converts_for {
+            Some(form) => self.memo.callback_state(form, &path, value),
+            None => value,
+        }
     }
 
     /// The text value at the state path `path` relative to the component's container, as
     /// [`Context::get`] reads it, or `None` when it's empty or not text.
     #[must_use]
     pub fn get_string(&self, path: &str) -> Option<String> {
-        self.state.get_string(&relative(&self.container, &[], path))
+        match self.get(path) {
+            Value::String(text) if !text.is_empty() => Some(text),
+            _ => None,
+        }
     }
 
     /// The upload [scope](crate::Upload::scope_using) in an
@@ -839,7 +991,14 @@ impl Context {
     /// Sets the value at the state path `path` relative to the component's container, as
     /// [`Context::get`] reads it.
     pub fn set(&self, path: &str, value: impl Into<Value>) {
-        self.state.set(relative(&self.container, &[], path), value);
+        let path = relative(&self.container, &[], path);
+        let value = value.into();
+        let value = match &self.converts_for {
+            Some(form) => self.memo.written_state(form, &path, value),
+            None => value,
+        };
+
+        self.state.set(path, value);
     }
 
     /// In an `after_state_updated()` hook, the field's value before the change: the value the

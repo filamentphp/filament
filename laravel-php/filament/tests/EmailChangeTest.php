@@ -12,6 +12,7 @@ use Illuminate\Foundation\Auth\User;
 use Illuminate\Notifications\AnonymousNotifiable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Notifications\SendQueuedNotifications;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
@@ -50,7 +51,7 @@ function submitProfileEmailChange(string $panel, string $email): void
     $url = test()->get("/{$panel}/profile", ['X-Inertia' => 'true'])->assertOk()->json('props.page.methodsUrl');
     test()->postJson($url, ['name' => 'Sam', 'email' => $email, 'current_password' => 'password'], ['X-Filament-Form' => 'form'])
         ->assertRedirect("/{$panel}/profile")
-        ->assertSessionHas("filament.{$panel}.status", 'Check your new email address to confirm the change.');
+        ->assertNotified('Email address change request sent', 'success');
 }
 
 /** @return array{string, string} */
@@ -75,12 +76,12 @@ it('keeps the original email until verification and dispatches `EmailChangeVerif
     $this->travel(61)->minutes();
 
     DB::transaction(function () use ($verify): void {
-        $this->get($verify)->assertRedirect('/staff/profile')->assertSessionHas('filament.staff.status', 'Email address changed.');
+        $this->get($verify)->assertRedirect('/staff/profile')->assertNotified('Email address changed', 'success');
         Event::assertNotDispatched(EmailChangeVerified::class);
     });
 
-    $this->get($verify)->assertSessionHas('filament.staff.status', 'This email change is no longer pending.');
-    $this->get($block)->assertSessionHas('filament.staff.status', 'This email change is no longer pending.');
+    $this->get($verify)->assertNotified('This email change is no longer pending.', 'danger');
+    $this->get($block)->assertNotified('This email change is no longer pending.', 'danger');
     expect($this->account->refresh()->email)->toBe('new@example.com')
         ->and($this->account->hasVerifiedEmail())->toBeTrue();
     Event::assertDispatchedTimes(EmailChangeVerified::class, 1);
@@ -97,7 +98,10 @@ it('sends and confirms the address normalized by the email mutator', function ()
     Notification::assertSentOnDemand(NoticeOfEmailChangeRequest::class, static fn (NoticeOfEmailChangeRequest $notice): bool => $notice->newEmail === 'jo@example.com');
     expect($this->account->refresh()->email)->toBe('old@example.com');
 
-    $this->get($verify)->assertSessionHas('filament.staff.status', 'Email address changed.');
+    $this->get($verify)->assertRedirect('/staff/profile');
+    $this->get('/staff/profile', ['X-Inertia' => 'true'])->assertJsonPath('flash.filamentNotifications', static fn (array $notifications): bool => array_map(static fn (array $notification): array => Arr::except($notification, 'id'), $notifications) === [
+        ['title' => 'Email address changed', 'body' => 'Your email address has been successfully changed to jo@example.com.', 'status' => 'success'],
+    ]);
     expect($this->account->refresh()->email)->toBe('jo@example.com')
         ->and($this->account->hasVerifiedEmail())->toBeTrue();
 });
@@ -106,10 +110,10 @@ it('keeps the pending request when the email mutator restores the current addres
     [$verify] = pendingProfileEmailChange();
     $url = $this->get('/staff/profile', ['X-Inertia' => 'true'])->json('props.page.methodsUrl');
     $this->postJson($url, ['name' => 'Jo', 'email' => 'Old@example.com', 'current_password' => 'password'])
-        ->assertSessionHas('filament.staff.status', 'Saved');
+        ->assertNotified('Saved', 'success');
 
     Notification::assertCount(2);
-    $this->get($verify)->assertSessionHas('filament.staff.status', 'Email address changed.');
+    $this->get($verify)->assertNotified('Email address changed', 'success');
     $this->assertDatabaseHas('accounts', ['name' => 'Jo', 'email' => 'new@example.com']);
 });
 
@@ -147,9 +151,12 @@ it('renders the proposed address literally in the notice sent to the old address
 
 it('blocks a pending change once without verifying the address', function (): void {
     [$verify, $block] = pendingProfileEmailChange();
-    $this->get($block)->assertRedirect('/staff/profile')->assertSessionHas('filament.staff.status', 'Email address change blocked.');
-    $this->get($block)->assertSessionHas('filament.staff.status', 'This email change is no longer pending.');
-    $this->get($verify)->assertSessionHas('filament.staff.status', 'This email change is no longer pending.');
+    $this->get($block)->assertRedirect('/staff/profile');
+    $this->get('/staff/profile', ['X-Inertia' => 'true'])->assertJsonPath('flash.filamentNotifications', static fn (array $notifications): bool => array_map(static fn (array $notification): array => Arr::except($notification, 'id'), $notifications) === [
+        ['title' => 'Email address change blocked', 'body' => 'You have successfully blocked an email address change attempt to new@example.com. If you did not make the original request, please contact us immediately.', 'status' => 'success', 'persistent' => true],
+    ]);
+    $this->get($block)->assertNotified('This email change is no longer pending.', 'danger');
+    $this->get($verify)->assertNotified('This email change is no longer pending.', 'danger');
     $this->assertDatabaseHas('accounts', ['email' => 'old@example.com', 'email_verified_at' => null]);
     Event::assertNotDispatched(EmailChangeVerified::class);
 });
@@ -164,10 +171,10 @@ it('cannot block a change while confirmation is consuming it', function (): void
         }
 
         $overlapped = true;
-        $this->get($block)->assertSessionHas('filament.staff.status', 'This email change is no longer pending.');
+        $this->get($block)->assertNotified('This email change is no longer pending.', 'danger');
     });
 
-    $this->get($verify)->assertSessionHas('filament.staff.status', 'Email address changed.');
+    $this->get($verify)->assertNotified('Email address changed', 'success');
     expect($overlapped)->toBeTrue();
     Event::assertDispatchedTimes(EmailChangeVerified::class, 1);
 });
@@ -177,9 +184,9 @@ it('only honors the latest pending change for the account across panels', functi
     [$verify, $block] = pendingProfileEmailChange();
     [$latest] = pendingProfileEmailChange('members', 'latest@example.com');
 
-    $this->get($verify)->assertSessionHas('filament.staff.status', 'This email change is no longer pending.');
-    $this->get($block)->assertSessionHas('filament.staff.status', 'This email change is no longer pending.');
-    $this->get($latest)->assertRedirect('/members/profile')->assertSessionHas('filament.members.status', 'Email address changed.');
+    $this->get($verify)->assertNotified('This email change is no longer pending.', 'danger');
+    $this->get($block)->assertNotified('This email change is no longer pending.', 'danger');
+    $this->get($latest)->assertRedirect('/members/profile')->assertNotified('Email address changed', 'success');
     expect($this->account->refresh()->email)->toBe('latest@example.com');
     Event::assertDispatchedTimes(EmailChangeVerified::class, 1);
 });
@@ -201,7 +208,7 @@ it('does not publish older links when another panel finishes its request first a
     Notification::assertCount(2);
     $recipient = new AnonymousNotifiable;
     $verify = Notification::sent($recipient, VerifyEmailChange::class)->sole()->toMail($recipient)->actionUrl;
-    $this->get($verify)->assertSessionHas('filament.members.status', 'Email address changed.');
+    $this->get($verify)->assertNotified('Email address changed', 'success');
     expect($this->account->refresh()->email)->toBe('latest@example.com');
 });
 
@@ -211,11 +218,11 @@ it('does not revive a pending change when another panel restores the old address
 
     foreach (['other@example.com', 'old@example.com'] as $email) {
         $url = $this->get('/members/profile', ['X-Inertia' => 'true'])->assertOk()->json('props.page.methodsUrl');
-        $this->postJson($url, ['name' => 'Sam', 'email' => $email, 'current_password' => 'password'])->assertRedirect('/members/profile');
+        $this->postJson($url, ['name' => 'Sam', 'email' => $email, 'current_password' => 'password'])->assertRedirect('/members/profile')->assertNotified('Saved', 'success');
         $this->assertDatabaseHas('accounts', ['email' => $email]);
     }
 
-    $this->get($verify)->assertSessionHas('filament.staff.status', 'This email change is no longer pending.');
+    $this->get($verify)->assertNotified('This email change is no longer pending.', 'danger');
     Event::assertNotDispatched(EmailChangeVerified::class);
 });
 
@@ -229,7 +236,7 @@ it('does not consume either link for another account or a modified URL', functio
     $this->get($block)->assertForbidden();
     $this->actingAs($this->account)->get($verify . '&changed=1')->assertForbidden();
     $this->get($block . '&changed=1')->assertForbidden();
-    $this->get($verify)->assertSessionHas('filament.staff.status', 'Email address changed.');
+    $this->get($verify)->assertNotified('Email address changed', 'success');
     expect($other->refresh()->email)->toBe('other@example.com');
 });
 
@@ -253,7 +260,7 @@ it('rechecks access and the verification setting on the locked account', functio
 it('does not overwrite or verify an address changed after the request', function (string $email): void {
     [$verify] = pendingProfileEmailChange();
     EmailChangeAccount::query()->update(['email' => $email]);
-    $this->get($verify)->assertSessionHas('filament.staff.status', 'This email change is no longer pending.');
+    $this->get($verify)->assertNotified('This email change is no longer pending.', 'danger');
     $this->assertDatabaseHas('accounts', ['email' => $email, 'email_verified_at' => null]);
     Event::assertNotDispatched(EmailChangeVerified::class);
 })->with(['different@example.com', 'new@example.com']);
@@ -263,16 +270,16 @@ it('consumes a verification link if another account claimed the address', functi
     $other = $this->account->replicate();
     $other->email = 'new@example.com';
     $other->save();
-    $this->get($verify)->assertSessionHas('filament.staff.status', 'That email address is no longer available.');
+    $this->get($verify)->assertNotified('That email address is no longer available.', 'danger');
     $other->delete();
-    $this->get($verify)->assertSessionHas('filament.staff.status', 'This email change is no longer pending.');
+    $this->get($verify)->assertNotified('This email change is no longer pending.', 'danger');
     Event::assertNotDispatched(EmailChangeVerified::class);
 });
 
 it('rolls back the entire change when a model observer rejects a write', function (string $attribute): void {
     [$verify] = pendingProfileEmailChange();
     EmailChangeAccount::saving(static fn (EmailChangeAccount $account): bool => ! $account->isDirty($attribute));
-    $this->get($verify)->assertSessionHas('filament.staff.status', 'Email address could not be changed.');
+    $this->get($verify)->assertNotified('Email address could not be changed', 'danger');
     $this->assertDatabaseHas('accounts', ['email' => 'old@example.com', 'email_verified_at' => null]);
     expect(auth()->user()->email)->toBe('old@example.com');
     Event::assertNotDispatched(EmailChangeVerified::class);
@@ -284,7 +291,7 @@ it('does not verify or announce an address that a model observer normalized back
         $account->email = $account->getOriginal('email');
     });
 
-    $this->get($verify)->assertSessionHas('filament.staff.status', 'Email address could not be changed.');
+    $this->get($verify)->assertNotified('Email address could not be changed', 'danger');
     $this->assertDatabaseHas('accounts', ['email' => 'old@example.com', 'email_verified_at' => null]);
     Event::assertNotDispatched(EmailChangeVerified::class);
 });

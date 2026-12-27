@@ -70,6 +70,14 @@ abstract class Trigger
         return $this;
     }
 
+    /** @internal Uses the size of `$trigger`, such as a slot's small default, unless this trigger sets its own. */
+    public function defaultSizeFrom(self $trigger): static
+    {
+        $this->size ??= $trigger->size;
+
+        return $this;
+    }
+
     /**
      * @internal
      *

@@ -13,5 +13,9 @@ class SubjectScope
      * @param  class-string | null  $type
      * @param  array<array-key, mixed> | object | null  $instance
      */
-    public function __construct(public ?string $type, public array | object | null $instance, public ?self $parent = null) {}
+    public function __construct(
+        public ?string $type,
+        public array | object | null $instance,
+        public ?self $parent = null,
+    ) {}
 }

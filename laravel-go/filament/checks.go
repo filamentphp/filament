@@ -30,14 +30,38 @@ func (p *Panel) check(filesystems config.Filesystems, screens []authScreen) (map
 
 	pages := slices.Clip(p.pages)
 	slugs := map[string]int{}
+	if duration := p.notifications.Duration; duration != nil && (*duration < 1 || *duration > 2147483647) {
+		list(errors.New("invalid notification duration"))
+	}
+	switch p.notifications.Alignment {
+	case "", AlignmentStart, AlignmentLeft, AlignmentCenter, AlignmentRight, AlignmentEnd:
+	default:
+		list(errors.New("invalid notification alignment"))
+	}
+	switch p.notifications.VerticalAlignment {
+	case "", VerticalAlignmentStart, VerticalAlignmentCenter, VerticalAlignmentEnd:
+	default:
+		list(errors.New("invalid notification vertical alignment"))
+	}
 	if p.auth != nil {
 		list(p.auth.checkAuth()...)
 	}
 	if (p.hasOpenAPI || len(p.apis) > 0) && !apiSegment.MatchString(p.id) {
 		list(location{"panel", p.id}.problem("invalid API panel ID"))
 	}
+	for slug, resource := range p.resources {
+		list(resource.checkReadIdentifiers(location{"panel", p.id}.and("resource", slug))...)
+		list(resource.checkFilters(location{"panel", p.id}.and("resource", slug))...)
+	}
 	for _, api := range p.apis {
 		list(api.check(p.id)...)
+	}
+	for _, registered := range p.dataSources {
+		at := location{"panel", p.id}.and("resource", registered.resource.resourceSlug())
+		list(registered.checkLists(at, registered.resource.hasList, "data source lists need unique, valid names of registered lists")...)
+		if strings.Contains(registered.resource.recordTitleAttribute(), ".") {
+			list(at.problem("the data source record title attribute must be on the resource's own model"))
+		}
 	}
 	if !p.profile && (p.profileAction != nil || p.profilePage != nil || p.hasEmailChangeRoutes()) {
 		list(location{"panel", p.id}.problem("profile settings require Profile"))
@@ -53,6 +77,14 @@ func (p *Panel) check(filesystems config.Filesystems, screens []authScreen) (map
 		}
 		list(actionProblems...)
 		for _, screen := range screens {
+			pages = append(pages, screen.page)
+			if screen.name == "profile" && p.HasTenantProfile() && p.tenancy.domain == "" && p.tenancy.profile.page.slug == screen.page.slug {
+				slugs[screen.page.slug]--
+			}
+		}
+	}
+	for _, screen := range []*tenantScreen{p.tenancy.registration, p.tenancy.profile} {
+		if screen != nil {
 			pages = append(pages, screen.page)
 		}
 	}
@@ -70,7 +102,10 @@ func (p *Panel) check(filesystems config.Filesystems, screens []authScreen) (map
 			list(pageAt.problem("another page in the panel has the same slug"))
 		}
 
-		resolved, err := resolveTree(page.content, nil, resolveMode{page: true})
+		if page.resourcePage && page.resource == nil {
+			list(pageAt.problem("register resource pages on their resource"))
+		}
+		resolved, err := resolveTree(page.pageSchema(), nil, resolveMode{page: true})
 		if err != nil {
 			return nil, err
 		}

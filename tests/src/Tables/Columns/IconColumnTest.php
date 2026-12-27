@@ -169,7 +169,9 @@ describe('icon maps', function (): void {
             'collection' => collect($icons),
             'arrayable' => new class($icons) implements Arrayable
             {
-                public function __construct(private readonly array $icons) {}
+                public function __construct(
+                    private readonly array $icons,
+                ) {}
 
                 public function toArray(): array
                 {

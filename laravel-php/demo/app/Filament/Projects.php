@@ -11,12 +11,14 @@ use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\TextInput;
 use Filament\Heroicon;
+use Filament\History;
 use Filament\Page;
 use Filament\Persistence\ModelPersistence;
 use Filament\Persistence\Operation;
 use Filament\Schema;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
+use Filament\Schemas\Components\Timeline;
 use Filament\Schemas\TableColumn;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
@@ -103,6 +105,7 @@ class Projects extends Page
                                     ->hidden(static fn (?Project $subject): bool => $subject === null)
                                     ->refreshForm(),
                             ]),
+                            Timeline::make()->sources([History::record(ProjectResource::class)]),
                         ])];
                 })]);
     }

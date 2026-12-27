@@ -74,7 +74,11 @@ export function TextEntry({
         .map((value) => {
             const { text, numberLocale, currency, prefix, suffix } = value
             const links = !copyable && !action && !(value.url ?? url)
-            let displayed: { html: string | null; plain: string }
+            let displayed: {
+                html: string | null
+                plain: string
+                blocks?: boolean
+            }
 
             if (typeof text !== 'string') {
                 displayed = sanitizeRichContent(text.html, { links })
@@ -274,7 +278,7 @@ function TextEntryValue({
     copyMessage,
     action,
 }: Omit<TextEntryItem, 'text'> & {
-    text: { html: string | null; plain: string }
+    text: { html: string | null; plain: string; blocks?: boolean }
     plain: string
     /** The entry's `action` slot, which makes the value its button. */
     action?: ReactNode
@@ -296,6 +300,7 @@ function TextEntryValue({
         <TextEntryIcon
             name={icon}
             color={iconColor}
+            position={iconPosition === 'after' ? 'after' : 'before'}
             size={
                 size === 'md'
                     ? 'md'
@@ -335,6 +340,7 @@ function TextEntryValue({
         >
             <EntryValue
                 content={content}
+                cover={text.blocks ? plain : undefined}
                 url={url}
                 openUrlInNewTab={openUrlInNewTab}
                 tooltip={tooltip}
@@ -345,6 +351,7 @@ function TextEntryValue({
                         : undefined
                 }
                 copyLabel={copyable ? `Copy ${plain}` : undefined}
+                copyFeedback={feedback}
             />
             {copyable && (
                 <span
@@ -364,15 +371,20 @@ function TextEntryIcon({
     name,
     color,
     size,
+    position,
 }: {
     name: string
     color: string | null
     size: 'sm' | 'md' | 'lg'
+    position: 'before' | 'after'
 }) {
     const reference = useComponentColor(color, textColors)
 
     return (
-        <span ref={reference} className="fi-in-text-item-icon">
+        <span
+            ref={reference}
+            className={`fi-in-text-item-icon fi-icon-${position}`}
+        >
             <Icon name={name} size={size} />
         </span>
     )

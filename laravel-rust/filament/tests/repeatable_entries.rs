@@ -388,6 +388,7 @@ async fn explicit_collections_and_defaults_replace_the_preview_source_and_reach_
         .alignment(Alignment::End)])
         .schema([TextEntry::new("name")]);
     let fixed = RepeatableEntry::new("teams")
+        .key("fixed")
         .state(json!([{"name": "Fixed"}]))
         .default(|_: Context| async { Err::<Value, _>(laravel::Error::msg("unused default")) })
         .slot("belowLabel", [Text::new("Directory")])

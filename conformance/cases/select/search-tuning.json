@@ -93,6 +93,16 @@
                                                 "optionsLimit": 1,
                                                 "searchValues": true
                                             }
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "key": "tuning.projects",
+                                            "props": {
+                                                "$etc": true,
+                                                "searchesServer": true,
+                                                "searchesPages": true,
+                                                "optionsLimit": 2
+                                            }
                                         }
                                     ]
                                 }

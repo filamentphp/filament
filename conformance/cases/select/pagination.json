@@ -1,0 +1,137 @@
+{
+    "description": "Pages use the configured size, preserve distinct keys for matching labels and apply eligibility across group boundaries. Submission checks labels independently of the search.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/selects",
+                "json": {
+                    "component": "tuning.projects",
+                    "method": "optionsPage",
+                    "arguments": { "search": null, "page": 2 }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": {
+                        "options": [
+                            {
+                                "label": "Projects",
+                                "options": [
+                                    {
+                                        "value": "3",
+                                        "label": "Browse South",
+                                        "disabled": true
+                                    }
+                                ]
+                            }
+                        ],
+                        "hasMore": false
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/selects",
+                "json": {
+                    "component": "tuning.projects",
+                    "method": "optionsPage",
+                    "arguments": { "search": "Oak", "page": 1, "perPage": 500 }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": {
+                        "options": [
+                            {
+                                "label": "Projects",
+                                "options": [
+                                    { "value": "1", "label": "Oak" },
+                                    { "value": "2", "label": "Oak" }
+                                ]
+                            }
+                        ],
+                        "hasMore": true
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/selects",
+                "json": {
+                    "component": "tuning.projects",
+                    "method": "optionsPage",
+                    "arguments": { "search": "Oak", "page": 2 }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": {
+                        "options": [
+                            {
+                                "label": "Projects",
+                                "options": [
+                                    {
+                                        "value": "3",
+                                        "label": "Oak South",
+                                        "disabled": true
+                                    }
+                                ]
+                            }
+                        ],
+                        "hasMore": false
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/selects",
+                "json": {
+                    "component": "tuning.projects",
+                    "method": "optionsPage",
+                    "arguments": { "search": "Oak", "page": 0 }
+                }
+            },
+            "response": { "status": 422 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/selects",
+                "json": {
+                    "component": "tuning",
+                    "method": "submit",
+                    "state": { "projects": ["1", "4"] }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": { "$etc": true, "submitted": "$any", "result": null }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/selects",
+                "json": {
+                    "component": "tuning",
+                    "method": "submit",
+                    "state": { "projects": ["4", "3"] }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": { "$etc": true, "errors": { "projects": "$any" } }
+            }
+        }
+    ]
+}

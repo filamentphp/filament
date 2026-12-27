@@ -102,7 +102,7 @@ func TestActionsRejectConflictingConfigurationBeforeCallingDynamicSchemas(t *tes
 		{actions.NewAction("edit").Schema([]filament.Component{}).Action(handler).Modal(schemas.NewModal().ExtraFooterActions(actions.NewAction("review").ParentForm(false).ValidateParentForm(true).Action(handler))), "requires a surrounding form"},
 		{actions.NewAction("edit").Submit().Modal(schemas.NewModal().SubmitAction(false).ExtraFooterActions(actions.NewAction("submit").Submit())), "reserves the submit key"},
 		{actions.NewAction("save").RequiresConfirmation(true).SubmitForm("editor").CancelParentActions(true), "only an independent action"},
-		{schemas.NewSection("Details").Surface("details", schemas.NewModal()), "needs a key"},
+		{schemas.NewSection("").Surface("details", schemas.NewModal()), "needs a key"},
 		{actions.NewActionGroup("tools").Schema([]filament.Component{actions.NewAction("invite")}), "it sets its actions with Schema; use Actions"},
 		{actions.NewActionGroup("tools").Actions([]filament.Component{actions.NewAction("invite")}).Schema([]filament.Component{actions.NewAction("remove")}), "it sets its actions with Schema; use Actions"},
 		{actions.NewActionGroup("tools").Schema(dynamic), "it sets its actions with Schema; use Actions"},
@@ -244,7 +244,7 @@ func TestActionGroupsRejectDropdownSettingsTheUICannotDraw(t *testing.T) {
 	}
 }
 
-func TestAnExplicitTriggerWinsOverADefaultRegardlessOfOrderThenCallbacksRunInOrder(t *testing.T) {
+func TestAnExplicitTriggerWinsOverADefaultRegardlessOfOrderUsingItsSizeThenCallbacksRunInOrder(t *testing.T) {
 	action := func(key string) *actions.Action { return actions.NewAction(key).Icon("heroicon-pencil") }
 	tooltip := func(text string) func(schemas.Trigger) schemas.Trigger {
 		return func(trigger schemas.Trigger) schemas.Trigger { return trigger.Shared().Tooltip(text) }
@@ -263,17 +263,19 @@ func TestAnExplicitTriggerWinsOverADefaultRegardlessOfOrderThenCallbacksRunInOrd
 		actions.NewActionGroup("more").Actions([]filament.Component{shared}),
 		actions.NewActionGroup("row").ButtonGroup(true).Actions([]filament.Component{action("inRow").Link()}),
 		shared,
+		action("sized").Trigger(schemas.NewLink().Size(filament.SizeLarge)).DefaultTrigger(schemas.NewIconButton().Size(filament.SizeSmall)),
 	)
 	client.Get(editPage).AssertOK().
 		AssertProp("page.schema.0.props.trigger", "button").AssertPropMissing("page.schema.0.props.size").
-		AssertProp("page.schema.1.props.trigger", "link").AssertPropMissing("page.schema.1.props.size").
+		AssertProp("page.schema.1.props.trigger", "link").AssertProp("page.schema.1.props.size", "sm").
 		AssertProp("page.schema.2.props.trigger", "link").AssertProp("page.schema.2.props.size", "sm").
 		AssertProp("page.schema.3.props.trigger", "link").AssertProp("page.schema.3.props.size", "lg").AssertProp("page.schema.3.props.tooltip", "Second").
 		AssertProp("page.schema.4.props.trigger", "badge").AssertPropMissing("page.schema.4.props.tooltip").
 		AssertProp("page.schema.5.props.trigger", "iconButton").
 		AssertProp("page.schema.5.schema.0.props.trigger", "dropdownItem").AssertProp("page.schema.5.schema.0.props.tooltip", "Edit it").
 		AssertProp("page.schema.6.schema.0.props.trigger", "link").
-		AssertProp("page.schema.7.props.trigger", "link").AssertProp("page.schema.7.props.tooltip", "Edit it")
+		AssertProp("page.schema.7.props.trigger", "link").AssertProp("page.schema.7.props.tooltip", "Edit it").
+		AssertProp("page.schema.8.props.trigger", "link").AssertProp("page.schema.8.props.size", "lg")
 
 	newPage(t, action("item").Trigger(schemas.NewDropdownItem())).Get(editPage).AssertServerError()
 	newPage(t, actions.NewActionGroup("more").Actions([]filament.Component{
@@ -758,12 +760,13 @@ func TestActionRateLimitsSeparateOwningPathsButGroupRepeaterRows(t *testing.T) {
 				forms.NewRepeater("members").DefaultItems(0).Schema([]filament.Component{send}),
 			}),
 		}),
-	)
+	).WithIP("2001:db8::1")
 	for _, key := range []string{"billing.send", "reports.send"} {
 		request := call(key, "action", nil, nil)
 		client.PostJSON(methodsURL, request).AssertOK()
-		client.PostJSON(methodsURL, request).AssertStatus(http.StatusTooManyRequests)
+		client.WithIP("2001:db8::ffff").PostJSON(methodsURL, request).AssertStatus(http.StatusTooManyRequests)
 	}
+	client.WithIP("2001:db8:0:1::1").PostJSON(methodsURL, call("billing.send", "action", nil, nil)).AssertOK()
 	for _, test := range []struct{ owner, surface string }{{"billing", "preview"}, {"billing", "details"}, {"reports", "preview"}} {
 		request := call(test.owner, "readSurface", map[string]any{
 			"surface": test.surface, "key": test.surface, "request": call("send", "action", map[string]any{}, map[string]any{}),
@@ -1789,7 +1792,7 @@ func TestDirectAndCustomizedRepeaterMethodsCheckTheTargetItem(t *testing.T) {
 	}
 }
 
-func TestRepeaterButtonsGetTheirDefaultLabelsAndItemButtonsAreLinks(t *testing.T) {
+func TestRepeaterButtonsGetTheirDefaultLabelsAndItemButtonsShowOnlyTheirIcons(t *testing.T) {
 	keep := func(action *actions.Action) *actions.Action { return action }
 	rows := forms.NewRepeater("members").DefaultItems(0).Label("API keys").ValidationAttribute("credentials").AddBetween(true).Cloneable(true).
 		AddAction(keep).AddBetweenAction(keep).CloneAction(keep).DeleteAction(keep).ReorderAction(keep).MoveUpAction(keep).MoveDownAction(keep).
@@ -1821,11 +1824,17 @@ func TestRepeaterButtonsGetTheirDefaultLabelsAndItemButtonsAreLinks(t *testing.T
 		{"addBetween", "Insert between"},
 	} {
 		button := repeater + "schema.3.schema." + strconv.Itoa(index) + ".schema.0."
-		page.AssertProp(button+"props.label", want.label).AssertProp(button+"props.action.repeaterOperation", want.operation).AssertPropMissing(button + "props.icon")
+		page.AssertProp(button+"props.label", want.label).AssertProp(button+"props.action.repeaterOperation", want.operation).AssertPropMissing(button+"props.icon").
+			AssertProp(button+"props.trigger", "button")
 		if want.operation == "addBetween" {
-			page.AssertProp(button+"props.trigger", "button")
+			page.AssertPropMissing(button + "props.hiddenLabel")
 		} else {
-			page.AssertProp(button+"props.trigger", "link")
+			// Item buttons show only the item's default icon, as the built-in ones do.
+			color := "gray"
+			if want.operation == "delete" {
+				color = "danger"
+			}
+			page.AssertProp(button+"props.hiddenLabel", true).AssertProp(button+"props.outlined", want.operation != "reorder").AssertProp(button+"props.color", color)
 		}
 	}
 	page.AssertProp(repeater+"schema.3.schema.8.key", "form.members.0.@extraItemActions").

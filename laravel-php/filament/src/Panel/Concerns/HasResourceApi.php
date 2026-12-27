@@ -3,12 +3,15 @@
 namespace Filament\Panel\Concerns;
 
 use Closure;
+use Filament\Actions\Action;
+use Filament\Http\ActionController;
 use Filament\Http\AuthenticatePanel;
 use Filament\Http\JsonApi;
 use Filament\Http\OpenApiController;
 use Filament\Http\RequireApiUser;
 use Filament\Http\RequireJson;
 use Filament\Http\ResourceController;
+use Filament\Http\SetUpPanel;
 use Filament\Page;
 use Filament\Resources\Api;
 use Filament\Resources\Resource;
@@ -22,6 +25,9 @@ trait HasResourceApi
 
     /** @var array<string, Api> */
     private array $resourceApis = [];
+
+    /** @var array<string, array<string, Action>> */
+    private array $apiActions = [];
 
     /** @var list<string> */
     private array $browserPathsUnderApi = [];
@@ -81,12 +87,25 @@ trait HasResourceApi
     {
         $api = $resource->resolveApi();
 
+        foreach ($resource->getRegisteredActionNames() as $name) {
+            $action = $resource->getAction($name);
+            $exposed = $api->isEnabled() && $action->getApi() !== null;
+
+            if ($action->isReadIdentifierRequired() || $exposed) {
+                $action->prepareRecordAction();
+            }
+
+            if ($exposed) {
+                $this->apiActions[$slug][$name] = $action;
+            }
+        }
+
         if (! $api->isEnabled()) {
             return;
         }
 
-        foreach ([$this->id, $slug, ...$api->getLists()] as $segment) {
-            if (! preg_match('/\A[a-zA-Z0-9_-]+\z/', $segment)) {
+        foreach ([$this->id, $slug, ...$api->getLists(), ...array_keys($this->apiActions[$slug] ?? [])] as $segment) {
+            if (! preg_match('/\A[a-zA-Z0-9_-]+\z/', (string) $segment)) {
                 throw new LogicException("Invalid resource API path segment [{$segment}].");
             }
         }
@@ -105,11 +124,15 @@ trait HasResourceApi
             $names[$name] = true;
         }
 
-        if ($api->hasDefaultList() && ($resource->getList() === null)) {
+        if (! $resource->hasDeclaredAttributes()) {
+            $api->record(false)->defaultList(false)->lists([])->only([]);
+        } elseif ($api->hasDefaultList() && ($resource->withoutTableDefaults($resource->getList(...)) === null)) {
             $api->defaultList(false);
         }
 
-        $this->resourceApis[$slug] = $api;
+        if (($api->getRoutes() !== []) || isset($this->apiActions[$slug])) {
+            $this->resourceApis[$slug] = $api;
+        }
     }
 
     /** @param array<string, bool> $slugs */
@@ -198,6 +221,8 @@ trait HasResourceApi
             if ($api && match (true) {
                 $key === null => $api->hasDefaultList(),
                 $list === null => $api->hasRecord(),
+                $key === 'actions' && preg_match('~^([^/]+)/results/[^/]+$~', $list, $matches) === 1 => ($this->apiActions[$resource][$matches[1]] ?? null)?->hasResultAuthorization(),
+                str_starts_with($list, 'actions/') => isset($this->apiActions[$resource][substr($list, 8)]),
                 default => ($key === 'lists') && in_array($list, $api->getLists(), true),
             }) {
                 throw new LogicException("Panel path [{$path}] overlaps a resource API route.");
@@ -211,9 +236,25 @@ trait HasResourceApi
         return clone ($this->resourceApis[$slug] ?? abort(404));
     }
 
+    /**
+     * @return list<string>
+     *
+     * @internal
+     */
+    public function getApiActionNames(string $slug): array
+    {
+        return array_map(strval(...), array_keys($this->apiActions[$slug] ?? []));
+    }
+
+    /** @internal */
+    public function getApiAction(string $slug, string $name): Action
+    {
+        return ($this->apiActions[$slug][$name] ?? abort(404))->copyForConfiguration();
+    }
+
     private function registerResourceApiRoutes(): void
     {
-        $middleware = ['api', ...$this->apiMiddleware, RequireApiUser::class, ...$this->middleware];
+        $middleware = ['api', ...($this->plugins === [] ? [] : [SetUpPanel::class]), ...$this->apiMiddleware, RequireApiUser::class, ...$this->middleware];
 
         if ($this->canAccessPanel !== null) {
             $middleware[] = AuthenticatePanel::class . ':api';
@@ -240,6 +281,16 @@ trait HasResourceApi
                     foreach ($api->getRoutes() as $name => $route) {
                         Route::get($route['path'], ['uses' => ResourceController::class, 'as' => $name])
                             ->setDefaults(isset($route['list']) ? [...$defaults, 'filamentList' => $route['list']] : $defaults);
+                    }
+
+                    foreach ($this->apiActions[$slug] ?? [] as $name => $action) {
+                        Route::post('{key}/actions/' . $name, ['uses' => ActionController::class, 'as' => 'actions.' . $name])
+                            ->setDefaults([...$defaults, 'filamentAction' => (string) $name]);
+
+                        if ($action->hasResultAuthorization()) {
+                            Route::get('actions/' . $name . '/results/{requestId}', ['uses' => ActionController::class, 'as' => 'results.' . $name])
+                                ->setDefaults([...$defaults, 'filamentAction' => (string) $name]);
+                        }
                     }
                 });
         }

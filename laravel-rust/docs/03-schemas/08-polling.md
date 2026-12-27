@@ -73,10 +73,12 @@ Polling does not reload saved form values or protect conflicting saves. It needs
 
 Polling pauses while the browser is offline, the tab is hidden or containing content is hidden. It resumes when the content is visible again. A refresh waits for the previous refresh to finish before scheduling the next interval, and ignores responses for replaced components or older form values.
 
-Components due together share a request within their page, form or mounted modal. Each target keeps its own result and access checks.
+Components due together share a request within their page, form or mounted modal. Each target keeps its own result and access checks. A [lazy-loaded component](overview#lazy-loading-a-read-only-component) starts polling after it loads and sends each refresh separately.
+
+The browser runs up to four lazy loads or subsequent polls at once. Additional requests wait for an available slot.
 
 A temporary failure keeps the previous content and retries at the next interval. An access refusal removes the old content and stops polling. Removing the component stops its timer and cancels its pending request.
 
-With Laravel Rust 0.4, failed targets in a batch use the configured error status mappings without running custom `render()` or `respond()` callbacks. Return an explicit access-denial status or configure its error status mapping so the refusal removes the old content.
+Failed targets in a batch use the configured error status mappings without running custom `render()` or `respond()` callbacks. Return an explicit access-denial status or configure its error status mapping so the refusal removes the old content.
 
 Use [real-time updates](realtime) when committed changes should trigger a refresh. You may combine `poll()` and `realtime()` on the same component; they share its refresh queue.

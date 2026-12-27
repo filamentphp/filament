@@ -5,12 +5,14 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"reflect"
 	"strings"
 
 	"go.laravel.com/auth"
 	"go.laravel.com/inertia"
 	"go.laravel.com/mail"
 	"go.laravel.com/middleware"
+	"go.laravel.com/model"
 	"go.laravel.com/rate"
 	"go.laravel.com/routing"
 	"go.laravel.com/web"
@@ -19,15 +21,21 @@ import (
 type panelAuthentication interface {
 	checkAuth() []error
 	currentUser(context.Context) any
+	// userName returns the display name of a stored user, or nil when they no longer exist.
+	userName(ctx context.Context, userType, id string) *string
 	protect(string) web.Middleware
 	registerProfileRoutes(*routing.Router, authScreen, int64)
 	authScreens(string) ([]authScreen, func(*routing.Router, map[*Page]int64))
+	inspectAccess(*inspectionRun) map[string]any
+	inspectEmailVerification(*inspectionRun) map[string]any
+	inspectAs(ctx context.Context, inspection *Inspection, id string) (*Inspection, error)
 }
 
 // PanelLogin binds the panel's access decision to the application's session user type.
 type PanelLogin[U auth.Authenticatable] struct {
 	*Panel
 	allows                  func(*U) bool
+	fixedAccess             *bool
 	verificationCondition   func(*U) bool
 	resetRoute, verifyRoute authMailRoute
 }
@@ -62,9 +70,9 @@ func (p *Panel) sessionUser[U auth.Authenticatable]() *PanelLogin[U] {
 func (a *PanelLogin[U]) CanAccessPanel[V bool | func(*U) bool](condition V) *Panel {
 	switch decision := any(condition).(type) {
 	case bool:
-		a.allows = func(*U) bool { return decision }
+		a.allows, a.fixedAccess = func(*U) bool { return decision }, &decision
 	case func(*U) bool:
-		a.allows = decision
+		a.allows, a.fixedAccess = decision, nil
 	}
 
 	return a.Panel
@@ -180,6 +188,27 @@ func (a *PanelLogin[U]) currentUser(ctx context.Context) any {
 	return auth.User[U](ctx)
 }
 
+func (a *PanelLogin[U]) userName(ctx context.Context, userType, id string) *string {
+	if userType != receiptModelTable(new(U)) {
+		return nil
+	}
+	// tenantquery:allow model.Find: The tenant-scoped approval identifies a participant by their global login account.
+	user, err := model.Find[U](ctx, id)
+	if err != nil {
+		return nil
+	}
+	if named, ok := any(&user).(HasName); ok {
+		return new(named.GetFilamentName())
+	}
+	if value := reflect.Indirect(reflect.ValueOf(user)); value.Kind() == reflect.Struct {
+		if name := value.FieldByName("Name"); name.Kind() == reflect.String {
+			return new(name.String())
+		}
+	}
+
+	return nil
+}
+
 func (a *PanelLogin[U]) checkAuth() []error {
 	var problems []error
 	at := location{"panel", a.id}
@@ -204,6 +233,47 @@ func (a *PanelLogin[U]) checkAuth() []error {
 	}
 
 	return problems
+}
+
+func (a *PanelLogin[U]) inspectAccess(run *inspectionRun) map[string]any {
+	if a.fixedAccess != nil {
+		return fixedFact(*a.fixedAccess)
+	}
+
+	return run.dynamic("CanAccessPanel() callback", func(context.Context) (any, error) {
+		user, ok := run.user.(*U)
+		if !ok {
+			return nil, errInspectedUserType
+		}
+
+		return a.allows(user), nil
+	})
+}
+
+func (a *PanelLogin[U]) inspectEmailVerification(run *inspectionRun) map[string]any {
+	if a.requiresVerification != nil {
+		return fixedFact(*a.requiresVerification)
+	}
+
+	return run.dynamic("RequiresEmailVerification() callback", func(context.Context) (any, error) {
+		user, ok := run.user.(*U)
+		if !ok {
+			return nil, errInspectedUserType
+		}
+
+		return a.verificationCondition(user), nil
+	})
+}
+
+// inspectAs resolves an inspection for the user with this ID, loaded with
+// auth.ModelUsers.
+func (a *PanelLogin[U]) inspectAs(ctx context.Context, inspection *Inspection, id string) (*Inspection, error) {
+	user, err := auth.ModelUsers[U]{}.Find(ctx, id)
+	if err != nil || user == nil {
+		return nil, err
+	}
+
+	return inspection.As(user), nil
 }
 
 func (a *PanelLogin[U]) verificationRequired(user *U) bool {
@@ -293,42 +363,46 @@ func (a *PanelLogin[U]) guest(r *web.Request, next web.Next) *web.Response {
 
 func authThrottle(screen string) web.Middleware {
 	return web.MiddlewareFunc(func(r *web.Request, next web.Next) *web.Response {
-		keys := []string{"filament.auth." + screen + "|" + r.IP()}
+		keys := []string{"filament.auth." + screen + "|" + r.IPNetwork()}
 		maximum := 6
 		switch screen {
-		case "profile":
-			if _, upload := r.Header["X-Filament-Upload"]; upload {
+		case "login", "profile":
+			_, component := r.Header["X-Filament-Upload"]
+			if !component {
+				input, err := r.Bind[map[string]any]()
+				if err != nil {
+					return submissionFailure(r, err)
+				}
+				component = isComponentRequest(r, input)
+			}
+			// Login submissions use the resolved handler's limit. Only profile saves count.
+			if (screen == "login" && !component) || (screen == "profile" && component) {
 				return next(r)
 			}
-			input, err := r.Bind[map[string]any]()
-			if err != nil {
-				return submissionFailure(r, err)
+			if screen == "profile" {
+				keys = []string{"filament.auth.profile|user|" + auth.ID(r), "filament.auth.profile|ip|" + r.IPNetwork()}
+				maximum = 5
 			}
-			if isComponentRequest(r, input) {
-				return next(r)
-			}
-			keys = []string{"filament.auth.profile|user|" + auth.ID(r), "filament.auth.profile|ip|" + r.IP()}
-			maximum = 5
-		case "login":
-			input, err := r.Bind[map[string]any]()
-			if err != nil {
-				return submissionFailure(r, err)
-			}
-			email, _ := input["email"].(string)
-			keys[0] += "|" + strings.ToLower(email)
+		case "verify", "block-verification":
+			keys = []string{"filament.auth.email-change|" + auth.ID(r) + "|" + r.IPNetwork()}
 		}
 		for _, key := range keys {
-			if _, err := rate.Attempt(r, key, rate.PerMinute(maximum)); err != nil {
-				if limit, ok := errors.AsType[*rate.TooManyAttemptsError](err); ok && r.Header.Get("X-Inertia") != "" {
-					return submissionFailure(r, limit.On("rateLimit", "Too many attempts. Please try again in a minute."))
-				}
-
-				return web.Fail(err)
+			if err := throttleAccount(r, key, maximum); err != nil {
+				return submissionFailure(r, err)
 			}
 		}
 
 		return next(r)
 	})
+}
+
+func throttleAccount(r *web.Request, key string, maximum int) error {
+	_, err := rate.Attempt(r, key, rate.PerMinute(maximum))
+	if limit, ok := errors.AsType[*rate.TooManyAttemptsError](err); ok && r.Header.Get("X-Inertia") != "" {
+		return limit.On("rateLimit", "Too many attempts. Please try again in a minute.")
+	}
+
+	return err
 }
 
 func (a *PanelLogin[U]) protect(screen string) web.Middleware {
@@ -373,6 +447,11 @@ func (a *PanelLogin[U]) protect(screen string) web.Middleware {
 }
 
 func (a *PanelLogin[U]) afterLogin(r *web.Request, user *U) *web.Response {
+	if r.URL.Path == a.authURL("login") {
+		if verification, ok := r.Session().Pull[string](a.sessionKey("verification")); ok {
+			return web.Redirect(verification)
+		}
+	}
 	if a.verification {
 		if verified, _ := emailVerified(user); !verified && a.verificationRequired(user) {
 			return web.Redirect(a.authURL(promptPath))
@@ -399,11 +478,6 @@ func (a *PanelLogin[U]) afterSubmit(screen authScreen) web.Handler {
 		if user := auth.User[U](r); user != nil && (screen.name == "login" || screen.name == "register") {
 			if !a.allows(user) {
 				return web.Abort(http.StatusForbidden)
-			}
-			if screen.name == "login" {
-				if verification, ok := r.Session().Pull[string](a.sessionKey("verification")); ok {
-					return web.Redirect(verification)
-				}
 			}
 
 			return a.afterLogin(r, user)

@@ -14,7 +14,7 @@ Classic Filament (`packages/`, with docs in `docs/` and `packages/*/docs/`) is N
    At planning time only, ask whether two applications using the same theme would need different values because of what they do. Keep application choices such as whether users can reorder items or how often a search hits the server. For visual details such as how long a reorder animation takes, propose a shared UI default instead of a backend setting. This is not a reason to reopen agreed scope or remove existing APIs during implementation or review.
 
 2. **Build it in Laravel PHP.** Use Classic's names, signatures and structure. Note every place Neo would differ, and get approval for each one, as described below.
-3. **Make it work in the UI.** Wire it through Inertia and `ui/`, then add shared cases to `conformance/cases/`.
+3. **Make it work in the UI.** Wire it through Inertia and `ui/`, styling new markup as [`ui/STYLE.md`](../../../ui/STYLE.md) describes for porting a Classic component, then add shared cases to `conformance/cases/`.
 4. **Port it to Laravel Rust and Laravel Go.** Keep Laravel PHP's concepts, terminology and wire names, and write idiomatic calls in each language. Ask the user before adding a concept that Laravel PHP lacks.
 5. **Document it in each implementation** with `writing-neo-docs`.
 

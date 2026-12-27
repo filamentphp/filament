@@ -2,26 +2,21 @@ use std::collections::BTreeMap;
 use std::error::Error;
 use std::time::Duration;
 
-use aws_config::BehaviorVersion;
-use aws_sdk_s3::Client;
-use aws_sdk_s3::config::{Builder, Credentials, Region, RequestChecksumCalculation};
-use aws_sdk_s3::error::{ProvideErrorMetadata, SdkError};
-use aws_sdk_s3::presigning::PresigningConfig;
-use aws_sdk_s3::types::{CompletedMultipartUpload, CompletedPart, Part};
-use aws_smithy_http_client::tls::{Provider, rustls_provider::CryptoMode};
 use laravel::OrAbort;
-use laravel::config::filesystems::{DiskConfig, S3Disk};
+use laravel::config::filesystems::DiskConfig;
 use laravel::http::{IntoResponse, Json, NoContent, Response};
+use laravel::storage;
+use laravel::storage::aws_sdk_s3::Client;
+use laravel::storage::aws_sdk_s3::error::{ProvideErrorMetadata, SdkError};
+use laravel::storage::aws_sdk_s3::presigning::PresigningConfig;
+use laravel::storage::aws_sdk_s3::types::{CompletedMultipartUpload, CompletedPart, Part};
 use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use tokio::sync::OnceCell;
 
 use super::{MAX_PARTS, STAGING_LIFETIME, Ticket, UploadRequest, drain, storage_failure};
 
 const LIFETIME: Duration = Duration::from_secs(3600);
-
-pub(super) type Storage = OnceCell<Client>;
 
 #[derive(Clone, Copy)]
 pub(super) enum Operation {
@@ -70,7 +65,10 @@ impl UploadRequest<'_> {
         else {
             return Err(laravel::abort(500));
         };
-        let client = || self.upload.multipart.get_or_init(|| build_client(disk));
+        let bucket = storage::disk(&self.upload.temporary_disk)?
+            .s3_bucket()
+            .await?;
+        let client = &bucket.client;
         if matches!(operation, Operation::Start) {
             let size = self.checked_size(input["size"].as_u64().or_abort(422)?)?;
             if size <= chunk_bytes {
@@ -80,11 +78,14 @@ impl UploadRequest<'_> {
                 .checked_add(LIFETIME)
                 .map_err(|_| laravel::abort(500))?;
             let staging = self.issue(scope, size, expires.timestamp());
-            let mut request = client()
-                .await
+            let mut request = client
                 .create_multipart_upload()
-                .bucket(&disk.bucket)
-                .key(self.temporary_path(&staging));
+                .bucket(&bucket.bucket)
+                .key(bucket.key(&self.temporary_path(&staging))?)
+                .set_server_side_encryption(disk.server_side_encryption.as_deref().map(Into::into))
+                .set_ssekms_key_id(disk.kms_key_id.clone())
+                .set_bucket_key_enabled(disk.bucket_key_enabled.then_some(true))
+                .set_storage_class(disk.storage_class.as_deref().map(Into::into));
             // S3 fixes the content type at initiation. Never take it from the browser.
             if let [mime_type] = self.upload.accepted_file_types.as_slice() {
                 request = request.content_type(mime_type);
@@ -93,7 +94,7 @@ impl UploadRequest<'_> {
             let ticket = Ticket {
                 staging,
                 transfer: Transfer {
-                    bucket: disk.bucket.clone(),
+                    bucket: bucket.bucket,
                     upload_id: created
                         .upload_id
                         .filter(|id| !id.trim().is_empty())
@@ -105,11 +106,11 @@ impl UploadRequest<'_> {
         }
 
         let ticket = self.verify_ticket::<Transfer>(&input["ticket"], &scope)?;
-        if ticket.transfer.chunk_bytes != chunk_bytes || ticket.transfer.bucket != disk.bucket {
+        if ticket.transfer.chunk_bytes != chunk_bytes || ticket.transfer.bucket != bucket.bucket {
             return Err(laravel::abort(404));
         }
-        let key = self.temporary_path(&ticket.staging);
-        let client = client().await;
+        let path = self.temporary_path(&ticket.staging);
+        let key = bucket.key(&path)?;
         match operation {
             Operation::Start => unreachable!(),
             Operation::SignPart => ticket.sign_part(client, &key, &input["partNumber"]).await,
@@ -123,7 +124,7 @@ impl UploadRequest<'_> {
                 }
                 let mut temporary = ticket.staging;
                 let (mime_type, object) = self
-                    .checked_stream(&temporary.disk, &key, Some(temporary.size), 422)
+                    .checked_stream(&temporary.disk, &path, Some(temporary.size), 422)
                     .await?;
                 drain(object.stream).await?;
                 temporary.expires =
@@ -139,7 +140,7 @@ impl UploadRequest<'_> {
             Operation::Abort => {
                 client
                     .abort_multipart_upload()
-                    .bucket(&disk.bucket)
+                    .bucket(&bucket.bucket)
                     .key(key)
                     .upload_id(ticket.transfer.upload_id)
                     .send()
@@ -243,34 +244,6 @@ impl Ticket<Transfer> {
             .e_tag(tag)
             .build())
     }
-}
-
-// Laravel Rust's S3 client is private. Match its disk settings and credential chain.
-async fn build_client(disk: &S3Disk) -> Client {
-    let mut config = aws_config::defaults(BehaviorVersion::latest())
-        .http_client(
-            aws_smithy_http_client::Builder::new()
-                .tls_provider(Provider::Rustls(CryptoMode::Ring))
-                .build_https(),
-        )
-        .region(Region::new(disk.region.clone()));
-    if let Some(credentials) = &disk.credentials {
-        config = config.credentials_provider(Credentials::new(
-            &credentials.access_key,
-            &credentials.secret_key,
-            credentials.session_token.clone(),
-            None,
-            "storage-config",
-        ));
-    }
-    let mut builder = Builder::from(&config.load().await)
-        .force_path_style(disk.path_style)
-        // The browser sends the bytes after signing, without SDK-calculated checksums.
-        .request_checksum_calculation(RequestChecksumCalculation::WhenRequired);
-    if let Some(endpoint) = &disk.endpoint {
-        builder = builder.endpoint_url(endpoint);
-    }
-    Client::from_conf(builder.build())
 }
 
 fn s3_failure<E: Error + ProvideErrorMetadata + Send + Sync + 'static>(

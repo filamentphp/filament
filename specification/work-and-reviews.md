@@ -16,25 +16,27 @@ Authorized users can assign and reassign work to a person or a group you define.
 
 Current access restrictions apply to the items, their counts, and the destinations they link to. Assignment gives no extra permissions. A team might see the same refund queue even though only its managers can decide a review.
 
-## Stored proposals
-
-A support representative who can't change a price can still suggest a correction for a manager to apply later. A stored proposal keeps the suggestion without changing the record. Both people and agents can make suggestions, and you decide separately who can suggest, view, dismiss, and apply them.
-
-The reviewer sees the proposed changes alongside the current record, subject to current record and field access. If someone has changed the price in the meantime, the reviewer needs to see the conflict. Applying the proposal uses the usual [action safeguards](actions.md#write-access) and applies only the changes reviewed, without silently overwriting newer work. Dismissing it leaves the record alone.
-
-Submitting a proposal doesn't authorize anyone to carry it out. You can use proposals with or without a formal approval process.
-
 ## Approval rounds
 
 **Approval tells you whether the refund may go ahead, not whether it went through.** A manager can approve the refund and the payment provider can still decline it.
 
-A round covers one request and the decision on it. You can ask for a decision on its own, on a [stored proposal](#stored-proposals), or as a condition of running an action. You choose who can request a review and who can decide it.
+A round covers one request and the decision on it. People and agents can request a decision on its own or as a condition of running an action. You choose who can request a review and who can decide it. Nobody can decide their own request. You can let others view it without letting them decide.
+
+Panels keep their reviews separate by default. You can share an approval between panels so a customer can request a refund in one and a manager can review it in another. Each person needs access only to their own panel. Both panels must agree on the tenant, and each checks its own permissions before showing or acting on the request.
 
 The request identifies exactly what's up for review, including any targets and proposed inputs. A reviewer can approve, reject, or ask for changes. Filament records what they reviewed, who decided, when, and any explanation they gave.
 
 If the amount changes from $50 to $500, the original approval no longer covers the refund. Material changes require fresh approval. A revised request starts a new round, and earlier decisions stay on record but no longer authorize execution.
 
 Every attempt to run the action, including a [retry](actions.md#retries-and-unknown-outcomes), must satisfy the current approval requirement and the [action's safeguards](actions.md#write-access). Approval neither gives the caller the reviewer's permissions nor replaces required [confirmation](actions.md#confirmation). Filament reports the outcome separately. A failed attempt leaves the decision on record unchanged.
+
+## Who runs the action
+
+By default, the requester runs the approved action once in the panel where they requested it, with the exact input the reviewer approved. You can allow certain callers to run the same action directly without requesting approval.
+
+For record edits, you can instead have the reviewer apply the changes. A support representative who can't change a price can suggest a correction without changing the record. A manager can adjust the price and approve and apply it in one step, using the manager's own permissions. Rejecting the request or asking for changes leaves the record alone.
+
+The reviewer compares the requested changes with the current record, subject to current record and field access. If someone else changed the price, the reviewer must [resolve the conflict](collaboration.md#live-editing-guarantees) before applying the edit. Filament keeps both the requested and reviewed values, and [record history](collaboration.md#record-history-and-recovery) distinguishes the requester from the person who applied the edit.
 
 ---
 

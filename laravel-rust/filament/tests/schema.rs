@@ -5,6 +5,7 @@ mod common;
 use std::borrow::Cow;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 
 use filament::expression::{state, when};
 use filament::forms::{Form, Repeater, Select, TextInput};
@@ -83,6 +84,58 @@ async fn a_section_and_text_render_with_their_props() {
             { "type": "section", "props": { "heading": "Empty", "description": null } },
         ]),
     );
+}
+
+#[laravel::test]
+async fn a_section_infers_its_key_from_a_fixed_heading_only_when_it_needs_one() {
+    let app = app((
+        Section::new("Rate limiting").schema([Text::new("Plain").key("plain")]),
+        Section::new("Billing")
+            .after_header([Text::new("Summary").key("summary")])
+            .schema([Text::new("Total").key("total")]),
+        Section::new("Shipping").after_header([Text::new("Summary").key("summary")]),
+        Section::new("Billing")
+            .state_path("settings")
+            .persist_collapsed(true),
+        Section::new("Activity").lazy_loaded(true),
+        Section::new("Activity")
+            .state_path("recent")
+            .schema(Schema::new(["Recent"]).lazy_loaded(true)),
+        Section::new("Sales").poll(Duration::from_secs(10)),
+        Section::new("Cart").key("cart").persist_collapsed(true),
+        Section::new("Notes")
+            .persist_collapsed(true)
+            .persist_collapsed(false),
+        Section::new("Callback")
+            .heading(|_: Context| async { Ok("Callback".to_owned()) })
+            .after_header(["Summary"]),
+    ));
+
+    app.get("/admin/home")
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .missing("page.schema.0.key")
+        .equals("page.schema.0.schema.0.key", "plain")
+        .equals("page.schema.1.key", "billing::section")
+        .equals("page.schema.1.schema.0.key", "billing::section.afterHeader")
+        .equals(
+            "page.schema.1.schema.0.schema.0.key",
+            "billing::section.afterHeader.summary",
+        )
+        .equals("page.schema.1.schema.1.key", "billing::section.total")
+        .equals(
+            "page.schema.2.schema.0.schema.0.key",
+            "shipping::section.afterHeader.summary",
+        )
+        .equals("page.schema.3.key", "billing::settings::section")
+        .equals("page.schema.4.key", "activity::section")
+        .equals("page.schema.5.key", "activity::recent::section")
+        .equals("page.schema.6.key", "sales::section")
+        .equals("page.schema.7.key", "cart")
+        .missing("page.schema.8.key")
+        .missing("page.schema.9.key")
+        .equals("page.schema.9.schema.0.key", "afterHeader");
 }
 
 #[laravel::test]

@@ -109,7 +109,7 @@ it('honors legacy and canonical chart container bindings', function (bool $hasLe
     }
 
     Stat::configureUsing(
-        static fn (Stat $stat) => $stat->chartColor('success'),
+        static fn (Stat $stat): Stat => $stat->chartColor('success'),
         during: fn () => Livewire::test(TestStatsOverviewWidgetWithChart::class)
             ->when(
                 $expectedColorClass !== null,

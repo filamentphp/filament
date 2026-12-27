@@ -85,6 +85,10 @@ class DisplayItems
     /** @internal */
     public static function validateComponent(Component $component, bool $displayOnly): void
     {
+        if ($displayOnly && $component->hasLazyLoadingConfiguration()) {
+            throw new LogicException('Lazy load the display collection instead of an individual display item.');
+        }
+
         if ($displayOnly && $component->hasPollingConfiguration()) {
             throw new LogicException('Poll the display collection instead of an individual display item.');
         }

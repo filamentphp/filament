@@ -1,9 +1,11 @@
 //! Infolists: read-only entries in ordinary [schemas](crate::Schema).
 //!
-//! Use [`TextEntry`] for plain text, [`RepeatableEntry`] for collections, or build a custom entry with [`Entry::custom`]
-//! and [`entry_builders!`](crate::entry_builders).
+//! Use [`TextEntry`] for plain text, [`KeyValueEntry`] for named values, [`RepeatableEntry`] for
+//! collections, or build a custom entry with [`Entry::custom`] and
+//! [`entry_builders!`](crate::entry_builders).
 
 mod entry;
+mod key_value_entry;
 mod repeatable_entry;
 mod text_entry;
 
@@ -11,13 +13,17 @@ use std::any::TypeId;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
-use crate::Context;
 use crate::props::{Prop, Props, attributes, default_label, non_empty};
-use crate::schemas::Hint;
+use crate::schemas::{CustomComponent, Hint};
+use crate::{Attribute, Context};
 
 pub use entry::Entry;
+#[cfg(feature = "database")]
+pub(crate) use entry::{DisplaySubject, ReadDisplay};
+pub(crate) use entry::{LazyLoadedState, LoadedState};
+pub use key_value_entry::KeyValueEntry;
 pub use repeatable_entry::{RepeatableEntry, RepeatableState};
 pub use text_entry::{FormattedState, TextEntry};
 
@@ -160,6 +166,28 @@ struct Presentation {
     extra_entry_wrapper_attributes: Vec<Prop<BTreeMap<String, Value>>>,
     /// Boxed, since few entries have a hint.
     hint: Box<Hint>,
+    attribute_case: Option<Arc<Attribute>>,
+}
+
+/// Hides an entry built from `attribute` on the server while the user may not view it, which
+/// neither `hidden()` nor an expression lifts.
+fn authorize_view(component: &mut CustomComponent, attribute: &Arc<Attribute>) {
+    if !attribute.restricts_view() {
+        return;
+    }
+    let attribute = Arc::clone(attribute);
+    component.authorized = Some(Arc::new(Prop::from(move |context: Context| {
+        let attribute = Arc::clone(&attribute);
+        async move { Ok(attribute.view_access(&context).await?.allowed()) }
+    })));
+}
+
+/// Keys an entry by its name when it needs a key, so a plain preview can share its field's
+/// name without claiming the field's key. A `key()` takes precedence.
+fn infer_key(component: &mut CustomComponent, path: &str) {
+    if component.key.is_none() && component.needs_key() {
+        component.key = Some(path.to_owned());
+    }
 }
 
 impl Presentation {
@@ -183,11 +211,20 @@ impl Presentation {
             helper_text: None,
             extra_entry_wrapper_attributes: Vec::new(),
             hint: Box::default(),
+            attribute_case: None,
         }
     }
 
     fn label(&mut self, label: Prop<String>) {
         self.label = label.or_if_blank(default_label(&self.path));
+    }
+
+    /// Applies the label of the attribute that `from_attribute()` built the entry from.
+    fn apply_attribute(&mut self, attribute: Arc<Attribute>) {
+        if let Some(label) = &attribute.label {
+            self.label(label.clone());
+        }
+        self.attribute_case = Some(attribute);
     }
 
     fn supports_local_items(&self) -> bool {
@@ -209,6 +246,20 @@ impl Presentation {
             Some(key) if !key.is_empty() => format!("@{slot}"),
             _ => format!("{}.@{slot}", self.path),
         }
+    }
+
+    /// The label settings, worked out on the server, that a lazy-loaded entry keeps while its
+    /// state loads.
+    async fn label_props(&self, context: &Context) -> laravel::Result<Value> {
+        let inline = match &self.inline_label {
+            Some(inline) => inline.resolve(context).await?,
+            None => context.entry_scope.inline_label,
+        };
+        Ok(json!({
+            "label": self.label.resolve(context).await?,
+            "hiddenLabel": self.hidden_label.resolve(context).await?,
+            "inlineLabel": inline,
+        }))
     }
 
     async fn props(&self, props: Props, context: &Context) -> laravel::Result<Props> {

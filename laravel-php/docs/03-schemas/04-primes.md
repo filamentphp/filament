@@ -4,7 +4,7 @@ title: Prime components
 
 ## Introduction
 
-Prime components display simple content. Use `Text` for plain, escaped text and [`UnorderedList`](#showing-an-unordered-list) for a bulleted list of components:
+Prime components display simple content. Use `Text` for plain, escaped text, [`Icon`](#showing-an-icon) for a standalone icon and [`UnorderedList`](#showing-an-unordered-list) for a bulleted list of components:
 
 ```php
 use Filament\Schemas\Components\Text;
@@ -15,6 +15,104 @@ Text::make('Choose a page from the navigation to get started.');
 You may change the text's content using `content()`, or clear it with `content(null)`.
 
 <DynamicSetting language="php" methods="content()" expressions="browser" />
+
+## Showing an image
+
+Use `Image` to display a URL without binding it to a record value. Provide meaningful alt text for an informative image:
+
+```php
+use Filament\Schemas\Components\Image;
+
+Image::make('/images/office.jpg', 'The reception desk at our London office');
+```
+
+Only provide URLs the current user may access; hiding an image or knowing its URL never grants permission to read a private file, so its serving endpoint must enforce authorization. The browser accepts relative, HTTP(S), `blob:` and `data:image/` URLs, and does not render other URL schemes.
+
+Pass an empty alt string for a purely decorative image. Decorative images have no accessible name or tooltip and do not enter the keyboard tab order:
+
+```php
+use Filament\Schemas\Components\Image;
+
+Image::make('/images/pattern.png', '');
+```
+
+You may replace the URL and alt text using `url()` and `alt()`.
+
+<DynamicSetting language="php" methods="url() alt()" expressions="browser" />
+
+### Sizing an image
+
+Images default to a height of `8rem` and automatic width. Set dimensions in integer pixels or CSS lengths; `imageSize()` sets both dimensions, and `imageWidth(null)` or `imageHeight(null)` restores the respective default:
+
+```php
+use Filament\Schemas\Components\Image;
+
+Image::make('/images/office.jpg', 'Our London office')
+    ->imageWidth(320)
+    ->imageHeight('auto');
+```
+
+The image keeps its natural proportions inside its box. Set the height to `auto` when the width should determine its proportional height.
+
+<DynamicSetting language="php" methods="imageWidth() imageHeight() imageSize()" expressions="browser" />
+
+### Aligning an image
+
+Images align to the start by default. Use `alignCenter()`, `alignEnd()`, `alignStart()`, `alignLeft()` or `alignRight()`, or pass an `Alignment` to `alignment()`:
+
+```php
+use Filament\Alignment;
+use Filament\Schemas\Components\Image;
+
+Image::make('/images/office.jpg', 'Our London office')
+    ->alignment(Alignment::Center);
+```
+
+Images follow the text direction: left aligns like start, and right like end.
+
+Each alignment shortcut accepts a boolean or callback condition; a false condition restores start alignment.
+
+<DynamicSetting language="php" methods="alignment()" expressions="browser" />
+
+### Adding a tooltip to an image
+
+Use `tooltip()` for additional information on hover and keyboard focus. The tooltip describes the image without replacing its alt text; an identical tooltip is omitted to avoid repeating its name. `tooltip(null)` clears it:
+
+```php
+use Filament\Schemas\Components\Image;
+
+Image::make('/images/office.jpg', 'Our London office')
+    ->tooltip('Open Monday to Friday');
+```
+
+<DynamicSetting language="php" methods="tooltip()" expressions="browser" />
+
+### Displaying an avatar
+
+Use `circular()` with equal dimensions for a circular avatar. Circular images crop to fill their box; `circular(false)` restores the ordinary image:
+
+```php
+use Filament\Schemas\Components\Image;
+
+Image::make('/images/ada.jpg', 'Ada Lovelace')
+    ->imageSize(64)
+    ->circular();
+```
+
+<DynamicSetting language="php" methods="circular()" expressions="browser" />
+
+### Adding image attributes
+
+Use `extraAttributes()` for classes and safe HTML attributes, including `srcset` and `sizes` for responsive images. Image settings control the source, dimensions and accessible name; event handlers and attributes that override those settings are ignored:
+
+```php
+use Filament\Schemas\Components\Image;
+
+Image::make('/images/office.jpg', 'Our London office')
+    ->extraAttributes(['loading' => 'lazy', 'data-office' => 'london']);
+```
+
+Custom components may send the same [`ImageProps`](../../../ui/docs/03-custom-components.md) and use the exported React `Image` component.
 
 ## Rendering HTML
 
@@ -215,6 +313,76 @@ Text::make('28o.-AK%D~xh*.:[4"3)zPiC')
 Copying needs a secure (HTTPS) connection.
 
 <DynamicSetting language="php" methods="copyable() copyMessage()" expressions="browser" />
+
+## Showing an icon
+
+Pass a `Heroicon` or a registered [icon name or alias](../../../ui/docs/10-icons.md) to `Icon::make()`. The icon doesn't trigger an action or submit a form value:
+
+```php
+use Filament\Heroicon;
+use Filament\Schemas\Components\Icon;
+
+Icon::make(Heroicon::Star);
+```
+
+You may replace the icon using `icon()`. An empty name hides it.
+
+<DynamicSetting language="php" methods="make() icon()" expressions="browser" />
+
+### Providing an accessible label
+
+Screen readers ignore decorative icons. If the icon conveys information that isn't available as text, use `aria-label` to name it or `aria-labelledby` to reference existing text:
+
+```php
+use Filament\Heroicon;
+use Filament\Schemas\Components\Icon;
+
+Icon::make(Heroicon::CheckCircle)
+    ->extraAttributes(['aria-label' => 'Verified']);
+```
+
+### Setting the icon color
+
+Icons use `primary` by default. You may set any of the same [colors as text](#coloring-text), including [custom colors](#using-custom-colors):
+
+```php
+use Filament\Heroicon;
+use Filament\Schemas\Components\Icon;
+
+Icon::make(Heroicon::ExclamationCircle)
+    ->color('danger');
+```
+
+<DynamicSetting language="php" methods="color()" expressions="browser" />
+
+### Setting the icon size
+
+Icons use `IconSize::Medium` by default. You may set the size to `IconSize::ExtraSmall`, `Small`, `Large`, `ExtraLarge` or `TwoExtraLarge`:
+
+```php
+use Filament\Heroicon;
+use Filament\IconSize;
+use Filament\Schemas\Components\Icon;
+
+Icon::make(Heroicon::Star)
+    ->size(IconSize::Large);
+```
+
+<DynamicSetting language="php" methods="size()" expressions="browser" />
+
+### Adding a tooltip to the icon
+
+`tooltip()` shows plain text on hover and keyboard focus. It also names the icon for screen readers unless you provide an accessible label:
+
+```php
+use Filament\Heroicon;
+use Filament\Schemas\Components\Icon;
+
+Icon::make(Heroicon::Clock)
+    ->tooltip('Awaiting review');
+```
+
+<DynamicSetting language="php" methods="tooltip()" expressions="browser" />
 
 ## Showing an unordered list
 

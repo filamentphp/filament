@@ -361,7 +361,7 @@ class TenantImportUser extends User
     public function canAccessPanel(Panel $panel): bool
     {
         return ($this->name !== 'Panel access revoked')
-            && in_array($panel->getId(), ['admin', 'tenancy', 'import-tenancy', 'import-panel'])
+            && in_array($panel->getId(), ['admin', 'tenancy', 'import-tenancy', 'import-panel'], true)
             && (auth()->id() === $this->getKey())
             && (Filament::auth()->id() === $this->getKey());
     }
@@ -396,7 +396,9 @@ class MiddlewareTenantUserImporter extends TenantUserImporter
 
 class ObserveImportMiddleware
 {
-    public function __construct(public string $name) {}
+    public function __construct(
+        public string $name,
+    ) {}
 
     public function handle(ImportCsv $job, Closure $next): mixed
     {

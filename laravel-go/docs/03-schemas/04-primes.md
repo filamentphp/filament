@@ -4,7 +4,7 @@ title: Prime components
 
 ## Introduction
 
-Prime components display simple content. Use `schemas.NewText()` for plain, escaped text and [`schemas.NewUnorderedList()`](#showing-an-unordered-list) for a bulleted list of components:
+Prime components display simple content. Use `schemas.NewText()` for plain, escaped text, [`schemas.NewIcon()`](#showing-an-icon) for a standalone icon and [`schemas.NewUnorderedList()`](#showing-an-unordered-list) for a bulleted list of components:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/schemas"
@@ -223,6 +223,85 @@ Copying needs a secure (HTTPS) connection.
 
 <DynamicSetting language="go" methods="Copyable() CopyMessage()" expressions="browser" />
 
+## Showing an icon
+
+Pass a Heroicon constant or a registered [icon name or alias](../../../ui/docs/10-icons.md) to `schemas.NewIcon()`. The icon doesn't trigger an action or submit a form value:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+schemas.NewIcon(filament.HeroiconStar)
+```
+
+You may replace the icon using `Icon()`. An empty name hides it.
+
+<DynamicSetting language="go" methods="NewIcon() Icon()" expressions="browser" />
+
+### Providing an accessible label
+
+Screen readers ignore decorative icons. If the icon conveys information that isn't available as text, use `aria-label` to name it or `aria-labelledby` to reference existing text:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+schemas.NewIcon(filament.HeroiconCheckCircle).
+	ExtraAttributes(map[string]string{"aria-label": "Verified"})
+```
+
+### Setting the icon color
+
+Icons use `filament.ColorPrimary` by default. You may set any of the same [colors as text](#coloring-text), including [custom colors](#using-custom-colors):
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+schemas.NewIcon(filament.HeroiconExclamationCircle).
+	Color(filament.ColorDanger)
+```
+
+<DynamicSetting language="go" methods="Color()" expressions="browser" />
+
+### Setting the icon size
+
+Icons use `filament.IconSizeMedium` by default. You may set the size to `filament.IconSizeExtraSmall`, `filament.IconSizeSmall`, `filament.IconSizeLarge`, `filament.IconSizeExtraLarge` or `filament.IconSizeTwoExtraLarge`:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+schemas.NewIcon(filament.HeroiconStar).
+	Size(filament.IconSizeLarge)
+```
+
+<DynamicSetting language="go" methods="Size()" expressions="browser" />
+
+### Adding a tooltip to the icon
+
+`Tooltip()` shows plain text on hover and keyboard focus. It also names the icon for screen readers unless you provide an accessible label:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+schemas.NewIcon(filament.HeroiconClock).
+	Tooltip("Awaiting review")
+```
+
+<DynamicSetting language="go" methods="Tooltip()" expressions="browser" />
+
 ## Showing an unordered list
 
 You may show a bulleted list using `schemas.NewUnorderedList()`. Each string becomes a [`schemas.Text`](#introduction) component:
@@ -278,3 +357,96 @@ Fields may be items too. The list doesn't display named slots, but fields inside
 The list isn't shown when every item is hidden. To hide a custom component's item, use [`Hidden()`](overview#hiding-components) rather than rendering nothing in React. Only include data the user may see.
 
 <DynamicSetting language="go" methods="NewUnorderedList()" expressions="none" />
+
+## Showing an image
+
+You may display an image using `schemas.NewImage()`. Describe its content in the required alternative text, or pass an empty string for a decorative image:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/schemas"
+
+schemas.NewImage("/images/team.png", "Team at the launch")
+```
+
+You may replace the source using `URL()` and the alternative text using `Alt()`. Only use image URLs from sources you trust.
+
+Only provide URLs the current user may access; hiding an image or knowing its URL never grants permission to read a private file, so its serving endpoint must enforce authorization. The browser accepts relative, HTTP(S), `blob:` and `data:image/` URLs, and does not render other URL schemes.
+
+Decorative images have no accessible name or tooltip and do not enter the keyboard tab order.
+
+<DynamicSetting language="go" methods="NewImage() URL() Alt()" expressions="browser" />
+
+### Sizing an image
+
+Images are `8rem` tall by default, with an automatic width. You may change either dimension using `ImageWidth()` and `ImageHeight()`, passing integer pixels or a CSS string:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/schemas"
+
+schemas.NewImage("/images/team.png", "Team at the launch").
+	ImageWidth(240).
+	ImageHeight("auto")
+```
+
+Use `ImageSize()` to set both dimensions. `WithoutImageWidth()` restores the automatic width, and `WithoutImageHeight()` restores the default height of `8rem`. A callback restores them by returning `"auto"` for the width or `"8rem"` for the height. A callback that needs both pixels and CSS lengths returns strings, such as `"64px"`.
+
+The image keeps its natural proportions inside its box. Set the height to `"auto"` when the width should determine its proportional height.
+
+<DynamicSetting language="go" methods="ImageWidth() ImageHeight() ImageSize()" expressions="browser" />
+
+### Aligning an image
+
+Images align to the start by default. You may use `AlignCenter()`, `AlignEnd()`, `AlignLeft()` or `AlignRight()`, and restore the default using `AlignStart()`:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/schemas"
+
+schemas.NewImage("/images/team.png", "Team at the launch").
+	AlignCenter()
+```
+
+You may also pass a `filament.Alignment` to `Alignment()`.
+
+Images follow the text direction: left aligns like start, and right like end.
+
+<DynamicSetting language="go" methods="Alignment()" expressions="browser" />
+
+### Adding a tooltip to an image
+
+Use `Tooltip()` for additional information on hover and keyboard focus. The tooltip describes the image without replacing its alt text; an identical tooltip is omitted to avoid repeating its name. `WithoutTooltip()` clears it:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/schemas"
+
+schemas.NewImage("/images/office.jpg", "Our London office").
+	Tooltip("Open Monday to Friday")
+```
+
+<DynamicSetting language="go" methods="Tooltip()" expressions="browser" />
+
+### Displaying an avatar
+
+Use `Circular()` with equal dimensions for a circular avatar. Circular images crop to fill their box; pass `false` to restore the ordinary image:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/schemas"
+
+schemas.NewImage("/images/ada.jpg", "Ada Lovelace").
+	ImageSize(64).
+	Circular(true)
+```
+
+<DynamicSetting language="go" methods="Circular()" expressions="browser" />
+
+### Adding image attributes
+
+Use `ExtraAttributes()` for classes and safe HTML attributes, including `srcset` and `sizes` for responsive images. Image settings control the source, dimensions and accessible name; event handlers and attributes that override those settings are ignored:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/schemas"
+
+schemas.NewImage("/images/office.jpg", "Our London office").
+	ExtraAttributes(map[string]string{"loading": "lazy", "data-office": "london"})
+```
+
+Custom components may send the same [`ImageProps`](../../../ui/docs/03-custom-components.md#reusing-standalone-images) and use the exported React `Image` component.

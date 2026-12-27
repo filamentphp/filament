@@ -9,5 +9,5 @@ pest()->extend(TestCase::class)->in('.');
 
 pest()->use(DatabaseMigrations::class)->beforeEach(function (): void {
     $this->seed(AdminSeeder::class);
-    $this->actingAs(User::sole());
-})->in('PanelTest.php', 'SettingsTest.php', 'ProjectsTest.php', 'FileUploadsTest.php');
+    $this->actingAs(User::where('email', 'admin@example.com')->sole());
+})->in('BillingTest.php', 'PanelTest.php', 'SettingsTest.php', 'ProjectsTest.php', 'FileUploadsTest.php');

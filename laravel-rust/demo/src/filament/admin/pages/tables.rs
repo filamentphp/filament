@@ -1,4 +1,5 @@
-use filament::resources::filters::SelectFilter;
+use filament::query_builder::TextConstraint;
+use filament::resources::filters::{QueryBuilder, SelectFilter};
 use filament::resources::{AttributeName, Record, Resource};
 use filament::schemas::{Section, Text};
 use filament::tables::{Column, Direction, ListOptions, Table, TextColumn};
@@ -60,9 +61,9 @@ pub fn page(projects: &Resource<Project, Session>) -> Page {
                 StatusColumn::new("status"),
                 TextColumn::new("team"),
             ))
-            .filters([SelectFilter::new("status")
-                .options([("open", "Open"), ("closed", "Closed")])
-                .into()])
+            .filters(
+                [SelectFilter::new("status").options([("open", "Open"), ("closed", "Closed")])],
+            )
             .default_sort("name")
             .paginated([5, 10, 25])
             .default_pagination_page_option(5)
@@ -89,6 +90,8 @@ pub fn page(projects: &Resource<Project, Session>) -> Page {
                     TextColumn::new(Task::position),
                     TextColumn::new(Task::name).sortable(true),
                 ])
+                .filters([QueryBuilder::new()
+                    .constraints([TextConstraint::new(Task::name).nullable(true)])])
                 .default_sort(Task::position)
                 .empty_state_heading("No tasks yet")]),
     ))
@@ -116,15 +119,15 @@ async fn load_projects(
         .into_iter()
         .skip(((options.page - 1) * options.per_page) as usize)
         .take(options.per_page as usize)
-        .map(|(key, name, status, team)| Record {
-            key: key.to_owned(),
-            attributes: [
-                ("name".to_owned(), name.into()),
-                ("status".to_owned(), status.into()),
-                ("team".to_owned(), team.into()),
-            ]
-            .into_iter()
-            .collect(),
+        .map(|(key, name, status, team)| {
+            Record::new(
+                key.to_owned(),
+                [
+                    ("name", name.into()),
+                    ("status", status.into()),
+                    ("team", team.into()),
+                ],
+            )
         })
         .collect();
     Ok(Paginator::new(rows, total, options.per_page, options.page))

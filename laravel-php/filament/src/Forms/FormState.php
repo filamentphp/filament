@@ -8,7 +8,9 @@ use stdClass;
 class FormState
 {
     /** @param array<array-key, mixed> $values */
-    public function __construct(protected array $values = []) {}
+    public function __construct(
+        protected array $values = [],
+    ) {}
 
     public function get(string $path): mixed
     {

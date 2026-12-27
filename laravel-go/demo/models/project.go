@@ -7,6 +7,7 @@ type Project struct {
 	OrganizationID *int64    `json:"organization_id"`
 	Owner          string    `json:"owner"`
 	Name           string    `json:"name"`
+	FollowUp       string    `json:"follow_up" db:",default"`
 	CreatedAt      time.Time `json:"created_at"`
 	UpdatedAt      time.Time `json:"updated_at"`
 

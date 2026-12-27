@@ -1,0 +1,183 @@
+package filament
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/url"
+	"slices"
+	"strings"
+
+	"go.laravel.com/auth"
+	"go.laravel.com/db"
+	"go.laravel.com/web"
+)
+
+// ComponentOrigin is internal to Filament components. It stores selectors, not access or content.
+type ComponentOrigin struct {
+	Page      string `json:"page"`
+	Record    string `json:"record,omitempty"`
+	Component string `json:"component"`
+}
+
+type boundComponentOrigin struct {
+	component Component
+	ctx       *Context
+	title     func(bool) (string, error)
+}
+
+// CaptureComponentOrigin is internal to Filament components. It excludes mounted surfaces
+// and repeater items, which a link cannot reconstruct.
+func CaptureComponentOrigin(ctx *Context) *ComponentOrigin {
+	memo := memoOf(ctx)
+	if memo == nil || memo.panel == nil || memo.request == nil || !slices.Contains(memo.panel.pages, memo.page) ||
+		len(memo.surfacePath) != 0 || ctx.where.tree == nil || ctx.where.key == "" || strings.Contains(ctx.where.surfaceOwnerKey(), "*") {
+		return nil
+	}
+
+	return &ComponentOrigin{Page: memo.panel.pageRouteName(memo.page), Record: memo.request.PathValue("record"), Component: ctx.where.key}
+}
+
+// Resolve is internal to Filament components. It rebinds a visible component for the
+// current viewer. The source must still authorize the target.
+func (o ComponentOrigin) Resolve(ctx *Context, resolve func(*Context, Component, func(bool) (string, error)) error) error {
+	origin, err := o.bind(ctx, memoOf(ctx).panel)
+	if origin != nil {
+		err = resolve(origin.ctx, origin.component, origin.title)
+	}
+
+	return originError(err)
+}
+
+func originError(err error) error {
+	if err == nil || db.IsNotFound(err) {
+		return nil
+	}
+	if _, denied := errors.AsType[*auth.Denial](err); denied {
+		return nil
+	}
+	switch web.StatusOf(err) {
+	case http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusUnprocessableEntity:
+		return nil
+	}
+
+	return err
+}
+
+func (o ComponentOrigin) bind(ctx context.Context, panel *Panel) (*boundComponentOrigin, error) {
+	index := slices.IndexFunc(panel.pages, func(page *Page) bool { return panel.pageRouteName(page) == o.Page })
+	if index < 0 {
+		return nil, nil
+	}
+	page := panel.pages[index]
+	if strings.Contains(page.slug, "{record}") != (o.Record != "") || strings.ContainsAny(o.Record, `/\`) || o.Record == "." || o.Record == ".." {
+		return nil, nil
+	}
+
+	// Keep the recipient's authenticated services and verified tenant, but
+	// neither the sender's input nor the page currently opening the list.
+	current := memoOf(ctx).request
+	base := panel.requestPath(ctx)
+	path := strings.Replace(pageURL(base, page), "{record}", url.PathEscape(o.Record), 1)
+	// A literal page added since the message was posted wins over a record route.
+	if o.Record != "" && slices.ContainsFunc(panel.pages, func(other *Page) bool { return pageURL(base, other) == path }) {
+		return nil, nil
+	}
+	request, err := http.NewRequestWithContext(current.Context(), http.MethodGet, path, nil)
+	if err != nil {
+		return nil, err
+	}
+	request.Host, request.RequestURI = current.Host, request.URL.RequestURI()
+	request.TLS = current.TLS
+	request.SetPathValue("tenant", current.PathValue("tenant"))
+	request.SetPathValue("record", o.Record)
+	// `web.NewRequest()` installs an empty kernel's application scope.
+	origin := web.NewRequest(request).WithContext(current.Context())
+	if current.HasSession() {
+		origin.SetSession(current.Session())
+	}
+	pattern := panel.path
+	if panel.HasTenancy() && panel.tenancy.domain == "" {
+		pattern = panel.tenantPrefix(pattern) + "{tenant}"
+	}
+	origin.SetRoute(web.Route{Name: o.Page, URI: pageURL(pattern, page), Domain: current.Route().Domain, Fields: current.Route().Fields, Methods: []string{http.MethodGet, http.MethodHead}})
+	ctx = panel.withMemo(origin, page)
+	if page.resource != nil {
+		if err := page.resource.AuthorizeViewAny(ctx); err != nil {
+			return nil, err
+		}
+	}
+	state := NewFormState(nil)
+	tree, err := page.tree(ctx, state)
+	if err != nil {
+		return nil, err
+	}
+	var outerSection *Section
+	var outerContext *Context
+	// Rebuild the form as a fresh visit would, never from either visitor's draft.
+	if owner := tree.requestOwner(o.Component, ""); owner >= 0 {
+		entry := &tree.entries[owner]
+		if form := entry.form(); form != nil && entry.key != o.Component {
+			if hidden, _, _, err := tree.hiddenDisabled(ctx, owner, state); err != nil || hidden {
+				return nil, err
+			}
+			outerSection, outerContext = tree.enclosingSection(ctx, owner, state)
+			ctx, err = form.bound(ctx, entry.key)
+			if err != nil {
+				return nil, err
+			}
+			state, err = form.initialState(ctx, entry.key)
+			if err != nil {
+				return nil, err
+			}
+			tree, err = form.tree(ctx, entry.key, state)
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+	component := tree.indexOf(o.Component)
+	if component < 0 {
+		return nil, nil
+	}
+	if hidden, _, _, err := tree.hiddenDisabled(ctx, component, state); err != nil || hidden {
+		return nil, err
+	}
+
+	title := func(forRecord bool) (string, error) {
+		label := page.displayTitle()
+		if !forRecord {
+			return label, nil
+		}
+		if o.Record != "" {
+			return label + " #" + o.Record, nil
+		}
+		section, at := tree.enclosingSection(ctx, component, state)
+		if section == nil {
+			section, at = outerSection, outerContext
+		}
+		if section != nil {
+			heading, err := section.heading.Resolve(at)
+			if err != nil {
+				return "", err
+			}
+			if strings.TrimSpace(heading) != "" {
+				return label + " · " + heading, nil
+			}
+		}
+
+		return label + " · Record discussion", nil
+	}
+
+	return &boundComponentOrigin{component: tree.entries[component].component, ctx: tree.contextFor(ctx, component, state), title: title}, nil
+}
+
+func (t *tree) enclosingSection(ctx context.Context, index int, state *FormState) (*Section, *Context) {
+	for parent := t.entries[index].parent; parent >= 0; parent = t.entries[parent].parent {
+		if section, ok := t.entries[parent].component.(*Section); ok {
+			return section, t.contextFor(ctx, parent, state)
+		}
+	}
+
+	return nil, nil
+}

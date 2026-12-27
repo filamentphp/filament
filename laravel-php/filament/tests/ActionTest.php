@@ -131,12 +131,13 @@ it('rejects dropdown placements and heights the browser cannot apply safely', fu
         ->toMatchArray(['trigger' => 'iconButton', 'dropdownPlacement' => 'auto', 'dropdownMaxHeight' => '50vh']);
 });
 
-it('resolves an explicit trigger over a slot default regardless of order, then applies trigger callbacks in order', function (): void {
+it('resolves an explicit trigger over a slot default regardless of order, using the default size unless it sets one, then applies trigger callbacks in order', function (): void {
     $context = app(Context::class);
     $action = static fn (): Action => Action::make('edit')->icon('heroicon-pencil');
 
     expect($action()->getProps($context))->toMatchArray(['trigger' => 'button'])->not->toHaveKey('size')
-        ->and($action()->link()->defaultTrigger(IconButton::make()->size('sm'))->getProps($context))->toMatchArray(['trigger' => 'link'])->not->toHaveKey('size')
+        ->and($action()->link()->defaultTrigger(IconButton::make()->size('sm'))->getProps($context))->toMatchArray(['trigger' => 'link', 'size' => 'sm'])
+        ->and($action()->trigger(Link::make()->size('lg'))->defaultTrigger(IconButton::make()->size('sm'))->getProps($context))->toMatchArray(['trigger' => 'link', 'size' => 'lg'])
         ->and($action()->defaultTrigger(Link::make()->size('sm'))->getProps($context))->toMatchArray(['trigger' => 'link', 'size' => 'sm'])
         ->and($action()->trigger(static fn (Trigger $trigger): Trigger => $trigger->tooltip('First'))->defaultTrigger(Link::make()->size('sm'))
             ->trigger(static fn (Link $link): Link => $link->tooltip('Second')->size('lg'))->getProps($context))

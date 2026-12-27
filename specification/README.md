@@ -26,7 +26,7 @@ Start with the part of the application you're designing:
 | [Pages and navigation](pages-and-navigation.md) | Resource pages, custom pages, and how users reach them. |
 | [Notifications](notifications.md) | Immediate feedback and messages users can return to. |
 | [Collaboration](collaboration.md) | Live editing, presence, discussions, history, and recovery. |
-| [Work and reviews](work-and-reviews.md) | Assignments, review queues, proposals, and approvals. |
+| [Work and reviews](work-and-reviews.md) | Assignments, review queues, and approvals. |
 | [Agent interfaces](agent-interfaces.md) | What agents can see and do, delegated work, and interactive conversations. |
 
 Unless a topic says otherwise, the specification requires every implementation to support the features described here, including the component catalogues. An application chooses what to enable in each panel and what to expose through each interface. [Future scope](future-scope.md) lists ideas still under discussion.

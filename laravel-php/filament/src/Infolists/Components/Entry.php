@@ -11,8 +11,11 @@ use Filament\Infolists\Concerns\HasEntryName;
 use Filament\Infolists\Concerns\HasEntrySlots;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Slot;
+use Filament\Subject\HasRequiredAttributes;
+use Filament\Support\State\LazyLoadedStateGroup;
 use LogicException;
 use ReflectionMethod;
+use stdClass;
 
 abstract class Entry extends Component
 {
@@ -20,14 +23,26 @@ abstract class Entry extends Component
         getSlots as getEntrySlots;
     }
     use HasEntrySlots;
+    use HasRequiredAttributes;
+
+    /** @var array<class-string, bool> */
+    private static array $lazyLoadedStateOverrides = [];
+
+    /** @var bool | Closure(mixed ...): bool */
+    protected bool | Closure $isStateLazyLoaded = false;
+
+    protected ?LazyLoadedStateGroup $lazyLoadedStateGroup = null;
+
+    /** @var string | Closure(mixed ...): string | null */
+    protected string | Closure | null $lazyLoadedStateKey = null;
 
     protected bool $hasState = false;
 
     // Keep `Stringable` objects intact until `getState()` can reject them instead of coercing records to JSON.
-    /** @var string | int | float | bool | Expression<string | int | float | bool | null> | Closure | null */
+    /** @var string | int | float | bool | iterable<array-key, mixed> | stdClass | Expression<string | int | float | bool | null> | Closure | null */
     protected mixed $state = null;
 
-    /** @var string | int | float | bool | Expression<string | int | float | bool | null> | Closure | null */
+    /** @var string | int | float | bool | iterable<array-key, mixed> | stdClass | Expression<string | int | float | bool | null> | Closure | null */
     protected mixed $default = null;
 
     /** @var Alignment | Expression<Alignment | string> | Closure(mixed ...): (Alignment | string) */
@@ -47,7 +62,70 @@ abstract class Entry extends Component
     /** @var bool | Expression<bool> | Closure(mixed ...): bool */
     protected bool | Expression | Closure $shouldOpenUrlInNewTab = false;
 
-    /** @param string | int | float | bool | Expression<string | int | float | bool | null> | Closure | null $state */
+    protected function needsKey(): bool
+    {
+        return $this->hasLazyLoadedStateConfiguration() || parent::needsKey();
+    }
+
+    public function lazyLoadedState(bool | Closure $condition = true, ?LazyLoadedStateGroup $group = null, string | Closure | null $key = null): static
+    {
+        $this->isStateLazyLoaded = $condition;
+        $this->lazyLoadedStateGroup = $group;
+        $this->lazyLoadedStateKey = $key;
+
+        return $this;
+    }
+
+    /** @internal */
+    public function hasLazyLoadedStateConfiguration(): bool
+    {
+        return $this->isStateLazyLoaded !== false
+            || (self::$lazyLoadedStateOverrides[static::class] ??= new ReflectionMethod($this, 'isStateLazyLoaded')->getDeclaringClass()->name !== self::class);
+    }
+
+    public function isStateLazyLoaded(Context $context): bool
+    {
+        return $this->evaluateBoolean($this->isStateLazyLoaded, $context);
+    }
+
+    public function getLazyLoadedStateGroup(): ?LazyLoadedStateGroup
+    {
+        return $this->lazyLoadedStateGroup;
+    }
+
+    public function getLazyLoadedStateKey(Context $context): string
+    {
+        return (string) ($this->evaluate($this->lazyLoadedStateKey, $context) ?? $this->getName());
+    }
+
+    /** @internal */
+    public function hasDynamicLazyLoadedStateMetadata(): bool
+    {
+        return $this->isStateLazyLoaded instanceof Closure
+            || $this->label instanceof Closure
+            || $this->isLabelHidden instanceof Closure
+            || $this->isLabelInline instanceof Closure
+            || $this->lazyLoadedStateGroup?->hasDynamicName()
+            || $this->lazyLoadedStateKey instanceof Closure;
+    }
+
+    /**
+     * @return list<string> | null
+     *
+     * @internal
+     */
+    public function displayAttributes(Context $context): ?array
+    {
+        $required = $this->getRequiredAttributes($context);
+
+        if ($this->hasState) {
+            return $required ?? ($this->state instanceof Closure ? null : []);
+        }
+
+        return ($context->getEntryScope()['fromState'] ?? false) ? ($required ?? []) : [$this->getEntryPath($context), ...($required ?? [])];
+    }
+
+    /** @param string | int | float | bool | iterable<array-key, mixed> | stdClass | Expression<string | int | float | bool | null> | Closure | null $state */
     public function state(mixed $state): static
     {
         $this->hasState = true;
@@ -56,7 +134,7 @@ abstract class Entry extends Component
         return $this;
     }
 
-    /** @param string | int | float | bool | Expression<string | int | float | bool | null> | Closure | null $state */
+    /** @param string | int | float | bool | iterable<array-key, mixed> | stdClass | Expression<string | int | float | bool | null> | Closure | null $state */
     public function default(mixed $state): static
     {
         $this->default = $state;
@@ -175,7 +253,7 @@ abstract class Entry extends Component
 
     public function getState(Context $context): mixed
     {
-        return $this->resolveState($context)[0];
+        return $this->isStateLazyLoaded($context) ? null : $this->resolveState($context)[0];
     }
 
     /** @return array{mixed, bool, ?string} */

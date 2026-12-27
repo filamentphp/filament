@@ -50,7 +50,7 @@ pub(crate) struct PersistentForm {
 #[cfg(feature = "database")]
 #[macro_export]
 macro_rules! __persistence_field_builders {
-    ($field:ty) => {
+    ($field:ty, attribute_only) => {
         impl $field {
             /// Overrides the native attribute without changing the field's state path.
             #[must_use]
@@ -64,7 +64,11 @@ macro_rules! __persistence_field_builders {
                 $crate::forms::Field::base_mut(&mut self).attribute(column);
                 self
             }
-
+        }
+    };
+    ($field:ty) => {
+        $crate::__persistence_field_builders!($field, attribute_only);
+        impl $field {
             /// Connects the items to an owned native relationship, such as `Post::comments`,
             /// carrying record identity automatically.
             #[must_use]
@@ -102,7 +106,7 @@ macro_rules! __persistence_field_builders {
 #[cfg(not(feature = "database"))]
 #[macro_export]
 macro_rules! __persistence_field_builders {
-    ($field:ty) => {};
+    ($field:ty $(, $binding:ident)?) => {};
 }
 
 /// Model persistence builders shared by layout components.

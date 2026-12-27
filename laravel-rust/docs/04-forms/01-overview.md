@@ -44,11 +44,14 @@ To load and save a model instead, use [persistence](persistence). To give callba
 Filament provides these fields:
 
 - [Text input](text-input)
+- [Textarea](textarea)
 - [Checkbox](checkbox)
+- [Toggle](toggle)
 - [Radio](radio)
 - [Select](select)
 - [File upload](file-upload)
 - [Repeater](repeater)
+- [Key-value](key-value)
 - [Hidden](hidden)
 
 You may also build your own [custom fields](custom-fields).
@@ -230,7 +233,7 @@ TextInput::new("site_name")
     .default("Acme Inc.")
 ```
 
-Text inputs and selects take a typed value, such as text, and other fields take any value their state holds. A [repeater](repeater#setting-default-items) takes its starting items. To show an existing [file upload](file-upload), fill the form with an authorized application ID.
+Text inputs, textareas and selects take a typed value, such as text, and other fields take any value their state holds. A [repeater](repeater#setting-default-items) takes its starting items and a [key-value field](key-value#setting-default-values) its starting rows. To show an existing [file upload](file-upload), fill the form with an authorized application ID.
 
 ## Disabling a field
 
@@ -537,7 +540,7 @@ Form::new("settings")
 
 After the handler runs, the form shows the values that `fill_using()` loads.
 
-An empty text input or single select submits `null`, and an empty [multiple select](select#multi-select) submits an empty list. Decode them into an `Option` and a `Vec`, and use `#[serde(default)]` or an `Option` for a field that can be hidden or disabled; values that don't fit your type fail the request with a `500`.
+An empty text input, textarea or single select submits `null`, and an empty [multiple select](select#multi-select) submits an empty list. Decode them into an `Option` and a `Vec`, and use `#[serde(default)]` or an `Option` for a field that can be hidden or disabled; values that don't fit your type fail the request with a `500`.
 
 You may read the [submit action's arguments](../actions/modals#customizing-the-footer), which come from the browser, with `context.arguments()`.
 
@@ -568,6 +571,23 @@ Form::new("settings")
 ```
 
 For a [repeater](repeater), use positions in the list your handler receives, starting at `0`. For example, `teams.0.members.1.email` is the second member of the first team.
+
+### Adding a header and footer
+
+Use `header()` and `footer()` to add text, fields, [actions](../actions/overview) or other schema components above and below the form's fields. The submit button follows the footer content. To place Cancel beside Save, [align](#aligning-extra-content) the footer:
+
+```rust
+use filament::Schema;
+use filament::actions::Action;
+use filament::forms::{Form, TextInput};
+
+Form::new("profile")
+    .header("We send invoices to this address.")
+    .schema([TextInput::new("email").email()])
+    .footer(Schema::end(Action::new("cancel").url("/account")))
+```
+
+Each position accepts the same content as a [section footer](../schemas/sections#inserting-actions-and-other-components-in-the-footer-of-a-section), including a callback. Use `without_header()` or `without_footer()` to remove it. A field named `note` in the header has the state path `header.note`.
 
 ### Changing the submit button's label
 
@@ -625,6 +645,44 @@ Form::new("project")
     ))
     .submit_action(false)
 ```
+
+To move Publish to the header, use `.header(Action::new("publish").submit_form("project"))` instead of putting the action in `schema()`. The form key keeps it targeting `project` even if you move the action outside the form.
+
+### Customizing submission notifications
+
+A form shows a "Saved" [notification](../notifications/overview) after a successful submission. Use `success_notification_title()` to change its title and `failure_notification_title()` to add a notification when validation fails or a failure has no reason. Field errors stay beside their fields:
+
+```rust
+use filament::forms::Form;
+
+Form::new("profile")
+    .success_notification_title("Profile saved")
+    .failure_notification_title("Could not save your profile")
+```
+
+<DynamicSetting language="rust" methods="success_notification_title() failure_notification_title()" expressions="server" />
+
+To add a body or change its appearance, pass a notification to `success_notification()` or `failure_notification()` without calling `send()`. The form supplies the success or danger status unless you set one. The last notification or title setting for each outcome wins:
+
+```rust
+use filament::forms::Form;
+use filament::notifications::Notification;
+
+Form::new("profile")
+    .success_notification(
+        Notification::new()
+            .title("Profile saved")
+            .body("Your changes are live."),
+    )
+```
+
+<DynamicSetting language="rust" methods="success_notification() failure_notification()" expressions="none" />
+
+Use `without_success_notification()` to show no notification. A blank title from `success_notification_title()` shows none either. Forms that submit directly have no success notification by default.
+
+Callbacks and expressions read the initial form state. To describe the submitted data, [send a notification](../notifications/overview#sending-a-notification) from the submit handler and call `without_success_notification()`.
+
+A reason passed to [`context.failure()`](../actions/overview#reporting-the-outcome-of-an-action) replaces `failure_notification()`. In an [action's modal](../actions/modals), the action's [notifications](../actions/overview#sending-notifications-and-redirecting) report the outcome of a submission instead.
 
 ## Changing a field's submitted value
 

@@ -232,6 +232,13 @@ class Section extends Component implements CanEntangleWithSingularRelationships,
             $schema->alignEnd();
         }
 
+        if ($key === static::AFTER_HEADER_SCHEMA_KEY) {
+            $schema->extraAttributes(
+                ['class' => 'fi-sc-section-default-after-header'],
+                merge: true,
+            );
+        }
+
         return $schema;
     }
 

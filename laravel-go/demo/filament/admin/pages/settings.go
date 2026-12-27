@@ -8,9 +8,11 @@ import (
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/forms"
 	"github.com/filamentphp/filament-laravel-go/schemas"
+	"go.laravel.com/auth"
 	"go.laravel.com/cache"
 
 	"app/filament/rating"
+	"app/models"
 )
 
 // siteSettings are the site's settings. The demo keeps them in the cache, so
@@ -106,35 +108,34 @@ func Settings() *filament.Page {
 				return cache.Put(ctx, settingsKey, submitted, settingsLifetime)
 			}).
 			Schema([]filament.Component{
+				schemas.PresenceForPage().AuthorizeUsing(func(_ *filament.Context, participant *models.User) error {
+					return auth.Allow(participant.IsAdmin)
+				}),
 				schemas.NewSection("General").Schema([]filament.Component{
-					forms.NewTextInput("site_name").Label("Site name").Trim(true).Required(true).MaxLength(255),
+					forms.NewTextInput("site_name").Trim(true).Required(true).MaxLength(255),
 					forms.NewTextInput("support_email").
-						Label("Support email").
 						Trim(true).
 						Email().
 						HelperText("Customers reply to this address."),
 					rating.New("satisfaction").
-						Label("Satisfaction").
 						HelperText("A custom field, which the demo app defines."),
 				}),
 				// The browser follows these conditions as the user types, without a
 				// request, and the server applies the same rules when it validates.
 				schemas.NewSection("Contact").Schema([]filament.Component{
 					forms.NewSelect("contact_by").
-						Label("Contact by").
 						Options([][2]string{{"email", "Email"}, {"phone", "Phone"}}),
 					forms.NewTextInput("contact").
 						Label(filament.When(filament.State("contact_by").Is("phone"), "Phone number", "Email address")).
 						Type(filament.Switch(filament.State("contact_by"), forms.InputTypeEmail, filament.Case("phone", forms.InputTypeTel))).
 						Required(filament.State("contact_by").IsFilled()),
-					forms.NewTextInput("agency").Label("Agency").HelperText("Fill in to add its contact."),
+					forms.NewTextInput("agency").HelperText("Fill in to add its contact."),
 					schemas.NewSection("Agency").
 						Visible(filament.State("agency").IsFilled()).
-						Schema([]filament.Component{forms.NewTextInput("agency_contact").Label("Agency contact").Required(true)}),
+						Schema([]filament.Component{forms.NewTextInput("agency_contact").Required(true)}),
 				}),
 				schemas.NewSection("Location").Schema([]filament.Component{
 					forms.NewSelect("country").
-						Label("Country").
 						Placeholder("Select a country").
 						Options(countries).
 						Searchable(true).
@@ -146,7 +147,6 @@ func Settings() *filament.Page {
 							return nil
 						}),
 					forms.NewSelect("city").
-						Label("City").
 						Placeholder("Select a city").
 						Options(func(ctx *filament.Context) ([]forms.SelectOption, error) {
 							return cities(ctx.State.String("country")), nil
@@ -155,12 +155,16 @@ func Settings() *filament.Page {
 				}),
 				schemas.NewSection("Ownership").Schema([]filament.Component{
 					forms.NewSelect("owner").
-						Label("Owner").
 						Placeholder("Search for a person").
-						GetSearchResultsUsing(func(_ *filament.Context, search string) ([]forms.SelectOption, error) {
+						Searchable(true).
+						Options(func(_ *filament.Context, search *string) ([]forms.SelectOption, error) {
+							if search == nil {
+								return nil, nil
+							}
+
 							var matches []forms.SelectOption
 							for _, person := range people {
-								if strings.Contains(strings.ToLower(person.Label), strings.ToLower(search)) {
+								if strings.Contains(strings.ToLower(person.Label), strings.ToLower(*search)) {
 									matches = append(matches, person)
 								}
 							}
@@ -178,7 +182,6 @@ func Settings() *filament.Page {
 							return matches, nil
 						}),
 					forms.NewSelect("tags").
-						Label("Tags").
 						Multiple(true).
 						Placeholder("Select tags").
 						Options([][2]string{
@@ -192,18 +195,15 @@ func Settings() *filament.Page {
 				}),
 				schemas.NewSection("Team").Schema([]filament.Component{
 					forms.NewRepeater("members").
-						Label("Members").
 						AddActionLabel("Add member").
 						DefaultItems(0).
 						Schema([]filament.Component{
-							forms.NewTextInput("name").Label("Name").Required(true),
+							forms.NewTextInput("name").Required(true),
 							forms.NewSelect("role").
-								Label("Role").
 								Placeholder("Select a role").
 								Options([][2]string{{"admin", "Admin"}, {"editor", "Editor"}}),
 							// A repeater inside each member's item.
 							forms.NewRepeater("links").
-								Label("Links").
 								AddActionLabel("Add link").
 								Schema([]filament.Component{forms.NewTextInput("url").Label("URL").URL().Required(true)}),
 						}),
@@ -247,7 +247,6 @@ func Settings() *filament.Page {
 func billingFields(ctx *filament.Context) ([]filament.Component, error) {
 	fields := []filament.Component{
 		forms.NewSelect("billing_type").
-			Label("Billing type").
 			Placeholder("Select a billing type").
 			Options([][2]string{{"person", "Person"}, {"company", "Company"}}).
 			Live(true),
@@ -258,7 +257,7 @@ func billingFields(ctx *filament.Context) ([]filament.Component, error) {
 		fields = append(fields, forms.NewTextInput("billing_name").Label("Full name").Required(true))
 	case "company":
 		fields = append(fields,
-			forms.NewTextInput("company_name").Label("Company name").Required(true),
+			forms.NewTextInput("company_name").Required(true),
 			forms.NewTextInput("vat_number").Label("VAT number"),
 		)
 	}

@@ -1,14 +1,68 @@
 // The data that Filament backends send to the shared frontend as Inertia props.
 
+export interface NotificationContentProps {
+    title: TextContent
+    body?: TextContent
+    status?: 'success' | 'info' | 'warning' | 'danger'
+    icon?: string
+    iconColor?: Color
+    color?: Color
+}
+
+export interface Notification extends NotificationContentProps {
+    id?: string
+    persistent?: boolean
+}
+
+export interface NotificationSettings {
+    duration?: number
+    alignment?: 'start' | 'left' | 'center' | 'right' | 'end'
+    verticalAlignment?: VerticalAlignment
+}
+
+export interface DatabaseNotificationsProps {
+    scope: string
+    unreadCount: number
+}
+
+export interface DatabaseNotificationList {
+    items: {
+        id: string
+        content: NotificationContentProps
+        createdAt: string
+        read: boolean
+    }[]
+    unreadCount: number
+    hasMore: boolean
+}
+
 /** The panel a page belongs to, sent as the `panel` prop. */
 export interface Panel {
     id: string
     path: string
     brandName: string
+    notifications?: NotificationSettings
+    databaseNotifications?: DatabaseNotificationsProps
     /** Actions in the top bar or below a simple page. */
     actions?: SchemaComponent[]
+    /** Absent without tenancy or when the panel hides the menu. */
+    tenantMenu?: TenantMenuProps
     /** Ungrouped pages first, then each group in the order of its first page. */
     navigation: NavigationGroup[]
+}
+
+/** The current tenant, switchable tenants and URL actions in the topbar. */
+export interface TenantMenuProps {
+    /** Plain-text name, optional image and the text above the name. */
+    current: { name: string; avatarUrl?: string; label?: string }
+    /** Other accessible tenants, empty when switching is off. */
+    tenants: { name: string; avatarUrl?: string; url: string }[]
+    /** Whether to filter `tenants` with a search field. */
+    searchable: boolean
+    /** Actions sorted before the tenant list. */
+    before: SchemaComponent[]
+    /** Action groups after the tenant list, divided from each other. */
+    groups: SchemaComponent[][]
 }
 
 /** Pages in the panel's navigation that share a group, or have none. */
@@ -97,6 +151,10 @@ export interface Page {
     simple?: boolean
     heading: string
     subheading?: string
+    /** Replaces the visible heading, subheading and header actions. */
+    header?: SchemaComponent[]
+    headerLayout?: SchemaLayout
+    headerActions?: SchemaComponent[]
     schema: SchemaComponent[]
     schemaLayout?: SchemaLayout
 
@@ -115,6 +173,117 @@ export interface Page {
      * key and current state. They don't submit changes or run update hooks.
      */
     methodsUrl: string
+    /**
+     * What to show when a request fails, by HTTP status code, with `''` for
+     * any other status and for network failures. Absent in debug mode or
+     * when the page turns error notifications off.
+     */
+    errorNotifications?: Record<string, ErrorNotification>
+}
+
+/**
+ * A `hidden` failure shows nothing. A `disabled` one falls back to the
+ * frontend's own handling: Inertia's error page for a visit, or the
+ * component's own notification.
+ */
+export type ErrorNotification =
+    { title: string; body?: string } | { hidden: true } | { disabled: true }
+
+/** A server-defined schema with its own read-only component methods. */
+export interface EmbeddedSchema {
+    schema: SchemaComponent[]
+    schemaLayout?: SchemaLayout
+    /** POST component reads to this same-origin path, including its query string. */
+    methodsUrl: string
+}
+
+/**
+ * A read that a view built in the browser POSTs as JSON to an approved data
+ * source, such as `/admin/_data/projects`: one record by `key`, a page of a
+ * list, a page of picker `options` or the labels of chosen `optionLabels`.
+ * Unsupported or unoffered inputs return `422` with the invalid `parameter`.
+ */
+export type DataRequest =
+    | DataRecordRequest
+    | DataListRequest
+    | DataOptionsRequest
+    | DataOptionLabelsRequest
+
+export interface DataRecordRequest {
+    key: string
+    /** Omit for every value the source offers the caller. */
+    attributes?: string[]
+}
+
+export interface DataListRequest {
+    /** A named list the source publishes, or its default list. */
+    list?: string
+    attributes?: string[]
+    /** A filter's value, or its form's fields, as a table sends them. */
+    filters?: Record<string, FormValue>
+    sort?: string
+    /** Only with `sort`. */
+    direction?: 'asc' | 'desc'
+    /** A previous or next cursor returned by the same list. */
+    cursor?: string
+    /** @asType integer */
+    page?: number
+    /** @asType integer */
+    perPage?: number
+}
+
+/** A page of choices, labelled by the record title. `null` search browses. */
+export interface DataOptionsRequest {
+    list?: string
+    options: {
+        search: string | null
+        /** @asType integer */
+        page: number
+    }
+}
+
+export interface DataOptionLabelsRequest {
+    list?: string
+    /** Keys to label. Keys outside the list are left out. */
+    optionLabels: string[]
+}
+
+export interface DataRecord {
+    key: string
+    attributes: Record<string, unknown>
+}
+
+export interface DataRecordResponse {
+    record: DataRecord
+}
+
+type Pagination =
+    | {
+          /** @asType integer */
+          page: number
+          /** @asType integer */
+          total: number
+      }
+    | {
+          /** @asType integer */
+          page: number
+          hasMore: boolean
+      }
+    | { previousCursor: string | null; nextCursor: string | null }
+
+export type DataListResponse = Pagination & {
+    records: DataRecord[]
+    /** @asType integer */
+    perPage: number
+}
+
+export interface DataOptionsResponse {
+    options: { value: string; label: string }[]
+    hasMore: boolean
+}
+
+export interface DataOptionLabelsResponse {
+    optionLabels: Record<string, string>
 }
 
 /**
@@ -124,9 +293,14 @@ export interface Page {
  */
 export interface SchemaComponentProps {
     center: CenterProps
+    flex: FlexProps
     fieldset: FieldsetProps
     section: SectionProps
+    inbox: InboxProps
+    'inbox-item': InboxItemProps
+    'collaboration-center': CollaborationCenterProps
     'simple-header': SimpleHeaderProps
+    callout: CalloutProps
     'empty-state': EmptyStateProps
     /** A named child schema. Its key and state scope include the slot name. */
     slot: {
@@ -134,6 +308,10 @@ export interface SchemaComponentProps {
         slot: string
     }
     text: TextProps
+    timeline: TimelineProps
+    presence: { subscription?: RealtimeSubscription }
+    icon: SchemaIconProps
+    image: ImageProps
     button: ActionProps
     /** A footer position for an action or group rendered against a local form. */
     'footer-action': { form: string; action: string }
@@ -141,19 +319,25 @@ export interface SchemaComponentProps {
     'text-entry': TextEntryProps
     'repeatable-entry': RepeatableEntryProps
     'repeatable-item': Record<string, never>
+    'key-value-entry': KeyValueEntryProps
     table: TableProps
     'text-column': TextColumnProps
     'unordered-list': UnorderedListProps
     form: FormProps
     'text-input': TextInputFieldProps
+    textarea: TextareaFieldProps
     hidden: FieldProps
     checkbox: CheckboxFieldProps
+    toggle: ToggleFieldProps
     radio: RadioFieldProps
     'file-upload': FileUploadFieldProps
     select: SelectFieldProps
+    'rule-builder': RuleBuilderProps
     'collection-item': CollectionItemProps
     repeater: RepeaterFieldProps
     'repeater-item': RepeaterItemProps
+    'key-value': KeyValueFieldProps
+    'key-value-input': KeyValueInputFieldProps
 }
 
 export interface RealtimeSubscription {
@@ -177,6 +361,12 @@ export interface RefreshResult {
  */
 export type PollingInterval = number
 
+export interface LazyLoading {
+    target: 'component' | 'schema'
+    placeholder?: string
+    fields?: string[]
+}
+
 /**
  * One component of a schema: its `type`, which selects the React component
  * that renders it, that component's `props`, and any child components.
@@ -194,6 +384,7 @@ export type BuiltInSchemaComponent = {
         hidden?: false
         realtime?: RealtimeSubscription
         pollingInterval?: PollingInterval
+        lazyLoaded?: LazyLoading
         /**
          * An expression that hides the component in the browser while it's
          * `true`, as the user changes the form. The server applies it too.
@@ -211,6 +402,10 @@ export type BuiltInSchemaComponent = {
         surfaces?: Record<string, ModalSurfaceDefinition>
         schemaLayout?: SchemaLayout
         columnSpan?: ColumnSpan
+        /** Whether this child grows in a flex layout. Defaults to true. */
+        grow?: boolean
+        /** A boolean expression controlling growth in the surrounding flex layout. */
+        growWhen?: Expression
     }
 }[keyof SchemaComponentProps]
 
@@ -225,6 +420,7 @@ export interface CustomSchemaComponent {
     hidden?: false
     realtime?: RealtimeSubscription
     pollingInterval?: PollingInterval
+    lazyLoaded?: LazyLoading
     hiddenWhen?: Expression
     itemsFrom?: string
     props: Record<string, unknown>
@@ -233,6 +429,8 @@ export interface CustomSchemaComponent {
     surfaces?: Record<string, ModalSurfaceDefinition>
     schemaLayout?: SchemaLayout
     columnSpan?: ColumnSpan
+    grow?: boolean
+    growWhen?: Expression
 }
 
 /**
@@ -295,7 +493,45 @@ export type Expression =
  * hidden one.
  */
 export type SchemaComponent =
-    BuiltInSchemaComponent | CustomSchemaComponent | HiddenSchemaComponent
+    | BuiltInSchemaComponent
+    | CustomSchemaComponent
+    | HiddenSchemaComponent
+    | LazySchemaComponent
+
+/** The label a deferred entry shows around its loading state. */
+export interface LazyLoadedEntry {
+    label: string
+    hiddenLabel: boolean
+    inlineLabel: boolean
+}
+
+/**
+ * A deferred component has no display props until its first read. Its
+ * `filament:load` returns it as an ordinary component with the same key.
+ */
+export interface LazySchemaComponent extends CustomSchemaComponent {
+    key: string
+    props: Record<string, never>
+    lazyLoaded: {
+        target: 'component'
+        placeholder?: string
+        /** For an entry, the label it keeps while its state loads. */
+        entry?: LazyLoadedEntry
+        /**
+         * The state paths of the fields in the component's deferred child
+         * components, which the form submits and validates before they load.
+         */
+        fields?: string[]
+        /**
+         * The server's identifier of the explicit group the component loads
+         * with. The mounted members of a group in the same schema load in one
+         * `filament:load` on the first member, whose arguments are
+         * `components`, the members' keys, and this `group`. It returns one
+         * component for each key.
+         */
+        group?: string
+    }
+}
 
 /** A successful action can open a sibling dialog with fresh opening arguments. */
 export interface ActionReplacement {
@@ -306,9 +542,23 @@ export interface ActionReplacement {
 /** The application result is independent of form updates and action transitions. */
 export interface MethodResponse<Result = unknown> {
     result: Result
-    outcome?: 'halt' | 'cancel' | 'failure' | 'partialSuccess' | 'unknown'
+    notifications?: Notification[]
+    outcome?:
+        | 'halt'
+        | 'cancel'
+        | 'failure'
+        | 'partialSuccess'
+        | 'unknown'
+        | 'accepted'
+    /** The reference for checking work accepted by the action. */
+    requestId?: string
     /** The action's plain-text feedback for a failure, partial success or unknown outcome. */
     message?: string
+    /** The redirect and repeat values resolved after a successful form submission. */
+    actionSuccess?: {
+        redirectUrl?: string
+        preserve?: Record<string, unknown>
+    }
     replacement?: ActionReplacement
     /** The values the hooks changed in the form. */
     state?: Record<string, FormValue>
@@ -358,6 +608,14 @@ export type HeadingLevel = 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6'
 /** A child schema centered in the available space. */
 export interface CenterProps {
     maxWidth?: Width | null
+    extraAttributes?: ExtraAttributes
+}
+
+/** Ordinary schema children stacked below a breakpoint and side by side above it. */
+export interface FlexProps {
+    from: 'default' | 'sm' | 'md' | 'lg' | 'xl' | '2xl'
+    alignment: Alignment
+    verticalAlignment: VerticalAlignment
     extraAttributes?: ExtraAttributes
 }
 
@@ -417,6 +675,23 @@ export interface SectionProps extends DisclosureProps {
     contained?: boolean
 }
 
+/** A `callout` can put actions and other components in its `footer` and `controls` slots. */
+export interface CalloutProps {
+    extraAttributes?: ExtraAttributes
+    heading: TextContent | null
+    description: TextContent | null
+    /** Defaults to `h2`. */
+    headingLevel?: HeadingLevel
+    /** Sets the default colors and, for danger, info, success and warning, the icon. */
+    status?: string | null
+    /** Omit to use the status color. Set to null for a neutral background. */
+    color?: Color | null
+    icon?: string | null
+    iconColor?: Color | null
+    /** Defaults to `lg`. */
+    iconSize?: 'sm' | 'md' | 'lg' | null
+}
+
 /** An `empty-state` can put actions and other components in its `footer` slot. */
 export interface EmptyStateProps {
     extraAttributes?: ExtraAttributes
@@ -445,7 +720,7 @@ export type Color = string
 export type Alignment =
     'start' | 'left' | 'center' | 'end' | 'right' | 'justify' | 'between'
 
-/** Where a table column's cells sit vertically. */
+/** Where items sit vertically, such as a table column's cells or a flex row's children. */
 export type VerticalAlignment = 'start' | 'center' | 'end'
 
 /** A text's font size. */
@@ -582,6 +857,8 @@ export interface ActionGroupProps extends ActionTriggerProps {
 
 /** A schema button, styled independently of whether it navigates or runs a method. */
 export interface ActionProps extends ActionTriggerProps {
+    /** Check the saved outcome if a write loses its response. */
+    retryable?: true
     /** Register the dialog without rendering a control. */
     hiddenTrigger?: true
     arguments?: Record<string, unknown>
@@ -592,6 +869,8 @@ export interface ActionProps extends ActionTriggerProps {
     resetFormAfterSubmit?: string[]
     /** Allow opening this dialog via the action query parameter. */
     openFromUrl?: boolean
+    successNotification?: Notification | null
+    failureNotification?: Notification | null
     successNotificationTitle?: string | null
     failureNotificationTitle?: string | null
     successRedirectUrl?: string | null
@@ -633,6 +912,17 @@ export interface ActionProps extends ActionTriggerProps {
     close?: boolean
 }
 
+export type IconSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl' | '2xl'
+
+/** The `props` of an `icon` component. */
+export interface SchemaIconProps {
+    extraAttributes?: ExtraAttributes
+    icon?: string | null
+    color: Color
+    size?: IconSize | null
+    tooltip?: string | null
+}
+
 /** Ordinary text, or explicit HTML with its plain-text equivalent. */
 export type TextContent = string | { html: string; plain: string }
 
@@ -653,6 +943,19 @@ export interface TextProps {
     /** Sent with the message when copying is configured. */
     copyable?: boolean
     copyMessage?: string | null
+}
+
+/** A standalone image, independent of record or form state. */
+export interface ImageProps {
+    extraAttributes?: ExtraAttributes
+    url: string
+    /** Meaningful alternative text, or empty text for a decorative image. */
+    alt: string
+    imageWidth: number | string | null
+    imageHeight: number | string | null
+    alignment: Alignment
+    tooltip: string | null
+    circular: boolean
 }
 
 /** The label and empty state shared by scalar and collection entries. */
@@ -752,6 +1055,23 @@ export interface RepeatableEntryProps extends EntryLabelProps {
     table: TableColumn[] | null
 }
 
+/**
+ * A labelled table of named values, sent with a `null` state. An empty `rows`
+ * displays the placeholder.
+ */
+export interface KeyValueEntryProps extends EntryProps {
+    keyLabel: string
+    valueLabel: string
+    /** In the server's order. Nested values arrive as JSON text. */
+    rows: KeyValueRow[]
+}
+
+/** One named value, in the order the server sends it. */
+export interface KeyValueRow {
+    key: string
+    value: string | number | boolean | null
+}
+
 export interface TableColumn {
     label: string
     /** Marks the heading without changing field validation. */
@@ -764,20 +1084,30 @@ export interface TableColumn {
 }
 
 /** One page of a `table`, also returned by its `getRecords` method. */
-export interface TableProps {
+export type TableProps = Pagination & {
     extraAttributes?: ExtraAttributes
     columns: { name: string; label: string; sortable: boolean }[]
     /** Each record keeps its exact key and one cell per column, in column order. */
     records: { key: string; cells: SchemaComponent[] }[]
     filters: SchemaComponent[]
+    filterForms?: Record<string, SchemaComponent[]>
+    filterDrafts?: Record<string, FormValue>
+    appliedFilters?: Record<string, FormValue>
+    filterIndicators?: {
+        filter: string
+        label: string
+        removable: boolean
+        removeField: string | null
+        color: string | null
+    }[]
     /** The requested column, or `null` to use the server's default order. */
     sort: string | null
     direction: 'asc' | 'desc'
-    page: number
+    /** The position used to reload the current cursor page. */
+    cursor?: string
     perPage: number
     /** An empty list disables pagination. */
     paginationPageOptions: number[]
-    total: number
     /** On an empty `getRecords` response, the slot rendered against the current form state. */
     emptyState?: SchemaComponent[]
     hasRecordUrl: boolean
@@ -785,6 +1115,41 @@ export interface TableProps {
 
 export interface TextColumnProps {
     state: string | number | boolean | null
+}
+
+export interface InboxProps {
+    extraAttributes?: ExtraAttributes
+}
+
+export interface InboxItemProps {
+    title: string
+    assignee: {
+        type: 'person' | 'group'
+        id: string
+        label: string
+        mine: boolean
+    } | null
+    extraAttributes?: ExtraAttributes
+}
+
+/** The first page of Joined, or the page returned by `getDiscussions`. */
+export interface CollaborationCenterProps {
+    extraAttributes?: ExtraAttributes
+    counts: {
+        joined: number
+        following: number
+        unread: number
+        mentions: number
+    }
+    items: {
+        title: string
+        /** The original timeline URL, including the message fragment when available. */
+        url: string
+        /** A plain-text excerpt, or `null` for a discussion without messages. */
+        preview: string | null
+        occurredAt: string | null
+        read: boolean
+    }[]
 }
 
 /** The `props` of an `unordered-list`. Each component in its `schema` is one item. */
@@ -801,9 +1166,15 @@ export interface FormProps {
     state: Record<string, FormValue>
     /** Opaque proof of the state loaded for editing. Sent on queued writes and draft refreshes. */
     editBaseline?: string
+    /** The values `editBaseline` holds, when the form opens with a different draft in `state`. */
+    baselineState?: Record<string, FormValue>
     /** The form owns its subscription so a refresh cannot replace the editor. */
     realtime?: RealtimeSubscription
     submitActionLabel: string | null
+    /** The popup after a successful submission, with the success status unless it sets one. Absent means none. */
+    successNotification?: Notification
+    /** The popup when validation fails or a failure has no reason, with the danger status unless it sets one. */
+    failureNotification?: Notification
     /** Send named controls only on submit, with the encoded form key in `X-Filament-Form`. */
     submitDirectly?: true
     /** Absent when structural edits need a server render. */
@@ -843,6 +1214,79 @@ export type FormValue =
     | null
     | FormValue[]
     | { [key: string]: FormValue }
+
+export interface TimelineEntry {
+    id: string
+    /** UTC ISO 8601 timestamp with six fractional digits. */
+    occurredAt: string
+    data: Record<string, FormValue>
+}
+
+export interface TimelineSourcePage {
+    key: string
+    type: string
+    props: Record<string, FormValue>
+    entries: TimelineEntry[]
+    nextCursor: string | null
+}
+
+export interface TimelineProps {
+    sources: TimelineSourcePage[]
+    disabled?: boolean
+}
+
+/**
+ * An approval request's `data` in a `Timeline` source of type `approvals`.
+ * The `filament:approval-requested` notification refreshes this source after submission.
+ */
+export interface ApprovalTimelineEntryData {
+    /** The label of the action that needs approval. */
+    action: string
+    /** `null` when the requester no longer exists. */
+    requester: string | null
+    status: 'pending' | 'approved' | 'rejected' | 'changesRequested'
+    /** A newer request replaced this one, which keeps its decision but no longer authorizes the action. */
+    superseded: boolean
+    /** Only the inputs this viewer may read. Empty when the reviewer applies changes. */
+    input: { name: string; label: string; value: FormValue }[]
+    /** Present when the reviewer applies changes, even if no fields are visible. */
+    fields?: {
+        name: string
+        label: string
+        original: FormValue
+        suggested: FormValue
+        /** The value the reviewer applied. A `null` value means the field was cleared. */
+        reviewed?: FormValue
+        current: FormValue
+    }[]
+    /** Changes to fields the viewer can't read. */
+    hiddenFields?: number
+    /** `null` before a decision, or when the reviewer no longer exists. */
+    reviewer: string | null
+    decidedAt: string | null
+    explanation: string | null
+    /** How the approved run ended, or `null` before it runs. */
+    outcome:
+        | 'unknown'
+        | 'accepted'
+        | 'success'
+        | 'partialSuccess'
+        | 'failure'
+        | 'halt'
+        | 'cancel'
+        | null
+    /** Reject or request changes, or approve if the requester runs the action. */
+    canDecide: boolean
+    /** Open the `applyApproval` surface to approve and apply changes. */
+    canApply?: boolean
+    /** Run the approved request with the source's `run` method, after confirmation. */
+    canRun: boolean
+    /** The action's confirmation, when the requester can run it. */
+    confirmation?: Pick<
+        ModalProps,
+        'heading' | 'description' | 'submitActionLabel' | 'cancelActionLabel'
+    > & { color?: string | null }
+}
 
 /** The `props` that every field sends, whatever its type. */
 /** A hint beside a field's or entry's label, sent only when set. Its actions render in the `hintActions` slot. */
@@ -1009,6 +1453,22 @@ export interface AffixProps {
     inlineSuffix: boolean
 }
 
+/** The `props` of a `textarea` component. */
+export interface TextareaFieldProps extends FieldProps {
+    placeholder: string | null
+    /** Let the server clean up the raw text before applying length limits. */
+    hasStateCleanup?: boolean
+    maxLength: TextInputLength | null
+    minLength: TextInputLength | null
+    autocomplete: string | null
+    readOnly: boolean
+    /** Initial rows, or the minimum while autosizing. Defaults to two. */
+    rows: number | null
+    cols: number | null
+    autosize: boolean
+    grammarlyDisabled: boolean
+}
+
 /** The `props` of a `text-input` component. */
 export interface TextInputFieldProps extends FieldProps, AffixProps {
     /**
@@ -1066,6 +1526,20 @@ export interface CheckboxFieldProps extends FieldProps {
     inline: boolean
 }
 
+/** The `props` of a `toggle` component, an on/off switch. Its state is `true` or `false`. */
+export interface ToggleFieldProps extends FieldProps {
+    /** Shows the label beside the switch instead of above it. `inlineLabel` takes precedence. */
+    inline: boolean
+    /** An icon name shown in the switch while it's on. */
+    onIcon: string | null
+    /** An icon name shown in the switch while it's off. */
+    offIcon: string | null
+    /** The switch's color while it's on, `primary` by default. */
+    onColor: Color
+    /** The switch's color while it's off. `null`, the default, draws a light neutral track. */
+    offColor: Color | null
+}
+
 /** The `props` of a `radio` component. Its state is one option value or `null`. */
 export interface RadioFieldProps extends FieldProps {
     options: SelectOption[]
@@ -1095,15 +1569,17 @@ export interface SelectFieldProps extends FieldProps, AffixProps {
     placeholder: string | null
     /** Use the browser's single select when the options don't require the enhanced control. */
     native: boolean
-    /** Text in place of the skeleton while the enhanced control loads. */
+    /** Text in place of the chosen option or placeholder while the enhanced control loads. */
     loadingPlaceholder: string | null
     /** Retain the query when leaving the list to create or edit an option. */
     managesOptions?: boolean
     multiple: boolean
     /** Whether the user can filter the options by typing. */
     searchable: boolean
-    /** Whether typing searches the server instead of filtering `options`. */
+    /** Whether a server method supplies options instead of local filtering. */
     searchesServer: boolean
+    /** Whether `optionsPage` loads options on open and on search, with null for browsing. */
+    searchesPages?: boolean
     /** The full local list, or the initial options shown while a server search is empty. */
     options: (SelectOption | SelectOptionGroup)[]
     /** Labels of chosen values, using the ID itself for unresolved remote choices. */
@@ -1112,7 +1588,7 @@ export interface SelectFieldProps extends FieldProps, AffixProps {
     searchDebounce: SelectSearchDebounce
     /**
      * The most matching options the list shows while the user can filter
-     * it. Chosen values keep their labels.
+     * it, per page for paginated searches. Chosen values keep their labels.
      */
     optionsLimit: SelectOptionsLimit
     /** Whether filtering `options` matches their labels, ignoring case and accents. */
@@ -1168,6 +1644,27 @@ export type SelectOptionsLimit = number
  */
 export type SelectItemCount = number
 
+/** A table filter holding a nested group of rules, or `null` when inactive. */
+export interface RuleBuilderProps extends FieldProps {
+    /** Counts individual rules across all groups. */
+    maxRules: number
+    /** The outer group has depth one. */
+    maxNestingDepth: number
+    constraints: {
+        name: string
+        label: string
+        group: string | null
+        icon: string | null
+        operators: {
+            name: string
+            label: string
+            inverseLabel: string
+            schema: SchemaComponent[]
+            defaults: Record<string, FormValue>
+        }[]
+    }[]
+}
+
 /**
  * The `props` of a `repeater` component. Its value is its item keys in order,
  * and its `schema` holds a `repeater-item` for each, whose fields' state paths
@@ -1222,6 +1719,36 @@ export interface RepeaterFieldProps extends FieldProps {
     table?: TableColumn[]
 }
 
+/**
+ * The `props` of a `key-value` component, which edits named values in a table.
+ * As with a repeater, its value is its row keys in order, its `schema` holds a
+ * `repeater-item` for each row, and `add`, `delete` and `reorder` change the
+ * rows. Each row holds a `text-input` at `key` and a `key-value-input` at `value`.
+ */
+export interface KeyValueFieldProps extends FieldProps {
+    /** The columns' headings, which also name each row's inputs. */
+    keyLabel: string
+    valueLabel: string
+    addActionLabel: string
+    deleteActionLabel: string
+    reorderActionLabel: string
+    /** Whether the user can add rows. */
+    addable: boolean
+    /** Whether the user can reorder the rows. */
+    reorderable: boolean
+}
+
+/**
+ * The `props` of a `key-value-input` component, the value of one `key-value`
+ * row. An untouched number, boolean or `null` keeps its type, and typing
+ * replaces it with text.
+ */
+export interface KeyValueInputFieldProps extends FieldProps {
+    placeholder: string | null
+    /** Whether the user can focus and copy the value but not change it. It's still submitted. */
+    readOnly: boolean
+}
+
 export interface CollectionItemProps {
     [key: string]: unknown
     /** @pattern ^[a-zA-Z0-9_-]{1,64}$ */
@@ -1239,4 +1766,24 @@ export interface RepeaterItemProps extends CollectionItemProps {
     cloneable?: boolean
     /** The item's label from `itemLabel()`, or null when it has none. */
     label?: string | null
+}
+
+/** Settings and viewer state for a discussion, including one with no messages. */
+export type DiscussionProps = {
+    scope: string
+    readOnly: boolean
+    replyable: boolean
+    resolvable: boolean
+    mentionable: boolean
+    following: boolean
+    resolved: boolean
+}
+
+/** A message after checking the current audience for names and mentions. */
+export type DiscussionMessage = {
+    author: string | null
+    body: string
+    replyTo: string | null
+    mentions: string[]
+    read: boolean
 }

@@ -90,6 +90,8 @@ Starting another upload, calling `cancel()`, disabling the hook or unmounting th
 
 On failure, `error.status` is the HTTP status, or `0` when no response arrived, and `error.retryAfter` is the number of seconds to wait after a `429`. Call `retry()` to send the file again. Filament doesn't retry on its own.
 
+When `error.csrfTokenMismatch` is `true`, ask the user to refresh the page before retrying. Laravel Rust and Laravel Go report these failures as `403`; Laravel PHP uses `419`.
+
 The enclosing form blocks submission until every upload settles.
 
 ## Uploading directly to S3

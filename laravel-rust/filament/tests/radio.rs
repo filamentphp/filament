@@ -9,6 +9,7 @@ use filament::forms::{Form, Radio, Repeater, Select, SelectOption, SelectOptionL
 use filament::schemas::Breakpoint;
 use filament::{Context, GridDirection, HtmlString};
 use laravel::testing::prelude::*;
+use serde::Deserialize;
 
 use common::{METHODS, PAGE, Submission, Submitted};
 
@@ -71,6 +72,51 @@ async fn boolean_choices_validate_string_keys_and_submit_nullable_booleans() {
             .await
             .assert_errors(&["notify"]);
     }
+}
+
+#[laravel::test]
+async fn typed_radios_validate_text_and_submit_the_first_enabled_choice() {
+    #[derive(Deserialize)]
+    struct Order {
+        priority: u8,
+        public: Option<bool>,
+    }
+
+    let app = common::form_app(
+        Form::new("settings")
+            .schema([
+                Radio::new("priority")
+                    .options([
+                        SelectOption::new("0", "Legacy"),
+                        SelectOption::new(0, "Normal"),
+                        SelectOption::new("0", "Other"),
+                    ])
+                    .disable_option_when(|_, _, label| async move { Ok(label == "Legacy") })
+                    .one_of(["0"])
+                    .submit_using(|_, value| async move {
+                        assert_eq!(value, json!(0));
+                        Ok(value)
+                    }),
+                Radio::new("public")
+                    .boolean()
+                    .options([(false, "Private"), (true, "Public")])
+                    .default(false),
+            ])
+            .submit_using(|_, order: Order| async move {
+                assert_eq!(order.priority, 0);
+                assert_eq!(order.public, Some(false));
+                Ok(())
+            }),
+    );
+
+    app.get(PAGE)
+        .await
+        .assert_inertia()
+        .equals("page.schema.0.props.state.public", "false");
+    app.post(METHODS)
+        .json(common::submit(json!({"priority": "0", "public": "false"})))
+        .await
+        .assert_submitted();
 }
 
 #[laravel::test]

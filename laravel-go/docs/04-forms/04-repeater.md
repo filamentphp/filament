@@ -553,6 +553,30 @@ forms.NewRepeater("members").
 
 Tables use the same [reordering controls](#reordering-items) as other repeaters. An empty table shows “No items” and keeps the add action available when allowed.
 
+### Using field labels as table headings
+
+Call `TableFromSchema()` to use each field's label and required mark as its column heading. Use `MarkAsRequired(false)` on a required field to hide the mark without changing validation:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
+
+forms.NewRepeater("members").
+	TableFromSchema().
+	Schema([]filament.Component{
+		forms.NewTextInput("name").
+			Required(true),
+		forms.NewTextInput("email").
+			Email(),
+	})
+```
+
+Filament can infer headings for a fixed list of fields with fixed labels and required marks. If `Required()` is dynamic, set the mark with `MarkAsRequired(true)` or `MarkAsRequired(false)`.
+
+For other schemas, pass a `schemas.TableColumn` for each component to `Table()`. `Table()` and `TableFromSchema()` replace each other.
+
 ### Compact table repeaters
 
 You can make table repeaters more compact by using the `Compact()` method, to fit more data in a smaller space:
@@ -751,6 +775,8 @@ forms.NewRepeater("members").
 ```
 
 Calling a method again replaces its callback, and passing `true` restores the default button.
+
+Item actions keep their default icon buttons when you customize them. Use `Icon()` to change the icon, `Color()` to override the default color (`danger` for delete, `gray` otherwise), or `Link()` to show a link instead.
 
 ### Confirming repeater actions with a modal
 

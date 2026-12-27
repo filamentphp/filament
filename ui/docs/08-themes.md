@@ -137,6 +137,7 @@ Sizes default to Tailwind's `--text-*` scale. Line heights are `rem` lengths, so
 | `--fi-control-density`, `--fi-layout-density` | Factors from `0.5` to `1.5`, both defaulting to `1`, that scale control and layout spacing |
 | `--fi-control-min-height` | Minimum height of inputs, buttons, navigation items and options |
 | `--fi-control-padding-inline`, `--fi-control-padding-block`, `--fi-control-gap` | Control padding and gaps |
+| `--fi-inset-button-size`, `--fi-inset-button-radius` | Size and rounding of square icon buttons embedded in a control or a repeater item's header, such as an input's copy button and attached actions. A select's smaller clear button keeps `--fi-small-radius` |
 | `--fi-item-padding`, `--fi-option-list-padding` | Padding in options and around option lists |
 | `--fi-field-gap`, `--fi-schema-gap`, `--fi-section-padding`, `--fi-group-spacing`, `--fi-action-gap`, `--fi-page-padding` | Layout spacing |
 | `--fi-content-width`, `--fi-select-max-height` | Maximum content width on ordinary panel pages and maximum select popup height |
@@ -191,6 +192,9 @@ Surfaces, text and controls use their own color tokens:
 | `--fi-focus-ring-color`, `--fi-focus-halo-color` | Focus |
 | `--fi-danger-text-color`, `--fi-danger-ring-color`, `--fi-danger-halo-color` | Invalid fields |
 | `--fi-button-bg`, `--fi-button-hover-bg`, `--fi-button-color` | Solid button colors before Filament picks shades in the browser |
+| `--fi-toggle-bg` | Toggle track color before Filament picks shades in the browser |
+| `--fi-toggle-thumb-bg` | Toggle thumb color, resolved against the track in the browser |
+| `--fi-toggle-off-bg` | Track color of a toggle that is off without an `offColor` |
 | `--fi-color-surface`, `--fi-color-mode` | The surface and mode that [colors](colors#defining-stylesheet-values-and-surfaces) contrast with |
 
 ### Using a monochrome primary color
@@ -238,13 +242,14 @@ For a custom width on just one centered schema, add a class to its `Center` comp
 
 Each part of a component has a `fi-` class that you may style in your theme:
 
-- The panel: `.fi-layout`, `.fi-skip-link`, `.fi-topbar-ctn`, `.fi-topbar`, `.fi-topbar-start`, `.fi-logo`, `.fi-topbar-nav-groups`, `.fi-topbar-item`, `.fi-topbar-item-btn`, `.fi-topbar-item-icon`, `.fi-topbar-item-label`, `.fi-topbar-group-toggle-icon`, `.fi-main-ctn`, `.fi-main`, `.fi-page`, `.fi-header`, `.fi-header-heading`, `.fi-header-subheading` and `.fi-page-content`. A navigation group's button shows its icon as a `.fi-topbar-item-icon`, and its menu is a `.fi-dropdown-panel.fi-topbar-group-menu` of `.fi-dropdown-list-item` links, with `.fi-dropdown-list-item-icon` and `.fi-dropdown-list-item-label`. The current navigation item, and the group that holds it, also have `.fi-active`.
+- The panel: `.fi-layout`, `.fi-skip-link`, `.fi-topbar-ctn`, `.fi-topbar`, `.fi-topbar-start`, `.fi-logo`, `.fi-topbar-nav-groups`, `.fi-topbar-item`, `.fi-topbar-item-btn`, `.fi-topbar-item-icon`, `.fi-topbar-item-label`, `.fi-topbar-group-toggle-icon`, `.fi-main-ctn`, `.fi-main`, `.fi-page`, `.fi-header`, `.fi-header-heading`, `.fi-header-subheading`, `.fi-header-actions-ctn` and `.fi-page-content`. A navigation group's button shows its icon as a `.fi-topbar-item-icon`, and its menu is a `.fi-dropdown-panel.fi-topbar-group-menu` of `.fi-dropdown-list-item` links, with `.fi-dropdown-list-item-icon` and `.fi-dropdown-list-item-label`. The current navigation item, and the group that holds it, also have `.fi-active`.
 - Simple pages: `.fi-simple-layout`, `.fi-simple-main`, `.fi-simple-page-content`, `.fi-simple-header`, `.fi-simple-header-heading` and `.fi-simple-header-subheading`.
 - Panel actions: `.fi-topbar-end` in the topbar and `.fi-simple-page-actions` below a simple page.
 - Schemas: `.fi-sc`, `.fi-sc-item`, `.fi-sc-center`, `.fi-sc-center-content`, `.fi-sc-text` and `.fi-sc-unordered-list`.
 - Sections: `.fi-section`, `.fi-section-header`, `.fi-section-header-heading`, `.fi-section-header-description` and `.fi-section-content`.
 - Fields: `.fi-fo-field`, `.fi-fo-field-label`, `.fi-fo-field-label-required-mark`, `.fi-fo-field-wrp-helper-text`, `.fi-fo-field-wrp-error-message`, `.fi-input-wrp`, `.fi-input`, `.fi-input-wrp-prefix` and `.fi-input-wrp-suffix`.
 - Repeaters: `.fi-fo-repeater`, `.fi-fo-repeater-items`, `.fi-fo-repeater-item` and `.fi-fo-repeater-item-actions`.
+- Key-value fields: `.fi-fo-key-value`, which also has the repeater and `.fi-repeatable-table` classes.
 - Entries: `.fi-in-entry`, `.fi-in-entry-label-col`, `.fi-in-entry-label`, `.fi-in-entry-content-col`, `.fi-in-entry-content`, `.fi-in-placeholder`, `.fi-in-text`, `.fi-in-text-item`, `.fi-in-repeatable` and `.fi-repeatable-table`.
 
 Style states, such as open or checked, with the `data-*` attributes components set, not classes. Leave UI SDK's `data-slot` attributes and positioning variables alone.

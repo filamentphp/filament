@@ -1,0 +1,116 @@
+{
+    "description": "Standalone images resolve defaults, decorative avatars, dimensions, alignment, safe attributes and request-local URL, alt and tooltip callbacks independently of record values.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/schema-images",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "type": "image",
+                                    "key": "banner",
+                                    "props": {
+                                        "url": "/images/banner.png",
+                                        "alt": "Team at the launch",
+                                        "imageWidth": null,
+                                        "imageHeight": "8rem",
+                                        "alignment": "start",
+                                        "tooltip": null,
+                                        "circular": false
+                                    }
+                                },
+                                {
+                                    "type": "image",
+                                    "key": "decoration",
+                                    "props": {
+                                        "url": "/images/texture.png",
+                                        "alt": "",
+                                        "imageWidth": 48,
+                                        "imageHeight": 48,
+                                        "alignment": "center",
+                                        "tooltip": null,
+                                        "circular": true
+                                    }
+                                },
+                                {
+                                    "$etc": true,
+                                    "type": "form",
+                                    "key": "images",
+                                    "props": {
+                                        "$etc": true,
+                                        "state": { "title": "North" }
+                                    },
+                                    "schema": [
+                                        "$any",
+                                        {
+                                            "type": "image",
+                                            "key": "images.dynamic",
+                                            "props": {
+                                                "url": "/images/North.png",
+                                                "alt": "North office",
+                                                "imageWidth": 240,
+                                                "imageHeight": "auto",
+                                                "alignment": "end",
+                                                "tooltip": "North details",
+                                                "circular": false,
+                                                "extraAttributes": {
+                                                    "data-image": "office"
+                                                }
+                                            }
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/schema-images",
+                "json": {
+                    "component": "images",
+                    "method": "afterStateUpdated",
+                    "updated": ["title"],
+                    "old": { "title": "North" },
+                    "state": { "title": "South" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "schema": [
+                        "$any",
+                        {
+                            "type": "image",
+                            "key": "images.dynamic",
+                            "props": {
+                                "url": "/images/South.png",
+                                "alt": "South office",
+                                "imageWidth": 240,
+                                "imageHeight": "auto",
+                                "alignment": "end",
+                                "tooltip": "South details",
+                                "circular": false,
+                                "extraAttributes": { "data-image": "office" }
+                            }
+                        }
+                    ]
+                }
+            }
+        }
+    ]
+}

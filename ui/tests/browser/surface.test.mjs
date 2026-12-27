@@ -1657,8 +1657,10 @@ for (const confirm of [false, true]) {
         if (confirm) {
             await proceed.click()
             await expect(
-                page.getByRole('alertdialog').getByRole('alert'),
-            ).toContainText('This action changed')
+                page
+                    .getByRole('listitem')
+                    .filter({ hasText: 'This action changed' }),
+            ).toBeVisible()
             await page.getByRole('button', { name: 'Back' }).click()
             await expect(
                 page.getByRole('alertdialog', { includeHidden: true }),

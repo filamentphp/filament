@@ -281,7 +281,7 @@ impl Modal {
         self.operation || self.surface.apply.is_some()
     }
 
-    fn submit_label(&self) -> &'static str {
+    pub(crate) fn submit_label(&self) -> &'static str {
         if self.surface.apply.is_some() {
             "Submit"
         } else {
@@ -305,6 +305,18 @@ impl Modal {
             ));
         }
         Ok(())
+    }
+
+    #[cfg(feature = "database")]
+    pub(crate) fn with_submit_defaults(
+        &mut self,
+        label: impl Into<Prop<String>>,
+        another: Option<Action>,
+    ) {
+        self.submit_action_label.get_or_insert_with(|| label.into());
+        if let Some(another) = another {
+            self.extra_footer_actions.push(another.into());
+        }
     }
 
     pub(crate) fn with_default_heading(&mut self, heading: &Prop<String>) {
@@ -335,29 +347,38 @@ impl Modal {
         )
     }
 
-    pub(crate) async fn definition(&self, name: &str, context: &Context) -> laravel::Result<Value> {
-        let surface = &self.surface;
+    // A timeline confirmation uses only the dialog text, never the original form or footer.
+    pub(crate) async fn presentation(
+        &self,
+        context: &Context,
+        run_label: Option<&str>,
+    ) -> laravel::Result<Props> {
         let confirmation = Prop::from("Are you sure you would like to do this?");
-        let description =
-            if self.operation && self.description.value().is_some_and(String::is_empty) {
-                &confirmation
-            } else {
-                &self.description
-            };
+        let description = if (self.operation || run_label.is_some())
+            && self.description.value().is_some_and(String::is_empty)
+        {
+            &confirmation
+        } else {
+            &self.description
+        };
         let mut props = Props::new()
             .prop_map("description", description, context, non_empty)
             .await?;
         for (name, setting, default) in [
-            ("heading", &self.heading, "Details"),
+            ("heading", &self.heading, run_label.unwrap_or("Details")),
             (
                 "submitActionLabel",
                 &self.submit_action_label,
-                self.submit_label(),
+                run_label.unwrap_or_else(|| self.submit_label()),
             ),
             (
                 "cancelActionLabel",
                 &self.cancel_action_label,
-                self.cancel_label(),
+                if run_label.is_some() {
+                    "Cancel"
+                } else {
+                    self.cancel_label()
+                },
             ),
         ] {
             props = match setting {
@@ -365,6 +386,12 @@ impl Modal {
                 None => props.insert(name, default),
             };
         }
+        Ok(props)
+    }
+
+    pub(crate) async fn definition(&self, name: &str, context: &Context) -> laravel::Result<Value> {
+        let surface = &self.surface;
+        let props = self.presentation(context, None).await?;
         let props = self.settings.render(props, context).await?;
         let mut definition = json!({
             "props":props.values, "expressions":props.expressions,

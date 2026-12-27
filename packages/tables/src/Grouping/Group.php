@@ -332,6 +332,8 @@ class Group extends Component
 
         if ($title instanceof LabelInterface) {
             $title = $title->getLabel();
+        } elseif ($title instanceof BackedEnum) {
+            $title = (string) $title->value;
         }
 
         if ($title instanceof Htmlable) {
@@ -442,7 +444,7 @@ class Group extends Component
                 fn (EloquentBuilder $query) => $query
                     ->whereHas(
                         $relationshipName,
-                        fn (EloquentBuilder $query) => $this->applyDefaultScopeToQuery($query, $this->getRelationshipAttribute(), $key),
+                        fn (EloquentBuilder $query): EloquentBuilder => $this->applyDefaultScopeToQuery($query, $this->getRelationshipAttribute(), $key),
                     )
                     ->when(blank($key), fn (EloquentBuilder $query) => $query->orWhereDoesntHave($relationshipName)),
             );

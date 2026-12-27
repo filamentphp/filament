@@ -26,6 +26,18 @@ func TextOrNull(text string) any {
 	return text
 }
 
+// BrowserNumber sends integers the browser would round as text, and any other
+// value as it is.
+func BrowserNumber(value any) any {
+	if number, ok := value.(json.Number); ok {
+		if integer, err := number.Int64(); (err == nil && (integer > MaxSafeInteger || integer < -MaxSafeInteger)) || errors.Is(err, strconv.ErrRange) {
+			return number.String()
+		}
+	}
+
+	return value
+}
+
 // PositiveOrNull sends nonpositive limits as null.
 func PositiveOrNull(number int) any {
 	if number <= 0 {

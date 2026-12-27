@@ -54,6 +54,176 @@ Filament checks `can_access_tenant()` on every tenant page request, including su
 
 When users visit `/app`, Filament opens the first tenant returned by `get_tenants()`. To choose another default, implement `async fn get_default_tenant(&self, panel: &str) -> laravel::Result<Option<Organization>>` in `HasTenants`. Both methods receive the panel ID. Returning `Ok(None)` uses the first tenant.
 
+## Adding a tenant registration page
+
+Use `tenant_registration()` to let signed-in users create an organization at `/app/new`. If a user has no tenants and can register one, Filament redirects them from `/app` to this page.
+
+Give the user access to the organization before the transaction commits. For example, set the owner and generate a stable slug on the server:
+
+```rust
+use filament::pages::tenancy::RegisterTenant;
+use filament::{Context, Panel};
+use laravel::{OrAbort, str};
+
+use crate::models::{Organization, User};
+
+let register_team = RegisterTenant::new(Organization::name)
+    .label("Create organization")
+    .persistence(|persistence| {
+        persistence
+            .value(Organization::user_id, |context: Context| async move {
+                Ok(context.request().user::<User>().await?.or_abort(401)?.id)
+            })
+            .value(Organization::slug, |_| async { Ok(str::ulid().to_string()) })
+    });
+
+Panel::new("app")
+    .login::<User>()
+    .can_access_panel(true)
+    .tenant::<Organization>()
+    .tenant_slug_attribute(Organization::slug)
+    .tenant_registration(register_team)
+```
+
+For a separate membership table, insert the membership in `after_create()` on the [model persistence](../forms/persistence) mapping. Filament rolls back registration if `can_access_tenant()` denies access to the new organization.
+
+Reserve slugs used by other panel routes, or set a [tenant route prefix](#customizing-the-tenant-url). Filament opens the new tenant after registration. To choose another destination, call `redirect_url()` with a URL or a callback that reads the saved organization from `context.subject::<Organization>()?`.
+
+## Adding a tenant profile page
+
+Use `tenant_profile()` to let users edit the current organization at `/app/north/profile`. The user's own profile stays at `/app/profile`:
+
+```rust
+use filament::pages::tenancy::EditTenantProfile;
+use filament::Panel;
+
+use crate::models::{Organization, User};
+
+let edit_team = EditTenantProfile::new(Organization::name)
+    .label("Organization profile")
+    .form(|fields| fields.name(|name| name.label("Organization name")));
+
+Panel::new("app")
+    .login::<User>()
+    .can_access_panel(true)
+    .tenant::<Organization>()
+    .tenant_slug_attribute(Organization::slug)
+    .tenant_profile(edit_team)
+```
+
+Pass the column that stores the organization's name to `new()`. Both pages have a required `name` field by default. Use `form()` to replace the fields, `title()`, `submit_action_label()`, `form_content_component()` and `content()` to customize the page, and `persistence()` to customize how it saves.
+
+Use `panel.tenant_registration_url()` and `panel.tenant_profile_url(&context, &organization)` to link to these pages. When using tenant domains with a personal profile, give the tenant profile a distinct slug with `slug("organization-profile")`.
+
+Saving returns to the profile at the organization's updated URL with the original query string. Set `redirect_url()` to choose a different destination.
+
+If no other page is available, Filament opens the tenant profile when the user may edit it. This also works when you remove the dashboard with `pages([])`.
+
+Use `without_tenant_registration()` or `without_tenant_profile()` to remove a page and its menu item.
+
+## Authorizing tenant pages
+
+Pass the tenant policy's `create` and `update` methods to `authorize_tenant_creation_using()` and `authorize_tenant_update_using()`. Filament checks them on every visit and submission, even if you replace the page. Omitting a policy method allows that operation.
+
+Use `authorize_using()` on a page to restrict access further, or `without_authorize_using()` to remove this extra check without changing the policy. Return a Laravel `Access` decision:
+
+```rust
+use filament::pages::tenancy::EditTenantProfile;
+use filament::Panel;
+use laravel::auth::Access;
+use laravel::OrAbort;
+
+use crate::models::{Organization, User};
+
+Panel::new("app")
+    .login::<User>()
+    .can_access_panel(true)
+    .tenant::<Organization>()
+    .authorize_tenant_creation_using(|user: &User| user.editor)
+    .authorize_tenant_update_using(|user: &User, tenant: &Organization| tenant.user_id == user.id)
+    .tenant_profile(EditTenantProfile::new(Organization::name)
+        .authorize_using(|context| async move {
+            let user = context.request().user::<User>().await?.or_abort(401)?;
+            Ok(if user.editor {
+                Access::allow()
+            } else {
+                Access::deny("Only editors can change the organization profile.")
+            })
+        }))
+```
+
+## Customizing the tenant menu
+
+The topbar lists other tenants returned by `get_tenants()` that pass `can_access_tenant()`. Switching from a resource opens its index for the other tenant, or the tenant's home page if there's no index.
+
+Use `tenant_menu_items()` to add [actions](../actions/overview) that link to URLs. Use `post_to_url(true)` to send a POST request to a URL on the same origin. Hiding an item doesn't restrict access to its destination:
+
+```rust
+use filament::actions::Action;
+use filament::{Context, Heroicon, Panel};
+use laravel::OrAbort;
+
+use crate::models::{Organization, User};
+
+Panel::new("app")
+    .login::<User>()
+    .can_access_panel(true)
+    .tenant::<Organization>()
+    .tenant_menu_items([
+        Action::new("settings")
+            .icon(Heroicon::Cog6Tooth)
+            .url("/settings")
+            .visible(|context: Context| async move {
+                Ok(context.request().user::<User>().await?.or_abort(401)?.editor)
+            }),
+        Action::new("lockSession")
+            .url("/lock-session")
+            .post_to_url(true),
+    ])
+```
+
+### Grouping and sorting items
+
+Pass a list of groups to separate them with a divider. A flat list appends to the last group. Use `sort()` to order items within a group. Negative values place items above the switcher.
+
+The profile link appears first and registration appears last when their pages are available. Use `Action::tenant_profile()` and `Action::tenant_registration()` to customize these links or move them to another group while keeping their URLs and access checks:
+
+```rust
+use filament::actions::Action;
+use filament::Panel;
+
+use crate::models::{Organization, User};
+
+fn menu(panel: Panel<User, Organization>) -> Panel<User, Organization> {
+    panel
+        .tenant_menu_items([
+            vec![Action::tenant_registration()
+                .label("Create organization")],
+            vec![
+                Action::tenant_profile()
+                    .sort(1),
+                Action::new("help")
+                    .url("/help")
+                    .open_url_in_new_tab(true),
+            ],
+        ])
+}
+```
+
+To replace a built-in link entirely, supply your own URL action with the key `profile` or `register`. The replacement has its own visibility rules.
+
+### Searching and switching tenants
+
+Filament shows a search field when there are at least 10 other tenants. Use `searchable_tenant_menu(true)` to show it for shorter lists, `searchable_tenant_menu(false)` to hide it or `without_searchable_tenant_menu()` to restore the default.
+
+Use `tenant_switcher(false)` to keep the current tenant and actions but hide the other tenants. Use `tenant_menu(false)` to hide the entire menu. You can also [replace the menu in React](../../../ui/docs/02-pages-and-schemas.md#replacing-the-tenant-menu).
+
+<DynamicSetting language="rust" methods="tenant_menu() tenant_switcher() searchable_tenant_menu() sort()" expressions="server" />
+
+### Setting the tenant name, avatar and current label
+
+Filament displays the tenant's plain-text `name` or its route key, and its `avatar_url` or local initials. Override `get_tenant_name(&self, tenant: &Organization)`, `get_tenant_avatar_url(&self, tenant: &Organization)` or `get_current_tenant_label(&self, tenant: &Organization)` in `HasTenants` to return an `Option<String>` for each value.
+
 ## Customizing the tenant URL
 
 Use `tenant_route_prefix()` to add a prefix before the tenant, for example `/app/organizations/north/dashboard`:

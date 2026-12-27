@@ -17,13 +17,16 @@ import type {
     FormProps,
     FormValue,
     ModalSurfaceDefinition,
+    Notification,
     SchemaComponent,
     SurfaceContent,
     SurfaceResponse,
 } from '../core/contract'
 import { evaluate } from '../core/expression'
 import { ButtonScopeContext } from './action'
-import { NotificationsContext } from './action-effects'
+import { notifyError, notifyOutcome } from './action-effects'
+import { writeAction } from './action-receipt'
+import { notifyAccepted } from './action-status'
 import { Button } from './button'
 import { useComponentMethod } from './component-methods'
 import { Confirmation } from './confirmation'
@@ -38,7 +41,6 @@ import {
     blocksResubmission,
     failureMessage,
     hasValidationErrors,
-    outcomeMessage,
 } from './form-updates'
 import { isMethodResponse, MethodError, unconfirmed } from './method-error'
 import { ModalSurface } from './modal-surface'
@@ -58,13 +60,18 @@ import {
 
 type OpeningAction = Pick<
     ActionProps,
-    'actionName' | 'cancelParentActions' | 'cancelParentActionsOnClose'
+    | 'actionName'
+    | 'cancelParentActions'
+    | 'cancelParentActionsOnClose'
+    | 'retryable'
 >
 
 interface Feedback {
-    message: string
     blocked: boolean
 }
+
+// Keep extra form controls out of the public `useSurface()` options.
+export const extraFields = Symbol('extraFields')
 
 interface Invocation extends OpeningAction {
     id: number
@@ -81,9 +88,17 @@ interface Invocation extends OpeningAction {
     replacement?: ActionReplacement
     cancelParent?: (replacement?: ActionReplacement) => void
     color?: string | null
+    [extraFields]?: (
+        setArguments: (values: Record<string, unknown>) => void,
+    ) => ReactNode
     canStart?: () => boolean
-    succeeded?: (skipRedirect: boolean) => void
+    succeeded?: (
+        skipRedirect: boolean,
+        success?: SurfaceResponse['actionSuccess'],
+    ) => void
     failed?: () => void
+    /** What a reported failure without its own message shows. */
+    failure?: string | Notification
     action?: (
         signal: AbortSignal,
         confirmation: Invocation['confirmation'],
@@ -100,8 +115,9 @@ function initializeContent(
     const editable = (
         schema: SchemaComponent[],
         values: Record<string, FormValue>,
-        paths = new Set<string>(),
-    ): Set<string> => {
+        paths = new Map<string, string[]>(),
+        owners: string[] = [],
+    ): Map<string, string[]> => {
         for (const node of schema) {
             if (
                 node.hidden ||
@@ -110,8 +126,16 @@ function initializeContent(
                 continue
             const props = componentProps(node, values)
             if (props.disabled) continue
-            if (typeof props.name === 'string') paths.add(props.name)
-            editable(node.schema ?? [], values, paths)
+            if (typeof props.name === 'string') paths.set(props.name, owners)
+            if (node.schema)
+                editable(
+                    node.schema,
+                    values,
+                    paths,
+                    node.key && !node.lazyLoaded
+                        ? [...owners, node.key]
+                        : owners,
+                )
         }
         return paths
     }
@@ -128,7 +152,9 @@ function initializeContent(
                     : {}
             const paths = new Set(Object.keys(bindings))
             if (paths.size === 0) continue
-            const props = node.props as unknown as FormProps
+            const props = node.props as unknown as FormProps & {
+                initialLoadedSchemas?: string[]
+            }
             const baseline = props.state
             const values = { ...baseline }
             for (const [path, expression] of Object.entries(bindings)) {
@@ -153,12 +179,17 @@ function initializeContent(
             ).values
             const before = editable(schema, baseline)
             const after = editable(schema, settled)
+            // Opening bindings reveal their owners without a lazy read.
+            const loaded = new Set<string>()
             for (const path of paths) {
-                if (!before.has(path) || !after.has(path))
+                const owners = after.get(path)
+                if (!before.has(path) || !owners)
                     throw new Error(
                         `Surface fill target \`${path}\` must remain editable.`,
                     )
+                for (const key of owners) loaded.add(key)
             }
+            props.initialLoadedSchemas = [...loaded]
             props.state = settled
         }
     }
@@ -169,7 +200,14 @@ function initializeContent(
 type OpeningOptions = OpeningAction &
     Pick<
         Invocation,
-        'action' | 'color' | 'canStart' | 'succeeded' | 'failed' | 'source'
+        | 'action'
+        | 'color'
+        | typeof extraFields
+        | 'canStart'
+        | 'succeeded'
+        | 'failed'
+        | 'failure'
+        | 'source'
     > & {
         trigger?: HTMLElement
     }
@@ -392,7 +430,6 @@ function MountedSurface({
     const parentActivity = useContext(SurfaceActivityContext)
     const targets = useContext(FormTargetsContext)
     const actions = targets?.actions
-    const notify = useContext(NotificationsContext)
     const latest = useRef({
         methods,
         ownerForm,
@@ -410,6 +447,7 @@ function MountedSurface({
     const [discarding, setDiscarding] = useState(false)
     const [pending, setPending] = useState(false)
     const [open, setOpen] = useState(true)
+    const extraArguments = useRef<Record<string, unknown>>({})
     const writes = useRef(0)
     const submissions = useRef(0)
     const childVersion = useRef(0)
@@ -437,7 +475,7 @@ function MountedSurface({
             version: invocation.version,
             unavailable: () => {
                 invocation.restoreFocus = true
-                notify?.error('The next action is unavailable.')
+                notifyError('The next action is unavailable.')
             },
         })
     }
@@ -470,9 +508,9 @@ function MountedSurface({
         } else disposeCurrent(reason)
         return true
     }
-    const blockOpening = () => {
+    const blockOpening = (requestId?: string) => {
         targets?.block(JSON.stringify([componentKey, invocation.name]))
-        if (invocation.source) targets?.block(invocation.source)
+        if (invocation.source) targets?.block(invocation.source, { requestId })
     }
     const activity = useMemo<SurfaceActivity>(
         () => ({
@@ -577,7 +615,7 @@ function MountedSurface({
                     if (
                         outcome &&
                         typeof outcome === 'object' &&
-                        'message' in outcome
+                        'blocked' in outcome
                     ) {
                         setFeedback(outcome)
                         return
@@ -601,16 +639,32 @@ function MountedSurface({
                     formKey !== activity.applyForm
                 )
                     return
+                // The form shows a halt's message beside the input to correct.
+                if (
+                    response.outcome !== 'halt' &&
+                    notifyOutcome(response, invocation.failure)
+                ) {
+                    if (blocksResubmission(response))
+                        blockOpening(response.requestId)
+                    return
+                }
                 if (blocksResubmission(response)) {
-                    blockOpening()
+                    blockOpening(response.requestId)
+                    if (response.outcome === 'accepted' && response.requestId) {
+                        notifyAccepted(response.requestId)
+                        closeWhenSettled.current = 'cancelled'
+                        finish()
+                    }
                     return
                 }
                 if (response.outcome === 'cancel')
                     closeWhenSettled.current = 'cancelled'
                 else {
-                    if (!response.completion || response.outcome === 'halt')
-                        return
-                    invocation.succeeded?.(repeat || !!response.replacement)
+                    if (!response.completion || response.outcome) return
+                    invocation.succeeded?.(
+                        repeat || !!response.replacement,
+                        response.actionSuccess,
+                    )
                     if (
                         repeat ||
                         (!response.completion.close && !response.replacement)
@@ -724,25 +778,39 @@ function MountedSurface({
                     if (applies) {
                         methodArguments.mount = {
                             ...invocation.arguments,
+                            ...extraArguments.current,
                             ...request.arguments,
                         }
                         const execute = () =>
-                            latest.current.methods.write(
+                            writeAction(
+                                latest.current.methods,
                                 'applySurface',
                                 methodArguments,
                                 {
+                                    retryable: invocation.retryable,
                                     signal: execution.signal,
                                     canStart: invocation.canStart,
                                     isCurrent: invocation.scope.isCurrent,
                                     onDetached: (response) => {
                                         const applied =
                                             response.result as SurfaceResponse
-                                        const message =
-                                            applied && outcomeMessage(applied)
-                                        if (message) {
+                                        if (
+                                            applied?.outcome === 'accepted' &&
+                                            applied.requestId
+                                        ) {
+                                            blockOpening(applied.requestId)
+                                            notifyAccepted(applied.requestId)
+                                            return
+                                        }
+                                        if (
+                                            applied &&
+                                            notifyOutcome(
+                                                applied,
+                                                invocation.failure,
+                                            )
+                                        ) {
                                             if (blocksResubmission(applied))
-                                                blockOpening()
-                                            notify?.error(message)
+                                                blockOpening(applied.requestId)
                                             return
                                         }
                                         if (
@@ -763,6 +831,7 @@ function MountedSurface({
                                         if (applied.completion) {
                                             invocation.succeeded?.(
                                                 repeat || !!applied.replacement,
+                                                applied.actionSuccess,
                                             )
                                             if (
                                                 !repeat &&
@@ -860,7 +929,12 @@ function MountedSurface({
                                             submitActionColor={invocation.color}
                                             definition={definition}
                                             content={content}
-                                            feedback={feedback?.message}
+                                            afterContent={invocation[extraFields]?.(
+                                                (values) => {
+                                                    extraArguments.current =
+                                                        values
+                                                },
+                                            )}
                                             submitBlocked={feedback?.blocked}
                                             pending={pending}
                                             onOpenChange={(next) => {

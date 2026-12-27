@@ -6,15 +6,363 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use filament::actions::Action;
-use filament::forms::{Form, Hidden, TextInput};
+use filament::forms::{Checkbox, Form, Hidden, Repeater, TextInput};
+use filament::query_builder::{
+    Constraint, EqualsOperator, Operator, OperatorContext, TextConstraint,
+};
 use filament::resources::Record;
-use filament::resources::filters::SelectFilter;
+use filament::resources::filters::{Filter, Indicator, QueryBuilder, SelectFilter};
 use filament::schemas::{EmptyState, Method, Section, Text};
 use filament::tables::{Column, Direction, Table, TextColumn};
-use filament::{Context, Page, Panel};
+use filament::{Color, Context, Page, Panel};
 use laravel::pagination::Paginator;
 use laravel::testing::prelude::*;
 use serde::de::IgnoredAny;
+
+#[laravel::test]
+async fn query_builder_validates_each_rule_before_passing_resolved_attributes_to_records() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let reads = calls.clone();
+    let table = Table::new()
+        .columns([TextColumn::new("name")])
+        .filters([QueryBuilder::new()
+            .max_rules(|_: &Context| 4)
+            .max_nesting_depth(1)
+            .without_max_nesting_depth()
+            .constraints([
+                TextConstraint::new("name").group("Details").nullable(true),
+                TextConstraint::new("secret"),
+            ])
+            .constraints([
+                TextConstraint::new("name")
+                    .group("Project")
+                    .nullable(true)
+                    .nullable(false)
+                    .unshift_operators([EqualsOperator::new()])
+                    .push_operators([Operator::new("ignored").hidden(true).visible(true)]),
+                Constraint::new("title").attribute("name").operators([
+                    Operator::new("longerThan")
+                        .form([TextInput::new("length").required(true).integer().default("2")])
+                        .summary(|_: &Context, rule: &OperatorContext| format!("Longer than {}", rule.settings["length"])),
+                ]),
+            ])])
+        .records(move |_, options| {
+            reads.fetch_add(1, Ordering::SeqCst);
+            assert_eq!(options.filters["queryBuilder"], json!({"boolean":"or","rules":[
+                {"boolean":"and","rules":[{"constraint":"title","attribute":"name","operator":"longerThan","settings":{"length":4}}]}
+            ]}));
+            async { Ok(Vec::new()) }
+        });
+    let app = common::form_app(Form::new("settings").schema([table]));
+    let call = |rule| {
+        common::call(
+            "settings.table",
+            "getRecords",
+            json!({"filters":{"queryBuilder":{
+                "boolean":"or", "rules":[{"boolean":"and","rules":[rule]}]
+            }}}),
+            json!({}),
+        )
+    };
+    let rule =
+        |length| json!({"constraint":"title","operator":"longerThan","settings":{"length":length}});
+    app.post(common::PAGE)
+        .json(call(rule("bad")))
+        .await
+        .assert_status(422)
+        .assert_invalid(&["arguments.filters.queryBuilder.rules.0.rules.0.settings.length"]);
+    for invalid in [
+        json!({"constraint":"name","operator":"ignored.inverse"}),
+        json!({"constraint":"name","operator":"isFilled"}),
+        json!({"constraint":"secret","operator":"equals","settings":{"text":"test"}}),
+        json!({"constraint":"title","operator":"longerThan","settings":{"length":4,"unknown":true}}),
+    ] {
+        app.post(common::PAGE)
+            .json(call(invalid))
+            .await
+            .assert_status(422);
+    }
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+    let result = &app
+        .post(common::PAGE)
+        .json(call(rule("4")))
+        .await
+        .assert_ok()
+        .json()["result"];
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        result["appliedFilters"]["queryBuilder"]["rules"][0]["rules"][0],
+        rule("4")
+    );
+    assert_eq!(result["filterIndicators"][0]["label"], "(Longer than 4)");
+    let field = &result["filters"][0];
+    assert_eq!(field["type"], "rule-builder");
+    assert_eq!(field["props"]["maxRules"], 4);
+    assert_eq!(field["props"]["maxNestingDepth"], 5);
+    let constraints = field["props"]["constraints"].as_array().unwrap();
+    assert_eq!(constraints.len(), 2);
+    assert_eq!(constraints[0]["name"], "title");
+    assert_eq!(constraints[0]["operators"][0]["defaults"]["length"], 2);
+    assert_eq!(
+        constraints[0]["operators"][0]["schema"][0]["type"],
+        "text-input"
+    );
+    assert_eq!(constraints[1]["group"], "Project");
+    assert_eq!(constraints[1]["icon"], "query-builder::constraints.text");
+    assert_eq!(constraints[1]["operators"][0]["name"], "equals");
+    assert_eq!(constraints[1]["operators"].as_array().unwrap().len(), 4);
+}
+
+#[laravel::test]
+async fn query_builder_checks_the_escaped_pattern_byte_limit_before_reading_records() {
+    let reads = Arc::new(AtomicUsize::new(0));
+    let calls = reads.clone();
+    let table = Table::new()
+        .columns([TextColumn::new("name")])
+        .filters([QueryBuilder::new().constraints([TextConstraint::new("name")])])
+        .records(move |_, _| {
+            calls.fetch_add(1, Ordering::SeqCst);
+            async { Ok(Vec::new()) }
+        });
+    let app = common::form_app(Form::new("settings").schema([table]));
+    for (operator, text, status) in [
+        ("equals", "Ash\0Elm".to_owned(), 422),
+        ("contains.inverse", "_".repeat(25_000), 422),
+        ("startsWith", "é".repeat(25_000), 422),
+        ("endsWith", "\\".repeat(25_000), 422),
+        ("equals", "%".repeat(25_000), 200),
+        ("contains", "_".repeat(24_999), 200),
+    ] {
+        let group = json!({"boolean":"and","rules":[
+            {"constraint":"name","operator":operator,"settings":{"text":text}}
+        ]});
+        app.post(common::PAGE)
+            .json(common::call(
+                "settings.table",
+                "getRecords",
+                json!({"filters":{"queryBuilder":group}}),
+                json!({}),
+            ))
+            .await
+            .assert_status(status);
+    }
+    assert_eq!(reads.load(Ordering::SeqCst), 2);
+}
+
+#[laravel::test]
+async fn query_builder_attribute_labels_follow_each_applied_rule_not_the_picker() {
+    let table = Table::new()
+        .columns([TextColumn::new("name")])
+        .filters([QueryBuilder::new().constraints([
+            TextConstraint::new("name")
+                .label("Project")
+                .attribute_label(|_: &Context, rule: &OperatorContext| {
+                    assert_eq!(rule.settings["text"], "Ash");
+                    if rule.is_inverse {
+                        "Excluded"
+                    } else {
+                        "Included"
+                    }
+                    .to_owned()
+                }),
+            TextConstraint::new("title")
+                .attribute("name")
+                .attribute_label("Other")
+                .without_attribute_label()
+                .operators([EqualsOperator::new().summary("Override").without_summary()]),
+        ])])
+        .records(|_, _| async { Ok(Vec::new()) });
+    let app = common::form_app(Form::new("settings").schema([table]));
+    let group = json!({"boolean":"or","rules":[
+        {"constraint":"name","operator":"equals","settings":{"text":" Ash "}},
+        {"constraint":"name","operator":"contains.inverse","settings":{"text":"Ash"}},
+        {"constraint":"title","operator":"equals","settings":{"text":"Elm"}}
+    ]});
+    app.post(common::PAGE)
+        .json(common::call(
+            "settings.table",
+            "getRecords",
+            json!({"filters":{"queryBuilder":group}}),
+            json!({}),
+        ))
+        .await
+        .assert_ok()
+        .assert_json_path("result.filters.0.props.constraints.0.label", "Project")
+        .assert_json_path(
+            "result.filterIndicators.0.label",
+            "Included equals Ash or Excluded does not contain Ash or Title equals Elm",
+        );
+}
+
+#[laravel::test]
+async fn records_receive_validated_filter_data_but_the_browser_keeps_only_active_input() {
+    let table = Table::new()
+        .columns([TextColumn::new("name")])
+        .filters([
+            Filter::new("activeOnly")
+                .toggle()
+                .checkbox()
+                .default(|_: &Context| true)
+                .indicator(Indicator::new("Active").color(Color::Success)),
+            Filter::new("cost")
+                .form(|_: Context| async {
+                    Ok([Section::new("Cost")
+                        .schema([TextInput::new("from").integer().default("30")])])
+                })
+                .indicate_using(|_, data| [Indicator::new(format!("From {}", data["from"]))])
+                .indicator("Cost"),
+            Filter::new("flags").form([Checkbox::new("archived")]),
+        ])
+        .records(|_, options| async move {
+            if !options.filters.is_empty() {
+                assert!(options.filters["cost"]["from"].is_i64());
+            }
+            Ok(Vec::new())
+        });
+    let app = common::form_app(Form::new("settings").schema([table]));
+    app.get(common::PAGE)
+        .await
+        .assert_inertia()
+        .equals("page.schema.0.schema.0.props.filters.0.type", "checkbox")
+        .equals(
+            "page.schema.0.schema.0.props.filters.0.props.label",
+            "Active only",
+        )
+        .equals(
+            "page.schema.0.schema.0.props.filterForms.cost.0.type",
+            "section",
+        )
+        .equals(
+            "page.schema.0.schema.0.props.appliedFilters",
+            json!({"activeOnly":true, "cost":{"from":30}}),
+        )
+        .equals(
+            "page.schema.0.schema.0.props.filterIndicators.0.color",
+            "success",
+        );
+    let call = |input| {
+        common::call(
+            "settings.table",
+            "getRecords",
+            json!({"filters": input}),
+            json!({}),
+        )
+    };
+    app.post(common::PAGE)
+        .json(common::call(
+            "settings.table",
+            "getRecords",
+            json!({}),
+            json!({}),
+        ))
+        .await
+        .assert_ok()
+        .assert_json_path(
+            "result.appliedFilters",
+            json!({"activeOnly":true, "cost":{"from":30}}),
+        );
+    for filters in [
+        json!({}),
+        json!({"cost":{}}),
+        json!({"activeOnly":false, "cost":{"from":null}}),
+        json!({"flags":{"archived":false}}),
+    ] {
+        app.post(common::PAGE)
+            .json(call(filters))
+            .await
+            .assert_ok()
+            .assert_json_path("result.appliedFilters", json!({}));
+    }
+    app.post(common::PAGE)
+        .json(call(json!({"cost":{"from":"0"}})))
+        .await
+        .assert_ok()
+        .assert_json_path("result.appliedFilters.cost.from", "0")
+        .assert_json_path("result.filterIndicators.0.label", "From 0");
+    app.post(common::PAGE)
+        .json(call(json!({"cost":{"from":"bad"}})))
+        .await
+        .assert_status(422)
+        .assert_invalid(&["arguments.filters.cost.from"]);
+}
+
+#[laravel::test]
+async fn incomplete_filter_defaults_are_only_a_draft_until_the_user_supplies_required_fields() {
+    let table = Table::new()
+        .columns([TextColumn::new("name")])
+        .filters([Filter::new("cost").form([
+            TextInput::new("from").integer().required(true),
+            TextInput::new("until").integer().default("30"),
+        ])])
+        .records(|_, options| async move {
+            assert!(options.filters.is_empty());
+            Ok(Vec::new())
+        });
+    let app = common::form_app(Form::new("settings").schema([table]));
+    app.get(common::PAGE)
+        .await
+        .assert_inertia()
+        .equals("page.schema.0.schema.0.props.appliedFilters", json!({}))
+        .equals(
+            "page.schema.0.schema.0.props.filterDrafts",
+            json!({"cost":{"until":30}}),
+        );
+    app.post(common::PAGE)
+        .json(common::call(
+            "settings.table",
+            "getRecords",
+            json!({"filters":{"cost":{"until":30}}}),
+            json!({}),
+        ))
+        .await
+        .assert_status(422)
+        .assert_invalid(&["arguments.filters.cost.from"]);
+}
+
+#[laravel::test]
+async fn filter_forms_require_direct_submit_components() {
+    let table = Table::new()
+        .columns([TextColumn::new("name")])
+        .filters([
+            Filter::new("cost").form([Repeater::new("items").schema([TextInput::new("name")])])
+        ])
+        .records(|_, _| async { Ok(Vec::new()) });
+    let app = common::form_app(Form::new("settings").schema([table]));
+    app.get(common::PAGE).await.assert_status(500);
+}
+
+#[laravel::test]
+async fn the_default_empty_state_resolves_a_heading_callback_with_the_draft() {
+    let table = Table::new()
+        .columns([TextColumn::new("name")])
+        .records(|_, _| async { Ok(Vec::new()) })
+        .empty_state_heading(|context: Context| async move {
+            Ok(format!(
+                "No {} projects",
+                context.get_string("status").unwrap_or_default()
+            ))
+        });
+    let app = common::form_app(
+        Form::new("settings").schema((TextInput::new("status").default("active"), table)),
+    );
+    app.get(common::PAGE).await.assert_inertia().equals(
+        "page.schema.0.schema.1.schema.0.schema.0.props.heading",
+        "No active projects",
+    );
+    app.post(common::PAGE)
+        .json(common::call(
+            "settings.table",
+            "getRecords",
+            json!({}),
+            json!({"status":"archived"}),
+        ))
+        .await
+        .assert_ok()
+        .assert_json_path(
+            "result.emptyState.0.schema.0.props.heading",
+            "No archived projects",
+        );
+}
 
 #[laravel::test]
 async fn the_table_empty_state_refreshes_with_the_draft_and_its_action_has_its_own_form() {
@@ -155,12 +503,10 @@ async fn a_standalone_table_supplies_the_validated_selection_and_keeps_its_local
                 Ok(json!(format!("Project {}", record.key)))
             }),
         ))
-        .filters([SelectFilter::new("status")
-            .options(move |_: &Context| {
-                counter.fetch_add(1, Ordering::Relaxed);
-                [("open", "Open"), ("closed", "Closed")]
-            })
-            .into()])
+        .filters([SelectFilter::new("status").options(move |_: &Context| {
+            counter.fetch_add(1, Ordering::Relaxed);
+            [("open", "Open"), ("closed", "Closed")]
+        })])
         .default_sort("name")
         .default_sort_direction(Direction::Desc)
         .paginated([2, 5])
@@ -173,16 +519,14 @@ async fn a_standalone_table_supplies_the_validated_selection_and_keeps_its_local
             assert_eq!(options.sort.as_deref(), Some("name"));
             assert!(matches!(options.direction, Direction::Desc));
             assert_eq!((options.page, options.per_page), (2, 2));
-            let record = Record {
-                key: "9007199254740993".to_owned(),
-                attributes: [
-                    ("name".to_owned(), "Oak".into()),
-                    ("status".to_owned(), "open".into()),
-                    ("private".to_owned(), "not a cell".into()),
-                ]
-                .into_iter()
-                .collect(),
-            };
+            let record = Record::new(
+                "9007199254740993".to_owned(),
+                [
+                    ("name", "Oak".into()),
+                    ("status", "open".into()),
+                    ("private", "not a cell".into()),
+                ],
+            );
             Ok(Paginator::new(
                 vec![record],
                 3,
@@ -237,12 +581,10 @@ async fn only_final_cell_values_outside_the_safe_integer_range_are_sent_as_text(
             TextColumn::new("boundary").state(-9_007_199_254_740_991_i64),
         ))
         .records(|_, _| async {
-            Ok(vec![Record {
-                key: "invoice".to_owned(),
-                attributes: [("amount".to_owned(), u64::MAX.into())]
-                    .into_iter()
-                    .collect(),
-            }])
+            Ok(vec![Record::new(
+                "invoice".to_owned(),
+                [("amount", u64::MAX.into())],
+            )])
         });
     let app = common::app([Panel::new("admin").pages([Page::new("settings").content([table])])]);
     app.get(common::PAGE)

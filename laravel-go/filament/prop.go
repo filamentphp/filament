@@ -179,6 +179,29 @@ func isBlank(setting Prop[string]) Prop[bool] {
 	return fixed(strings.TrimSpace(setting.value) == "")
 }
 
+// besideItems returns a field's setting for a component in its items, which
+// still resolves beside the field.
+func besideItems[T any](setting Prop[T]) Prop[T] {
+	switch {
+	case setting.expr != nil:
+		setting.expr = setting.expr.mapPaths(func(path string) string {
+			if strings.HasPrefix(path, "/") {
+				return path
+			}
+
+			// One level for the item's key and one for the field's name.
+			return "../../" + path
+		})
+	case setting.using != nil:
+		using := setting.using
+		setting.using = func(ctx *Context) (T, error) {
+			return using(ctx.where.tree.contextFor(ctx, ctx.repeater.index, ctx.State))
+		}
+	}
+
+	return setting
+}
+
 // not returns the opposite setting, for Visible.
 func not(setting Prop[bool]) Prop[bool] {
 	switch {

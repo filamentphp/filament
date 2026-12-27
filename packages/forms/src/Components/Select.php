@@ -1886,7 +1886,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
         }
 
         if ($this->isMultiple()) {
-            if ((! $this->getOptionLabelsUsing) && ($this->options === null)) {
+            if ((! $this->getOptionLabelsUsing) && ($this->options === null) && blank($this->getEnum())) {
                 throw new LogicException("Filament failed to validate the [{$this->getStatePath()}] field\'s selected options because it did not have an [options()] or [getOptionLabelsUsing()] configuration. Please use one of these methods to inform Filament which options are valid for this field.");
             }
 
@@ -1929,7 +1929,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
             return null;
         }
 
-        if ((! $this->getOptionLabelUsing) && ($this->options === null)) {
+        if ((! $this->getOptionLabelUsing) && ($this->options === null) && blank($this->getEnum())) {
             throw new LogicException("Filament failed to validate the [{$this->getStatePath()}] field\'s selected options because it did not have an [options()] or [getOptionLabelUsing()] configuration. Please use one of these methods to inform Filament which options are valid for this field.");
         }
 
@@ -2024,29 +2024,19 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
         $isHtmlAllowed = $this->isHtmlAllowed();
         $isNative = (! ($isSearchable || $isMultiple || $isHtmlAllowed) && $this->isNative());
         $isPrefixInline = $this->isPrefixInline();
-        $isSuffixInline = $this->isSuffixInline();
         $key = $this->getKey();
         $id = $this->getId();
         $prefixActions = $this->getPrefixActions();
         $prefixIcon = $this->getPrefixIcon();
-        $prefixIconColor = $this->getPrefixIconColor();
         $prefixLabel = $this->getPrefixLabel();
-        $suffixActions = $this->getSuffixActions();
-        $suffixIcon = $this->getSuffixIcon();
-        $suffixIconColor = $this->getSuffixIconColor();
-        $suffixLabel = $this->getSuffixLabel();
         $statePath = $this->getStatePath();
         $state = $this->getRawState();
         $livewireKey = $this->getLivewireKey();
         $hasDynamicOptions = $this->hasDynamicOptions();
 
-        // Filter visible prefix/suffix actions
+        // Filter visible prefix actions
         $prefixActions = array_filter(
             $prefixActions,
-            static fn (Action $action): bool => $action->isVisible(),
-        );
-        $suffixActions = array_filter(
-            $suffixActions,
             static fn (Action $action): bool => $action->isVisible(),
         );
 

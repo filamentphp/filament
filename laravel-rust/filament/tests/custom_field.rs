@@ -9,14 +9,15 @@ use std::sync::{Arc, Mutex};
 
 use filament::expression;
 use filament::forms::{
-    BoxFuture, Field, FieldBase, Form, Repeater, ResolvedField, Select, TextInput,
+    BoxFuture, Field, FieldBase, FieldName, Form, Repeater, ResolvedField, Select, TextInput,
 };
 use filament::infolists::TextEntry;
 use filament::props::{Prop, Props};
 use filament::schemas::{Component, CustomComponent, Method, Text};
-use filament::{Context, Page, Panel, Schema};
+use filament::{Attribute, Attributes, Context, Page, Panel, Schema};
+use laravel::Enum;
 use laravel::testing::prelude::*;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use common::{METHODS, PAGE, Submission, Submitted};
@@ -31,7 +32,7 @@ struct Rating {
 filament::field_builders!(Rating);
 
 impl Rating {
-    fn new(name: &str) -> Self {
+    fn new(name: impl Into<FieldName>) -> Self {
         Self {
             field: FieldBase::new("rating", name),
             stars: Prop::fixed(5),
@@ -269,6 +270,32 @@ async fn slot_alignment_accepts_fixed_content_and_preserves_layout_in_a_callback
             "page.schema.0.schema.0.schema.2.schemaLayout",
             json!({"alignment":"end", "columns":{"lg":2}}),
         );
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize, Enum)]
+enum ReviewAttribute {
+    Stars,
+}
+
+impl Attributes for ReviewAttribute {
+    fn attribute(self) -> Attribute {
+        Attribute::new("stars").label("Review stars")
+    }
+}
+
+#[laravel::test]
+async fn a_custom_field_built_from_an_attribute_keeps_it_and_takes_its_label() {
+    let rating = filament::forms::from_attribute(ReviewAttribute::Stars, Rating::new);
+    assert_eq!(
+        rating.base().attribute_case().map(Attribute::name),
+        Some("stars")
+    );
+    common::form_app(Submitted::default().form().schema([rating]))
+        .get(PAGE)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals("page.schema.0.schema.0.props.label", "Review stars");
 }
 
 #[laravel::test]

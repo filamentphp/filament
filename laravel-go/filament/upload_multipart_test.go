@@ -50,6 +50,12 @@ func multipartClient(t *testing.T, upload *filament.Upload, handle http.HandlerF
 			if request.Header.Get("Content-Type") != "application/pdf" {
 				t.Error("expected the configured PDF content type for previews")
 			}
+			if request.Header.Get("X-Amz-Server-Side-Encryption") != "aws:kms" ||
+				request.Header.Get("X-Amz-Server-Side-Encryption-Aws-Kms-Key-Id") != "alias/uploads" ||
+				request.Header.Get("X-Amz-Server-Side-Encryption-Bucket-Key-Enabled") != "true" ||
+				request.Header.Get("X-Amz-Storage-Class") != "STANDARD_IA" {
+				t.Error("expected the disk's encryption and storage class at initiation")
+			}
 			key = request.URL.Path
 			_, _ = io.WriteString(response, `<InitiateMultipartUploadResult><UploadId>multipart+/id</UploadId></InitiateMultipartUploadResult>`)
 
@@ -64,6 +70,7 @@ func multipartClient(t *testing.T, upload *filament.Upload, handle http.HandlerF
 	configuration := laraveltest.Config()
 	configuration.Filesystems.Disks["s3"] = config.S3Disk{
 		Bucket: "receipts", Region: "eu-west-1", Endpoint: server.URL + "/service", PathStyle: true,
+		ServerSideEncryption: "aws:kms", KMSKeyID: "alias/uploads", BucketKeyEnabled: true, StorageClass: "STANDARD_IA",
 		Credentials: config.AWSCredentials{AccessKeyID: "test", SecretAccessKey: "test", SessionToken: "session"},
 	}
 
@@ -116,6 +123,13 @@ func TestUploadsSignPartsAndPublishTheValidatedS3Object(t *testing.T) {
 			t.Errorf("unexpected %s request", request.Method)
 		}
 	})
+	client.WithHeader("X-Filament-Upload", "sign").PostJSON(methodsURL, map[string]any{"component": "form.reference", "size": 512}).AssertOK().
+		AssertJSON(map[string]any{"headers": map[string]string{
+			"X-Amz-Server-Side-Encryption":                    "aws:kms",
+			"X-Amz-Server-Side-Encryption-Aws-Kms-Key-Id":     "alias/uploads",
+			"X-Amz-Server-Side-Encryption-Bucket-Key-Enabled": "true",
+			"X-Amz-Storage-Class":                             "STANDARD_IA",
+		}})
 	start := client.WithHeader("X-Filament-Upload", "start")
 	start.PostJSON(methodsURL, map[string]any{"component": "form.reference", "size": 8<<20 + 1}).AssertStatus(http.StatusRequestEntityTooLarge)
 	response := start.PostJSON(methodsURL, map[string]any{"component": "form.reference", "size": partBytes + 5}).AssertOK()

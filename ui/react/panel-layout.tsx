@@ -4,8 +4,10 @@ import { type ReactNode, useState } from 'react'
 
 import type { Page, Panel } from '../core/contract'
 import { ButtonScopeContext } from './action'
+import { DatabaseNotifications } from './database-notifications'
 import { Icon } from './icon'
 import { Schema } from './schema'
+import { TenantMenu, tenantMenus } from './tenant-menu'
 
 export interface PanelLayoutProps {
     panel: Panel
@@ -37,16 +39,55 @@ function ItemContent({
     icon,
     label,
     hook = 'fi-topbar-item',
+    iconSize = 'sm',
 }: {
     icon?: string
     label: string
     hook?: string
+    iconSize?: 'sm' | 'md'
 }) {
     return (
         <>
-            {icon && <Icon name={icon} className={`${hook}-icon`} />}
+            {icon && (
+                <Icon name={icon} size={iconSize} className={`${hook}-icon`} />
+            )}
             <span className={`${hook}-label`}>{label}</span>
         </>
+    )
+}
+
+export function PageHeader({ page }: { page: Page }) {
+    if (page.header?.length) {
+        return (
+            <header className="fi-header">
+                <h1 className="fi-sr-only">{page.heading}</h1>
+                <Schema schema={page.header} layout={page.headerLayout} />
+            </header>
+        )
+    }
+
+    return (
+        <header
+            className={
+                page.subheading
+                    ? 'fi-header fi-header-has-subheading'
+                    : 'fi-header'
+            }
+        >
+            <div>
+                <h1 className="fi-header-heading">{page.heading}</h1>
+                {page.subheading && (
+                    <p className="fi-header-subheading">{page.subheading}</p>
+                )}
+            </div>
+            {!!page.headerActions?.length && (
+                <Schema
+                    className="fi-header-actions-ctn"
+                    schema={page.headerActions}
+                    layout={{ alignment: 'start', gap: 'compact' }}
+                />
+            )}
+        </header>
     )
 }
 
@@ -54,6 +95,7 @@ export function PanelLayout({ panel, page, children }: PanelLayoutProps) {
     // Group menus render outside the topbar, like Classic's teleported dropdowns,
     // so they don't inherit a theme's topbar colors.
     const [layout, setLayout] = useState<HTMLDivElement | null>(null)
+    const Switcher = tenantMenus.get(panel.id) ?? TenantMenu
 
     return (
         <div className="fi-layout" data-panel={panel.id} ref={setLayout}>
@@ -67,6 +109,12 @@ export function PanelLayout({ panel, page, children }: PanelLayoutProps) {
                         <Link href={panel.path} className="fi-logo">
                             {panel.brandName}
                         </Link>
+                        {panel.tenantMenu && (
+                            <Switcher
+                                {...panel.tenantMenu}
+                                container={layout}
+                            />
+                        )}
                     </div>
                     <ul className="fi-topbar-nav-groups">
                         {panel.navigation.map((group) => {
@@ -151,6 +199,7 @@ export function PanelLayout({ panel, page, children }: PanelLayoutProps) {
                                                         icon={item.icon}
                                                         label={item.label}
                                                         hook="fi-dropdown-list-item"
+                                                        iconSize="md"
                                                     />
                                                 </MenuItem>
                                             ))}
@@ -160,32 +209,26 @@ export function PanelLayout({ panel, page, children }: PanelLayoutProps) {
                             )
                         })}
                     </ul>
-                    <PanelActions panel={panel} className="fi-topbar-end" />
+                    {(panel.databaseNotifications ||
+                        !!panel.actions?.length) && (
+                        <div className="fi-topbar-end">
+                            {panel.databaseNotifications && (
+                                <DatabaseNotifications
+                                    {...panel.databaseNotifications}
+                                    methodsUrl={page.methodsUrl}
+                                />
+                            )}
+                            <PanelActions
+                                panel={panel}
+                                className="fi-topbar-actions"
+                            />
+                        </div>
+                    )}
                 </nav>
             </div>
             <div className="fi-main-ctn">
                 <main id="fi-main-content" className="fi-main" tabIndex={-1}>
-                    <div className="fi-page">
-                        <header
-                            className={
-                                page.subheading
-                                    ? 'fi-header fi-header-has-subheading'
-                                    : 'fi-header'
-                            }
-                        >
-                            <div>
-                                <h1 className="fi-header-heading">
-                                    {page.heading}
-                                </h1>
-                                {page.subheading && (
-                                    <p className="fi-header-subheading">
-                                        {page.subheading}
-                                    </p>
-                                )}
-                            </div>
-                        </header>
-                        <div className="fi-page-content">{children}</div>
-                    </div>
+                    <div className="fi-page">{children}</div>
                 </main>
             </div>
         </div>

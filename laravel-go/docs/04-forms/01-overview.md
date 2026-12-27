@@ -55,11 +55,14 @@ To load and save a Laravel Go model instead, use [persistence](persistence). To 
 Filament provides these fields:
 
 - [Text input](text-input)
+- [Textarea](textarea)
 - [Checkbox](checkbox)
+- [Toggle](toggle)
 - [Select](select)
 - [Radio](radio)
 - [File upload](file-upload)
 - [Repeater](repeater)
+- [Key-value](key-value)
 - [Hidden](hidden)
 
 You may also build your own [custom fields](custom-fields).
@@ -246,7 +249,7 @@ forms.NewTextInput("site_name").
 	Default("Acme Inc.")
 ```
 
-Text inputs take a `string`, [checkboxes](checkbox) take a `bool`, [radio groups](radio) take a `string` or `bool`, and selects take a `string` or `[]string`. A [repeater](repeater#setting-default-items) takes its starting items, and custom fields with items don't accept a default yet. To show an existing [file upload](file-upload), fill the form with an authorized application ID.
+Text inputs and textareas take a `string`, [checkboxes](checkbox) and [toggles](toggle) take a `bool`, [radio groups](radio) take a `string` or `bool`, and selects take a `string` or `[]string`. A [repeater](repeater#setting-default-items) takes its starting items and a [key-value field](key-value#setting-default-values) its starting rows. Custom fields with items don't accept a default yet. To show an existing [file upload](file-upload), fill the form with an authorized application ID.
 
 ## Disabling a field
 
@@ -571,7 +574,7 @@ forms.NewForm("settings").
 
 After the handler runs, the form shows the values that `FillUsing()` loads.
 
-An empty text input or single select submits `null`, and an empty [multiple select](select#multi-select) submits an empty list. In a struct, use a pointer for an optional field, and for a field that may be left out of the submission, such as a hidden one; a value that doesn't fit the type fails the request with a `500`.
+An empty text input, textarea or single select submits `null`, and an empty [multiple select](select#multi-select) submits an empty list. In a struct, use a pointer for an optional field, and for a field that may be left out of the submission, such as a hidden one; a value that doesn't fit the type fails the request with a `500`.
 
 You may read the [submit action's arguments](../actions/modals#customizing-the-footer), which come from the browser, with `ctx.MountArguments()`.
 
@@ -601,6 +604,27 @@ forms.NewForm("settings").
 ```
 
 For a [repeater](repeater), use positions in the list your handler receives, starting at `0`. For example, `teams.0.members.1.email` is the second member of the first team.
+
+### Adding a header and footer
+
+Use `Header()` and `Footer()` to add text, fields, [actions](../actions/overview) or other schema components above and below the form's fields. The submit button follows the footer content. To place Cancel beside Save, [align](#aligning-extra-content) the footer:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
+
+forms.NewForm("profile").
+	Header("We send invoices to this address.").
+	Schema([]filament.Component{forms.NewTextInput("email").Email()}).
+	Footer(filament.End([]filament.Component{
+		actions.NewAction("cancel").URL("/account"),
+	}))
+```
+
+Each position accepts the same content as a [section footer](../schemas/sections#inserting-actions-and-other-components-in-the-footer-of-a-section), including a callback. Use `WithoutHeader()` or `WithoutFooter()` to remove it. A field named `note` in the header has the state path `header.note`.
 
 ### Changing the submit button's label
 
@@ -665,6 +689,44 @@ forms.NewForm("project").
 	)).
 	SubmitAction(false)
 ```
+
+To move Publish to the header, use `Header([]filament.Component{actions.NewAction("publish").SubmitForm("project")})` instead of putting the action in `Schema()`. The form key keeps it targeting `project` even if you move the action outside the form.
+
+### Customizing submission notifications
+
+A form shows a "Saved" [notification](../notifications/overview) after a successful submission. Use `SuccessNotificationTitle()` to change its title and `FailureNotificationTitle()` to add a notification when validation fails or a failure has no reason. Field errors stay beside their fields:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/forms"
+
+forms.NewForm("profile").
+	SuccessNotificationTitle("Profile saved").
+	FailureNotificationTitle("Could not save your profile")
+```
+
+<DynamicSetting language="go" methods="SuccessNotificationTitle() FailureNotificationTitle()" expressions="server" />
+
+To add a body or change its appearance, pass a notification to `SuccessNotification()` or `FailureNotification()` without calling `Send()`. The form supplies the success or danger status unless you set one. The last notification or title setting for each outcome wins:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
+
+forms.NewForm("profile").
+	SuccessNotification(filament.NewNotification().
+		Title("Profile saved").
+		Body("Your changes are live."))
+```
+
+<DynamicSetting language="go" methods="SuccessNotification() FailureNotification()" expressions="none" />
+
+Use `WithoutSuccessNotification()` to show no notification. A blank title from `SuccessNotificationTitle()` shows none either. Forms that submit directly have no success notification by default.
+
+Callbacks and expressions read the initial form state. To describe the submitted data, [send a notification](../notifications/overview#sending-a-notification) from the submit handler and call `WithoutSuccessNotification()`.
+
+A reason passed to [`ctx.Failure()`](../actions/overview#reporting-the-outcome-of-an-action) replaces `FailureNotification()`. In an [action's modal](../actions/modals), the action's [notifications](../actions/overview#sending-notifications-and-redirecting) report the outcome of a submission instead.
 
 ## Changing a field's submitted value
 

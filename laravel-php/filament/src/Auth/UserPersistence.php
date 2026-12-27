@@ -4,6 +4,7 @@ namespace Filament\Auth;
 
 use Filament\Context;
 use Filament\Forms\FormState;
+use Filament\History\Change;
 use Filament\Persistence\ModelPersistence;
 use Filament\Persistence\SaveRejectedException;
 use Filament\Schemas\Tree;
@@ -13,10 +14,10 @@ use Illuminate\Validation\ValidationException;
 /** @internal */
 class UserPersistence extends ModelPersistence
 {
-    public function save(Context $context, FormState $source, Tree $tree, array $submitted): void
+    public function save(Context $context, FormState $source, Tree $tree, array $submitted, ?Change $change = null): void
     {
         try {
-            parent::save($context, $source, $tree, $submitted);
+            parent::save($context, $source, $tree, $submitted, $change);
         } catch (SaveRejectedException) {
             abort(403);
         } catch (UniqueConstraintViolationException $exception) {

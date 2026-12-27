@@ -13,7 +13,7 @@ return [
     'columns' => [
 
         'actions' => [
-            'label' => 'Akcija|Akcije',
+            'label' => 'Akcija|Akcije|Akcije',
         ],
 
         'text' => [
@@ -192,7 +192,7 @@ return [
 
     'selection_indicator' => [
 
-        'selected_count' => '1 odabrani zapis|:count odabranih zapisa',
+        'selected_count' => ':count odabrani zapis|:count odabrana zapisa|:count odabranih zapisa',
 
         'actions' => [
 

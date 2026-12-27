@@ -14,13 +14,14 @@ use serde_json::{Map, Value};
 
 use super::{
     AccountRequest, Accounts, AuthPage, Panel, Settings, account_request, email, fields,
-    flash_status, user_provider,
+    user_provider,
 };
 use crate::actions::Action;
 use crate::expression::state;
 use crate::forms::{Hidden, TextInput};
+use crate::notifications::Notification;
 use crate::panel::auth::{AccountPost, PROFILE, PROMPT, PanelAuth, Profile, email_change};
-use crate::panel::{continuation, dispatch, method_middleware, validation_redirect};
+use crate::panel::{Host, continuation, dispatch, method_middleware, validation_redirect};
 use crate::persistence::{ModelPersistence, Operation};
 use crate::props::Prop;
 use crate::{Context, Page, Schema, Subject};
@@ -354,10 +355,8 @@ impl<User: Authenticatable + Model> ProfileColumns<User> {
                         {
                             return Ok(());
                         }
-                        return flash_status(
-                            &context,
-                            "Check your new email address to confirm the change.",
-                        );
+                        return email_change::requested_notification(new_email)
+                            .send(context.request());
                     }
                     if let Some(reservation) = changes.reservation.get()
                         && !reservation.publish(user, columns.email, None).await?
@@ -370,7 +369,10 @@ impl<User: Authenticatable + Model> ProfileColumns<User> {
                     {
                         (verification.send)(&mut parts, user, &context.panel.id).await?;
                     }
-                    flash_status(&context, "Saved")
+                    Notification::new()
+                        .title("Saved")
+                        .success()
+                        .send(context.request())
                 }
             })
     }
@@ -527,7 +529,7 @@ async fn submit_profile<User: Authenticatable + Model>(
     });
     request.extensions_mut().insert(Arc::clone(&changes));
     let context = Context::new(request, Arc::clone(&handler.panel));
-    match dispatch(page, &context, Some("form")).await {
+    match dispatch(page, &context, Host::Page(Some("form"))).await {
         Ok(Some(response)) => return Ok(response),
         Ok(None) => (),
         Err(error) => {

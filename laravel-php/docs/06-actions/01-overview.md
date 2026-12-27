@@ -20,7 +20,7 @@ Filament uses the name to generate a label, such as “View projects” for `vie
 
 Actions appear as buttons by default. You may use `button()`, `link()`, `iconButton()` or `badge()` to choose a different style.
 
-Actions in field and entry content slots and hints default to small links. The same applies to section slots before and after the label and above and below the content. Action groups in these slots default to small icon buttons.
+Actions in field and entry content slots and hints default to small links. The same applies to section slots before and after the label and above and below the content. Action groups in these slots default to small icon buttons. A trigger you choose in these slots, such as `button()`, stays small unless you set its size.
 
 To customize the trigger, pass a `Button`, `Link`, `IconButton` or `Badge` to `trigger()`. You may also pass a callback to customize the current trigger:
 
@@ -43,7 +43,7 @@ Action::make('archive')
     ->trigger(static fn (Trigger $trigger): Trigger => $trigger->tooltip('Archive this post'));
 ```
 
-An explicit trigger or shortcut overrides the default set by `defaultTrigger()`. Passing a new trigger replaces any earlier callbacks.
+An explicit trigger or shortcut overrides the default set by `defaultTrigger()`, and uses the default's size unless it sets its own. Passing a new trigger replaces any earlier callbacks.
 
 In a [dropdown](grouping-actions), the callback always receives a `DropdownItem`. Use `Trigger` for a callback that accepts any trigger.
 
@@ -163,9 +163,9 @@ The browser can change or omit any argument. Validate them separately from form 
 
 ### Sending notifications and redirecting
 
-Use `successNotificationTitle()` or `failureNotificationTitle()` to display a notification after the action runs.
+Use `successNotificationTitle()` or `failureNotificationTitle()` to display a notification after the action runs. To add a body or change its appearance, [pass a notification](../notifications/overview#customizing-action-feedback).
 
-To redirect instead, pass a trusted URL to `successRedirectUrl()` or `failureRedirectUrl()`. Validation errors leave the form open for corrections.
+To redirect with or without a notification, pass a trusted URL to `successRedirectUrl()` or `failureRedirectUrl()`. Validation errors leave the form open for corrections.
 
 <DynamicSetting language="php" methods="successNotificationTitle() failureNotificationTitle() successRedirectUrl() failureRedirectUrl()" expressions="browser" />
 
@@ -257,7 +257,7 @@ Action::make('placeForCustomer')
 
 Reporting an outcome doesn't stop the action or roll back its transaction. Filament uses the last outcome reported across `before()`, the handler and `after()`. Call `$action->success()` to clear an earlier report.
 
-If a callback throws an exception, Filament handles the exception instead. Otherwise, a final failure, partial success or unknown outcome shows the message and skips draft changes, configured notifications, redirects and action replacements.
+If a callback throws an exception, Filament handles the exception instead. Otherwise, a final failure, partial success or unknown outcome shows the message in a [notification](../notifications/overview) and skips draft changes, configured notifications, redirects and action replacements.
 
 If an outer transaction is still open, Filament replaces partial or uncertain feedback with a warning that the transaction hasn't committed yet.
 
@@ -318,6 +318,8 @@ Action::make('leaveEditor')
 ```
 
 You may pass a condition to skip a simple confirmation. A modal with content or a form still opens. See [customizing a modal](modals#customizing-a-modal) to change the heading or buttons.
+
+To require someone else's decision before an action runs, see [approvals](approvals). Approval never replaces confirmation.
 
 ## Collecting input before running an action
 
@@ -433,7 +435,7 @@ Register `ProjectResource::class` on the panel and use `$panel->getResource('pro
 
 On a resource instance, pass the same list to `actions()`. Each call replaces the instance definitions and invalidates earlier copies. To include those definitions in an override, spread `...parent::getActions()` into the list.
 
-Filament registers the definitions on the first `getAction()` lookup. Use unique, nonblank keys and keep request-dependent logic in callbacks.
+Filament resolves the definitions when you register the resource on a panel or first call `getAction()`. Use unique, nonblank keys and keep request-dependent logic in callbacks.
 
 ### Writing the handler
 
@@ -524,11 +526,145 @@ function renameFromRow(Resource $projects, int $id, array $row): Project
 }
 ```
 
-`run()` returns the handler's result without running the modal schema, UI hooks, rate limit or UI transaction. Registration doesn't create a route.
+`run()` returns the handler's result without running the modal schema, UI hooks, rate limit or UI transaction. To [expose a record action over HTTP](../resources/api#exposing-a-record-action), call `api()` on both the resource and the action.
+
+For an action with `requiresReadIdentifier()`, the button sends the [read identifier](../resources/api#rejecting-stale-records) from its saved subject. When calling the action yourself, pass the identifier from the original read as `run($id, $data, readIdentifier: $record->readIdentifier)`. Catch `Filament\Actions\StaleRecord` to ask the caller to review the updated record. This check rejects stale actions without merging drafts like `protectAgainstConflicts()`.
 
 Direct calls don't run panel middleware or check [`canAccessPanel()`](../panels/authentication). In a job, supply the authenticated user and verified organization scope. Enforce permissions that apply to every caller in the handler.
 
 For ordinary model edits, use [model persistence](../forms/persistence) instead.
+
+### Running an action on selected records
+
+Use `selectRecords()` to choose records by key across pages. To select every matching record except a few, pass the excluded keys to `selectAllRecords()` instead. Both methods accept the same list name and filters as [resource pagination](../resources/overview).
+
+For this example, register an `archive` record action on the resource and configure a `status` filter on its list.
+
+```php
+use Filament\Resources\Resource;
+
+function archiveProjects(Resource $projects): array
+{
+    $filters = ['status' => 'open'];
+    $selection = $projects->selectRecords([1, 8], filters: $filters);
+
+    return $projects->getAction('archive')->runBulk($selection);
+}
+```
+
+To archive all open projects except 3 and 5, use `$projects->selectAllRecords(filters: $filters, except: [3, 5])` instead.
+
+The selection holds the permitted keys in memory for the current caller, panel, tenant and resource instance. It doesn't persist across requests. Never rebuild it on refresh, since that could include new matches.
+
+If your interface applies new filters, clear the selection. Pass the current filters as `filters:` to `runBulk()` to reject a mismatch before writing.
+
+Filament rechecks the list, record access and any required read identifier before calling your handler for each key. Enforce the permission to archive in the handler. Pass shared input as the second argument to `runBulk()`.
+
+#### Continuing after a failure
+
+Each record runs in its own transaction in string key order. Call `runBulk()` outside a transaction. By default, processing continues after a rejection and stops on a failure or uncertain outcome. To continue after a known failure too:
+
+```php
+use Filament\Actions\Action;
+use Filament\Resources\RecordSelection;
+
+function archiveRemaining(Action $archive, RecordSelection $selection): array
+{
+    return $archive->runBulk(
+        $selection,
+        continueUsing: static fn (array $result): bool => $result['status'] !== 'unknown',
+    );
+}
+```
+
+Each result contains a string `key` and a `status`:
+
+| Status | Meaning |
+| --- | --- |
+| `completed` | The handler returned normally and the transaction committed. |
+| `rejected` | The record left the scope or failed an access, validation or freshness check. |
+| `failed` | The handler threw `Filament\Actions\ActionFailed` to signal a known failure and the transaction rolled back. |
+| `unknown` | Filament couldn't confirm the outcome, for example after losing a response from another service. |
+| `unattempted` | Processing stopped before reaching this record. |
+
+Outside `runBulk()`, an uncaught `ActionFailed` causes a server error on a page or in the API. Use `$action->failure()` for page feedback without rolling back.
+
+Stopping leaves earlier commits intact. A database rollback can't undo external effects. Check an unknown outcome before retrying.
+
+### Retrying an action safely
+
+If a caller loses the response to a refund, it can check the original result without issuing a second refund. Publish the optional receipt migration and run it before enabling retries:
+
+```bash
+php artisan vendor:publish --tag=filament-actions-migrations
+php artisan migrate
+```
+
+Use `retryable()` on a registered resource action and `authorizeResultUsing()` to check permission to read the result without running the handler. Filament separately rechecks any [approval requirement](approvals) on each attempt and result lookup:
+
+```php
+use App\Actions\RenameProject;
+use App\Models\Project;
+use App\Models\User;
+use Filament\Actions\Action;
+
+Action::make('rename')
+    ->retryable()
+    ->authorizeResultUsing(static fn (User $user, ?Project $record): bool =>
+        $record !== null && $user->can('update', $record))
+    ->resultDataUsing(static fn (Project $result): array => ['name' => $result->name])
+    ->action(RenameProject::class);
+```
+
+Keep authorization and application rules in the handler too. The guard receives the original `$key`, the current scoped `$record` or `null`, the `$requestId` and the submitted `$data` (`null` for a result lookup). For [HTTP requests](../resources/api#checking-a-retryable-action), this is the input before validation and mapping. If the record is gone, the guard must explicitly allow access to return even the status.
+
+Put checks the user can correct in form validation or the guard. Filament saves and replays `halt()` and `cancel()` from `before()`. Once the handler starts, an exception or a stop in `after()` leaves the outcome unknown because an external effect may already have happened.
+
+`resultDataUsing()` selects the original values to save. For a record, Filament returns only declared resource attributes the caller can still read. For actions without a record, the guard controls access to all selected values. Omit the projection to save just the outcome.
+
+### Checking the original result
+
+Generate a unique request ID **before** sending the request. Call `attempt()` with the same ID, target and input to retry, or `result()` to check the outcome without starting a write:
+
+```php
+use Filament\Actions\ActionReceipt;
+use Filament\Resources\Resource;
+
+function renameProject(Resource $projects, int $id, string $requestId): ActionReceipt
+{
+    return $projects->getAction('rename')->attempt($id, ['name' => 'Spring'], $requestId);
+}
+
+function checkRename(Resource $projects, string $requestId): ActionReceipt
+{
+    return $projects->getAction('rename')->result($requestId);
+}
+```
+
+`attempt()` claims the ID before the handler runs. Call it outside a transaction. Concurrent callers may see `unknown` until the first request finishes. If the action requires a read identifier, pass it as the fourth argument to `attempt()`. Use a new ID for a different action, target, input or read identifier. `run()` doesn't deduplicate requests.
+
+Retry and check the result as the same signed-in user, in the same panel and verified tenant. A direct call outside the panel is a separate request even with the same ID. Keep `authorizeResultUsing()` when you turn retries off with `retryable(false)` so callers can still check existing receipts.
+
+The browser checks the receipt after losing a response to a retryable action. It never automatically repeats the write. Receipts don't expire. Deleting one allows the same request to run again.
+
+Keep the authentication guard, user and tenant identifiers, model morph names and panel ID stable across deployments. Changing them can make an old request look new. If you must change them, migrate the receipt identities and request keys before allowing retries.
+
+### Preventing duplicate external effects
+
+Only opt in if the external service can also prevent duplicates. Request `string $receiptId` in the handler, save it before delivery and send it as the provider's idempotency key on every delivery attempt. This server-issued ID is separate from the caller's request ID returned by `result()`. A database rollback can't undo an external refund.
+
+If the provider doesn't respond, don't assume the refund failed. After verifying the provider's response, use the server-issued receipt ID and a confirmation reference to resolve an `unknown` outcome:
+
+```php
+use Filament\Actions\ActionReceipts;
+
+function confirmRefund(string $receiptId, string $reference, int $amount): bool
+{
+    return app(ActionReceipts::class)->resolve($receiptId, 'success', $reference, ['refunded' => $amount]);
+}
+```
+
+`resolve()` accepts `success`, `failure` or `partialSuccess` and returns `false` if the receipt is no longer unknown. Only call it from trusted server code.
 
 ### Calling an action from a form
 
@@ -598,6 +734,109 @@ $panel = Panel::make('staff')
 Call `$panel->getAction('sync')->run()` to get the exit code. For a handler that accepts input, use `run(data: $data)`.
 
 For a panel action, look up the button on the panel that serves the page. A button from another panel can't run the shared handler here.
+
+## Starting background work
+
+Use `accept()` inside a registered resource action to return a receipt while a Laravel job finishes the work. Publish the [action receipt migration](#retrying-an-action-safely), configure an asynchronous [queue](https://laravel.com/docs/queues) and run a worker. Bulk actions can't accept work, so `runBulk()` reports a record whose handler calls `accept()` as `unknown`.
+
+```php
+use App\Models\Project;
+use App\Models\User;
+use Filament\Actions\Action;
+use Filament\Actions\ActionReceipt;
+use Illuminate\Support\Facades\Gate;
+
+class StartProjectSync
+{
+    public function __invoke(Action $action, Project $record, User $user): ActionReceipt
+    {
+        Gate::forUser($user)->authorize('sync', $record);
+
+        $receipt = $action->accept();
+        SyncProject::dispatch($receipt->id)->afterCommit();
+
+        return $receipt;
+    }
+}
+
+Action::make('sync')
+    ->authorizeResultUsing(static fn (User $user, ?Project $record): bool =>
+        $record !== null && $user->can('view', $record))
+    ->action(StartProjectSync::class);
+```
+
+A popup says the work was accepted, instead of running success notifications or redirects. **Check status** reads the receipt without submitting the action again and shows the outcome in a popup. Accepting work doesn't enable retries.
+
+### Reporting the result from a job
+
+Call `acceptedIdentity()` with the job's receipt ID. It returns `null` once the work is no longer accepted. Reload the requester and check their current access before processing records. This example serves the `staff` panel without tenancy. For a tenant-aware panel, verify membership and scope the project lookup to `tenantType` and `tenantId`.
+
+```php
+use App\Models\Project;
+use App\Models\User;
+use Filament\Actions\ActionReceipts;
+use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Foundation\Queue\Queueable;
+use Throwable;
+
+class SyncProject implements ShouldQueue
+{
+    use Queueable;
+
+    public int $tries = 1;
+
+    public function __construct(public string $receiptId) {}
+
+    public function handle(ActionReceipts $receipts): void
+    {
+        $identity = $receipts->acceptedIdentity($this->receiptId);
+
+        if ($identity === null) {
+            return;
+        }
+
+        if (
+            $identity->panel !== 'staff' || $identity->tenantId !== null ||
+            $identity->guard !== 'web' || $identity->requesterType !== (new User)->getMorphClass() ||
+            $identity->target === null
+        ) {
+            $receipts->fail($this->receiptId);
+
+            return;
+        }
+
+        $user = User::query()->find($identity->requesterId);
+        $project = Project::query()->find($identity->target);
+
+        if (! $project || ! $user?->can('sync', $project)) {
+            $receipts->fail($this->receiptId);
+
+            return;
+        }
+
+        // Synchronize the project here.
+
+        $receipts->complete($this->receiptId, ['name' => $project->name]);
+    }
+
+    public function failed(?Throwable $exception): void
+    {
+        app(ActionReceipts::class)->unknown($this->receiptId);
+    }
+}
+```
+
+Use `partialSuccess()` when some work committed and some failed. For large imports, store counts and a reference to a private report instead of every row. Check access again before serving the file.
+
+Only the first update to an accepted receipt returns `true`, which protects the result but not the job's side effects. Don't repeat uncertain work unless the operation itself is safe to retry. If you record history, identify the process separately from the person who requested the work.
+
+To tell the requester when the work finishes, [send a database notification](../notifications/database-notifications#sending-notifications-from-a-background-job) after an update returns `true`.
+
+### Checking background work
+
+Keep the ID returned by `$receipt = $projects->getAction('sync')->run($id)`. For a [retryable action](#retrying-an-action-safely), call `attempt($id, [], $requestId)` instead. The caller keeps the original request ID, while the job receives a separate server-issued ID.
+
+Call `$projects->getAction('sync')->result($receipt->id)` to read `outcome` and `data` with current permissions. For record actions, only return values for declared attributes the caller may read. [API callers](../resources/api#checking-background-work) can check the same receipt over HTTP.
 
 ## Opening another action after success
 

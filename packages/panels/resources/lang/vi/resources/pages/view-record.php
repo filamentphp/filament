@@ -8,6 +8,8 @@ return [
 
     'breadcrumb' => 'Xem',
 
+    'navigation_label' => 'Xem',
+
     'content' => [
 
         'tab' => [

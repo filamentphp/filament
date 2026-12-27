@@ -184,7 +184,7 @@ return [
 
     'selection_indicator' => [
 
-        'selected_count' => "1ta ma'lumot tanlangan|:countta ma'lumotlar tanlangan",
+        'selected_count' => "{1} 1ta ma'lumot tanlangan|[2,*] :countta ma'lumotlar tanlangan",
 
         'actions' => [
 

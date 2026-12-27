@@ -732,6 +732,11 @@ test('`RepeaterField` edits an empty list and its preview locally and submits on
     const button = (name) => page.getByRole('button', { name })
     const names = page.getByRole('textbox')
     const rows = page.getByRole('listitem')
+    const notifications = page
+        .getByRole('region', { name: 'Notifications' })
+        .getByRole('listitem')
+    const refused =
+        'This change could not be applied. It may no longer be available.'
     await expect(page.getByText('Nobody')).toBeVisible()
     await button('Add to members').click()
     await expect(names.first()).toBeFocused()
@@ -747,14 +752,16 @@ test('`RepeaterField` edits an empty list and its preview locally and submits on
     await names.nth(1).fill('Grace')
     await button('Move up item 2').click()
     await expect(rows).toContainText(['Grace', 'Ada', 'Literal'])
+    // The members limit is 3, so the browser refuses a fourth item.
     await button('Add to API users').click()
     await expect(names).toHaveCount(3)
+    await expect(notifications).toHaveText([refused])
     await button('Delete item 2').click()
     await expect(rows).toContainText(['Grace', 'Literal'])
     await expect(names).toHaveCount(2)
     assert.deepEqual(requests, [])
     await button('Save').click()
-    await expect(page.getByText('Saved.')).toBeVisible()
+    await expect(notifications).toHaveText(['Saved', refused])
     const [first, second] = requests[0].state.members
     assert.notEqual(first, second)
     assert.deepEqual(requests, [
@@ -1467,7 +1474,7 @@ test('`RepeaterField` does not delete the member who inherited a queued deleteâ€
     saving.resolve()
     await expect(remove).toBeEnabled()
     assert.equal(requests.length, 1)
-    await expect(page.getByRole('alert')).not.toBeEmpty()
+    await expect(page.getByRole('main').getByRole('alert')).not.toBeEmpty()
     await remove.click()
     await expect.poll(() => requests.length).toBe(2)
     assert.equal(requests[1].arguments.item, '0')
@@ -2328,6 +2335,33 @@ test('a table repeater keeps its fields, validation and action focus when its co
     await page.getByRole('button', { name: 'Save' }).click()
     await expect(names.nth(1)).toBeFocused()
     await expect(names.nth(1)).toHaveAccessibleDescription('Enter a member.')
+    // A wide table floats the message under its cell while the field is focused or hovered.
+    const message = page.locator('[popover]', { hasText: 'Enter a member.' })
+    await expect(message).toHaveCount(0)
+    await page.evaluate(() => {
+        document.querySelector('main').style.width = '576px'
+    })
+    await expect(message).toBeVisible()
+    await expect(names.nth(1)).toHaveAccessibleDescription('Enter a member.')
+    await names.nth(1).press('Escape')
+    await expect(message).toBeHidden()
+    await expect(names.nth(1)).toHaveAccessibleDescription('Enter a member.')
+    await names.first().focus()
+    await names.nth(1).focus()
+    await expect(message).toBeVisible()
+    await names.first().focus()
+    await expect(message).toBeHidden()
+    await expect(names.nth(1)).toHaveAccessibleDescription('Enter a member.')
+    // Hovering opens it too, and Escape still dismisses it while focus stays in another cell.
+    await names.nth(1).hover()
+    await expect(message).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(message).toBeHidden()
+    await expect(names.first()).toBeFocused()
+    await page.evaluate(() => {
+        document.querySelector('main').style.width = '575px'
+    })
+    await names.nth(1).focus()
     await grid.getByRole('button', { name: 'Delete item 2 of members' }).click()
     await expect(names).toHaveCount(2)
     await expect(
@@ -2632,12 +2666,19 @@ for (const outcome of ['no-op', 'failure']) {
             await expect(add).toBeEnabled()
             await expect(add).toBeFocused()
             await expect(page.getByRole('textbox')).toHaveCount(1)
-            await expect(page.getByRole('alert')).not.toBeEmpty()
+            // The form reports its failed write, and the action reports a no-op.
+            const failure =
+                outcome === 'failure'
+                    ? page.locator('.fi-fo-actions-error')
+                    : page
+                          .getByRole('listitem')
+                          .filter({ hasText: 'could not be applied' })
+            await expect(failure).not.toBeEmpty()
             const save = page.getByRole('button', { name: 'Save', exact: true })
             await save.click()
             await expect(page.getByRole('textbox')).toHaveCount(2)
             await expect(save).toBeFocused()
-            await expect(page.getByRole('alert')).toBeEmpty()
+            if (outcome === 'failure') await expect(failure).toBeEmpty()
             await add.click()
             await expect(page.getByRole('textbox')).toHaveCount(3)
             await expect(page.getByRole('textbox').nth(2)).toHaveValue('Linus')
@@ -2839,7 +2880,9 @@ test('delete confirmation opens and dismisses locally, retains draft expressions
     await expect(dialog).toBeVisible()
     assert.equal(requests.length, 1)
     release.resolve()
-    await expect(dialog.getByRole('alert')).toContainText("aren't allowed")
+    await expect(
+        page.getByRole('listitem').filter({ hasText: "aren't allowed" }),
+    ).toBeVisible()
     await expect(confirm).not.toHaveAttribute('aria-busy', 'true')
     await confirm.click()
     await expect(dialog).toHaveCount(0)

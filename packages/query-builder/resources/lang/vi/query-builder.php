@@ -16,8 +16,13 @@ return [
 
             'label' => 'Nhóm',
 
+            'group' => [
+                'label' => 'Nhóm',
+            ],
+
             'block' => [
                 'label' => 'Hoặc (OR)',
+                'picker_group' => 'Logic',
                 'or' => 'HOẶC',
             ],
 
@@ -36,6 +41,8 @@ return [
     ],
 
     'no_rules' => '(Không có quy tắc)',
+
+    'max_rules_reached_tooltip' => 'Bạn đã đạt số lượng quy tắc tối đa là :count.',
 
     'item_separators' => [
         'and' => 'VÀ',
@@ -160,15 +167,15 @@ return [
             ],
 
             'presets' => [
-                'past_decade' => 'Thập kỷ trước',
+                'past_decade' => 'Thập kỷ qua',
                 'past_5_years' => '5 năm qua',
                 'past_2_years' => '2 năm qua',
                 'past_year' => 'Năm qua',
                 'past_6_months' => '6 tháng qua',
-                'past_quarter' => 'Quý trước',
-                'past_month' => 'Tháng trước',
-                'past_2_weeks' => '2 tuần trước',
-                'past_week' => 'Tuần trước',
+                'past_quarter' => 'Quý qua',
+                'past_month' => 'Tháng qua',
+                'past_2_weeks' => '2 tuần qua',
+                'past_week' => 'Tuần qua',
                 'past_hour' => 'Giờ qua',
                 'past_minute' => 'Phút qua',
                 'this_decade' => 'Thập kỷ này',

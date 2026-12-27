@@ -13,6 +13,31 @@ import {
     surfaceField,
 } from './fixtures/repeater.mjs'
 
+test('forms distinguish CSRF token mismatches from permission denials', async (context) => {
+    let csrf = true
+    const page = await renderRepeater(
+        context,
+        (route) =>
+            route.fulfill({
+                status: 403,
+                headers: csrf ? { 'X-CSRF-Error': 'token-mismatch' } : {},
+                json: {},
+            }),
+        { state: { name: 'Draft' }, component: surfaceField('settings') },
+    )
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(page.getByRole('alert')).toHaveText(
+        'This page has expired. Reload it to continue.',
+    )
+    await expect(page.getByRole('textbox')).toHaveValue('Draft')
+
+    csrf = false
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(page.getByRole('alert')).toHaveText(
+        "You aren't allowed to make these changes.",
+    )
+})
+
 test('review distinguishes repeated fields, withholds private values and keeps only choices for unchanged comparisons', async (context) => {
     const requests = []
     const state = {
@@ -245,6 +270,7 @@ test('a conflict with `closeAfterSubmit(false)` requires exactly one more confir
                 props: {
                     state: { name: 'Ada' },
                     submitActionLabel: null,
+                    successNotification: { title: 'Saved' },
                     editBaseline: 'opening',
                 },
                 schema,
@@ -265,7 +291,11 @@ test('a conflict with `closeAfterSubmit(false)` requires exactly one more confir
     ).toHaveCount(0)
     assert.equal(requests.length, 1)
     await page.keyboard.press('Enter')
-    await expect(page.getByText('Saved.', { exact: true })).toBeVisible()
+    await expect(
+        page
+            .getByRole('region', { name: 'Notifications' })
+            .getByRole('listitem'),
+    ).toHaveText(['Saved'])
     assert.equal(requests.length, 2)
     assert.deepEqual(requests[1].resolutions, {
         name: { token: 'changed', choice: 'draft' },
@@ -509,6 +539,7 @@ test('later typing stays focused and a changed refill needs explicit review befo
                 props: {
                     state: { name: 'Before' },
                     submitActionLabel: 'Save',
+                    successNotification: { title: 'Saved' },
                     editBaseline: 'start',
                 },
                 schema,
@@ -536,7 +567,11 @@ test('later typing stays focused and a changed refill needs explicit review befo
         ['Typed while saving'],
     )
     await save.click()
-    await expect(page.getByText('Saved.', { exact: true })).toBeVisible()
+    await expect(
+        page
+            .getByRole('region', { name: 'Notifications' })
+            .getByRole('listitem'),
+    ).toHaveText(['Saved'])
     assert.equal(requests[1].editBaseline, 'next')
     assert.equal('resolutions' in requests[1], false)
     assert.equal(requests[1].state.name, 'Typed while saving')
@@ -849,7 +884,11 @@ for (const [later, result, expected] of [
         assert.equal(new URL(page.url()).hash, '')
         await expect(page.getByRole('textbox')).toHaveValue('Applied')
         await page.getByRole('button', { name: 'Save' }).click()
-        await expect(page.getByRole('status')).toHaveText('Saved.')
+        await expect(
+            page
+                .getByRole('region', { name: 'Notifications' })
+                .getByRole('listitem'),
+        ).toHaveText(['Saved'])
         assert.deepEqual(
             requests.map(({ method }) => method),
             ['applySurface', 'submit'],

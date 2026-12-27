@@ -140,6 +140,9 @@ impl LocalItems {
     // Keep the ordinary schema's positions and scopes. Outside an item the
     // browser already has the real node, so no app callback needs to run.
     fn project(&mut self, schema: &Schema, parent: &str, rendered: &[Node]) -> Option<Schema> {
+        if schema.lazy_loaded.is_some() {
+            return None;
+        }
         let mut projected = schema.clone();
         if projected.subject.take().is_some() {
             projected = projected.from_state(schema.entry_scope(&EntryScope::default()).from_state);
@@ -263,9 +266,11 @@ impl LocalItems {
                 }
                 branch.preview |= node.display_items.is_some();
                 branch.server |= node.uses_item_context
+                    || node.lazy_loaded.is_some()
                     || !node.surfaces.is_empty()
                     || node.disabled.value() != Some(&false);
                 branch.existing_only |= !node.supports_local_items
+                    || node.grow.as_ref().is_some_and(|grow| !grow.is_local())
                     || node.subject_binding().is_some()
                     || !node.slots.is_empty()
                     // A template can't evaluate an attribute callback for each new item.
@@ -286,9 +291,13 @@ impl LocalItems {
                     branch.existing_only = true;
                     branch.reorder_only.insert(owner.to_owned());
                 }
-                branch.server |=
-                    !editable(&base.hidden, &base.disabled) || !base.surfaces.is_empty();
+                branch.server |= !editable(&base.hidden, &base.disabled)
+                    || !base.surfaces.is_empty()
+                    || base
+                        .attribute_case()
+                        .is_some_and(crate::Attribute::restricts_access);
                 branch.existing_only |= !field.supports_local_items()
+                    || base.grow.as_ref().is_some_and(|grow| !grow.is_local())
                     || base.subject.is_some()
                     || base.has_relationship()
                     || field.item_identity().is_some()
@@ -346,7 +355,7 @@ impl LocalItems {
                 (schema.value()?, nested)
             }
         };
-        branch.server |= schema.subject.is_some();
+        branch.server |= schema.subject.is_some() || schema.lazy_loaded.is_some();
         for child in schema.components.iter() {
             self.inspect(branch, child, &nested)?;
         }

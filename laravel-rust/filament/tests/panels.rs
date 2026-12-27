@@ -2,10 +2,12 @@
 
 mod common;
 
+use filament::actions::{Action, ActionGroup};
 use filament::forms::{Form, Select, TextInput};
 use filament::navigation::NavigationGroup;
-use filament::schemas::{Section, Text};
-use filament::{Context, Heroicon, Page, Panel, Subject};
+use filament::notifications::Notification;
+use filament::schemas::{Method, Section, Text};
+use filament::{Context, Heroicon, Page, Panel, Schema, Subject};
 use laravel::cookie::EncryptCookies;
 use laravel::http::client::Attachment;
 use laravel::http::middleware::PreventRequestForgery;
@@ -13,6 +15,7 @@ use laravel::http::{Middleware, MiddlewareGroup, Next, Request, Response, middle
 use laravel::inertia;
 use laravel::session::StartSession;
 use laravel::testing::prelude::*;
+use serde_json::Value;
 
 use common::{Submission, Submitted};
 
@@ -23,6 +26,101 @@ fn pages() -> [Page; 2] {
             .title("Settings")
             .content([Text::new("Hello")]),
     ]
+}
+
+#[laravel::test]
+async fn page_headers_keep_content_keys_and_only_dispatch_the_visible_actions() {
+    let export = |result: &'static str| {
+        Action::new("export").action(Method::write(move |_: Context, _: Value| async move {
+            Ok(result)
+        }))
+    };
+    let reports = Page::new("reports")
+        .header_actions([ActionGroup::new("tools").actions([export("Header")])])
+        .content([export("Content")]);
+    let custom = Page::new("summary")
+        .heading("Summary")
+        .header_actions([export("Hidden")])
+        .header(Schema::new((Text::new("Quarterly reports"), export("Custom"))).columns(2));
+    let simple = Page::simple("join").header([export("Hidden")]);
+    let app = common::app([Panel::new("admin").pages([reports, custom, simple])]);
+    app.get("/admin/reports")
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals(
+            "page.headerActions.0.schema.0.key",
+            "headerActions.tools.export",
+        )
+        .equals("page.schema.0.key", "export");
+    app.get("/admin/summary")
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals("page.heading", "Summary")
+        .equals("page.headerLayout.columns.lg", 2)
+        .equals("page.header.1.key", "header.export");
+    let call = |path: &str, key: &str| {
+        app.post(path)
+            .json(common::call(key, "action", json!({}), json!({})))
+    };
+    call("/admin/reports", "headerActions.tools.export")
+        .await
+        .assert_ok()
+        .assert_json_path("result", "Header");
+    call("/admin/reports", "export")
+        .await
+        .assert_ok()
+        .assert_json_path("result", "Content");
+    call("/admin/summary", "header.export")
+        .await
+        .assert_ok()
+        .assert_json_path("result", "Custom");
+    call("/admin/summary", "headerActions.export")
+        .await
+        .assert_not_found();
+    call("/admin/join", "header.export")
+        .await
+        .assert_not_found();
+}
+
+#[laravel::test]
+async fn popups_cross_a_redirect_without_replaying_on_reload() {
+    #[middleware]
+    async fn publish(request: Request, next: Next) -> laravel::Result<Response> {
+        if request.header("x-publish").is_some() {
+            Notification::new()
+                .id("post")
+                .title("Published")
+                .persistent(true)
+                .send(&request)?;
+        }
+        Ok(next.run(request).await)
+    }
+
+    let app = common::app([Panel::new("admin")
+        .middleware(publish)
+        .notification_duration(8500)
+        .pages(pages())]);
+    let redirect = app.get("/admin").header("x-publish", "1").await;
+    redirect.assert_redirect_to("/admin/dashboard");
+    let page = app
+        .get("/admin/dashboard")
+        .header("x-inertia", "true")
+        .with_cookies_from(&redirect)
+        .await;
+    page.assert_ok()
+        .assert_json_path("props.panel.notifications.duration", 8500)
+        .assert_json_path(
+            "flash.filamentNotifications.0",
+            json!({"id":"post", "title":"Published", "persistent":true}),
+        );
+    app.get("/admin/dashboard")
+        .header("x-inertia", "true")
+        .with_cookies_from(&page)
+        .await
+        .assert_ok()
+        .assert_json_missing_path("flash.filamentNotifications");
 }
 
 #[laravel::test]
@@ -602,4 +700,68 @@ async fn each_navigation_groups_call_adds_to_the_registered_groups() {
             ] },
         ]),
     );
+}
+
+#[laravel::test]
+async fn pages_get_their_error_notifications_by_status_code_outside_debug_mode() {
+    let app = common::configure([
+        Panel::new("admin")
+            .register_error_notification("An error occurred", |_: Context| async {
+                Ok("Please try again.".to_owned())
+            })
+            .register_error_notification_for(404, "Record not found", "It may have been deleted.")
+            .hidden_error_notification(403)
+            .disabled_error_notification(503)
+            .pages([
+                Page::new("dashboard"),
+                Page::new("reports")
+                    .register_error_notification_for(404, "Report missing", "")
+                    .disabled_error_notification(403),
+                Page::new("audit").error_notifications(false),
+            ]),
+        Panel::new("office").error_notifications(false),
+    ])
+    .with_env("APP_DEBUG", "false")
+    .create();
+    let visit = async |url: &str| app.get(url).header("x-inertia", "true").await;
+
+    visit("/admin/dashboard").await.assert_json_path(
+        "props.page.errorNotifications",
+        json!({
+            "": {"title": "An error occurred", "body": "Please try again."},
+            "403": {"hidden": true},
+            "404": {"title": "Record not found", "body": "It may have been deleted."},
+            "419": {"title": "This page has expired", "body": "Reload the page to continue."},
+            "503": {"disabled": true},
+        }),
+    );
+    visit("/admin/reports")
+        .await
+        .assert_json_path(
+            "props.page.errorNotifications.404",
+            json!({"title": "Report missing"}),
+        )
+        .assert_json_path(
+            "props.page.errorNotifications.403",
+            json!({"disabled": true}),
+        )
+        .assert_json_path(
+            "props.page.errorNotifications.503",
+            json!({"disabled": true}),
+        );
+    visit("/admin/audit")
+        .await
+        .assert_json_missing_path("props.page.errorNotifications");
+    visit("/office/dashboard")
+        .await
+        .assert_json_missing_path("props.page.errorNotifications");
+}
+
+#[laravel::test]
+async fn debug_mode_leaves_out_error_notifications() {
+    common::app([Panel::new("admin")])
+        .get("/admin/dashboard")
+        .header("x-inertia", "true")
+        .await
+        .assert_json_missing_path("props.page.errorNotifications");
 }

@@ -308,6 +308,7 @@
                                             "schema": [
                                                 {
                                                     "key": "settings.visit",
+                                                    "grow": false,
                                                     "type": "button",
                                                     "props": {
                                                         "$etc": true,

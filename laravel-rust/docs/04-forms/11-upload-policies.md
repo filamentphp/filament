@@ -226,6 +226,8 @@ Schedule cleanup of `filament-uploads/` by age, allowing for the longest lifetim
 
 On S3, add two lifecycle rules limited to the `filament-uploads/` prefix: expire objects after two days, including noncurrent versions, and delete incomplete multipart uploads after one day. Keep permanent files outside this prefix.
 
+If your disk has a prefix such as `staging`, apply both rules to `staging/filament-uploads/` instead.
+
 ## Uploading directly to S3
 
 To let the browser upload directly to a private S3 disk, use `temporary_disk()` with an S3 disk and `direct(true)`:
@@ -239,6 +241,8 @@ Upload::new("documents")
 ```
 
 Add `s3` to the `features` of your `filament-laravel` dependency, block public access to the bucket and configure CORS for your application's origin and `PUT`. Laravel Rust sends no per-object ACL, so the bucket's settings alone control access. Filament still reads each file to check it.
+
+Direct uploads, including chunks, use the temporary disk's server-side encryption and storage class. Allow `x-amz-server-side-encryption*` and `x-amz-storage-class` in your CORS policy if you configure these settings. If you use AWS KMS, grant the application `kms:GenerateDataKey` and `kms:Decrypt` on the key.
 
 ## Uploading in chunks
 

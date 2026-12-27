@@ -6,6 +6,70 @@ title: Layouts
 
 Schemas arrange their components in a responsive grid. You may set the [columns](#grid-system) of a component, how many columns each child [spans](#grid-column-spans), and the [spacing](#controlling-spacing-between-components) between them.
 
+## Arranging content with flex
+
+Use `Flex` to arrange ordinary schema components in a row. Children grow to share the available space by default:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+schemas.NewFlex([]filament.Component{
+	forms.NewTextInput("name"),
+	forms.NewTextInput("email"),
+}).
+	From(filament.BreakpointMd).
+	AlignBetween().
+	VerticallyAlignCenter()
+```
+
+`From()` stacks children below the chosen breakpoint and arranges them in a row from that width. It accepts `filament.BreakpointDefault`, `BreakpointSm` (40rem), `BreakpointMd` (48rem), `BreakpointLg` (64rem), `BreakpointXl` (80rem) and `BreakpointTwoXl` (96rem). `WithoutFrom()` restores `BreakpointDefault`, a row at every width.
+
+Callbacks return `filament.Breakpoint`, and browser expressions use `Expression[filament.Breakpoint]`. Use the named constants for fixed values and expression results. Values converted with `filament.Breakpoint(value)` are still checked when rendered, including unused expression branches.
+
+<DynamicSetting language="go" methods="From()" expressions="browser" />
+
+Flex accepts a `*filament.Schema` or a schema callback, and reuses `Gap(false)` and `Dense(true)` for spacing. Its immediate children do not use grid columns or spans; each child's own schema may still use a grid.
+
+The layout keeps schema order in both directions, including right-to-left pages, and never creates a form. Child state paths, visibility, validation and server methods work as they do in other layouts.
+
+### Aligning flex children
+
+Use `Alignment()` with a `filament.Alignment`, or the shortcuts `AlignStart()`, `AlignCenter()`, `AlignEnd()`, `AlignBetween()`, `AlignJustify()`, `AlignLeft()` and `AlignRight()`. Use `VerticalAlignment()` with a `filament.VerticalAlignment`, or `VerticallyAlignStart()`, `VerticallyAlignCenter()` and `VerticallyAlignEnd()`.
+
+Both default to `start`. `AlignStart()` and `VerticallyAlignStart()` restore those defaults, replacing any earlier callback or expression.
+
+`Left` aliases `Start`, `Right` aliases `End`, and `Justify` aliases `Between`. Alignments apply while the layout is horizontal; stacked children use the available width.
+
+<DynamicSetting language="go" methods="Alignment() VerticalAlignment()" expressions="browser" />
+
+### Preventing a child from growing
+
+Use `Grow(false)` on a child to keep its intrinsic width instead of sharing the available space:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+schemas.NewFlex([]filament.Component{
+	forms.NewTextInput("name"),
+	schemas.NewText("Required for invitations").
+		Grow(false),
+})
+```
+
+Actions and action groups keep their natural width by default; use `Grow(true)` to let one share the available space.
+
+`Grow()` is available on fields, entries, forms, actions and custom components using the shared bases. `Grow(true)` enables growth explicitly; `WithoutGrow()` removes the override and restores the parent's default. Growth does not change grid column spans outside a flex layout.
+
+<DynamicSetting language="go" methods="Grow()" expressions="browser" />
+
 ## Centering a schema
 
 Use `Center` to center a schema horizontally and vertically in the available space. By default, the schema uses the available width. You may limit it with `MaxWidth()`:

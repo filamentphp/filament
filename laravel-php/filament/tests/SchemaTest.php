@@ -2,6 +2,8 @@
 
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
+use Filament\Alignment;
+use Filament\Breakpoint;
 use Filament\Color;
 use Filament\Context;
 use Filament\Expression;
@@ -9,15 +11,21 @@ use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\FormState;
 use Filament\Forms\Get;
 use Filament\Forms\Set;
+use Filament\IconSize;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Schema;
 use Filament\Schemas\Components\Button;
+use Filament\Schemas\Components\Callout;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\EmptyState;
+use Filament\Schemas\Components\Flex;
+use Filament\Schemas\Components\Icon;
+use Filament\Schemas\Components\Image;
 use Filament\Schemas\Components\Modal;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
@@ -65,6 +73,73 @@ it('renders nested components through the public extension API with absolute key
             ['type' => 'text', 'props' => ['content' => 'Outside', 'color' => 'gray', 'size' => null, 'weight' => null, 'badge' => false]],
         ]);
 });
+
+it('replaces image settings and sends browser expressions through the public component API', function (): void {
+    $avatar = Expression::state('mode')->is('avatar');
+
+    Panel::make('admin')->pages([
+        Page::make('images')->content([
+            Image::make('/old.png', 'Old')->url('/banner.png')->alt('Banner')
+                ->imageSize(72)->imageWidth(null)->imageHeight(null)
+                ->circular()->circular(false)->tooltip('Old')->tooltip(null),
+            Form::make('settings')->schema([
+                TextInput::make('mode')->default('banner'),
+                Image::make('/preview.png', Expression::when($avatar, then: '', otherwise: 'Preview'))
+                    ->imageWidth(Expression::when($avatar, then: 72, otherwise: '50%'))
+                    ->imageHeight(Expression::when($avatar, then: 72, otherwise: null))
+                    ->circular($avatar),
+            ]),
+        ]),
+    ])->register();
+
+    $this->get('/admin/images', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.props', [
+            'url' => '/banner.png', 'alt' => 'Banner', 'imageWidth' => null,
+            'imageHeight' => '8rem', 'alignment' => 'start', 'tooltip' => null, 'circular' => false,
+        ])
+        ->assertJsonPath('props.page.schema.1.schema.1.props.alt', 'Preview')
+        ->assertJsonPath('props.page.schema.1.schema.1.props.imageWidth', '50%')
+        ->assertJsonPath('props.page.schema.1.schema.1.props.imageHeight', '8rem')
+        ->assertJsonPath('props.page.schema.1.schema.1.expressions.alt', [
+            'if' => [['eq' => [['state' => 'mode'], ['value' => 'avatar']]], ['value' => ''], ['value' => 'Preview']],
+        ]);
+});
+
+it('honors conditions on image alignment shortcuts and replaces them with `alignment()`', function (string $shortcut, string $alignment): void {
+    Panel::make('admin')->pages([
+        Page::make('images')->content([
+            Image::make('/office.png', 'Office')->alignRight()->{$shortcut}(false),
+            Image::make('/office.png', 'Office')->{$shortcut}(static fn (Request $request): bool => $request->header('X-Align') === 'yes'),
+            Image::make('/office.png', 'Office')->{$shortcut}(static fn (): never => throw new RuntimeException('Replaced condition ran'))->alignment(Alignment::End),
+        ]),
+    ])->register();
+
+    $this->get('/admin/images', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.props.alignment', 'start')
+        ->assertJsonPath('props.page.schema.1.props.alignment', 'start')
+        ->assertJsonPath('props.page.schema.2.props.alignment', 'end');
+
+    $this->get('/admin/images', ['X-Inertia' => 'true', 'X-Align' => 'yes'])->assertOk()
+        ->assertJsonPath('props.page.schema.1.props.alignment', $alignment);
+})->with([
+    ['alignStart', 'start'], ['alignCenter', 'center'], ['alignEnd', 'end'],
+    ['alignLeft', 'left'], ['alignRight', 'right'],
+]);
+
+it('rejects invalid image text from callbacks and inactive expression branches', function (string $setting, bool $expression): void {
+    $this->withoutExceptionHandling();
+
+    $value = $expression
+        ? Expression::when(Expression::value(true)->is(true), then: 'Valid text', otherwise: false)
+        : static fn (): array => ['not text'];
+
+    Panel::make('admin')->pages([
+        Page::make('images')->content([Image::make('/office.png', 'Office')->{$setting}($value)]),
+    ])->register();
+
+    expect(fn () => $this->get('/admin/images', ['X-Inertia' => 'true']))
+        ->toThrow(LogicException::class, "The image {$setting} must be a string");
+})->with(['url', 'alt', 'tooltip'])->with([false, true]);
 
 it('resolves callbacks per request and sends no hidden content or children', function (): void {
     Panel::make('admin')->pages([
@@ -137,7 +212,9 @@ it('scopes a custom display schema to each subject without exposing source keys 
 it('refreshes custom display rows from the visible collection after a structural change', function (string $path): void {
     $directory = new class($path) extends StatusCard implements HasDisplayItems
     {
-        public function __construct(protected string $path) {}
+        public function __construct(
+            protected string $path,
+        ) {}
 
         public function getItemType(): string
         {
@@ -351,6 +428,29 @@ it('includes rejected `Text` styling values in errors', function (string $settin
         ->toThrow(LogicException::class, sprintf('Unsupported %s [%s].', $setting === 'weight' ? 'font weight' : "text {$setting}", var_export($value, true)));
 })->with([['color', 'bad name'], ['size', 'huge'], ['weight', 'heavy']])->with(['fixed', 'callback', 'expression']);
 
+it('restores standalone icon defaults for callbacks and browser expressions', function (): void {
+    Panel::make('admin')->pages([Page::make('dashboard')->content([
+        Icon::make('brand-mark')->color('danger')->color(static fn () => null)->size(IconSize::Large)->size('')->tooltip('Old')->tooltip(null),
+        Icon::make('brand-mark')->color(Expression::when(Expression::all(), then: 'success', otherwise: null))
+            ->size(Expression::when(Expression::all(), then: 'xl', otherwise: '')),
+    ])])->register();
+
+    $this->get('/admin/dashboard', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.props', ['icon' => 'brand-mark', 'color' => 'primary', 'size' => null])
+        ->assertJsonPath('props.page.schema.1.expressions.color.if.2.value', 'primary')
+        ->assertJsonPath('props.page.schema.1.expressions.size.if.2.value', null);
+});
+
+it('rejects unsupported standalone icon sizes even in inactive branches', function (): void {
+    Panel::make('admin')->pages([Page::make('dashboard')->content([
+        Icon::make('brand-mark')->size(Expression::when(Expression::all(), then: '2xl', otherwise: '3xl')),
+    ])])->register();
+    $this->withoutExceptionHandling();
+
+    expect(fn () => $this->get('/admin/dashboard', ['X-Inertia' => 'true']))
+        ->toThrow(LogicException::class, "Unsupported icon size ['3xl'].");
+});
+
 it('rejects section icon sizes the icon cannot draw', function (): void {
     Panel::make('admin')->pages([
         Page::make('dashboard')->content([Section::make('Billing')->icon('heroicon-credit-card')->iconSize(Expression::when(Expression::value(true)->is(true), then: 'lg', otherwise: '2xl'))]),
@@ -361,12 +461,55 @@ it('rejects section icon sizes the icon cannot draw', function (): void {
         ->toThrow(LogicException::class, "Unsupported section icon size ['2xl'].");
 });
 
-it('requires a key to persist whether a section is collapsed', function (): void {
-    expect(fn () => Schema::validate([Section::make('Billing')->collapsible()->persistCollapsed()]))
-        ->toThrow(LogicException::class, 'A section needs a key() to persist whether it is collapsed.');
+it('requires a key or a fixed heading to persist whether a section is collapsed', function (): void {
+    expect(fn () => Schema::validate([Section::make(static fn (): string => 'Billing')->collapsible()->persistCollapsed()]))
+        ->toThrow(LogicException::class, 'A section needs a key() or a fixed heading to persist whether it is collapsed.');
 
-    Schema::validate([Section::make('Billing')->key('billing')->collapsible()->persistCollapsed()]);
-    Schema::validate([Section::make('Billing')->persistCollapsed()->persistCollapsed(false)]);
+    expect(fn () => Schema::validate([Section::make()->collapsible()->persistCollapsed()]))
+        ->toThrow(LogicException::class, 'A section needs a key() or a fixed heading to persist whether it is collapsed.');
+
+    Schema::validate([Section::make('Billing')->collapsible()->persistCollapsed()]);
+    Schema::validate([Section::make(Expression::when(Expression::state('draft')->isFilled(), then: 'Draft', otherwise: 'Billing'))->key('billing')->collapsible()->persistCollapsed()]);
+    Schema::validate([Section::make()->persistCollapsed()->persistCollapsed(false)]);
+});
+
+it('infers a section key from a fixed heading only when the section needs one', function (): void {
+    expect(Section::make('Rate limiting')->schema([Text::make('Plain')])->getKey())->toBeNull()
+        ->and(Section::make('Rate limiting')->persistCollapsed()->getKey())->toBe('rate-limiting::section')
+        ->and(Section::make('Rate limiting')->persistCollapsed()->persistCollapsed(false)->getKey())->toBeNull()
+        ->and(Section::make('Billing')->statePath('settings')->footer('Prices exclude tax.')->getKey())->toBe('billing::settings::section')
+        ->and(Section::make('Billing')->footer('Prices exclude tax.')->footer(null)->getKey())->toBeNull()
+        ->and(Section::make('Activity')->lazyLoaded()->getKey())->toBe('activity::section')
+        ->and(Section::make('Activity')->schema(Schema::make()->lazyLoaded()->components(['Recent']))->getKey())->toBe('activity::section')
+        ->and(Section::make('Sales')->poll('10s')->getKey())->toBe('sales::section')
+        ->and(Section::make('Sales')->realtime()->getKey())->toBe('sales::section')
+        ->and(Section::make('Tools')->methods(['lookup' => Method::make(static fn (): string => 'Found')])->getKey())->toBe('tools::section')
+        ->and(Section::make('Billing')->key('billing')->persistCollapsed()->getKey())->toBe('billing')
+        ->and(Section::make('Billing')->key('billing')->key(null)->persistCollapsed()->getKey())->toBe('billing::section')
+        ->and(Section::make(static fn (): string => 'Billing')->persistCollapsed()->getKey())->toBeNull()
+        ->and(Section::make(Expression::when(Expression::state('draft')->isFilled(), then: 'Draft', otherwise: 'Billing'))->persistCollapsed()->getKey())->toBeNull()
+        ->and(Section::make('!!!')->persistCollapsed()->getKey())->toBeNull()
+        ->and(Section::make()->persistCollapsed()->getKey())->toBeNull();
+});
+
+it('addresses the content of a section by the key inferred from its heading', function (): void {
+    Panel::make('admin')->pages([
+        Page::make('dashboard')->content([
+            Section::make('Rate limiting')->schema([Text::make('Plain')->key('plain')]),
+            Section::make('Billing')->afterHeader([Text::make('Summary')->key('summary')])->schema([Text::make('Total')->key('total')]),
+            Section::make('Shipping')->afterHeader([Text::make('Summary')->key('summary')]),
+        ]),
+    ])->register();
+
+    $this->get('/admin/dashboard', ['X-Inertia' => 'true'])
+        ->assertOk()
+        ->assertJsonMissingPath('props.page.schema.0.key')
+        ->assertJsonPath('props.page.schema.0.schema.0.key', 'plain')
+        ->assertJsonPath('props.page.schema.1.key', 'billing::section')
+        ->assertJsonPath('props.page.schema.1.schema.0.key', 'billing::section.afterHeader')
+        ->assertJsonPath('props.page.schema.1.schema.0.schema.0.key', 'billing::section.afterHeader.summary')
+        ->assertJsonPath('props.page.schema.1.schema.1.key', 'billing::section.total')
+        ->assertJsonPath('props.page.schema.2.schema.0.schema.0.key', 'shipping::section.afterHeader.summary');
 });
 
 it('rejects duplicate static keys without running request callbacks', function (): void {
@@ -473,7 +616,7 @@ it('overrides only the configured child layout settings regardless of `schema()`
 });
 
 it('rejects child layout settings on components without children', function (): void {
-    foreach ([Text::make('Title'), EmptyState::make('No results'), TextInput::make('name'), Select::make('country')] as $component) {
+    foreach ([Text::make('Title'), EmptyState::make('No results'), Callout::make('Note'), TextInput::make('name'), Select::make('country')] as $component) {
         expect(fn () => $component->columns(2))->toThrow(LogicException::class);
         expect(fn () => $component->dense())->toThrow(LogicException::class);
         expect(fn () => $component->schema(Schema::make()->columns(2)))->toThrow(LogicException::class);
@@ -494,15 +637,87 @@ it('allows `full` only on spans', function (): void {
     expect(fn () => Schema::make()->columns(['md' => 'full']))->toThrow(LogicException::class);
 });
 
+it('isolates `grow()` callback writes from other presentation settings', function (): void {
+    Panel::make('admin')->pages([Page::make('profile')->content([
+        Form::make('edit')->schema([
+            Section::make('Details')->statePath('details')->schema([
+                TextInput::make('name')->default('Ada'),
+                TextInput::make('city')->default('York'),
+                TextInput::make('role')->default('member'),
+                Text::make(static fn (Get $get): string => $get('name') . ' / ' . $get('city') . ' / ' . $get('role'))
+                    ->grow(static function (Context $context, Set $set, FormState $formState): bool {
+                        $context->set('name', 'Grace');
+                        $set('city', 'London');
+                        $formState->set('details.role', 'owner');
+
+                        return true;
+                    }),
+            ]),
+        ]),
+    ])])->register();
+
+    $this->get('/admin/profile', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.schema.0.schema.3.grow', true)
+        ->assertJsonPath('props.page.schema.0.schema.0.schema.3.props.content', 'Ada / York / member')
+        ->assertJsonPath('props.page.schema.0.props.state', ['details.name' => 'Ada', 'details.city' => 'York', 'details.role' => 'member']);
+});
+
+it('accepts breakpoint enums and strings in `Flex::from()` and its callbacks', function (Breakpoint $breakpoint, string $expected): void {
+    $nodes = Schema::render([
+        Flex::make()->from($breakpoint),
+        Flex::make()->from($expected),
+        Flex::make()->from(static fn (): Breakpoint => $breakpoint),
+        Flex::make()->from(static fn (): string => $expected),
+    ], new Context(Request::create('/')));
+
+    foreach ($nodes as $node) {
+        expect(((array) $node['props'])['from'])->toBe($expected);
+    }
+})->with([
+    [Breakpoint::Default, 'default'],
+    [Breakpoint::Sm, 'sm'],
+    [Breakpoint::Md, 'md'],
+    [Breakpoint::Lg, 'lg'],
+    [Breakpoint::Xl, 'xl'],
+    [Breakpoint::TwoXl, '2xl'],
+]);
+
+it('replaces dynamic `Flex` settings and restores their defaults with `null`', function (): void {
+    $unused = static fn (): never => throw new RuntimeException('Replaced callback ran');
+    $node = Schema::render([
+        Flex::make(static fn (): array => [Text::make('Profile')->grow($unused)->grow(null)])
+            ->from(Breakpoint::Xl)->from($unused)->from(null)
+            ->alignment($unused)->alignEnd(false)
+            ->verticalAlignment($unused)->verticallyAlignCenter(false),
+    ], new Context(Request::create('/')))[0];
+
+    expect((array) $node['props'])->toBe(['from' => 'default', 'alignment' => 'start', 'verticalAlignment' => 'start'])
+        ->and($node['schema'][0])->not->toHaveKey('grow');
+});
+
+it('rejects unsupported `Flex` expression results even in dormant branches', function (string $method, string $invalid, string $valid): void {
+    $component = Flex::make()->{$method}(Expression::when(Expression::state('mode')->is('never'), then: $invalid, otherwise: $valid));
+
+    expect(fn () => Schema::render([$component], new Context(Request::create('/'))))
+        ->toThrow(LogicException::class, 'Unsupported flex');
+})->with([
+    ['from', 'xs', 'md'],
+    ['alignment', 'middle', 'start'],
+    ['verticalAlignment', 'between', 'end'],
+]);
+
 it('checks fixed slot keys without evaluating callbacks and injects the owning component', function (): void {
     $section = Section::make('Billing')->key('billing')
         ->afterHeader(static fn (): never => throw new RuntimeException('Replaced slot evaluated'))
         ->afterHeader([Text::make('Summary')->key('summary')])
         ->footer(static fn (Section $component): array => [Text::make($component->getKey())]);
     Schema::validate([$section]);
-    Panel::make('admin')->pages([Page::make('dashboard')->content([$section])])->register();
+    Panel::make('admin')->pages([Page::make('dashboard')->content([
+        $section,
+        (clone $section)->key('shipping'),
+    ])])->register();
     $this->get('/admin/dashboard', ['X-Inertia' => 'true'])->assertOk()
-        ->assertJsonPath('props.page.schema.0.schema.1.schema.0.props.content', 'billing');
+        ->assertJsonPath('props.page.schema.*.schema.1.schema.0.props.content', ['billing', 'shipping']);
 
     expect(fn () => Schema::validate([
         Section::make('Billing')->key('billing')->afterHeader([
@@ -539,14 +754,46 @@ it('rejects children and schema callbacks on text without evaluating them', func
     }
 });
 
-it('only accepts components in the footer of an empty state', function (): void {
+it('only accepts components in the slots of an empty state or a callout', function (Component $component, array $slots): void {
     $fields = [TextInput::make('note')->required()];
-    $state = EmptyState::make('No results');
 
-    expect(fn () => $state->schema($fields))->toThrow(LogicException::class)
-        ->and(fn () => $state->schema(static fn (): never => throw new RuntimeException('Leaf schema evaluated')))->toThrow(LogicException::class)
-        ->and(fn () => $state->slot('header', $fields))->toThrow(LogicException::class)
-        ->and($state->slot('footer', $fields)->getSlots()[0]->getSchema()->getComponents())->toBe($fields);
+    expect(fn () => $component->schema($fields))->toThrow(LogicException::class)
+        ->and(fn () => $component->schema(static fn (): never => throw new RuntimeException('Leaf schema evaluated')))->toThrow(LogicException::class)
+        ->and(fn () => $component->slot('header', $fields))->toThrow(LogicException::class);
+
+    foreach ($slots as $slot) {
+        expect((clone $component)->slot($slot, $fields)->getSlots()[0]->getSchema()->getComponents())->toBe($fields);
+    }
+})->with([
+    'empty state' => [fn (): EmptyState => EmptyState::make('No results'), ['footer']],
+    'callout' => [fn (): Callout => Callout::make('Note'), ['footer', 'controls']],
+]);
+
+it('isolates `Callout` footer alignment and action configuration callbacks from each other', function (): void {
+    $context = new Context(Request::create('/'), new FormState(['name' => 'Ada']));
+    $edit = static function (Get $get, Set $set): Action {
+        $name = $get('name');
+        $set('name', 'Grace');
+
+        return Action::make('edit')->label("Edit {$name}")->url('/edit');
+    };
+    $view = static fn (Get $get): Action => Action::make('view')->label("View {$get('name')}")->url('/view');
+
+    $nodes = Schema::render([
+        Callout::make('Profile')
+            ->footerActionsAlignment(static function (Set $set): Alignment {
+                $set('name', 'Ben');
+
+                return Alignment::End;
+            })
+            ->actions([$edit])
+            ->footerActions([$view])
+            ->controlActions([$edit, $view]),
+    ], $context);
+
+    expect(data_get($nodes, '0.schema.0.schemaLayout.alignment'))->toBe('end')
+        ->and(data_get($nodes, '0.schema.*.schema.*.props.label'))->toBe(['Edit Ada', 'View Ada', 'Edit Ada', 'View Ada'])
+        ->and($context->get('name'))->toBe('Ada');
 });
 
 it('renders action triggers and executes their own actions without a form', function (): void {
@@ -1611,6 +1858,25 @@ it('serializes initialized surface forms and compiles scoped opening bindings wi
         ->assertJsonPath('props.page.schema.0.schema.0.schema.1.surfaces.modal.content.fill.editor.note', ['value' => null])
         ->assertJsonPath('props.page.schema.0.schema.0.schema.1.surfaces.modal.content.schema.0.props.state', ['name' => 'BASELINE', 'note' => 'baseline note', 'other' => 'untouched']);
     expect($fills)->toBe(1);
+});
+
+it('renders only the lazy branches needed by modal opening bindings', function (): void {
+    Panel::make('admin')->pages([Page::make('dashboard')->content([
+        Action::make('edit')->modal(Modal::make()->lazy(false)
+            ->fill(['details.editor' => ['name' => 'Owner']])
+            ->schema([
+                Section::make('Details')->key('details')->schema(Schema::make()->lazyLoaded()->components([
+                    Form::make('editor')->schema([
+                        Section::make('Member')->key('member')->schema(Schema::make()->lazyLoaded()->components([TextInput::make('name')])),
+                        Section::make('Extra')->key('extra')->schema(Schema::make()->lazyLoaded()->components([TextInput::make('note')])),
+                    ]),
+                ])),
+            ])),
+    ])])->register();
+
+    $this->get('/admin/dashboard', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.surfaces.modal.content.schema.0.schema.0.schema.0.schema.0.props.name', 'name')
+        ->assertJsonPath('props.page.schema.0.surfaces.modal.content.schema.0.schema.0.schema.1.lazyLoaded.target', 'schema');
 });
 
 it('rejects unavailable protected structural and identity opening targets', function (string $form, string $path): void {

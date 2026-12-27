@@ -9,6 +9,8 @@ pub struct Project {
     pub organization_id: Option<u64>,
     pub owner: String,
     pub name: String,
+    #[default]
+    pub follow_up: String,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 

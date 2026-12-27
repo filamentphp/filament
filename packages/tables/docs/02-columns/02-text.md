@@ -284,6 +284,8 @@ This is useful if you want to set a default timezone for all text columns in you
 
 > [!WARNING]
 > Filament's default timezone will only apply when the column stores a time. If the column stores a date only (`date()` instead of `dateTime()`), the timezone will not be applied. This is to prevent timezone shifts when storing dates without times.
+>
+> Times formatted with `time()` or `isoTime()` are converted too. If the column stores times that should be displayed exactly as stored, such as opening hours, pass the app's timezone to `timezone()` instead: `->timezone(config('app.timezone'))`.
 
 ### Number formatting
 

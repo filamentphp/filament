@@ -222,15 +222,19 @@ test('`TextEntry` clamps long values without clipping the copy confirmation or n
                     parseFloat(getComputedStyle(element).lineHeight),
             )
     expect(await lines('Description')).toBe(2)
-    await expect(page.getByRole('status').first()).toBeInViewport({ ratio: 1 })
+    await expect(page.getByRole('tooltip')).toBeInViewport({ ratio: 1 })
     expect(await lines('Notes')).toBe(1)
     expect(await lines('Details')).toBe(3)
     expect(await lines('Orders')).toBe(1)
     expect(await lines('Returns')).toBe(1)
     await page.keyboard.press('Tab')
-    await expect(page.getByRole('tooltip')).toHaveText(description)
+    await expect(
+        page.getByRole('tooltip').filter({ hasText: description }),
+    ).toBeVisible()
     await page.getByRole('button', { name: 'Copy Product 11' }).press('Enter')
-    await expect(page.getByRole('status').last()).toBeInViewport({ ratio: 1 })
+    await expect(
+        page.getByRole('tooltip').filter({ hasText: 'Copied' }).last(),
+    ).toBeInViewport({ ratio: 1 })
 })
 
 test('`TextEntry` anchors copy feedback above the value', async (context) => {
@@ -241,7 +245,7 @@ test('`TextEntry` anchors copy feedback above the value', async (context) => {
     const button = page.getByRole('button', { name: 'Copy INV-123' })
     await button.click()
     // The HTTP fixture has no clipboard access.
-    const feedback = page.getByRole('status')
+    const feedback = page.getByRole('tooltip')
     await expect(feedback).toContainText('Could not copy')
     for (const direction of ['ltr', 'rtl']) {
         await page.evaluate(
@@ -254,6 +258,14 @@ test('`TextEntry` anchors copy feedback above the value', async (context) => {
             (await button.boundingBox()).y,
         )
     }
+    // The failure message never clears by itself, so it must still close like any tooltip.
+    await button.press('Escape')
+    await expect(feedback).toBeHidden()
+    await button.click()
+    await expect(feedback).toContainText('Could not copy')
+    await button.blur()
+    await page.mouse.move(0, 0)
+    await expect(feedback).toBeHidden()
 })
 
 test('`TextEntry` keeps physical alignment in RTL for text and badge lists', async (context) => {
@@ -1028,6 +1040,29 @@ test('entries show hints, helper text and an empty tooltip, and an action runs f
                 },
             ],
         },
+        {
+            ...entry('Summary', '## Launch\n\n- Ship\n- Review', {
+                markdown: true,
+                tooltip: 'Edit the summary',
+            }),
+            schema: [
+                {
+                    type: 'slot',
+                    key: 'summary.@action',
+                    props: { slot: 'action' },
+                    schema: [button('summary.@action.edit', 'Edit')],
+                },
+            ],
+        },
+        entry('Agenda', '## Kickoff\n\n- Plan', {
+            markdown: true,
+            copyable: true,
+        }),
+        entry('Brief', '## Brief\n\n- One', {
+            markdown: true,
+            url: '/brief',
+            wrap: false,
+        }),
         entry('Nickname', null, {
             placeholder: 'None',
             tooltip: 'Not shown',
@@ -1077,6 +1112,45 @@ test('entries show hints, helper text and an empty tooltip, and an action runs f
     await editors.getByRole('button', { name: 'Sam' }).click()
     assert.equal((await edit).postDataJSON().component, 'editors.@action.edit')
 
+    // A button covers rich content instead of wrapping it, so its heading and list stay readable.
+    const summary = page.getByRole('group', { name: 'Summary' })
+    const summaryButton = summary.getByRole('button', {
+        name: 'Launch Ship Review',
+    })
+    await expect(summaryButton.locator('h2, ul')).toHaveCount(0)
+    await expect(summary.getByRole('heading', { name: 'Launch' })).toBeVisible()
+    await expect(summary.getByRole('listitem')).toHaveText(['Ship', 'Review'])
+    await summaryButton.focus()
+    await expect(summaryButton).toHaveAccessibleDescription('Edit the summary')
+    const summaryRun = page.waitForRequest(
+        (request) => request.method() === 'POST',
+    )
+    await summaryButton.click()
+    assert.equal(
+        (await summaryRun).postDataJSON().component,
+        'summary.@action.edit',
+    )
+    const agenda = page.getByRole('group', { name: 'Agenda' })
+    await expect(
+        agenda.getByRole('button', { name: 'Copy Kickoff Plan' }).locator('h2'),
+    ).toHaveCount(0)
+    await expect(agenda.getByRole('heading', { name: 'Kickoff' })).toBeVisible()
+    // Truncated content clips itself, so the covering link's focus ring stays visible.
+    const brief = page.getByRole('group', { name: 'Brief' })
+    await expect(brief.getByRole('link', { name: 'Brief One' })).toBeVisible()
+    assert.equal(
+        await brief
+            .locator('.fi-in-entry-value-ctn')
+            .evaluate((element) => getComputedStyle(element).overflow),
+        'visible',
+    )
+    assert.equal(
+        await brief
+            .locator('.fi-in-entry-value')
+            .evaluate((element) => getComputedStyle(element).overflow),
+        'hidden',
+    )
+
     const nickname = page
         .getByRole('group', { name: 'Nickname' })
         .getByText('None')
@@ -1089,4 +1163,165 @@ test('entries show hints, helper text and an empty tooltip, and an action runs f
         .getByText('None')
     await middleName.hover()
     await expect(page.getByRole('tooltip')).toHaveCount(0)
+})
+
+test('`KeyValueEntry` pairs each value with its key as plain text, keeping zero and false', async (context) => {
+    const keyValue = (label, rows, settings = {}) => ({
+        type: 'key-value-entry',
+        props: {
+            ...entry(label, null).props,
+            keyLabel: 'Key',
+            valueLabel: 'Value',
+            placeholder: 'No entries',
+            rows,
+            ...settings,
+        },
+    })
+    const page = await renderEntries(context, [
+        keyValue('Metadata', [
+            { key: '2', value: '<b>bold</b>' },
+            { key: '<i>1</i>', value: 0 },
+            { key: 'archived', value: false },
+            { key: 'notes', value: null },
+        ]),
+        keyValue('Settings', [{ key: 'theme', value: 'dark' }], {
+            keyLabel: 'Setting',
+            url: '/settings',
+            tooltip: 'Open settings',
+            inlineLabel: true,
+        }),
+        {
+            ...keyValue('Options', [{ key: 'size', value: 'large' }], {
+                tooltip: 'Edit options',
+            }),
+            schema: [
+                {
+                    type: 'slot',
+                    key: 'options.@action',
+                    props: { slot: 'action' },
+                    schema: [
+                        {
+                            type: 'button',
+                            key: 'options.@action.edit',
+                            props: {
+                                label: 'Edit',
+                                disabled: false,
+                                trigger: 'button',
+                                url: null,
+                                action: { method: 'action', writing: false },
+                            },
+                        },
+                    ],
+                },
+            ],
+        },
+        keyValue('Notes', [{ key: 'status', value: 'pinned' }], {
+            tooltip: 'Saved by editors',
+        }),
+        keyValue('Empty', []),
+    ])
+    const metadata = page.getByRole('table', { name: 'Metadata' })
+    await expect(metadata.getByRole('columnheader')).toHaveText([
+        'Key',
+        'Value',
+    ])
+    await expect(metadata.getByRole('rowheader')).toHaveText([
+        '2',
+        '<i>1</i>',
+        'archived',
+        'notes',
+    ])
+    await expect(metadata.getByRole('cell')).toHaveText([
+        '<b>bold</b>',
+        '0',
+        'false',
+        '',
+    ])
+    await expect(metadata.locator('b, i')).toHaveCount(0)
+    // The link and the action cover the table instead of wrapping it, so the table keeps its rows and headers.
+    const settings = page.getByRole('link', { name: 'Settings' })
+    await expect(settings).toHaveAttribute('href', '/settings')
+    await expect(settings.locator('table')).toHaveCount(0)
+    await settings.focus()
+    await expect(settings).toHaveAccessibleDescription('Open settings')
+    const settingsTable = page.getByRole('table', { name: 'Settings' })
+    await expect(
+        settingsTable.getByRole('columnheader', { name: 'Setting' }),
+    ).toBeVisible()
+    assert.deepEqual(
+        await settings.boundingBox(),
+        await settingsTable.boundingBox(),
+    )
+    const options = page.getByRole('button', { name: 'Options' })
+    await expect(options.locator('table')).toHaveCount(0)
+    await expect(
+        page.getByRole('table', { name: 'Options' }).getByRole('rowheader'),
+    ).toHaveText(['size'])
+    // The entry's tooltip describes the action's own button, which covers the whole table.
+    await options.focus()
+    await expect(options).toHaveAccessibleDescription('Edit options')
+    await options.hover()
+    const optionsBox = await page
+        .getByRole('table', { name: 'Options' })
+        .boundingBox()
+    const optionsTooltip = await page
+        .getByRole('tooltip', { name: 'Edit options' })
+        .boundingBox()
+    assert.ok(
+        optionsTooltip.y + optionsTooltip.height <= optionsBox.y ||
+            optionsTooltip.y >= optionsBox.y + optionsBox.height,
+    )
+    await page.mouse.move(0, 0)
+    await page.route('http://filament.test/', (route) =>
+        route.fulfill({
+            json: { result: null, outcome: 'failure', message: 'Not saved' },
+        }),
+    )
+    const run = page.waitForRequest((request) => request.method() === 'POST')
+    await options.click()
+    assert.equal((await run).postDataJSON().component, 'options.@action.edit')
+    // A failed action's message stays below the table instead of covering it.
+    const optionsTable = await page
+        .getByRole('table', { name: 'Options' })
+        .boundingBox()
+    const failure = await page.getByRole('alert').boundingBox()
+    assert.ok(failure.y >= optionsTable.y + optionsTable.height)
+    assert.deepEqual(await options.boundingBox(), optionsTable)
+
+    // A tooltip alone describes the table itself, so its text stays selectable.
+    const notes = page.getByRole('group', { name: 'Notes' })
+    await expect(notes.getByRole('table', { name: 'Notes' })).toBeVisible()
+    await expect(notes.getByRole('link')).toHaveCount(0)
+    await expect(notes.getByRole('button')).toHaveCount(0)
+    await notes.getByRole('cell', { name: 'pinned' }).click({ timeout: 2000 })
+
+    // Like a field's, an inline label stacks above the table on narrow screens.
+    const settingsLabel = page
+        .getByRole('group', { name: 'Settings' })
+        .locator('.fi-in-entry-label')
+    const labelBox = await settingsLabel.boundingBox()
+    const tableBox = await settingsTable.boundingBox()
+    assert.ok(labelBox.x + labelBox.width <= tableBox.x)
+    assert.equal(labelBox.y, tableBox.y)
+    await page.setViewportSize({ width: 390, height: 720 })
+    const narrowLabelBox = await settingsLabel.boundingBox()
+    const narrowTableBox = await settingsTable.boundingBox()
+    assert.ok(narrowLabelBox.y + narrowLabelBox.height <= narrowTableBox.y)
+    assert.equal(narrowLabelBox.x, narrowTableBox.x)
+    await expect(
+        page.getByRole('group', { name: 'Empty' }).getByText('No entries'),
+    ).toBeVisible()
+    await page.addScriptTag({ content: axe.source })
+    for (const dark of [false, true]) {
+        await page.evaluate(
+            (dark) => document.documentElement.classList.toggle('dark', dark),
+            dark,
+        )
+        assert.deepEqual(
+            await page.evaluate(async () =>
+                (await window.axe.run()).violations.map(({ id }) => id),
+            ),
+            [],
+        )
+    }
 })

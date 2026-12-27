@@ -5,13 +5,13 @@ use std::sync::Arc;
 use serde_json::Value;
 
 use super::{Presentation, subject_value};
-use crate::Context;
 use crate::forms::{DEFAULT_MAX_ITEMS_FOR_PROCESSING, Limit};
 use crate::props::{Prop, Props};
 use crate::schemas::{
     Component, CustomComponent, DisplayItem, DisplayItems, Responsive, TableColumn,
 };
 use crate::subject::Instance;
+use crate::{Attribute, Attributes, Context};
 
 /// Displays one read-only schema per item without registering fields. Use
 /// [`Repeater`](crate::forms::Repeater) for an editable collection instead.
@@ -52,6 +52,28 @@ impl RepeatableEntry {
             grid: Prop::fixed(Responsive::default()),
             table: Prop::fixed(Vec::new()),
         }
+    }
+
+    /// Selects the attribute that `case` describes by its field name, with the attribute's
+    /// label.
+    ///
+    /// # Panics
+    ///
+    /// Panics if any segment of the name or the generated label is blank.
+    #[must_use]
+    pub fn from_attribute(case: impl Attributes) -> Self {
+        let attribute = Arc::new(case.attribute());
+        let mut entry = Self::new(attribute.name());
+        super::authorize_view(&mut entry.component, &attribute);
+        entry.presentation.apply_attribute(attribute);
+        entry
+    }
+
+    /// The attribute definition [`RepeatableEntry::from_attribute()`] built the entry from, or
+    /// `None` for an entry built with a path.
+    #[must_use]
+    pub fn attribute_case(&self) -> Option<&Attribute> {
+        self.presentation.attribute_case.as_deref()
     }
 
     /// Overrides the schema's source. Pass JSON, a vector or array of native records,
@@ -142,6 +164,7 @@ impl From<RepeatableEntry> for Component {
             && entry.contained.is_local()
             && entry.grid.is_local()
             && entry.table.has_fixed_headers();
+        super::infer_key(&mut component, &entry.presentation.path);
 
         let hint = entry.presentation.hint.actions_slot(
             entry
@@ -161,6 +184,7 @@ impl From<RepeatableEntry> for Component {
             async move { source.rows(&context, &path).await }
         });
         items.columns = entry.grid;
+        items.name = Some(presentation.path.clone());
         if component.supports_local_items {
             items.preview = limit.map(|limit| (presentation.path.clone(), limit));
         }

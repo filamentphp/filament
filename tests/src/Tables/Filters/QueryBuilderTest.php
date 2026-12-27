@@ -1118,6 +1118,26 @@ describe('`SelectConstraint` operators', function () use ($applyQueryBuilderFilt
             ->assertCanSeeTableRecords($posts3or5)
             ->assertCanNotSeeTableRecords($otherPosts);
     });
+
+    it('renders the labels of grouped options in the summary of a select constraint', function (bool $isMultiple, array $settings, string $expectedSummary): void {
+        $constraint = SelectConstraint::make('status')
+            ->options([
+                'unassigned' => 'Unassigned',
+                'In process' => ['draft' => 'Draft', 'reviewing' => 'Reviewing'],
+                'Reviewed' => ['published' => 'Published', 'rejected' => 'Rejected'],
+            ])
+            ->multiple($isMultiple);
+
+        $operator = SelectIsOperator::make()
+            ->constraint($constraint)
+            ->settings($settings);
+
+        expect($operator->getSummary())->toBe($expectedSummary);
+    })->with([
+        'single grouped option' => [false, ['value' => 'reviewing'], 'Status is Reviewing'],
+        'single ungrouped option' => [false, ['value' => 'unassigned'], 'Status is Unassigned'],
+        'multiple options' => [true, ['values' => ['unassigned', 'draft', 'published']], 'Status is Unassigned, Draft or Published'],
+    ]);
 });
 
 describe('`RelationshipConstraint` operators', function () use ($applyQueryBuilderFilter): void {
@@ -1533,17 +1553,18 @@ describe('nullable constraint operators', function () use ($applyQueryBuilderFil
             ->assertCanNotSeeTableRecords($filledPosts);
     });
 
-    it('can filter JSON columns with the is filled operator', function (string $column, string $jsonKey = 'name'): void {
-        $firstPost = Post::factory()->create(['json' => [$jsonKey => 'Filament', 'nested' => ['name' => 'Filament'], 'tags' => ['Filament', '']]]);
+    it('can filter JSON columns with the is filled operator', function (string $column, string $jsonKey, string $constraintClass): void {
+        $firstPost = Post::factory()->create(['json' => [$jsonKey => 0, 'nested' => ['name' => 0], 'tags' => [0, '']]]);
         $secondPost = Post::factory()->create(['json' => [$jsonKey => 'Laravel', 'nested' => ['name' => 'Laravel'], 'tags' => ['Laravel', 'Filament']]]);
         $emptyPost = Post::factory()->create(['json' => [$jsonKey => '', 'nested' => ['name' => ''], 'tags' => ['', 'Filament']]]);
         $nullValuePost = Post::factory()->create(['json' => [$jsonKey => null, 'nested' => ['name' => null], 'tags' => [null, 'Filament']]]);
         $emptyJsonPost = Post::factory()->create(['json' => []]);
         $nullJsonPost = Post::factory()->create(['json' => null]);
+        $constraint = $constraintClass::make($column)->nullable();
 
         foreach ([false, true] as $isInverse) {
-            $query = IsFilledOperator::make()
-                ->constraint(TextConstraint::make($column))
+            $query = $constraint->getOperator('isFilled')
+                ->constraint($constraint)
                 ->inverse($isInverse)
                 ->applyToBaseQuery(Post::query());
 
@@ -1552,10 +1573,13 @@ describe('nullable constraint operators', function () use ($applyQueryBuilderFil
                 : [$firstPost->getKey(), $secondPost->getKey()]);
         }
     })->with([
-        'JSON key' => ['json->name'],
-        'nested JSON key' => ['json->nested->name'],
-        'JSON array index' => ['json->tags[0]'],
+        'JSON key' => ['json->name', 'name'],
+        'nested JSON key' => ['json->nested->name', 'name'],
+        'JSON array index' => ['json->tags[0]', 'name'],
         'JSON key beginning with a greater-than sign' => ['json->>0', '>0'],
+    ])->with([
+        'text' => TextConstraint::class,
+        'select' => SelectConstraint::class,
     ]);
 
     it('does not treat `0` or `false` as blank with the is filled operator', function (string $constraintClass, string $column, mixed $falsyValue, mixed $truthyValue): void {
@@ -1576,7 +1600,72 @@ describe('nullable constraint operators', function () use ($applyQueryBuilderFil
     })->with([
         'number' => [NumberConstraint::class, 'rating', 0, 3],
         'boolean' => [BooleanConstraint::class, 'is_published', false, true],
+        'select' => [SelectConstraint::class, 'rating', 0, 3],
     ]);
+
+    it('distinguishes empty strings from `0` in string-backed `SelectConstraint` columns', function (): void {
+        $nullPost = Post::factory()->create(['title2' => null]);
+        $emptyPost = Post::factory()->create(['title2' => '']);
+        $zeroPost = Post::factory()->create(['title2' => '0']);
+        $filledPost = Post::factory()->create(['title2' => 'Published']);
+        $constraint = SelectConstraint::make('title2')->nullable();
+
+        foreach ([false, true] as $isInverse) {
+            $query = $constraint->getOperator('isFilled')
+                ->constraint($constraint)
+                ->inverse($isInverse)
+                ->applyToBaseQuery(Post::query());
+
+            expect($query->orderBy('id')->pluck('id')->all())->toBe($isInverse
+                ? [$nullPost->getKey(), $emptyPost->getKey()]
+                : [$zeroPost->getKey(), $filledPost->getKey()]);
+        }
+    });
+
+    it('preserves the column collation for string-backed `SelectConstraint` columns', function (): void {
+        DatabaseSchema::create('query_builder_items', function (Blueprint $table): void {
+            $table->id();
+            $table->string('value')->nullable()->collation('utf8mb4_bin');
+        });
+
+        try {
+            $nullItem = QueryBuilderItem::create(['value' => null]);
+            $emptyItem = QueryBuilderItem::create(['value' => '']);
+            $zeroItem = QueryBuilderItem::create(['value' => '0']);
+            $zeroWidthSpaceItem = QueryBuilderItem::create(['value' => "\u{200B}"]);
+            $constraint = SelectConstraint::make('value')->nullable();
+
+            foreach ([false, true] as $isInverse) {
+                $query = $constraint->getOperator('isFilled')
+                    ->constraint($constraint)
+                    ->inverse($isInverse)
+                    ->applyToBaseQuery(QueryBuilderItem::query());
+
+                expect($query->orderBy('id')->pluck('id')->all())->toBe($isInverse
+                    ? [$nullItem->getKey(), $emptyItem->getKey()]
+                    : [$zeroItem->getKey(), $zeroWidthSpaceItem->getKey()]);
+            }
+        } finally {
+            DatabaseSchema::drop('query_builder_items');
+        }
+    })->skip(fn (): bool => ! in_array(DB::connection()->getDriverName(), ['mysql', 'mariadb'], true), 'Requires MySQL or MariaDB column collations.');
+
+    it('can filter date columns with the is filled operator', function (): void {
+        $publishedPost = Post::factory()->create(['published_at' => now()->subDay()]);
+        $unpublishedPost = Post::factory()->create(['published_at' => null]);
+        $constraint = DateConstraint::make('published_at')->nullable();
+
+        foreach ([false, true] as $isInverse) {
+            $query = $constraint->getOperator('isFilled')
+                ->constraint($constraint)
+                ->inverse($isInverse)
+                ->applyToBaseQuery(Post::query());
+
+            expect($query->pluck('id')->all())->toBe($isInverse
+                ? [$unpublishedPost->getKey()]
+                : [$publishedPost->getKey()]);
+        }
+    });
 
     it('can use `castToString()` with a custom constraint', function (): void {
         $zeroPost = Post::factory()->create(['sort' => 0]);
@@ -3435,7 +3524,7 @@ describe('absolute and relative date filtering', function () use ($applyQueryBui
     it('preserves date-only filter boundaries with a globally configured `timezone()`', function (string $operator, array $expectedDates) use ($applyQueryBuilderFilter): void {
         config(['app.timezone' => 'Europe/London']);
 
-        DateTimePicker::configureUsing(static fn (DateTimePicker $picker) => $picker->timezone('Asia/Tokyo'), during: function () use ($applyQueryBuilderFilter, $operator, $expectedDates): void {
+        DateTimePicker::configureUsing(static fn (DateTimePicker $picker): DateTimePicker => $picker->timezone('Asia/Tokyo'), during: function () use ($applyQueryBuilderFilter, $operator, $expectedDates): void {
             $posts = collect(['2025-03-29', '2025-03-30', '2025-03-31'])
                 ->mapWithKeys(static fn (string $date): array => [$date => Post::factory()->create(['created_at' => "{$date} 12:00:00"])]);
 
@@ -5918,7 +6007,7 @@ describe('rule limits', function () use ($applyQueryBuilderFilter): void {
         ]);
 
         QueryBuilder::configureUsing(
-            fn (QueryBuilder $queryBuilder) => $queryBuilder->maxRules(3),
+            fn (QueryBuilder $queryBuilder): QueryBuilder => $queryBuilder->maxRules(3),
             during: fn () => livewire(PostsQueryBuilderTable::class)
                 ->assertCanSeeTableRecords($posts->merge($otherPosts))
                 ->tap($applyQueryBuilderFilter($rules))
@@ -5972,7 +6061,7 @@ describe('rule limits', function () use ($applyQueryBuilderFilter): void {
         }
 
         QueryBuilder::configureUsing(
-            fn (QueryBuilder $queryBuilder) => $queryBuilder->maxNestingDepth(2),
+            fn (QueryBuilder $queryBuilder): QueryBuilder => $queryBuilder->maxNestingDepth(2),
             during: fn () => livewire(PostsQueryBuilderTable::class)
                 ->assertCanSeeTableRecords($posts->merge($otherPosts))
                 ->tap($applyQueryBuilderFilter([$rule]))
@@ -6044,7 +6133,7 @@ describe('rule limits', function () use ($applyQueryBuilderFilter): void {
         ]);
 
         QueryBuilder::configureUsing(
-            fn (QueryBuilder $queryBuilder) => $queryBuilder->maxRules(3),
+            fn (QueryBuilder $queryBuilder): QueryBuilder => $queryBuilder->maxRules(3),
             during: function () use ($rules): void {
                 $livewire = livewire(PostsQueryBuilderTable::class)
                     ->set('tableDeferredFilters.query_builder.rules', $rules);
@@ -6070,7 +6159,7 @@ describe('rule limits', function () use ($applyQueryBuilderFilter): void {
         ]);
 
         QueryBuilder::configureUsing(
-            fn (QueryBuilder $queryBuilder) => $queryBuilder->maxRules(3)->maxNestingDepth(2),
+            fn (QueryBuilder $queryBuilder): QueryBuilder => $queryBuilder->maxRules(3)->maxNestingDepth(2),
             during: fn () => livewire(PostsQueryBuilderTable::class)
                 ->assertCanSeeTableRecords($posts->merge($otherPosts))
                 ->tap($applyQueryBuilderFilter([

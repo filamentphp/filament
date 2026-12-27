@@ -1,4 +1,7 @@
-use std::any::{TypeId, type_name};
+mod menu;
+pub mod pages;
+
+use std::any::{Any, TypeId, type_name};
 use std::collections::HashMap;
 use std::fmt;
 use std::marker::PhantomData;
@@ -20,8 +23,10 @@ use super::{Panel, Settings, TenantRoute, continuation};
 use crate::Context;
 use crate::forms::{BoxFuture, CallbackFuture};
 use crate::models::{TenantOwnership, TenantScope};
-use crate::resources::AttributeName;
+use crate::resources::{AttributeName, data_routes};
 use crate::subject::Instance;
+pub(crate) use menu::MenuProps;
+pub use menu::TenantMenuItems;
 
 const SEGMENT: &AsciiSet = &NON_ALPHANUMERIC
     .remove(b'-')
@@ -48,6 +53,21 @@ pub trait HasTenants<Tenant>: Authenticatable {
         &self,
         tenant: &Tenant,
     ) -> impl Future<Output = laravel::Result<bool>> + Send;
+
+    /// Overrides the name field or route key shown by the switcher.
+    fn get_tenant_name(&self, _tenant: &Tenant) -> Option<String> {
+        None
+    }
+
+    /// Overrides the tenant's `avatar_url` field.
+    fn get_tenant_avatar_url(&self, _tenant: &Tenant) -> Option<String> {
+        None
+    }
+
+    /// Text above the active tenant's name, such as "Active team".
+    fn get_current_tenant_label(&self, _tenant: &Tenant) -> Option<String> {
+        None
+    }
 }
 
 impl<User: Authenticatable, Current: 'static> Panel<User, Current> {
@@ -67,19 +87,27 @@ impl<User: Authenticatable, Current: 'static> Panel<User, Current> {
         if let Some(tenancy) = &mut self.settings.tenancy {
             assert!(
                 TypeId::of::<Current>() == TypeId::of::<T>()
-                    || (tenancy.models.is_empty() && tenancy.resolve.is_none()),
+                    || (tenancy.models.is_empty()
+                        && tenancy.resolve.is_none()
+                        && tenancy.pages.is_empty()),
                 "choose the tenant type before configuring a resolver or scoped models"
             );
             tenancy.identify = identify;
+            tenancy.render_menu = |context| Box::pin(menu::render::<User, T>(context));
+            tenancy.route_key = route_key::<T>;
             tenancy.slug = None;
             tenancy.relationship = T::META.name.snake();
         } else {
             self.settings.tenancy = Some(Tenancy {
                 identify,
+                route_key: route_key::<T>,
                 slug: None,
                 relationship: T::META.name.snake(),
                 models: HashMap::new(),
                 resolve: None,
+                menu: menu::Menu::default(),
+                render_menu: |context| Box::pin(menu::render::<User, T>(context)),
+                pages: pages::Pages::default(),
             });
         }
         Panel {
@@ -251,6 +279,19 @@ impl<User, T: Model> Panel<User, T> {
 }
 
 impl Settings {
+    pub(crate) fn list_column<M: Model>(
+        &self,
+        relationship: Option<&str>,
+    ) -> laravel::Result<&'static str> {
+        let tenancy = self.tenancy.as_ref().or_abort(403)?;
+        let scope = tenancy.scope::<M>().or_abort(403)?;
+        (scope.list_column)(
+            relationship
+                .or(scope.relationship.as_deref())
+                .unwrap_or(&tenancy.relationship),
+        )
+    }
+
     fn check_tenant_change(&self) {
         assert!(
             !self
@@ -275,16 +316,20 @@ impl Context {
     }
 }
 
-type Identify = for<'a> fn(&'a Arc<Settings>, &'a mut Request, bool) -> BoxFuture<'a, ()>;
+type Identify = for<'a> fn(&'a Arc<Settings>, &'a mut Request, bool) -> BoxFuture<'a, bool>;
 type Resolve = dyn Fn(&Request, String) -> CallbackFuture<Instance> + Send + Sync;
 
 #[derive(Clone)]
 pub(super) struct Tenancy {
     identify: Identify,
+    route_key: fn(&Settings, &dyn Any) -> laravel::Result<String>,
     slug: Option<AttributeName<String>>,
     relationship: String,
     pub(super) models: HashMap<TypeId, Instance>,
     resolve: Option<Arc<Resolve>>,
+    pub(super) menu: menu::Menu,
+    pub(super) render_menu: fn(&Context) -> BoxFuture<'_, Option<MenuProps>>,
+    pub(super) pages: pages::Pages,
 }
 
 impl Tenancy {
@@ -318,7 +363,7 @@ pub(super) struct TenantRoutes {
 }
 
 impl TenantRoutes {
-    fn path(&self, panel: &Settings, key: &str) -> String {
+    pub(super) fn path(&self, panel: &Settings, key: &str) -> String {
         if self.domain.is_some() {
             return panel.path.clone();
         }
@@ -337,6 +382,29 @@ impl TenantRoutes {
         middleware: MiddlewareGroup,
         pages: impl FnOnce(&mut Router, &str),
     ) {
+        let pages_config = &panel.tenancy.as_ref().expect("tenant panel").pages;
+        if let Some(registration) = &pages_config.registration {
+            route.middleware(middleware.clone()).group(|route| {
+                registration.routes(route, panel, &panel.path);
+            });
+        }
+        // A data request names its tenant like an API request, without a page continuation.
+        let identify = IdentifyTenant {
+            panel: Arc::clone(panel),
+            api: true,
+        };
+        let mut data = route.middleware(
+            middleware
+                .clone()
+                .with(identify)
+                .with(self.middleware.clone()),
+        );
+        if let Some(domain) = &self.domain
+            && domain != "{tenant}"
+        {
+            data = data.domain(domain);
+        }
+        data.group(|route| data_routes(route, &self.path(panel, "{tenant}"), panel));
         let middleware = middleware.with(IdentifyTenant {
             panel: Arc::clone(panel),
             api: false,
@@ -347,7 +415,13 @@ impl TenantRoutes {
         {
             group = group.domain(domain);
         }
-        group.group(|route| pages(route, &self.path(panel, "{tenant}")));
+        group.group(|route| {
+            let path = self.path(panel, "{tenant}");
+            pages(route, &path);
+            if let Some(profile) = &pages_config.profile {
+                profile.routes(route, panel, &path);
+            }
+        });
         if self.domain.as_deref() != Some("{tenant}") {
             route
                 .middleware(middleware)
@@ -363,12 +437,7 @@ impl TenantRoutes {
         panel: &Arc<Settings>,
         routes: impl FnOnce(&mut Router, &str),
     ) {
-        let base = format!("/{}", panel.id);
-        let prefix = match (&self.domain, self.prefix.as_str()) {
-            (Some(_), _) => base,
-            (None, "") => format!("{base}/{{tenant}}"),
-            (None, prefix) => format!("{base}/{prefix}/{{tenant}}"),
-        };
+        let prefix = self.api_mount(&panel.id);
         let identify = IdentifyTenant {
             panel: Arc::clone(panel),
             api: true,
@@ -390,6 +459,16 @@ impl TenantRoutes {
     pub(super) fn domain(&self) -> Option<&str> {
         self.domain.as_deref()
     }
+
+    /// The path that the panel's API routes start with, after the application's API prefix.
+    pub(super) fn api_mount(&self, panel: &str) -> String {
+        let base = format!("/{panel}");
+        match (&self.domain, self.prefix.as_str()) {
+            (Some(_), _) => base,
+            (None, "") => format!("{base}/{{tenant}}"),
+            (None, prefix) => format!("{base}/{prefix}/{{tenant}}"),
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -401,7 +480,12 @@ struct IdentifyTenant {
 impl Middleware for IdentifyTenant {
     async fn handle(&self, mut request: Request, next: Next) -> laravel::Result<Response> {
         let tenancy = self.panel.tenancy.as_ref().expect("tenant panel");
-        (tenancy.identify)(&self.panel, &mut request, self.api).await?;
+        if !(tenancy.identify)(&self.panel, &mut request, self.api).await? {
+            return tenancy
+                .pages
+                .redirect_to_registration(Context::new(request, Arc::clone(&self.panel)))
+                .await;
+        }
         Ok(next.run(request).await)
     }
 }
@@ -410,9 +494,39 @@ impl Middleware for IdentifyTenant {
 pub(crate) struct Verified {
     pub(crate) panel: Arc<Settings>,
     pub(crate) model: Instance,
+    pub(crate) key: String,
+    pub(crate) identity: String,
+    pub(crate) approval_identity: fn(&Instance) -> laravel::Result<(&'static str, String)>,
+    pub(crate) allows:
+        for<'a> fn(&'a (dyn Any + Sync), &'a (dyn Any + Sync)) -> BoxFuture<'a, bool>,
 }
 
 impl Verified {
+    fn new<User: HasTenants<T>, T: Model>(
+        panel: &Arc<Settings>,
+        tenant: &T,
+    ) -> laravel::Result<Self> {
+        Ok(Self {
+            panel: Arc::clone(panel),
+            model: Arc::new(tenant.clone()),
+            key: T::META.key.get(tenant).to_string(),
+            identity: serde_json::to_string(&(T::META.table, T::META.key.get(tenant)))?,
+            approval_identity: |model| {
+                let tenant = model.downcast_ref::<T>().or_abort(403)?;
+                Ok((type_name::<T>(), crate::history::subject(tenant)?))
+            },
+            allows: |user, tenant| {
+                let user = (user as &dyn Any).downcast_ref::<User>();
+                let tenant = (tenant as &dyn Any).downcast_ref::<T>();
+                Box::pin(async move {
+                    user.or_abort(403)?
+                        .can_access_tenant(tenant.or_abort(403)?)
+                        .await
+                })
+            },
+        })
+    }
+
     pub(crate) fn current() -> Option<Self> {
         Self::slot()?.get().cloned()
     }
@@ -444,11 +558,73 @@ impl Verified {
     }
 }
 
+impl Settings {
+    pub(crate) fn resource_prefix(
+        &self,
+        tenant: Option<&(dyn Any + Send + Sync)>,
+        origin: &str,
+        absolute: bool,
+    ) -> laravel::Result<String> {
+        let mut prefix = if absolute {
+            origin.trim_end_matches('/').to_owned()
+        } else {
+            String::new()
+        };
+        if let Some(tenancy) = &self.tenancy {
+            let tenant =
+                tenant.ok_or_else(|| laravel::Error::msg("supply a tenant for this panel"))?;
+            let key = (tenancy.route_key)(self, tenant)?;
+            if let Some(domain) = self.tenant_routes.domain() {
+                prefix = tenant_origin(origin, domain, &key)?;
+            }
+            prefix.push_str(&self.tenant_routes.path(self, &segment(&key)?));
+        } else {
+            prefix.push_str(&self.path);
+        }
+        Ok(prefix)
+    }
+}
+
+fn route_key<T: Model + RouteParam>(panel: &Settings, tenant: &dyn Any) -> laravel::Result<String> {
+    let field = panel
+        .tenancy
+        .as_ref()
+        .and_then(|tenancy| tenancy.slug.as_ref())
+        .map(AttributeName::resolve::<T>)
+        .transpose()?
+        .or(panel.tenant_routes.domain_field.as_deref());
+    tenant
+        .downcast_ref::<T>()
+        .ok_or_else(|| laravel::Error::msg("wrong tenant model for this panel"))?
+        .__to_route_field(field)
+        .map_err(laravel::Error::msg)
+}
+
+pub(crate) fn segment(key: &str) -> laravel::Result<String> {
+    if matches!(key, "" | "." | "..") || key.contains(['/', '\\']) {
+        return Err(laravel::abort(404));
+    }
+    Ok(utf8_percent_encode(key, SEGMENT).to_string())
+}
+
+fn tenant_origin(origin: &str, domain: &str, key: &str) -> laravel::Result<String> {
+    let host = domain.replace("{tenant}", key);
+    if !host
+        .bytes()
+        .all(|byte| byte.is_ascii_alphanumeric() || b".-_".contains(&byte))
+    {
+        return Err(laravel::abort(404));
+    }
+    let mut origin = Url::parse(origin)?;
+    origin.set_host(Some(&host))?;
+    Ok(origin.origin().ascii_serialization())
+}
+
 async fn identify<User: HasTenants<T>, T: Model + RouteModel + RouteParam>(
     panel: &Arc<Settings>,
     request: &mut Request,
     api: bool,
-) -> laravel::Result<()> {
+) -> laravel::Result<bool> {
     let tenancy = panel.tenancy.as_ref().expect("tenant panel");
     let routes = &panel.tenant_routes;
     let user = request.user::<User>().await?.or_abort(401)?;
@@ -468,12 +644,10 @@ async fn identify<User: HasTenants<T>, T: Model + RouteModel + RouteParam>(
         None if api => return Err(laravel::abort(404)),
         None => match user.get_default_tenant(&panel.id).await? {
             Some(tenant) => tenant,
-            None => user
-                .get_tenants(&panel.id)
-                .await?
-                .into_iter()
-                .next()
-                .or_abort(404)?,
+            None => match user.get_tenants(&panel.id).await?.into_iter().next() {
+                Some(tenant) => tenant,
+                None => return Ok(false),
+            },
         },
         Some(key) => {
             if let Some(resolve) = &tenancy.resolve {
@@ -503,37 +677,22 @@ async fn identify<User: HasTenants<T>, T: Model + RouteModel + RouteParam>(
         return Err(laravel::abort(404));
     }
 
-    let verified = Verified {
-        panel: Arc::clone(panel),
-        model: Arc::new(tenant.clone()),
-    };
+    let verified = Verified::new::<User, T>(panel, &tenant)?;
     if api {
         verified.remember(request)?;
         request.extensions_mut().insert(tenant);
-        return Ok(());
+        return Ok(true);
     }
 
     let key = tenant
         .__to_route_field(field)
         .map_err(laravel::Error::msg)?;
-    if matches!(key.as_str(), "" | "." | "..") || key.contains(['/', '\\']) {
-        return Err(laravel::abort(404));
-    }
     let origin = if let Some(domain) = &routes.domain {
-        let host = domain.replace("{tenant}", &key);
-        if !host
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || b".-_".contains(&byte))
-        {
-            return Err(laravel::abort(404));
-        }
-        let mut origin = Url::parse(&request.origin())?;
-        origin.set_host(Some(&host))?;
-        origin.origin().ascii_serialization()
+        tenant_origin(&request.origin(), domain, &key)?
     } else {
         String::new()
     };
-    let key = utf8_percent_encode(&key, SEGMENT).to_string();
+    let key = segment(&key)?;
     let path = routes.path(panel, &key);
     let viewer = serde_json::to_string(&(
         type_name::<User>(),
@@ -550,5 +709,5 @@ async fn identify<User: HasTenants<T>, T: Model + RouteModel + RouteParam>(
         origin,
         viewer,
     });
-    Ok(())
+    Ok(true)
 }

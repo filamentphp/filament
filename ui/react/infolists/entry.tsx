@@ -1,10 +1,11 @@
-import { Tooltip, TooltipContent, TooltipTrigger } from '@ui-sdk/react/tooltip'
-import type { ReactNode } from 'react'
+import { createContext, type ReactNode, useContext } from 'react'
 
 import type { EntryLabelProps, EntryProps } from '../../core/contract'
 import { ButtonScope } from '../action'
+import { useFeedbackTooltip } from '../clipboard'
 import { Hint } from '../field-wrapper'
 import { withAttributes } from '../input-attributes'
+import { withTooltip } from '../tooltip'
 
 export interface EntryComponentProps extends EntryProps {
     children?: ReactNode
@@ -27,7 +28,9 @@ export function EntryValue({
     tooltip,
     onCopy,
     copyLabel,
+    copyFeedback = '',
     action,
+    cover,
 }: {
     content: ReactNode
     url: string | null
@@ -36,51 +39,80 @@ export function EntryValue({
     /** Makes the value a button that copies it, unless it is a link. */
     onCopy?: () => void
     copyLabel?: string
+    /** The copy result, which the value's tooltip shows in place of its text until it clears. */
+    copyFeedback?: string
     /** The entry's `action` slot, which renders its own button around the value, unless it is a link. */
     action?: ReactNode
+    /**
+     * Names a link or button that covers block content, such as a table or paragraphs, instead of wrapping it.
+     * A button hides its content's headings, lists and tables from screen readers.
+     */
+    cover?: string
 }) {
     const hasContent =
         typeof content === 'string' ? !!content.trim() : content != null
     const hasTooltip = hasContent && !!tooltip?.trim()
-    const display =
-        hasContent && isSafeUrl(url) ? (
-            <a
-                href={url}
-                target={openUrlInNewTab ? '_blank' : undefined}
-                rel={openUrlInNewTab ? 'noopener noreferrer' : undefined}
+    const link = hasContent && isSafeUrl(url) ? url : null
+    const links = link !== null
+    const acts = hasContent && !links && !!action
+    const copies = hasContent && !links && !acts && !!onCopy
+    const covers = cover !== undefined && (links || acts || copies)
+    const label = covers ? <span className="fi-sr-only">{cover}</span> : content
+    const copied = copies ? copyFeedback : ''
+    const [open, setOpen] = useFeedbackTooltip(copied)
+    let display = links ? (
+        <a
+            href={link}
+            target={openUrlInNewTab ? '_blank' : undefined}
+            rel={openUrlInNewTab ? 'noopener noreferrer' : undefined}
+        >
+            {label}
+        </a>
+    ) : acts ? (
+        // The action's own button shows the value's tooltip, so its description reaches keyboard users.
+        <span>
+            <ButtonScope
+                value={{
+                    content: label,
+                    className: 'fi-in-entry-action',
+                    tooltip: (hasTooltip && tooltip) || undefined,
+                }}
             >
-                {content}
-            </a>
-        ) : action && hasContent ? (
-            <span>
-                <ButtonScope
-                    value={{ content, className: 'fi-in-entry-action' }}
-                >
-                    {action}
-                </ButtonScope>
-            </span>
-        ) : onCopy ? (
-            <button
-                type="button"
-                className="fi-copyable"
-                aria-label={copyLabel}
-                onClick={onCopy}
-            >
-                {content}
-            </button>
-        ) : (
-            <span tabIndex={hasTooltip ? 0 : undefined}>{content}</span>
-        )
+                {action}
+            </ButtonScope>
+        </span>
+    ) : onCopy ? (
+        <button
+            type="button"
+            className="fi-copyable"
+            aria-label={copyLabel}
+            onClick={onCopy}
+        >
+            {label}
+        </button>
+    ) : (
+        <span tabIndex={hasTooltip ? 0 : undefined}>{content}</span>
+    )
 
-    if (!hasTooltip) {
-        return display
+    if (!acts && (hasTooltip || copies)) {
+        const message = copied || (hasTooltip ? tooltip : '')
+
+        // A copyable value's tooltip stays open on press and shows the result in place of its text.
+        display = withTooltip(display, message, {
+            type: 'description',
+            closeOnPress: !copies,
+            open: !!message && open,
+            onOpenChange: setOpen,
+        })
     }
 
-    return (
-        <Tooltip type="description">
-            <TooltipTrigger render={display} />
-            <TooltipContent className="fi-tooltip">{tooltip}</TooltipContent>
-        </Tooltip>
+    return covers ? (
+        <div className="fi-in-entry-value-ctn">
+            <div className="fi-in-entry-value">{content}</div>
+            {display}
+        </div>
+    ) : (
+        display
     )
 }
 
@@ -145,6 +177,12 @@ export function EntryPlaceholder({
     ) : null
 }
 
+/**
+ * Whether an entry's renderer runs inside a deferred entry's layout, which
+ * keeps its label, slots and children mounted, so it renders only its value.
+ */
+export const DeferredEntryContext = createContext(false)
+
 /** Keeps labels and slots outside the displayed value, including lists and tables. */
 export function EntryLayout({
     label,
@@ -171,6 +209,14 @@ export function EntryLayout({
     const labelRow =
         !hiddenLabel || hasHint || slots.beforeLabel || slots.afterLabel
     const isInline = inlineLabel && !hiddenLabel
+    const deferred = useContext(DeferredEntryContext)
+
+    if (deferred)
+        return (
+            <DeferredEntryContext.Provider value={false}>
+                {value}
+            </DeferredEntryContext.Provider>
+        )
 
     return (
         <div

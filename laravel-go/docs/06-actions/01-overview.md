@@ -20,7 +20,7 @@ Filament uses the name to generate a label, such as “View projects” for `vie
 
 Actions appear as buttons by default. You may use `Button()`, `Link()`, `IconButton()` or `Badge()` to choose a different style.
 
-Actions in field and entry content slots and hints default to small links. The same applies to section slots before and after the label and above and below the content. Action groups in these slots default to small icon buttons.
+Actions in field and entry content slots and hints default to small links. The same applies to section slots before and after the label and above and below the content. Action groups in these slots default to small icon buttons. A trigger you choose in these slots, such as `Button()`, stays small unless you set its size.
 
 Pass a `schemas.Trigger` such as a `Button`, `Link`, `IconButton` or `Badge` to `Trigger()`. To customize the current trigger, pass a callback to `TriggerUsing()`:
 
@@ -50,7 +50,7 @@ actions.NewAction("share").
 	})
 ```
 
-An explicit trigger or shortcut overrides the default set by `DefaultTrigger()`. Passing a new trigger to `Trigger()` clears earlier callbacks, while returning `nil` from a callback keeps the current trigger.
+An explicit trigger or shortcut overrides the default set by `DefaultTrigger()`, and uses the default's size unless it sets its own. Passing a new trigger to `Trigger()` clears earlier callbacks, while returning `nil` from a callback keeps the current trigger.
 
 In a [dropdown](grouping-actions), the callback always receives a `DropdownItem`. Use `schemas.Trigger` and `Shared()` for settings common to all triggers.
 
@@ -165,9 +165,9 @@ The browser can change or omit any argument. Validate them separately from form 
 
 ### Sending notifications and redirecting
 
-Use `SuccessNotificationTitle()` or `FailureNotificationTitle()` to display a notification after the action runs.
+Use `SuccessNotificationTitle()` or `FailureNotificationTitle()` to display a notification after the action runs. To add a body or change its appearance, [pass a notification](../notifications/overview#customizing-action-feedback).
 
-To redirect instead, pass a trusted URL to `SuccessRedirectURL()` or `FailureRedirectURL()`. Validation errors leave the form open for corrections.
+To redirect with or without a notification, pass a trusted URL to `SuccessRedirectURL()` or `FailureRedirectURL()`. Validation errors leave the form open for corrections.
 
 <DynamicSetting language="go" methods="SuccessNotificationTitle() FailureNotificationTitle() SuccessRedirectURL() FailureRedirectURL()" expressions="browser" />
 
@@ -197,7 +197,7 @@ actions.NewAction("validateDraft").
 
 ### Rate limiting actions
 
-Pass Laravel rate limits to `RateLimit()`. Each action has a separate limit per user or guest IP address, shared by all its repeater items.
+Pass Laravel rate limits to `RateLimit()`. Each action has a separate limit per user or guest IP address, shared by all its repeater items. An IPv6 `/64` network counts as one address, as in Laravel's own rate limits.
 
 ### Running code before or after an action
 
@@ -285,7 +285,7 @@ Report outcomes in the action handler or its `Before()` or `After()` hook. Calli
 
 Reporting an outcome doesn't stop the action or roll back its transaction. Filament uses the last outcome reported across `Before()`, the handler and `After()`. Call `ctx.Success()` to clear an earlier report.
 
-If a callback returns an error, Filament handles the error instead. Otherwise, a final failure, partial success or unknown outcome shows the message and skips draft changes, configured notifications, redirects and action replacements.
+If a callback returns an error, Filament handles the error instead. Otherwise, a final failure, partial success or unknown outcome shows the message in a [notification](../notifications/overview) and skips draft changes, configured notifications, redirects and action replacements.
 
 If an outer transaction is still open, Filament replaces partial or uncertain feedback with a warning that the transaction hasn't committed yet.
 
@@ -354,6 +354,8 @@ actions.NewAction("leaveEditor").
 ```
 
 You may pass a condition to skip a simple confirmation. A modal with content or a form still opens. See [customizing a modal](modals#customizing-a-modal) to change the heading or buttons.
+
+To require someone else's decision before an action runs, see [approvals](approvals). Approval never replaces confirmation.
 
 ## Collecting input before running an action
 
@@ -561,11 +563,203 @@ For example, after validating an import row, call `project, err := rename.Run(ct
 
 `Run()` returns the handler's result without running the modal schema, UI hooks, rate limit or UI transaction. In a job, supply the same [verified scope](../resources/overview#reading-records-outside-a-request) and use `ctx = auth.WithUser(ctx, &user)` with a trusted user.
 
+Set `RequiresReadIdentifier(true)` on the definition before `Handler()` or `RecordHandler()`, not on a copy from `actions.Lookup()`. The button sends the [read identifier](../resources/api#rejecting-stale-records) from its saved subject automatically.
+
+For a direct call, pass the original record's identifier to `rename.RunWithReadIdentifier(ctx, projects, id, input, record.ReadIdentifier)`. This checks the locked record in a transaction and returns the handler's native result. If `errors.Is(err, filament.ErrStaleRecord)`, ask the caller to review the updated record. Unlike `ProtectAgainstConflicts()`, this check doesn't merge drafts.
+
 Direct calls don't run panel middleware or check [`CanAccessPanel()`](../panels/authentication). Enforce permissions that apply to every caller in the handler.
 
-For a handler that needs a record but no input, use `RecordHandler()` and call `Run(ctx, projects, id)`.
+For a handler that needs a record but no input, use `RecordHandler()` and call `Run(ctx, projects, id)` or `RunWithReadIdentifier(ctx, projects, id, record.ReadIdentifier)`.
 
 From a form's `SubmitUsing()` callback, map the submitted data in the same way and [map validation errors](#associating-errors-with-inputs) back to the form fields. For ordinary model edits, use [model persistence](../forms/persistence) instead.
+
+### Running an action on selected records
+
+Use `SelectRecords()` to choose records by key across pages, or `SelectAllRecords(ctx)` to select every matching record. Both methods accept the same list name and filters as [resource pagination](../resources/overview). Pass `filament.Except()` to leave specific keys out of `SelectAllRecords()`.
+
+```go
+import (
+	"context"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/filters"
+	"go.laravel.com/auth"
+	"go.laravel.com/model"
+
+	"app/models"
+)
+
+type Project struct {
+	ID      int64
+	OwnerID int64
+	Status  string
+}
+
+var archive = actions.NewAction("archive").
+	RecordHandler(func(ctx context.Context, project *Project) (*Project, error) {
+		if err := auth.Allow(auth.User[models.User](ctx).ID == project.OwnerID); err != nil {
+			return nil, err
+		}
+		project.Status = "archived"
+
+		return project, model.Save(ctx, project)
+	})
+
+var projects = filament.NewResource[Project]().
+	Attributes([]filament.ResourceAttribute{filament.NewAttribute("status")}).
+	List(filament.NewRecordList().
+		Filters([]filament.ListFilter{filters.NewTextFilter("status")})).
+	Actions(archive)
+
+func ArchiveProjects(ctx context.Context) ([]filament.BulkActionResult, error) {
+	options := filament.ListOptions{Filters: map[string]any{"status": "open"}}
+	selection, err := projects.SelectRecords(ctx, []int{1, 8}, options)
+	if err != nil {
+		return nil, err
+	}
+
+	return archive.RunBulk(ctx, projects, selection)
+}
+```
+
+To archive all open projects except 3 and 5, use `projects.SelectAllRecords(ctx, options, filament.Except([]int{3, 5}))` instead.
+
+The selection holds the permitted keys in memory for the current caller, panel, tenant and resource instance. Filament doesn't persist it across requests. Never rebuild it on refresh, since that could include new matches.
+
+Filament identifies the caller by `auth.ID(ctx)`. If different user types share a resource, namespace their `AuthIdentifier()` values, for example `staff:7` and `customer:7`.
+
+If your interface applies new filters, clear the selection. Pass the current `ListOptions` to `RunBulk()` to reject a mismatch before writing.
+
+Filament rechecks the list, record access and any required read identifier before calling your handler for each key. Enforce the permission to archive in the handler. For an action defined with `Handler()`, pass shared input after the selection: `archive.RunBulk(ctx, projects, selection, input)`.
+
+#### Continuing after a failure
+
+Each record runs in its own transaction in string key order. Call `RunBulk()` outside a transaction. By default, processing continues after a rejection and stops on a failure or uncertain outcome. To continue after a known failure too, pass this option after the selection and any shared input:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.ContinueUsing(func(result filament.BulkActionResult) bool {
+	return result.Status != "unknown"
+})
+```
+
+Each result contains a string `Key` and a `Status`:
+
+| Status | Meaning |
+| --- | --- |
+| `completed` | The handler returned normally and the transaction committed. |
+| `rejected` | The record left the scope or failed an access, validation or freshness check. |
+| `failed` | The handler returned `filament.ErrActionFailed` to signal a known failure and the transaction rolled back. |
+| `unknown` | Filament couldn't confirm the outcome, for example after losing a response from another service. |
+| `unattempted` | Processing stopped before reaching this record. |
+
+Outside `RunBulk()`, an unhandled `filament.ErrActionFailed` causes a server error on a page or in the API. Use `ctx.Failure()` for page feedback without rolling back.
+
+Stopping leaves earlier commits intact. A database rollback can't undo external effects. Check an unknown outcome before retrying.
+
+### Retrying an action safely
+
+If you lose the response to a refund, you can check its original result without issuing another refund. Add `filament.ActionReceiptsMigration()` to your application's `[]db.Migration` and run your migrations before enabling retries.
+
+Use `Retryable(true)` on a resource action. Registration requires `AuthorizeResultUsing()` to check permission to read the result without side effects. Filament separately rechecks any [approval requirement](approvals) on each attempt and result lookup:
+
+```go
+import (
+	"context"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"go.laravel.com/auth"
+	"go.laravel.com/model"
+)
+
+type Order struct {
+	ID             int64
+	RefundAgentID  string
+	ApprovedAmount int64
+	Refunded       int64
+}
+
+type RefundInput struct {
+	Amount int64 `json:"amount"`
+}
+
+func canRefund(ctx context.Context, order *Order, input *RefundInput) error {
+	return auth.Allow(order != nil && order.RefundAgentID == auth.ID(ctx) &&
+		order.ApprovedAmount > 0 && (input == nil || input.Amount == order.ApprovedAmount))
+}
+
+func recordRefund(ctx context.Context, order *Order, input RefundInput) (*Order, error) {
+	if err := canRefund(ctx, order, &input); err != nil {
+		return nil, err
+	}
+	order.Refunded = input.Amount
+
+	return order, model.Save(ctx, order)
+}
+
+var refund = actions.NewAction("refund").
+	Retryable(true).
+	Handler(recordRefund).
+	AuthorizeResultUsing(func(ctx context.Context, order *Order, request filament.ActionRequest[RefundInput]) error {
+		return canRefund(ctx, order, request.Input)
+	}).
+	ResultDataUsing(func(result *Order) map[string]any {
+		return map[string]any{"refunded": result.Refunded}
+	})
+
+var orders = filament.NewResource[Order]().
+	Attributes([]filament.ResourceAttribute{filament.NewAttribute("refunded")}).
+	Actions(refund)
+```
+
+Keep authorization and application rules in the handler too. The guard receives the scoped record, original key (`request.Key`) and request ID (`request.ID`). If the record disappears, the guard must explicitly allow a `nil` record to return even the status.
+
+For page and direct attempts, check the typed `request.Input`. For [API attempts](../resources/api#retrying-an-action-safely), check the unvalidated `request.APIInput` using public field names. Both are `nil` on result reads.
+
+Put correctable checks in the form or guard, before Filament claims the request ID. Once the handler starts, even validation and authorization errors leave the outcome `unknown`.
+
+On page actions, Filament saves and replays `ErrHalt` and `ErrCancel` only from `Before()`. Returning either from the handler or `After()` leaves the outcome `unknown` because an external effect may already have occurred.
+
+`ResultDataUsing()` selects the original values to save. For record actions, Filament returns only declared resource attributes the caller can still read. For actions without a record, the guard authorizes the entire projection. Omit `ResultDataUsing()` to save just the outcome.
+
+### Checking the original result
+
+Generate a unique request ID **before** sending the request. Call `refund.Attempt(ctx, orders, id, input, requestID)` outside a transaction with the same ID, target and input to retry, or `refund.Result(ctx, orders, requestID)` to check without starting a write.
+
+To [reject stale records](../resources/api#rejecting-stale-records), call `refund.AttemptWithReadIdentifier(ctx, orders, id, input, requestID, record.ReadIdentifier)`. Keep the original identifier on every retry. Filament checks freshness only on the first attempt, so the write itself won't invalidate the retry.
+
+Use the same signed-in user, panel context and [verified tenant](../resources/overview#reading-records-outside-a-request). Calls without a panel context have a separate scope, even if only one panel registers the resource. Use a new ID for a different action, target or input. `Run()` doesn't deduplicate requests.
+
+Filament distinguishes users by the model table configured through `CanAccessPanel()` or `Login()` and tenants by their model table. Without a typed panel context, Laravel Go exposes only the user ID. Make `AuthIdentifier()` unique across user types in that scope and across types sharing a table.
+
+To stop accepting retries while keeping existing receipts readable, set `Retryable(false)` and keep `AuthorizeResultUsing()`.
+
+The browser checks the receipt after losing a response and never automatically repeats the write. Receipts don't expire. Deleting one allows the same request to run again.
+
+Keep user and tenant table names, their identifiers and the panel ID stable across deployments. Changing them can make an old request look new. If you must change them, migrate the receipt identities and request keys before allowing retries.
+
+### Preventing duplicate external effects
+
+Only opt in if your external service also prevents duplicates. Inside the handler, save `filament.ActionReceiptID(ctx)` in trusted, durable storage **before** delivery and send it as the provider's idempotency key. This server-issued reference is separate from `ActionReceipt.ID`, which returns the caller's request ID.
+
+An `unknown` outcome can mean the first request is still running or the provider didn't respond. After verifying the result, use the server-issued ID and confirmation reference from trusted server code:
+
+```go
+import (
+	"context"
+
+	"github.com/filamentphp/filament-laravel-go"
+)
+
+func confirmRefund(ctx context.Context, receiptID, reference string, amount int64) (bool, error) {
+	return filament.ResolveActionReceipt(ctx, receiptID, "success", reference, map[string]any{"refunded": amount})
+}
+```
+
+`ResolveActionReceipt()` accepts `success`, `failure` or `partialSuccess` and returns `false` if the receipt is no longer unknown.
 
 ### Registering an action without a record
 
@@ -591,11 +785,118 @@ func syncProducts(ctx context.Context, syncCatalogue func(context.Context) (int,
 
 For an operation that accepts input but no record, use `InputHandler()` and call `Run(ctx, panel, input)`.
 
-`Actions()` replaces the named actions without creating routes. Use unique, nonblank names and register the original handler on each panel or resource, not a copy from `actions.Lookup()`.
+`Actions()` replaces the named actions. Use unique, nonblank names and register the original handler on each panel or resource, not a copy from `actions.Lookup()`. To [expose a record action over HTTP](../resources/api#exposing-a-record-action), call `API(true)` on both the resource and the action.
 
 For a panel action, look up the button on the panel that serves the page. A button from another panel can't run the shared handler here.
 
 To build the list separately, collect the actions in a `[]filament.RegisteredAction` slice and pass it to `panel.Actions(registered...)` or `projects.Actions(registered...)`.
+
+## Starting background work
+
+Use `filament.AcceptAction(ctx)` inside a registered resource handler to return a receipt while a Laravel Go job finishes the work. Run the [action receipt migration](#retrying-an-action-safely), register your job in `laravel.Options.Jobs`, configure an asynchronous queue connection and start a worker. Bulk actions can't accept work, so `RunBulk()` reports a record whose handler calls `AcceptAction()` as `unknown`.
+
+```go
+import (
+	"context"
+
+	"app/models"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"go.laravel.com/auth"
+	"go.laravel.com/queue"
+)
+
+func startProjectSync(ctx context.Context, project *models.Project) (filament.ActionReceipt, error) {
+	if err := auth.Allow(auth.User[models.User](ctx).IsAdmin); err != nil {
+		return filament.ActionReceipt{}, err
+	}
+
+	receipt, err := filament.AcceptAction(ctx)
+	if err != nil {
+		return receipt, err
+	}
+	_, err = queue.Dispatch(ctx, SyncProject{ReceiptID: receipt.ID})
+
+	return receipt, err
+}
+
+var syncProject = actions.NewAction("sync").
+	RecordHandler(startProjectSync).
+	AuthorizeResultUsing(func(ctx context.Context, project *models.Project, _ filament.ActionRequest[struct{}]) error {
+		return auth.Allow(project != nil && auth.User[models.User](ctx).IsAdmin)
+	})
+```
+
+A popup says the work was accepted, instead of running success notifications or redirects. **Check status** reads the receipt without submitting the action again and shows the outcome in a popup. `queue.Dispatch()` uses the handler's context to defer dispatch until the outer transaction commits. Accepting work doesn't enable retries.
+
+### Reporting the result from a job
+
+Call `AcceptedActionIdentity()` with the job's receipt ID. It returns `nil, nil` once the work is no longer accepted. Reload the requester and check their current access before processing records. This example serves the `staff` panel without tenancy. For a tenant-aware panel, verify membership and scope the project lookup to `TenantType` and `TenantID`.
+
+```go
+import (
+	"context"
+
+	"app/models"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"go.laravel.com/model"
+)
+
+type SyncProject struct{ ReceiptID string }
+
+func (job SyncProject) Handle(ctx context.Context) error {
+	identity, err := filament.AcceptedActionIdentity(ctx, job.ReceiptID)
+	if err != nil || identity == nil {
+		return err
+	}
+	if identity.Panel != "staff" || identity.TenantID != "" ||
+		identity.RequesterType != "users" || identity.Target == "" {
+		_, err = filament.FailActionReceipt(ctx, job.ReceiptID, nil)
+
+		return err
+	}
+	user, err := model.Find[models.User](ctx, identity.RequesterID)
+	if err != nil || !user.IsAdmin {
+		_, err = filament.FailActionReceipt(ctx, job.ReceiptID, nil)
+
+		return err
+	}
+	project, err := model.Find[models.Project](ctx, identity.Target)
+	if err != nil {
+		_, err = filament.FailActionReceipt(ctx, job.ReceiptID, nil)
+
+		return err
+	}
+
+	// Synchronize the project here.
+
+	_, err = filament.CompleteActionReceipt(ctx, job.ReceiptID, map[string]any{"name": project.Name})
+
+	return err
+}
+
+func (job SyncProject) Failed(ctx context.Context, _ error) error {
+	_, err := filament.MarkActionReceiptUnknown(ctx, job.ReceiptID)
+
+	return err
+}
+```
+
+Use `PartialSuccessActionReceipt()` when some work committed and some failed. Pass a map of result values, or `nil` for the outcome alone. For large imports, store counts and a reference to a private report instead of every row. Check access again before serving the file.
+
+Only the first update to an accepted receipt returns `true`, which protects the result but not the job's side effects. Don't repeat uncertain work unless the operation itself is safe to retry. If you record history, identify the process separately from the person who requested the work.
+
+To tell the requester when the work finishes, [send a database notification](../notifications/database-notifications#sending-notifications-from-a-background-job) after an update returns `true`.
+
+### Checking background work
+
+Page actions return `outcome: "accepted"`, `requestId` and `result: null`. The built-in **Check status** button calls `actionResult` with that `requestId` without resubmitting the action.
+
+From Go, keep the ID returned by `syncProject.Run(ctx, projects, projectID)`. For a [retryable action](#retrying-an-action-safely), call `syncProject.Attempt(ctx, projects, projectID, requestID)` instead. Repeating the same request doesn't dispatch a second job. The caller keeps its original request ID, while the job receives the server-issued ID from `AcceptAction()`.
+
+Call `syncProject.Result(ctx, projects, requestID)` in the original requester's scope. Each read checks `AuthorizeResultUsing()` and current attribute access. [API callers](../resources/api#checking-background-work) can check the same receipt over HTTP.
 
 ## Opening another action after success
 

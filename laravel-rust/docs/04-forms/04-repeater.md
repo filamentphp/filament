@@ -461,6 +461,27 @@ Repeater::new("members")
 
 Tables use the same [reordering controls](#reordering-items) as other repeaters. An empty table shows “No items” and keeps the add action available when allowed.
 
+### Using field labels as table headings
+
+Call `table_from_schema()` to use each field's label and required mark as its column heading. Use `mark_as_required(false)` on a required field to hide the mark without changing validation:
+
+```rust
+use filament::forms::{Repeater, TextInput};
+
+Repeater::new("members")
+    .table_from_schema()
+    .schema((
+        TextInput::new("name")
+            .required(true),
+        TextInput::new("email")
+            .email(),
+    ))
+```
+
+Filament can infer headings for a fixed list of fields with fixed labels and required marks. If `required()` is dynamic, set the mark with `mark_as_required(true)` or `mark_as_required(false)`.
+
+For other schemas, pass a `TableColumn` for each component to `table()`. `table()` and `table_from_schema()` replace each other.
+
 ### Compact table repeaters
 
 You can make table repeaters more compact by using the `compact()` method, to fit more data in a smaller space:
@@ -623,6 +644,8 @@ Repeater::new("members")
 ```
 
 Calling a method again replaces its callback, and passing `true` restores the default button. Keep these closures read-only, since they run when the schema resolves, not just on a click.
+
+Item actions keep their default icon buttons when you customize them. Use `icon()` to change the icon, `color()` to override the default color (`danger` for delete, `gray` otherwise), or `link()` to show a link instead.
 
 ### Confirming repeater actions with a modal
 

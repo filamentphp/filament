@@ -2,6 +2,7 @@
 
 namespace Filament\Expression;
 
+use Closure;
 use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\FormState;
@@ -130,14 +131,24 @@ class Operand
     /** @internal */
     public function scopedTo(string $container): static
     {
+        return $this->mapPaths(static fn (string $path): string => '/' . FormState::relative($container, $path));
+    }
+
+    /**
+     * @internal
+     *
+     * @param  Closure(string): string  $map
+     */
+    public function mapPaths(Closure $map): static
+    {
         $expression = clone $this;
 
         if ($expression->operation === 'state') {
-            $expression->path = '/' . FormState::relative($container, $expression->path);
+            $expression->path = $map($expression->path);
         }
 
-        $expression->arguments = array_map(static fn (self $argument): self => $argument->scopedTo($container), $expression->arguments);
-        $expression->cases = array_map(static fn (array $case): array => [$case[0], $case[1]->scopedTo($container)], $expression->cases);
+        $expression->arguments = array_map(static fn (self $argument): self => $argument->mapPaths($map), $expression->arguments);
+        $expression->cases = array_map(static fn (array $case): array => [$case[0], $case[1]->mapPaths($map)], $expression->cases);
 
         return $expression;
     }

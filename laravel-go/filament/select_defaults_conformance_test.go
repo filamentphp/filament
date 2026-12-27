@@ -28,7 +28,8 @@ func selectDefaultsConformancePage() *filament.Page {
 		forms.NewSelect("single").Options(options).Default([]string{"b", "a"}),
 		forms.NewSelect("derived").Multiple(true).Default([]string{"b"}).
 			Default(func(ctx *filament.Context) ([]string, error) { return []string{"a", ctx.String("single")}, nil }).
-			GetSearchResultsUsing(func(*filament.Context, string) ([]forms.SelectOption, error) { return nil, nil }).
+			Searchable(true).
+			Options(func(*filament.Context, *string) ([]forms.SelectOption, error) { return nil, nil }).
 			GetOptionLabelsUsing(func(*filament.Context, []string) ([]forms.SelectOption, error) { return options, nil }),
 	)
 
@@ -78,7 +79,8 @@ func selectDefaultsConformancePage() *filament.Page {
 		forms.NewSelect("unknown").Multiple(true).
 			Default(func(*filament.Context) ([]string, error) { return []string{"missing"}, nil }).Options(options),
 		forms.NewSelect("remote").Multiple(true).Default([]string{"missing"}).
-			GetSearchResultsUsing(func(*filament.Context, string) ([]forms.SelectOption, error) { return nil, nil }).
+			Searchable(true).
+			Options(func(*filament.Context, *string) ([]forms.SelectOption, error) { return nil, nil }).
 			GetOptionLabelsUsing(func(*filament.Context, []string) ([]forms.SelectOption, error) { return nil, nil }),
 	})
 

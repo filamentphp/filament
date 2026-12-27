@@ -12,6 +12,8 @@ use Filament\Tests\Fixtures\Resources\Posts\PostResource;
 use Filament\Tests\Fixtures\Resources\Shop\Products\ProductResource;
 use Filament\Tests\Fixtures\Resources\Users\UserResource;
 use Filament\Tests\Panels\Navigation\TestCase;
+use Illuminate\Contracts\Support\Arrayable;
+use Illuminate\Contracts\Support\Htmlable;
 
 uses(TestCase::class);
 
@@ -120,8 +122,8 @@ it('shows auto-discovered navigation items when a closure returns `true`', funct
         ->and(Filament::getCurrentOrDefaultPanel()->hasNavigationBuilder())->toBeFalse();
 
     $itemLabels = collect(Filament::getNavigation())
-        ->flatMap(fn (NavigationGroup $group) => $group->getItems())
-        ->map(fn (NavigationItem $item) => $item->getLabel());
+        ->flatMap(fn (NavigationGroup $group): array | Arrayable => $group->getItems())
+        ->map(fn (NavigationItem $item): string | Htmlable => $item->getLabel());
 
     expect($itemLabels)
         ->toContain('Dashboard')

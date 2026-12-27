@@ -12,26 +12,55 @@ import { Button, Icon } from '@filament-hq/ui/react'
 export function DownloadReport() {
     return (
         <Button render={<a href="/reports/download" />}>
-            <Icon name="heroicon-arrow-down-tray" />
+            <Icon name="heroicon-arrow-down-tray" size="sm" className="fi-icon-before" />
             Download report
         </Button>
     )
 }
 ```
 
-Icons are decorative and hidden from screen readers. Give every control a meaningful label, including icon-only buttons. If you use the components outside a panel, [import the component styles](overview#importing-components-and-styles).
+`Icon` is decorative and hidden from screen readers. Give every control a meaningful label, including icon-only buttons. If you use the components outside a panel, [import the component styles](overview#importing-components-and-styles).
+
+## Showing a standalone icon
+
+Use `SchemaIcon` in a custom component to display a named icon without a button. It accepts the same [colors](colors) and sizes as a standalone icon in a schema:
+
+```tsx
+import { SchemaIcon } from '@filament-hq/ui/react'
+
+export function VerificationStatus() {
+    return (
+        <SchemaIcon
+            icon="heroicon-check-circle"
+            color="success"
+            size="lg"
+            extraAttributes={{ 'aria-label': 'Verified account' }}
+            tooltip="Email confirmed yesterday"
+        />
+    )
+}
+```
+
+The tooltip appears on hover and keyboard focus. It names the image for screen readers unless `extraAttributes` supplies `aria-label` or `aria-labelledby`. Without a label or tooltip, the icon is decorative.
 
 ## Choosing a Heroicon
 
-The icon's `size` selects both its display size and the matching solid artwork. `md` is the default. Schema buttons pass their size to the icon. When using `Button` and `Icon` directly, set the size on each component.
+The icon's `size` selects both its display size and the matching solid artwork. `md` is the default. Schema buttons use `sm` icons beside a label, or `md` in `lg` and `xl` buttons, and an icon-only button passes its own size to the icon. When using `Button` and `Icon` directly, set the size on each component.
 
 | Size | Default display size | Solid artwork |
 | --- | --- | --- |
+| `xs` | 12px | Micro (16px) |
 | `sm` | 16px | Micro (16px) |
 | `md` | 20px | Mini (20px) |
 | `lg` | 24px | Solid (24px) |
+| `xl` | 28px | Solid (24px) |
+| `2xl` | 32px | Solid (24px) |
 
 Use `heroicon-o-trash` for the 24px outline. To choose specific solid artwork regardless of display size, use `heroicon-c-trash` (micro), `heroicon-m-trash` (mini) or `heroicon-s-trash` (24px). If there's no micro version, Filament uses the mini version instead.
+
+## Placing icons beside text
+
+An icon at the edge of a `Button` or `Badge` reaches slightly into its padding, so it looks as far from the edge as the text on the other side. Add `fi-icon-before` to an icon before the text, or `fi-icon-after` to one after it, as in the [first example](#introduction). Schema components add these classes themselves.
 
 ## Using dynamic names
 
@@ -170,6 +199,8 @@ The build fails if an alias is already defined. Components in your app pass icon
 | `actions::action-group.dropdown-indicator` | `heroicon-c-chevron-down` | Indicator on the trigger button of an action group's dropdown |
 | `actions::action-group.submenu-indicator` | `heroicon-c-chevron-right` | Indicator on the trigger of a nested action group |
 | `badge.delete-button` | `heroicon-c-x-mark` | Button to remove a badge, such as a chosen option of a multiple select |
+| `forms::components.builder.actions.clone` | `heroicon-m-square-2-stack` | Button to clone a rule or a group of rules |
+| `forms::components.builder.actions.delete` | `heroicon-m-trash` | Button to delete a rule or a group of rules |
 | `forms::components.file-upload.actions.download` | `heroicon-o-arrow-down-tray` | Button to download a file in a file upload field |
 | `forms::components.file-upload.actions.edit` | `heroicon-o-pencil-square` | Button to edit an image in a file upload field |
 | `forms::components.file-upload.actions.open` | `heroicon-o-arrow-top-right-on-square` | Button to open a file in a file upload field |
@@ -199,14 +230,25 @@ The build fails if an alias is already defined. Components in your app pass icon
 | `forms::components.select.actions.clear` | `heroicon-c-x-mark` | Button to clear a select |
 | `forms::components.select.actions.create-option` | `heroicon-m-plus` | Button to create an option |
 | `forms::components.select.actions.edit-option` | `heroicon-m-pencil-square` | Button to edit the selected option |
-| `forms::components.text-input.actions.copy` | `heroicon-m-clipboard-document-list` | Button to copy the value of a text input |
-| `forms::components.text-input.actions.hide-password` | `heroicon-m-eye-slash` | Button to hide the password in a text input |
-| `forms::components.text-input.actions.show-password` | `heroicon-m-eye` | Button to show the password in a text input |
+| `forms::components.text-input.actions.copy` | `heroicon-c-clipboard-document-list` | Button to copy the value of a text input |
+| `forms::components.text-input.actions.decrement` | `heroicon-c-minus` | Button to decrease the value of a numeric text input |
+| `forms::components.text-input.actions.hide-password` | `heroicon-c-eye-slash` | Button to hide the password in a text input |
+| `forms::components.text-input.actions.increment` | `heroicon-c-plus` | Button to increase the value of a numeric text input |
+| `forms::components.text-input.actions.show-password` | `heroicon-c-eye` | Button to show the password in a text input |
 | `forms::review` | `heroicon-o-arrows-right-left` | Heading when reviewing changes to a form |
+| `lazy-loaded-state.error` | `heroicon-m-exclamation-circle` | An entry whose value failed to load |
 | `modal.close-button` | `heroicon-m-x-mark` | Button to close a modal |
 | `pagination.next-button` | `heroicon-m-chevron-right` | Button to go to the next page |
 | `pagination.previous-button` | `heroicon-m-chevron-left` | Button to go to the previous page |
+| `panels::tenant-menu.toggle-button` | `heroicon-m-chevron-down` | Button to open the tenant menu |
 | `panels::topbar.group.toggle-button` | `heroicon-m-chevron-down` | Button to open a navigation group in the topbar |
+| `query-builder::add-rule-action` | `heroicon-m-plus` | Button to add a rule |
+| `query-builder::constraints.text` | `heroicon-m-language` | Text constraint in the query builder |
+| `query-builder::or-group.add-group-action` | `heroicon-m-rectangle-stack` | Button to add a group of rules |
+| `schema::components.callout.danger` | `heroicon-o-x-circle` | Danger callout |
+| `schema::components.callout.info` | `heroicon-o-information-circle` | Info callout |
+| `schema::components.callout.success` | `heroicon-o-check-circle` | Success callout |
+| `schema::components.callout.warning` | `heroicon-o-exclamation-circle` | Warning callout |
 | `section.collapse-button` | `heroicon-m-chevron-down` | Button to collapse a section |
 | `tables::actions.filter` | `heroicon-m-funnel` | Button to open table filters |
 | `tables::empty-state` | `heroicon-o-inbox` | Empty table |

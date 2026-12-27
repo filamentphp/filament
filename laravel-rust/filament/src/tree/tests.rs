@@ -56,8 +56,9 @@ async fn a_slot_gives_its_default_triggers_only_to_the_actions_and_groups_direct
     assert_eq!(schema[0]["props"]["trigger"], "badge");
     assert_eq!(schema[0]["props"]["size"], "sm");
     assert_eq!(schema[1]["props"]["trigger"], "link");
-    assert!(schema[1]["props"].get("size").is_none());
+    assert_eq!(schema[1]["props"]["size"], "sm");
     assert_eq!(schema[2]["schema"][0]["props"]["trigger"], "button");
+    assert!(schema[2]["schema"][0]["props"].get("size").is_none());
     assert_eq!(schema[3]["props"]["trigger"], "button");
     assert_eq!(schema[3]["props"]["badge"], "2");
     assert_eq!(schema[3]["schema"][0]["props"]["trigger"], "dropdownItem");

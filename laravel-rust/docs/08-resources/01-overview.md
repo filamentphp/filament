@@ -23,19 +23,32 @@ fn projects() -> Resource<Project, User> {
     Resource::new(Project::query)
         .attributes([
             Attribute::new(Project::name)
+                .searchable(true)
                 .sortable(true),
             Attribute::new(Project::status),
         ])
 }
 ```
 
-This example allows every caller to read every project in the model's query. Without `attributes()` or a [table](../tables/overview), callers receive only each record's key.
+This example allows every caller to read every project in the model's query. Without `attributes()` or a [table](../tables/overview), direct reads return only each record's key. The [resource API](api) requires an explicit `attributes()` declaration for reads.
+
+### Registering an attribute enum
+
+If you [define record attributes](attributes#using-attributes-on-a-resource) in a cloneable enum, import `laravel::Enum` and call `.attributes(ProjectAttribute::VARIANTS)` to use every variant in declaration order.
+
+The resource uses each variant's [view decision](attributes#restricting-access-to-an-attribute) and `sortable()` setting. The API also uses `searchable()` for [list searches](api#searching-and-sorting-by-attribute), and `description()` and fixed options in [OpenAPI](api#describing-an-attribute).
 
 ## Inferring attributes from a table
 
 When you omit `attributes()`, `table()` makes the attributes bound to its columns available to `find()` and `paginate()`. Calling `attributes()` replaces that selection, even when the list is empty or a callback returns no attributes.
 
-The table also supplies the default list's `only()` selection, filters, sort order and page sizes. Settings on `list()` override those defaults individually, and named lists inherit the result. `without_list()` removes those defaults from named lists without changing the resource's attributes.
+Use `.attributes(Vec::<Attribute<_>>::new())` to return keys alone. Use `without_attributes()` to restore table inference for direct reads and remove the API read routes.
+
+[Related values and aggregates](../tables/overview#displaying-data-from-relationships) and extra inputs declared with `requires()` don't become resource attributes. Filament decodes complete models for Serde and access checks before passing only the selected values to the display.
+
+For `paginate()`, the table also supplies the default list's `only()` selection, filters, sort order and page sizes. Settings on `list()` override those defaults individually, and named lists inherit the result. `without_list()` removes those defaults from named lists without changing the resource's attributes.
+
+The [API](api#updating-existing-resources) doesn't use table settings.
 
 ## Choosing attributes
 
@@ -63,7 +76,11 @@ fn staff_panel(projects: Resource<Project, User>) -> Panel {
 
 Filament infers the slug `projects` from `Project`. Use `slug("work")` to override it or `without_slug()` to restore it. Each call to `resources()` adds to the panel, and slugs must be unique within it.
 
-To expose records over HTTP, [enable the read-only API](api).
+Filament uses Laravel's plural forms, so `Feedback` gets the slug `feedback`. Use `slug("feedbacks")` to serve it at `feedbacks` instead.
+
+To display records in the panel, [register a list page](listing-records). To expose records and shared actions over HTTP, [enable the resource API](api).
+
+Signed-in users with access to the panel and resource can [embed the default table](../schemas/embedding) even without a list page or API. To opt out, call `embeddable(false)` on the table.
 
 If you use [panel authentication](../panels/authentication) with `login::<User>()` or `can_access_panel::<User>()` instead of `middleware(Authenticate)`, return `Panel<User>` from `staff_panel()` and pass `&Panel<User>` to functions that read from it.
 
@@ -113,43 +130,61 @@ This check doesn't filter lists or authorize writes. Put restrictions that apply
 
 For a loaded model, use `can_view(&user, &project).await?`, `authorize_view(&user, &project).await?` or `view_authorization_response(&user, &project).await?` on the resource. These methods check the record policy independently of resource access and query restrictions.
 
+### Checking delete access
+
+Use `authorize_delete_using()` to restrict the [delete action](../actions/delete). Without a delete policy, anyone with resource access can delete a record in the resource query. `authorize_record_using()` only controls reads.
+
+```rust
+use filament::resources::Resource;
+
+use crate::models::{Project, User};
+
+Resource::new(Project::query)
+    .authorize_delete_using(|user: &User, project: &Project| {
+        user.editor && project.organization_id == user.organization_id
+    })
+```
+
+For a loaded model, use `can_delete(&user, &project).await?`, `authorize_delete(&user, &project).await?` or `delete_authorization_response(&user, &project).await?` to check, enforce or inspect the delete policy independently of resource access.
+
 ## Restricting attributes
 
 Use `readable()` on an attribute or on an `AttributeGroup` whose members share a rule. Both the group and the attribute must allow access.
 
-Filament omits unavailable attributes and rejects filters and sorts on them. Hiding a form field doesn't restrict a resource attribute.
+Filament omits unavailable attributes and excludes them from search, exact-match filters and sorting. Hiding a form field doesn't restrict a resource attribute.
 
-You may pass a callback receiving `&User` to `attributes()`, `readable()` or `sortable()`. Filament evaluates these rules for the caller independently of form state.
+You may pass a callback receiving `&User` to `attributes()`, `readable()`, `searchable()` or `sortable()`. Filament evaluates these rules for the caller independently of form state.
 
 ## Filtering and sorting a list
 
 Use `list()` to configure the default list, for example `projects().list(project_list())`. This example assumes `Project` also has a `budget: i64` field.
 
-`Filter` compares an attribute with a string, number or boolean. `SelectFilter` accepts only the string or integer keys of its options:
+`TextFilter` compares an attribute with a string, number or boolean. `SelectFilter` accepts only the string or integer keys of its options. To apply a [named condition or a custom filter form](../tables/filters), use `Filter` instead:
 
 ```rust
 use filament::resources::RecordList;
-use filament::resources::filters::{Filter, SelectFilter};
+use filament::resources::filters::{SelectFilter, TextFilter};
 
 use crate::models::Project;
 
 fn project_list<A>() -> RecordList<A> {
     RecordList::new()
-        .filters([
+        .filters((
             SelectFilter::new(Project::status)
-                .options([("open", "Open"), ("closed", "Closed")])
-                .into(),
-            Filter::new("cost")
+                .options([("open", "Open"), ("closed", "Closed")]),
+            TextFilter::new("cost")
                 .attribute(Project::budget),
-        ])
+        ))
         .sorts([Project::name])
         .default_sort(Project::name)
 }
 ```
 
-By default, both filters use the attribute of the same name. Passing a model column instead of a string to `new()` or `attribute()` also tells Filament how to interpret the filter value. For example, on PostgreSQL, `Filter::new(Invoice::organization_id)` binds a UUID instead of text if `organization_id` is a UUID.
+Pass an array for filters of one type or a tuple to mix them, as above. Use the [query builder](../tables/query-builder) to let users combine rules on readable attributes.
 
-For a typed `SelectFilter`, option keys must deserialize to the column's type. Use `Filter` for booleans. Typed numeric and boolean columns accept text from filter controls, while text columns preserve codes such as `"010"`.
+By default, both filters use the attribute of the same name. Passing a model column instead of a string to `new()` or `attribute()` also tells Filament how to interpret the filter value. For example, on PostgreSQL, `TextFilter::new(Invoice::organization_id)` binds a UUID instead of text if `organization_id` is a UUID.
+
+For a typed `SelectFilter`, option keys must deserialize to the column's type. Use `TextFilter` for exact boolean matches. Typed numeric and boolean columns accept text from filter controls, while text columns preserve codes such as `"010"`.
 
 Use `attribute()` to target another attribute. Here, callers can filter by `cost` when the resource makes `budget` readable. Use `without_attribute()` to restore the attribute and type inferred by `new()`.
 
@@ -184,6 +219,24 @@ Use `without_pagination_page_options()` or `without_default_pagination_page_opti
 
 Without an explicit default, Filament uses 10 if available or the first size otherwise.
 
+## Choosing a pagination mode
+
+To skip the count on a list, use `PaginationMode::Simple` for numbered requests or `PaginationMode::Cursor` to read from a position in the sort order:
+
+```rust
+use filament::resources::RecordList;
+use filament::tables::PaginationMode;
+
+fn cursor_project_list<A>() -> RecordList<A> {
+    RecordList::new()
+        .pagination_mode(PaginationMode::Cursor)
+}
+```
+
+<DynamicSetting language="rust" methods="pagination_mode()" expressions="none" />
+
+Pass `PaginationMode::Default` to `pagination_mode()` to count matching records or use `without_pagination_mode()` to restore the inherited mode. Named lists inherit the default list's mode. The [HTTP API](api#reading-a-list) ignores modes set only on the table.
+
 ## Defining named lists
 
 Use `lists()` to name variations of the default list. For example, if `Project` has a boolean `active` field, add `.lists([("active", active_list())])` to the resource:
@@ -208,9 +261,27 @@ Tuples and arrays of model columns accept up to 12 items. For longer selections,
 
 Use `only([])` to return just the key or `without_only()` to restore the inherited selection. If `only()` excludes the inherited default sort field, choose another with `default_sort()` or clear it with `without_default_sort()`.
 
-To amend inherited filters on a `RecordList<User>`, pass a callback to `filters()` that receives `&User` and `Vec<Filter<User>>` and returns the new list. Use `filter.name()` to identify each filter and `SelectFilter::try_from(filter)` to change a select filter's options without losing its attribute mapping.
+To amend inherited filters on a `RecordList<User>`, pass a callback to `filters()` that receives `&User` and `Vec<BaseFilter<User>>` and returns the new list. Use `name()` to identify each filter, and match `BaseFilter::Filter`, `BaseFilter::QueryBuilder`, `BaseFilter::Text` or `BaseFilter::Select` to change it without losing its attribute mapping:
 
-Pass an array to replace the inherited filters, including `[]` to remove them all.
+```rust
+use filament::resources::RecordList;
+use filament::resources::filters::BaseFilter;
+
+use crate::models::User;
+
+fn open_only(list: RecordList<User>) -> RecordList<User> {
+    list.filters(|_: &User, filters: Vec<BaseFilter<User>>| {
+        filters.into_iter().map(|filter| match filter {
+            BaseFilter::Select(status) if status.name() == "status" => status
+                .options([("open", "Open")])
+                .into(),
+            filter => filter,
+        })
+    })
+}
+```
+
+Pass an array or tuple to replace the inherited filters, or `Vec::new()` to remove them all.
 
 `without_list()` removes the default list and its settings. Named lists still use the resource's restrictions.
 
@@ -220,16 +291,15 @@ In a component callback, read the [signed-in user](../security/authorizing-users
 
 ```rust
 use filament::{Context, Panel};
-use filament::resources::Record;
+use filament::resources::{Record, RecordPage};
 use laravel::OrAbort;
-use laravel::pagination::Paginator;
 
 use crate::models::{Project, User};
 
 async fn read_projects(
     context: &Context,
     panel: &Panel,
-) -> laravel::Result<(Option<Record<u64>>, Paginator<Record<u64>>)> {
+) -> laravel::Result<(Option<Record<u64>>, RecordPage<u64>)> {
     let user = context.request().user::<User>().await?.or_abort(401)?;
     let projects = panel.resource::<Project, User>("projects")?;
     let project = projects.find(&user, 42).await?;
@@ -241,7 +311,9 @@ async fn read_projects(
 
 `find()` returns `None` for a missing or unavailable record. Use `find(&user, 42).only([Project::name])` to narrow the readable attributes or `only([])` to return just the key.
 
-`paginate()` returns a Laravel `Paginator` starting on page 1, even without a configured list. Use `page.items()` for the records and `page.total()` for the number of matching records across all pages.
+`paginate()` returns a `RecordPage` starting at the beginning of the list. Use `page.items()` for the records and `page.has_more_pages()` to check for a next page. Only counted pages return `Some(total)` from `page.total()`.
+
+With cursor pagination, `page.current_page()` returns `None`. Pass a value from `page.next_cursor()` or `page.previous_cursor()` to `projects.paginate(&user).cursor(cursor).await?` with the same list, filters, sort and page size. Omit `cursor()` to start again.
 
 On a read/write split, `paginate()` uses the model connection's read routing. To read from the writer for both operations, use Laravel's `use_write_connection_when_reading(true)` on the connection for that scope. A builder's `use_write_connection()` doesn't carry over to pagination.
 
@@ -253,10 +325,9 @@ For a `Project` with `organization_id: u64`, `budget: i64` and `spent: i64`, reg
 
 ```rust
 use filament::Panel;
-use filament::resources::{Attribute, AttributeGroup, Record, RecordList, Resource};
+use filament::resources::{Attribute, AttributeGroup, RecordList, RecordPage, Resource};
 use laravel::auth::{Authenticate, policy};
 use laravel::db::Direction;
-use laravel::pagination::Paginator;
 
 use crate::models::Project;
 
@@ -311,7 +382,7 @@ fn organization_panel(default: RecordList<Membership>, active: RecordList<Member
 async fn active_projects(
     panel: &Panel,
     membership: &Membership,
-) -> laravel::Result<Paginator<Record<u64>>> {
+) -> laravel::Result<RecordPage<u64>> {
     let projects = panel.resource::<Project, Membership>("projects")?;
 
     projects.paginate(membership)

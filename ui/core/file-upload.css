@@ -133,6 +133,11 @@
     }
 }
 
+/* Files or an error below the drop zone share the frame's bottom corners. */
+.fi-fo-file-upload-input-ctn > :not(:last-child) > .fi-fo-file-upload-dropzone {
+    @apply rounded-b-none;
+}
+
 .fi-fo-file-upload-list {
     @apply m-0 grid list-none p-0;
 
@@ -313,6 +318,23 @@
 
 .fi-fo-file-upload-item-transfer {
     @apply flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1;
+
+    /* Ghost buttons, shorter than the row's file actions and paired closely. The last one reaches into the row's padding so its label lines up with the edge. */
+    & > button {
+        @apply min-h-7 px-1.5;
+
+        @media (pointer: coarse) {
+            @apply min-h-11;
+        }
+
+        & + button {
+            @apply -ms-1.5;
+        }
+
+        &:last-child {
+            @apply -me-1.5;
+        }
+    }
 
     .fi-fo-file-upload-item-info ~ & {
         @apply mt-1 basis-full pt-2;

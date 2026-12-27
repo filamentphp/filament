@@ -15,7 +15,10 @@ use LogicException;
 /** @internal */
 class TenantOwnership
 {
-    public function __construct(private readonly Model $tenant, private readonly string $name) {}
+    public function __construct(
+        private readonly Model $tenant,
+        private readonly string $name,
+    ) {}
 
     /** @param Builder<Model> $query */
     public function scope(Builder $query): void

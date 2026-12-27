@@ -188,5 +188,7 @@ class PostRecipeImporter extends Importer
 
 class IndexImportedPost implements ShouldQueue
 {
-    public function __construct(public int $postId) {}
+    public function __construct(
+        public int $postId,
+    ) {}
 }

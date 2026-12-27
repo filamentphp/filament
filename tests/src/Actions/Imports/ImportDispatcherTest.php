@@ -351,7 +351,9 @@ class ImportFakeProbeJob implements ShouldQueue
     use InteractsWithQueue;
     use Queueable;
 
-    public function __construct(public string $title) {}
+    public function __construct(
+        public string $title,
+    ) {}
 
     public function handle(): void
     {

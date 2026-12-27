@@ -19,6 +19,13 @@ pub async fn migrate(connection: &Connection) -> laravel::Result<()> {
         .await?;
     connection
         .schema()
+        .create("project_tasks", |table| {
+            table.id();
+            table.foreign_id("project_id").constrained();
+        })
+        .await?;
+    connection
+        .schema()
         .create("reports", |table| {
             table.id();
             table.string("organization_slug");

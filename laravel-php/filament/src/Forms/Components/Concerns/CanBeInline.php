@@ -20,4 +20,18 @@ trait CanBeInline
     {
         return $this->evaluateBoolean($this->isInline, $context, 'inline');
     }
+
+    /**
+     * A fixed inline label takes precedence over `inline()`.
+     *
+     * @param  array<string, mixed>  $props
+     */
+    protected function getInlineProp(array $props, Context $context): bool
+    {
+        if (($props['inlineLabel'] ?? false) && ! ($this->isLabelInline instanceof Expression)) {
+            return false;
+        }
+
+        return $this->isInline($context);
+    }
 }

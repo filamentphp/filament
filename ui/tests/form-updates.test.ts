@@ -38,7 +38,29 @@ const {
 } = await import('../react/form-updates.ts')
 const { components } = await import('../react/components.ts')
 const { MethodError } = await import('../react/method-error.ts')
+const { replaceNodes } = await import('../react/replace-nodes.ts')
 const { reconcileValues } = await import('../react/schema-values.ts')
+
+test('`replaceNodes()` accepts concurrent lazy reads only for the original owner', () => {
+    const owner: SchemaComponent = {
+        type: 'group',
+        key: 'details',
+        props: {},
+        lazyLoaded: { target: 'schema', fields: ['name'] },
+    }
+    const sibling = { ...owner, key: 'other' }
+    const schema = [{ type: 'group', props: {}, schema: [owner] }, sibling]
+    const other = { type: 'group', key: 'other', props: {} }
+    const partial = replaceNodes(schema, { other }, sibling)
+    assert.equal(partial[0], schema[0])
+    const details = { type: 'group', key: 'details', props: {} }
+    const loaded = replaceNodes(partial, { details }, owner)
+    assert.deepEqual(loaded, [{ ...schema[0], schema: [details] }, other])
+
+    const refreshed = [{ ...owner }]
+    assert.equal(replaceNodes(refreshed, { details }, owner), refreshed)
+    assert.equal(replaceNodes(loaded, { details }, owner), loaded)
+})
 
 test('`mergeReturnedState()` takes the returned values except for fields edited while the request ran', () => {
     const submitted = {
@@ -861,6 +883,111 @@ test('`resetFormAfterSubmit` starts another create without the created record’
     await second
     assert.deepEqual(form.values(), state)
 })
+
+for (const source of ['retained', 'callback', 'reset', 'lazy']) {
+    test(`a repeat submit handles rows added to an empty collection (${source})`, async () => {
+        const field = (name: string) => ({
+            type: 'text-input',
+            props: { name, type: 'text' },
+        })
+        const row = {
+            type: 'repeater-item',
+            props: { item: 'a' },
+            schema: [field('items.a.name')],
+        }
+        const collection = {
+            type: 'repeater',
+            key: 'form.items',
+            props: { name: 'items' },
+            schema: [],
+        }
+        const details = field('project.brief.summary')
+        const section = { type: 'section', key: 'form.section', props: {} }
+        const lazy = source === 'lazy'
+        const opening = [
+            lazy
+                ? {
+                      ...section,
+                      lazyLoaded: {
+                          target: 'schema' as const,
+                          fields: ['items'],
+                      },
+                  }
+                : collection,
+            details,
+            field('project.briefing'),
+        ]
+        const state = {
+            items: [],
+            'project.brief.summary': '',
+            'project.briefing': '',
+        }
+        const form = harness(state, opening)
+        const populated = { ...collection, schema: [row] }
+        const added = [
+            lazy ? { ...section, schema: [populated] } : populated,
+            ...opening.slice(1),
+        ]
+        const add = form.updates.write('form.items', 'add', {})
+        await tick()
+        form.requests[0].resolve({
+            result: null,
+            state: { items: ['a'], 'items.a.name': '' },
+            schema: source === 'callback' ? opening : added,
+        })
+        await add
+        form.set('items.a.name', '  Ada  ')
+        form.set('items.a.id', 42)
+        form.set('project.brief.summary', 'Draft')
+        form.set('project.briefing', 'Unrelated')
+        const create = form.updates.submit(
+            {},
+            {
+                state,
+                schema: opening,
+                retain:
+                    source === 'retained' || lazy
+                        ? ['items', 'project.brief']
+                        : [],
+            },
+        )
+        await tick()
+        form.requests[1].resolve({
+            result: null,
+            submitted: {
+                state: { items: ['a'], 'items.a.name': 'Ada' },
+                schema: source === 'callback' ? added : opening,
+            },
+            actionSuccess:
+                source === 'callback'
+                    ? {
+                          preserve: {
+                              items: ['a'],
+                              'items.a.name': 'Suggested',
+                              'items.a.id': 42,
+                              'project.brief.summary': 'Draft',
+                          },
+                      }
+                    : undefined,
+        })
+        const expected =
+            source === 'reset'
+                ? state
+                : {
+                      items: ['a'],
+                      'items.a.name':
+                          source === 'callback' ? 'Suggested' : '  Ada  ',
+                      'project.brief.summary': 'Draft',
+                      'project.briefing': '',
+                  }
+        const schema = source === 'reset' || lazy ? opening : added
+        assert.deepEqual((await create).submitted, { state: expected, schema })
+        assert.deepEqual(form.values(), expected)
+        assert.deepEqual(form.renders.at(-1), schema)
+        assert.deepEqual(collection.schema, [])
+        assert.deepEqual(await form.nextUpdated(), [])
+    })
+}
 
 test('`resetFormAfterSubmit` preserves typing in a newly added row that resetting a create would remove', async () => {
     const form = harness({ rows: [] }, [])
@@ -1747,6 +1874,34 @@ test('an operation refusal leaves pending hooks and their original values for th
         submitted: { state: request.state, schema: [], editBaseline: 'next' },
     })
     await retry
+})
+
+test('a CSRF token mismatch keeps a conflict-protected draft available to retry', async () => {
+    for (const error of [
+        new MethodError('Expired', 419),
+        new MethodError('Expired', 403, { csrfTokenMismatch: true }),
+    ]) {
+        const form = harness({ title: 'Before' }, [], undefined, 'baseline')
+        form.set('title', 'Draft')
+        const submit = form.updates.submit()
+        await tick()
+        form.requests[0].reject(error)
+        await assert.rejects(submit, error)
+
+        assert.equal(form.review(), undefined)
+        assert.deepEqual(form.values(), { title: 'Draft' })
+        assert.deepEqual(form.reports, [error])
+        assert.match(failureMessage(error), /expired\. Reload/)
+
+        const retry = form.updates.submit()
+        await tick()
+        assert.equal(form.requests[1].request.editBaseline, 'baseline')
+        form.requests[1].resolve({
+            result: null,
+            submitted: { state: { title: 'Draft' }, schema: [] },
+        })
+        await retry
+    }
 })
 
 for (const denial of [401, 403, 404, 'unavailable']) {
@@ -2700,6 +2855,79 @@ test('`FormUpdates` uses changed and newly rendered identity metadata before lat
     assert.equal(form.values()['notes.0.links.0.url'], 'Replacement link')
     assert.deepEqual(await form.nextUpdated(), [])
 })
+
+for (const method of ['write', 'submit', 'refresh']) {
+    test(`\`FormUpdates\` checks record identities when ${method} defers a loaded schema again`, async () => {
+        const initial = {
+            members: ['ada', 'grace'],
+            'members.ada.id': 7,
+            'members.ada.name': 'Ada',
+            'members.grace.id': 8,
+            'members.grace.name': 'Grace',
+        }
+        const owner = { type: 'group', key: 'details', props: {} }
+        const form = harness(
+            initial,
+            [
+                {
+                    ...owner,
+                    schema: [
+                        {
+                            type: 'record-list',
+                            props: { name: 'members', itemIdentity: 'id' },
+                        },
+                    ],
+                },
+            ],
+            undefined,
+            method === 'refresh' ? 'opening' : undefined,
+        )
+        const request =
+            method === 'write'
+                ? form.updates.write('details', 'refresh', {})
+                : method === 'submit'
+                  ? form.updates.submit()
+                  : form.updates.refresh()
+        await tick()
+        form.set('members.ada.name', 'Stale edit')
+        form.set('members.grace.name', 'Kept edit')
+        const state = { ...initial, 'members.ada.id': 99 }
+        const schema: SchemaComponent[] = [
+            {
+                ...owner,
+                lazyLoaded: {
+                    target: 'schema',
+                    fields: [
+                        'members',
+                        'members.ada.name',
+                        'members.grace.name',
+                    ],
+                },
+            },
+        ]
+        form.requests[0].resolve(
+            method === 'submit'
+                ? { result: null, submitted: { state, schema } }
+                : { result: null, state, schema, editBaseline: 'next' },
+        )
+        if (method === 'refresh') {
+            await tick()
+            assert.equal(form.requests.length, 2)
+            assert.equal(form.requests[1].request.editBaseline, 'opening')
+            form.requests[1].resolve({ result: null })
+            assert.equal(await request, false)
+            assert.equal(form.values()['members.ada.id'], 7)
+            assert.equal(form.values()['members.ada.name'], 'Stale edit')
+            return
+        }
+        await request
+        assert.deepEqual(form.values(), {
+            ...state,
+            'members.grace.name': 'Kept edit',
+        })
+        assert.deepEqual(await form.nextUpdated(), ['members.grace.name'])
+    })
+}
 
 for (const reload of [false, true]) {
     test(`\`FormUpdates\` replaces changed record identities during ${reload ? 'reloads' : 'ordinary responses'} and preserves edits to unchanged identities`, async () => {

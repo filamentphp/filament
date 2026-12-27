@@ -4,15 +4,20 @@ use std::fmt;
 use std::sync::Arc;
 
 use laravel::model::{Field, Model};
+use serde_json::{Map, Value};
 
 use super::{AttributeName, Rule};
+use crate::tables::Table;
 
 /// A model field offered by a resource.
 #[derive(Debug)]
 pub struct Attribute<A> {
-    field: AttributeName,
-    readable: Rule<A, bool>,
+    pub(super) field: AttributeName,
+    pub(super) readable: Rule<A, bool>,
     pub(crate) sortable: Option<Arc<Rule<A, bool>>>,
+    pub(super) searchable: Option<Arc<Rule<A, bool>>>,
+    /// The definition supplied directly or through a table column.
+    pub(crate) case: Option<Arc<crate::Attribute>>,
 }
 
 impl<A> Attribute<A> {
@@ -23,10 +28,21 @@ impl<A> Attribute<A> {
             field: name.into(),
             readable: true.into(),
             sortable: None,
+            searchable: None,
+            case: None,
         }
     }
 
-    /// Restricts who may read, filter and sort by this attribute.
+    /// Uses the variant's model field, view decision, sorting, search and schema settings.
+    #[must_use]
+    pub fn from_attribute(case: impl crate::Attributes) -> Self {
+        let definition = case.attribute();
+        let mut attribute = Self::new(definition.column_name());
+        attribute.case = Some(Arc::new(definition));
+        attribute
+    }
+
+    /// Restricts who may read, search, filter and sort by this attribute.
     #[must_use]
     pub fn readable(mut self, condition: impl Into<Rule<A, bool>>) -> Self {
         self.readable = condition.into();
@@ -37,6 +53,13 @@ impl<A> Attribute<A> {
     #[must_use]
     pub fn sortable(mut self, condition: impl Into<Rule<A, bool>>) -> Self {
         self.sortable = Some(Arc::new(condition.into()));
+        self
+    }
+
+    /// Includes this readable attribute in API list searches, overriding the variant's setting.
+    #[must_use]
+    pub fn searchable(mut self, condition: impl Into<Rule<A, bool>>) -> Self {
+        self.searchable = Some(Arc::new(condition.into()));
         self
     }
 }
@@ -89,10 +112,15 @@ impl<A> From<Attribute<A>> for AttributeGroup<A> {
 
 type Select<A> = Box<dyn Fn(&A) -> Vec<AttributeGroup<A>> + Send + Sync>;
 
+/// An attribute's name, its group's read rule and its definition.
+pub(super) type DeclaredAttribute<'a, A> = (&'static str, &'a Rule<A, bool>, &'a Attribute<A>);
+
 /// Fixed or caller-dependent attributes for [`Resource::attributes`](super::Resource::attributes).
 pub struct Attributes<A> {
     fixed: Vec<AttributeGroup<A>>,
     using: Option<Select<A>>,
+    /// An enum declares fields, not a whitelist of related values.
+    pub(super) from_enum: bool,
 }
 
 pub(super) struct Selected<M: Model> {
@@ -100,23 +128,100 @@ pub(super) struct Selected<M: Model> {
     pub sortable: BTreeSet<&'static str>,
 }
 
+#[derive(Clone)]
 pub(super) struct SelectedField<M: Model> {
     pub column: &'static Field<M>,
     pub value_type: Option<TypeId>,
+    pub case: Option<Arc<crate::Attribute>>,
+    pub check_case_sort: bool,
 }
 
 impl<A> Attributes<A> {
+    pub(super) fn record_fields<M: Model>(
+        source: (Option<&Self>, Option<&Table<A>>),
+        access: &A,
+        only: Option<&[AttributeName<&str>]>,
+    ) -> laravel::Result<Vec<SelectedField<M>>> {
+        Ok(Self::selected(source, access, only, |_| true, |_| false)?.fields)
+    }
+
     pub(super) fn selected<M: Model>(
+        (attributes, table): (Option<&Self>, Option<&Table<A>>),
+        access: &A,
+        only: Option<&[AttributeName<&str>]>,
+        mut include: impl FnMut(&Attribute<A>) -> bool,
+        check_sort: impl Fn(&str) -> bool,
+    ) -> laravel::Result<Selected<M>> {
+        let mut sortable = BTreeSet::new();
+        let mut fields = Vec::new();
+        Self::readable::<M>(attributes, access, only, |attribute| {
+            let name = attribute.field.name;
+            if name.contains('.')
+                || table.is_some_and(|table| table.has_aggregate(name))
+                || !include(attribute)
+            {
+                return Ok(());
+            }
+            let mut field = SelectedField::new(attribute.field)?.with_case(attribute.case.clone());
+            if check_sort(name) {
+                if let Some(rule) = &attribute.sortable {
+                    if (rule.0)(access) {
+                        sortable.insert(name);
+                    }
+                } else {
+                    field.check_case_sort = attribute.case.is_some();
+                }
+            }
+            fields.push(field);
+            Ok(())
+        })?;
+        Ok(Selected { fields, sortable })
+    }
+
+    pub(super) fn readable<M: Model>(
         attributes: Option<&Self>,
         access: &A,
         only: Option<&[AttributeName<&str>]>,
-        check_sort: impl Fn(&str) -> bool,
-    ) -> laravel::Result<Selected<M>> {
+        mut visit: impl FnMut(&Attribute<A>) -> laravel::Result<()>,
+    ) -> laravel::Result<()> {
         if let Some(names) = only {
             for name in names {
                 name.resolve::<M>()?;
             }
         }
+        Self::visit_declared::<M>(attributes, access, |attribute, name, allowed| {
+            if !allowed
+                || only.is_some_and(|names| !names.iter().any(|item| item.name == name))
+                || !(attribute.readable.0)(access)
+            {
+                return Ok(());
+            }
+            visit(attribute)
+        })
+    }
+
+    // The declared attribute names, and those the caller may read.
+    pub(super) fn access<M: Model>(
+        attributes: Option<&Self>,
+        access: &A,
+    ) -> laravel::Result<(BTreeSet<String>, BTreeSet<String>)> {
+        let (mut declared, mut readable) = (BTreeSet::new(), BTreeSet::new());
+        Self::visit_declared::<M>(attributes, access, |attribute, name, allowed| {
+            declared.insert(name.to_owned());
+            if allowed && (attribute.readable.0)(access) {
+                readable.insert(name.to_owned());
+            }
+            Ok(())
+        })?;
+        Ok((declared, readable))
+    }
+
+    // Visits every declared attribute with whether its group is readable.
+    fn visit_declared<M: Model>(
+        attributes: Option<&Self>,
+        access: &A,
+        mut visit: impl FnMut(&Attribute<A>, &str, bool) -> laravel::Result<()>,
+    ) -> laravel::Result<()> {
         let dynamic = attributes
             .and_then(|attributes| attributes.using.as_ref())
             .map(|select| select(access));
@@ -125,8 +230,6 @@ impl<A> Attributes<A> {
             .or_else(|| attributes.map(|attributes| attributes.fixed.as_slice()))
             .unwrap_or_default();
         let mut seen = BTreeSet::new();
-        let mut sortable = BTreeSet::new();
-        let mut fields = Vec::new();
         for group in groups {
             let allowed = (group.readable.0)(access);
             for attribute in &group.attributes {
@@ -136,42 +239,131 @@ impl<A> Attributes<A> {
                         "invalid or duplicate resource attribute [{name}]"
                     )));
                 }
-                if !allowed
-                    || only.is_some_and(|names| !names.iter().any(|item| item.name == name))
-                    || !(attribute.readable.0)(access)
-                {
-                    continue;
-                }
-                if check_sort(name)
-                    && attribute
-                        .sortable
-                        .as_ref()
-                        .is_some_and(|rule| (rule.0)(access))
-                {
-                    sortable.insert(attribute.field.name);
-                }
-                let mut columns = M::META.columns.iter().filter(|column| column.field == name);
-                let field = columns.next().ok_or_else(|| {
-                    laravel::Error::msg(format!("unknown resource attribute [{name}]"))
-                })?;
-                if columns.next().is_some() {
-                    return Err(laravel::Error::msg(format!(
-                        "resource attribute [{name}] maps to multiple columns"
-                    )));
-                }
-                fields.push(SelectedField {
-                    column: field,
-                    value_type: attribute.field.value_type,
-                });
+                visit(attribute, name, allowed)?;
             }
         }
-        Ok(Selected { fields, sortable })
+        Ok(())
+    }
+
+    /// The standalone source's enum variants in declaration order.
+    pub(super) fn cases(&self) -> impl Iterator<Item = &Arc<crate::Attribute>> {
+        self.fixed
+            .iter()
+            .flat_map(|group| &group.attributes)
+            .filter_map(|attribute| attribute.case.as_ref())
+    }
+
+    /// Each declared attribute's name, with its group's read rule and definition, or `None` when
+    /// a callback selects the attributes.
+    pub(super) fn declared<M: Model>(&self) -> Option<Vec<DeclaredAttribute<'_, A>>> {
+        if self.using.is_some() {
+            return None;
+        }
+        Some(
+            self.fixed
+                .iter()
+                .flat_map(|group| {
+                    group.attributes.iter().filter_map(move |attribute| {
+                        attribute.field.resolve::<M>().ok()?;
+                        Some((attribute.field.name, &group.readable, attribute))
+                    })
+                })
+                .collect(),
+        )
+    }
+
+    /// The readable attributes' names, each with the definition it was inferred from.
+    pub(super) fn names<M: Model>(
+        &self,
+        access: &A,
+        only: Option<&[AttributeName<&str>]>,
+    ) -> laravel::Result<Vec<(AttributeName, Option<Arc<crate::Attribute>>)>> {
+        let mut names = Vec::new();
+        Self::readable::<M>(Some(self), access, only, |attribute| {
+            names.push((attribute.field, attribute.case.clone()));
+            Ok(())
+        })?;
+        Ok(names)
+    }
+}
+
+impl<M: Model> SelectedField<M> {
+    pub(super) fn new(attribute: AttributeName) -> laravel::Result<Self> {
+        let name = attribute.resolve::<M>()?;
+        let mut columns = M::META.columns.iter().filter(|column| column.field == name);
+        let column = columns
+            .next()
+            .ok_or_else(|| laravel::Error::msg(format!("unknown resource attribute [{name}]")))?;
+        if columns.next().is_some() {
+            return Err(laravel::Error::msg(format!(
+                "resource attribute [{name}] maps to multiple columns"
+            )));
+        }
+        Ok(Self {
+            column,
+            value_type: attribute.value_type,
+            case: None,
+            check_case_sort: false,
+        })
+    }
+
+    pub(super) fn with_case(mut self, case: Option<Arc<crate::Attribute>>) -> Self {
+        self.case = case;
+        self
+    }
+
+    /// The names of the fields whose attribute definition doesn't let the caller view `record`,
+    /// or any record without one.
+    pub(super) async fn denied(
+        fields: &[Self],
+        record: Option<&M>,
+    ) -> laravel::Result<BTreeSet<&'static str>> {
+        let mut denied = BTreeSet::new();
+        let mut shared = None;
+        for field in fields {
+            let Some(case) = &field.case else {
+                continue;
+            };
+            let access = match record {
+                Some(record) => case.view_access_for(record, &mut shared).await?,
+                None => case.view_authorization_response(None::<&M>).await?,
+            };
+            if !access.allowed() {
+                denied.insert(field.column.field);
+            }
+        }
+        Ok(denied)
+    }
+
+    /// Removes the values of `record` that the caller may not view.
+    pub(super) async fn hide_denied(
+        fields: &[Self],
+        record: &M,
+        values: &mut Map<String, Value>,
+    ) -> laravel::Result<()> {
+        let denied = Self::denied(fields, Some(record)).await?;
+        values.retain(|name, _| !denied.contains(name.as_str()));
+        Ok(())
     }
 }
 
 impl<A> fmt::Debug for Attributes<A> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.debug_struct("Attributes").finish_non_exhaustive()
+    }
+}
+
+impl<A, T: crate::Attributes + Clone> From<&[T]> for Attributes<A> {
+    fn from(cases: &[T]) -> Self {
+        let mut attributes = Self::from(
+            cases
+                .iter()
+                .cloned()
+                .map(Attribute::from_attribute)
+                .collect::<Vec<_>>(),
+        );
+        attributes.from_enum = true;
+        attributes
     }
 }
 
@@ -186,6 +378,7 @@ impl<A, T: Into<AttributeGroup<A>>> From<Vec<T>> for Attributes<A> {
         Self {
             fixed: attributes.into_iter().map(Into::into).collect(),
             using: None,
+            from_enum: false,
         }
     }
 }
@@ -198,6 +391,7 @@ where
     fn from(select: F) -> Self {
         Self {
             fixed: Vec::new(),
+            from_enum: false,
             using: Some(Box::new(move |access| {
                 select(access).into_iter().map(Into::into).collect()
             })),
