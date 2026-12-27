@@ -565,7 +565,9 @@ trait HasRecords
                             x-show="! isCollapsed"
                             class="fi-ta-record-content fi-collapsible"
                         >
-                            <?= e($this->getCollapsibleColumnsLayout()); ?>
+                            <?php foreach ($this->iterateRenderLoop([$this->getCollapsibleColumnsLayout()]) as $collapsibleColumnsLayout) { ?>
+                                <?= e($collapsibleColumnsLayout->rowLoop($viewFactory->getLastLoop())); ?>
+                            <?php } ?>
                         </div>
                     <?php } ?>
                 </div>

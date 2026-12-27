@@ -205,8 +205,17 @@ trait CanExportRecords
 
             $records = $action instanceof ExportBulkAction ? $action->getIndividuallyAuthorizedSelectedRecords() : null;
 
-            if ($records && $action->shouldFetchSelectedRecords()) {
-                $records = $records->map(static fn (Model $record): mixed => $record->getKey())->values()->collect();
+            if ($records) {
+                $hasPivotRecordKeys = ($livewire instanceof HasTable) && $livewire->getTable()->hasPivotRecordKeys();
+
+                if ($action->shouldFetchSelectedRecords()) {
+                    $records = $records
+                        ->map(static fn (Model $record): mixed => $hasPivotRecordKeys ? $livewire->getTableRecordKey($record) : $record->getKey())
+                        ->values()
+                        ->collect();
+                } elseif ($hasPivotRecordKeys) {
+                    $records = $action->getSelectedRecordsQuery()->toBase()->pluck('filament_pivot_key');
+                }
             }
 
             $totalRows = $records ? $records->count() : $query->toBase()->getCountForPagination();
