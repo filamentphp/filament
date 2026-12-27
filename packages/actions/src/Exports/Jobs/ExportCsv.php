@@ -24,7 +24,7 @@ use Throwable;
 class ExportCsv implements ShouldQueue
 {
     use Batchable;
-    use Concerns\HasPivotRecordKeys;
+    use Concerns\InteractsWithPivotRecordKeys;
     use Dispatchable;
     use InteractsWithQueue;
     use Queueable;

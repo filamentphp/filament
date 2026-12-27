@@ -107,7 +107,7 @@ trait HasRecords
         $this->applySortingToTableQuery($query);
 
         if ($this->getTable()->hasPivotRecordKeys() && $this->getTable()->hasDefaultKeySort()) {
-            $this->applyPivotKeySortToTableQuery($query);
+            $this->applyPivotRecordKeySortToTableQuery($query);
         }
 
         return $query;
@@ -354,7 +354,7 @@ trait HasRecords
         return $relationship->qualifyPivotColumn(app($relationship->getPivotClass())->getKeyName());
     }
 
-    protected function applyPivotKeySortToTableQuery(Builder $query): Builder
+    protected function applyPivotRecordKeySortToTableQuery(Builder $query): Builder
     {
         $qualifiedKeyName = $this->getQualifiedTablePivotKeyName();
         $orders = $query->getQuery()->orders ?? [];
@@ -379,7 +379,7 @@ trait HasRecords
         $isCursorPaginated = $this->getTable()->getPaginationMode() === PaginationMode::Cursor;
 
         if ($isCursorPaginated || $this->getTable()->hasDefaultKeySort()) {
-            $this->applyPivotKeySortToTableQuery($query);
+            $this->applyPivotRecordKeySortToTableQuery($query);
         }
 
         if ($isCursorPaginated) {

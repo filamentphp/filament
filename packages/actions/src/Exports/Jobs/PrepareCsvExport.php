@@ -22,7 +22,7 @@ use League\Flysystem\UnableToWriteFile;
 class PrepareCsvExport implements ShouldQueue
 {
     use Batchable;
-    use Concerns\HasPivotRecordKeys;
+    use Concerns\InteractsWithPivotRecordKeys;
     use Dispatchable;
     use InteractsWithQueue;
     use Queueable;

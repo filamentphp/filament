@@ -393,7 +393,7 @@ it('does not multiply joined export rows across chunks when no sort is configure
     expect(array_column(iterator_to_array($csv->getRecords()), 'Title'))->toBe(['First', 'First', 'Second', 'Second']);
 })->skip(fn (): bool => DB::connection()->getDriverName() !== 'pgsql', 'PostgreSQL-specific preparation behavior.');
 
-it('exports each pivot record of a table with `allowDuplicates()` once', function (?string $sortColumn, ?array $selectedQuantities, array $expectedRows): void {
+it('exports each pivot record of a table with `allowDuplicates()` once', function (?string $sortColumn, ?array $selectedQuantities, array $expectedRows, bool $hasCountsColumn = false): void {
     ExportAction::configureUsing(static fn (ExportAction $action) => $action->chunkSize(2));
     ExportBulkAction::configureUsing(static fn (ExportBulkAction $action) => $action->chunkSize(2));
 
@@ -407,7 +407,7 @@ it('exports each pivot record of a table with `allowDuplicates()` once', functio
         $ticket->departments()->attach($departments[$name], ['quantity' => $quantity]);
     }
 
-    $livewire = livewire(TicketDepartmentsExportTable::class);
+    $livewire = livewire(TicketDepartmentsExportTable::class, ['hasCountsColumn' => $hasCountsColumn]);
 
     if ($sortColumn !== null) {
         $livewire->sortTable($sortColumn, 'desc');
@@ -435,6 +435,7 @@ it('exports each pivot record of a table with `allowDuplicates()` once', functio
     'sorted by a related column' => ['name', null, [['Support', 5], ['Support', 3], ['Support', 1], ['Sales', 4], ['Sales', 2]]],
     'sorted by a pivot column' => ['quantity', null, [['Support', 5], ['Sales', 4], ['Support', 3], ['Sales', 2], ['Support', 1]]],
     'selected records' => [null, [1, 4, 5], [['Sales', 4], ['Support', 1], ['Support', 5]]],
+    'with a `counts()` column' => ['name', null, [['Support', 5], ['Support', 3], ['Support', 1], ['Sales', 4], ['Sales', 2]], true],
 ]);
 
 it('honors nullable queue settings and explicit connections when dispatching and notifying', function (string $defaultConnection, ?string $connection, ?string $queue, ?string $batchName, bool $expectsStartedNotification): void {
@@ -617,6 +618,8 @@ class TicketDepartmentsExportTable extends ExportActions implements HasTable
 {
     use InteractsWithTable;
 
+    public bool $hasCountsColumn = false;
+
     public function table(Table $table): Table
     {
         return $table
@@ -626,6 +629,9 @@ class TicketDepartmentsExportTable extends ExportActions implements HasTable
             ->columns([
                 TextColumn::make('name')->sortable(),
                 TextColumn::make('quantity')->sortable(),
+                TextColumn::make('tickets_count')
+                    ->counts('tickets')
+                    ->visible(fn (): bool => $this->hasCountsColumn),
             ])
             ->headerActions([
                 ExportAction::make()
