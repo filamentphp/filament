@@ -859,6 +859,29 @@ describe('`DateConstraint` operators', function () use ($applyQueryBuilderFilter
             ->assertCanNotSeeTableRecords($otherPosts);
     });
 
+    it('includes the whole day in the `isBefore` operator when the date has no time and `time()` is enabled', function (string $date, bool $isInverse, array $expectedPosts, string $expectedSummary): void {
+        $posts = collect([
+            'midnight' => '2024-03-15 00:00:00',
+            'afternoon' => '2024-03-15 14:00:00',
+            'nextDay' => '2024-03-16 00:00:00',
+        ])->map(static fn (string $createdAt): Post => Post::factory()->create(['created_at' => $createdAt]));
+
+        $operator = IsBeforeOperator::make()
+            ->constraint(DateConstraint::make('created_at')->time())
+            ->settings(['date' => $date])
+            ->inverse($isInverse);
+
+        expect($operator->apply(Post::query(), 'posts.created_at')->pluck('id')->sort()->values()->all())
+            ->toBe($posts->only($expectedPosts)->pluck('id')->sort()->values()->all());
+
+        expect($operator->getSummary())->toEndWith($expectedSummary);
+    })->with([
+        'date' => ['2024-03-15', false, ['midnight', 'afternoon'], 'Mar 15, 2024'],
+        'inverse date' => ['2024-03-15', true, ['nextDay'], 'Mar 15, 2024'],
+        'date and time' => ['2024-03-15 00:00:00', false, ['midnight'], 'Fri, Mar 15, 2024 00:00:00'],
+        'inverse date and time' => ['2024-03-15 00:00:00', true, ['afternoon', 'nextDay'], 'Fri, Mar 15, 2024 00:00:00'],
+    ]);
+
     it('matches whole days at the boundaries using the configured date query strategy', function (string $operatorClass, array $settings, bool $isInverse, array $expectedPosts, ?bool $dateQueriesUsingRanges, bool $isClosure): void {
         $posts = collect([
             'lastSecondOfPreviousYear' => '2023-12-31 23:59:59',

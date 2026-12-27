@@ -67,7 +67,7 @@ class IsBeforeOperator extends Operator
                 'filament-query-builder::query-builder.operators.date.is_before.summary.direct',
             [
                 'attribute' => $constraint->getAttributeLabel(),
-                'date' => $parsedDate instanceof Carbon ? ($hasTime ? $parsedDate->toFormattedDayDateString() . ' ' . $parsedDate->format('H:i:s') : $parsedDate->toFormattedDateString()) : null,
+                'date' => $parsedDate instanceof Carbon ? (($hasTime && str_contains($date, ':')) ? $parsedDate->toFormattedDayDateString() . ' ' . $parsedDate->format('H:i:s') : $parsedDate->toFormattedDateString()) : null,
             ],
         );
     }
@@ -213,7 +213,8 @@ class IsBeforeOperator extends Operator
             return $query;
         }
 
-        if ($hasTime) {
+        // A date saved without a time includes the whole day.
+        if ($hasTime && str_contains($date, ':')) {
             return $query->where($qualifiedColumn, $this->isInverse() ? '>' : '<=', $date);
         }
 
