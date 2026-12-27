@@ -289,19 +289,6 @@ class ColorPicker extends Field implements Contracts\HasAffixes, HasEmbeddedView
                         <?php } ?>
                         class="fi-fo-color-picker-controls"
                     >
-                        <?php if ($hasEyeDropper) { ?>
-                            <button
-                                type="button"
-                                aria-label="<?= e(__('filament-forms::components.color_picker.actions.eye_dropper.label')) ?>"
-                                x-show="isEyeDropperSupported()"
-                                x-tooltip="{ content: <?= e(Js::from(__('filament-forms::components.color_picker.actions.eye_dropper.label'))) ?>, theme: $store.theme }"
-                                x-on:click="openEyeDropper()"
-                                class="fi-fo-color-picker-eye-dropper-btn"
-                            >
-                                <?= generate_icon_html(Heroicon::EyeDropper, alias: FormsIconAlias::COMPONENTS_COLOR_PICKER_ACTIONS_EYE_DROPPER)?->toHtml() ?>
-                            </button>
-                        <?php } ?>
-
                         <?php if ($presetColors) { ?>
                             <div role="group" aria-label="<?= e(__('filament-forms::components.color_picker.preset_colors.label')) ?>" class="fi-fo-color-picker-preset-colors">
                                 <?php foreach ($presetColors as $presetColor => $presetColorLabel) { ?>
@@ -323,6 +310,19 @@ class ColorPicker extends Field implements Contracts\HasAffixes, HasEmbeddedView
                                     ></button>
                                 <?php } ?>
                             </div>
+                        <?php } ?>
+
+                        <?php if ($hasEyeDropper) { ?>
+                            <button
+                                type="button"
+                                aria-label="<?= e(__('filament-forms::components.color_picker.actions.eye_dropper.label')) ?>"
+                                x-show="isEyeDropperSupported()"
+                                x-tooltip="{ content: <?= e(Js::from(__('filament-forms::components.color_picker.actions.eye_dropper.label'))) ?>, theme: $store.theme }"
+                                x-on:click="openEyeDropper()"
+                                class="fi-fo-color-picker-eye-dropper-btn"
+                            >
+                                <?= generate_icon_html(Heroicon::EyeDropper, alias: FormsIconAlias::COMPONENTS_COLOR_PICKER_ACTIONS_EYE_DROPPER)?->toHtml() ?>
+                            </button>
                         <?php } ?>
                     </div>
                 <?php } ?>
