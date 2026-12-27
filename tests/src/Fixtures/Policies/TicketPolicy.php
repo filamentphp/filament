@@ -10,78 +10,78 @@ class TicketPolicy
 {
     public function viewAny(User $user): bool | Response
     {
-        app()->bindIf(TicketPolicy::class . '::viewAny', fn (): bool => true);
+        app()->bindIf(self::class . '::viewAny', fn (): bool => true);
 
-        return app(TicketPolicy::class . '::viewAny');
+        return app(self::class . '::viewAny');
     }
 
     public function view(User $user, Ticket $ticket): bool | Response
     {
-        app()->bindIf(TicketPolicy::class . '::view', fn (): bool => true);
+        app()->bindIf(self::class . '::view', fn (): bool => true);
 
-        return app(TicketPolicy::class . '::view');
+        return app(self::class . '::view');
     }
 
     public function create(User $user): bool | Response
     {
-        app()->bindIf(TicketPolicy::class . '::create', fn (): bool => true);
+        app()->bindIf(self::class . '::create', fn (): bool => true);
 
-        return app(TicketPolicy::class . '::create');
+        return app(self::class . '::create');
     }
 
     public function update(User $user, Ticket $ticket): bool | Response
     {
-        app()->bindIf(TicketPolicy::class . '::update', fn (): bool => true);
+        app()->bindIf(self::class . '::update', fn (): bool => true);
 
-        return app(TicketPolicy::class . '::update');
+        return app(self::class . '::update');
     }
 
     public function delete(User $user, Ticket $ticket): bool | Response
     {
-        app()->bindIf(TicketPolicy::class . '::delete', fn (): bool => true);
+        app()->bindIf(self::class . '::delete', fn (): bool => true);
 
-        return app(TicketPolicy::class . '::delete');
+        return app(self::class . '::delete');
     }
 
     public function deleteAny(User $user): bool | Response
     {
-        app()->bindIf(TicketPolicy::class . '::deleteAny', fn (): bool => true);
+        app()->bindIf(self::class . '::deleteAny', fn (): bool => true);
 
-        return app(TicketPolicy::class . '::deleteAny');
+        return app(self::class . '::deleteAny');
     }
 
     public function restore(User $user, Ticket $ticket): bool | Response
     {
-        app()->bindIf(TicketPolicy::class . '::restore', fn (): bool => true);
+        app()->bindIf(self::class . '::restore', fn (): bool => true);
 
-        return app(TicketPolicy::class . '::restore');
+        return app(self::class . '::restore');
     }
 
     public function restoreAny(User $user): bool | Response
     {
-        app()->bindIf(TicketPolicy::class . '::restoreAny', fn (): bool => true);
+        app()->bindIf(self::class . '::restoreAny', fn (): bool => true);
 
-        return app(TicketPolicy::class . '::restoreAny');
+        return app(self::class . '::restoreAny');
     }
 
     public function forceDelete(User $user, Ticket $ticket): bool | Response
     {
-        app()->bindIf(TicketPolicy::class . '::forceDelete', fn (): bool => true);
+        app()->bindIf(self::class . '::forceDelete', fn (): bool => true);
 
-        return app(TicketPolicy::class . '::forceDelete');
+        return app(self::class . '::forceDelete');
     }
 
     public function forceDeleteAny(User $user): bool | Response
     {
-        app()->bindIf(TicketPolicy::class . '::forceDeleteAny', fn (): bool => true);
+        app()->bindIf(self::class . '::forceDeleteAny', fn (): bool => true);
 
-        return app(TicketPolicy::class . '::forceDeleteAny');
+        return app(self::class . '::forceDeleteAny');
     }
 
     public function replicate(User $user, Ticket $ticket): bool | Response
     {
-        app()->bindIf(TicketPolicy::class . '::replicate', fn (): bool => true);
+        app()->bindIf(self::class . '::replicate', fn (): bool => true);
 
-        return app(TicketPolicy::class . '::replicate');
+        return app(self::class . '::replicate');
     }
 }

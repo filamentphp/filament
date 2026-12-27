@@ -12,6 +12,10 @@ return [
 
     ],
 
+    'filter' => [
+        'label' => 'Grafiekgegevens filteren',
+    ],
+
     'filters' => [
 
         'actions' => [
@@ -26,6 +30,10 @@ return [
 
         ],
 
+    ],
+
+    'empty' => [
+        'heading' => 'Geen gegevens om weer te geven',
     ],
 
 ];

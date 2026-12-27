@@ -1,0 +1,174 @@
+---
+title: Custom fields
+---
+
+## Introduction
+
+You may build your own form fields with a PHP class and a React control, including fields that hold a collection of items.
+
+## Building a custom field
+
+Extend `Field` to give your own React control the same labels, state, validation and live updates as a built-in field. For example, create `app/Filament/Forms/Rating.php` for a five-star rating:
+
+```php
+namespace App\Filament\Forms;
+
+use Filament\Context;
+use Filament\Forms\Components\Field;
+
+class Rating extends Field
+{
+    public function getType(): string
+    {
+        return 'rating';
+    }
+
+    public function getProps(Context $context): array
+    {
+        return [...parent::getProps($context), 'stars' => 5];
+    }
+
+    protected function getTypeRules(Context $context): array
+    {
+        return ['integer:strict', 'between:1,5'];
+    }
+}
+```
+
+Register the [React rating field](../../../ui/docs/04-custom-fields.md#binding-a-field-to-its-state) under the same `rating` type. `parent::getProps()` supplies the props every field sends, including the state path.
+
+You can now add the field to a form's schema:
+
+```php
+use App\Filament\Forms\Rating;
+
+Rating::make('satisfaction')
+    ->required();
+```
+
+### Adding settings
+
+Store each setting in a property that also accepts an [expression](../schemas/expressions) or a `Closure`, with a setter of the same name. Send it from `getProps()` with `$context->prop()`, so the browser follows its expression as the user changes the form:
+
+```php
+namespace App\Filament\Forms;
+
+use Closure;
+use Filament\Context;
+use Filament\Expression;
+use Filament\Forms\Components\Field;
+
+class Rating extends Field
+{
+    /** @var int | Expression<int> | Closure */
+    protected int | Expression | Closure $stars = 5;
+
+    /** @param int | Expression<int> | Closure $stars */
+    public function stars(int | Expression | Closure $stars): static
+    {
+        $this->stars = $stars;
+
+        return $this;
+    }
+
+    public function getType(): string
+    {
+        return 'rating';
+    }
+
+    public function getProps(Context $context): array
+    {
+        return [...parent::getProps($context), 'stars' => $context->prop('stars', $this->stars, $this)];
+    }
+
+    protected function getTypeRules(Context $context): array
+    {
+        $stars = $context->evaluate($this->stars, $this);
+
+        return ['integer:strict', "between:1,{$stars}"];
+    }
+}
+```
+
+<DynamicSetting language="php" methods="stars()" expressions="browser" />
+
+A setting resolved with `evaluate()` alone, rather than `prop()`, follows the form only when the form renders again.
+
+### Validating the value
+
+Return the rules for the browser's value from `getTypeRules()`, as in the [first example](#building-a-custom-field). Check the type as well as the range, since the browser can send anything. Applications can replace their messages with [`validationMessages()`](validation#validation-messages).
+
+To also validate submitted server-protected values, such as a file reference, return rules from `getSubmissionRules(Context $context, mixed $wireValue): array`. Validate the rule's value, not `$wireValue`, which is `null` unless the browser input is unchanged.
+
+To let a field receive files, pass an [upload policy](upload-policies) to `upload()`. Your renderer uses the absolute component key, not a separate upload URL.
+
+### Converting the value
+
+Override `toBrowser()` to convert loaded, default and hook-written values to the type the React control holds. Make it idempotent, since Filament also runs it on values already in that type.
+
+Custom fields inherit [`stripCharacters()` and `trim()`](text-input#stripping-characters). They apply to strings, including defaults and values set in code. Override `toSubmitted()` to convert the cleaned value before validation, such as empty text to `null`. The field's `submitUsing()` runs after validation.
+
+Use `hasStateCleanup()` to check whether either setting is configured without running its callbacks. For example, you can keep a formatted amount as text in `toBrowser()` until the server strips its currency symbol.
+
+### Supporting local repeater edits
+
+By default, a custom field needs the server to [create or clone a repeater item](repeater#editing-items-without-a-request). Override `supportsLocalItems(bool $fromState): bool` only when the browser can reuse your rendering for any item. Check `hasFixedItemSettings()` and reject any custom configuration that needs application callbacks or server-only data. `$fromState` tells you whether entries in this schema read form state.
+
+For a scalar field, `hasLocalItemDefault()` checks for a fixed scalar or `null` default without `fillUsing()`. If you override `getDefault()` or `toBrowser()`, return `false` from `hasLocalItemDefault()` unless the result is constant and safe to send to the browser even when the repeater is empty.
+
+If adding, cloning or deleting a sibling item changes how your field renders, return `true` from `dependsOnSiblingItems()`.
+
+### Adding server methods
+
+You may give the field methods its React control calls using `methods()`. `Method::make()` makes one that only reads, and `Method::write()` one that changes the form's state, as the [custom components documentation](../schemas/custom-components#adding-server-methods) explains.
+
+### Validating custom configuration
+
+Add this `validate()` method to the [configurable `Rating` class](#adding-settings) to reject a fixed star count below one. Filament calls it at startup and when resolving components, so don't evaluate request callbacks in it:
+
+```php
+public function validate(): void
+{
+    parent::validate();
+
+    if (is_int($this->stars) && ($this->stars < 1)) {
+        throw new \LogicException('The rating field needs at least one star.');
+    }
+}
+```
+
+### Building the field from an attribute
+
+Your field inherits `fromAttribute()`, so `Rating::fromAttribute()` builds it from an [attribute](../resources/attributes#building-components-from-attributes) as it does for built-in fields.
+
+## Linking existing records
+
+Extend `Select` to reuse its [relationship options](select#integrating-with-an-eloquent-relationship), search and authorization. For a different field, override `getAssociation(): ?\Filament\Persistence\Association` and return a configured relationship select or your own implementation. Filament loads and saves the links using the custom field's state path.
+
+`getAuthorizedOptionKeys()` runs inside the save transaction. Look up the submitted keys again, reject missing or unauthorized choices, and return the related records' own keys. Filament writes the links.
+
+## Building collection fields
+
+For a custom collection field, return the schema inside each item from `getItemSchema(?Context $context = null): ?Filament\Schema`, or `null` for a scalar field. An empty `Schema` still means a collection, and its columns apply inside each item.
+
+Without a context, return fixed components or an empty schema without running callbacks. With one, resolve the schema inside that item, which has its values, subject, `getItemKey()` and zero-based `getItemIndex()`. For example, return `$this->getSchema($context)` to use the inherited `schema()` setting.
+
+If `getItemSchema()` builds different children from `$context` itself, return `true` from `hasDynamicSchema(): bool`, so a partial render refreshes the collection's headings with its rows. Callbacks passed to `schema()` don't need this.
+
+If you override `getDefault()` to generate empty items, call `$this->checkDefaultItems($context, $count)` before allocating them. It checks the lowest processing limit for the state path and the remaining form budget.
+
+For a collection that supports local edits, override `getLocalDefaultItemCount(): ?int` to return the fixed number of empty items. Return `null` if only the server can build the items, including when a simple collection starts with one or more `null` values.
+
+Each item renders as a `collection-item` with its key in the `item` prop. Override `getItemType(): string` to use your own item renderer, and return more props, other than `item`, from `getItemProps(Context $context): array`.
+
+In `getItemProps()`, the context is inside one item, so pass the collection's state to a setting of the collection itself, for example `$context->prop('deletable', $this->isDeletable, $this, ['state' => $context->get('../')])`.
+
+If each item holds one field, return its name from `getSimpleItem(): ?string`, and the collection fills from and submits a flat list of that field's values. Simple items can't carry record identity or map a relationship.
+
+If the field fills from a value that isn't a list of items, convert it in `getFilledItems(mixed $value): mixed`, which runs after `fillUsing()` and when a hook sets a map or list with an entry that isn't an item. To submit a map instead of a list, return the names of the two fields that hold each item's key and value from `getMapItem(): ?array`, such as `['key', 'value']`. `$get()`, `$state` and the field's `rules()` read the items by their keys unless you convert them in `getCallbackState(mixed $value): mixed`.
+
+To leave an item out of the submitted value, return `false` for it from `shouldSubmitItem(array $item): bool`, as the [key-value field](key-value#key-value-validation) does for blank rows. `$item` holds the values the item's fields submit.
+
+## Shipping a custom field in a package
+
+You may ship a custom field in its own Composer package, for other apps to use. Put its React half in a `ui` directory beside the package's `composer.json`, as the [UI documentation](../../../ui/docs/03-custom-components.md#shipping-components-in-a-package) explains. An app then lists the directory's `{ path }` in its Vite plugin's [`packages` option](../../../ui/docs/01-overview.md#copying-filament-packages). To add the field with resources and pages to chosen panels, bundle them in a [plugin](../panels/plugins).

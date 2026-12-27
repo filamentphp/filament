@@ -1610,7 +1610,7 @@ describe('custom blocks', function (): void {
 
         expect($richEditor->getCustomBlocks())->toBe($expectedBlocks)
             ->and($richEditor->getGroupedCustomBlocks()->toArray())
-            ->toBe($expectedBlocks ? ['' => $expectedBlocks] : []);
+            ->toBe($expectedBlocks !== [] ? ['' => $expectedBlocks] : []);
     })->with([
         'overriding inherited blocks' => [[RichEditorTestBlockB::class], [RichEditorTestBlockB::class]],
         'disabling inherited blocks' => [[], []],
@@ -3412,7 +3412,7 @@ describe('`resolveFileAttachmentIds()` behaviour', function (): void {
         $editor = (new RichEditor('content'))
             ->container(Schema::make(Livewire::make())->statePath('data'));
 
-        $editor->getFileAttachmentUrlUsing(static fn (string $file): ?string => "https://cdn.test/{$file}");
+        $editor->getFileAttachmentUrlUsing(static fn (string $file): string => "https://cdn.test/{$file}");
 
         $editor->rawState('<p><img src="placeholder" data-id="uploads/kept.jpg" /></p>');
 

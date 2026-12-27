@@ -18,6 +18,7 @@ return new class extends Migration
             $table->id();
             $table->foreignId('project_id')->constrained();
             $table->string('name');
+            $table->integer('position')->default(0);
             $table->timestamps();
         });
     }

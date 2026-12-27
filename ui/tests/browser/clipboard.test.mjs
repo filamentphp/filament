@@ -57,7 +57,7 @@ test('copy controls write current displayed values without affixes, edits, submi
     const page = await renderClipboard(context)
     const reference = page.getByLabel('Reference', { exact: true })
     const copy = page.getByRole('button', {
-        name: 'Copy Reference',
+        name: 'Copy reference',
         exact: true,
     })
     const feedback = page.getByRole('status').first()
@@ -88,7 +88,7 @@ test('copy controls write current displayed values without affixes, edits, submi
     )
     await expect(reference).toHaveValue('  INV-43 edited  ')
     await expect(page.getByLabel('Submissions')).toHaveText('0')
-    await page.clock.runFor(1499)
+    await page.clock.runFor(1999)
     await expect(feedback).toHaveText('Reference copied')
     await page.clock.runFor(1)
     await expect(feedback).toBeEmpty()
@@ -98,7 +98,7 @@ test('copy controls write current displayed values without affixes, edits, submi
     await page.clock.runFor(1000)
     await copy.click()
     await expect(feedback).toHaveText('Reference copied')
-    await page.clock.runFor(500)
+    await page.clock.runFor(1000)
     await expect(feedback).toHaveText('Reference copied')
     await page.clock.runFor(1000)
     await expect(feedback).toBeEmpty()
@@ -109,10 +109,10 @@ test('copy controls write current displayed values without affixes, edits, submi
     assert.equal(await clipboardText(), '')
     await page.getByRole('button', { name: 'Copy Read-only reference' }).click()
     const readOnlyFeedback = page.getByRole('status').nth(1)
-    await expect(readOnlyFeedback).toHaveText('Copied!')
+    await expect(readOnlyFeedback).toHaveText('Copied')
     assert.equal(await clipboardText(), 'READ-42')
     await page.clock.runFor(1999)
-    await expect(readOnlyFeedback).toHaveText('Copied!')
+    await expect(readOnlyFeedback).toHaveText('Copied')
     await page.clock.runFor(1)
     await expect(readOnlyFeedback).toBeEmpty()
 
@@ -179,7 +179,7 @@ test('clipboard denial, missing APIs and insecure contexts show persistent manua
             }, mode)
         }
         const copy = page.getByRole('button', {
-            name: 'Copy Reference',
+            name: 'Copy reference',
             exact: true,
         })
         const feedback = page.getByRole('status').first()
@@ -222,6 +222,34 @@ test('clipboard denial, missing APIs and insecure contexts show persistent manua
     }
 })
 
+test('a text input shows copy feedback in a tooltip above its copy button that closes like any other', async (context) => {
+    // The insecure page can't copy, so the failure message never clears by itself.
+    const page = await renderClipboard(context, { secure: false })
+    const copy = page.getByRole('button', {
+        name: 'Copy reference',
+        exact: true,
+    })
+    const tooltip = page.getByRole('tooltip')
+    const status = page.getByRole('status').first()
+
+    await copy.click()
+    await expect(tooltip).toContainText('copy it manually')
+    const box = await tooltip.boundingBox()
+    expect(box.y + box.height).toBeLessThanOrEqual((await copy.boundingBox()).y)
+    // The live region only announces, so the message shows once.
+    expect((await status.boundingBox()).width).toBeLessThanOrEqual(1)
+    await copy.press('Escape')
+    await expect(tooltip).toBeHidden()
+    await expect(status).toContainText('copy it manually')
+
+    await copy.click()
+    await expect(tooltip).toContainText('copy it manually')
+    await copy.blur()
+    await page.mouse.move(0, 0)
+    await expect(tooltip).toBeHidden()
+    await expect(status).toContainText('copy it manually')
+})
+
 test('transition and form action consumers publish repeated clipboard feedback', async (context) => {
     for (const mode of ['insecure', 'missing', 'denied', 'success']) {
         const page = await renderClipboard(context, {
@@ -256,7 +284,7 @@ test('transition and form action consumers publish repeated clipboard feedback',
             const feedback = consumer.getByRole('status')
             const message =
                 mode === 'success'
-                    ? 'Copied!'
+                    ? 'Copied'
                     : 'Could not copy. Select the text and copy it manually.'
             await copy.click()
             await expect(feedback).toHaveText(message)
@@ -304,7 +332,7 @@ test('pending clipboard writes cannot publish stale feedback after disable, remo
         })
     })
     const copy = page.getByRole('button', {
-        name: 'Copy Reference',
+        name: 'Copy reference',
         exact: true,
     })
     const feedback = page.getByRole('status').first()

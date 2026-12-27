@@ -4,6 +4,7 @@ import { resolve } from 'node:path'
 import { test } from 'node:test'
 import { chromium } from 'playwright'
 import { expect } from 'playwright/test'
+import { addTheme, assertAccessible } from './fixtures/accessibility.mjs'
 
 async function renderTextInput(context) {
     const dependencies = resolve('laravel-go/demo/node_modules')
@@ -27,10 +28,7 @@ async function renderTextInput(context) {
     await page.setContent(
         '<!doctype html><html lang="en"><title>Text input test</title><body><div id="root"></div></body></html>',
     )
-    await page.addStyleTag({
-        content: bundle.outputFiles.find((file) => file.path.endsWith('.css'))
-            .text,
-    })
+    await addTheme(page)
     await page.addScriptTag({
         content: bundle.outputFiles.find((file) => file.path.endsWith('.js'))
             .text,
@@ -336,10 +334,7 @@ async function renderTextInputField(context, schema, respond) {
     await page.evaluate((schema) => {
         window.exampleSchema = schema
     }, schema)
-    await page.addStyleTag({
-        content: bundle.outputFiles.find((file) => file.path.endsWith('.css'))
-            .text,
-    })
+    await addTheme(page)
     await page.addScriptTag({
         content: bundle.outputFiles.find((file) => file.path.endsWith('.js'))
             .text,
@@ -347,6 +342,151 @@ async function renderTextInputField(context, schema, respond) {
 
     return page
 }
+
+test('`TextInputField` follows and removes minimum length expressions for text and revealable passwords', async (context) => {
+    const mode = numberField('mode', 'Length mode', 'text', null, null, 1)
+    const fields = [
+        numberField('code', 'Code', 'text', null, null, 1),
+        numberField('password', 'Password', 'password', null, null, 1),
+    ]
+
+    for (const field of fields) {
+        field.props.minLength = 3
+        field.props.revealable = field.props.type === 'password'
+        field.expressions = {
+            minLength: {
+                if: [
+                    { eq: [{ state: 'mode' }, { value: 'off' }] },
+                    { value: 0 },
+                    {
+                        if: [
+                            { eq: [{ state: 'mode' }, { value: 'long' }] },
+                            { value: 6 },
+                            { value: 3 },
+                        ],
+                    },
+                ],
+            },
+        }
+    }
+
+    const page = await renderTextInputField(
+        context,
+        [
+            {
+                type: 'form',
+                key: 'lengths',
+                props: {
+                    submitActionLabel: 'Save',
+                    state: { mode: '', code: '', password: '' },
+                },
+                schema: [mode, ...fields],
+            },
+        ],
+        () => ({ result: null }),
+    )
+    await addTheme(page)
+    const code = page.getByLabel('Code', { exact: true })
+    const password = page.getByLabel('Password', { exact: true })
+
+    const valid = (input) => input.evaluate((element) => element.validity.valid)
+    await code.fill('🙂a')
+    await password.fill('🙂a')
+    assert.equal(await valid(code), false)
+    assert.equal(await valid(password), false)
+    await code.fill('🙂e\u0301')
+    await password.fill('abcd')
+    assert.equal(await valid(code), true)
+    assert.equal(await valid(password), true)
+    await page.getByLabel('Length mode').fill('long')
+    assert.equal(await valid(code), false)
+    assert.equal(await valid(password), false)
+    await page.getByRole('button', { name: 'Show password' }).click()
+    await expect(password).toHaveAttribute('type', 'text')
+    assert.equal(await valid(password), false)
+    await assertAccessible(page)
+
+    await page.getByLabel('Length mode').fill('off')
+    assert.equal(await valid(code), true)
+    assert.equal(await valid(password), true)
+    await expect(code).toHaveValue('🙂e\u0301')
+    await expect(password).toHaveValue('abcd')
+})
+
+test('`TextInputField` caps typing, paste and completed composition by code point and leaves cleanup to the server', async (context) => {
+    const symbol = numberField('symbol', 'Symbol', 'text', null, null, null)
+    const code = numberField('code', 'Code', 'password', null, null, null)
+    const email = numberField('email', 'Email', 'email', null, null, null)
+    const amount = numberField('amount', 'Amount', 'integer', null, null, 1)
+    email.props.maxLength = 7
+    symbol.props.maxLength = 1
+    code.props.maxLength = 3
+    code.props.revealable = true
+    amount.props.hasStateCleanup = true
+    amount.props.maxLength = 4
+    const submitted = Promise.withResolvers()
+    const page = await renderTextInputField(
+        context,
+        [
+            {
+                type: 'form',
+                key: 'limits',
+                props: {
+                    submitActionLabel: 'Save',
+                    state: {
+                        symbol: '',
+                        code: '',
+                        amount: null,
+                        email: 'a@b.com',
+                    },
+                },
+                schema: [symbol, code, amount, email],
+            },
+        ],
+        (request) => {
+            submitted.resolve(request.state)
+            return { result: null }
+        },
+    )
+    const input = page.getByLabel('Symbol')
+    await input.focus()
+    await page.keyboard.insertText('🙂')
+    await page.keyboard.type('a')
+    await expect(input).toHaveValue('🙂')
+    await input.fill('')
+    const session = await page.context().newCDPSession(page)
+    await session.send('Input.imeSetComposition', {
+        text: 'nihon',
+        selectionStart: 5,
+        selectionEnd: 5,
+    })
+    await expect(input).toHaveValue('nihon')
+    await session.send('Input.insertText', { text: '日本' })
+    await expect(input).toHaveValue('日')
+
+    const raw = page.getByLabel('Amount')
+    await raw.fill('🙂extra')
+    await raw.selectText()
+    await page.keyboard.press('Control+c')
+    const password = page.getByLabel('Code', { exact: true })
+    await password.fill('a1b')
+    await password.evaluate((element) => element.setSelectionRange(1, 2))
+    await page.keyboard.press('Control+v')
+    await expect(password).toHaveValue('a🙂b')
+    const address = page.getByLabel('Email')
+    await address.focus()
+    await page.keyboard.press('Home')
+    await page.keyboard.type('x')
+    await expect(address).toHaveValue('a@b.com')
+    await page.getByLabel('Amount').fill('$1,200')
+    await page.getByRole('button', { name: 'Save' }).click()
+    assert.deepEqual(await submitted.promise, {
+        symbol: '日',
+        code: 'a🙂b',
+        email: 'a@b.com',
+        amount: '$1,200',
+    })
+})
 
 test('`TextInputField` keeps partial numbers while typing, steps, clamps and snaps them, and submits numbers', async (context) => {
     const submitted = Promise.withResolvers()
@@ -370,7 +510,7 @@ test('`TextInputField` keeps partial numbers while typing, steps, clamps and sna
         (request) => {
             submitted.resolve(request.state)
 
-            return { result: null, errors: {} }
+            return { result: null, outcome: 'halt' }
         },
     )
 
@@ -420,6 +560,62 @@ test('`TextInputField` keeps partial numbers while typing, steps, clamps and sna
     })
 })
 
+for (const [type, step, text] of [
+    ['numeric', null, '1000000000000000.01'],
+    ['numeric', 0.01, '1000000000000000.01'],
+    ['integer', 1, '9007199254740993'],
+]) {
+    test(`\`${type}\` with step ${step} preserves imprecise text for validation`, async (context) => {
+        const submissions = []
+        const page = await renderTextInputField(
+            context,
+            [
+                {
+                    type: 'form',
+                    key: 'order',
+                    props: {
+                        submitActionLabel: 'Save',
+                        state: { amount: null },
+                    },
+                    schema: [
+                        numberField('amount', 'Amount', type, null, null, step),
+                    ],
+                },
+            ],
+            (request) => {
+                submissions.push(request.state.amount)
+                return { result: null, outcome: 'halt' }
+            },
+        )
+        const input = page.getByLabel('Amount', { exact: true })
+        await input.fill(text.slice(0, -1))
+        await input.pressSequentially(text.slice(-1))
+        await expect(input).toBeFocused()
+        await input.press('Enter')
+        await expect.poll(() => submissions).toEqual([text])
+        await input.blur()
+        await expect(input).toHaveValue(text)
+        await page.getByRole('button', { name: 'Save' }).click()
+        await expect.poll(() => submissions).toEqual([text, text])
+        await input.fill('0012.00')
+        await input.blur()
+        await page.getByRole('button', { name: 'Save' }).click()
+        await expect.poll(() => submissions).toEqual([text, text, 12])
+        if (type === 'integer') {
+            await input.fill('9007199254740991')
+            await input.blur()
+            await expect(input).toHaveValue('9007199254740991')
+            await expect(
+                page.getByRole('button', { name: 'Decrease amount' }),
+            ).toHaveCount(0)
+            await page.getByRole('button', { name: 'Save' }).click()
+            await expect
+                .poll(() => submissions.at(-1))
+                .toBe(Number.MAX_SAFE_INTEGER)
+        }
+    })
+}
+
 test('copying a corrected number keeps the edit until a live field blurs, even when copying fails', async (context) => {
     const requests = []
     const amount = numberField('amount', 'Amount', 'numeric', null, null, 1)
@@ -446,7 +642,7 @@ test('copying a corrected number keeps the edit until a live field blurs, even w
     )
     const input = page.getByLabel('Amount', { exact: true })
     await input.fill('0012')
-    await page.getByRole('button', { name: 'Copy Amount' }).click()
+    await page.getByRole('button', { name: 'Copy amount' }).click()
     await expect(page.getByRole('status')).toContainText(['copy it manually'])
     await expect(input).toBeFocused()
     await expect(input).toHaveValue('0012')
@@ -482,7 +678,7 @@ test('`TextInputField` preserves and submits values when its type changes betwee
         (request) => {
             submissions.push(request.state)
 
-            return { result: null, errors: {} }
+            return { result: null, outcome: 'halt' }
         },
     )
     const inputType = page.getByLabel('Input type', { exact: true })
@@ -541,6 +737,14 @@ test('`TextInputField` preserves and submits values when its type changes betwee
     await expect
         .poll(() => submissions.at(-1))
         .toEqual({ mode: 'numeric', amount: -7.25 })
+
+    await inputType.fill('text')
+    await input.fill('1000000000000000.01')
+    await inputType.fill('numeric')
+    await save.click()
+    await expect
+        .poll(() => submissions.at(-1))
+        .toEqual({ mode: 'numeric', amount: '1000000000000000.01' })
 
     for (const text of ['0.0000001', '-0.0000001', '1000000000000000000000']) {
         await inputType.fill('text')
@@ -606,7 +810,7 @@ test('`TextInputField` converts type-changing responses before queued submits wi
                           }
                 }
 
-                return { result: null, errors: {} }
+                return { result: null, outcome: 'halt' }
             },
         )
         await page.getByLabel('Input type').fill('numeric')
@@ -648,6 +852,7 @@ test('a submit consumes pending live timers without sending later edits before b
                 key: 'order',
                 props: {
                     submitActionLabel: 'Save',
+                    successNotification: { title: 'Saved' },
                     state: { title: '', notes: '' },
                 },
                 schema: [title, notes],
@@ -671,7 +876,11 @@ test('a submit consumes pending live timers without sending later edits before b
     await page.getByLabel('Title').fill('Invoice')
     const save = page.getByRole('button', { name: 'Save' })
     await save.click()
-    await expect(page.getByRole('status')).not.toBeEmpty()
+    await expect(
+        page
+            .getByRole('region', { name: 'Notifications' })
+            .getByRole('listitem'),
+    ).toHaveText(['Saved'])
     const editor = page.getByLabel('Notes')
     await editor.fill('Incomplete')
     await page.clock.runFor(1100)

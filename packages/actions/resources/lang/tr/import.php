@@ -59,12 +59,12 @@ return [
 
         'max_rows' => [
             'title' => 'Yüklenen dosya çok büyük',
-            'body' => "Aynı anda 1'den fazla satır içeren dosyaları içe aktaramazsınız.|Aynı anda :count satırdan fazlasını içeren dosyaları içe aktaramazsınız.",
+            'body' => 'Aynı anda :count satırdan fazlasını içeren dosyaları içe aktaramazsınız.',
         ],
 
         'started' => [
             'title' => 'İçe aktarım başladı',
-            'body' => 'İçe aktarım başladı ve 1 satır arka planda işlenecek.|İçe aktarım başladı ve :count satır arka planda işlenecek.',
+            'body' => 'İçe aktarım başladı ve :count satır arka planda işlenecek.',
         ],
 
     ],
@@ -75,7 +75,7 @@ return [
 
     'failure_csv' => [
         'file_name' => 'import-:import_id-:csv_name-failed-rows',
-        'error_header' => 'error',
+        'error_header' => 'hata',
         'system_error' => 'Sistem hatası, lütfen destek ekibiyle iletişime geçin.',
         'column_mapping_required_for_new_record' => ':attribute sütunu dosyadaki bir sütun ile eşleştirilmedi, fakat bu sütun yeni kayıt oluşturmak için gerekli bir sütun.',
     ],

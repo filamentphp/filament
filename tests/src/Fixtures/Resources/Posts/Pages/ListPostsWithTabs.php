@@ -2,7 +2,7 @@
 
 namespace Filament\Tests\Fixtures\Resources\Posts\Pages;
 
-use Filament\Actions;
+use Filament\Actions\CreateAction;
 use Filament\Resources\Pages\ListRecords;
 use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Tests\Fixtures\Resources\Posts\PostResource;
@@ -13,13 +13,19 @@ class ListPostsWithTabs extends ListRecords
 
     public bool $shouldExcludeTabQueryWhenResolvingRecord = true;
 
+    /**
+     * @return array<CreateAction>
+     */
     protected function getHeaderActions(): array
     {
         return [
-            Actions\CreateAction::make(),
+            CreateAction::make(),
         ];
     }
 
+    /**
+     * @return array<string, Tab>
+     */
     public function getTabs(): array
     {
         $published = Tab::make('Published')

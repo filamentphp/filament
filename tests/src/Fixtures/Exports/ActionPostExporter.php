@@ -15,6 +15,9 @@ class ActionPostExporter extends Exporter
 
     public static array $getterCalls = [];
 
+    /**
+     * @return array<ExportColumn>
+     */
     public static function getColumns(): array
     {
         return [
@@ -24,6 +27,9 @@ class ActionPostExporter extends Exporter
         ];
     }
 
+    /**
+     * @return array<TextInput>
+     */
     public static function getOptionsFormComponents(): array
     {
         return [TextInput::make('minimum')->numeric()->required()->default(2)];

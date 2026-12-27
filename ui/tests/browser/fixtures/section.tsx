@@ -80,8 +80,8 @@ const schema: SchemaComponent[] = [
                 schema: [
                     {
                         type: 'slot',
-                        key: 'settings.billing.header',
-                        props: { slot: 'header' },
+                        key: 'settings.billing.afterHeader',
+                        props: { slot: 'afterHeader' },
                         schema: [
                             {
                                 type: 'text',
@@ -133,18 +133,20 @@ createRoot(document.getElementById('root')!).render(
                         heading="Notifications"
                         description="Choose which workspace updates arrive in your inbox, including important billing and security notices."
                         aside
-                        header={
-                            <TextInput
-                                label="Notification summary"
-                                defaultValue="Weekly updates"
-                            />
-                        }
-                        footer={
-                            <TextInput
-                                label="Notification footer"
-                                defaultValue="Unsubscribe at any time."
-                            />
-                        }
+                        slots={{
+                            afterHeader: (
+                                <TextInput
+                                    label="Notification summary"
+                                    defaultValue="Weekly updates"
+                                />
+                            ),
+                            footer: (
+                                <TextInput
+                                    label="Notification footer"
+                                    defaultValue="Unsubscribe at any time."
+                                />
+                            ),
+                        }}
                     >
                         <TextInput
                             label="Notification email"
@@ -155,10 +157,52 @@ createRoot(document.getElementById('root')!).render(
                 <div data-testid="slot-only-header">
                     <Section
                         heading=""
-                        header={<TextInput label="Header without heading" />}
-                        footer="Prices exclude tax."
+                        slots={{
+                            afterHeader: (
+                                <TextInput label="Header without heading" />
+                            ),
+                            footer: 'Prices exclude tax.',
+                        }}
                     >
                         <TextInput label="Slot-only body" />
+                    </Section>
+                </div>
+                <div data-testid="presentation">
+                    <Section
+                        heading=""
+                        description={null}
+                        label="Shipping address"
+                        icon="heroicon-credit-card"
+                        iconColor="primary"
+                        iconSize="md"
+                        compact
+                        secondary
+                        divided
+                        contained={false}
+                        aside
+                        collapsible
+                        extraAttributes={{
+                            class: 'custom-section',
+                            'data-extra': 'kept',
+                        }}
+                        slots={{
+                            beforeLabel: 'Before label',
+                            afterLabel: 'After label',
+                            aboveContent: 'Above content',
+                            belowContent: 'Below content',
+                        }}
+                    >
+                        <TextInput label="Street" />
+                        <TextInput label="City" />
+                    </Section>
+                </div>
+                <div data-testid="label-slots-only">
+                    <Section
+                        heading="Contact"
+                        description={null}
+                        slots={{ afterLabel: 'Orphan label slot' }}
+                    >
+                        <TextInput label="Contact email" />
                     </Section>
                 </div>
                 <Schema schema={schema} />

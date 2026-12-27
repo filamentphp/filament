@@ -36,10 +36,10 @@ class PostsTableWithGroupedRecordActions extends ListRecords
                 ActionGroup::make([
                     Action::make('publish')
                         ->visible(fn (): bool => ! static::$isPublished)
-                        ->action(fn () => static::$isPublished = true),
+                        ->action(fn (): bool => static::$isPublished = true),
                     Action::make('discard')
                         ->visible(fn (): bool => ! static::$isPublished)
-                        ->action(fn () => static::$isPublished = true),
+                        ->action(fn (): bool => static::$isPublished = true),
                 ])
                     ->label('Draft')
                     ->button(),

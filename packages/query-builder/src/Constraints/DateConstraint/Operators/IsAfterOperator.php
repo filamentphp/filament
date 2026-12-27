@@ -67,7 +67,7 @@ class IsAfterOperator extends Operator
                 'filament-query-builder::query-builder.operators.date.is_after.summary.direct',
             [
                 'attribute' => $constraint->getAttributeLabel(),
-                'date' => ! $parsedDate instanceof Carbon ? null : ($hasTime ? $parsedDate->toFormattedDayDateString() . ' ' . $parsedDate->format('H:i:s') : $parsedDate->toFormattedDateString()),
+                'date' => $parsedDate instanceof Carbon ? ($hasTime ? $parsedDate->toFormattedDayDateString() . ' ' . $parsedDate->format('H:i:s') : $parsedDate->toFormattedDateString()) : null,
             ],
         );
     }
@@ -93,16 +93,16 @@ class IsAfterOperator extends Operator
             DateTimePicker::make('date')
                 ->label(__('filament-query-builder::query-builder.operators.date.form.date.label'))
                 ->time($hasTime)
-                ->hidden(fn (Get $get): bool => $get('mode') === 'relative')
-                ->required(fn (Get $get): bool => $get('mode') !== 'relative'),
+                ->hidden(static fn (Get $get): bool => $get('mode') === 'relative')
+                ->required(static fn (Get $get): bool => $get('mode') !== 'relative'),
             Select::make('preset')
                 ->label(__('filament-query-builder::query-builder.operators.date.form.preset.label'))
                 ->selectablePlaceholder(false)
                 ->live()
                 ->options($this->getPresetOptions($hasTime))
                 ->default('past_month')
-                ->hidden(fn (Get $get): bool => $get('mode') !== 'relative')
-                ->required(fn (Get $get): bool => $get('mode') === 'relative'),
+                ->hidden(static fn (Get $get): bool => $get('mode') !== 'relative')
+                ->required(static fn (Get $get): bool => $get('mode') === 'relative'),
             FusedGroup::make([
                 Select::make('tense')
                     ->label(__('filament-query-builder::query-builder.operators.date.form.tense.label'))
@@ -132,7 +132,7 @@ class IsAfterOperator extends Operator
             ])
                 ->columns(3)
                 ->columnSpanFull()
-                ->hidden(fn (Get $get): bool => $get('mode') !== 'relative' || $get('preset') !== 'custom'),
+                ->hidden(static fn (Get $get): bool => $get('mode') !== 'relative' || $get('preset') !== 'custom'),
         ];
     }
 

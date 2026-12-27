@@ -162,7 +162,7 @@ describe('content trust', function (): void {
         expect($components)->toHaveCount(1);
         expect($components[0]->getContainer())->toBe($container);
         expect($components[0])->toBeInstanceOf(
-            (str_contains($type, 'htmlable') && ! ($isArray && str_starts_with($type, 'closure')))
+            (str_contains($type, 'htmlable') && (! $isArray || ! str_starts_with($type, 'closure')))
                 ? Html::class
                 : Text::class,
         );

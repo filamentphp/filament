@@ -9,7 +9,9 @@ class LazyLoadedStateGroup extends Component
 {
     protected Closure $getStateUsing;
 
-    final public function __construct(protected string | Closure $name) {}
+    final public function __construct(
+        protected string | Closure $name,
+    ) {}
 
     public static function make(string | Closure $name): static
     {

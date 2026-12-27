@@ -7,8 +7,11 @@ import (
 	"fmt"
 	"reflect"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/filamentphp/filament-laravel-go/internal/fields"
 )
 
 // Expression is a setting that an expression works out from the form's state,
@@ -27,11 +30,54 @@ import (
 // the user mustn't see with a callback instead.
 type Expression[T any] struct{ node *expressionNode }
 
-func (Expression[T]) isExpression() {}
+type anyExpression interface {
+	entrySetting() entrySetting
+	binding() *expressionNode
+}
+
+// Entries need the same conversion to `T` for both the server result and
+// every result branch the browser can select.
+func (e Expression[T]) entrySetting() entrySetting {
+	return entrySetting{Prop: Prop[any]{expr: e.node}, decode: func(value any) (any, error) {
+		return result[T](value)
+	}}
+}
 
 // Operand is a value that an expression compares: the value at a state path,
 // from [State], or a fixed one, from [Value].
 type Operand struct{ node *expressionNode }
+
+func (e Operand) binding() *expressionNode       { return e.node }
+func (e Expression[T]) binding() *expressionNode { return e.node }
+
+func (e *Expression[T]) mapResults(convert func(any) (any, error)) error {
+	if e.node == nil {
+		return nil
+	}
+
+	node, err := e.node.mapResults(func(value any) (any, error) {
+		decoded, err := result[T](value)
+		if err != nil {
+			return nil, err
+		}
+
+		return convert(decoded)
+	})
+	if err != nil {
+		return err
+	}
+	e.node = node
+
+	return nil
+}
+
+func init() {
+	fields.MapExpressionResults = func(expression any, convert func(any) (any, error)) error {
+		return expression.(interface {
+			mapResults(func(any) (any, error)) error
+		}).mapResults(convert)
+	}
+}
 
 // expressionNode is one operation of an expression: op, and its arguments.
 type expressionNode struct {
@@ -91,7 +137,7 @@ func (e Operand) Is(value any) Expression[bool] {
 		return operation[bool]("eq", e.node, operand.node)
 	case *Operand:
 		return operation[bool]("eq", e.node, operand.node)
-	case interface{ isExpression() }:
+	case anyExpression:
 		panic("filament: comparison arguments must be literal JSON values or operands, not expressions")
 	}
 
@@ -183,12 +229,15 @@ func Case[T any](when any, then T) SwitchCase[T] { return SwitchCase[T]{when: wh
 // Switch returns the value of the first case whose value the subject equals,
 // or otherwise, such as an input type for each contact method:
 //
-//	import "github.com/filamentphp/filament-laravel-go"
+//	import (
+//		"github.com/filamentphp/filament-laravel-go"
+//		"github.com/filamentphp/filament-laravel-go/forms"
+//	)
 //
 //	filament.Switch(
 //		filament.State("contact_by"),
-//		filament.InputTypeEmail,
-//		filament.Case("phone", filament.InputTypeTel),
+//		forms.InputTypeEmail,
+//		filament.Case("phone", forms.InputTypeTel),
 //	)
 func Switch[T any](subject Operand, otherwise T, cases ...SwitchCase[T]) Expression[T] {
 	node := &expressionNode{op: "switch", args: []*expressionNode{subject.node, literal(otherwise)}}
@@ -221,21 +270,59 @@ func (n *expressionNode) MarshalJSON() ([]byte, error) {
 	return json.Marshal(map[string]any{n.op: n.args})
 }
 
+// Only map result literals, including branches the browser may select later.
+// Conditions, switch subjects and case keys keep their original JSON values.
+func (n *expressionNode) mapResults(convert func(any) (any, error)) (*expressionNode, error) {
+	switch n.op {
+	case "value":
+		value, err := convert(n.value)
+
+		return &expressionNode{op: "value", value: value}, err
+	case "if", "switch":
+		copied := *n
+		copied.args = slices.Clone(n.args)
+		for index := 1; index < len(n.args); index++ {
+			branch, err := n.args[index].mapResults(convert)
+			if err != nil {
+				return nil, err
+			}
+			copied.args[index] = branch
+		}
+		copied.cases = slices.Clone(n.cases)
+		for index, entry := range n.cases {
+			branch, err := entry.then.mapResults(convert)
+			if err != nil {
+				return nil, err
+			}
+			copied.cases[index].then = branch
+		}
+
+		return &copied, nil
+	}
+
+	return n, nil
+}
+
 // absolute returns a copy whose state paths are absolute in the form, for
 // a component in the container with the state path levels container, so the
 // browser reads them without knowing where the component is.
 func (n *expressionNode) absolute(container []string) *expressionNode {
+	return n.mapPaths(func(path string) string { return relative(container, nil, path) })
+}
+
+// mapPaths returns a copy with each state path converted.
+func (n *expressionNode) mapPaths(convert func(path string) string) *expressionNode {
 	copied := *n
 
 	if n.op == "state" {
-		copied.path = relative(container, nil, n.path)
+		copied.path = convert(n.path)
 
 		return &copied
 	}
 
 	copied.args = make([]*expressionNode, len(n.args))
 	for index, arg := range n.args {
-		copied.args[index] = arg.absolute(container)
+		copied.args[index] = arg.mapPaths(convert)
 	}
 
 	return &copied
@@ -251,12 +338,18 @@ func (n *expressionNode) evaluate(ctx *Context) any {
 		// still read the value.
 		path := relative(ctx.where.container, nil, n.path)
 		if tree := ctx.where.tree; tree != nil {
-			if len(tree.fieldsAt(path)) == 0 {
+			// A hidden callback that fails here fails the request later in `own()`.
+			shown, err := tree.browserPaths(ctx, ctx.State)
+			if err != nil {
 				return nil
 			}
-			// A hidden callback that fails here fails the request later,
-			// in `own()`, so the real value read meanwhile never shows.
-			if withheld, err := tree.withholds(ctx, path, ctx.State); err == nil && withheld {
+			if selector, ok := shown.selectors[path]; ok {
+				item, _ := getPath(ctx.State, selector.itemPath)
+				values, _ := item.(map[string]any)
+
+				return jsonValue(values[selector.identity])
+			}
+			if !shown.fields[path] {
 				return nil
 			}
 		}

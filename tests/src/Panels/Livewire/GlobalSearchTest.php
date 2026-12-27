@@ -727,6 +727,9 @@ class HybridSearchPostResource extends Resource
         return $query;
     }
 
+    /**
+     * @return array<int, string>
+     */
     public static function getGloballySearchableAttributes(): array
     {
         return ['author.name'];

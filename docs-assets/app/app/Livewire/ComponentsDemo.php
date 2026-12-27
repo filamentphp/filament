@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Livewire;
 
+use Illuminate\Contracts\View\View;
 use Livewire\Component;
 
 class ComponentsDemo extends Component
@@ -15,7 +16,7 @@ class ComponentsDemo extends Component
         $this->component = $component;
     }
 
-    public function render()
+    public function render(): View
     {
         return view('livewire.components-demo', [
             'component' => $this->component,

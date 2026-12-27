@@ -160,6 +160,32 @@ it('keeps attributes that are not columns when discarding attributes that were n
         ->computed_attribute->toBe('Computed value');
 });
 
+it('does not reload the record when a save or action is stopped before anything is written', function (Closure $call): void {
+    $post = Post::factory()->create();
+    $page = livewire(EditPostWithHaltingAction::class, ['record' => $post->getKey()])->instance();
+
+    DB::connection()->forgetRecordModificationState();
+
+    $retrievedCount = 0;
+    Post::retrieved(function () use (&$retrievedCount): void {
+        $retrievedCount++;
+    });
+
+    $call($page);
+
+    expect($retrievedCount)->toBe(0);
+})->with([
+    'invalid form data' => static function (EditPost $page): void {
+        $page->data['title'] = null;
+
+        expect(fn () => $page->save())->toThrow(ValidationException::class);
+    },
+    'halted in `action()`' => static function (EditPost $page): void {
+        $page->mountAction('halt');
+        $page->callMountedAction();
+    },
+]);
+
 it('uses stored attributes for actions called after `save()` is rejected in the same request', function (): void {
     Gate::policy(Post::class, PostPolicyWithAuthorOnlyDeletion::class);
 
@@ -508,6 +534,27 @@ it('does not keep attributes on the record that were rolled back with an action'
         ->and($post->refresh()->title)->toBe('Original title');
 });
 
+it('discards a loaded related record rolled back on another connection when an action halts', function (): void {
+    $post = Post::factory()->create();
+    $page = livewire(EditPostWithHaltingAction::class, ['record' => $post->getKey()])->instance();
+
+    config()->set('database.connections.metadata', ['driver' => 'sqlite', 'database' => ':memory:']);
+    $connection = DB::connection('metadata');
+    $connection->statement('create table post_metadata (id integer primary key, post_id integer)');
+
+    DB::connection()->forgetRecordModificationState();
+    $connection->forgetRecordModificationState();
+
+    $connection->beginTransaction();
+    $connection->table('post_metadata')->insert(['post_id' => $post->getKey()]);
+    $page->getRecord()->setRelation('metadata', PostMetadata::on('metadata')->firstOrFail());
+    $connection->rollBack();
+
+    $page->mountAction('halt');
+
+    expect($page->getRecord()->metadata)->toBeNull();
+});
+
 it('can render ticket messages page without a policy', function (): void {
     $message = TicketMessage::factory()
         ->create();
@@ -697,6 +744,9 @@ it('renders actions based on policy', function (string $action, string $policyMe
 
 class EditPostWithPartialSaving extends EditPost
 {
+    /**
+     * @var array<string>
+     */
     public array $saveEvents = [];
 
     public function form(Schema $schema): Schema
@@ -847,7 +897,7 @@ class EditPostWithOwnRolledBackTransaction extends EditPost
 {
     protected function handleRecordUpdate(Model $record, array $data): Model
     {
-        DB::transaction(function () use ($record, $data): void {
+        DB::transaction(function () use ($record, $data): never {
             $record->update($data);
 
             throw ValidationException::withMessages(['data.title' => 'Rejected.']);
@@ -857,8 +907,27 @@ class EditPostWithOwnRolledBackTransaction extends EditPost
     }
 }
 
+class EditPostWithHaltingAction extends EditPost
+{
+    /**
+     * @return array<Action>
+     */
+    protected function getHeaderActions(): array
+    {
+        return [
+            Action::make('halt')
+                ->action(function (Action $action): void {
+                    $action->halt();
+                }),
+        ];
+    }
+}
+
 class EditPostWithRolledBackAction extends EditPost
 {
+    /**
+     * @return array<Action>
+     */
     protected function getHeaderActions(): array
     {
         return [

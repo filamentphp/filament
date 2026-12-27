@@ -279,12 +279,12 @@ class ResourceManageRelatedRecordsPageClassGenerator extends ClassGenerator impl
 
     public function hasAssociateTableActions(): bool
     {
-        return in_array($this->getRelationshipType(), [HasMany::class, MorphMany::class]);
+        return in_array($this->getRelationshipType(), [HasMany::class, MorphMany::class], true);
     }
 
     public function hasAttachTableActions(): bool
     {
-        return in_array($this->getRelationshipType(), [BelongsToMany::class, MorphToMany::class]);
+        return in_array($this->getRelationshipType(), [BelongsToMany::class, MorphToMany::class], true);
     }
 
     public function hasDeleteTableActions(): bool

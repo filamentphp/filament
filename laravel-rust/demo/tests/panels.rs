@@ -1,8 +1,11 @@
+mod common;
+
 use app::models::User;
 use laravel::testing::prelude::*;
 
 #[laravel::test]
 async fn the_admin_panel_lists_its_pages(app: Application) {
+    let app = common::as_admin(&app).await;
     app.get("/admin")
         .await
         .assert_redirect_to("/admin/dashboard");
@@ -15,9 +18,53 @@ async fn the_admin_panel_lists_its_pages(app: Application) {
         .equals(
             "panel.navigation",
             json!([
-                { "label": "Dashboard", "url": "/admin/dashboard", "active": true },
-                { "label": "Settings", "url": "/admin/settings", "active": false },
+                { "items": [
+                    { "label": "Dashboard", "url": "/admin/dashboard", "icon": "heroicon-home", "active": true },
+                    { "label": "Sections", "url": "/admin/sections", "active": false },
+                    { "label": "Callouts", "url": "/admin/callouts", "active": false },
+                    { "label": "Empty states", "url": "/admin/empty-states", "active": false },
+                    { "label": "Icons", "url": "/admin/icons", "active": false },
+                    { "label": "Contact", "url": "/admin/contact", "active": false },
+                    { "label": "Publishing", "url": "/admin/publishing", "active": false },
+                    { "label": "Teams", "url": "/admin/teams", "active": false },
+                    { "label": "Projects", "url": "/admin/projects", "active": false },
+                    { "label": "Discussions", "url": "/admin/discussions", "active": false },
+                    { "label": "Collaboration center", "url": "/admin/collaboration-center", "active": false },
+                    { "label": "Products", "url": "/admin/products", "active": false },
+                    { "label": "Project tables", "url": "/admin/tables", "active": false },
+                    { "label": "File uploads", "url": "/admin/file-uploads", "active": false },
+                    { "label": "Invoices", "url": "/admin/invoices", "active": false },
+                ] },
+                { "label": "Settings", "icon": "heroicon-o-cog-6-tooth", "items": [
+                    { "label": "Site settings", "url": "/admin/site", "active": false },
+                    { "label": "Billing", "url": "/admin/billing", "active": false },
+                    { "label": "Preferences", "url": "/admin/settings", "active": false },
+                ] },
             ]),
+        )
+        .equals("page.subheading", "Your workspace at a glance.");
+}
+
+#[laravel::test]
+async fn the_project_table_opens_the_selected_project(app: Application) {
+    let app = common::as_admin(&app).await;
+    app.get("/admin/tables")
+        .await
+        .assert_inertia()
+        .equals("page.schema.1.props.total", 11)
+        .equals("page.schema.1.props.records.0.key", "p1");
+
+    app.post("/admin/tables")
+        .json(json!({"component":"recent", "method":"openRecord", "arguments":{"filters":{"status":"open"},"page":2,"key":"p9"}}))
+        .await
+        .assert_ok()
+        .assert_json_path("result", "/admin/tables?project=p9");
+    app.get("/admin/tables?project=p9")
+        .await
+        .assert_inertia()
+        .equals(
+            "page.schema.0.props.content",
+            "Selected project: Mobile checkout",
         );
 }
 
@@ -25,8 +72,7 @@ async fn the_admin_panel_lists_its_pages(app: Application) {
 async fn the_app_panel_requires_login(app: Application) {
     app.get("/app").await.assert_status(401);
     app.get("/app/dashboard").await.assert_status(401);
-    let request =
-        json!({ "component": "post", "method": "submit", "state": { "title": "Not authorized" } });
+    let request = json!({ "component": "post", "method": "submit", "state": { "headline": "Not authorized" } });
     app.post("/app/posts")
         .json(request.clone())
         .await
@@ -46,6 +92,7 @@ async fn the_app_panel_requires_login(app: Application) {
 
 #[laravel::test]
 async fn component_methods_are_not_inertia_visits(app: Application) {
+    let app = common::as_admin(&app).await;
     app.post("/admin/settings")
         .header("x-inertia", "true")
         .json(json!({}))

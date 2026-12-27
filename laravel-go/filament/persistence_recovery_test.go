@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
 	"go.laravel.com/db"
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/model"
@@ -25,16 +27,16 @@ func seedRecoveryTree(ctx context.Context, t *testing.T, title string) recoveryT
 	if err := model.Create(ctx, &tree.article); err != nil {
 		t.Fatal(err)
 	}
-	if err := model.CreateRelated(ctx, &tree.article, "details", &tree.details); err != nil {
+	if err := model.CreateRelated(ctx, &tree.article, &tree.details, "details"); err != nil {
 		t.Fatal(err)
 	}
 	for index := range tree.notes {
 		tree.notes[index].Body = title
-		if err := model.CreateRelated(ctx, &tree.article, "notes", &tree.notes[index]); err != nil {
+		if err := model.CreateRelated(ctx, &tree.article, &tree.notes[index], "notes"); err != nil {
 			t.Fatal(err)
 		}
 		tree.annotations[index].Content = title
-		if err := model.CreateRelated(ctx, &tree.notes[index], "annotation", &tree.annotations[index]); err != nil {
+		if err := model.CreateRelated(ctx, &tree.notes[index], &tree.annotations[index], "annotation"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -54,12 +56,12 @@ func assertRecoveryTree(t *testing.T, client *laraveltest.Client, tree recoveryT
 
 func recoveryFields(details *filament.ModelPersistence[persistedDetails]) []filament.Component {
 	return []filament.Component{
-		filament.NewTextInput("title"),
-		filament.NewRepeater("notes").Relationship[persistedArticle, persistedNote]("Notes").Schema([]filament.Component{
-			filament.NewTextInput("body"),
-			filament.NewSection("").StatePath("annotation").Relationship[persistedNote, persistedAnnotation]("Annotation").Schema([]filament.Component{filament.NewTextInput("content")}),
+		forms.NewTextInput("title"),
+		forms.NewRepeater("notes").DefaultItems(0).Relationship[persistedArticle, persistedNote]("Notes").Schema([]filament.Component{
+			forms.NewTextInput("body"),
+			schemas.NewSection("").StatePath("annotation").Relationship[persistedNote, persistedAnnotation]("Annotation").Schema([]filament.Component{forms.NewTextInput("content")}),
 		}),
-		filament.NewSection("").StatePath("details").Relationship[persistedArticle]("Details", details).Schema([]filament.Component{filament.NewTextInput("summary")}),
+		schemas.NewSection("").StatePath("details").Relationship[persistedArticle, persistedDetails]("Details").RelationshipPersistence(details).Schema([]filament.Component{forms.NewTextInput("summary")}),
 	}
 }
 
@@ -129,12 +131,11 @@ func TestPersistenceRollsBackLateDatabaseAndCustomSaveFailuresAndAllowsCorrected
 					return record, nil
 				})
 			}
-			client := newPage(t, filament.NewForm("form").Persistence(filament.NewModelPersistence[persistedArticle]().
-				AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil }).
-				RecordUsing(func(ctx *filament.Context) (*persistedArticle, error) {
-					record, err := model.Find[persistedArticle](ctx, selected)
-					return &record, err
-				}).AfterSave(func(*filament.Context) error { afterSave++; return nil })).Schema(recoveryFields(details)))
+			client := newPage(t, forms.NewForm("form").Subject(filament.NewSubject[persistedArticle]().ResolveUsing(func(ctx *filament.Context) (*persistedArticle, error) {
+				record, err := model.Find[persistedArticle](ctx, selected)
+				return &record, err
+			})).Persistence(filament.NewModelPersistence[persistedArticle]().
+				AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil }).AfterSave(func(*filament.Context) error { afterSave++; return nil })).Schema(recoveryFields(details)))
 			tree := seedRecoveryTree(client.Context(), t, "Original")
 			selected = tree.article.ID
 			state := map[string]any{
@@ -142,7 +143,7 @@ func TestPersistenceRollsBackLateDatabaseAndCustomSaveFailuresAndAllowsCorrected
 				"notes.keep._record": tree.notes[0].ID, "notes.keep.body": "Updated", "notes.keep.annotation.content": "Updated",
 				"notes.new.body": "Created", "notes.new.annotation.content": "Created",
 			}
-			submit(client, state).AssertStatus(http.StatusInternalServerError).AssertJSONMissingPath("submitted")
+			submitEdit(client, state).AssertStatus(http.StatusInternalServerError).AssertJSONMissingPath("submitted")
 			if afterSave != 0 {
 				t.Fatalf("got %d continuations after a failed write, want 0", afterSave)
 			}
@@ -150,7 +151,7 @@ func TestPersistenceRollsBackLateDatabaseAndCustomSaveFailuresAndAllowsCorrected
 			client.AssertDatabaseCount("persisted_articles", 1).AssertDatabaseCount("persisted_details", 1).
 				AssertDatabaseCount("persisted_notes", 2).AssertDatabaseCount("persisted_annotations", 2)
 			fail = false
-			assertSubmitted(t, submit(client, state))
+			assertSubmitted(t, submitEdit(client, state))
 			if afterSave != 1 {
 				t.Fatalf("got %d continuations after retry, want 1", afterSave)
 			}
@@ -174,12 +175,11 @@ func TestPersistenceRollsBackLateDatabaseAndCustomSaveFailuresAndAllowsCorrected
 func TestReusedPersistentFormRejectsStaleRelatedSelectorsAfterSwitchingExistingRoots(t *testing.T) {
 	var selected int64
 	afterSave := 0
-	client := newPage(t, filament.NewForm("form").Persistence(filament.NewModelPersistence[persistedArticle]().
-		AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil }).
-		RecordUsing(func(ctx *filament.Context) (*persistedArticle, error) {
-			record, err := model.Find[persistedArticle](ctx, selected)
-			return &record, err
-		}).AfterSave(func(*filament.Context) error { afterSave++; return nil })).Schema(recoveryFields(filament.NewModelPersistence[persistedDetails]())))
+	client := newPage(t, forms.NewForm("form").Subject(filament.NewSubject[persistedArticle]().ResolveUsing(func(ctx *filament.Context) (*persistedArticle, error) {
+		record, err := model.Find[persistedArticle](ctx, selected)
+		return &record, err
+	})).Persistence(filament.NewModelPersistence[persistedArticle]().
+		AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil }).AfterSave(func(*filament.Context) error { afterSave++; return nil })).Schema(recoveryFields(filament.NewModelPersistence[persistedDetails]())))
 	first := seedRecoveryTree(client.Context(), t, "A")
 	second := seedRecoveryTree(client.Context(), t, "B")
 	for index, tree := range []recoveryTree{first, second} {
@@ -190,7 +190,7 @@ func TestReusedPersistentFormRejectsStaleRelatedSelectorsAfterSwitchingExistingR
 			"notes.1._record": tree.notes[1].ID, "notes.1.body": tree.notes[1].Body, "notes.1.annotation.content": tree.annotations[1].Content,
 		})
 		if index == 0 {
-			assertSubmitted(t, submit(client, map[string]any{
+			assertSubmitted(t, submitEdit(client, map[string]any{
 				"title": "A", "details.summary": "A", "notes": []string{"first", "second"},
 				"notes.first._record": tree.notes[0].ID, "notes.first.body": "A", "notes.first.annotation.content": "A",
 				"notes.second._record": tree.notes[1].ID, "notes.second.body": "A", "notes.second.annotation.content": "A",
@@ -204,7 +204,7 @@ func TestReusedPersistentFormRejectsStaleRelatedSelectorsAfterSwitchingExistingR
 		"title": "Invalid", "details.summary": "Invalid", "notes": []string{"stale"},
 		"notes.stale._record": first.notes[0].ID, "notes.stale.body": "Stolen", "notes.stale.annotation.content": "Stolen",
 	}
-	submit(client, state).AssertStatus(http.StatusNotFound).AssertJSONMissingPath("submitted")
+	submitEdit(client, state).AssertStatus(http.StatusNotFound).AssertJSONMissingPath("submitted")
 	if afterSave != 1 {
 		t.Fatalf("got %d continuations after a stale selector, want the previous 1", afterSave)
 	}
@@ -217,7 +217,7 @@ func TestReusedPersistentFormRejectsStaleRelatedSelectorsAfterSwitchingExistingR
 	state["notes.stale._record"] = second.notes[0].ID
 	state["notes.stale.body"] = "B updated"
 	state["notes.stale.annotation.content"] = "B updated"
-	assertSubmitted(t, submit(client, state))
+	assertSubmitted(t, submitEdit(client, state))
 	if afterSave != 2 {
 		t.Fatalf("got %d continuations after the legitimate B submission, want 2", afterSave)
 	}

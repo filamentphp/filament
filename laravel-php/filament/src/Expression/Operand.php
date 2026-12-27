@@ -2,10 +2,12 @@
 
 namespace Filament\Expression;
 
+use Closure;
 use Filament\Context;
 use Filament\Expression;
-use Filament\Forms\State;
+use Filament\Forms\FormState;
 use InvalidArgumentException;
+use LogicException;
 use stdClass;
 
 /** @template-covariant TValue = mixed */
@@ -88,6 +90,26 @@ class Operand
         return $this->is(true);
     }
 
+    /** @internal */
+    public function assertBooleanResult(): void
+    {
+        $results = match ($this->operation) {
+            'eq', 'in', 'gt', 'lt', 'filled', 'not', 'all', 'any' => [],
+            'if' => [$this->arguments[1], $this->arguments[2]],
+            'switch' => [$this->arguments[1], ...array_column($this->cases, 1)],
+            'value' => is_bool($this->literal) ? [] : null,
+            default => null,
+        };
+
+        if ($results === null) {
+            throw new LogicException('A boolean setting expression must return a boolean.');
+        }
+
+        foreach ($results as $result) {
+            $result->assertBooleanResult();
+        }
+    }
+
     /** @return TValue */
     public function evaluate(Context $context): mixed
     {
@@ -106,11 +128,36 @@ class Operand
         };
     }
 
+    /** @internal */
+    public function scopedTo(string $container): static
+    {
+        return $this->mapPaths(static fn (string $path): string => '/' . FormState::relative($container, $path));
+    }
+
+    /**
+     * @internal
+     *
+     * @param  Closure(string): string  $map
+     */
+    public function mapPaths(Closure $map): static
+    {
+        $expression = clone $this;
+
+        if ($expression->operation === 'state') {
+            $expression->path = $map($expression->path);
+        }
+
+        $expression->arguments = array_map(static fn (self $argument): self => $argument->mapPaths($map), $expression->arguments);
+        $expression->cases = array_map(static fn (array $case): array => [$case[0], $case[1]->mapPaths($map)], $expression->cases);
+
+        return $expression;
+    }
+
     /** @return array<string, mixed> */
     public function toArray(string $container = ''): array
     {
         return match ($this->operation) {
-            'state' => ['state' => State::relative($container, $this->path)],
+            'state' => ['state' => FormState::relative($container, $this->path)],
             'value' => ['value' => self::normalize($this->literal)],
             'filled', 'not' => [$this->operation => $this->arguments[0]->toArray($container)],
             'switch' => [

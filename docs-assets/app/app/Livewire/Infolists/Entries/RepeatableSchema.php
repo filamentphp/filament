@@ -12,6 +12,9 @@ use Filament\Schemas\Components\Group;
 
 class RepeatableSchema
 {
+    /**
+     * @return array<Group>
+     */
     public static function schema(): array
     {
         return [

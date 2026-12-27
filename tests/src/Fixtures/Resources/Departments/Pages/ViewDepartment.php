@@ -12,6 +12,9 @@ class ViewDepartment extends ViewRecord
 {
     protected static string $resource = DepartmentResource::class;
 
+    /**
+     * @return array<EditAction>
+     */
     protected function getHeaderActions(): array
     {
         return [

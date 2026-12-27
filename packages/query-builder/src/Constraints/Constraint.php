@@ -100,7 +100,7 @@ class Constraint extends Component
                                         ->options($operatorSelectOptions)
                                         ->default(array_key_first($operatorSelectOptions))
                                         ->live()
-                                        ->afterStateUpdated(fn (Select $component, Get $get) => $component
+                                        ->afterStateUpdated(static fn (Select $component, Get $get) => $component
                                             ->getContainer()
                                             ->getComponent('settings', withHidden: true)
                                             ->getChildSchema()
@@ -133,7 +133,7 @@ class Constraint extends Component
                                         ->key('settings')
                                         ->columnSpan(['@xl' => 2, '!@md' => 2])
                                         ->columns(['@xl' => 2, '!@md' => 2])
-                                        ->visible(fn (Group $component): bool => filled($component->getChildSchema()->getComponents())),
+                                        ->visible(static fn (Group $component): bool => filled($component->getChildSchema()->getComponents())),
                                 ])
                                 ->dense(),
                             Actions::make([
@@ -144,8 +144,8 @@ class Constraint extends Component
                                     ->iconButton()
                                     ->size(Size::Small)
                                     // Security: Cloning a rule duplicates a node in the tree, so it is blocked once the tree is at the `maxRules()` limit. Unlike the add button, this is a plain button whose disabled state is respected.
-                                    ->disabled(fn (): bool => $builder->isAtRuleLimit())
-                                    ->tooltip(fn (): ?string => $builder->getRuleLimitReachedTooltip())
+                                    ->disabled(static fn (): bool => $builder->isAtRuleLimit())
+                                    ->tooltip(static fn (): ?string => $builder->getRuleLimitReachedTooltip())
                                     ->action($builder->getAction($cloneActionName)(['item' => (string) str($component->getContainer()->getStatePath(isAbsolute: false))->beforeLast('.data')])->getLivewireClickHandler()),
                                 Action::make($deleteActionName = $builder->getDeleteActionName())
                                     ->label(__('filament-forms::components.builder.actions.delete.label'))

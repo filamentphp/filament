@@ -24,7 +24,7 @@ class SpatieMediaLibraryImageEntry extends ImageEntry
     {
         parent::setUp();
 
-        $this->defaultImageUrl(function (SpatieMediaLibraryImageEntry $component, Model $record, mixed $state, ?Model $relatedRecord): ?string {
+        $this->defaultImageUrl(static function (SpatieMediaLibraryImageEntry $component, Model $record, mixed $state, ?Model $relatedRecord): ?string {
             if ($component->hasStateRelationship($record)) {
                 $record = $component->getStateRelationshipResults($record);
             }

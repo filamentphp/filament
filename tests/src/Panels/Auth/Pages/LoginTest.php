@@ -153,6 +153,11 @@ describe('authentication', function (): void {
     it('still pads a successful authentication when the panel registers a multi-factor authentication provider (control)', function (): void {
         Filament::setCurrentPanel('app-authentication');
 
+        // `Timebox` skips padding when a path already took longer than its duration, so
+        // a duration that no runner can exceed keeps the padding independent of runner
+        // speed. `Sleep` is faked, so the duration costs no real time.
+        config()->set('auth.timebox_duration', 60_000_000);
+
         $userToAuthenticate = User::factory()->create();
 
         $padding = [];
@@ -497,9 +502,11 @@ describe('authentication failures', function (): void {
 
         Filament::setCurrentPanel($panel);
 
-        // The number of `Timebox` delays is compared between the two paths rather than
-        // asserted against a literal, because no padding happens at all when the
-        // password hash costs more than `auth.timebox_duration` to verify.
+        // `Timebox` skips padding when a path already took longer than its duration, so
+        // a duration that no runner can exceed keeps the padding independent of runner
+        // speed. `Sleep` is faked, so the duration costs no real time.
+        config()->set('auth.timebox_duration', 60_000_000);
+
         $getPadding = function (string $password) use ($userToAuthenticate): array {
             $padding = [];
 
@@ -519,10 +526,8 @@ describe('authentication failures', function (): void {
             return $padding;
         };
 
-        $correctPasswordPadding = $getPadding('password');
-        $incorrectPasswordPadding = $getPadding('incorrect-password');
-
-        expect($correctPasswordPadding)->toHaveCount(count($incorrectPasswordPadding));
+        expect($getPadding('password'))->toHaveCount(1)
+            ->and($getPadding('incorrect-password'))->toHaveCount(1);
     })->with(['custom', 'inaccessible-multi-factor-authentication']);
 
     it('still presents the multi-factor challenge on a panel that `canAccessPanel()` allows (control)', function (): void {

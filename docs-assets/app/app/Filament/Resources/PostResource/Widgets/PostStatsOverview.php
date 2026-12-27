@@ -9,6 +9,9 @@ use Filament\Widgets\StatsOverviewWidget\Stat;
 
 class PostStatsOverview extends StatsOverviewWidget
 {
+    /**
+     * @return array<Stat>
+     */
     protected function getStats(): array
     {
         return [

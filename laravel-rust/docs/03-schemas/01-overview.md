@@ -8,199 +8,43 @@ A schema is a list of components that make up a page's content, or the content o
 
 ```rust
 use filament::Page;
-use filament::schema::{Section, Text};
+use filament::schemas::Section;
 
 Page::new("dashboard")
-    .schema([Section::new("Welcome")
-        .schema([Text::new("Choose a page from the navigation to get started.")])])
+    .content([Section::new("Welcome")
+        .schema(["Choose a page from the navigation to get started."])])
 ```
+
+You may mix strings, [`HtmlString`](primes#rendering-html) values and components in a schema. Each string becomes a [`Text`](primes) component and stays plain text unless you use `HtmlString`.
 
 Filament provides these components:
 
 - [Sections](sections) group components under a heading.
-- Text shows a paragraph, with `Text::new("...")`. Change it with `content()`. It has the `key()`, `hidden()` and `visible()` methods a section has.
+- [Callouts](callouts) highlight instructions or feedback.
+- [Empty states](empty-states) explain why there's no content and what to do next.
+- [Inbox](inbox) shows outstanding work by person or group.
+- The [collaboration center](collaboration-center) brings page and record discussions together.
+- [Actions](../actions/overview) navigate, run server methods or open modal editors.
+- [Infolist entries](../infolists/overview) display labelled, read-only values.
+- [Text](primes) shows a paragraph.
+- [Icons](primes#showing-an-icon) display a single icon with an optional tooltip.
+- [Images](primes#showing-an-image) display pictures with alternative text.
+- [Unordered lists](primes#showing-an-unordered-list) show components as bulleted items.
 - [Forms](../forms/overview) hold fields, such as a [text input](../forms/text-input) or a [select](../forms/select).
 
-You may also build your own [custom components](custom-components).
+You may also build your own [custom components](custom-components), and arrange components in columns with [layouts](layouts).
 
-<DynamicSetting language="rust" methods="content()" expressions="browser" />
+Schema components live in `filament::schemas`; forms and fields live in `filament::forms`.
 
-## Coloring text
-
-You may set a text's semantic color using `color()`:
-
-```rust
-use filament::Color;
-use filament::schema::Text;
-
-Text::new("Published")
-    .color(Color::Success)
-```
-
-Choose `Color::Gray` (the default), `Color::Primary`, `Color::Success`, `Color::Info`, `Color::Warning`, or `Color::Danger`. Gray keeps the ordinary text color. The other colors use the theme's palettes, with shades for light and dark mode. Color changes presentation only; include meaningful text rather than conveying a status through color alone.
-
-<DynamicSetting language="rust" methods="color()" expressions="browser" />
-
-For example, you may change the color when a field's value changes:
-
-```rust
-use filament::Color;
-use filament::expression::{state, when};
-use filament::schema::Text;
-
-Text::new("Publication status")
-    .color(when(state("status").is("published"), Color::Success, Color::Warning))
-```
-
-You can also choose a Tailwind CSS 4.1 palette directly, such as `Color::Indigo` or `Color::Emerald`. Use `Color::Gray` or `Color::default()` to reset to the theme's neutral text.
-
-### Using custom colors
-
-Use `Color::named()` with the name of a color you [define in your stylesheet](../../../ui/docs/06-colors.md#defining-stylesheet-values-and-surfaces). You don't need to register the name on a page or panel:
-
-```rust
-use filament::Color;
-use filament::schema::Text;
-
-Text::new("Enterprise")
-    .color(Color::named("navy"))
-    .badge(true)
-```
-
-`Color::named()` returns the matching variant for built-in names, so `Color::named("indigo")` equals `Color::Indigo`. It panics if the name doesn't match `[a-z][a-z0-9-]*`. Filament checks the name, not whether your stylesheet defines it. Check contrast in both light and dark modes.
-
-To use your own enum, implement `From` for `Color` and `Prop<Color>`. The first conversion gives callbacks and expressions a typed `Color`. The second lets you pass your enum directly to `color()`:
-
-```rust
-use filament::{Color, Context};
-use filament::expression::{state, when};
-use filament::props::Prop;
-use filament::schema::Text;
-
-enum BrandColor {
-    Enterprise,
-    Starter,
-}
-
-impl From<BrandColor> for Color {
-    fn from(color: BrandColor) -> Self {
-        match color {
-            BrandColor::Enterprise => Color::named("navy"),
-            BrandColor::Starter => Color::Indigo,
-        }
-    }
-}
-
-impl From<BrandColor> for Prop<Color> {
-    fn from(color: BrandColor) -> Self {
-        Prop::fixed(color.into())
-    }
-}
-
-Text::new("Enterprise")
-    .color(BrandColor::Enterprise);
-
-Text::new("Current plan")
-    .color(|context: Context| async move {
-        Ok(match context.get_string("plan").as_deref() {
-            Some("enterprise") => BrandColor::Enterprise.into(),
-            _ => BrandColor::Starter.into(),
-        })
-    });
-
-Text::new("Selected plan")
-    .color(when(
-        state("plan").is("enterprise"),
-        Color::from(BrandColor::Enterprise),
-        Color::from(BrandColor::Starter),
-    ))
-```
-
-An application that overrides the theme's palettes must preserve readable contrast against its backgrounds. See the [shared UI text props](../../../ui/docs/02-pages-and-schemas.md#receiving-text-props) for the frontend contract.
-
-## Sizing and weighting text
-
-You may set the font size and weight independently:
-
-```rust
-use filament::schema::{Text, TextSize, TextWeight};
-
-Text::new("Publication summary")
-    .size(TextSize::Lg)
-    .weight(TextWeight::Semibold)
-```
-
-Sizes are `TextSize::Xs`, `Sm`, `Md`, `Lg`, and `Xl`. Weights are `TextWeight::Normal`, `Medium`, `Semibold`, and `Bold`. Without an explicit size or weight, ordinary text uses the theme's body size and normal weight, while badges use its caption size and medium weight.
-
-<DynamicSetting language="rust" methods="size() weight()" expressions="browser" />
-
-## Showing text as a badge
-
-You may present text as a noninteractive badge:
-
-```rust
-use filament::Color;
-use filament::schema::Text;
-
-Text::new("Published")
-    .color(Color::Success)
-    .badge(true)
-```
-
-The badge uses the theme's badge typography unless you set `size()` or `weight()`. It displays escaped text, not a button or link, and does not announce updates as a live region. Use a custom interactive component when the user needs to do something.
-
-The `badge()` setting defaults to `false`. Pass `false` to return to ordinary text.
-
-<DynamicSetting language="rust" methods="badge()" expressions="browser" />
-
-## Mixing component types
-
-Every component converts into `Component`, which `schema()` methods accept. A list holding components of different types needs `.into()`, or `Component::from()`, on each:
-
-```rust
-use filament::forms::{Select, TextInput};
-use filament::schema::{Component, Section};
-
-Section::new("General")
-    .schema([
-        Component::from(TextInput::new("site_name")),
-        Component::from(
-            Select::new("country")
-                .options([("gb", "United Kingdom")]),
-        ),
-    ])
-```
-
-## Setting columns
-
-Pass a `Schema` to any `schema()` method to configure its presentation. `Schema::new()` takes a collection of components, and `columns()` takes a positive integer, defaulting to one:
-
-```rust
-use filament::Schema;
-use filament::forms::TextInput;
-use filament::schema::Section;
-
-Section::new("Address")
-    .schema(
-        Schema::new([
-            TextInput::new("city"),
-            TextInput::new("country"),
-        ])
-        .columns(2),
-    )
-```
-
-Columns apply at viewport widths of 64rem and above; narrower screens use one column. Arrays and vectors remain shorthand for a one-column schema. Columns arrange immediate children; nested schemas configure their layout independently. On a repeater, columns arrange the fields inside each item, not the list of items.
-
-A `Schema` is reusable: clone it to use the same components in several places. It does not add a key, state path or subject. Each form still owns its state and persistence independently.
+Use an array or a `Vec` for items of the same type, or a tuple for up to 16 items of different types. For a mixed vector, start with `Component::from()` so Rust can infer the type for subsequent `.into()` calls.
 
 ## Setting component keys
 
-A component's key addresses it on its page: the browser uses it to call the component's [methods](custom-components#adding-methods) and to [render it again on its own](../forms/live-updates#rendering-only-some-components-again). Keys nest. A component's absolute key is the keys of the keyed components around it, each followed by a `.`, and then its own:
+The browser uses a component's key to call its [methods](custom-components) and to [render it again on its own](../forms/live-updates#rendering-only-some-components-again). Its absolute key joins the keys of the keyed components around it and its own key with `.`:
 
 ```rust
 use filament::forms::{Form, TextInput};
-use filament::schema::Section;
+use filament::schemas::Section;
 
 // The text input's absolute key is `settings.billing.city`.
 Form::new("settings")
@@ -209,20 +53,89 @@ Form::new("settings")
         .schema([TextInput::new("city")])])
 ```
 
-- A form's key is the one you pass to `Form::new()`. A form needs one, so the panel reports an empty key when the app starts.
+- A form's key is the one you pass to `Form::new()`, unless you replace it with `key()`.
 - A field's key is its name, unless you set another with `key()`.
+- An entry uses its name when it needs a key, such as for slots, polling or [lazy loading](../infolists/overview#loading-entry-state-lazily).
 - Components without a key, such as most sections, add nothing to the keys inside them.
 - The page is the root, with no key.
 
-Two components with the same absolute key couldn't be told apart, so the panel reports them when the app starts.
+Filament rejects two components with the same absolute key.
+
+## Lazy loading a child schema
+
+By default, Filament renders the whole schema when the page loads. To render a child schema when it comes into view, give its parent a [key](#setting-component-keys) and use `lazy_loaded(true)` on the child schema:
+
+```rust
+use filament::forms::TextInput;
+use filament::schemas::Section;
+use filament::Schema;
+
+Section::new("Customer details")
+    .key("customerDetails")
+    .schema(
+        Schema::new([
+            TextInput::new("name")
+                .required(true),
+            TextInput::new("email")
+                .email(),
+        ])
+        .lazy_loaded(true),
+    )
+```
+
+The heading appears immediately. The body waits until the section is open and the loading indicator enters the viewport. Nested lazy schemas load independently. If loading fails temporarily, the user can retry.
+
+Filament still builds the form's field definitions, fills defaults, validates and submits the fields even if the user never opens the section. A validation error loads the affected schema so the user can correct it. Forms using `submit_directly()` do not support lazy loading.
+
+If a modal uses `fill()` to populate a field when it opens, Filament renders the schemas containing that field and its form at opening time. Other lazy schemas still wait until they come into view.
+
+### Customizing the loading placeholder
+
+Use `loading_placeholder()` to replace the spinner with decorative HTML. Use `without_loading_placeholder()` to restore the default, or return `None` from a callback instead of `Some(html)`:
+
+```rust
+use filament::forms::TextInput;
+use filament::{HtmlString, Schema};
+
+Schema::new([TextInput::new("name")])
+    .lazy_loaded(true)
+    .loading_placeholder(HtmlString::new("<div class=\"customer-skeleton\"></div>"))
+```
+
+Use `div`, `span`, `p`, `strong`, `em` or `br` elements and style them with CSS classes. Filament removes other elements and inline styles, and announces loading separately to screen readers.
+
+## Lazy loading a read-only component
+
+To delay a read-only component's display data, give it a key and use `lazy_loaded(true)` on the component itself. Filament still resolves the schema structure to find fields and route component methods. Put expensive queries in the callback that supplies the displayed value, outside the callback that builds the schema:
+
+```rust
+use std::time::Duration;
+
+use filament::schemas::Text;
+
+Text::new(|_| async { Ok(laravel::now().strftime("%H:%M:%S").to_string()) })
+    .key("updatedTime")
+    .lazy_loaded(true)
+    .poll(Duration::from_secs(10))
+```
+
+Each load runs the page's middleware. Authorize the data you read in the callback. The component and its descendants must be read-only, as for [polling](polling).
+
+For repeated display items, use `lazy_loaded()` on the collection itself or [load an entry's state lazily](../infolists/overview#loading-entry-state-lazily) inside each item.
+
+Use `lazy_loading_placeholder()` on the component to customize its loading indicator. It accepts the same decorative HTML as a child schema's `loading_placeholder()`. Use `without_lazy_loading_placeholder()` to restore the default indicator.
+
+On a component or child schema, use `lazy_loaded(false)` to restore eager loading.
+
+<DynamicSetting language="rust" methods="lazy_loaded() loading_placeholder() lazy_loading_placeholder()" expressions="none" />
 
 ## Nesting state
 
-A field's state path says where its value lives in its form's state. It's the field's name, after the state paths of the components around it, and starts again at each form:
+A field's state path is where its value lives in its form's state. It's the field's name, after the state paths of the components around it:
 
 ```rust
 use filament::forms::{Form, TextInput};
-use filament::schema::Section;
+use filament::schemas::Section;
 
 // The text input's state path is `address.city`.
 Form::new("settings")
@@ -231,67 +144,63 @@ Form::new("settings")
         .schema([TextInput::new("city")])])
 ```
 
-The form's values, the values your submit handler receives, the values your callbacks read, and the validation errors all use state paths. With `state_path("address")`, the submit handler receives `{ "address": { "city": "York" } }`.
+The form's values, callbacks and validation errors all use state paths, so with `state_path("address")` the submit handler receives `{ "address": { "city": "York" } }`. Fields and forms have no `state_path()`.
 
-Keys and state paths are separate on purpose: a section can nest the state of its fields without changing their keys, or have a key without nesting their state.
+The section also nests [read-only entries](../infolists/overview#sharing-a-subject-and-nesting-entries), so a `city` entry reads `address.city` from an inherited JSON subject, even outside a form. If you bind a new subject on the section or its schema, the entry reads `city` from that subject instead.
 
-Keys and state paths are fixed configuration, not closures or expressions.
+Explicit keys and state paths are independent and take fixed values. A section's state path contributes to its [inferred key](sections#setting-a-sections-key).
 
 ### Sharing a state path between fields
 
-Two fields may share a state path when their keys differ, such as variants of a field shown one at a time:
+Two fields may share a state path when their keys differ, such as variants of a field shown one at a time. Components of different types share a schema as a tuple:
 
 ```rust
+use filament::Schema;
 use filament::expression::state;
 use filament::forms::{Select, TextInput};
-use filament::schema::Component;
 
-[
-    Component::from(
-        TextInput::new("contact")
-            .key("contact_email")
-            .email()
-            .visible(state("method").is("email")),
-    ),
-    Component::from(
-        Select::new("contact")
-            .key("contact_team")
-            .options([("sales", "Sales"), ("support", "Support")])
-            .visible(state("method").is("team")),
-    ),
-]
+Schema::new((
+    TextInput::new("contact")
+        .key("contact_email")
+        .email()
+        .visible(state("method").is("email")),
+    Select::new("contact")
+        .key("contact_team")
+        .options([("sales", "Sales"), ("support", "Support")])
+        .visible(state("method").is("team")),
+))
 ```
 
-Each field runs its own hook. A field whose state path holds another's, such as `address` and `address.city`, is reported when the app starts.
+Each field runs its own hook.
 
 ## Hiding components
 
 You may hide a section, text or a custom component using the `hidden()` method:
 
 ```rust
-use filament::schema::Section;
+use filament::schemas::Section;
 
 Section::new("Advanced")
     .hidden(true)
 ```
 
-A hidden component and everything inside it don't render: their fields aren't validated or submitted, and their methods can't be called. It keeps its place, so it shows there again when it stops being hidden.
+Filament doesn't render a hidden component's content, and you can't call its methods while it's hidden.
 
 <DynamicSetting language="rust" methods="hidden() visible()" expressions="browser" />
 
-For example, choose visibility from the current account type:
+For example, to show a section only for companies:
 
 ```rust
 use filament::Context;
-use filament::schema::Section;
+use filament::schemas::Section;
 
 Section::new("Company")
     .visible(|context: Context| async move {
-        Ok(context.get_string("billing_type").as_deref() == Some("company"))
+        Ok(context.get("billing_type") == "company")
     })
 ```
 
-A custom component has the same methods, as the [custom components documentation](custom-components#hiding-and-disabling-a-custom-component) explains.
+A custom component has the same methods, as the [custom components documentation](custom-components) explains.
 
 > [!WARNING]
 > The form's state comes from the browser, so decide what a user may see or change from the request, as [authorizing users](../security/authorizing-users) explains.
@@ -301,7 +210,7 @@ A custom component has the same methods, as the [custom components documentation
 You may disable every field inside a section, or a custom component, using the `disabled()` method:
 
 ```rust
-use filament::schema::Section;
+use filament::schemas::Section;
 
 Section::new("Billing")
     .disabled(true)
@@ -311,16 +220,14 @@ Its fields keep their values, and their writing methods, such as a repeater's `a
 
 <DynamicSetting language="rust" methods="disabled()" expressions="browser" />
 
-A form nested inside an expression-disabled section does not follow that outer expression in the browser. The server still refuses its submission. Put the expression on fields inside the form, or use a closure on the outer section.
-
 ## Working out components from the form's state
 
-The same `schema()` method on a section or custom component accepts an array, a vector, a `Schema`, or an async closure that returns `Vec<Component>` or `Schema`. It doesn't accept expressions. Use a closure to work out the components inside a section or custom component from the form's state, such as different fields for each type of account:
+To work out the components of a section, unordered list or custom component from the form's state, pass a closure to `schema()`. It may return an array, a vector, a tuple or a `Schema`:
 
 ```rust
 use filament::Context;
 use filament::forms::{Select, TextInput};
-use filament::schema::{Component, Section};
+use filament::schemas::{Component, Section};
 
 Section::new("Billing")
     .key("billing")
@@ -331,7 +238,7 @@ Section::new("Billing")
                 .live(true),
         )];
 
-        if context.get_string("billing_type").as_deref() == Some("company") {
+        if context.get("billing_type") == "company" {
             fields.push(
                 TextInput::new("company_name")
                     .required(true)
@@ -345,14 +252,10 @@ Section::new("Billing")
 
 Make the fields it reads [`live()`](../forms/live-updates) to show the change at once.
 
-Return a `Schema` instead of the vector to set columns along with its components, such as `Ok(Schema::new(fields).columns(2))` after importing `filament::Schema`.
+To vary the [layout](layouts#grid-system) with the form's state, return a `Schema` instead of the vector. Leave the setting you want to vary off the section itself.
 
-The last `schema()` call replaces the previous configuration. Page and form schemas accept fixed arrays, vectors or `Schema` values only; use a section inside them for request-dependent children.
+Page and form schemas take fixed components only, so put a section inside them for components that change.
 
 <DynamicSetting language="rust" methods="schema()" expressions="none" />
 
-[Repeater item schemas](../forms/repeater#choosing-each-items-fields) also accept closures, resolved inside each item.
-
-A field that appears uses its default only if it has no value to fill. When editing a [persisted record](../forms/persistence#mapping-allowed-attributes), Filament checks the stored attribute before using the default. A field that disappears leaves the form's state, validation and submission.
-
-Filament can't check the components returned by a closure when the app starts, so two with the same key fail the request instead.
+A field that appears starts with its [default](../forms/overview#setting-the-default-value-of-a-field), or its stored attribute when editing a [persisted record](../forms/persistence#mapping-allowed-attributes), and a field that disappears leaves the form's state, validation and submission. [Repeater item schemas](../forms/repeater#choosing-each-items-fields) also accept closures, resolved inside each item.

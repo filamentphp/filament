@@ -156,7 +156,7 @@ trait InteractsWithRelationshipTable
 
                         assert($action instanceof Action);
                     } else {
-                        $action = clone $action;
+                        $action = $action->getClone();
                     }
 
                     $action->record($record);
@@ -218,7 +218,7 @@ trait InteractsWithRelationshipTable
 
                         assert($action instanceof Action);
                     } else {
-                        $action = clone $action;
+                        $action = $action->getClone();
                     }
 
                     $action->record($record);

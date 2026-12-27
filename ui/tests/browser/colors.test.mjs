@@ -6,6 +6,8 @@ import { test } from 'node:test'
 import { chromium } from 'playwright'
 import { expect } from 'playwright/test'
 
+import { addTheme } from './fixtures/accessibility.mjs'
+
 test('shared colors preserve authored surfaces and pairs, measure palettes and fall back without modern color functions', async (context) => {
     const dependencies = resolve('laravel-go/demo/node_modules')
     const bundle = await build({
@@ -16,10 +18,6 @@ test('shared colors preserve authored surfaces and pairs, measure palettes and f
         jsx: 'automatic',
         nodePaths: [dependencies],
         alias: {
-            '@filament-hq/ui/theme.css': resolve(
-                dependencies,
-                '@filament-hq/ui/core/theme.css',
-            ),
             react: resolve(dependencies, 'react'),
             'react-dom': resolve(dependencies, 'react-dom'),
         },
@@ -31,10 +29,7 @@ test('shared colors preserve authored surfaces and pairs, measure palettes and f
     await page.setContent(
         '<!doctype html><html lang="en"><title>Shared colors</title><body><div id="root"></div></body></html>',
     )
-    await page.addStyleTag({
-        content: bundle.outputFiles.find((file) => file.path.endsWith('.css'))
-            .text,
-    })
+    await addTheme(page)
     await page.addStyleTag({
         content: readFileSync('ui/tests/browser/fixtures/colors.css', 'utf8'),
     })

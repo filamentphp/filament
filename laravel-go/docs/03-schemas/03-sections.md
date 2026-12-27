@@ -4,166 +4,375 @@ title: Sections
 
 ## Introduction
 
-A section groups components under a heading:
+You may want to separate your fields into sections, each with a heading and description. To do this, you can use a section component:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
 
-filament.NewSection("General").
+schemas.NewSection("Rate limiting").
+	Description("Prevent abuse by limiting the number of requests per period").
 	Schema([]filament.Component{
-		filament.NewTextInput("site_name"),
+		forms.NewTextInput("requests_per_minute").Numeric(),
 	})
 ```
 
-## Adding a description
+<DynamicSetting language="go" methods="Heading() Description()" expressions="browser" />
 
-You may set the text shown under the heading using the `Description()` method. An empty description is left out:
+You can also use a section without a header, which just wraps the components in a simple card. Pass an empty heading, as in `schemas.NewSection("")`, and leave out the description:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
 
-filament.NewSection("Billing").
-	Description("Invoices are sent to this address.")
+schemas.NewSection("").
+	Schema([]filament.Component{
+		forms.NewTextInput("site_name"),
+	})
 ```
 
-You may change the heading using the `Heading()` method.
+## Adding an icon to the section's header
 
-<DynamicSetting language="go" methods="Heading() Description()" expressions="browser" />
+You may add an icon to the section's header using the `Icon()` method. `IconColor()` changes its color, and `IconSize()` accepts `filament.IconSizeSmall`, `filament.IconSizeMedium` or `filament.IconSizeLarge` (the default):
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+schemas.NewSection("Cart").
+	Description("The items you have selected for purchase").
+	Icon(filament.HeroiconShoppingBag).
+	IconColor(filament.ColorPrimary).
+	IconSize(filament.IconSizeMedium).
+	Schema([]filament.Component{
+		schemas.NewText("Your cart is empty."),
+	})
+```
+
+<DynamicSetting language="go" methods="Icon() IconColor() IconSize()" expressions="browser" />
+
+Pass an empty value, such as `""`, to clear these settings.
 
 ## Setting the heading level
 
-Sections use an `h2` heading by default. Use `HeadingLevel()` with `HeadingLevelH1` through `HeadingLevelH6` to match the surrounding document hierarchy. This changes semantics, not typography:
+You may change the section's heading level using `HeadingLevel()`, from `schemas.HeadingLevelH1` to `schemas.HeadingLevelH6`. It's `h2` by default:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import "github.com/filamentphp/filament-laravel-go/schemas"
 
-filament.NewSection("Billing").
-	HeadingLevel(filament.HeadingLevelH3)
+schemas.NewSection("Billing").
+	HeadingLevel(schemas.HeadingLevelH3)
 ```
 
 <DynamicSetting language="go" methods="HeadingLevel()" expressions="browser" />
 
-Choose heading levels appropriate to your page; sections do not infer levels from nesting. Unsupported levels return a rendering error.
+## Positioning the heading and description aside
 
-## Rendering a headerless card
-
-Pass an empty heading to keep the card without a heading:
+You may use `Aside()` to align the heading and description on the left, and the components inside a card on the right. They stack when the section is narrower than `64rem`:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
 
-filament.NewSection("").
-	Schema([]filament.Component{filament.NewTextInput("reference")})
-```
-
-A description can appear without a heading. When heading, description and header schema content are all empty, the entire header is omitted unless the section is collapsible and needs a disclosure button. The card and its fields participate in the form normally.
-
-## Placing the heading beside the content
-
-Use `Aside(true)` to place the heading and description beside the card when the section is at least `64rem` wide. Narrower sections keep the heading above the card, even on a wide screen:
-
-```go
-import "github.com/filamentphp/filament-laravel-go"
-
-filament.NewSection("Billing").
-	Description("Choose where invoices are sent.").
+schemas.NewSection("Rate limiting").
+	Description("Prevent abuse by limiting the number of requests per period").
 	Aside(true).
 	Schema([]filament.Component{
-		filament.NewTextInput("billing_email").
-			Email(),
+		forms.NewTextInput("requests_per_minute").Numeric(),
 	})
 ```
 
 <DynamicSetting language="go" methods="Aside()" expressions="browser" />
 
-Use `Aside(false)` to restore the standard card. Without header content or a disclosure button, it renders as a headerless card. Changing presentation does not clear child field values. This setting does not configure columns inside the section.
+### Positioning the content before the heading
 
-## Collapsing sections
-
-Use `Collapsible(true)` to let the user expand and collapse a section, and `Collapsed(true)` to start it collapsed:
+Use `ContentBefore()` with `Aside()` to position the content before the heading and description on wide sections:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
 
-filament.NewSection("Billing").
-    Key("billing").
-    Collapsible(true).
-    Collapsed(true).
-    CollapsePersistenceKey("billing-preferences").
-    Schema([]filament.Component{filament.NewTextInput("billing_email").Email()})
-```
-
-Both flags default to `false`. Each setter replaces only its own setting: `Collapsed(true)` does not enable `Collapsible()`, and `Collapsible(false)` does not reset the initial collapsed state. `Collapsed()` is an initial presentation default, not a command that overrides the user's browser choice on every server response.
-
-<DynamicSetting language="go" methods="Collapsible() Collapsed() CollapsePersistenceKey()" expressions="browser" />
-
-The persistence setting takes a `string`, a `*string`, a callback returning `(*string, error)`, or an `Expression[*string]`. Plain strings configure a fixed key without a pointer wrapper. Use `(*string)(nil)` or an empty string to clear it.
-
-Persistence is opt-in. Give the section an explicit, stable `Key()` and a nonempty `CollapsePersistenceKey()`. The browser scopes that identity by panel ID, page URL pathname and the section's absolute component key; headings never provide identity. Changing the heading does not reset the preference. Use distinct keys for distinct sections, and change the persistence identity when you intentionally want a fresh preference. A `nil` (the default) or empty persistence key means no browser storage.
-
-Inside a repeater, the absolute component key includes the item key. If item keys come from list positions, a different record may inherit the preference after you reorder and reload the list. Only persist a per-record preference when the item key stays with the record.
-
-The browser remembers the user's expansion choice in `localStorage` on a best-effort basis. Storage can be unavailable or cleared; it is not server-side or cross-device state. A remembered choice takes precedence over the initial collapsed default. Do not put secrets in persistence identities.
-
-Collapsing is presentation only, not authorization or lazy loading. The server still builds the children, including header and footer schemas, and their fields still fill, validate and submit. Protect sensitive data with server authorization rather than collapsing it.
-
-## Composing headers and footers
-
-Use `Header()` to add components below the heading and description, and `Footer()` to add them below the body:
-
-```go
-import "github.com/filamentphp/filament-laravel-go"
-
-filament.NewSection("Billing").
-	Key("billing").
-	Header([]filament.Component{
-		filament.NewText("Monthly plan").
-			Key("summary"),
-	}).
-	Schema([]filament.Component{filament.NewText("Your current subscription.")}).
-	Footer([]filament.Component{
-		filament.NewText("Prices exclude tax.").
-			Key("summary"),
+schemas.NewSection("Rate limiting").
+	Aside(true).
+	ContentBefore(true).
+	Schema([]filament.Component{
+		forms.NewTextInput("requests_per_minute").Numeric(),
 	})
 ```
 
-Both methods accept a component slice, a `*Schema` with its own columns, or a callback returning either with an error. Each call replaces only that position; an empty schema clears it. Callbacks read the section's child state scope, while components inside a slot read its nested scope. Put browser expressions on those components, not on the schema.
+<DynamicSetting language="go" methods="ContentBefore()" expressions="browser" />
 
-<DynamicSetting language="go" methods="Header() Footer()" expressions="none" />
+## Collapsing sections
 
-Give sections distinct keys when they share slot names under the same keyed ancestor. Use separate state paths too when their fields have the same name; a key alone does not change state paths.
-
-Named slots are ordinary schema containers. Their children participate in defaults, visibility, disabling, validation, update hooks, methods and partial renders. The slot name adds a level to both keys and state paths: the summaries above have keys `billing.header.summary` and `billing.footer.summary`. Inside a section with `StatePath("billing")`, a header field named `note` has state path `billing.header.note`; its callback reads `../mode` to reach a body field named `mode`. Repeated items retain their own scope. Form state, validation and submission still belong to the enclosing form.
-
-Custom layout components use `Slot("name", schema)` through `ComponentBase`, and render named content through the [shared registry](../../../ui/docs/03-custom-components.md#rendering-named-slots). Names start with an ASCII letter and contain only ASCII letters, digits, underscores or hyphens. Give body components different keys from slot containers to avoid duplicate absolute keys. Built-in fields, forms and `Text` do not accept named slots.
-
-## Giving a section a key
-
-Sections have no key by default, so they add nothing to the keys of the components inside them. You may give one a key using the `Key()` method, which it needs to be [rendered again on its own](../forms/live-updates#rendering-only-some-components-again):
+Sections may be `Collapsible()` to optionally hide long content:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
 
-filament.NewSection("Billing").
-	Key("billing")
+schemas.NewSection("Cart").
+	Description("The items you have selected for purchase").
+	Schema([]filament.Component{
+		forms.NewTextInput("coupon_code"),
+	}).
+	Collapsible(true)
 ```
 
-## Nesting the state of fields
-
-You may nest the state of the fields inside a section under a path using the `StatePath()` method, so a `city` field has the state path `address.city`:
+Your sections may be `Collapsed()` by default, which also makes them collapsible unless you set `Collapsible()` yourself:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
 
-filament.NewSection("Address").
-	StatePath("address").
-	Schema([]filament.Component{filament.NewTextInput("city")})
+schemas.NewSection("Cart").
+	Description("The items you have selected for purchase").
+	Schema([]filament.Component{
+		forms.NewTextInput("coupon_code"),
+	}).
+	Collapsed(true)
 ```
 
-## Hiding, disabling and working out the components
+<DynamicSetting language="go" methods="Collapsible() Collapsed()" expressions="browser" />
 
-Sections have `Hidden()`, `Visible()`, `Disabled()` and `Schema()`, which the [schemas documentation](overview#hiding-components) explains, including their callback and expression support.
+Aside sections don't collapse. A collapsed section's fields still fill, validate and submit, so collapsing doesn't protect sensitive data.
 
-## Running a hook when a field inside changes
+### Persisting collapsed sections in the user's browser
 
-You may run a hook after any field inside the section changes using the `AfterStateUpdated()` method. The [live updates documentation](../forms/live-updates#running-a-hook-on-a-component) explains when it runs.
+You may remember whether the user collapsed a section in local storage using `PersistCollapsed()`, so it stays that way when they reload the page. The choice is stored under the section's [key](#setting-a-sections-key):
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+schemas.NewSection("Cart").
+	Schema([]filament.Component{
+		forms.NewTextInput("coupon_code"),
+	}).
+	Collapsible(true).
+	PersistCollapsed(true)
+```
+
+<DynamicSetting language="go" methods="PersistCollapsed()" expressions="browser" />
+
+Inside a repeater, the key includes the item's key, so only persist a choice per item when item keys stay with their records.
+
+## Compact section styling
+
+When nesting sections, you may use `Compact()` for a more compact styling:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+schemas.NewSection("Rate limiting").
+	Description("Prevent abuse by limiting the number of requests per period").
+	Schema([]filament.Component{
+		forms.NewTextInput("requests_per_minute").Numeric(),
+	}).
+	Compact(true)
+```
+
+<DynamicSetting language="go" methods="Compact()" expressions="browser" />
+
+## Secondary section styling
+
+You may use `Secondary()` to give a section a less contrasting background, which suits a section nested inside another section:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+schemas.NewSection("Notes").
+	Schema([]filament.Component{
+		forms.NewTextInput("notes"),
+	}).
+	Secondary(true).
+	Compact(true)
+```
+
+<DynamicSetting language="go" methods="Secondary()" expressions="browser" />
+
+## Removing the section's container
+
+You may remove the section's card using `Contained(false)`. Use `Divided()` to draw a line between the components inside the section:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+schemas.NewSection("Contact details").
+	Contained(false).
+	Divided(true).
+	Schema([]filament.Component{
+		forms.NewTextInput("email").Email(),
+		forms.NewTextInput("phone").Tel(),
+	})
+```
+
+<DynamicSetting language="go" methods="Contained() Divided()" expressions="browser" />
+
+## Inserting actions and other components in the header of a section
+
+You may insert [actions](../actions/overview) and any other schema component (usually [prime components](primes)) into the header of a section by passing them to the `AfterHeader()` method:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+schemas.NewSection("Rate limiting").
+	Description("Prevent abuse by limiting the number of requests per period").
+	AfterHeader(filament.Between([]filament.Component{
+		schemas.NewText("60 requests per minute"),
+		actions.NewAction("test"),
+	})).
+	Schema([]filament.Component{
+		schemas.NewText("Requests are limited per API key."),
+	})
+```
+
+You may [align](../forms/overview#aligning-extra-content) actions, [action groups](../actions/grouping-actions) and other components independently in the header and footer.
+
+## Inserting actions and other components in the footer of a section
+
+You may insert actions and any other schema component into the footer of a section by passing them to the `Footer()` method:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+schemas.NewSection("Rate limiting").
+	Description("Prevent abuse by limiting the number of requests per period").
+	Schema([]filament.Component{
+		schemas.NewText("Requests are limited per API key."),
+	}).
+	Footer(filament.End([]filament.Component{
+		actions.NewAction("test"),
+	}))
+```
+
+## Inserting components above and below the section
+
+`AboveContent()` and `BelowContent()` insert components above and below the section:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+schemas.NewSection("Billing").
+	AboveContent("Invoices are sent on the first of the month.").
+	Schema([]filament.Component{
+		forms.NewTextInput("billing_email").Email(),
+	}).
+	BelowContent("Prices exclude tax.")
+```
+
+## Adding a label above the section
+
+You may add a label above the section with `Label()`, and insert components before and after it with `BeforeLabel()` and `AfterLabel()`, which only appear with a label:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+schemas.NewSection("").
+	Label("Shipping address").
+	AfterLabel([]filament.Component{
+		schemas.NewText("Optional").Badge(true),
+	}).
+	Schema([]filament.Component{
+		forms.NewTextInput("street"),
+	})
+```
+
+<DynamicSetting language="go" methods="Label()" expressions="browser" />
+
+When the label is missing or blank, Filament hides both label slots. Fields in these slots skip validation and submission unless you opt in with `SubmittedWhenHidden(true)`.
+
+Each of these six positions accepts plain text, a [`filament.HTMLString`](primes#rendering-html), a [list of text or components](overview#adding-text-to-a-schema), a `*filament.Schema` or a callback returning any of these with an error. Each position has a remover, such as `WithoutAfterLabel()`.
+
+The position's name adds a level to the keys and state paths of its fields, so a field named `note` in `AfterHeader()` has the state path `afterHeader.note`. A section with content in any of these positions uses its [key](#setting-a-sections-key) for them.
+
+## Setting a section's key
+
+When a section needs a key, Filament derives it from the fixed heading and state path. For example, `schemas.NewSection("Rate limiting").PersistCollapsed(true)` uses `rate-limiting::section`, or `rate-limiting::settings::section` with `StatePath("settings")`.
+
+You may set the key yourself with `Key()`. Do this when the heading is a callback or an expression, when sections with the same heading share a parent, or to keep the same key if the heading changes:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+schemas.NewSection("Cart").
+	Key("cart").
+	Schema([]filament.Component{
+		forms.NewTextInput("coupon_code"),
+	}).
+	Collapsible(true).
+	PersistCollapsed(true)
+```
+
+## Using grid columns within a section
+
+You may use the `Columns()` method to create a [grid](layouts#grid-system) within the section:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+schemas.NewSection("Address").
+	Schema([]filament.Component{
+		forms.NewTextInput("city"),
+		forms.NewTextInput("postcode"),
+	}).
+	Columns(2)
+```

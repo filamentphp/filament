@@ -6,6 +6,10 @@ return [
 
     'direction' => 'ltr',
 
+    'skip_to_content' => [
+        'label' => 'Перейти до вмісту',
+    ],
+
     'actions' => [
 
         'billing' => [
@@ -17,7 +21,8 @@ return [
         ],
 
         'open_database_notifications' => [
-            'label' => 'Відкрити сповіщення',
+            'label' => 'Сповіщення',
+            'label_with_unread_count' => 'Сповіщення, :count непрочитане|Сповіщення, :count непрочитані|Сповіщення, :count непрочитаних',
         ],
 
         'open_user_menu' => [
@@ -27,31 +32,40 @@ return [
         'sidebar' => [
 
             'collapse' => [
-                'label' => 'Згорнути бокову панель',
+                'label' => 'Згорнути бічну панель',
             ],
 
             'expand' => [
-                'label' => 'Розгорнути бокову панель',
+                'label' => 'Розгорнути бічну панель',
             ],
 
         ],
 
         'theme_switcher' => [
 
+            'label' => 'Тема',
+
             'dark' => [
-                'label' => 'Увімкнути темний режим',
+                'label' => 'Увімкнути темну тему',
             ],
 
             'light' => [
-                'label' => 'Увімкнути світлий режим',
+                'label' => 'Увімкнути світлу тему',
             ],
 
             'system' => [
-                'label' => 'Увімнути системний режим',
+                'label' => 'Використовувати системну тему',
             ],
 
         ],
 
+    ],
+    'navigation' => [
+        'label' => 'Бічна навігація',
+    ],
+
+    'topbar' => [
+        'label' => 'Верхня панель',
     ],
 
     'avatar' => [
@@ -59,7 +73,7 @@ return [
     ],
 
     'logo' => [
-        'alt' => ':name лого',
+        'alt' => 'Логотип :name',
     ],
 
     'tenant_menu' => [
@@ -70,4 +84,5 @@ return [
         ],
 
     ],
+
 ];

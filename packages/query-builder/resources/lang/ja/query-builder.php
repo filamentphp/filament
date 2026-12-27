@@ -22,6 +22,7 @@ return [
 
             'block' => [
                 'label' => '論理和 (または)',
+                'picker_group' => '論理',
                 'or' => 'または',
             ],
 

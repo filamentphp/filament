@@ -1,111 +1,243 @@
-import { Toolbar, ToolbarButton } from '@ui-sdk/react/toolbar'
+import type { Reorder, ReorderDraft } from '@ui-sdk/core'
+import { createParts, usePart, usePrimitive } from '@ui-sdk/react/primitive'
+import { Toolbar } from '@ui-sdk/react/toolbar'
 import {
+    Component,
     createContext,
+    type HTMLAttributes,
     type ReactNode,
+    type RefObject,
+    useCallback,
     useContext,
     useLayoutEffect,
     useRef,
     useState,
 } from 'react'
 
-import type { RepeaterFieldProps, RepeaterItemProps } from '../core/contract'
-import { Button } from './button'
+import type {
+    ActionProps,
+    FormValue,
+    MethodResponse,
+    RepeaterFieldProps,
+    RepeaterItemProps,
+    SchemaComponent,
+} from '../core/contract'
+import { sameValue } from '../core/expression'
+import { ownValue } from '../core/object'
+import { lcfirstPreservingAcronyms } from '../core/string'
+import { reorderList } from '../core/reorder-list'
+import { ButtonScope } from './action'
 import { useComponentMethod, useField } from './component-methods'
-import { DisabledFieldsetContext } from './disclosure'
+import { components } from './components'
+import { DisabledFieldsetContext, useDisclosureReveal } from './disclosure'
+import { FieldWrapper } from './field-wrapper'
+import { withInputAttributes } from './input-attributes'
 import { useFormContext } from './form'
+import {
+    failureMessage,
+    hasValidationErrors,
+    type MethodGuard,
+} from './form-updates'
+import { Icon } from './icon'
+import { type OperationOptions, OperationScopeContext } from './operation-scope'
+import { RepeatableTable, RepeatableTableCells } from './repeatable-table'
+import { gridStyle, Schema } from './schema'
 
-/** Where focus goes once a change to the items renders. */
-type FocusAfter =
-    /** The next item's first action, or the Add button without one. */
-    | { deleted: string }
-    /** The first field of the new item. */
-    | 'added'
+type FocusAfter = { deleted: string } | 'added'
 
 interface RepeaterContextValue {
+    componentKey: string
     label: string
+    name: string
+    itemIdentity?: string
+    live: RepeaterFieldProps['live']
     items: string[]
     disabled: boolean
     busy: boolean
     addable: boolean
+    cloneable: boolean
     reorderable: boolean
+    reorderableWithButtons: boolean
+    draggable: boolean
     addBetween: boolean
     addBetweenActionLabel: string
+    deleteActionLabel: string
+    keepsItem: boolean
+    reorderActionLabel: string
+    collapsible: boolean
+    isCollapsed: (item: string) => boolean
+    setCollapsed: (item: string, collapsed: boolean) => void
+    itemNumbers: boolean
+    itemHeaders: boolean
+    truncateItemLabel: boolean
+    labelBetweenItems: string | null
     simple: boolean
-    /** Runs one of the repeater's writing methods through the form. */
+    table: RepeaterFieldProps['table']
+    reorder: Reorder
+    reorderLifetime: string
+    customDrop: RefObject<((items: string[]) => void) | null>
     run: (
-        method: string,
-        methodArguments: Record<string, unknown>,
-        focusAfter?: FocusAfter,
-    ) => void
-    /** Each item's element by key, to move focus into after a change. */
+        execute: () => Promise<MethodResponse>,
+        component: string,
+        focus?: FocusAfter,
+        options?: OperationOptions,
+    ) => Promise<MethodResponse>
     elements: Map<string, HTMLElement>
 }
 
 const RepeaterContext = createContext<RepeaterContextValue | null>(null)
-
-/** What can take focus inside an item, other than its actions. */
+const MovingContext = createContext<ReorderDraft | null>(null)
+const { Item: SortableItem } = createParts(reorderList, {
+    root: 'div',
+    item: 'div',
+})
 const focusable =
-    ':is(input:not([type="hidden"]), select, textarea, button, [tabindex]:not([tabindex="-1"])):not(.fi-fo-repeater-item-actions *)'
+    ':is(input:not([type="hidden"]), select, textarea, button, [tabindex]:not([tabindex="-1"])):not(.fi-fo-repeater-item-header *, .fi-fo-repeater-item-actions *)'
 
-/**
- * A list of items that each hold the same fields. Its value is its item keys
- * in order, and each change to them is a writing method that the form sends
- * in turn with its other changes, so the server makes new items' keys and
- * defaults and runs the hooks around the repeater.
- */
+function control(
+    slots: Record<string, ReactNode>,
+    name: string,
+    props: ActionProps,
+) {
+    return Object.hasOwn(slots, name) ? (
+        slots[name]
+    ) : (
+        <Schema schema={[{ type: 'button', key: name, props }]} />
+    )
+}
+
+// Collapsing stays in the browser: its buttons never call their server handler.
+const local = async (change: () => void): Promise<MethodResponse> => {
+    change()
+    return { result: null }
+}
+
+/** Ordered collection fields, with their controls rendered by child schemas. */
 export function RepeaterField({
     componentKey,
-    name,
-    label,
-    helperText,
-    required,
-    disabled,
-    live,
     addActionLabel,
     addable,
+    cloneable,
     reorderable,
+    reorderableWithDragAndDrop,
+    reorderableWithButtons,
     addBetween,
     addBetweenActionLabel,
+    deleteActionLabel = 'Delete',
+    reorderActionLabel = 'Move',
+    keepsItem = false,
     addActionAlignment,
+    maxItems,
+    collapsible,
+    collapsed,
+    itemNumbers,
+    itemHeaders,
+    truncateItemLabel,
+    labelBetweenItems,
+    compact,
+    grid,
     simple,
-    children,
-}: RepeaterFieldProps & { componentKey: string; children?: ReactNode }) {
-    const field = useField({ name, live })
+    table,
+    itemIdentity,
+    className,
+    schema,
+    slots = {},
+    ...props
+}: RepeaterFieldProps & {
+    componentKey: string
+    deleteActionLabel?: string
+    reorderActionLabel?: string
+    /** Whether deleting the last item leaves an empty one, as the field's server method does. */
+    keepsItem?: boolean
+    className?: string
+    schema: SchemaComponent[]
+    children?: ReactNode
+    slots?: Record<string, ReactNode>
+}) {
+    const { name, label, helperText, disabled, live } = props
+    const field = useField(props)
     const { write } = useComponentMethod(componentKey)
-    const { applyingChange } = useFormContext()
+    const form = useFormContext()
+    const { applyingChange } = form
     const outer = useContext(RepeaterContext)
     const inDisabledFieldset = useContext(DisabledFieldsetContext)
+    const owner = useContext(OperationScopeContext)
     const [running, setRunning] = useState(false)
-    // While a repeater around this one changes its items, such as deleting
-    // the item this one is in, this one's key may be about to go.
+    const runningNow = useRef(false)
     const busy = running || (outer?.busy ?? false)
-    const addButton = useRef<HTMLButtonElement>(null)
+    const addButton = useRef<HTMLElement>(null)
+    const [addTarget, setAddTarget] = useState<
+        'missing' | 'disabled' | 'available'
+    >('missing')
+    useLayoutEffect(() => {
+        const button = addButton.current
+        setAddTarget(
+            !button
+                ? 'missing'
+                : button.matches(':disabled')
+                  ? 'disabled'
+                  : 'available',
+        )
+    })
     const fieldset = useRef<HTMLFieldSetElement>(null)
     const elements = useRef(new Map<string, HTMLElement>()).current
-    const focusAfter = useRef<{ target: FocusAfter; from: Element } | null>(
-        null,
-    )
+    const focusAfter = useRef<{
+        component: string
+        target: FocusAfter
+        from: Element
+        options?: OperationOptions
+    } | null>(null)
     const items = Array.isArray(field.value)
         ? field.value.filter((item) => typeof item === 'string')
         : []
     const itemKeys = JSON.stringify(items)
+    const reorderLifetime = JSON.stringify([
+        owner.lifetime,
+        items,
+        itemIdentity &&
+            items.map(
+                (item) =>
+                    form.values[`${name}.${item}.${itemIdentity}`] ?? null,
+            ),
+    ])
+    const full = maxItems !== null && items.length >= maxItems
+    const isDisabled = disabled || inDisabledFieldset
+    const [collapsedItems, setCollapsedItems] = useState(
+        () => new Set(collapsed ? items : []),
+    )
+    const setCollapsed = useCallback(
+        (item: string, value: boolean) =>
+            setCollapsedItems((current) => {
+                const next = new Set(current)
+                if (value) next.add(item)
+                else next.delete(item)
+                return next
+            }),
+        [],
+    )
 
     useLayoutEffect(() => {
         // An earlier request, such as a save that replaces the item keys,
         // may render before this repeater's own write gets its turn.
         const change = applyingChange(name)
-        if (!focusAfter.current || change?.component !== componentKey) {
+        if (
+            !focusAfter.current ||
+            change?.component !== focusAfter.current.component
+        ) {
             return
         }
 
-        const { target, from } = focusAfter.current
+        const { target, from, options } = focusAfter.current
         focusAfter.current = null
+        if (options?.expectsItemChange && change.result === false) return
+        const confirmation = options?.confirmation
 
         // Leave focus alone if the user moved on while the write was in flight.
         // Removing the focused action itself returns focus to the body.
         const { activeElement, body } = from.ownerDocument
         if (
             activeElement !== from &&
+            activeElement !== confirmation?.trigger &&
             (from.isConnected || activeElement !== body)
         ) {
             return
@@ -122,13 +254,9 @@ export function RepeaterField({
             const next = typeof key === 'string' ? elements.get(key) : undefined
             // The item's own actions, not those of a repeater inside it.
             const action = next?.querySelector<HTMLElement>(
-                ':scope > .fi-fo-repeater-item-actions .fi-fo-repeater-item-action',
+                ':is(:scope > td > .fi-fo-repeater-item-actions, :scope > .fi-fo-repeater-item-actions) :is(.fi-fo-repeater-item-handle, .fi-fo-repeater-item-action:not(.fi-fo-repeater-item-hidden-action))',
             )
-
-            const focused = action ?? addButton.current ?? fieldset.current
-
-            focused?.focus()
-
+            ;(action ?? addButton.current ?? fieldset.current)?.focus()
             return
         }
 
@@ -142,31 +270,99 @@ export function RepeaterField({
             .get(added)
             ?.querySelectorAll<HTMLElement>(focusable)
         for (const field of fields ?? []) {
+            // A still-open confirmation owns focus until its exit finishes.
+            if (confirmation && from.isConnected && activeElement === from) {
+                if (
+                    field.matches(':disabled') ||
+                    !field.getClientRects().length
+                )
+                    continue
+                confirmation.trigger = field
+                break
+            }
             field.focus()
             if (field.ownerDocument.activeElement === field) break
         }
     }, [itemKeys])
 
-    const run = (
-        method: string,
-        methodArguments: Record<string, unknown>,
+    const run = async (
+        execute: () => Promise<MethodResponse>,
+        component: string,
         focus?: FocusAfter,
+        options?: OperationOptions,
     ) => {
-        if (busy) {
-            return
-        }
-
+        if (busy || runningNow.current)
+            throw new Error('Wait for the current change to finish.')
+        runningNow.current = true
         setRunning(true)
         const from = fieldset.current?.ownerDocument.activeElement
-        focusAfter.current = focus && from ? { target: focus, from } : null
-        // The form shows a failure, and focus stays where it is.
-        void write(method, methodArguments)
-            .catch(() => {})
-            .finally(() => {
-                focusAfter.current = null
-                setRunning(false)
-            })
+        focusAfter.current =
+            focus && from
+                ? {
+                      component,
+                      target: focus,
+                      from,
+                      options,
+                  }
+                : null
+        try {
+            const response = await execute()
+            const returned = response.state?.[name]
+            const itemsChanged =
+                returned !== undefined && !sameValue(returned, items)
+
+            if (
+                options?.expectsItemChange &&
+                !response.outcome &&
+                !hasValidationErrors(response) &&
+                (response.result === false || !itemsChanged)
+            ) {
+                throw new Error(
+                    'This change could not be applied. It may no longer be available.',
+                )
+            }
+            return response
+        } finally {
+            focusAfter.current = null
+            runningNow.current = false
+            setRunning(false)
+        }
     }
+
+    // A drop runs the reorder button's operation, or the repeater's own.
+    const customDrop = useRef<((items: string[]) => void) | null>(null)
+    const drop = (order: string[]) => {
+        if (customDrop.current) return customDrop.current(order)
+        run(
+            () =>
+                write(
+                    'reorder',
+                    { items: order },
+                    { edit: live ? undefined : { name, order } },
+                ),
+            componentKey,
+            undefined,
+            { expectsItemChange: true },
+        ).catch((failure: unknown) =>
+            form.reportFailure(failureMessage(failure)),
+        )
+    }
+    const draggable =
+        reorderable &&
+        reorderableWithDragAndDrop &&
+        !isDisabled &&
+        items.length > 1
+    const list = usePrimitive(reorderList, {
+        value: items,
+        grid: !table?.length && grid !== undefined,
+        labelFor: (item) => `item ${items.indexOf(item) + 1}`,
+        onValueChange: drop,
+    })
+    const reorder = list.api
+    useLayoutEffect(
+        () => () => reorder.cancel(),
+        [reorder, reorderLifetime, draggable],
+    )
 
     const describedBy = [
         helperText && field.descriptionId,
@@ -174,213 +370,819 @@ export function RepeaterField({
     ]
         .filter(Boolean)
         .join(' ')
+    const rows = usePart(
+        list,
+        'root',
+        {},
+        {
+            className: table?.length
+                ? 'fi-fo-table-repeater'
+                : 'fi-sc fi-fo-repeater-items',
+            ...(grid && !table?.length
+                ? { 'data-columns': '', style: gridStyle(grid) }
+                : {}),
+            children: ({
+                order,
+                moving,
+            }: {
+                order: string[]
+                moving: ReorderDraft | null
+            }) => {
+                const position = new Map(order.map((item, at) => [item, at]))
+                const at = (node: SchemaComponent) =>
+                    position.get(
+                        String((node.props as { item?: unknown }).item),
+                    ) ?? 0
+                const ordered = schema.toSorted(
+                    (first, second) => at(first) - at(second),
+                )
+                const content = <Schema schema={ordered} unwrapped />
+                return (
+                    <MovingContext.Provider value={moving}>
+                        {table?.length ? (
+                            <RepeatableTable
+                                label={label}
+                                columns={table}
+                                actions={!isDisabled}
+                            >
+                                {content}
+                            </RepeatableTable>
+                        ) : (
+                            content
+                        )}
+                        <ReorderAnimation elements={elements} order={order} />
+                    </MovingContext.Provider>
+                )
+            },
+        },
+        'div',
+    )
+    const collapseAll = (value: boolean) =>
+        local(() => setCollapsedItems(new Set(value ? items : [])))
 
     return (
-        <fieldset
-            ref={fieldset}
-            className="fi-fo-repeater"
-            disabled={disabled}
-            aria-busy={running || undefined}
-            // Without the Add button, the group carries the field's id and
-            // messages, so focusing an error still reaches the repeater.
-            {...(!addable && {
-                id: field.id,
+        <FieldWrapper
+            {...props}
+            slots={slots}
+            field={field}
+            group
+            className={['fi-fo-repeater', className].filter(Boolean).join(' ')}
+            rootProps={withInputAttributes(props.extraAttributes, {
+                ref: fieldset,
+                'aria-busy': running || undefined,
                 tabIndex: -1,
-                'aria-invalid': field.error ? true : undefined,
-                'aria-describedby': describedBy || undefined,
+                'data-collapsible': collapsible ? '' : undefined,
+                'data-compact': compact ? '' : undefined,
+                ...(addTarget !== 'available' &&
+                    withInputAttributes(
+                        addTarget === 'missing'
+                            ? props.extraInputAttributes
+                            : undefined,
+                        {
+                            ...(addTarget === 'missing' && { id: field.id }),
+                            'aria-invalid': field.error ? true : undefined,
+                            'aria-describedby': describedBy || undefined,
+                        },
+                    )),
             })}
         >
-            {/* The same mark as other required fields' labels. */}
-            <legend
-                className="fi-fo-field-label"
-                data-required={required || undefined}
-            >
-                {label}
-            </legend>
-            {helperText && (
-                <p
-                    id={field.descriptionId}
-                    className="fi-fo-field-wrp-helper-text"
-                >
-                    {helperText}
-                </p>
+            {collapsible && items.length > 1 && (
+                <div className="fi-fo-repeater-actions">
+                    {(['collapseAll', 'expandAll'] as const).map(
+                        (operation) => (
+                            <ButtonScope
+                                key={operation}
+                                value={{
+                                    run: () =>
+                                        collapseAll(
+                                            operation === 'collapseAll',
+                                        ),
+                                }}
+                            >
+                                {control(slots, `${operation}Button`, {
+                                    label:
+                                        operation === 'collapseAll'
+                                            ? 'Collapse all'
+                                            : 'Expand all',
+                                    trigger: 'link',
+                                    color: 'gray',
+                                    action: {
+                                        component: componentKey,
+                                        method: 'action',
+                                        repeaterOperation: operation,
+                                        writing: false,
+                                    },
+                                })}
+                            </ButtonScope>
+                        ),
+                    )}
+                </div>
             )}
             <RepeaterContext.Provider
                 value={{
+                    componentKey,
                     label,
+                    name,
+                    itemIdentity,
+                    live,
                     items,
-                    disabled,
+                    disabled: isDisabled,
                     busy,
-                    addable,
+                    addable: addable && !full,
+                    cloneable: cloneable && !full,
                     reorderable,
+                    reorderableWithButtons:
+                        reorderable && reorderableWithButtons,
+                    draggable,
                     addBetween,
                     addBetweenActionLabel,
+                    deleteActionLabel,
+                    keepsItem,
+                    reorderActionLabel,
+                    collapsible,
+                    isCollapsed: (item) =>
+                        collapsible && collapsedItems.has(item),
+                    setCollapsed,
+                    itemNumbers,
+                    itemHeaders,
+                    truncateItemLabel,
+                    labelBetweenItems,
                     simple,
+                    table,
+                    reorder,
+                    reorderLifetime,
+                    customDrop,
                     run,
                     elements,
                 }}
             >
-                {items.length > 0 && (
+                {items.length > 0 ? (
                     <DisabledFieldsetContext.Provider
                         value={inDisabledFieldset || disabled}
                     >
-                        <div className="fi-fo-repeater-items">{children}</div>
+                        {rows}
                     </DisabledFieldsetContext.Provider>
-                )}
+                ) : table?.length ? (
+                    <div
+                        className="fi-fo-table-repeater-empty-state"
+                        role="status"
+                    >
+                        No items
+                    </div>
+                ) : null}
             </RepeaterContext.Provider>
-            {addable && (
+            {addable && !full && slots.addButton !== null && (
                 <div
                     className="fi-fo-repeater-add"
                     data-align={addActionAlignment}
                 >
-                    {/* The repeater's focusable control, which carries its error. */}
-                    <Button
-                        ref={addButton}
-                        id={field.id}
-                        color="gray"
-                        disabled={busy}
-                        focusableWhenDisabled
-                        aria-invalid={field.error ? true : undefined}
-                        aria-describedby={describedBy || undefined}
-                        onClick={() => run('add', {}, 'added')}
+                    <ButtonScope
+                        value={{
+                            appendTo: componentKey,
+                            edit:
+                                live || Object.hasOwn(slots, 'addButton')
+                                    ? undefined
+                                    : () => ({ name }),
+                            componentKey: Object.hasOwn(slots, 'addButton')
+                                ? `${componentKey}.@addButton.button`
+                                : 'addButton',
+                            disabled: isDisabled,
+                            busy,
+                            lifetime: owner.lifetime,
+                            isCurrent: owner.isCurrent,
+                            attributes: withInputAttributes(
+                                props.extraInputAttributes,
+                                {
+                                    ref: (element) => {
+                                        addButton.current = element
+                                    },
+                                    id: field.id,
+                                    'aria-invalid': field.error
+                                        ? true
+                                        : undefined,
+                                    'aria-describedby':
+                                        describedBy || undefined,
+                                },
+                            ),
+                            run: (execute, component, options) =>
+                                run(execute, component, 'added', options),
+                        }}
                     >
-                        {addActionLabel}
-                    </Button>
+                        {control(slots, 'addButton', {
+                            label:
+                                addActionLabel ||
+                                `Add to ${lcfirstPreservingAcronyms(label)}`,
+                            action: {
+                                component: componentKey,
+                                method: 'add',
+                                repeaterOperation: 'add',
+                                writing: true,
+                            },
+                        })}
+                    </ButtonScope>
                 </div>
             )}
-            {field.error && (
-                <p id={field.errorId} className="fi-fo-field-wrp-error-message">
-                    {field.error}
-                </p>
-            )}
-        </fieldset>
+        </FieldWrapper>
     )
 }
 
-/** One item of a repeater, with its fields and the buttons that change it. */
+// Measure immediately before React moves the rows. A collapse or validation error can change their heights between moves.
+class ReorderAnimation extends Component<{
+    elements: Map<string, HTMLElement>
+    order: string[]
+}> {
+    animations: Animation[] = []
+
+    getSnapshotBeforeUpdate(previous: ReorderAnimation['props']) {
+        const { order, elements } = this.props
+        if (sameValue(previous.order, order)) return null
+        if (
+            previous.order.length !== order.length ||
+            matchMedia('(prefers-reduced-motion: reduce)').matches
+        )
+            return []
+
+        return Array.from(elements.values(), (element) => ({
+            element,
+            position: element.getBoundingClientRect(),
+        }))
+    }
+
+    componentDidUpdate(
+        _previous: ReorderAnimation['props'],
+        _state: unknown,
+        before: ReturnType<ReorderAnimation['getSnapshotBeforeUpdate']>,
+    ) {
+        if (!before) return
+        this.cancel()
+        for (const { element, position } of before) {
+            if (!element.isConnected || element.hasAttribute('data-dragging'))
+                continue
+            const after = element.getBoundingClientRect()
+            const x = position.left - after.left
+            const y = position.top - after.top
+            if (x || y)
+                this.animations.push(
+                    element.animate(
+                        [{ translate: `${x}px ${y}px` }, { translate: '0 0' }],
+                        { duration: 300, easing: 'ease-out' },
+                    ),
+                )
+        }
+    }
+
+    cancel() {
+        for (const animation of this.animations) animation.cancel()
+        this.animations = []
+    }
+
+    componentWillUnmount() {
+        this.cancel()
+    }
+
+    render() {
+        return null
+    }
+}
+
+function canClone(
+    schema: SchemaComponent[],
+    values: Record<string, FormValue>,
+): boolean {
+    return schema.every((component) => {
+        if (component.hidden) return true
+        const check = components.get(component.type)?.canCloneValue
+        const { props } = component
+        if (
+            check &&
+            'name' in props &&
+            typeof props.name === 'string' &&
+            !check(ownValue(values, props.name) ?? null)
+        ) {
+            return false
+        }
+        return !component.schema || canClone(component.schema, values)
+    })
+}
+
+interface ItemControl {
+    name: string
+    label: string
+    icon: string
+    edit?: () => ReturnType<
+        NonNullable<Parameters<typeof ButtonScope>[0]['value']['edit']>
+    >
+    unavailable: boolean
+    hidden?: boolean
+    color?: string
+    focus?: FocusAfter
+    local?: () => void
+    action: ActionProps['action']
+}
+
+/** An item's control schemas share its identity, ordered writes and focus lifecycle. */
 export function RepeaterItem({
     item,
     deletable = true,
-    duplicable = true,
+    cloneable,
+    label: itemLabel,
+    schema,
     children,
-}: RepeaterItemProps & { children?: ReactNode }) {
+    slots = {},
+}: RepeaterItemProps & {
+    schema: SchemaComponent[]
+    children?: ReactNode
+    slots?: Record<string, ReactNode>
+}) {
     const repeater = useContext(RepeaterContext)
-
-    if (!repeater) {
-        throw new Error('A repeater item must be inside a repeater.')
-    }
-
+    const owner = useContext(OperationScopeContext)
+    const form = useFormContext()
+    const drop = useRef<((items: string[]) => void) | null>(null)
+    if (!repeater) throw new Error('A repeater item must be inside a repeater.')
     const {
+        componentKey,
         label,
+        name,
+        itemIdentity,
+        live,
         items,
         disabled,
         busy,
         addable,
-        reorderable,
+        reorderableWithButtons,
+        draggable,
         addBetween,
         addBetweenActionLabel,
+        deleteActionLabel,
+        keepsItem,
+        reorderActionLabel,
+        collapsible,
+        isCollapsed,
+        setCollapsed,
+        itemNumbers,
+        itemHeaders,
+        truncateItemLabel,
+        labelBetweenItems,
         simple,
+        table,
+        reorder,
         run,
         elements,
     } = repeater
+    const moving = useContext(MovingContext)
     const index = items.indexOf(item)
-    const position = `item ${index + 1} of ${label.toLowerCase()}`
-    const move = (offset: number) => {
-        const order = [...items]
-        order.splice(index, 1)
-        order.splice(index + offset, 0, item)
-        run('reorder', { items: order })
-    }
+    const position = `item ${index + 1} of ${lcfirstPreservingAcronyms(label)}`
+    const identity = itemIdentity
+        ? { identity: form.values[`${name}.${item}.${itemIdentity}`] ?? null }
+        : {}
+    const lifetime = JSON.stringify([owner.lifetime, item, identity])
+    const isCurrent: MethodGuard = (values) =>
+        (owner.isCurrent?.(values) ?? true) &&
+        Array.isArray(values[name]) &&
+        values[name].includes(item) &&
+        (!itemIdentity ||
+            sameValue(
+                values[`${name}.${item}.${itemIdentity}`] ?? null,
+                identity.identity ?? null,
+            ))
+    const collapsed = isCollapsed(item)
+    const { panel, completeReveal } = useDisclosureReveal(
+        useCallback(
+            (content) => {
+                if (!content.hidden) return false
+                setCollapsed(item, false)
+                return true
+            },
+            [item, setCollapsed],
+        ),
+    )
+    useLayoutEffect(() => {
+        if (!collapsed) completeReveal()
+    }, [collapsed, completeReveal])
 
-    const actions = [
-        ...(reorderable
+    const action = (
+        method: 'clone' | 'delete' | 'add',
+        methodArguments: Record<string, unknown>,
+    ): ActionProps['action'] => ({
+        component: componentKey,
+        method,
+        repeaterOperation: method === 'add' ? 'addBetween' : method,
+        arguments: methodArguments,
+        writing: true,
+    })
+    const order = (offset: number) => {
+        const ordered = [...items]
+        ordered.splice(index, 1)
+        ordered.splice(index + offset, 0, item)
+        return ordered
+    }
+    const move = (offset: number): ActionProps['action'] => ({
+        component: componentKey,
+        method: 'reorder',
+        repeaterOperation: offset < 0 ? 'moveUp' : 'moveDown',
+        writing: true,
+        get arguments() {
+            return { items: order(offset) }
+        },
+    })
+    const toggle = (value: boolean): ActionProps['action'] => ({
+        component: componentKey,
+        method: 'action',
+        repeaterOperation: value ? 'collapse' : 'expand',
+        writing: false,
+    })
+    // Keyboard users keep the move buttons when drag and drop replaces them.
+    const moveButtons =
+        reorderableWithButtons || (draggable && slots.reorderButton !== null)
+    const startControls: ItemControl[] = moveButtons
+        ? [
+              {
+                  name: 'moveUpButton',
+                  label: 'Move up',
+                  icon: 'forms::components.repeater.actions.move-up',
+                  edit: () => ({ name, order: order(-1) }),
+                  unavailable: index <= 0,
+                  hidden: !reorderableWithButtons,
+                  action: move(-1),
+              },
+              {
+                  name: 'moveDownButton',
+                  label: 'Move down',
+                  icon: 'forms::components.repeater.actions.move-down',
+                  edit: () => ({ name, order: order(1) }),
+                  unavailable: index === items.length - 1,
+                  hidden: !reorderableWithButtons,
+                  action: move(1),
+              },
+          ]
+        : []
+    const endControls: ItemControl[] = [
+        ...(repeater.cloneable && (cloneable ?? true)
             ? [
                   {
-                      text: 'Move up',
-                      unavailable: index <= 0,
-                      onClick: () => move(-1),
-                  },
-                  {
-                      text: 'Move down',
-                      unavailable: index === items.length - 1,
-                      onClick: () => move(1),
-                  },
-              ]
-            : []),
-        ...(duplicable
-            ? [
-                  {
-                      text: 'Duplicate',
-                      unavailable: false,
-                      onClick: () => run('duplicate', { item }, 'added'),
+                      name: 'cloneButton',
+                      label: 'Clone',
+                      icon: 'forms::components.repeater.actions.clone',
+                      edit: () => ({ name, copy: item }),
+                      unavailable: !canClone(schema, form.values),
+                      focus: 'added' as const,
+                      action: action('clone', { item }),
                   },
               ]
             : []),
         ...(deletable
             ? [
                   {
-                      text: 'Delete',
+                      name: 'deleteButton',
+                      label: deleteActionLabel,
+                      icon: 'forms::components.repeater.actions.delete',
+                      color: 'danger',
+                      edit: () => ({ name, remove: item, keepsItem }),
                       unavailable: false,
-                      onClick: () => run('delete', { item }, { deleted: item }),
+                      focus: { deleted: item },
+                      action: action('delete', { item }),
                   },
               ]
             : []),
+        ...(collapsible
+            ? [
+                  collapsed
+                      ? {
+                            name: 'expandButton',
+                            label: 'Expand',
+                            icon: 'forms::components.repeater.actions.expand',
+                            unavailable: false,
+                            local: () => setCollapsed(item, false),
+                            action: toggle(false),
+                        }
+                      : {
+                            name: 'collapseButton',
+                            label: 'Collapse',
+                            icon: 'forms::components.repeater.actions.collapse',
+                            unavailable: false,
+                            local: () => setCollapsed(item, true),
+                            action: toggle(true),
+                        },
+              ]
+            : []),
     ]
-    const next = items[index + 1]
-    const toolbar = !disabled && actions.length > 0 && (
-        <Toolbar
-            className="fi-fo-repeater-item-actions"
-            aria-label={`Actions for ${position}`}
+    const shown = (entry: ItemControl) =>
+        !Object.hasOwn(slots, entry.name) || slots[entry.name]
+    const renderControl = (entry: ItemControl) => (
+        <ButtonScope
+            key={entry.name}
+            value={{
+                toolbar: true,
+                edit:
+                    live || Object.hasOwn(slots, entry.name)
+                        ? undefined
+                        : entry.edit,
+                className: entry.hidden
+                    ? 'fi-fo-repeater-item-action fi-fo-repeater-item-hidden-action'
+                    : 'fi-fo-repeater-item-action',
+                defaultIcon: entry.icon,
+                labelSuffix: position,
+                disabled: entry.unavailable,
+                busy: entry.local ? false : busy,
+                arguments: identity,
+                lifetime,
+                isCurrent,
+                run: (execute, component, options) =>
+                    entry.local
+                        ? local(entry.local)
+                        : run(execute, component, entry.focus, options),
+            }}
         >
-            {/* The move buttons stay at the ends, so focus stays on one when
-            its item reaches the end. */}
-            {actions.map((action) => (
-                <ToolbarButton
-                    key={action.text}
-                    type="button"
-                    className="fi-fo-repeater-item-action"
-                    aria-label={`${action.text} ${position}`}
-                    disabled={busy || action.unavailable}
-                    onClick={action.onClick}
-                >
-                    {action.text}
-                </ToolbarButton>
-            ))}
-        </Toolbar>
+            {control(slots, entry.name, {
+                label: entry.label,
+                trigger: 'iconButton',
+                outlined: true,
+                color: entry.color ?? 'gray',
+                tooltip: entry.label,
+                action: entry.action,
+            })}
+        </ButtonScope>
     )
+    const pickUp = () => {
+        repeater.customDrop.current = slots.reorderButton
+            ? (order) => drop.current?.(order)
+            : null
+    }
+    const handleAttributes: HTMLAttributes<HTMLElement> = {
+        title: 'Drag to reorder',
+        'aria-description':
+            'Press Space to pick up, use the arrow keys to move, then Space to drop or Escape to cancel.',
+        onPointerDown(event) {
+            if (
+                busy ||
+                moving ||
+                event.currentTarget.matches(':disabled, [aria-disabled=true]')
+            )
+                return
+            pickUp()
+            reorder.pointerdown(event.nativeEvent, item)
+        },
+        onBlur(event) {
+            if (moving?.key === item && event.relatedTarget) reorder.cancel()
+        },
+        onKeyDown(event) {
+            if (
+                busy ||
+                event.currentTarget.matches(':disabled, [aria-disabled=true]')
+            )
+                return
+            if (
+                event.key === ' ' ||
+                event.key === 'Enter' ||
+                moving?.key === item
+            ) {
+                if (!moving) pickUp()
+                if (event.key === 'Tab') reorder.cancel()
+                else if (reorder.keydown(event.nativeEvent, item)) {
+                    // The toolbar's arrow keys would move focus off the picked-up item.
+                    event.preventDefault()
+                    event.stopPropagation()
+                }
+            }
+        },
+    }
+    const handle =
+        draggable &&
+        slots.reorderButton !== null &&
+        (slots.reorderButton ? (
+            <ButtonScope
+                value={{
+                    drop,
+                    attributes: handleAttributes,
+                    className: 'fi-fo-repeater-item-handle',
+                    labelSuffix: position,
+                    defaultIcon: 'forms::components.repeater.actions.reorder',
+                    busy,
+                    arguments: identity,
+                    lifetime: repeater.reorderLifetime,
+                    isCurrent,
+                    run: (execute, component, options) =>
+                        run(execute, component, undefined, options),
+                }}
+            >
+                {slots.reorderButton}
+            </ButtonScope>
+        ) : (
+            <button
+                {...handleAttributes}
+                type="button"
+                className="fi-fo-repeater-item-handle"
+                aria-label={`${reorderActionLabel} ${position}`}
+                aria-disabled={busy || undefined}
+                onClick={(event) => event.stopPropagation()}
+            >
+                <Icon alias="forms::components.repeater.actions.reorder" />
+            </button>
+        ))
+    const extra =
+        !disabled &&
+        Object.hasOwn(slots, 'extraItemActions') &&
+        slots.extraItemActions
+    const start = !disabled && (handle || startControls.some(shown)) && (
+        <div className="fi-fo-repeater-item-header-start-actions">
+            {handle}
+            {startControls.map(renderControl)}
+        </div>
+    )
+    const end = (extra ||
+        (!disabled && endControls.some(shown)) ||
+        (disabled && collapsible)) && (
+        <div className="fi-fo-repeater-item-header-end-actions">
+            {extra && (
+                <OperationScopeContext.Provider
+                    value={{
+                        disabled,
+                        busy,
+                        arguments: identity,
+                        lifetime,
+                        isCurrent,
+                    }}
+                >
+                    {extra}
+                </OperationScopeContext.Provider>
+            )}
+            {endControls
+                .filter((entry) => !disabled || entry.local)
+                .map(renderControl)}
+        </div>
+    )
+    // One toolbar per item gives its actions a single tab stop.
+    const toolbar = (
+        className: string,
+        children: ReactNode,
+        props: HTMLAttributes<HTMLDivElement> = {},
+    ) =>
+        start || end ? (
+            <Toolbar
+                {...props}
+                className={`${className} fi-fo-repeater-item-actions`}
+                aria-label={`Actions for ${position}`}
+            >
+                {children}
+            </Toolbar>
+        ) : (
+            <div {...props} className={className}>
+                {children}
+            </div>
+        )
+
+    const register = (element: HTMLElement | null) => {
+        if (element) {
+            elements.set(item, element)
+
+            return () => {
+                elements.delete(item)
+            }
+        }
+    }
+    const last = items[index + 1] === undefined
+    const insert = !disabled &&
+        addable &&
+        addBetween &&
+        !last &&
+        slots.addBetweenButton !== null && (
+            <div className="fi-fo-repeater-add-between-items-ctn">
+                <div className="fi-fo-repeater-add-between-items">
+                    <ButtonScope
+                        value={{
+                            busy,
+                            arguments: identity,
+                            edit:
+                                live || Object.hasOwn(slots, 'addBetweenButton')
+                                    ? undefined
+                                    : () => ({ name, after: item }),
+                            lifetime,
+                            isCurrent,
+                            labelSuffix: `items ${index + 1} and ${index + 2} of ${lcfirstPreservingAcronyms(label)}`,
+                            run: (execute, component, options) =>
+                                run(execute, component, 'added', options),
+                        }}
+                    >
+                        {control(slots, 'addBetweenButton', {
+                            label: addBetweenActionLabel,
+                            action: action('add', { after: item }),
+                        })}
+                    </ButtonScope>
+                </div>
+            </div>
+        )
+    const between =
+        insert ||
+        (!last && labelBetweenItems && (
+            <div className="fi-fo-repeater-label-between-items-ctn">
+                <div className="fi-fo-repeater-label-between-items-divider-before" />
+                <span className="fi-fo-repeater-label-between-items">
+                    {labelBetweenItems}
+                </span>
+                <div className="fi-fo-repeater-label-between-items-divider-after" />
+            </div>
+        ))
+    const content = (
+        <OperationScopeContext.Provider
+            value={{ disabled, busy, arguments: identity, lifetime, isCurrent }}
+        >
+            {table?.length ? (
+                <RepeatableTableCells schema={schema} />
+            ) : (
+                children
+            )}
+        </OperationScopeContext.Provider>
+    )
+
+    if (table?.length) {
+        return (
+            <>
+                <SortableItem
+                    render={<tr />}
+                    value={item}
+                    ref={register}
+                    className="fi-fo-table-repeater-row"
+                >
+                    {content}
+                    {!disabled && (
+                        <td className="fi-repeatable-table-actions">
+                            {(start || end) &&
+                                toolbar('fi-fo-repeater-item-row-actions', [
+                                    start,
+                                    end,
+                                ])}
+                        </td>
+                    )}
+                </SortableItem>
+                {between && (
+                    <tr>
+                        <td colSpan={table.length + 1}>{between}</td>
+                    </tr>
+                )}
+            </>
+        )
+    }
+
+    const heading = itemLabel
+        ? itemNumbers
+            ? `${itemLabel} ${index + 1}`
+            : itemLabel
+        : null
+    const header =
+        !simple &&
+        itemHeaders &&
+        (start || end || heading || collapsible) &&
+        toolbar(
+            'fi-fo-repeater-item-header',
+            <>
+                {start}
+                {heading && (
+                    <h4
+                        className="fi-fo-repeater-item-header-label"
+                        data-truncated={truncateItemLabel || undefined}
+                    >
+                        {heading}
+                    </h4>
+                )}
+                {end}
+            </>,
+            {
+                onClick: collapsible
+                    ? (event) => {
+                          if (
+                              !(event.target as Element).closest(
+                                  'button, a, input, select, textarea',
+                              )
+                          )
+                              setCollapsed(item, !collapsed)
+                      }
+                    : undefined,
+            },
+        )
 
     return (
         <>
-            <div
-                ref={(element) => {
-                    if (element) {
-                        elements.set(item, element)
-
-                        return () => {
-                            elements.delete(item)
-                        }
-                    }
-                }}
+            <SortableItem
+                ref={register}
+                value={item}
                 className="fi-fo-repeater-item"
                 data-simple={simple || undefined}
+                data-has-header={header ? '' : undefined}
+                data-collapsed={collapsed || undefined}
             >
-                {!simple && toolbar}
-                {children}
-                {simple && toolbar}
-            </div>
-            {!disabled && addable && addBetween && next !== undefined && (
-                <div className="fi-fo-repeater-add-between">
-                    <Button
-                        color="gray"
-                        aria-label={`${addBetweenActionLabel} items ${index + 1} and ${index + 2} of ${label.toLowerCase()}`}
-                        disabled={busy}
-                        focusableWhenDisabled
-                        onClick={() => run('add', { after: item }, 'added')}
-                    >
-                        {addBetweenActionLabel}
-                    </Button>
+                {header}
+                <div
+                    ref={panel}
+                    className="fi-fo-repeater-item-content"
+                    hidden={collapsed}
+                >
+                    {content}
                 </div>
-            )}
+                {simple &&
+                    (start || end) &&
+                    toolbar('fi-fo-repeater-item-row-actions', [start, end])}
+            </SortableItem>
+            {between}
         </>
     )
 }

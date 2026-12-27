@@ -2,31 +2,42 @@
 
 namespace Filament\Forms\Components;
 
+use Brick\Math\BigDecimal;
 use Closure;
 use Filament\Context;
 use Filament\Expression;
+use Filament\Forms\Components\Concerns\CanBeAutocompleted;
+use Filament\Forms\Components\Concerns\CanBeLengthConstrained;
+use Filament\Forms\Components\Concerns\CanBeReadOnly;
+use Filament\Forms\Components\Concerns\HasAffixes;
+use Filament\Forms\Components\Concerns\HasPlaceholder;
 use Filament\Forms\Rules\NumberValue;
-use Filament\Schema;
+use Illuminate\Support\Facades\Validator;
 use LogicException;
 
 class TextInput extends Field
 {
+    use CanBeAutocompleted;
+    use CanBeLengthConstrained;
+    use CanBeReadOnly;
+    use HasAffixes;
+    use HasPlaceholder;
+
+    protected const bool CAN_CONTAIN_CHILDREN = false;
+
     protected mixed $default = '';
 
     /** @var string | Expression<string> | Closure(mixed ...): string */
-    protected string | Expression | Closure $inputType = 'text';
+    protected string | Expression | Closure $type = 'text';
 
     /** @var string | Expression<string> | Closure(mixed ...): string | null */
-    protected string | Expression | Closure | null $placeholder = null;
+    protected string | Expression | Closure | null $inputMode = null;
 
-    /** @var string | Expression<string> | Closure(mixed ...): string | null */
-    protected string | Expression | Closure | null $prefix = null;
+    /** @var bool | string | Expression<string> | Closure(mixed ...): (bool | string | null) | null */
+    protected bool | string | Expression | Closure | null $autocapitalize = null;
 
-    /** @var string | Expression<string> | Closure(mixed ...): string | null */
-    protected string | Expression | Closure | null $suffix = null;
-
-    /** @var int | Expression<int> | Closure(mixed ...): int */
-    protected int | Expression | Closure $maxLength = 0;
+    /** @var string | Closure(mixed ...): ?string | null */
+    protected string | Closure | null $telRegex = null;
 
     /** @var array<string> | Expression<list<string>> | Closure(mixed ...): ?array<string> | null */
     protected array | Expression | Closure | null $datalist = null;
@@ -37,11 +48,8 @@ class TextInput extends Field
     /** @var bool | Expression<bool> | Closure(mixed ...): bool */
     protected bool | Expression | Closure $isCopyable = false;
 
-    /** @var string | Expression<string> | Closure(mixed ...): string */
-    protected string | Expression | Closure $copyMessage = 'Copied!';
-
-    /** @var int | float | Expression<int | float> | Closure(mixed ...): (int | float) */
-    protected int | float | Expression | Closure $copyMessageDuration = 2000;
+    /** @var string | Expression<string> | Closure(mixed ...): string | null */
+    protected string | Expression | Closure | null $copyMessage = null;
 
     /** @var int | float | Expression<int | float> | Closure(mixed ...): (int | float | null) | null */
     protected int | float | Expression | Closure | null $minValue = null;
@@ -49,8 +57,8 @@ class TextInput extends Field
     /** @var int | float | Expression<int | float> | Closure(mixed ...): (int | float | null) | null */
     protected int | float | Expression | Closure | null $maxValue = null;
 
-    /** @var int | float | Expression<int | float> | Closure(mixed ...): (int | float) */
-    protected int | float | Expression | Closure $step = 1;
+    /** @var int | float | Expression<int | float> | Closure(mixed ...): (int | float | null) | null */
+    protected int | float | Expression | Closure | null $step = null;
 
     /** The largest integer the browser holds exactly, 2⁵³ − 1. */
     public const int MAX_SAFE_INTEGER = 9007199254740991;
@@ -58,31 +66,49 @@ class TextInput extends Field
     /** The most significant digits a numeric input's value may have, which the browser holds exactly. */
     public const int MAX_SIGNIFICANT_DIGITS = 15;
 
+    /** The message shown after copying unless `copyable()` sets another. */
+    public const string DEFAULT_COPY_MESSAGE = 'Copied';
+
+    /** The pattern a `tel()` input's value must match unless `telRegex()` replaces it. */
+    public const string DEFAULT_TEL_REGEX = '/^[+]*[(]{0,1}[0-9]{1,4}[)]{0,1}[-\t\n\f\r .\/0-9]*$/D';
+
     public function getType(): string
     {
         return 'text-input';
     }
 
-    public function schema(array | Schema | Closure $components): static
+    public function showsConflictValues(Context $context): bool
     {
-        if ($components instanceof Closure || Schema::from($components)->getComponents() !== []) {
-            throw new LogicException('A text input cannot contain child components. Put them in a section.');
-        }
+        return $this->getInputType($context) !== 'password';
+    }
 
-        return parent::schema($components);
+    public function canPreserveValue(Context $context): bool
+    {
+        return $this->getInputType($context) !== 'password';
+    }
+
+    public function supportsLocalItems(bool $fromState): bool
+    {
+        return static::class === self::class && $this->hasFixedItemSettings();
+    }
+
+    public function hasLocalItemDefault(): bool
+    {
+        return is_string($this->type) && parent::hasLocalItemDefault();
     }
 
     /** @param string | Expression<string> | Closure $type */
-    public function inputType(string | Expression | Closure $type): static
+    public function type(string | Expression | Closure $type): static
     {
-        $this->inputType = $type;
+        $this->type = $type;
 
         return $this;
     }
 
+    /** One of `text`, `email`, `password`, `tel`, `url`, `numeric` or `integer`. */
     public function getInputType(Context $context): string
     {
-        $type = $this->evaluate($this->inputType, $context);
+        $type = $this->evaluate($this->type, $context);
 
         if (! in_array($type, ['text', 'email', 'password', 'tel', 'url', 'numeric', 'integer'], true)) {
             throw new LogicException("Unsupported text input type [{$type}].");
@@ -91,34 +117,60 @@ class TextInput extends Field
         return $type;
     }
 
-    public function email(): static
+    /** @param bool | Expression<bool> | Closure $condition */
+    public function email(bool | Expression | Closure $condition = true): static
     {
-        return $this->inputType('email');
+        return $this->typeWhen('email', $condition);
     }
 
-    public function password(): static
+    /** @param bool | Expression<bool> | Closure $condition */
+    public function integer(bool | Expression | Closure $condition = true): static
     {
-        return $this->inputType('password');
+        return $this->typeWhen('integer', $condition);
     }
 
-    public function tel(): static
+    /** @param bool | Expression<bool> | Closure $condition */
+    public function currentPassword(bool | Expression | Closure $condition = true, ?string $guard = null): static
     {
-        return $this->inputType('tel');
+        return $this->rule(filled($guard) ? "current_password:{$guard}" : 'current_password', $condition);
     }
 
-    public function url(): static
+    /** @param bool | Expression<bool> | Closure $condition */
+    public function numeric(bool | Expression | Closure $condition = true): static
     {
-        return $this->inputType('url');
+        return $this->typeWhen('numeric', $condition);
     }
 
-    public function numeric(): static
+    /** @param bool | Expression<bool> | Closure $condition */
+    public function password(bool | Expression | Closure $condition = true): static
     {
-        return $this->inputType('numeric');
+        return $this->typeWhen('password', $condition);
     }
 
-    public function integer(): static
+    /** @param bool | Expression<bool> | Closure $condition */
+    public function tel(bool | Expression | Closure $condition = true): static
     {
-        return $this->inputType('integer');
+        return $this->typeWhen('tel', $condition);
+    }
+
+    /** @param bool | Expression<bool> | Closure $condition */
+    public function url(bool | Expression | Closure $condition = true): static
+    {
+        return $this->typeWhen('url', $condition);
+    }
+
+    /** Sets the type to `$type` while `$condition` is true, and to `text` otherwise. */
+    protected function typeWhen(string $type, bool | Expression | Closure $condition): static
+    {
+        if ($condition instanceof Expression) {
+            $condition->assertBooleanResult();
+        }
+
+        return $this->type(match (true) {
+            $condition instanceof Expression => Expression::when($condition, then: $type, otherwise: 'text'),
+            $condition instanceof Closure => static fn (TextInput $component, Context $context): string => $component->evaluateBoolean($condition, $context) ? $type : 'text',
+            default => $condition ? $type : 'text',
+        });
     }
 
     /** @param int | float | Expression<int | float> | Closure | null $value */
@@ -137,10 +189,14 @@ class TextInput extends Field
         return $this;
     }
 
-    /** @param int | float | Expression<int | float> | Closure $step */
-    public function step(int | float | Expression | Closure $step): static
+    /** @param int | float | string | Expression<int | float> | Closure | null $interval `'any'` or `null` for no step. */
+    public function step(int | float | string | Expression | Closure | null $interval): static
     {
-        $this->step = $step;
+        if (is_string($interval) && $interval !== 'any') {
+            throw new LogicException("A text input's step() must be a number, 'any' or null, not [{$interval}].");
+        }
+
+        $this->step = $interval === 'any' ? null : $interval;
 
         return $this;
     }
@@ -160,48 +216,50 @@ class TextInput extends Field
         return $this->evaluate($this->maxValue, $context);
     }
 
-    /** A step that isn't positive counts as `1`. */
-    public function getStep(Context $context): int | float
+    /** The step that `step()` sets, or `null` without one or when it isn't positive. */
+    public function getStep(Context $context): int | float | null
     {
         return static::positiveStep($this->evaluate($this->step, $context));
     }
 
-    /** @param string | Expression<string> | Closure | null $text */
-    public function placeholder(string | Expression | Closure | null $text): static
+    /** @param string | Expression<string> | Closure | null $mode */
+    public function inputMode(string | Expression | Closure | null $mode): static
     {
-        $this->placeholder = $text;
+        $this->inputMode = $mode;
 
         return $this;
     }
 
-    /** @param string | Expression<string> | Closure | null $text */
-    public function prefix(string | Expression | Closure | null $text): static
+    /** @param bool | string | Expression<string> | Closure | null $autocapitalize */
+    public function autocapitalize(bool | string | Expression | Closure | null $autocapitalize = true): static
     {
-        $this->prefix = $text;
+        $this->autocapitalize = $autocapitalize;
 
         return $this;
     }
 
-    /** @param string | Expression<string> | Closure | null $text */
-    public function suffix(string | Expression | Closure | null $text): static
+    public function telRegex(string | Closure | null $regex): static
     {
-        $this->suffix = $text;
+        $this->telRegex = $regex;
 
         return $this;
     }
 
-    /** @param int | Expression<int> | Closure $length */
-    public function maxLength(int | Expression | Closure $length): static
+    public function getTelRegex(Context $context): string
     {
-        $this->maxLength = $length;
+        $regex = $this->evaluate($this->telRegex, $context) ?? static::DEFAULT_TEL_REGEX;
 
-        return $this;
+        if ($this->telRegex instanceof Closure) {
+            $this->validateTelRegex($regex);
+        }
+
+        return $regex;
     }
 
-    /** @param array<string> | Expression<list<string>> | Closure(mixed ...): ?array<string> | null $values */
-    public function datalist(array | Expression | Closure | null $values): static
+    /** @param array<string> | Expression<list<string>> | Closure(mixed ...): ?array<string> | null $options */
+    public function datalist(array | Expression | Closure | null $options): static
     {
-        $this->datalist = $values;
+        $this->datalist = $options;
 
         return $this;
     }
@@ -216,17 +274,14 @@ class TextInput extends Field
 
     /**
      * @param  bool | Expression<bool> | Closure  $condition
-     * @param  string | Expression<string> | Closure  $copyMessage
-     * @param  int | float | Expression<int | float> | Closure  $copyMessageDuration
+     * @param  string | Expression<string> | Closure | null  $copyMessage
      */
     public function copyable(
         bool | Expression | Closure $condition = true,
-        string | Expression | Closure $copyMessage = 'Copied!',
-        int | float | Expression | Closure $copyMessageDuration = 2000,
+        string | Expression | Closure | null $copyMessage = null,
     ): static {
         $this->isCopyable = $condition;
         $this->copyMessage = $copyMessage;
-        $this->copyMessageDuration = $copyMessageDuration;
 
         return $this;
     }
@@ -234,7 +289,7 @@ class TextInput extends Field
     public function toBrowser(Context $context, mixed $value): mixed
     {
         if ($this->isNumber($context)) {
-            return static::toNumber($value);
+            return $this->hasStateCleanup() ? $value : static::toNumber($value);
         }
 
         return match (true) {
@@ -246,6 +301,15 @@ class TextInput extends Field
 
     public function toSubmitted(Context $context, mixed $value): mixed
     {
+        if (is_string($value) && $this->hasStateCleanup() && $this->isNumber($context)) {
+            $number = static::toNumber($value);
+
+            // Never accept a rounded amount when converting formatted decimal text.
+            if ((is_int($number) || is_float($number)) && BigDecimal::of(trim($value))->isEqualTo(static::formatNumber($number))) {
+                return $number;
+            }
+        }
+
         return $value === '' ? null : $value;
     }
 
@@ -262,6 +326,20 @@ class TextInput extends Field
         return parent::submitValue($context, $value);
     }
 
+    public function validate(): void
+    {
+        if (is_string($this->telRegex)) {
+            $this->validateTelRegex($this->telRegex);
+        }
+    }
+
+    protected function validateTelRegex(string $regex): void
+    {
+        if (@preg_match($regex, '') === false) {
+            throw new LogicException("A text input's telRegex() [{$regex}] isn't a valid PHP regular expression.");
+        }
+    }
+
     protected function getTypeRules(Context $context): array
     {
         return $this->isNumber($context)
@@ -269,25 +347,64 @@ class TextInput extends Field
             : ['string'];
     }
 
+    /** A number for a numeric input and text otherwise, with fixed bounds. Required text needs at least one character. */
+    public function getJsonSchema(bool $isRequired): array
+    {
+        $type = static::fixedSetting($this->type);
+
+        if (! is_string($type)) {
+            return [];
+        }
+
+        if (! in_array($type, ['numeric', 'integer'], true)) {
+            return $this->getTextJsonSchema($isRequired, ['email' => 'email', 'url' => 'uri'][$type] ?? null);
+        }
+
+        $number = static fn (mixed $value): int | float | null => (is_int($value) || is_float($value)) ? $value : null;
+
+        return array_filter([
+            'type' => $type === 'integer' ? 'integer' : 'number',
+            'minimum' => $number($this->minValue),
+            'maximum' => $number($this->maxValue),
+        ], static fn (mixed $value): bool => $value !== null);
+    }
+
     public function getRules(Context $context): array
     {
-        $rules = parent::getRules($context);
-
-        if ($this->isNumber($context)) {
-            return $rules;
-        }
-
-        $length = $this->evaluate($this->maxLength, $context);
-
-        if ($length > 0) {
-            $rules[] = 'max:' . $length;
-        }
+        $rules = [...parent::getRules($context), ...$this->getLengthRules($context)];
 
         return match ($this->getInputType($context)) {
             'email' => [...$rules, 'email'],
             'url' => [...$rules, 'url:http,https'],
-            'tel' => [...$rules, 'regex:/^[+]*[(]{0,1}[0-9]{1,4}[)]{0,1}[-\t\n\f\r .\/0-9]*$/D'],
+            'tel' => [...$rules, 'regex:' . $this->getTelRegex($context)],
             default => $rules,
+        };
+    }
+
+    /** @return list<string | Closure> */
+    protected function getLengthRules(Context $context): array
+    {
+        if (! $this->isNumber($context)) {
+            return $this->getLengthValidationRules($context);
+        }
+
+        return array_map(fn (string $rule): Closure => $this->digitRule($context, $rule), $this->getLengthValidationRules($context, isNumber: true));
+    }
+
+    protected function digitRule(Context $context, string $rule): Closure
+    {
+        return function (string $attribute, mixed $value, Closure $fail) use ($context, $rule): void {
+            // The native digit rules cast floats to strings at PHP's configured precision.
+            $validator = Validator::make(
+                ['value' => is_float($value) ? static::formatNumber($value) : $value],
+                ['value' => $rule],
+                $this->getValidationMessages($context),
+                ['value' => $this->getValidationAttribute($context)],
+            );
+
+            if ($validator->fails()) {
+                $fail($validator->errors()->first('value'));
+            }
         };
     }
 
@@ -301,31 +418,37 @@ class TextInput extends Field
 
     public function getProps(Context $context): array
     {
-        if ($this->inputType instanceof Expression) {
-            $context->prop('type', $this->inputType, $this);
+        if ($this->type instanceof Expression) {
+            $context->prop('type', $this->type, $this);
         }
+
+        $type = $this->getInputType($context);
 
         return [
             ...parent::getProps($context),
-            'type' => $this->getInputType($context),
-            'placeholder' => $this->evaluateText($this->placeholder, $context, 'placeholder'),
-            'prefix' => $this->evaluateText($this->prefix, $context, 'prefix'),
-            'suffix' => $this->evaluateText($this->suffix, $context, 'suffix'),
-            'maxLength' => max(0, $context->prop('maxLength', $this->maxLength, $this)) ?: null,
+            'type' => $type,
+            ...($this->hasStateCleanup() ? ['hasStateCleanup' => true] : []),
+            'placeholder' => $this->getPlaceholder($context),
+            ...$this->getAffixProps($context),
+            'maxLength' => $this->getMaxLength($context),
+            'minLength' => $this->getMinLength($context),
+            'inputMode' => $this->evaluateText($this->inputMode, $context, 'inputMode'),
+            'autocomplete' => $this->getAutocomplete($context),
+            'autocapitalize' => static::onOff($context->prop('autocapitalize', $this->autocapitalize, $this)),
+            'readOnly' => $this->isReadOnly($context),
             'datalist' => array_map(strval(...), array_values($context->prop('datalist', $this->datalist, $this) ?? [])),
             'revealable' => $this->evaluateBoolean($this->isRevealable, $context, 'revealable'),
             'copyable' => $this->evaluateBoolean($this->isCopyable, $context, 'copyable'),
-            'copyMessage' => $context->prop('copyMessage', $this->copyMessage, $this),
-            'copyMessageDuration' => $context->prop('copyMessageDuration', $this->copyMessageDuration, $this),
+            'copyMessage' => $this->evaluateText($this->copyMessage, $context, 'copyMessage') ?? static::DEFAULT_COPY_MESSAGE,
             'minValue' => $context->prop('minValue', $this->minValue, $this),
             'maxValue' => $context->prop('maxValue', $this->maxValue, $this),
             'step' => static::positiveStep($context->prop('step', $this->step, $this)),
         ];
     }
 
-    protected static function positiveStep(mixed $step): int | float
+    protected static function positiveStep(mixed $step): int | float | null
     {
-        return (is_int($step) || is_float($step)) && $step > 0 && is_finite($step) ? $step : 1;
+        return (is_int($step) || is_float($step)) && $step > 0 && is_finite($step) ? $step : null;
     }
 
     /** A filled value as the number the input holds: decimal text such as `"-19.99"` becomes one and empty text `null`; anything else stays as it is, so it fails validation. */

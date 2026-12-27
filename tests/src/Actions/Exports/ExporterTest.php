@@ -13,6 +13,9 @@ uses(TestCase::class);
 // Concrete test subclass to test abstract Exporter
 class TestPostExporter extends Exporter
 {
+    /**
+     * @return array<ExportColumn>
+     */
     public static function getColumns(): array
     {
         return [
@@ -29,6 +32,9 @@ class TestPostExporter extends Exporter
 
 class TestPostWithHiddenColumnExporter extends Exporter
 {
+    /**
+     * @return array<ExportColumn>
+     */
     public static function getColumns(): array
     {
         return [

@@ -188,7 +188,7 @@ return [
 
     'selection_indicator' => [
 
-        'selected_count' => '1 ჩანაწერი მონიშნულია|:count ჩანაწერები მონიშნულია',
+        'selected_count' => '{1} 1 ჩანაწერი მონიშნულია|[2,*] :count ჩანაწერები მონიშნულია',
 
         'actions' => [
 

@@ -14,8 +14,8 @@ class CustomBlockAction
     public static function make(): Action
     {
         return Action::make(static::NAME)
-            ->fillForm(fn (array $arguments): ?array => $arguments['config'] ?? null)
-            ->modalHeading(function (array $arguments, RichEditor $component): ?string {
+            ->fillForm(static fn (array $arguments): ?array => $arguments['config'] ?? null)
+            ->modalHeading(static function (array $arguments, RichEditor $component): ?string {
                 $block = $component->getCustomBlock($arguments['id']);
 
                 if (blank($block)) {
@@ -25,12 +25,12 @@ class CustomBlockAction
                 return $block::getLabel();
             })
             ->modalWidth(Width::Large)
-            ->modalSubmitActionLabel(fn (array $arguments): ?string => match ($arguments['mode']) {
+            ->modalSubmitActionLabel(static fn (array $arguments): ?string => match ($arguments['mode']) {
                 'insert' => __('filament-forms::components.rich_editor.actions.custom_block.modal.actions.insert.label'),
                 'edit' => __('filament-forms::components.rich_editor.actions.custom_block.modal.actions.save.label'),
                 default => null,
             })
-            ->bootUsing(function (Action $action, array $arguments, RichEditor $component) {
+            ->bootUsing(static function (Action $action, array $arguments, RichEditor $component) {
                 $block = $component->getCustomBlock($arguments['id']);
 
                 if (blank($block)) {
@@ -39,7 +39,7 @@ class CustomBlockAction
 
                 return $block::configureEditorAction($action);
             })
-            ->action(function (array $arguments, array $data, RichEditor $component): void {
+            ->action(static function (array $arguments, array $data, RichEditor $component): void {
                 $block = $component->getCustomBlock($arguments['id']);
 
                 if (blank($block)) {

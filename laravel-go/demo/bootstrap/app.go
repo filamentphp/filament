@@ -1,6 +1,12 @@
 package bootstrap
 
 import (
+	"context"
+
+	"github.com/acme/billing"
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/history"
+	"github.com/filamentphp/filament-laravel-go/realtime"
 	laravel "go.laravel.com"
 	"go.laravel.com/auth"
 	"go.laravel.com/config"
@@ -9,30 +15,64 @@ import (
 	"go.laravel.com/db/postgres"
 	"go.laravel.com/db/sqlite"
 	"go.laravel.com/inertia"
+	"go.laravel.com/middleware"
+	"go.laravel.com/routing"
 
 	"app/database/migrations"
 	"app/database/schema"
 	"app/database/seeders"
+	"app/filament/account"
 	"app/filament/admin"
+	"app/filament/admin/pages"
 	apppanel "app/filament/app"
+	"app/filament/workspace"
 	"app/models"
 	"app/resources"
 )
 
 func Options() laravel.Options {
+	documents := pages.Documents()
+	projects := filament.NewPage("projects")
+	projectResource := admin.ProjectResource()
+	workspaces := workspace.Panel()
+	updates := realtime.New()
+
 	return laravel.Options{
-		Packages: []laravel.Package{
-			admin.Panel(),
-			apppanel.Panel(),
+		Configure: func(_ *config.Config, env *config.Env) {
+			if env.Bool("FILAMENT_DEMO_S3", false) {
+				documents.TemporaryDisk("s3").Direct(true).ChunkSize(5 << 10)
+			}
+
+			shared := env.Int("FILAMENT_DEMO_SHARED_PROJECT_ID", 0)
+			if shared > 0 {
+				updates.Observe[models.Project]()
+			}
+			projects.Content(pages.Projects(shared, projectResource))
 		},
-		// The panels register their own routes.
+		Packages: []laravel.Package{
+			updates,
+			billing.Package{},
+			history.New().Observe(history.NewTracking[models.Project]().Fields("name").
+				When(func(_ context.Context, project *models.Project) (bool, error) {
+					return project.OrganizationID == nil, nil
+				})),
+			admin.Panel(documents, projects, projectResource),
+			apppanel.Panel(workspaces),
+			workspaces,
+			account.Panel(),
+		},
+		// The panels register their own routes, and the browser views read a standalone source.
 		Routes: laravel.Routes{
 			Health: "/up",
+			Web: func(route *routing.Router, _ *config.Config) {
+				workspace.Countries().Register(route.Middleware(auth.Authenticate{}))
+			},
 		},
-		Middleware: func(middleware *laravel.Middleware, _ *config.Config) {
-			middleware.Web.Append(auth.Session[models.User]{})
-
-			middleware.Web.Append(inertia.Middleware{})
+		Middleware: func(stack *laravel.Middleware, _ *config.Config) {
+			// Only panels accept input here. Let each field decide how to clean it.
+			stack.Remove(middleware.TrimStrings{}, middleware.ConvertEmptyStrings{})
+			stack.Web.Append(auth.Session[models.User]{})
+			stack.Web.Append(inertia.Middleware{})
 		},
 		Views: resources.Views,
 

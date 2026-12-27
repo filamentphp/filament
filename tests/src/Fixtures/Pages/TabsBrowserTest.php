@@ -3,6 +3,7 @@
 namespace Filament\Tests\Fixtures\Pages;
 
 use BackedEnum;
+use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\TextInput;
 use Filament\Pages\Page;
 use Filament\Schemas\Components\Group;
@@ -47,6 +48,8 @@ class TabsBrowserTest extends Page
 
     public bool $hasNativeValidation = false;
 
+    public bool $hasHiddenTabValidation = false;
+
     public bool $isSaved = false;
 
     public function mount(): void
@@ -57,6 +60,7 @@ class TabsBrowserTest extends Page
         $this->isRightToLeft = request()->boolean('rtl');
         $this->hasDisabledProfileHeader = request()->boolean('disabled-profile');
         $this->hasNativeValidation = request()->boolean('native-validation');
+        $this->hasHiddenTabValidation = request()->boolean('hidden-tab-validation');
         $this->hasLazyLoadedBadges = request()->boolean('lazy-loaded-badges');
         $this->livewireTabs = request()->boolean('livewire');
         $this->form->fill();
@@ -97,6 +101,26 @@ class TabsBrowserTest extends Page
                             ]),
                         Tab::make('Billing')->key('billing')->id('profile-billing')
                             ->visible(fn (): bool => $this->hasDisabledProfileHeader),
+                    ]),
+                Tabs::make('Company Tabs')
+                    ->key('company')
+                    ->id('company-tabs')
+                    ->visible(fn (): bool => $this->hasHiddenTabValidation)
+                    ->tabs([
+                        Tab::make('General')->key('general')->id('company-general')
+                            ->schema([
+                                Checkbox::make('is_company')
+                                    ->extraInputAttributes(['data-testid' => 'is-company']),
+                            ]),
+                        Tab::make('Billing')->key('billing')->id('company-billing')
+                            ->visibleJs(<<<'JS'
+                                $get('is_company')
+                                JS)
+                            ->schema([
+                                TextInput::make('vat_number')
+                                    ->required()
+                                    ->extraInputAttributes(['data-testid' => 'vat-number']),
+                            ]),
                     ]),
                 Group::make([
                     Tabs::make('Delivery Tabs')
@@ -175,7 +199,11 @@ class TabsBrowserTest extends Page
 
     public function save(): void
     {
-        $this->form->getState();
+        // The VAT number is only required while the browser shows its tab, which
+        // the server cannot know, so this scenario only tests native validation.
+        if (! $this->hasHiddenTabValidation) {
+            $this->form->getState();
+        }
 
         $this->isSaved = true;
     }

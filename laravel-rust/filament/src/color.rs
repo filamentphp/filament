@@ -8,7 +8,7 @@ use crate::props::Prop;
 /// Use [`Color::named`] for custom names rather than passing strings directly:
 ///
 /// ```compile_fail
-/// # use filament::schema::Text;
+/// # use filament::schemas::Text;
 /// Text::new("Enterprise").color("navy");
 /// ```
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

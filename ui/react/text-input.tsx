@@ -1,9 +1,4 @@
-import {
-    Field,
-    FieldDescription,
-    FieldError,
-    FieldLabel,
-} from '@ui-sdk/react/field'
+import { parseNumber } from '@ui-sdk/core/number'
 import { Input, InputGroup } from '@ui-sdk/react/input'
 import {
     PasswordInput,
@@ -17,16 +12,43 @@ import {
     NumberInputGroup,
     NumberInputIncrement,
 } from '@ui-sdk/react/number-input'
-import { useId, useRef, useState, type KeyboardEventHandler } from 'react'
+import {
+    type HTMLAttributes,
+    type InputEventHandler,
+    type KeyboardEventHandler,
+    type ReactNode,
+    useId,
+    useLayoutEffect,
+    useRef,
+    useState,
+} from 'react'
 
-import type { FormValue, TextInputFieldProps } from '../core/contract'
-import { useClipboard } from './clipboard'
+import type {
+    AffixProps,
+    FieldProps,
+    FormValue,
+    TextInputFieldProps,
+} from '../core/contract'
+import { lcfirstPreservingAcronyms } from '../core/string'
+import { useClipboard, useFeedbackTooltip } from './clipboard'
 import { useField } from './component-methods'
+import {
+    FieldWrapper,
+    type FieldWrapperSettings,
+    fieldWrapperSettings,
+} from './field-wrapper'
+import { Icon } from './icon'
+import { withInputAttributes } from './input-attributes'
+import { InputWrapper, inputClassName } from './input-wrapper'
+import { limitTextLength, textLengthError } from './text-length'
+import { withTooltip } from './tooltip'
 
 /** The input types the server validates; an expression may work out another, which shows as text, as the server treats it. */
 const knownTypes: string[] = ['email', 'password', 'tel', 'text', 'url']
 
-export interface TextInputProps {
+export interface TextInputProps extends Partial<AffixProps> {
+    /** The field's hint, slots and other wrapper settings. */
+    wrapper?: FieldWrapperSettings
     name: string
     label: string
     /** The input's ID. */
@@ -44,25 +66,29 @@ export interface TextInputProps {
     type?: 'email' | 'password' | 'tel' | 'text' | 'url'
     placeholder?: string
     helperText?: string
-    /** The validation message from the server, such as Inertia's `errors.name`. */
-    error?: string
+    /** The validation message from the server, such as Inertia's `errors.name`, or a list of them. */
+    error?: string | string[]
     required?: boolean
     disabled?: boolean
     readOnly?: boolean
     autocomplete?: string
+    autocapitalize?: string
+    /** The `inputmode` attribute, such as `decimal`. */
+    inputMode?: string
     maxLength?: number
-    prefix?: string
-    suffix?: string
+    minLength?: number
     /** Whether a password input has a button that reveals and hides what the user types. */
     revealable?: boolean
     /** Copies the displayed value, without affixes. Passwords must first be revealed. */
     copyable?: boolean
-    /** Local success feedback. Defaults to `Copied!`. */
+    /** The text shown and announced after copying, `Copied` by default. */
     copyMessage?: string
-    /** Success feedback duration in milliseconds. Defaults to 2000. */
-    copyMessageDuration?: number
     /** Values the browser suggests as the user types, which don't limit the value. */
     datalist?: string[]
+    /** HTML attributes for the input element, under its own attributes except `class`, which joins them. */
+    extraInputAttributes?: FieldProps['extraInputAttributes']
+    /** HTML attributes for the input wrapper, joined like `extraInputAttributes`. */
+    extraAttributes?: FieldProps['extraAttributes']
 }
 
 function useInputClipboard({
@@ -70,49 +96,58 @@ function useInputClipboard({
     disabled,
     copyable,
     copyMessage,
-    copyMessageDuration,
-}: Pick<
-    TextInputProps,
-    'label' | 'disabled' | 'copyable' | 'copyMessage' | 'copyMessageDuration'
->) {
+}: Pick<TextInputProps, 'label' | 'disabled' | 'copyable' | 'copyMessage'>) {
     const inputRef = useRef<HTMLInputElement>(null)
     const { copy, feedback, pending } = useClipboard({
         disabled: disabled || !copyable,
         copyMessage,
-        copyMessageDuration,
     })
+    const [open, setOpen] = useFeedbackTooltip(feedback)
 
     return {
         inputRef,
         copyButton: copyable && (
-            <button
-                type="button"
-                className="fi-input-wrp-copy-btn"
-                aria-label={`Copy ${label}`}
-                disabled={disabled}
-                aria-disabled={pending || undefined}
-                onPointerDown={(event) => {
-                    // Blurring before the click can round a number or send a live update.
-                    if (
-                        event.button === 0 &&
-                        inputRef.current?.matches(':focus')
-                    ) {
-                        event.preventDefault()
-                    }
-                }}
-                onClick={() => copy(inputRef.current?.value ?? '')}
-            >
-                Copy
-            </button>
-        ),
-        copyFeedback: copyable && (
-            <span
-                role="status"
-                aria-atomic="true"
-                dir="auto"
-                className="fi-clipboard-feedback"
-            >
-                {feedback}
+            <span className="fi-input-wrp-copy-ctn">
+                {/* The result shows in a tooltip, which stays open on press. */}
+                {withTooltip(
+                    <button
+                        type="button"
+                        className="fi-input-wrp-copy-btn"
+                        aria-label={`Copy ${lcfirstPreservingAcronyms(label)}`}
+                        disabled={disabled}
+                        aria-disabled={pending || undefined}
+                        onPointerDown={(event) => {
+                            // Blurring before the click can round a number or send a live update.
+                            if (
+                                event.button === 0 &&
+                                inputRef.current?.matches(':focus')
+                            ) {
+                                event.preventDefault()
+                            }
+                        }}
+                        onClick={() => copy(inputRef.current?.value ?? '')}
+                    >
+                        <Icon
+                            alias="forms::components.text-input.actions.copy"
+                            size="sm"
+                        />
+                    </button>,
+                    feedback,
+                    {
+                        type: 'description',
+                        closeOnPress: false,
+                        open: !!feedback && open,
+                        onOpenChange: setOpen,
+                    },
+                )}
+                <span
+                    role="status"
+                    aria-atomic="true"
+                    dir="auto"
+                    className="fi-clipboard-feedback"
+                >
+                    {feedback}
+                </span>
             </span>
         ),
     }
@@ -137,14 +172,18 @@ export function TextInput({
     disabled,
     readOnly,
     autocomplete,
+    autocapitalize,
+    inputMode,
     maxLength,
-    prefix,
-    suffix,
+    minLength,
     revealable,
     datalist,
     copyable,
     copyMessage,
-    copyMessageDuration,
+    extraInputAttributes,
+    extraAttributes,
+    wrapper,
+    ...affixes
 }: TextInputProps) {
     const datalistId = useId()
     // An expression may work out `null`, and repeated values would share a React key.
@@ -155,26 +194,43 @@ export function TextInput({
     const [uncontrolledValue, setUncontrolledValue] = useState(
         defaultValue ?? '',
     )
-    const inputValue = value ?? uncontrolledValue
+    const [composition, setComposition] = useState<string | null>(null)
+    const committedValue = value ?? uncontrolledValue
+    const inputValue = composition ?? committedValue
     const inputDefaultValue =
         value === undefined ? (defaultValue ?? '') : defaultValue
-    const changeValue = (nextValue: string) => {
+    const isRevealable = type === 'password' && revealable === true
+    const [revealed, setRevealed] = useState(false)
+    const { inputRef, copyButton } = useInputClipboard({
+        label,
+        disabled,
+        copyable:
+            copyable && (type !== 'password' || (isRevealable && revealed)),
+        copyMessage,
+    })
+
+    const commit = (text: string) => {
+        const nextValue = limitTextLength(
+            inputRef.current,
+            committedValue,
+            text,
+            maxLength,
+        )
+        if (nextValue === committedValue) return
+
         if (value === undefined) {
             setUncontrolledValue(nextValue)
         }
 
         onValueChange?.(nextValue)
     }
-    const isRevealable = type === 'password' && revealable === true
-    const [revealed, setRevealed] = useState(false)
-    const { inputRef, copyButton, copyFeedback } = useInputClipboard({
-        label,
-        disabled,
-        copyable:
-            copyable && (type !== 'password' || (isRevealable && revealed)),
-        copyMessage,
-        copyMessageDuration,
-    })
+    const changeValue = composition === null ? commit : setComposition
+
+    useLayoutEffect(() => {
+        inputRef.current?.setCustomValidity(
+            textLengthError(inputValue, minLength, maxLength),
+        )
+    }, [inputRef, inputValue, isRevealable, maxLength, minLength])
 
     // A disabled input disables its toggle, and a type that changes away from a password may
     // change back, so either hides the password rather than leave it shown.
@@ -182,69 +238,113 @@ export function TextInput({
         setRevealed(false)
     }
 
-    const prefixText = prefix && (
-        <span className="fi-input-wrp-prefix">
-            <span>{prefix}</span>
-        </span>
+    const revealToggle = isRevealable && (
+        <PasswordInputToggle
+            className="fi-input-wrp-reveal-btn"
+            aria-label="Show password"
+        >
+            <Icon
+                alias={
+                    revealed
+                        ? 'forms::components.text-input.actions.hide-password'
+                        : 'forms::components.text-input.actions.show-password'
+                }
+                size="sm"
+            />
+        </PasswordInputToggle>
     )
-    const suffixText = suffix && (
-        <span className="fi-input-wrp-suffix">
-            <span>{suffix}</span>
-        </span>
+    const { prefixActions, suffixActions: fieldSuffixActions } =
+        wrapper?.slots ?? {}
+    const suffixActions = (fieldSuffixActions ||
+        revealToggle ||
+        copyButton) && (
+        <>
+            {fieldSuffixActions}
+            {revealToggle}
+            {copyButton}
+        </>
+    )
+    const className = [
+        inputClassName(affixes, !!prefixActions, !!suffixActions),
+        isRevealable && 'fi-revealable',
+    ]
+        .filter(Boolean)
+        .join(' ')
+    const renderInput = (props: object) => (
+        <input
+            {...withInputAttributes(extraInputAttributes, props)}
+            defaultValue={undefined}
+            onCompositionStart={
+                maxLength ? () => setComposition(inputValue) : undefined
+            }
+            onCompositionEnd={(event) => {
+                if (composition === null) return
+                setComposition(null)
+                commit(event.currentTarget.value)
+            }}
+        />
     )
 
     return (
-        <Field
+        <FieldWrapper
+            {...wrapper}
             name={name}
+            label={label}
+            helperText={helperText}
+            required={required}
             disabled={disabled}
-            invalid={error ? true : undefined}
-            className="fi-fo-field"
+            field={{ id, descriptionId, errorId, error }}
         >
-            <FieldLabel className="fi-fo-field-label">{label}</FieldLabel>
             {isRevealable ? (
-                <PasswordInput
-                    className="fi-input-wrp"
-                    visible={revealed}
-                    onVisibleChange={setRevealed}
-                    defaultValue={inputDefaultValue}
-                    value={inputValue}
-                    onValueChange={changeValue}
-                    required={required}
-                    readOnly={readOnly}
-                    autoComplete={autocomplete}
+                <InputWrapper
+                    {...affixes}
+                    className="fi-fo-text-input"
+                    prefixActions={prefixActions}
+                    suffixActions={suffixActions}
+                    render={(props) => (
+                        <PasswordInput
+                            {...withInputAttributes(extraAttributes, props)}
+                            visible={revealed}
+                            onVisibleChange={setRevealed}
+                            defaultValue={inputDefaultValue}
+                            value={inputValue}
+                            onValueChange={changeValue}
+                            required={required}
+                            readOnly={readOnly}
+                            autoComplete={autocomplete}
+                        />
+                    )}
                 >
-                    {prefixText}
                     <PasswordInputControl
                         ref={inputRef}
                         id={id}
-                        className="fi-input"
+                        className={className}
                         onBlur={onBlur}
                         onKeyDown={onKeyDown}
                         placeholder={placeholder}
-                        maxLength={maxLength}
-                        render={(props) => (
-                            <input {...props} defaultValue={undefined} />
-                        )}
+                        inputMode={
+                            inputMode as HTMLAttributes<HTMLInputElement>['inputMode']
+                        }
+                        autoCapitalize={autocapitalize}
+                        render={renderInput}
                     />
-                    <PasswordInputToggle
-                        className="fi-input-wrp-reveal-btn"
-                        aria-label="Show password"
-                    >
-                        <span
-                            className="fi-input-wrp-reveal-btn-icon"
-                            aria-hidden="true"
-                        />
-                    </PasswordInputToggle>
-                    {suffixText}
-                    {copyButton}
-                </PasswordInput>
+                </InputWrapper>
             ) : (
-                <InputGroup className="fi-input-wrp">
-                    {prefixText}
+                <InputWrapper
+                    {...affixes}
+                    className="fi-fo-text-input"
+                    prefixActions={prefixActions}
+                    suffixActions={suffixActions}
+                    render={(props) => (
+                        <InputGroup
+                            {...withInputAttributes(extraAttributes, props)}
+                        />
+                    )}
+                >
                     <Input
                         ref={inputRef}
                         id={id}
-                        className="fi-input"
+                        className={className}
                         type={knownTypes.includes(type) ? type : 'text'}
                         defaultValue={inputDefaultValue}
                         value={inputValue}
@@ -255,17 +355,15 @@ export function TextInput({
                         required={required}
                         readOnly={readOnly}
                         autoComplete={autocomplete}
-                        maxLength={maxLength}
+                        autoCapitalize={autocapitalize}
+                        inputMode={
+                            inputMode as HTMLAttributes<HTMLInputElement>['inputMode']
+                        }
                         list={hasDatalist ? datalistId : undefined}
-                        render={(props) => (
-                            <input {...props} defaultValue={undefined} />
-                        )}
+                        render={renderInput}
                     />
-                    {suffixText}
-                    {copyButton}
-                </InputGroup>
+                </InputWrapper>
             )}
-            {copyFeedback}
             {hasDatalist && (
                 <datalist id={datalistId}>
                     {suggestions.map((suggestion) => (
@@ -273,146 +371,205 @@ export function TextInput({
                     ))}
                 </datalist>
             )}
-            {helperText && (
-                <FieldDescription
-                    id={descriptionId}
-                    className="fi-fo-field-wrp-helper-text"
-                >
-                    {helperText}
-                </FieldDescription>
-            )}
-            {error && (
-                <FieldError
-                    id={errorId}
-                    match
-                    className="fi-fo-field-wrp-error-message"
-                >
-                    {error}
-                </FieldError>
-            )}
-        </Field>
+        </FieldWrapper>
     )
 }
 
 /**
- * A numeric or integer input in a schema form, bound to the form value
- * `name`, which holds a number or `null`. Typing keeps partial text such as
- * `-` or `1.` until it commits, and committing clamps it to the bounds and
- * snaps it to the step, which the server validates too.
+ * A numeric input with a step, or an integer input, in a schema form, bound
+ * to the form value `name`, which holds a number or `null`. Typing keeps
+ * partial text such as `-` or `1.` until it commits, and committing clamps it
+ * to the bounds and snaps it to the step, which the server validates too.
  */
 function NumberInputField({
     field,
+    onInputCapture,
     name,
     label,
     placeholder,
     helperText,
-    prefix,
-    suffix,
     minValue,
     maxValue,
     step,
     required,
     disabled,
+    readOnly,
+    inputMode,
+    autocomplete,
+    autocapitalize,
     copyable,
     copyMessage,
-    copyMessageDuration,
-}: TextInputFieldProps & { field: ReturnType<typeof useField> }) {
-    const { inputRef, copyButton, copyFeedback } = useInputClipboard({
+    extraInputAttributes,
+    extraAttributes,
+    prefix,
+    suffix,
+    prefixIcon,
+    suffixIcon,
+    prefixIconColor,
+    suffixIconColor,
+    inlinePrefix,
+    inlineSuffix,
+    wrapper,
+}: TextInputFieldProps & {
+    field: ReturnType<typeof useField>
+    onInputCapture: InputEventHandler<HTMLInputElement>
+    wrapper: FieldWrapperSettings
+}) {
+    const affixes = {
+        prefix,
+        suffix,
+        prefixIcon,
+        suffixIcon,
+        prefixIconColor,
+        suffixIconColor,
+        inlinePrefix,
+        inlineSuffix,
+    }
+    const { inputRef, copyButton } = useInputClipboard({
         label,
         disabled,
         copyable,
         copyMessage,
-        copyMessageDuration,
     })
 
     return (
-        <Field
+        <FieldWrapper
+            {...wrapper}
             name={name}
+            label={label}
+            helperText={helperText}
+            required={required}
             disabled={disabled}
-            invalid={field.error ? true : undefined}
-            className="fi-fo-field"
+            field={field}
         >
-            <FieldLabel className="fi-fo-field-label">{label}</FieldLabel>
             <NumberInput
                 value={typeof field.value === 'number' ? field.value : null}
                 onValueChange={field.setValue}
                 onValueCommit={field.commit}
                 min={minValue ?? undefined}
                 max={maxValue ?? undefined}
-                step={step}
-                smallStep={step}
+                step={step ?? 1}
+                smallStep={step ?? 1}
                 required={required}
                 disabled={disabled}
+                readOnly={readOnly}
             >
-                <NumberInputGroup className="fi-input-wrp">
-                    {prefix && (
-                        <span className="fi-input-wrp-prefix">
-                            <span>{prefix}</span>
-                        </span>
+                <InputWrapper
+                    {...affixes}
+                    className="fi-fo-text-input"
+                    prefixActions={wrapper.slots?.prefixActions}
+                    suffixActions={
+                        <>
+                            {wrapper.slots?.suffixActions}
+                            <NumberInputDecrement
+                                className="fi-input-wrp-step-btn"
+                                aria-label={`Decrease ${lcfirstPreservingAcronyms(label)}`}
+                            >
+                                <Icon
+                                    alias="forms::components.text-input.actions.decrement"
+                                    size="sm"
+                                />
+                            </NumberInputDecrement>
+                            <NumberInputIncrement
+                                className="fi-input-wrp-step-btn"
+                                aria-label={`Increase ${lcfirstPreservingAcronyms(label)}`}
+                            >
+                                <Icon
+                                    alias="forms::components.text-input.actions.increment"
+                                    size="sm"
+                                />
+                            </NumberInputIncrement>
+                            {copyButton}
+                        </>
+                    }
+                    render={(props) => (
+                        <NumberInputGroup
+                            {...withInputAttributes(extraAttributes, props)}
+                        />
                     )}
+                >
                     <NumberInputControl
-                        ref={inputRef}
-                        id={field.id}
-                        className="fi-input"
-                        placeholder={placeholder || undefined}
-                        onBlur={field.blurred}
+                        {...withInputAttributes(extraInputAttributes, {
+                            ref: inputRef,
+                            id: field.id,
+                            className: inputClassName(
+                                affixes,
+                                !!wrapper.slots?.prefixActions,
+                                true,
+                            ),
+                            placeholder: placeholder || undefined,
+                            onBlur: field.blurred,
+                        })}
+                        // The SDK sets its own `inputmode` and `autocomplete`, which the developer's replace.
+                        render={(props: object) => (
+                            <input
+                                {...props}
+                                onInputCapture={onInputCapture}
+                                {...(inputMode && {
+                                    inputMode:
+                                        inputMode as HTMLAttributes<HTMLInputElement>['inputMode'],
+                                })}
+                                {...(autocomplete && {
+                                    autoComplete: autocomplete,
+                                })}
+                                {...(autocapitalize && {
+                                    autoCapitalize: autocapitalize,
+                                })}
+                            />
+                        )}
                     />
-                    {suffix && (
-                        <span className="fi-input-wrp-suffix">
-                            <span>{suffix}</span>
-                        </span>
-                    )}
-                    <NumberInputDecrement
-                        className="fi-input-wrp-step-btn"
-                        aria-label={`Decrease ${label.toLowerCase()}`}
-                    >
-                        <span aria-hidden="true">−</span>
-                    </NumberInputDecrement>
-                    <NumberInputIncrement
-                        className="fi-input-wrp-step-btn"
-                        aria-label={`Increase ${label.toLowerCase()}`}
-                    >
-                        <span aria-hidden="true">+</span>
-                    </NumberInputIncrement>
-                    {copyButton}
-                </NumberInputGroup>
+                </InputWrapper>
             </NumberInput>
-            {copyFeedback}
-            {helperText && (
-                <FieldDescription
-                    id={field.descriptionId}
-                    className="fi-fo-field-wrp-helper-text"
-                >
-                    {helperText}
-                </FieldDescription>
-            )}
-            {field.error && (
-                <FieldError
-                    id={field.errorId}
-                    match
-                    className="fi-fo-field-wrp-error-message"
-                >
-                    {field.error}
-                </FieldError>
-            )}
-        </Field>
+        </FieldWrapper>
     )
 }
 
 const isNumberType = (type: unknown) => type === 'numeric' || type === 'integer'
 
-function numberValue(value: string): FormValue {
+const decimalPattern = /^-?([0-9]+)(?:\.([0-9]+))?$/
+
+// The SDK rounds step calculations to 15 digits, even for safe 16-digit integers.
+function canStep(value: number | null, step: number | null | undefined) {
+    const places = numberText(step ?? 1).split('.')[1]?.length ?? 0
+    return value === null || Math.abs(value) < 10 ** (15 - places)
+}
+
+function losesPrecision(text: string, integer = false) {
+    // Count significant digits even when the stepper displays grouping or a decimal comma.
+    const digits = text.replace(/\D/g, '').replace(/^0+|0+$/g, '')
+    if (!integer && digits.length > 15) {
+        return true
+    }
+
+    const match = decimalPattern.exec(text)
+    if (!match) {
+        return false
+    }
+
+    const number = Number(text)
+    const whole = match[1]!.replace(/^0+/, '') || '0'
+    const fraction = match[2]?.replace(/0+$/, '')
+    const decimal = fraction ? `${whole}.${fraction}` : whole
+
+    return (
+        !Number.isFinite(number) ||
+        (integer && Math.abs(number) > Number.MAX_SAFE_INTEGER) ||
+        numberText(Math.abs(number)) !== decimal
+    )
+}
+
+function numberValue(value: string, integer: boolean): FormValue {
     const text = value.trim()
     if (text === '') {
         return null
     }
-    const number = /^-?[0-9]+(\.[0-9]+)?$/.test(text) ? Number(text) : NaN
-
-    return Number.isFinite(number) ? number : value
+    return decimalPattern.test(text) && !losesPrecision(text, integer)
+        ? Number(text)
+        : value
 }
 
 /** Keeps decimal notation when JavaScript's shortest number spelling uses an exponent. */
-function numberText(value: number): string {
+export function numberText(value: number): string {
     const [coefficient, exponent] = String(value).split('e')
     if (exponent === undefined) {
         return coefficient!
@@ -442,8 +599,12 @@ export function convertTextInputValue(
     if (isNumberType(previous.type) === isNumberType(next.type)) {
         return value
     }
-    if (isNumberType(next.type) && typeof value === 'string') {
-        return numberValue(value)
+    if (
+        isNumberType(next.type) &&
+        !next.hasStateCleanup &&
+        typeof value === 'string'
+    ) {
+        return numberValue(value, next.type === 'integer')
     }
     if (
         !isNumberType(next.type) &&
@@ -456,15 +617,70 @@ export function convertTextInputValue(
     return value
 }
 
-/** A text input in a schema form, bound to the form value `name`. */
-export function TextInputField(props: TextInputFieldProps) {
-    const field = useField(props)
+const positive = (value: unknown) =>
+    typeof value === 'number' && value > 0 ? value : null
 
-    if (isNumberType(props.type) && typeof field.value !== 'string') {
-        return <NumberInputField {...props} field={field} />
+/** A text input in a schema form, bound to the form value `name`. */
+export function TextInputField({
+    slots,
+    ...rawProps
+}: TextInputFieldProps & { slots?: Record<string, ReactNode> }) {
+    const field = useField(rawProps)
+    const wrapper = fieldWrapperSettings(rawProps, slots)
+    const caret = useRef<number | null>(null)
+    useLayoutEffect(() => {
+        if (caret.current === null) return
+
+        const input = document.getElementById(field.id)
+        if (input instanceof HTMLInputElement) {
+            input.focus()
+            input.setSelectionRange(caret.current, caret.current)
+        }
+        caret.current = null
+    }, [field.id, field.value])
+    // A browser expression may work out a value the server treats as no limit or no step.
+    const props = {
+        ...rawProps,
+        step: positive(rawProps.step),
+        maxLength: positive(rawProps.maxLength),
+        minLength: positive(rawProps.minLength),
     }
 
-    return <PlainTextInputField {...props} field={field} />
+    // Without a step, a numeric input takes any decimal, which the SDK's number input would snap.
+    if (
+        isNumberType(props.type) &&
+        !props.hasStateCleanup &&
+        (props.step !== null || props.type === 'integer') &&
+        (field.value === null ||
+            (typeof field.value === 'number' &&
+                canStep(field.value, props.step)))
+    ) {
+        return (
+            <NumberInputField
+                {...props}
+                field={field}
+                wrapper={wrapper}
+                onInputCapture={(event) => {
+                    // The SDK may round the edit before `onValueChange` or skip it when the rounded value hasn't changed.
+                    const input = event.currentTarget
+                    const text = input.value.trim()
+                    const locale =
+                        document.documentElement.lang || navigator.language
+                    if (
+                        !losesPrecision(text) &&
+                        canStep(parseNumber(text, locale), props.step)
+                    )
+                        return
+
+                    event.stopPropagation()
+                    caret.current = input.selectionStart
+                    field.setValue(input.value)
+                }}
+            />
+        )
+    }
+
+    return <PlainTextInputField {...props} field={field} wrapper={wrapper} />
 }
 
 function PlainTextInputField({
@@ -472,19 +688,30 @@ function PlainTextInputField({
     name,
     placeholder,
     helperText,
-    prefix,
-    suffix,
     maxLength,
+    minLength,
+    hasStateCleanup,
+    inputMode,
+    autocapitalize,
+    autocomplete,
+    readOnly,
     minValue: _minValue,
     maxValue: _maxValue,
     step: _step,
     type,
     live: _live,
     ...props
-}: TextInputFieldProps & { field: ReturnType<typeof useField> }) {
+}: TextInputFieldProps & {
+    field: ReturnType<typeof useField>
+    wrapper: FieldWrapperSettings
+}) {
     const commitNumber = () => {
-        if (isNumberType(type) && typeof field.value === 'string') {
-            const value = numberValue(field.value)
+        if (
+            !hasStateCleanup &&
+            isNumberType(type) &&
+            typeof field.value === 'string'
+        ) {
+            const value = numberValue(field.value, type === 'integer')
             if (value !== field.value) {
                 field.commit(value)
             }
@@ -501,10 +728,34 @@ function PlainTextInputField({
             errorId={field.errorId}
             placeholder={placeholder || undefined}
             helperText={helperText ?? undefined}
-            prefix={prefix ?? undefined}
-            suffix={suffix ?? undefined}
-            maxLength={maxLength || undefined}
-            value={typeof field.value === 'string' ? field.value : ''}
+            maxLength={
+                hasStateCleanup || isNumberType(type)
+                    ? undefined
+                    : (maxLength ?? undefined)
+            }
+            minLength={
+                hasStateCleanup || isNumberType(type)
+                    ? undefined
+                    : (minLength ?? undefined)
+            }
+            inputMode={
+                inputMode ??
+                (type === 'numeric'
+                    ? 'decimal'
+                    : type === 'integer'
+                      ? 'numeric'
+                      : undefined)
+            }
+            autocomplete={autocomplete ?? undefined}
+            autocapitalize={autocapitalize ?? undefined}
+            readOnly={readOnly}
+            value={
+                typeof field.value === 'string'
+                    ? field.value
+                    : typeof field.value === 'number' && isNumberType(type)
+                      ? numberText(field.value)
+                      : ''
+            }
             onValueChange={field.setValue}
             onBlur={() => {
                 commitNumber()

@@ -2,4 +2,9 @@ parameters:
     level: max
     paths:
         - src
+        - testing.php
     tmpDir: .phpstan.cache
+    reportIgnoresWithoutComments: true
+
+rules:
+    - Filament\Tests\PHPStan\DirectQueryRule

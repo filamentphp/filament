@@ -32,13 +32,25 @@
                                                 "required": false,
                                                 "disabled": false,
                                                 "live": null,
-                                                "addActionLabel": "Add to rows",
                                                 "addable": true,
                                                 "reorderable": true,
                                                 "addBetween": false,
-                                                "addBetweenActionLabel": "Insert between",
-                                                "addActionAlignment": "start",
-                                                "simple": false
+                                                "addActionAlignment": "center",
+                                                "simple": false,
+                                                "cloneable": false,
+                                                "reorderableWithDragAndDrop": true,
+                                                "reorderableWithButtons": false,
+                                                "minItems": null,
+                                                "maxItems": null,
+                                                "collapsible": false,
+                                                "collapsed": false,
+                                                "itemNumbers": false,
+                                                "itemHeaders": true,
+                                                "truncateItemLabel": true,
+                                                "labelBetweenItems": null,
+                                                "compact": false,
+                                                "addActionLabel": "Add to rows",
+                                                "addBetweenActionLabel": "Insert between"
                                             },
                                             "schema": [
                                                 {
@@ -72,8 +84,7 @@
                                                     "key": "fixed.rows.0",
                                                     "props": {
                                                         "item": "0",
-                                                        "deletable": false,
-                                                        "duplicable": false
+                                                        "deletable": false
                                                     }
                                                 },
                                                 "$any"
@@ -101,10 +112,10 @@
                                                     "props": {
                                                         "item": "0",
                                                         "deletable": true,
-                                                        "duplicable": true
+                                                        "cloneable": true
                                                     },
                                                     "expressions": {
-                                                        "duplicable": {
+                                                        "cloneable": {
                                                             "not": {
                                                                 "eq": [
                                                                     {
@@ -124,10 +135,10 @@
                                                     "props": {
                                                         "item": "1",
                                                         "deletable": false,
-                                                        "duplicable": false
+                                                        "cloneable": false
                                                     },
                                                     "expressions": {
-                                                        "duplicable": {
+                                                        "cloneable": {
                                                             "not": {
                                                                 "eq": [
                                                                     {
@@ -225,7 +236,7 @@
                 "path": "/admin/repeater-operations",
                 "json": {
                     "component": "fixed.rows",
-                    "method": "duplicate",
+                    "method": "clone",
                     "state": {
                         "rows": ["0", "1"],
                         "rows.0.name": "Ada",
@@ -345,7 +356,7 @@
                 "path": "/admin/repeater-operations",
                 "json": {
                     "component": "per_item.rows",
-                    "method": "duplicate",
+                    "method": "clone",
                     "state": {
                         "mode": "",
                         "rows": ["0", "1"],
@@ -401,7 +412,7 @@
                 "path": "/admin/repeater-operations",
                 "json": {
                     "component": "per_item.rows",
-                    "method": "duplicate",
+                    "method": "clone",
                     "state": {
                         "mode": "",
                         "rows": ["0", "1"],

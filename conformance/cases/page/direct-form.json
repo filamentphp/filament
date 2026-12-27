@@ -1,0 +1,254 @@
+{
+    "description": "An ordinary page can submit a form directly, preserving its query and running field validation before the submit handler.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/navigation/join?project=harbour",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "component": "filament/Page",
+                    "props": {
+                        "page": {
+                            "heading": "Join",
+                            "title": "Join",
+                            "methodsUrl": "/navigation/join?project=harbour",
+                            "schema": [
+                                {
+                                    "type": "form",
+                                    "key": "invitation",
+                                    "props": {
+                                        "state": { "code": "" },
+                                        "submitDirectly": true,
+                                        "submitActionLabel": "Save"
+                                    },
+                                    "schema": [
+                                        {
+                                            "type": "text-input",
+                                            "key": "invitation.code",
+                                            "props": {
+                                                "name": "code",
+                                                "required": true,
+                                                "$etc": true
+                                            }
+                                        }
+                                    ]
+                                },
+                                {
+                                    "type": "form",
+                                    "key": "contact",
+                                    "props": {
+                                        "state": {
+                                            "header.note": "Header",
+                                            "code": "",
+                                            "footer.note": "Footer"
+                                        },
+                                        "successNotification": {
+                                            "title": "Sent Header"
+                                        },
+                                        "failureNotification": {
+                                            "title": "Could not send."
+                                        },
+                                        "submitActionLabel": null
+                                    },
+                                    "schema": [
+                                        {
+                                            "type": "slot",
+                                            "key": "contact.header",
+                                            "props": { "slot": "header" },
+                                            "schemaLayout": {
+                                                "alignment": "center"
+                                            },
+                                            "schema": [
+                                                {
+                                                    "type": "text-input",
+                                                    "key": "contact.header.note",
+                                                    "props": {
+                                                        "name": "header.note",
+                                                        "required": true,
+                                                        "$etc": true
+                                                    }
+                                                }
+                                            ]
+                                        },
+                                        {
+                                            "type": "text-input",
+                                            "key": "contact.code",
+                                            "$etc": true
+                                        },
+                                        {
+                                            "type": "slot",
+                                            "key": "contact.footer",
+                                            "props": { "slot": "footer" },
+                                            "schemaLayout": {
+                                                "alignment": "end"
+                                            },
+                                            "schema": [
+                                                {
+                                                    "type": "text-input",
+                                                    "key": "contact.footer.note",
+                                                    "props": {
+                                                        "name": "footer.note",
+                                                        "$etc": true
+                                                    }
+                                                },
+                                                {
+                                                    "type": "button",
+                                                    "key": "contact.footer.cancel",
+                                                    "grow": false,
+                                                    "props": {
+                                                        "url": "/navigation",
+                                                        "$etc": true
+                                                    }
+                                                }
+                                            ]
+                                        },
+                                        {
+                                            "type": "slot",
+                                            "key": "contact.submitAction",
+                                            "props": { "slot": "submitAction" },
+                                            "schema": [
+                                                {
+                                                    "type": "button",
+                                                    "key": "contact.submitAction.submit",
+                                                    "grow": false,
+                                                    "props": {
+                                                        "label": "Send",
+                                                        "submit": true,
+                                                        "disabled": true,
+                                                        "$etc": true
+                                                    },
+                                                    "expressions": {
+                                                        "disabled": {
+                                                            "not": {
+                                                                "filled": {
+                                                                    "state": "code"
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            ]
+                                        }
+                                    ]
+                                },
+                                {
+                                    "type": "form",
+                                    "key": "other",
+                                    "props": {
+                                        "state": { "code": "" },
+                                        "submitDirectly": true,
+                                        "submitActionLabel": null
+                                    },
+                                    "schema": [
+                                        {
+                                            "type": "slot",
+                                            "key": "other.header",
+                                            "props": { "slot": "header" },
+                                            "schemaLayout": {
+                                                "alignment": "end"
+                                            },
+                                            "schema": [
+                                                {
+                                                    "type": "button",
+                                                    "key": "other.header.send",
+                                                    "grow": false,
+                                                    "props": {
+                                                        "submit": "other",
+                                                        "$etc": true
+                                                    }
+                                                }
+                                            ]
+                                        },
+                                        { "type": "text-input", "$etc": true }
+                                    ]
+                                }
+                            ]
+                        },
+                        "$etc": true
+                    },
+                    "$etc": true
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/navigation/join",
+                "json": {
+                    "component": "contact",
+                    "method": "submit",
+                    "state": { "header.note": "", "footer.note": "Changed" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "errors": { "code": "$any", "header.note": "$any" },
+                    "state": { "code": "" }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/navigation/join",
+                "json": {
+                    "component": "invitation",
+                    "method": "submit",
+                    "state": { "code": "harbour" }
+                }
+            },
+            "response": { "status": 404 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "headers": { "X-Filament-Form": "contact" },
+                "path": "/navigation/join",
+                "json": { "code": "no" }
+            },
+            "response": { "status": 404 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "headers": { "X-Filament-Form": "oth%65r" },
+                "path": "/navigation/join",
+                "json": { "code": "no" }
+            },
+            "response": { "status": 302 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "headers": { "X-Filament-Form": "invitation" },
+                "path": "/navigation/join?project=harbour",
+                "json": { "code": "no" }
+            },
+            "response": { "status": 422 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "headers": { "X-Filament-Form": "invitation" },
+                "path": "/navigation/join?project=harbour",
+                "json": { "code": "expired" }
+            },
+            "response": { "status": 422 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "headers": { "X-Filament-Form": "invitation" },
+                "path": "/navigation/join?project=harbour",
+                "json": { "code": "harbour" }
+            },
+            "response": { "status": 302 }
+        }
+    ]
+}

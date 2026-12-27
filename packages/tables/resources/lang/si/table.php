@@ -290,7 +290,7 @@ return [
 
     'selection_indicator' => [
 
-        'selected_count' => 'වාර්තා 1 ක් තෝරා ඇත|වාර්තා :count ක් තෝරා ඇත',
+        'selected_count' => 'වාර්තා :count ක් තෝරා ඇත',
 
         'actions' => [
 

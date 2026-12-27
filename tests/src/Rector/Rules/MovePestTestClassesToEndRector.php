@@ -32,6 +32,9 @@ use Rector\Rector\AbstractRector;
 use Symplify\RuleDocGenerator\ValueObject\CodeSample\CodeSample;
 use Symplify\RuleDocGenerator\ValueObject\RuleDefinition;
 
+/**
+ * @see MovePestTestClassesToEndRectorTest
+ */
 class MovePestTestClassesToEndRector extends AbstractRector
 {
     private const array PEST_REGISTRATION_FUNCTIONS = [

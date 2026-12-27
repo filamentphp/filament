@@ -12,7 +12,7 @@ enum Platform
 
     case Other;
 
-    public static function detect(): Platform
+    public static function detect(): self
     {
         $userAgent = request()->userAgent();
 

@@ -1,0 +1,20 @@
+{
+    "label": "Delete",
+    "heading": "Delete project",
+    "color": "danger",
+    "notification": "Deleted",
+    "failure": "The record could not be deleted.",
+    "missing": "This record is no longer available.",
+    "cases": [
+        {
+            "path": "/app/north/projects/11",
+            "redirect": "/app/north/projects",
+            "remaining": [12, 13]
+        },
+        {
+            "path": "/app/south/projects/12",
+            "redirect": "/app/south/projects",
+            "remaining": [13]
+        }
+    ]
+}

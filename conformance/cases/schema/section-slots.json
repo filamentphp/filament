@@ -1,5 +1,5 @@
 {
-    "description": "Named section schemas use the normal traversal for state, keys, callbacks, validation, hooks, methods and partial renders, including repeated items and custom components. Hidden owners never evaluate dynamic slots. Header and footer children with matching names remain independent.",
+    "description": "Named section schemas use the normal traversal for state, keys, callbacks, validation, hooks, methods and partial renders, including repeated items and custom components. Hidden owners never evaluate dynamic slots. Header and footer children with matching names remain independent. Actions in aligned slots read the current item's draft.",
     "steps": [
         {
             "request": {
@@ -22,13 +22,13 @@
                                     "props": {
                                         "$etc": true,
                                         "state": {
-                                            "billing.header.note": "Header",
-                                            "billing.header.echo": "",
+                                            "billing.afterHeader.note": "Header",
+                                            "billing.afterHeader.echo": "",
                                             "billing.footer.note": "Footer",
                                             "billing.mode": "monthly",
                                             "event": "",
                                             "rows": ["i1"],
-                                            "rows.i1.header.note": "Row",
+                                            "rows.i1.afterHeader.note": "Row",
                                             "rows.i1.label": "First"
                                         }
                                     },
@@ -39,32 +39,34 @@
                                             "schema": [
                                                 {
                                                     "type": "slot",
-                                                    "key": "slots.billing.header",
+                                                    "key": "slots.billing.afterHeader",
                                                     "props": {
-                                                        "slot": "header"
+                                                        "slot": "afterHeader"
                                                     },
-                                                    "schemaColumns": 2,
+                                                    "schemaLayout": {
+                                                        "columns": { "lg": 2 }
+                                                    },
                                                     "schema": [
                                                         {
                                                             "$etc": true,
-                                                            "key": "slots.billing.header.note",
+                                                            "key": "slots.billing.afterHeader.note",
                                                             "props": {
                                                                 "$etc": true,
-                                                                "name": "billing.header.note"
+                                                                "name": "billing.afterHeader.note"
                                                             }
                                                         },
                                                         {
                                                             "$etc": true,
-                                                            "key": "slots.billing.header.echo"
+                                                            "key": "slots.billing.afterHeader.echo"
                                                         },
                                                         {
                                                             "type": "tool",
-                                                            "key": "slots.billing.header.tool",
+                                                            "key": "slots.billing.afterHeader.tool",
                                                             "props": {}
                                                         },
                                                         {
                                                             "type": "text",
-                                                            "key": "slots.billing.header.status",
+                                                            "key": "slots.billing.afterHeader.status",
                                                             "props": {
                                                                 "content": "Plan: monthly",
                                                                 "color": "gray",
@@ -118,11 +120,29 @@
                                                             "schema": [
                                                                 {
                                                                     "$etc": true,
-                                                                    "key": "slots.rows.i1.card.header"
+                                                                    "key": "slots.rows.i1.card.afterHeader",
+                                                                    "schemaLayout": {
+                                                                        "alignment": "start"
+                                                                    },
+                                                                    "schema": [
+                                                                        "$any",
+                                                                        "$any",
+                                                                        {
+                                                                            "$etc": true,
+                                                                            "key": "slots.rows.i1.card.afterHeader.save",
+                                                                            "props": {
+                                                                                "$etc": true,
+                                                                                "submit": true
+                                                                            }
+                                                                        }
+                                                                    ]
                                                                 },
                                                                 {
                                                                     "type": "slot",
                                                                     "key": "slots.rows.i1.card.footer",
+                                                                    "schemaLayout": {
+                                                                        "alignment": "between"
+                                                                    },
                                                                     "props": {
                                                                         "slot": "footer"
                                                                     },
@@ -136,6 +156,11 @@
                                                                                 "weight": null,
                                                                                 "badge": false
                                                                             }
+                                                                        },
+                                                                        {
+                                                                            "$etc": true,
+                                                                            "type": "action-group",
+                                                                            "key": "slots.rows.i1.card.footer.tools"
                                                                         }
                                                                     ]
                                                                 },
@@ -162,6 +187,9 @@
                                                 {
                                                     "type": "slot",
                                                     "key": "slots.custom.header",
+                                                    "schemaLayout": {
+                                                        "alignment": "center"
+                                                    },
                                                     "props": {
                                                         "slot": "header"
                                                     },
@@ -197,11 +225,11 @@
                 "method": "POST",
                 "path": "/admin/section-slots",
                 "json": {
-                    "component": "slots.billing.header.tool",
+                    "component": "slots.billing.afterHeader.tool",
                     "method": "peek",
                     "state": {
                         "billing.mode": "monthly",
-                        "billing.header.note": "A",
+                        "billing.afterHeader.note": "A",
                         "billing.footer.note": "B"
                     }
                 }
@@ -217,7 +245,7 @@
                     "method": "peek",
                     "state": {
                         "billing.mode": "monthly",
-                        "billing.header.note": "A",
+                        "billing.afterHeader.note": "A",
                         "billing.footer.note": "B"
                     }
                 }
@@ -229,16 +257,32 @@
                 "method": "POST",
                 "path": "/admin/section-slots",
                 "json": {
-                    "component": "slots.rows.r2.card.header.tool",
+                    "component": "slots.rows.r2.card.afterHeader.tool",
                     "method": "peek",
                     "state": {
                         "rows": ["r1", "r2"],
-                        "rows.r1.header.note": "One",
-                        "rows.r2.header.note": "Two"
+                        "rows.r1.afterHeader.note": "One",
+                        "rows.r2.afterHeader.note": "Two"
                     }
                 }
             },
             "response": { "status": 200, "json": { "result": "Two" } }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/section-slots",
+                "json": {
+                    "component": "slots.rows.r1.card.footer.tools.inspect",
+                    "method": "action",
+                    "state": {
+                        "rows": ["r2", "r1"],
+                        "rows.r2.label": "Other draft",
+                        "rows.r1.label": "Edited"
+                    }
+                }
+            },
+            "response": { "status": 200, "json": { "result": "Edited" } }
         },
         {
             "request": {
@@ -260,7 +304,7 @@
                     "method": "submit",
                     "state": {
                         "billing.mode": "monthly",
-                        "billing.header.note": "",
+                        "billing.afterHeader.note": "",
                         "billing.footer.note": ""
                     }
                 }
@@ -270,11 +314,11 @@
                 "json": {
                     "result": null,
                     "errors": {
-                        "billing.header.note": "$any",
+                        "billing.afterHeader.note": "$any",
                         "billing.footer.note": "$any"
                     },
                     "state": {
-                        "billing.header.echo": "",
+                        "billing.afterHeader.echo": "",
                         "event": "",
                         "rows": []
                     }
@@ -288,12 +332,12 @@
                 "json": {
                     "component": "slots",
                     "method": "afterStateUpdated",
-                    "updated": ["billing.header.note"],
-                    "old": { "billing.header.note": "Header" },
+                    "updated": ["billing.afterHeader.note"],
+                    "old": { "billing.afterHeader.note": "Header" },
                     "state": {
                         "billing.mode": "monthly",
-                        "billing.header.note": "Changed",
-                        "billing.header.echo": "",
+                        "billing.afterHeader.note": "Changed",
+                        "billing.afterHeader.echo": "",
                         "billing.footer.note": "Footer",
                         "event": ""
                     }
@@ -304,17 +348,17 @@
                 "json": {
                     "result": null,
                     "state": {
-                        "billing.header.echo": "Seen Changed",
+                        "billing.afterHeader.echo": "Seen Changed",
                         "event": "Seen Changed",
                         "rows": []
                     },
                     "nodes": {
-                        "slots.billing.header.note": {
+                        "slots.billing.afterHeader.note": {
                             "$etc": true,
-                            "key": "slots.billing.header.note",
+                            "key": "slots.billing.afterHeader.note",
                             "props": {
                                 "$etc": true,
-                                "name": "billing.header.note"
+                                "name": "billing.afterHeader.note"
                             }
                         }
                     }
@@ -331,7 +375,7 @@
                     "updated": ["billing.mode"],
                     "state": {
                         "billing.mode": "empty",
-                        "billing.header.note": "Removed",
+                        "billing.afterHeader.note": "Removed",
                         "billing.footer.note": "Kept"
                     }
                 }
@@ -342,11 +386,11 @@
                     "$etc": true,
                     "result": null,
                     "nodes": {
-                        "slots.billing.header": {
+                        "slots.billing.afterHeader": {
                             "type": "slot",
-                            "key": "slots.billing.header",
-                            "props": { "slot": "header" },
-                            "schemaColumns": 2
+                            "key": "slots.billing.afterHeader",
+                            "props": { "slot": "afterHeader" },
+                            "schemaLayout": { "columns": { "lg": 2 } }
                         }
                     }
                 }
@@ -357,11 +401,11 @@
                 "method": "POST",
                 "path": "/admin/section-slots",
                 "json": {
-                    "component": "slots.billing.header.tool",
+                    "component": "slots.billing.afterHeader.tool",
                     "method": "peek",
                     "state": {
                         "billing.mode": "empty",
-                        "billing.header.note": "Removed"
+                        "billing.afterHeader.note": "Removed"
                     }
                 }
             },
@@ -376,7 +420,7 @@
                     "method": "submit",
                     "state": {
                         "billing.mode": "empty",
-                        "billing.header.note": "Removed",
+                        "billing.afterHeader.note": "Removed",
                         "billing.footer.note": "Kept",
                         "event": "Unchanged",
                         "rows": []

@@ -10,11 +10,11 @@ return [
 
         'filter' => [
 
-            'label' => 'Filter',
+            'label' => '篩選',
 
             'modal' => [
 
-                'heading' => 'Filter',
+                'heading' => '篩選',
 
                 'actions' => [
 

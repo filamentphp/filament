@@ -1,19 +1,14 @@
 import { createContext } from 'react'
 
 import type { FormValue, MethodResponse } from '../core/contract'
-import { MethodError } from './method-error'
+import { xsrfToken } from '../core/xsrf'
+import type { WriteRequest } from './form-updates'
+import { isMethodResponse, MethodError } from './method-error'
+import { sendNotification } from './notification-queue'
 
 /** The page's `methodsUrl`, which runs its components' methods. */
 export const MethodsUrlContext = createContext<string | null>(null)
-
-/** The CSRF token that the server sets in the `XSRF-TOKEN` cookie, as Inertia sends it. */
-function xsrfToken(): string | undefined {
-    const cookie = document.cookie
-        .split('; ')
-        .find((entry) => entry.startsWith('XSRF-TOKEN='))
-
-    return cookie && decodeURIComponent(cookie.slice('XSRF-TOKEN='.length))
-}
+export const EmbeddedSchemaContext = createContext<string | null>(null)
 
 /**
  * Runs a component's method on the server. It posts the values of the form
@@ -24,8 +19,12 @@ function xsrfToken(): string | undefined {
  */
 export async function callMethod<Result>(
     methodsUrl: string | null,
-    body: {
+    body: Pick<
+        WriteRequest,
+        'editBaseline' | 'resolutions' | 'loadedSchemas'
+    > & {
         component: string
+        form?: string
         method: string
         arguments: Record<string, unknown>
         state: Record<string, FormValue>
@@ -35,29 +34,71 @@ export async function callMethod<Result>(
         old?: Record<string, FormValue>
     },
     signal?: AbortSignal,
+    redirect: RequestRedirect = [
+        'filament:authorizeForm',
+        'filament:refreshForm',
+        'filament:refresh',
+        'filament:load',
+        'getRecords',
+        'getTimeline',
+        'getDiscussions',
+        'readSurface',
+    ].includes(body.method)
+        ? 'manual'
+        : 'follow',
+    { keepalive = false }: Pick<RequestInit, 'keepalive'> = {},
 ): Promise<MethodResponse<Result>> {
     if (methodsUrl === null) {
         throw new Error('Filament components with methods must be on a page.')
     }
 
+    // An abort before dispatch is a cancellation. Once sent, a missing
+    // response cannot tell a writing caller whether the server committed.
+    signal?.throwIfAborted()
     const token = xsrfToken()
     const response = await fetch(methodsUrl, {
         method: 'POST',
+        keepalive,
         signal,
+        redirect,
         headers: {
             Accept: 'application/json',
             'Content-Type': 'application/json',
             ...(token && { 'X-XSRF-TOKEN': token }),
         },
         body: JSON.stringify(body),
+    }).catch(() => {
+        throw new MethodError('The server did not respond.', 0)
     })
 
     if (!response.ok) {
+        const validation =
+            response.status === 422
+                ? await response.json().catch(() => null)
+                : null
         throw new MethodError(
             `Filament couldn't run the method \`${body.method}\`: ${response.status}`,
             response.status,
+            {
+                errors: validation?.errors,
+                csrfTokenMismatch:
+                    response.status === 403 &&
+                    response.headers.get('X-CSRF-Error') === 'token-mismatch',
+                operationRefused:
+                    response.headers
+                        .get('X-Filament-Edit-Refusal')
+                        ?.toLowerCase() === 'operation',
+                redirected: response.type === 'opaqueredirect',
+            },
         )
     }
 
-    return (await response.json()) as MethodResponse<Result>
+    const data = await response.json().catch(() => null)
+    if (!isMethodResponse(data)) {
+        throw new MethodError('The server response was incomplete.', 0)
+    }
+
+    signal?.throwIfAborted()
+    data.notifications?.forEach(sendNotification)
+    return data as MethodResponse<Result>
 }

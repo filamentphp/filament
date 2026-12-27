@@ -1,16 +1,31 @@
-//! Settings and props shared by fields and schema components.
+//! Settings and props shared by fields, entries and other schema components.
 
 mod prop;
 
+use std::collections::BTreeMap;
+
+use laravel::str::Str;
 use serde::Serialize;
-use serde_json::{Map, Value};
+use serde_json::{Map, Number, Value};
 
 use crate::Context;
+use crate::forms::FormState;
 
 pub use prop::Prop;
 
+pub(crate) fn browser_number(value: Value) -> Value {
+    const MAX_SAFE_INTEGER: u128 = 9_007_199_254_740_991;
+    if let Some(integer) = value.as_number().and_then(Number::as_i128)
+        && integer.unsigned_abs() > MAX_SAFE_INTEGER
+    {
+        // JavaScript would round the number. Keep the original integer for callbacks.
+        return Value::String(integer.to_string());
+    }
+    value
+}
+
 /// The props a React component receives, returned by
-/// [`Field::props`](crate::forms::Field::props) or [`CustomComponent::props`](crate::schema::CustomComponent::props): plain values, and settings whose
+/// [`Field::props`](crate::forms::Field::props) or [`CustomComponent::props`](crate::schemas::CustomComponent::props): plain values, and settings whose
 /// [`Expression`](crate::expression::Expression) the browser follows as the user changes the form.
 ///
 /// ```no_run
@@ -46,8 +61,10 @@ impl Props {
     /// Panics when `value` doesn't serialize to JSON.
     #[must_use]
     pub fn insert(mut self, name: impl Into<String>, value: impl Serialize) -> Self {
+        let name = name.into();
+        self.expressions.remove(&name);
         self.values.insert(
-            name.into(),
+            name,
             serde_json::to_value(value).expect("a prop serializes to JSON"),
         );
         self
@@ -99,7 +116,7 @@ impl Props {
     /// Panics when `value` doesn't serialize to JSON.
     #[must_use]
     pub fn resolved<T: Clone + Send + 'static>(
-        mut self,
+        self,
         name: impl Into<String>,
         value: impl Serialize,
         setting: &Prop<T>,
@@ -107,15 +124,18 @@ impl Props {
     ) -> Self {
         let name = name.into();
 
-        if let Some(expression) = setting.expression_at(context.container_levels()) {
-            self.expressions.insert(name.clone(), expression);
-        }
-
-        self.insert(name, value)
+        let Some(expression) = setting.expression_at(context.container_levels()) else {
+            return self.insert(name, value);
+        };
+        let mut props = self.insert(name.clone(), value);
+        props.expressions.insert(name, expression);
+        props
     }
 
     /// Adds every prop of `other`, replacing those with the same names.
     pub(crate) fn extend(&mut self, other: Self) {
+        self.expressions
+            .retain(|name, _| !other.values.contains_key(name));
         self.values.extend(other.values);
         self.expressions.extend(other.expressions);
     }
@@ -130,7 +150,7 @@ impl From<Map<String, Value>> for Props {
     }
 }
 
-/// What a custom component's [`props()`](crate::schema::CustomComponent::props) closure
+/// What a custom component's [`props()`](crate::schemas::CustomComponent::props) closure
 /// returns: [`Props`], so the browser follows their expressions, or any value that serializes to
 /// a JSON object, such as a struct, or to `null`, such as `()`, for none.
 pub trait IntoProps {
@@ -161,4 +181,73 @@ impl<T: Serialize> IntoProps for T {
             ))),
         }
     }
+}
+
+/// HTML attributes as the frontend receives them, from `extra_attributes()` and its merging
+/// variant, in order: a later value replaces an earlier one, except `class`, which joins it,
+/// `null` or `false` removes the attribute, `true` adds it without a value, and other values
+/// become text.
+pub(crate) async fn attributes(
+    registrations: &[Prop<BTreeMap<String, Value>>],
+    id: Option<&Prop<String>>,
+    context: &Context,
+    state: &FormState,
+) -> laravel::Result<Map<String, Value>> {
+    let mut attributes = Map::new();
+
+    for registration in registrations {
+        for (name, value) in registration.resolve_in(context, state).await? {
+            let value = match value {
+                Value::Null | Value::Bool(false) => {
+                    attributes.remove(&name);
+                    continue;
+                }
+                Value::Bool(true) => Value::Bool(true),
+                Value::String(text) => Value::String(text),
+                Value::Number(number) => Value::String(number.to_string()),
+                Value::Array(_) | Value::Object(_) => {
+                    return Err(laravel::Error::msg(format!(
+                        "the attribute `{name}` must be text, a number or a boolean"
+                    )));
+                }
+            };
+            let value = match (attributes.get(&name), value) {
+                (Some(Value::String(class)), Value::String(value)) if name == "class" => {
+                    Value::String(format!("{class} {value}"))
+                }
+                (_, value) => value,
+            };
+            attributes.insert(name, value);
+        }
+    }
+
+    if let Some(id) = id {
+        let mut id = id.resolve_in(context, state).await?;
+        id.retain(|character| {
+            !matches!(
+                character,
+                '\0'..=' ' | '\x7f' | '<' | '>' | '"' | '\'' | '`'
+            )
+        });
+        if !id.is_empty() {
+            attributes.insert("id".to_owned(), Value::String(id));
+        }
+    }
+
+    Ok(attributes)
+}
+
+/// `text`, or `None` when it's empty, so the frontend gets `null` as it does for an unset text.
+#[must_use]
+pub(crate) fn non_empty(text: String) -> Option<String> {
+    Some(text).filter(|text| !text.is_empty())
+}
+
+/// The label of a field or entry without one: the name after its last `.`, in kebab case as
+/// `Str::kebab()` makes it, with `-` and `_` as spaces and the first letter uppercased. So
+/// `owner_id` becomes "Owner id" and `siteName` becomes "Site name".
+pub(crate) fn default_label(name: &str) -> String {
+    let name = name.rsplit('.').next().unwrap_or(name);
+
+    name.kebab().replace(['-', '_'], " ").upper_first()
 }

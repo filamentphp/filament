@@ -1,0 +1,133 @@
+{
+    "description": "Empty states work alone, follow the form's values and render custom components and authorized actions in their footer.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/empty-states",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "type": "empty-state",
+                                    "props": {
+                                        "heading": "No results",
+                                        "description": null
+                                    }
+                                },
+                                {
+                                    "type": "empty-state",
+                                    "key": "members",
+                                    "props": {
+                                        "heading": {
+                                            "html": "No <strong>members</strong> yet",
+                                            "plain": "No members yet"
+                                        },
+                                        "headingLevel": "h3",
+                                        "description": {
+                                            "html": "Invite a <em>teammate</em>.",
+                                            "plain": "Invite a teammate."
+                                        },
+                                        "icon": "heroicon-o-users",
+                                        "iconColor": "indigo",
+                                        "iconSize": "md",
+                                        "compact": true,
+                                        "contained": false
+                                    },
+                                    "schema": [
+                                        {
+                                            "type": "slot",
+                                            "key": "members.footer",
+                                            "props": { "slot": "footer" },
+                                            "schema": [
+                                                { "type": "help", "props": {} },
+                                                {
+                                                    "$etc": true,
+                                                    "type": "button",
+                                                    "key": "members.footer.invite"
+                                                },
+                                                {
+                                                    "$etc": true,
+                                                    "hidden": true,
+                                                    "key": "members.footer.import"
+                                                }
+                                            ]
+                                        }
+                                    ]
+                                },
+                                {
+                                    "$etc": true,
+                                    "key": "search",
+                                    "schema": [
+                                        { "$etc": true },
+                                        {
+                                            "type": "empty-state",
+                                            "props": {
+                                                "heading": "No matches",
+                                                "description": "Search: Ada",
+                                                "compact": true
+                                            },
+                                            "expressions": {
+                                                "heading": {
+                                                    "if": [
+                                                        {
+                                                            "filled": {
+                                                                "state": "query"
+                                                            }
+                                                        },
+                                                        {
+                                                            "value": "No matches"
+                                                        },
+                                                        { "value": "No users" }
+                                                    ]
+                                                },
+                                                "compact": {
+                                                    "filled": {
+                                                        "state": "query"
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/empty-states",
+                "json": {
+                    "component": "members.footer.invite",
+                    "method": "action"
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": { "$etc": true, "result": "Invited" }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/empty-states",
+                "json": {
+                    "component": "members.footer.import",
+                    "method": "action"
+                }
+            },
+            "response": { "status": 404 }
+        }
+    ]
+}

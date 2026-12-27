@@ -8,4 +8,4 @@ import (
 
 var Post = factory.New(func(fake *factory.Faker) models.Post {
 	return models.Post{Title: fake.Sentence()}
-}).For("user", User)
+}).For(User, "user")

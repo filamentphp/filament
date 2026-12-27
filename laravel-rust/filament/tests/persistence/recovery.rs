@@ -2,9 +2,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use filament::forms::{Form, Repeater, TextInput};
-use filament::persistence::{ModelPersistence, Relationship};
-use filament::schema::{Component, Section};
-use filament::{Context, Page, Panel};
+use filament::persistence::ModelPersistence;
+use filament::schemas::{Component, Section};
+use filament::{Context, Page, Panel, Subject};
 use laravel::model::UpdateBuilder;
 use laravel::testing::prelude::*;
 use serde_json::Value;
@@ -91,18 +91,18 @@ fn owned_fields(details: ModelPersistence<Details>) -> Vec<Component> {
         TextInput::new(Article::title).into(),
         Repeater::new("notes")
             .relationship(Article::notes)
-            .schema([
-                Component::from(TextInput::new(Note::body)),
+            .schema((
+                TextInput::new(Note::body),
                 Section::new("")
                     .state_path("annotation")
                     .relationship(Note::annotation)
-                    .schema([TextInput::new(Annotation::content)])
-                    .into(),
-            ])
+                    .schema([TextInput::new(Annotation::content)]),
+            ))
             .into(),
         Section::new("")
             .state_path("details")
-            .relationship(Relationship::new(Article::details).persistence(details))
+            .relationship(Article::details)
+            .relationship_persistence(details)
             .schema([TextInput::new(Details::summary)])
             .into(),
     ]
@@ -191,23 +191,21 @@ async fn late_database_and_custom_save_failures_roll_back_the_whole_tree_and_all
                 },
             )
         };
-        let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([
-            Form::new("edit")
-                .persistence(
-                    mapping()
-                        .record_using(move |_| {
-                            let selected = editing.load(Ordering::SeqCst);
-                            async move { Article::find_or_fail(selected).await }
-                        })
-                        .after_save(move |_| {
-                            continuation.fetch_add(1, Ordering::SeqCst);
-                            async { Ok(()) }
-                        }),
-                )
-                .schema(owned_fields(details)),
-        ])])])
-        .with_migrations(migrations())
-        .create();
+        let app =
+            common::configure([Panel::new("admin").pages([Page::new("settings").content([
+                Form::new("edit")
+                    .subject(Subject::of::<Article>().resolve_using(move |_| {
+                        let selected = editing.load(Ordering::SeqCst);
+                        async move { Article::find_or_fail(selected).await }
+                    }))
+                    .persistence(mapping().after_save(move |_| {
+                        continuation.fetch_add(1, Ordering::SeqCst);
+                        async { Ok(()) }
+                    }))
+                    .schema(owned_fields(details)),
+            ])])])
+            .with_migrations(migrations())
+            .create();
         app.scope(async || {
             let tree = seed_tree("Original").await;
             selected.store(tree.article.id, Ordering::SeqCst);
@@ -216,14 +214,15 @@ async fn late_database_and_custom_save_failures_roll_back_the_whole_tree_and_all
                 "notes.keep._record": tree.notes[0].0.id, "notes.keep.body": "Updated", "notes.keep.annotation.content": "Updated",
                 "notes.new.body": "Created", "notes.new.annotation.content": "Created"
             });
-            let response = app.post(METHODS).json(common::submit_to("edit", state.clone())).await;
+            let request = common::submit_to("edit", state);
+            let response = app.post(METHODS).json(request.clone()).await;
             response.assert_status(500);
             assert!(response.json().get("submitted").is_none());
             assert_eq!(after_save.load(Ordering::SeqCst), 0);
             assert_tree(&tree).await;
             assert_counts(1, 2).await;
             failing.store(false, Ordering::SeqCst);
-            app.post(METHODS).json(common::submit_to("edit", state)).await.assert_submitted();
+            app.post(METHODS).json(request).await.assert_submitted();
             assert_eq!(after_save.load(Ordering::SeqCst), 1);
             assert_counts(1, 2).await;
             let article = Article::find_or_fail(tree.article.id).await.expect("updated article");
@@ -247,19 +246,16 @@ async fn a_reused_persistent_form_rejects_stale_related_selectors_after_switchin
     let editing = Arc::clone(&selected);
     let after_save = Arc::new(AtomicU64::new(0));
     let continuation = Arc::clone(&after_save);
-    let app = common::configure([Panel::new("admin").pages([Page::new("settings").schema([
+    let app = common::configure([Panel::new("admin").pages([Page::new("settings").content([
         Form::new("edit")
-            .persistence(
-                mapping()
-                    .record_using(move |_| {
-                        let selected = editing.load(Ordering::SeqCst);
-                        async move { Article::find_or_fail(selected).await }
-                    })
-                    .after_save(move |_| {
-                        continuation.fetch_add(1, Ordering::SeqCst);
-                        async { Ok(()) }
-                    }),
-            )
+            .subject(Subject::of::<Article>().resolve_using(move |_| {
+                let selected = editing.load(Ordering::SeqCst);
+                async move { Article::find_or_fail(selected).await }
+            }))
+            .persistence(mapping().after_save(move |_| {
+                continuation.fetch_add(1, Ordering::SeqCst);
+                async { Ok(()) }
+            }))
             .schema(owned_fields(ModelPersistence::new())),
     ])])])
     .with_migrations(migrations())

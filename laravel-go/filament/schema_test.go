@@ -5,17 +5,21 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
 )
 
 func TestASectionHoldsComponents(t *testing.T) {
 	client := newPage(t,
-		filament.NewSection("Welcome").
+		schemas.NewSection("Welcome").
 			Description("Start here.").
-			Schema([]filament.Component{filament.NewText("Hello.")}),
-		filament.NewSection("Empty"),
+			Schema([]string{"Hello."}),
+		schemas.NewSection("Empty"),
 	)
 
 	client.Get(editPage).AssertOK().AssertProp("page.schema", []map[string]any{
@@ -29,6 +33,33 @@ func TestASectionHoldsComponents(t *testing.T) {
 	})
 }
 
+func TestSchemasAndUnorderedListsKeepLiteralTextSeparateFromHTML(t *testing.T) {
+	const label = "<strong>A &amp; B</strong>"
+	items := []string{label, "0"}
+	formatted := []filament.HTMLString{label}
+	content := map[string]string{"html": label, "plain": "A & B"}
+	client := newPage(t,
+		newCard().Schema(func(*filament.Context) ([]string, error) { return []string{"0", label}, nil }),
+		schemas.NewUnorderedList(items),
+		schemas.NewUnorderedList(func(*filament.Context) ([]filament.HTMLString, error) {
+			return []filament.HTMLString{label}, nil
+		}),
+		schemas.NewSection("Details").Schema(filament.NewSchema().Components(formatted)).
+			Footer(filament.End(filament.HTMLString(label))),
+	)
+	items[0], formatted[0] = "Changed", "Changed"
+
+	client.Get(editPage).AssertOK().
+		AssertProp("page.schema.0.schema.0.props.content", "0").
+		AssertProp("page.schema.0.schema.1.props.content", label).
+		AssertProp("page.schema.1.schema.0.props.content", label).
+		AssertProp("page.schema.1.schema.1.props.content", "0").
+		AssertProp("page.schema.2.schema.0.props.content", content).
+		AssertProp("page.schema.3.schema.0.schemaLayout.alignment", "end").
+		AssertProp("page.schema.3.schema.0.schema.0.props.content", content).
+		AssertProp("page.schema.3.schema.1.props.content", content)
+}
+
 func TestDynamicSlotsDoNotRepeatAncestorVisibilityCallbacksPerItem(t *testing.T) {
 	counts := []int{}
 	for _, count := range []int{1, 100} {
@@ -37,15 +68,15 @@ func TestDynamicSlotsDoNotRepeatAncestorVisibilityCallbacksPerItem(t *testing.T)
 		for index := range count {
 			rows[fmt.Sprintf("r%d", index)] = map[string]any{"label": "Row"}
 		}
-		client := newPage(t, filament.NewForm("form").
+		client := newPage(t, forms.NewForm("form").
 			FillUsing(func(*filament.Context) (any, error) { return map[string]any{"rows": rows}, nil }).
 			Schema([]filament.Component{
-				filament.NewSection("Outer").
+				schemas.NewSection("Outer").
 					Hidden(func(*filament.Context) (bool, error) { calls++; return false, nil }).
-					Schema([]filament.Component{filament.NewRepeater("rows").Schema([]filament.Component{
-						filament.NewSection("Row").Header(func(*filament.Context) ([]filament.Component, error) {
-							return []filament.Component{filament.NewText("Summary")}, nil
-						}).Schema([]filament.Component{filament.NewTextInput("label")}),
+					Schema([]filament.Component{forms.NewRepeater("rows").DefaultItems(0).Schema([]filament.Component{
+						schemas.NewSection("Row").AfterHeader(func(*filament.Context) ([]filament.Component, error) {
+							return []filament.Component{schemas.NewText("Summary")}, nil
+						}).Schema([]filament.Component{forms.NewTextInput("label")}),
 					})}),
 			}))
 		client.Get(editPage).AssertOK()
@@ -127,32 +158,32 @@ func (*greetingCard) Render(ctx *filament.Context) (filament.Node, error) {
 }
 
 func TestAFormsOwnExpressionReadsARepeaterAsItsItemKeys(t *testing.T) {
-	client := newPage(t, filament.NewForm("form").
+	client := newPage(t, forms.NewForm("form").
 		FillUsing(func(*filament.Context) (any, error) {
 			return map[string]any{"members": map[string]any{"k1": map[string]any{}}}, nil
 		}).
 		SubmitActionLabel(filament.When(filament.State("members").IsIn("k1"), "Save k1", "Save")).
-		Schema([]filament.Component{filament.NewRepeater("members")}))
+		Schema([]filament.Component{forms.NewRepeater("members").DefaultItems(0)}))
 
 	client.Get(editPage).AssertProp("page.schema.0.props.submitActionLabel", "Save k1")
 }
 
 func TestLayoutAndButtonLabelsCanComeFromCallbacks(t *testing.T) {
 	plan := func(ctx *filament.Context) string { return ctx.String("plan") }
-	client := newPage(t, filament.NewForm("form").
+	client := newPage(t, forms.NewForm("form").
 		FillUsing(func(*filament.Context) (any, error) {
 			return map[string]any{"plan": "pro", "members": []any{map[string]any{}}}, nil
 		}).
 		SubmitActionLabel(func(ctx *filament.Context) (string, error) { return "Save " + plan(ctx), nil }).
 		Schema([]filament.Component{
-			filament.NewTextInput("plan").Live(true),
-			filament.NewSection("Plan").
+			forms.NewTextInput("plan").Live(true),
+			schemas.NewSection("Plan").
 				Heading(func(ctx *filament.Context) (string, error) { return "The " + plan(ctx) + " plan", nil }).
 				Description(func(*filament.Context) (string, error) { return "", nil }).
-				Schema([]filament.Component{filament.NewText("").Content(func(ctx *filament.Context) (string, error) {
+				Schema([]filament.Component{schemas.NewText(func(ctx *filament.Context) (string, error) {
 					return "You're on " + plan(ctx) + ".", nil
 				})}),
-			filament.NewRepeater("members").Schema([]filament.Component{filament.NewTextInput("name")}).AddActionLabel(func(ctx *filament.Context) (string, error) {
+			forms.NewRepeater("members").DefaultItems(0).Schema([]filament.Component{forms.NewTextInput("name")}).AddActionLabel(func(ctx *filament.Context) (string, error) {
 				items, _ := ctx.Get("members").(filament.Items)
 
 				return fmt.Sprintf("Add member %d", len(items)+1), nil
@@ -177,9 +208,9 @@ func TestCustomComponentsRender(t *testing.T) {
 		badge{label: "New"},
 		newCard().Schema([]filament.Component{badge{label: "Inside"}}),
 		greeting{},
-		filament.NewForm("form").
+		forms.NewForm("form").
 			FillUsing(func(*filament.Context) (any, error) { return map[string]any{"name": "Dan"}, nil }).
-			Schema([]filament.Component{filament.NewTextInput("name"), greeting{}, newGreetingCard().Schema([]filament.Component{greeting{}})}),
+			Schema([]filament.Component{forms.NewTextInput("name"), greeting{}, newGreetingCard().Schema([]filament.Component{greeting{}})}),
 		divider{},
 	)
 
@@ -203,12 +234,36 @@ func TestCustomComponentsRender(t *testing.T) {
 		AssertProp("page.schema.4", map[string]any{"type": "divider", "props": map[string]any{}})
 }
 
+func TestCustomComponentsKeepTheirOwnDisabledPropsAndExpressions(t *testing.T) {
+	type customBadge struct {
+		filament.ComponentBase[*customBadge]
+		tagBadge
+	}
+	badge := func(disabled any) *customBadge {
+		component := &customBadge{tagBadge: tagBadge{props: map[string]any{"disabled": disabled}}}
+		component.ComponentBase = filament.NewComponentBase(component)
+
+		return component
+	}
+	client := newPage(t, forms.NewForm("form").Schema([]filament.Component{
+		forms.NewTextInput("status"),
+		badge(true),
+		schemas.NewSection("Locked").Disabled(true).Schema([]filament.Component{
+			badge(filament.NewProp[bool](filament.State("status").Is("archived"))),
+		}),
+	}))
+	client.Get(editPage).AssertOK().
+		AssertProp("page.schema.0.schema.1.props.disabled", true).
+		AssertProp("page.schema.0.schema.2.schema.0.props.disabled", false).
+		AssertProp("page.schema.0.schema.2.schema.0.expressions.disabled.eq.0.state", "status")
+}
+
 func TestTheFormSetsACustomComponentsKeyAndWhetherItsHiddenAroundItsTypeAndProps(t *testing.T) {
 	var submitted map[string]any
 
 	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filament.Component{
-		newCard().Key("shown").Schema([]filament.Component{filament.NewTextInput("name").Required(true)}),
-		newCard().Key("gone").Hidden(true).Schema([]filament.Component{filament.NewTextInput("secret").Required(true)}),
+		newCard().Key("shown").Schema([]filament.Component{forms.NewTextInput("name").Required(true)}),
+		newCard().Key("gone").Hidden(true).Schema([]filament.Component{forms.NewTextInput("secret").Required(true)}),
 	}))
 
 	client.Get(editPage).AssertOK().
@@ -224,10 +279,10 @@ func TestTheFormSetsACustomComponentsKeyAndWhetherItsHiddenAroundItsTypeAndProps
 }
 
 func TestTextCanBeKeyedHiddenAndShownByAnExpression(t *testing.T) {
-	client := newPage(t, filament.NewForm("form").Schema([]filament.Component{
-		filament.NewTextInput("show"),
-		filament.NewText("Shown").Key("note").Visible(filament.State("show").IsFilled()),
-		filament.NewText("Gone").Hidden(true),
+	client := newPage(t, forms.NewForm("form").Schema([]filament.Component{
+		forms.NewTextInput("show"),
+		schemas.NewText("Shown").Key("note").Visible(filament.State("show").IsFilled()),
+		schemas.NewText("Gone").Hidden(true),
 	}))
 
 	client.Get(editPage).AssertOK().
@@ -240,35 +295,61 @@ func TestTextCanBeKeyedHiddenAndShownByAnExpression(t *testing.T) {
 		AssertProp("page.schema.0.schema.2", map[string]any{"type": "text", "hidden": true, "props": map[string]any{}})
 }
 
+func TestTextUsesOnlyTheLastContentSetting(t *testing.T) {
+	formatted := func(ctx *filament.Context) (filament.HTMLString, error) {
+		return filament.HTMLString("<strong>" + ctx.String("name") + "</strong>"), nil
+	}
+	expression := filament.When(filament.State("name").IsFilled(), "<b>Ready</b>", "Missing")
+	client := newPage(t, forms.NewForm("form").Schema([]filament.Component{
+		forms.NewTextInput("name").Default("Ada"),
+		schemas.NewText(expression).Content(formatted),
+		schemas.NewText(formatted).Content(expression),
+		schemas.NewText(formatted).Content(func(ctx *filament.Context) (string, error) {
+			return "<strong>" + ctx.String("name") + "</strong>", nil
+		}),
+		schemas.NewText(func(*filament.Context) (filament.HTMLString, error) {
+			panic("cleared callback ran")
+		}).Content(""),
+	}))
+
+	client.Get(editPage).AssertOK().
+		AssertProp("page.schema.0.schema.1.props.content", map[string]any{"html": "<strong>Ada</strong>", "plain": "Ada"}).
+		AssertPropMissing("page.schema.0.schema.1.expressions").
+		AssertProp("page.schema.0.schema.2.props.content", "<b>Ready</b>").
+		AssertProp("page.schema.0.schema.2.expressions.content.if.0.filled.state", "name").
+		AssertProp("page.schema.0.schema.3.props.content", "<strong>Ada</strong>").
+		AssertProp("page.schema.0.schema.4.props.content", "")
+}
+
 func TestTextRejectsUnsupportedStylingWithTheValueInTheError(t *testing.T) {
 	ctx := &filament.Context{Context: context.Background(), State: filament.NewFormState(nil)}
 	for _, test := range []struct {
 		name  string
 		want  string
-		texts []*filament.Text
+		texts []*schemas.Text
 	}{
 		{
 			name: "color", want: `filament: unsupported text color ["bad; color:red"]`,
-			texts: []*filament.Text{
-				filament.NewText("Invalid").Color(filament.Color("bad; color:red")),
-				filament.NewText("Invalid").Color(func(*filament.Context) (filament.Color, error) { return filament.Color("bad; color:red"), nil }),
-				filament.NewText("Invalid").Color(filament.When(filament.Value(true).Is(true), filament.Color("bad; color:red"), filament.ColorSuccess)),
+			texts: []*schemas.Text{
+				schemas.NewText("Invalid").Color(filament.Color("bad; color:red")),
+				schemas.NewText("Invalid").Color(func(*filament.Context) (filament.Color, error) { return filament.Color("bad; color:red"), nil }),
+				schemas.NewText("Invalid").Color(filament.When(filament.Value(true).Is(true), filament.Color("bad; color:red"), filament.ColorSuccess)),
 			},
 		},
 		{
 			name: "size", want: `filament: unsupported text size ["huge"]`,
-			texts: []*filament.Text{
-				filament.NewText("Invalid").Size(filament.TextSize("huge")),
-				filament.NewText("Invalid").Size(func(*filament.Context) (filament.TextSize, error) { return filament.TextSize("huge"), nil }),
-				filament.NewText("Invalid").Size(filament.When(filament.Value(true).Is(true), filament.TextSize("huge"), filament.TextSizeLg)),
+			texts: []*schemas.Text{
+				schemas.NewText("Invalid").Size(filament.TextSize("huge")),
+				schemas.NewText("Invalid").Size(func(*filament.Context) (filament.TextSize, error) { return filament.TextSize("huge"), nil }),
+				schemas.NewText("Invalid").Size(filament.When(filament.Value(true).Is(true), filament.TextSizeLarge, filament.TextSize("huge"))),
 			},
 		},
 		{
-			name: "weight", want: `filament: unsupported text weight ["heavy"]`,
-			texts: []*filament.Text{
-				filament.NewText("Invalid").Weight(filament.TextWeight("heavy")),
-				filament.NewText("Invalid").Weight(func(*filament.Context) (filament.TextWeight, error) { return filament.TextWeight("heavy"), nil }),
-				filament.NewText("Invalid").Weight(filament.When(filament.Value(true).Is(true), filament.TextWeight("heavy"), filament.TextWeightBold)),
+			name: "weight", want: `filament: unsupported font weight ["heavy"]`,
+			texts: []*schemas.Text{
+				schemas.NewText("Invalid").Weight(filament.FontWeight("heavy")),
+				schemas.NewText("Invalid").Weight(func(*filament.Context) (filament.FontWeight, error) { return filament.FontWeight("heavy"), nil }),
+				schemas.NewText("Invalid").Weight(filament.When(filament.Value(true).Is(true), filament.FontWeightBold, filament.FontWeight("heavy"))),
 			},
 		},
 	} {
@@ -283,6 +364,115 @@ func TestTextRejectsUnsupportedStylingWithTheValueInTheError(t *testing.T) {
 	}
 }
 
+func TestIconSizeExpressionsSendEmptySizesAsNull(t *testing.T) {
+	approved := filament.State("approved").IsTrue()
+	client := newPage(t, forms.NewForm("form").Schema([]filament.Component{
+		forms.NewCheckbox("approved"),
+		schemas.NewIcon(filament.HeroiconClock).Size(filament.When(approved, filament.IconSizeLarge, filament.IconSize(""))),
+		schemas.NewSection("Review").Icon(filament.HeroiconClock).
+			IconSize(filament.When(approved, filament.IconSize(""), filament.IconSizeSmall)),
+	}))
+
+	client.Get(editPage).AssertOK().
+		AssertProp("page.schema.0.schema.1.props.size", nil).
+		AssertProp("page.schema.0.schema.1.expressions.size.if.1.value", "lg").
+		AssertProp("page.schema.0.schema.1.expressions.size.if.2.value", nil).
+		AssertProp("page.schema.0.schema.2.props.iconSize", "sm").
+		AssertProp("page.schema.0.schema.2.expressions.iconSize.if.1.value", nil)
+}
+
+func TestIconsRejectUnsupportedSizesEvenInInactiveBranches(t *testing.T) {
+	ctx := &filament.Context{Context: context.Background(), State: filament.NewFormState(nil)}
+	const want = `filament: unsupported standalone icon size ["3xl"]`
+	icon := schemas.NewIcon(filament.HeroiconStar).
+		Size(filament.When(filament.Value(true).Is(true), filament.IconSizeTwoExtraLarge, filament.IconSize("3xl")))
+
+	if _, err := icon.Render(ctx); err == nil || err.Error() != want {
+		t.Fatalf("got %v, want %s", err, want)
+	}
+	newPage(t, icon).Get(editPage).AssertInternalServerError()
+}
+
+func TestSectionsRejectIconSizesTheIconCannotDraw(t *testing.T) {
+	ctx := &filament.Context{Context: context.Background(), State: filament.NewFormState(nil)}
+	const want = `filament: unsupported section icon size ["2xl"]`
+	for index, section := range []*schemas.Section{
+		schemas.NewSection("Billing").IconSize(filament.IconSizeTwoExtraLarge),
+		schemas.NewSection("Billing").IconSize(func(*filament.Context) (filament.IconSize, error) { return filament.IconSizeTwoExtraLarge, nil }),
+		schemas.NewSection("Billing").IconSize(filament.When(filament.Value(true).Is(true), filament.IconSizeLarge, filament.IconSizeTwoExtraLarge)),
+	} {
+		t.Run([]string{"fixed", "callback", "expression"}[index], func(t *testing.T) {
+			if _, err := section.Icon(filament.HeroiconCreditCard).Render(ctx); err == nil || err.Error() != want {
+				t.Fatalf("got %v, want %s", err, want)
+			}
+			newPage(t, section).Get(editPage).AssertInternalServerError()
+		})
+	}
+}
+
+func TestSectionsNeedAKeyOrAFixedHeadingToPersistWhetherTheyAreCollapsed(t *testing.T) {
+	const want = "it persists its collapsed state, so it needs Key() or a fixed heading"
+	for _, persist := range []*schemas.Section{
+		schemas.NewSection(func(*filament.Context) (string, error) { return "Billing", nil }).Collapsible(true).PersistCollapsed(true),
+		schemas.NewSection("").PersistCollapsed(func(*filament.Context) (bool, error) { panic("persistence ran at startup") }),
+	} {
+		err := startupError(filament.NewPanel("admin").Pages(filament.NewPage("edit").Content([]filament.Component{persist})))
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("got %v, want error containing %q", err, want)
+		}
+	}
+
+	for _, section := range []*schemas.Section{
+		schemas.NewSection("Billing").Collapsible(true).PersistCollapsed(true),
+		schemas.NewSection(func(*filament.Context) (string, error) { return "Billing", nil }).Key("billing").PersistCollapsed(true),
+		schemas.NewSection("Billing").PersistCollapsed(true).PersistCollapsed(false),
+	} {
+		if err := startupError(filament.NewPanel("admin").Pages(filament.NewPage("edit").Content([]filament.Component{section}))); err != nil {
+			t.Errorf("got %v, want no startup error", err)
+		}
+	}
+}
+
+func TestSectionsInferAKeyFromAFixedHeadingOnlyWhenTheyNeedOne(t *testing.T) {
+	for _, test := range []struct {
+		section *schemas.Section
+		want    string
+	}{
+		{schemas.NewSection("Rate limiting").Schema([]filament.Component{schemas.NewText("Plain")}), ""},
+		{schemas.NewSection("Rate limiting").PersistCollapsed(true), "rate-limiting::section"},
+		{schemas.NewSection("Rate limiting").PersistCollapsed(true).PersistCollapsed(false), ""},
+		{schemas.NewSection("Billing").StatePath("settings").Footer("Prices exclude tax."), "billing::settings::section"},
+		{schemas.NewSection("Billing").Footer("Prices exclude tax.").WithoutFooter(), ""},
+		{schemas.NewSection("Activity").LazyLoaded(true), "activity::section"},
+		{schemas.NewSection("Activity").Schema(filament.NewSchema(schemas.NewText("Recent")).LazyLoaded(true)), "activity::section"},
+		{schemas.NewSection("Sales").Poll(10 * time.Second), "sales::section"},
+		{schemas.NewSection("Sales").Realtime(true), "sales::section"},
+		{schemas.NewSection("Billing").Key("billing").PersistCollapsed(true), "billing"},
+		{schemas.NewSection(func(*filament.Context) (string, error) { return "Billing", nil }).PersistCollapsed(true), ""},
+		{schemas.NewSection(filament.When(filament.State("draft").IsFilled(), "Draft", "Billing")).PersistCollapsed(true), ""},
+		{schemas.NewSection("!!!").PersistCollapsed(true), ""},
+	} {
+		if got := test.section.GetKey(); got != test.want {
+			t.Errorf("got key %q, want %q", got, test.want)
+		}
+	}
+
+	inertia := newPage(t,
+		schemas.NewSection("Rate limiting").Schema([]filament.Component{schemas.NewText("Plain").Key("plain")}),
+		schemas.NewSection("Billing").AfterHeader([]filament.Component{schemas.NewText("Summary").Key("summary")}).Schema([]filament.Component{schemas.NewText("Total").Key("total")}),
+		schemas.NewSection("Shipping").AfterHeader([]filament.Component{schemas.NewText("Summary").Key("summary")}),
+	).WithHeader("X-Inertia", "true")
+
+	inertia.Get(editPage).AssertOK().
+		AssertJSONMissingPath("props.page.schema.0.key").
+		AssertJSONPath("props.page.schema.0.schema.0.key", "plain").
+		AssertJSONPath("props.page.schema.1.key", "billing::section").
+		AssertJSONPath("props.page.schema.1.schema.0.key", "billing::section.afterHeader").
+		AssertJSONPath("props.page.schema.1.schema.0.schema.0.key", "billing::section.afterHeader.summary").
+		AssertJSONPath("props.page.schema.1.schema.1.key", "billing::section.total").
+		AssertJSONPath("props.page.schema.2.schema.0.schema.0.key", "shipping::section.afterHeader.summary")
+}
+
 func TestARendererErrorFailsThePage(t *testing.T) {
 	client := newPage(t, greeting{})
 
@@ -295,7 +485,7 @@ func TestAFormInsideACustomContainerRendersAndSubmits(t *testing.T) {
 	var submitted map[string]any
 
 	client := newPage(t, newCard().Schema([]filament.Component{
-		filament.NewForm("form").
+		forms.NewForm("form").
 			SubmitUsing(func(_ *filament.Context, values map[string]any) error {
 				state := values
 
@@ -303,7 +493,7 @@ func TestAFormInsideACustomContainerRendersAndSubmits(t *testing.T) {
 
 				return nil
 			}).
-			Schema([]filament.Component{newCard().Schema([]filament.Component{filament.NewTextInput("name").Required(true)})}),
+			Schema([]filament.Component{newCard().Schema([]filament.Component{forms.NewTextInput("name").Required(true)})}),
 	}))
 
 	client.Get(editPage).
@@ -331,17 +521,17 @@ func TestASectionHidesOrDisablesEverythingInsideIt(t *testing.T) {
 		recordingForm(&submitted).
 			FillUsing(func(*filament.Context) (any, error) { return map[string]any{"plan": "free"}, nil }).
 			Schema([]filament.Component{
-				filament.NewSelect("type").Options([]filament.SelectOption{filament.NewSelectOption("person", "Person"), filament.NewSelectOption("company", "Company")}).Default("person"),
-				filament.NewSection("Company").Key("company").Visible(company).Schema([]filament.Component{
-					filament.NewTextInput("vat").Required(true),
-					filament.NewRepeater("directors").Required(true).Schema([]filament.Component{filament.NewTextInput("name")}),
+				forms.NewSelect("type").Options([]forms.SelectOption{forms.NewSelectOption("person", "Person"), forms.NewSelectOption("company", "Company")}).Default("person"),
+				schemas.NewSection("Company").Key("company").Visible(company).Schema([]filament.Component{
+					forms.NewTextInput("vat").Required(true),
+					forms.NewRepeater("directors").DefaultItems(0).Required(true).Schema([]filament.Component{forms.NewTextInput("name")}),
 				}),
-				filament.NewSection("Billing").Disabled(true).Schema([]filament.Component{
-					filament.NewTextInput("plan"),
-					filament.NewRepeater("seats").Schema([]filament.Component{filament.NewTextInput("email")}),
+				schemas.NewSection("Billing").Disabled(true).Schema([]filament.Component{
+					forms.NewTextInput("plan"),
+					forms.NewRepeater("seats").DefaultItems(0).Schema([]filament.Component{forms.NewTextInput("email")}),
 				}),
 			}),
-		filament.NewSection("Hidden").Hidden(true).Schema([]filament.Component{newShown()}),
+		schemas.NewSection("Hidden").Hidden(true).Schema([]filament.Component{newShown()}),
 	)
 
 	client.Get(editPage).AssertOK().
@@ -367,12 +557,12 @@ func TestASectionHidesOrDisablesEverythingInsideIt(t *testing.T) {
 func TestAFormInsideADisabledComponentIsDisabled(t *testing.T) {
 	var submitted map[string]any
 
-	client := newRawInputPage(t, filament.NewSection("Locked").Disabled(true).Schema([]filament.Component{
+	client := newRawInputPage(t, schemas.NewSection("Locked").Disabled(true).Schema([]filament.Component{
 		recordingForm(&submitted).
 			FillUsing(func(*filament.Context) (any, error) { return map[string]any{"plan": "free"}, nil }).
 			Schema([]filament.Component{
-				filament.NewTextInput("plan"),
-				filament.NewRepeater("seats").Schema([]filament.Component{filament.NewTextInput("email")}),
+				forms.NewTextInput("plan"),
+				forms.NewRepeater("seats").DefaultItems(0).Schema([]filament.Component{forms.NewTextInput("email")}),
 			}),
 	}))
 
@@ -422,16 +612,16 @@ func TestASectionsSchemaCallbackChangesTheFieldsWithTheFormsState(t *testing.T) 
 	client := newRawInputPage(t, recordingForm(&submitted).
 		FillUsing(func(*filament.Context) (any, error) { return map[string]any{"type": "person"}, nil }).
 		Schema([]filament.Component{
-			filament.NewSelect("type").Options([]filament.SelectOption{filament.NewSelectOption("person", "Person"), filament.NewSelectOption("company", "Company")}).Live(true),
-			filament.NewSection("Details").Key("details").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+			forms.NewSelect("type").Options([]forms.SelectOption{forms.NewSelectOption("person", "Person"), forms.NewSelectOption("company", "Company")}).Live(true),
+			schemas.NewSection("Details").Key("details").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
 				if ctx.String("type") == "company" {
 					return []filament.Component{
-						filament.NewTextInput("company_name").Required(true),
-						filament.NewTextInput("vat").Default("GB"),
+						forms.NewTextInput("company_name").Required(true),
+						forms.NewTextInput("vat").Default("GB"),
 					}, nil
 				}
 
-				return []filament.Component{filament.NewTextInput("first_name").Required(true)}, nil
+				return []filament.Component{forms.NewTextInput("first_name").Required(true)}, nil
 			}),
 		}))
 
@@ -457,8 +647,8 @@ func TestTwoComponentsASchemaCallbackReturnsWithOneKeyFailTheRequest(t *testing.
 	var submitted map[string]any
 
 	client := newRawInputPage(t, recordingForm(&submitted).Schema([]filament.Component{
-		filament.NewSection("Group").Schema(func(*filament.Context) ([]filament.Component, error) {
-			return []filament.Component{filament.NewTextInput("name"), filament.NewTextInput("name")}, nil
+		schemas.NewSection("Group").Schema(func(*filament.Context) ([]filament.Component, error) {
+			return []filament.Component{forms.NewTextInput("name"), forms.NewTextInput("name")}, nil
 		}),
 	}))
 
@@ -475,16 +665,16 @@ func TestVisibilityAndWriteGuardsUseTheirOwnSubject(t *testing.T) {
 				post, err := ctx.Subject[subjectPost]()
 				return post != nil && post.ID == "private", err
 			}
-			section := filament.NewSection("Private").Key("private").Subject(bound).Schema([]filament.Component{
-				filament.NewTextInput("secret").Default("sensitive-value"),
-				filament.NewRepeater("rows"),
+			section := schemas.NewSection("Private").Key("private").Subject(bound).Schema([]filament.Component{
+				forms.NewTextInput("secret").Default("sensitive-value"),
+				forms.NewRepeater("rows").DefaultItems(0),
 			})
 			if disabled {
 				section.Disabled(condition)
 			} else {
 				section.Hidden(condition)
 			}
-			client := newRawInputPage(t, filament.NewForm("form").Schema([]filament.Component{section}))
+			client := newRawInputPage(t, forms.NewForm("form").Schema([]filament.Component{section}))
 			response := client.PostJSON(methodsURL, call("form.private.rows", "add", map[string]any{}, map[string]any{"secret": "forged", "rows": []string{}}))
 			if disabled {
 				response.AssertForbidden()
@@ -502,7 +692,7 @@ func TestSubjectScopesStayLocalToVisibilityAndDisabledCallbacks(t *testing.T) {
 			return &subjectPost{ID: id}, nil
 		})
 	}
-	input := func(name, expected string) *filament.TextInput {
+	input := func(name, expected string) *forms.TextInput {
 		check := func(ctx *filament.Context) (bool, error) {
 			post, err := ctx.Subject[subjectPost]()
 			if err != nil {
@@ -519,15 +709,15 @@ func TestSubjectScopesStayLocalToVisibilityAndDisabledCallbacks(t *testing.T) {
 			return false, nil
 		}
 
-		return filament.NewTextInput(name).Hidden(check).Disabled(check)
+		return forms.NewTextInput(name).Hidden(check).Disabled(check)
 	}
-	client := newRawInputPage(t, filament.NewForm("form").Subject(bind("root")).Schema([]filament.Component{
-		filament.NewSection("Outer").Subject(bind("outer")).Schema([]filament.Component{
-			filament.NewSection("Inner").Subject(bind("inner")).Schema([]filament.Component{input("inner", "inner")}),
+	client := newRawInputPage(t, forms.NewForm("form").Subject(bind("root")).Schema([]filament.Component{
+		schemas.NewSection("Outer").Subject(bind("outer")).Schema([]filament.Component{
+			schemas.NewSection("Inner").Subject(bind("inner")).Schema([]filament.Component{input("inner", "inner")}),
 			input("outer", "outer"),
 		}),
-		filament.NewSection("Sibling").Subject(bind("sibling")).Schema([]filament.Component{input("sibling", "sibling")}),
-		filament.NewSection("Cleared").Subject(nil).Schema([]filament.Component{input("cleared", "none")}),
+		schemas.NewSection("Sibling").Subject(bind("sibling")).Schema([]filament.Component{input("sibling", "sibling")}),
+		schemas.NewSection("Cleared").WithoutSubject().Schema([]filament.Component{input("cleared", "none")}),
 		input("root", "root"),
 	}))
 	client.Get(editPage).AssertOK()

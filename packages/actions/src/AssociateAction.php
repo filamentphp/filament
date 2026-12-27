@@ -54,15 +54,15 @@ class AssociateAction extends Action
 
         $this->label(__('filament-actions::associate.single.label'));
 
-        $this->modalHeading(fn (): string => __('filament-actions::associate.single.modal.heading', ['label' => $this->getTitleCaseModelLabel()]));
+        $this->modalHeading(static fn (AssociateAction $action): string => __('filament-actions::associate.single.modal.heading', ['label' => $action->getTitleCaseModelLabel()]));
 
         $this->modalSubmitActionLabel(__('filament-actions::associate.single.modal.actions.associate.label'));
 
         $this->modalWidth(Width::Large);
 
-        $this->extraModalFooterActions(function (): array {
-            return $this->canAssociateAnother() ? [
-                $this->makeModalSubmitAction('associateAnother', arguments: ['another' => true])
+        $this->extraModalFooterActions(static function (AssociateAction $action): array {
+            return $action->canAssociateAnother() ? [
+                $action->makeModalSubmitAction('associateAnother', arguments: ['another' => true])
                     ->label(__('filament-actions::associate.single.modal.actions.associate_another.label')),
             ] : [];
         });
@@ -71,39 +71,39 @@ class AssociateAction extends Action
 
         $this->defaultColor('gray');
 
-        $this->schema(fn (): array => [$this->getRecordSelect()]);
+        $this->schema(static fn (AssociateAction $action): array => [$action->getRecordSelect()]);
 
-        $this->action(function (array $arguments, array $data, Schema $schema, Table $table): void {
+        $this->action(static function (AssociateAction $action, array $arguments, array $data, Schema $schema, Table $table): void {
             /** @var HasMany | MorphMany $relationship */
-            $relationship = app(RelationshipJoiner::class)->getRelationshipWithoutConstraints(fn () => $table->getRelationship());
+            $relationship = app(RelationshipJoiner::class)->getRelationshipWithoutConstraints(static fn () => $table->getRelationship());
 
             $relationshipQuery = $relationship->getQuery();
-            $relationshipQuery = $this->applyRecordSelectOptionsQuery($relationshipQuery, $relationship, $table);
+            $relationshipQuery = $action->applyRecordSelectOptionsQuery($relationshipQuery, $relationship, $table);
 
             $record = $relationshipQuery->find($data['recordId']);
 
-            $recordKeys = array_map(strval(...), Arr::wrap($data['recordId']));
+            $recordKeyLookup = array_fill_keys(array_map(strval(...), Arr::wrap($data['recordId'])), true);
 
             $hasFailed = false;
 
-            foreach (($this->isMultiple() ? $record : [$record]) as $record) {
+            foreach (($action->isMultiple() ? $record : [$record]) as $record) {
                 if (! $record instanceof Model) {
                     continue;
                 }
 
                 // A query that selects columns of another table may hydrate a different key than the one found.
-                if (! in_array((string) $record->getKey(), $recordKeys, strict: true)) {
+                if (! isset($recordKeyLookup[(string) $record->getKey()])) {
                     $hasFailed = true;
 
                     continue;
                 }
 
-                $this->record($record);
+                $action->record($record);
 
                 /** @var BelongsTo $inverseRelationship */
                 $inverseRelationship = $table->getInverseRelationshipFor($record);
 
-                $result = $this->process(function () use ($inverseRelationship, $record, $relationship): bool {
+                $result = $action->process(static function () use ($inverseRelationship, $record, $relationship): bool {
                     $inverseRelationship->associate($relationship->getParent());
 
                     return $record->save();
@@ -118,25 +118,25 @@ class AssociateAction extends Action
             }
 
             if ($hasFailed) {
-                $this->failure();
+                $action->failure();
 
                 return;
             }
 
             if ($arguments['another'] ?? false) {
-                $this->callAfter();
-                $this->sendSuccessNotification();
+                $action->callAfter();
+                $action->sendSuccessNotification();
 
-                $this->record(null);
+                $action->record(null);
 
                 $schema->fill();
 
-                $this->halt();
+                $action->halt();
 
                 return;
             }
 
-            $this->success();
+            $action->success();
         });
     }
 
@@ -166,7 +166,7 @@ class AssociateAction extends Action
      */
     public function disableAssociateAnother(bool | Closure $condition = true): static
     {
-        $this->associateAnother(fn (AssociateAction $action): bool => ! $action->evaluate($condition));
+        $this->associateAnother(static fn (AssociateAction $action): bool => ! $action->evaluate($condition));
 
         return $this;
     }
@@ -224,12 +224,12 @@ class AssociateAction extends Action
 
         $getOptions = function (int $optionsLimit, ?string $search = null, ?array $searchColumns = []) use ($table): array {
             /** @var HasMany | MorphMany $relationship */
-            $relationship = app(RelationshipJoiner::class)->getRelationshipWithoutConstraints(fn () => $table->getRelationship());
+            $relationship = app(RelationshipJoiner::class)->getRelationshipWithoutConstraints(static fn () => $table->getRelationship());
 
             $relationshipQuery = $relationship->getQuery();
             $relationshipQuery = $this->applyRecordSelectOptionsQuery($relationshipQuery, $relationship, $table, $search);
 
-            if (! isset($relationshipQuery->getQuery()->limit)) {
+            if ($relationshipQuery->getQuery()->limit === null) {
                 $relationshipQuery->limit($optionsLimit);
             }
 
@@ -247,7 +247,7 @@ class AssociateAction extends Action
 
                 $isFirst = true;
 
-                $relationshipQuery->where(function (Builder $query) use ($isFirst, $isForcedCaseInsensitive, $searchColumns, $searchPattern): Builder {
+                $relationshipQuery->where(static function (Builder $query) use ($isFirst, $isForcedCaseInsensitive, $searchColumns, $searchPattern): Builder {
                     foreach ($searchColumns as $searchColumn) {
                         $whereClause = $isFirst ? 'where' : 'orWhere';
 
@@ -295,7 +295,7 @@ class AssociateAction extends Action
             ->getSearchResultsUsing(static fn (Select $component, string $search): array => $getOptions(optionsLimit: $component->getOptionsLimit(), search: $search, searchColumns: $component->getSearchColumns()))
             ->getOptionLabelUsing(function ($value) use ($table): ?string {
                 /** @var HasMany | MorphMany $relationship */
-                $relationship = app(RelationshipJoiner::class)->getRelationshipWithoutConstraints(fn () => $table->getRelationship());
+                $relationship = app(RelationshipJoiner::class)->getRelationshipWithoutConstraints(static fn () => $table->getRelationship());
 
                 $relationshipQuery = $relationship->getQuery();
                 $relationshipQuery = $this->applyRecordSelectOptionsQuery($relationshipQuery, $relationship, $table);
@@ -311,7 +311,7 @@ class AssociateAction extends Action
             })
             ->getOptionLabelsUsing(function (array $values) use ($table): array {
                 /** @var HasMany | MorphMany $relationship */
-                $relationship = app(RelationshipJoiner::class)->getRelationshipWithoutConstraints(fn () => $table->getRelationship());
+                $relationship = app(RelationshipJoiner::class)->getRelationshipWithoutConstraints(static fn () => $table->getRelationship());
 
                 $relationshipQuery = $relationship->getQuery();
                 $relationshipQuery = $this->applyRecordSelectOptionsQuery($relationshipQuery, $relationship, $table);
@@ -370,7 +370,7 @@ class AssociateAction extends Action
 
         return $query->whereDoesntHave(
             $table->getInverseRelationshipName(),
-            fn (Builder $query): Builder => $query->where(
+            static fn (Builder $query): Builder => $query->where(
                 // https://github.com/filamentphp/filament/issues/8067
                 $relationship->getParent()->getTable() === $relationship->getRelated()->getTable() ?
                     "{$relationCountHash}.{$relationship->getParent()->getKeyName()}" :

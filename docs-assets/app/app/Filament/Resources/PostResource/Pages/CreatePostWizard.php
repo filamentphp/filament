@@ -18,6 +18,9 @@ class CreatePostWizard extends CreateRecord
 
     protected static string $resource = PostResource::class;
 
+    /**
+     * @return array<Step>
+     */
     protected function getSteps(): array
     {
         return [

@@ -44,7 +44,11 @@ const form = (
     {
         type: 'form',
         key: 'settings',
-        props: { state, submitActionLabel: 'Save settings' },
+        props: {
+            state,
+            submitActionLabel: 'Save settings',
+            successNotification: { title: 'Saved' },
+        },
         schema,
     },
 ]
@@ -97,7 +101,14 @@ async function renderDisclosure(
     await page.route('http://filament.test/**', (route) =>
         route.fulfill({
             contentType: 'text/html',
-            body: `<!doctype html><html lang="en"><title>Disclosures</title><style>${compiler.build([])}</style><body><div id="root"></div><script>window.exampleSchema=${JSON.stringify(schema)}</script><script>${bundle.outputFiles.find((file) => file.path.endsWith('.js')).text}</script></body></html>`,
+            body: `<!doctype html><html lang="en"><title>Disclosures</title><style>${compiler.build([])}</style><body><div id="root"></div><script>window.exampleSchema=${JSON.stringify(schema)}</script><script src="/disclosure.js"></script></body></html>`,
+        }),
+    )
+    await page.route('http://filament.test/disclosure.js', (route) =>
+        route.fulfill({
+            contentType: 'text/javascript',
+            body: bundle.outputFiles.find((file) => file.path.endsWith('.js'))
+                .text,
         }),
     )
     await page.goto('http://filament.test/')
@@ -111,8 +122,8 @@ test('`Section` disclosure preserves body and footer values, separates header co
             section('settings.advanced', { collapsed: true }, [
                 {
                     type: 'slot',
-                    key: 'settings.advanced.header',
-                    props: { slot: 'header' },
+                    key: 'settings.advanced.afterHeader',
+                    props: { slot: 'afterHeader' },
                     schema: [input('reference', 'Header reference')],
                 },
                 input('email', 'Billing email'),
@@ -161,14 +172,17 @@ test('`Section` disclosure preserves body and footer values, separates header co
     await toggle.press('Space')
     await expect(toggle).toHaveAttribute('aria-expanded', 'false')
     await expect(toggle).toBeFocused()
-    await toggle.press('Tab')
+    await toggle.press('Shift+Tab')
     await expect(page.getByLabel('Header reference')).toBeFocused()
     await toggle.click()
     await expect(page.getByLabel('Billing email')).toHaveValue(
         'edited@example.com',
     )
     await expect(page.getByLabel('Footer note')).toHaveValue('Internal')
-    await page.getByRole('button', { name: 'Toggle section' }).click()
+    await page.getByRole('button', { name: 'Expand section' }).click()
+    await expect(
+        page.getByRole('button', { name: 'Collapse section' }),
+    ).toHaveAttribute('aria-expanded', 'true')
     await expect(page.getByLabel('Unnamed value')).toBeVisible()
 
     const custom = page.getByRole('button', { name: 'Custom disclosure' })
@@ -313,10 +327,8 @@ test('`Section` expressions change initial state and collapsibility without requ
     assert.deepEqual(requests, [])
 })
 
-test('`Section` persists explicit identities independently of headings, panels, pages and component keys', async (context) => {
-    const first = section('settings.first', {
-        collapsePersistenceKey: 'preferences',
-    })
+test('`Section` persists under its component key, independently of its heading, and per panel and page', async (context) => {
+    const first = section('settings.first', { persistCollapsed: true })
     first.expressions = {
         heading: {
             if: [
@@ -325,12 +337,8 @@ test('`Section` persists explicit identities independently of headings, panels, 
                 { value: 'Advanced' },
             ],
         },
-        collapsePersistenceKey: {
-            if: [
-                { eq: [{ state: 'identity' }, { value: 'preferences' }] },
-                { value: 'preferences' },
-                { value: null },
-            ],
+        persistCollapsed: {
+            eq: [{ state: 'persistence' }, { value: 'on' }],
         },
     }
     const page = await renderDisclosure(
@@ -338,13 +346,11 @@ test('`Section` persists explicit identities independently of headings, panels, 
         form(
             [
                 input('heading', 'Section title'),
-                input('identity', 'Preference identity'),
+                input('persistence', 'Persistence'),
                 first,
-                section(
-                    'settings.second',
-                    { collapsePersistenceKey: 'preferences' },
-                    [input('other', 'Other value')],
-                ),
+                section('settings.second', { persistCollapsed: true }, [
+                    input('other', 'Other value'),
+                ]),
                 section('settings.transient', { heading: 'Temporary' }, [
                     input('temporary', 'Temporary value'),
                 ]),
@@ -352,18 +358,19 @@ test('`Section` persists explicit identities independently of headings, panels, 
             {
                 email: 'billing@example.com',
                 heading: 'Advanced',
-                identity: 'preferences',
+                persistence: 'on',
             },
         ),
     )
     const toggles = page.getByRole('button', { name: 'Advanced', exact: true })
     await toggles.nth(0).click()
     const preferences = await page.evaluate(() => Object.entries(localStorage))
+    assert.equal(preferences.length, 1)
     await page.getByLabel('Section title').fill('Erweitert')
     await expect(
         page.getByRole('button', { name: 'Erweitert', exact: true }),
     ).toHaveAttribute('aria-expanded', 'false')
-    await page.getByLabel('Preference identity').fill('secondary')
+    await page.getByLabel('Persistence').fill('off')
     await expect(
         page.getByRole('button', { name: 'Erweitert', exact: true }),
     ).toHaveAttribute('aria-expanded', 'true')
@@ -373,7 +380,7 @@ test('`Section` persists explicit identities independently of headings, panels, 
         await page.evaluate(() => Object.entries(localStorage)),
         preferences,
     )
-    await page.getByLabel('Preference identity').fill('preferences')
+    await page.getByLabel('Persistence').fill('on')
     await expect(
         page.getByRole('button', { name: 'Erweitert', exact: true }),
     ).toHaveAttribute('aria-expanded', 'false')
@@ -399,13 +406,45 @@ test('`Section` persists explicit identities independently of headings, panels, 
     await expect(toggles.nth(0)).toHaveAttribute('aria-expanded', 'true')
 })
 
+test('a discussion link overrides a persisted collapse only for the linked visit', async (context) => {
+    const page = await renderDisclosure(context, [
+        section('details', { persistCollapsed: true }, [
+            {
+                type: 'timeline',
+                key: 'details.updates',
+                props: {
+                    sources: [
+                        {
+                            type: 'discussion',
+                            key: 'team',
+                            props: { scope: 'project', following: true },
+                            entries: [],
+                            nextCursor: null,
+                        },
+                    ],
+                },
+            },
+        ]),
+    ])
+    const toggle = page.getByRole('button', { name: 'Advanced', exact: true })
+    await toggle.click()
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    await page.goto(
+        'http://filament.test/?ref=center#timeline=details.updates&source=team',
+    )
+    await expect(page.getByRole('group', { name: 'Team' })).toBeFocused()
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    await page.goto('http://filament.test/')
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+})
+
 test('`Section` remains usable when browser storage is unavailable', async (context) => {
     const page = await renderDisclosure(
         context,
         form([
             section('settings.advanced', {
                 collapsed: true,
-                collapsePersistenceKey: 'advanced',
+                persistCollapsed: true,
             }),
         ]),
         { blockedStorage: true },
@@ -426,17 +465,17 @@ test('`Section` reveals nested invalid content, focuses the first invalid field,
         form([
             section(
                 'settings.outer',
-                { heading: 'Account', collapsePersistenceKey: 'account' },
+                { heading: 'Account', persistCollapsed: true },
                 [
                     {
                         type: 'slot',
-                        key: 'settings.outer.header',
-                        props: { slot: 'header' },
+                        key: 'settings.outer.afterHeader',
+                        props: { slot: 'afterHeader' },
                         schema: [input('reference', 'Header reference')],
                     },
                     section('settings.outer.inner', {
                         heading: 'Contact',
-                        collapsePersistenceKey: 'contact',
+                        persistCollapsed: true,
                     }),
                 ],
             ),
@@ -461,6 +500,8 @@ test('`Section` reveals nested invalid content, focuses the first invalid field,
     await page.getByLabel('Billing email').fill('invalid')
     await inner.click()
     await outer.click()
+    // Save moves up once the collapse ends, so click it only after that.
+    await expect(page.getByLabel('Billing email')).toBeHidden()
     const preferences = await page.evaluate(() =>
         Object.fromEntries(Object.entries(localStorage)),
     )
@@ -484,36 +525,10 @@ test('`Section` reveals nested invalid content, focuses the first invalid field,
         preferences,
     )
     await outer.click()
+    await expect(page.getByLabel('Billing email')).toBeHidden()
     await page.getByRole('button', { name: 'Save settings' }).click()
     await expect(page.getByLabel('Billing email')).toBeFocused()
     assert.equal(requests.length, 3)
-})
-
-test('a failed resubmission clears the previous save confirmation', async (context) => {
-    const page = await renderDisclosure(
-        context,
-        form([section('settings.contact')]),
-    )
-    await page.clock.install({ time: new Date('2026-01-01T12:00:00Z') })
-    await page.clock.pauseAt(new Date('2026-01-01T12:01:00Z'))
-    await page.route('http://filament.test/methods', (route) =>
-        route.fulfill({
-            json: route.request().postDataJSON().state.email
-                ? { result: null }
-                : { result: null, errors: { email: 'Enter an email.' } },
-        }),
-    )
-    const save = page.getByRole('button', { name: 'Save settings' })
-    const status = page.getByRole('status')
-    await save.click()
-    await expect(status).not.toBeEmpty()
-    await page.getByLabel('Billing email').clear()
-    await save.click()
-    await expect(page.getByLabel('Billing email')).toHaveAttribute(
-        'aria-invalid',
-        'true',
-    )
-    await expect(status).toBeEmpty()
 })
 
 test('a save without a reload stays visible and cannot be resubmitted', async (context) => {
@@ -566,13 +581,13 @@ test('form errors and messages without a visible field stay readable beside Save
             formErrors: ['Unknown member.'],
         },
         { formErrors: ['Review your settings.'] },
-        {},
+        { submitted: { state: {}, schema: [] } },
     ]
     await page.route('http://filament.test/methods', (route) =>
         route.fulfill({ json: { result: null, ...responses.shift() } }),
     )
     const save = page.getByRole('button', { name: 'Save settings' })
-    const summary = page.getByRole('alert')
+    const summary = page.locator('.fi-fo-actions-error')
     await save.click()
     await expect(page.getByLabel('Billing email')).toBeFocused()
     await expect(summary).toContainText('Missing team.')
@@ -582,10 +597,48 @@ test('form errors and messages without a visible field stay readable beside Save
     await expect(summary).toContainText('Invalid email.')
     await save.click()
     await expect(summary).toHaveText('Review your settings.')
-    const status = page.locator('form').getByRole('status')
-    await expect(status).toBeEmpty()
+    const popups = page.getByRole('region', { name: 'Notifications' })
+    await expect(popups).toBeHidden()
     await save.click()
-    await expect(status).not.toBeEmpty()
+    await expect(popups.getByRole('listitem')).toHaveText(['Saved'])
+    await expect(summary).toBeEmpty()
+})
+
+test('a form pops its failure reason, or its failure notification without one, and closes its earlier result when submitting again', async (context) => {
+    const [settings] = form([input('email', 'Billing email')])
+    settings.props.failureNotification = { title: 'Review your settings' }
+    const page = await renderDisclosure(context, [settings])
+    const responses = [
+        { submitted: { state: settings.props.state, schema: settings.schema } },
+        { outcome: 'failure', message: 'Billing is locked.' },
+        { outcome: 'failure' },
+        { errors: { email: 'Invalid email.' } },
+    ]
+    await page.route('http://filament.test/methods', (route) =>
+        route.fulfill({ json: { result: null, ...responses.shift() } }),
+    )
+    const save = page.getByRole('button', { name: 'Save settings' })
+    const popups = page
+        .getByRole('region', { name: 'Notifications' })
+        .getByRole('listitem')
+    const summary = page.locator('.fi-fo-actions-error')
+    await save.click()
+    await expect(popups).toHaveText(['Saved'])
+    // Submitting again closes the earlier result, as it cleared the inline feedback.
+    await save.click()
+    await expect(popups).toHaveText(['Billing is locked.'])
+    await expect(page.locator('[aria-live="assertive"]')).toContainText(
+        'Billing is locked.',
+    )
+    await expect(summary).toBeEmpty()
+    await save.click()
+    await expect(popups).toHaveText(['Review your settings'])
+    await expect(summary).toBeEmpty()
+    await save.click()
+    await expect(page.getByLabel('Billing email')).toHaveAccessibleDescription(
+        'Invalid email.',
+    )
+    await expect(popups).toHaveText(['Review your settings'])
     await expect(summary).toBeEmpty()
 })
 

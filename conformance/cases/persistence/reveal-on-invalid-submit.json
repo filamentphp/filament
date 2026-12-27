@@ -1,0 +1,109 @@
+{
+    "description": "A failed submit reveals the saved headline. Correcting an unrelated live field must not make that headline overwrite a later edit.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/persistence",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": { "status": 200 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/persistence",
+                "json": {
+                    "component": "details",
+                    "method": "submit",
+                    "editBaseline": "$detailsBaseline",
+                    "state": { "mode": "edit", "confirmation": "" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "errors": { "confirmation": "$any" },
+                    "state": { "headline": "Original" },
+                    "editBaseline": "$any",
+                    "$etc": true
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/persistence",
+                "json": {
+                    "component": "edit",
+                    "method": "submit",
+                    "editBaseline": "$editBaseline",
+                    "state": { "headline": "Remote" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "submitted": {
+                        "state": { "headline": "Remote" },
+                        "$etc": true
+                    },
+                    "$etc": true
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/persistence",
+                "json": {
+                    "component": "details",
+                    "method": "afterStateUpdated",
+                    "editBaseline": "$detailsBaseline",
+                    "updated": ["confirmation"],
+                    "state": {
+                        "mode": "edit",
+                        "confirmation": "yes",
+                        "headline": "Original"
+                    }
+                }
+            },
+            "response": { "status": 200 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/persistence",
+                "json": {
+                    "component": "details",
+                    "method": "submit",
+                    "editBaseline": "$detailsBaseline",
+                    "state": {
+                        "mode": "edit",
+                        "confirmation": "yes",
+                        "headline": "Original"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": { "submitted": { "$etc": true }, "$etc": true }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/persistence",
+                "json": {
+                    "component": "edit",
+                    "method": "afterStateUpdated",
+                    "state": {}
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": { "state": { "headline": "Remote" }, "$etc": true }
+            }
+        }
+    ]
+}

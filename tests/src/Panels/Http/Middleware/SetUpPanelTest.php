@@ -2,12 +2,14 @@
 
 namespace Filament\Tests\Panels\Http\Middleware;
 
+use Closure;
 use Filament\Facades\Filament;
 use Filament\Http\Middleware\IdentifyTenant;
 use Filament\Tests\Fixtures\Models\Team;
 use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\Panels\Pages\TestCase;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Route;
 use Livewire\Component;
@@ -90,6 +92,46 @@ it('clears stale context before restoring the next component context', function 
     ]);
 });
 
+it('preserves an explicit domain between bundled components from the same route', function (): void {
+    $tenant = Team::factory()->create();
+    BundledPanelContextComponent::$capturedContexts = [];
+    Livewire::component('bundled-panel-context', BundledPanelContextComponent::class);
+    Livewire::addPersistentMiddleware([SetExplicitPanelDomain::class]);
+
+    Route::get('/explicit-panel-domain/{tenant}', fn (): string => Blade::render('<livewire:bundled-panel-context />'))
+        ->middleware([
+            'panel:tenant-menu-grouping',
+            IdentifyTenant::class,
+            SetExplicitPanelDomain::class,
+        ]);
+
+    $snapshot = getPanelContextSnapshot($this, "http://request.example.test/explicit-panel-domain/{$tenant->getRouteKey()}");
+
+    $this->withHeaders(['X-Livewire' => true])
+        ->postJson('http://request.example.test' . app('livewire')->getUpdateUri(), [
+            'components' => [
+                [
+                    'snapshot' => json_encode($snapshot, JSON_THROW_ON_ERROR),
+                    'updates' => [],
+                    'calls' => [['method' => 'replaceContext', 'params' => [$tenant->getKey()], 'path' => '']],
+                ],
+                [
+                    'snapshot' => json_encode($snapshot, JSON_THROW_ON_ERROR),
+                    'updates' => [],
+                    'calls' => [['method' => 'captureContext', 'params' => [], 'path' => '']],
+                ],
+            ],
+        ])->assertSuccessful();
+
+    expect(BundledPanelContextComponent::$capturedContexts)->toBe(array_fill(0, 2, [
+        'panel' => 'tenant-menu-grouping',
+        'tenant' => $tenant->getKey(),
+        'domain' => 'canonical.example.test',
+        'resourceConfiguration' => null,
+        'pageConfiguration' => null,
+    ]));
+});
+
 it('rejects an update from another panel in a bundled Livewire request', function (): void {
     $accessibleTenant = Team::factory()->create();
     $inaccessibleTenant = Team::factory()->create();
@@ -166,6 +208,16 @@ function getPanelContextSnapshot(TestCase $testCase, string $path): array
     Checksum::verify($snapshot);
 
     return $snapshot;
+}
+
+class SetExplicitPanelDomain
+{
+    public function handle(Request $request, Closure $next): mixed
+    {
+        Filament::setCurrentDomain('canonical.example.test');
+
+        return $next($request);
+    }
 }
 
 class BundledPanelContextComponent extends Component

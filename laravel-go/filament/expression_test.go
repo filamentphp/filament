@@ -7,7 +7,25 @@ import (
 	"testing"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
 )
+
+func TestAnyPropsResolveCallbacksAndExpressionsBeforeFixedValues(t *testing.T) {
+	ctx := &filament.Context{Context: t.Context(), State: filament.NewFormState(map[string]any{"name": "Ada"})}
+	for name, setting := range map[string]any{
+		"callback":   func(ctx *filament.Context) (any, error) { return ctx.Get("name"), nil },
+		"expression": filament.When[any](filament.State("name").Is("Ada"), "Ada", "Unknown"),
+	} {
+		prop := filament.NewProp[any](setting)
+		if _, fixed := prop.Value(); fixed {
+			t.Errorf("%s treated as fixed", name)
+		}
+		if value, err := prop.Resolve(ctx); err != nil || value != "Ada" {
+			t.Errorf("%s got %v, %v, want Ada, nil", name, value, err)
+		}
+	}
+}
 
 func TestExpressionsCompareLiteralJSONAndOperandValues(t *testing.T) {
 	other := filament.State("other")
@@ -148,16 +166,16 @@ func TestExpressionBuildersPreserveWireOperationsAndReusableRelativePaths(t *tes
 	base := filament.State("country").Is("gb")
 	comparison := filament.State("country").IsNot(filament.State("other"))
 	expression := base.And(comparison).Or(filament.State("country").IsNotIn("fr", "de"))
-	client := newPage(t, filament.NewForm("form").Schema([]filament.Component{
-		filament.NewSection("Billing").Key("billing").StatePath("billing").Schema([]filament.Component{
-			filament.NewTextInput("country").Default("gb").Required(expression),
-			filament.NewTextInput("other").Default("gb"),
+	client := newPage(t, forms.NewForm("form").Schema([]filament.Component{
+		schemas.NewSection("Billing").Key("billing").StatePath("billing").Schema([]filament.Component{
+			forms.NewTextInput("country").Default("gb").Required(expression),
+			forms.NewTextInput("other").Default("gb"),
 		}),
-		filament.NewSection("Shipping").Key("shipping").StatePath("shipping").Schema([]filament.Component{
-			filament.NewTextInput("country").Default("fr").Required(expression),
-			filament.NewTextInput("other").Default("fr"),
+		schemas.NewSection("Shipping").Key("shipping").StatePath("shipping").Schema([]filament.Component{
+			forms.NewTextInput("country").Default("fr").Required(expression),
+			forms.NewTextInput("other").Default("fr"),
 		}),
-		filament.NewTextInput("country").Default("gb").Required(base),
+		forms.NewTextInput("country").Default("gb").Required(base),
 	}))
 
 	response := client.Get(editPage)

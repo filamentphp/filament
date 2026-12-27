@@ -1,11 +1,53 @@
 use bigdecimal::{BigDecimal, Zero};
 use laravel::validation::{Rule, Rules, ValidationError};
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
-use super::{BoxFuture, Field, FieldBase, ResolvedField, non_empty, to_text};
-use crate::Context;
-use crate::props::{Prop, Props};
+use super::text_lengths::{TextLengths, positive};
+use super::{Affixes, BoxFuture, Field, FieldBase, ResolvedField, RuleShortcut, to_text};
+use crate::expression::Expression;
+use crate::props::{Prop, Props, non_empty};
+use crate::{Attributes, Context};
+
+/// A numeric bound that may be absent. `Kind` is inferred.
+pub trait IntoNumericBound<Kind> {
+    #[doc(hidden)]
+    fn into_numeric_bound(self) -> Prop<Option<f64>>;
+}
+
+impl<T: Into<Prop<f64>>> IntoNumericBound<f64> for T {
+    fn into_numeric_bound(self) -> Prop<Option<f64>> {
+        self.into().optional()
+    }
+}
+
+impl<F, Fut> IntoNumericBound<Option<f64>> for F
+where
+    F: Fn(Context) -> Fut + Send + Sync + 'static,
+    Fut: Future<Output = laravel::Result<Option<f64>>> + Send + 'static,
+{
+    fn into_numeric_bound(self) -> Prop<Option<f64>> {
+        self.into()
+    }
+}
+
+impl IntoNumericBound<Option<f64>> for Option<f64> {
+    fn into_numeric_bound(self) -> Prop<Option<f64>> {
+        self.into()
+    }
+}
+
+impl IntoNumericBound<Option<f64>> for Expression<Option<f64>> {
+    fn into_numeric_bound(self) -> Prop<Option<f64>> {
+        self.into()
+    }
+}
+
+impl IntoNumericBound<Option<f64>> for Prop<Option<f64>> {
+    fn into_numeric_bound(self) -> Prop<Option<f64>> {
+        self
+    }
+}
 
 /// What a [`TextInput`] holds, which sets its HTML input type and how it validates.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -64,20 +106,24 @@ pub struct TextInput {
     pub(super) input_type: Prop<InputType>,
     pub(super) default: Prop<String>,
     pub(super) placeholder: Prop<String>,
-    pub(super) prefix: Prop<String>,
-    pub(super) suffix: Prop<String>,
-    pub(super) max_length: Prop<usize>,
+    pub(super) affixes: Affixes,
+    lengths: TextLengths,
+    pub(super) input_mode: Prop<String>,
+    pub(super) autocomplete: Prop<String>,
+    pub(super) autocapitalize: Prop<String>,
+    pub(super) read_only: Prop<bool>,
+    pub(super) tel_regex: Prop<String>,
     pub(super) datalist: Prop<Vec<String>>,
     pub(super) revealable: Prop<bool>,
     pub(super) copyable: Prop<bool>,
     pub(super) copy_message: Prop<String>,
-    pub(super) copy_message_duration: Prop<f64>,
     pub(super) min_value: Prop<Option<f64>>,
     pub(super) max_value: Prop<Option<f64>>,
-    pub(super) step: Prop<f64>,
+    pub(super) step: Prop<Option<f64>>,
 }
 
-field_builders!(TextInput);
+field_builders!(TextInput, own_default);
+crate::affix_builders!(TextInput, affixes);
 
 impl TextInput {
     /// Creates a text input for the form value `name`. Until [`TextInput::label`] sets one, its
@@ -89,18 +135,29 @@ impl TextInput {
             input_type: Prop::fixed(InputType::Text),
             default: Prop::fixed(String::new()),
             placeholder: Prop::fixed(String::new()),
-            prefix: Prop::fixed(String::new()),
-            suffix: Prop::fixed(String::new()),
-            max_length: Prop::fixed(0),
+            affixes: Affixes::default(),
+            lengths: TextLengths::default(),
+            input_mode: Prop::fixed(String::new()),
+            autocomplete: Prop::fixed(String::new()),
+            autocapitalize: Prop::fixed(String::new()),
+            read_only: Prop::fixed(false),
+            tel_regex: Prop::fixed(TEL_PATTERN.to_owned()),
             datalist: Prop::fixed(Vec::new()),
             revealable: Prop::fixed(false),
             copyable: Prop::fixed(false),
-            copy_message: Prop::fixed("Copied!".to_owned()),
-            copy_message_duration: Prop::fixed(2000.0),
+            copy_message: Prop::fixed(DEFAULT_COPY_MESSAGE.to_owned()),
             min_value: Prop::fixed(None),
             max_value: Prop::fixed(None),
-            step: Prop::fixed(1.0),
+            step: Prop::fixed(None),
         }
+    }
+
+    /// Creates a text input for the form value that `case` describes, with the attribute's label
+    /// and rules. Settings you call afterwards replace the attribute's, and `rules()` adds to its
+    /// rules.
+    #[must_use]
+    pub fn from_attribute(case: impl Attributes) -> Self {
+        super::from_attribute(case, Self::new)
     }
 
     /// Sets what the input holds, as [`InputType`] describes: an `InputType`, a closure that
@@ -140,6 +197,15 @@ impl TextInput {
         self.input_type(InputType::Password)
     }
 
+    /// Requires the logged-in user's current password, such as on a form that changes it, with
+    /// Laravel's `current_password` rule. Guests fail.
+    #[must_use]
+    pub fn current_password(mut self) -> Self {
+        self.field
+            .add_rule_shortcut(RuleShortcut::current_password());
+        self
+    }
+
     /// Shows a button that reveals and hides what the user types while the input is an
     /// [`InputType::Password`], which a disabled field disables: a flag, a closure, or an
     /// [`Expression`](crate::expression::Expression) that the browser follows. Revealing changes only what the
@@ -158,17 +224,12 @@ impl TextInput {
         self
     }
 
-    /// Sets the visible, politely announced success message, `Copied!` by default.
+    /// Sets the visible, politely announced success message, `"Copied"` by default: text, a
+    /// closure, or an [`Expression`](crate::expression::Expression) that the browser follows. An
+    /// empty text shows the default.
     #[must_use]
     pub fn copy_message(mut self, message: impl Into<Prop<String>>) -> Self {
         self.copy_message = message.into();
-        self
-    }
-
-    /// Sets how long the success message remains visible in milliseconds, `2000` by default.
-    #[must_use]
-    pub fn copy_message_duration(mut self, duration: impl Into<Prop<f64>>) -> Self {
-        self.copy_message_duration = duration.into();
         self
     }
 
@@ -184,9 +245,8 @@ impl TextInput {
         self.input_type(InputType::Url)
     }
 
-    /// Accepts only numbers, as [`InputType::Numeric`] does. The browser steps by
-    /// [`step()`](Self::step), which is `1` until you set it, so set it for decimals, such as
-    /// `step(0.01)` for an amount of money.
+    /// Accepts only numbers, as [`InputType::Numeric`] does. It takes any decimal until
+    /// [`step()`](Self::step) sets a step, such as `step(0.01)` for an amount of money.
     #[must_use]
     pub fn numeric(self) -> Self {
         self.input_type(InputType::Numeric)
@@ -199,29 +259,30 @@ impl TextInput {
     }
 
     /// Sets the lowest number a numeric or integer input accepts, which it also validates: a
-    /// number, a closure that returns `Some` number or `None` for no minimum, or an
-    /// [`Expression`](crate::expression::Expression) that the browser follows. Steps count from it.
+    /// number, a closure returning `f64` or `Option<f64>` (`None` for no minimum), or an
+    /// [`Expression`] that the browser follows. Steps count from it.
     #[must_use]
-    pub fn min_value(mut self, min: impl Into<Prop<Option<f64>>>) -> Self {
-        self.min_value = min.into();
+    pub fn min_value<Kind>(mut self, min: impl IntoNumericBound<Kind>) -> Self {
+        self.min_value = min.into_numeric_bound();
         self
     }
 
     /// Sets the highest number a numeric or integer input accepts, as
     /// [`min_value()`](Self::min_value) takes it.
     #[must_use]
-    pub fn max_value(mut self, max: impl Into<Prop<Option<f64>>>) -> Self {
-        self.max_value = max.into();
+    pub fn max_value<Kind>(mut self, max: impl IntoNumericBound<Kind>) -> Self {
+        self.max_value = max.into_numeric_bound();
         self
     }
 
-    /// Sets how far a numeric or integer input steps, `1` by default, counted from
+    /// Sets how far a numeric or integer input steps, counted from
     /// [`min_value()`](Self::min_value), or from 0 without one: a number, a closure, or an
-    /// [`Expression`](crate::expression::Expression) that the browser follows. The value must land on a step, and
-    /// a step that isn't positive counts as `1`.
+    /// [`Expression`](crate::expression::Expression) that the browser follows. The value must
+    /// land on a step. Without one, or when it isn't positive, there's no step: a numeric input
+    /// takes any decimal, and an integer input any whole number.
     #[must_use]
     pub fn step(mut self, step: impl Into<Prop<f64>>) -> Self {
-        self.step = step.into();
+        self.step = step.into().optional();
         self
     }
 
@@ -243,25 +304,74 @@ impl TextInput {
         self
     }
 
-    /// Shows text before the input, such as `https://`, as [`TextInput::placeholder`] takes it.
+    /// Requires exactly this many characters, or digits for a numeric or integer input, setting
+    /// [`max_length()`](Self::max_length) and [`min_length()`](Self::min_length) too: a number, a
+    /// closure, or an [`Expression`](crate::expression::Expression) that the browser follows.
     #[must_use]
-    pub fn prefix(mut self, prefix: impl Into<Prop<String>>) -> Self {
-        self.prefix = prefix.into();
+    pub fn length(mut self, length: impl Into<Prop<usize>>) -> Self {
+        self.lengths = TextLengths::exact(length.into());
         self
     }
 
-    /// Shows text after the input, such as a unit, as [`TextInput::placeholder`] takes it.
-    #[must_use]
-    pub fn suffix(mut self, suffix: impl Into<Prop<String>>) -> Self {
-        self.suffix = suffix.into();
-        self
-    }
-
-    /// Limits the value to this many characters, which it also validates: a number, a closure,
-    /// or an [`Expression`](crate::expression::Expression) that the browser follows. `0` means no limit.
+    /// Limits the value to this many characters, or digits for a numeric or integer input,
+    /// which it also validates: a number, a closure, or an
+    /// [`Expression`](crate::expression::Expression) that the browser follows.
     #[must_use]
     pub fn max_length(mut self, length: impl Into<Prop<usize>>) -> Self {
-        self.max_length = length.into();
+        self.lengths.max = length.into();
+        self
+    }
+
+    /// Requires at least this many characters, or digits for a numeric or integer input, as
+    /// [`max_length()`](Self::max_length) takes it.
+    #[must_use]
+    pub fn min_length(mut self, length: impl Into<Prop<usize>>) -> Self {
+        self.lengths.min = length.into();
+        self
+    }
+
+    /// Sets the input's `inputmode` attribute, such as `"decimal"`, which chooses the keyboard
+    /// on phones: text, a closure, or an [`Expression`](crate::expression::Expression) that the
+    /// browser follows. An empty text leaves the type's own keyboard.
+    #[must_use]
+    pub fn input_mode(mut self, mode: impl Into<Prop<String>>) -> Self {
+        self.input_mode = mode.into();
+        self
+    }
+
+    /// Sets the input's `autocomplete` attribute, such as `"off"`, `"on"` or `"email"`, as
+    /// [`input_mode()`](Self::input_mode) takes it. An empty text leaves it to the browser.
+    #[must_use]
+    pub fn autocomplete(mut self, autocomplete: impl Into<Prop<String>>) -> Self {
+        self.autocomplete = autocomplete.into();
+        self
+    }
+
+    /// Sets the input's `autocapitalize` attribute, such as `"off"`, `"on"` or `"words"`, as
+    /// [`input_mode()`](Self::input_mode) takes it. An empty text leaves it to the browser.
+    #[must_use]
+    pub fn autocapitalize(mut self, autocapitalize: impl Into<Prop<String>>) -> Self {
+        self.autocapitalize = autocapitalize.into();
+        self
+    }
+
+    /// Lets the user focus and copy the value but not change it: a flag, a closure, or an
+    /// [`Expression`](crate::expression::Expression) that the browser follows. Unlike a disabled
+    /// field, it's still submitted and validated as usual.
+    #[must_use]
+    pub fn read_only(mut self, read_only: impl Into<Prop<bool>>) -> Self {
+        self.read_only = read_only.into();
+        self
+    }
+
+    /// Replaces the pattern a [`tel()`](Self::tel) input's value must match, in the `regex`
+    /// crate's syntax, such as `r"^[0-9]+$"`: text, or a closure that works it out from the
+    /// [`Context`], not an expression. Only the server checks it. An empty text keeps the
+    /// default, which accepts an optional `+`, an optional bracketed area code, then digits,
+    /// spaces, `-`, `.` and `/`.
+    #[must_use]
+    pub fn tel_regex(mut self, regex: impl Into<Prop<String>>) -> Self {
+        self.tel_regex = regex.into();
         self
     }
 
@@ -286,18 +396,74 @@ impl Field for TextInput {
         &mut self.field
     }
 
+    fn shows_conflict_values<'a>(&'a self, context: &'a Context) -> BoxFuture<'a, bool> {
+        self.can_preserve_value(context)
+    }
+
+    fn can_preserve_value<'a>(&'a self, context: &'a Context) -> BoxFuture<'a, bool> {
+        Box::pin(async move { Ok(self.input_type.resolve(context).await? != InputType::Password) })
+    }
+
+    fn supports_local_items(&self) -> bool {
+        self.input_type.is_local()
+            && self.placeholder.is_local()
+            && self.affixes.is_local()
+            && self.lengths.max.is_local()
+            && self.lengths.min.is_local()
+            && self.input_mode.is_local()
+            && self.autocomplete.is_local()
+            && self.autocapitalize.is_local()
+            && self.read_only.is_local()
+            && self.datalist.is_local()
+            && self.revealable.is_local()
+            && self.copyable.is_local()
+            && self.copy_message.is_local()
+            && self.min_value.is_local()
+            && self.max_value.is_local()
+            && self.step.is_local()
+    }
+
+    fn has_fixed_default(&self) -> bool {
+        self.default.value().is_some() && self.input_type.value().is_some()
+    }
+
+    fn validate(&self) -> Result<(), Vec<String>> {
+        if self.tel_regex.is_expression() {
+            return Err(vec![
+                "tel_regex() takes a fixed value or a closure, not an expression".to_owned(),
+            ]);
+        }
+
+        if let Some(regex) = self.tel_regex.value() {
+            tel_rule(regex).map_err(|error| vec![error])?;
+        }
+
+        Ok(())
+    }
+
     fn props<'a>(&'a self, context: &'a Context, _: &'a ResolvedField) -> BoxFuture<'a, Props> {
         Box::pin(async move {
-            Props::new()
+            let mut props = self.affixes.props(Props::new(), context).await?;
+            if self.field.has_state_cleanup() {
+                props = props.insert("hasStateCleanup", true);
+            }
+
+            props
                 .prop_map("type", &self.input_type, context, InputType::html)
                 .await?
                 .prop_map("placeholder", &self.placeholder, context, non_empty)
                 .await?
-                .prop_map("prefix", &self.prefix, context, non_empty)
+                .prop_map("maxLength", &self.lengths.max, context, positive)
                 .await?
-                .prop_map("suffix", &self.suffix, context, non_empty)
+                .prop_map("minLength", &self.lengths.min, context, positive)
                 .await?
-                .prop_map("maxLength", &self.max_length, context, positive)
+                .prop_map("inputMode", &self.input_mode, context, non_empty)
+                .await?
+                .prop_map("autocomplete", &self.autocomplete, context, non_empty)
+                .await?
+                .prop_map("autocapitalize", &self.autocapitalize, context, non_empty)
+                .await?
+                .prop("readOnly", &self.read_only, context)
                 .await?
                 .prop("datalist", &self.datalist, context)
                 .await?
@@ -305,15 +471,15 @@ impl Field for TextInput {
                 .await?
                 .prop("copyable", &self.copyable, context)
                 .await?
-                .prop("copyMessage", &self.copy_message, context)
-                .await?
-                .prop("copyMessageDuration", &self.copy_message_duration, context)
+                .prop_map("copyMessage", &self.copy_message, context, |message| {
+                    non_empty(message).unwrap_or_else(|| DEFAULT_COPY_MESSAGE.to_owned())
+                })
                 .await?
                 .prop("minValue", &self.min_value, context)
                 .await?
                 .prop("maxValue", &self.max_value, context)
                 .await?
-                .prop_map("step", &self.step, context, step_or_one)
+                .prop_map("step", &self.step, context, positive_step)
                 .await
         })
     }
@@ -321,48 +487,89 @@ impl Field for TextInput {
     fn default_state<'a>(&'a self, context: &'a Context) -> BoxFuture<'a, Value> {
         Box::pin(async move {
             let default = Value::String(self.default.resolve(context).await?);
-
-            if self.input_type.resolve(context).await?.is_number() {
-                return Ok(to_number(default));
-            }
-
-            Ok(default)
+            self.browser_state(context, default).await
         })
     }
 
-    /// A filled number or boolean becomes the text the input holds, such as `1000` for a
-    /// whole float and `"true"` for `true`. A numeric or integer input holds a number instead,
-    /// so filled text such as `"19.99"` becomes one.
+    /// Keep formatted numbers as entered until cleanup, including defaults and hook writes.
     fn browser_state<'a>(&'a self, context: &'a Context, value: Value) -> BoxFuture<'a, Value> {
         Box::pin(async move {
             if self.input_type.resolve(context).await?.is_number() {
-                return Ok(to_number(value));
+                return Ok(if self.field.has_state_cleanup() {
+                    value
+                } else {
+                    to_number(value)
+                });
             }
 
             Ok(to_text(value))
         })
     }
 
-    /// An empty text submits as `null`, whether or not the app converts empty strings itself.
-    /// A numeric input submits its number as decimal text, such as `"19.99"`, and an integer
-    /// input as a JSON integer.
+    /// With [`trim()`](TextInput::trim), text loses whitespace from its start and end. An empty
+    /// text submits as `null`, whether or not the app converts empty strings itself. A numeric
+    /// input submits its number as decimal text, such as `"19.99"`, and an integer input as a
+    /// JSON integer.
     fn submitted_state<'a>(&'a self, context: &'a Context, value: Value) -> BoxFuture<'a, Value> {
         Box::pin(async move {
-            Ok(match (self.input_type.resolve(context).await?, value) {
-                (InputType::Numeric, Value::Number(number)) => number
-                    .as_f64()
-                    .map_or(Value::Null, |number| Value::String(number.to_string())),
+            let input_type = self.input_type.resolve(context).await?;
+            if input_type.is_number()
+                && let Some(number) = self.number(&value)
+            {
+                // An item action can compare an unvalidated sibling.
+                if input_type == InputType::Integer
+                    && (number.fract() != 0.0 || number.abs() > MAX_SAFE_INTEGER)
+                {
+                    return Ok(value);
+                }
                 #[expect(
                     clippy::cast_possible_truncation,
-                    reason = "validation rejects integers beyond ±(2⁵³ − 1)"
+                    reason = "the integer is within ±(2⁵³ − 1)"
                 )]
-                (InputType::Integer, Value::Number(number)) => number
-                    .as_f64()
-                    .map_or(Value::Null, |number| Value::from(number as i64)),
-                (_, Value::String(text)) if text.is_empty() => Value::Null,
-                (_, value) => value,
+                return Ok(if input_type == InputType::Integer {
+                    Value::from(number as i64)
+                } else {
+                    Value::String(number.to_string())
+                });
+            }
+
+            Ok(match value {
+                Value::String(text) if text.is_empty() => Value::Null,
+                value => value,
             })
         })
+    }
+
+    fn has_default(&self) -> bool {
+        self.default.value().is_none_or(|text| !text.is_empty())
+    }
+
+    /// A number for a numeric input and text otherwise, with fixed bounds. A required text
+    /// needs at least one character.
+    fn json_schema(&self, required: bool) -> Value {
+        let Some(&input_type) = self.input_type.value() else {
+            return json!({});
+        };
+        if !input_type.is_number() {
+            let mut schema = self.lengths.json_schema(required);
+            match input_type {
+                InputType::Email => schema["format"] = json!("email"),
+                InputType::Url => schema["format"] = json!("uri"),
+                _ => {}
+            }
+            return schema;
+        }
+
+        let bound = |bound: &Prop<Option<f64>>| bound.value().copied().flatten().map(json_number);
+        let mut schema = json!({
+            "type": if input_type == InputType::Integer { "integer" } else { "number" },
+            "minimum": bound(&self.min_value),
+            "maximum": bound(&self.max_value),
+        });
+        if let Value::Object(schema) = &mut schema {
+            schema.retain(|_, value| !value.is_null());
+        }
+        schema
     }
 
     fn validate_state<'a>(
@@ -380,6 +587,27 @@ impl Field for TextInput {
                     .await;
             }
 
+            // Resolve the rule before checking for blank input: a bad pattern is a configuration error.
+            let validation = match input_type {
+                InputType::Email => Some((
+                    Rule::email(),
+                    "email",
+                    "The :attribute field must be a valid email address.",
+                )),
+                InputType::Url => Some((
+                    Rule::url(["http", "https"]),
+                    "url",
+                    "The :attribute field must be a valid URL.",
+                )),
+                InputType::Tel => Some((
+                    tel_rule(&self.tel_regex.resolve(context).await?)
+                        .map_err(laravel::Error::msg)?,
+                    "regex",
+                    "The :attribute field must be a valid phone number.",
+                )),
+                _ => None,
+            };
+
             let Some(text) = value.as_str().or_else(|| value.is_null().then_some("")) else {
                 return Ok(Some(field.validation_message(
                     "string",
@@ -391,42 +619,16 @@ impl Field for TextInput {
                 return Ok(field.required_error(&Value::Null));
             }
 
-            if let Some(max) = self
-                .max_length
-                .resolve(context)
-                .await
-                .map(positive)?
-                .filter(|max| text.chars().count() > *max)
+            if let Some(error) = self
+                .lengths
+                .error(context, field, Some(text.chars().count()), false)
+                .await?
             {
-                return Ok(Some(
-                    field
-                        .validation_message(
-                            "max_length",
-                            "The :attribute field must not be greater than :max characters.",
-                        )
-                        .replace(":max", &max.to_string()),
-                ));
+                return Ok(Some(error));
             }
 
-            // Laravel's own rules, so Filament accepts the values an app's rules do.
-            let (rule, key, message) = match input_type {
-                InputType::Email => (
-                    Rule::email(),
-                    "email",
-                    "The :attribute field must be a valid email address.",
-                ),
-                InputType::Url => (
-                    Rule::url(["http", "https"]),
-                    "url",
-                    "The :attribute field must be a valid URL.",
-                ),
-                InputType::Tel => (
-                    Rule::regex(TEL_PATTERN)
-                        .map_err(|error| laravel::Error::msg(error.to_string()))?,
-                    "tel",
-                    "The :attribute field must be a valid phone number.",
-                ),
-                _ => return Ok(None),
+            let Some((rule, key, message)) = validation else {
+                return Ok(None);
             };
             // The fixed key keeps a name such as `contact.email` from being read as a path.
             let input = Map::from_iter([("value".to_owned(), Value::String(text.to_owned()))]);
@@ -443,6 +645,24 @@ impl Field for TextInput {
 }
 
 impl TextInput {
+    fn number(&self, value: &Value) -> Option<f64> {
+        if value.is_number() || !self.field.has_state_cleanup() {
+            return value.as_f64();
+        }
+
+        // Never accept a rounded amount when converting formatted decimal text.
+        let text = value.as_str()?.trim();
+        if !is_decimal(text) {
+            return None;
+        }
+        let number = text
+            .parse::<f64>()
+            .ok()
+            .filter(|number| number.is_finite())?;
+        (number.to_string().parse::<BigDecimal>().ok()? == text.parse::<BigDecimal>().ok()?)
+            .then_some(number)
+    }
+
     /// The validation message for the value of a numeric or integer input, or `None`.
     async fn validate_number(
         &self,
@@ -454,15 +674,13 @@ impl TextInput {
         let not_a_number =
             || field.validation_message("numeric", "The :attribute field must be a number.");
 
-        let number = match value {
-            Value::Null => return Ok(field.required_error(&Value::Null)),
-            Value::Number(number) => number.as_f64().unwrap_or(f64::NAN),
-            _ => return Ok(Some(not_a_number())),
-        };
-
-        if !number.is_finite() {
-            return Ok(Some(not_a_number()));
+        if value.is_null() || (self.field.has_state_cleanup() && value == "") {
+            return Ok(field.required_error(&Value::Null));
         }
+
+        let Some(number) = self.number(value) else {
+            return Ok(Some(not_a_number()));
+        };
 
         if input_type == InputType::Integer {
             if number.fract() != 0.0 {
@@ -499,7 +717,7 @@ impl TextInput {
         if let Some(min) = min.filter(|min| number < *min) {
             return Ok(Some(
                 field
-                    .validation_message("min_value", "The :attribute field must be at least :min.")
+                    .validation_message("min", "The :attribute field must be at least :min.")
                     .replace(":min", &min.to_string()),
             ));
         }
@@ -513,32 +731,44 @@ impl TextInput {
             return Ok(Some(
                 field
                     .validation_message(
-                        "max_value",
+                        "max",
                         "The :attribute field must not be greater than :max.",
                     )
                     .replace(":max", &max.to_string()),
             ));
         }
 
-        let step = step_or_one(self.step.resolve(context).await?);
         let base = min.unwrap_or(0.0);
 
-        if !on_step(number, base, step) {
+        // Without `step()`, a numeric input takes any decimal and an integer input any integer.
+        if let Some(step) = positive_step(self.step.resolve(context).await?)
+            && !on_step(number, base, step)
+        {
             let default = if base == 0.0 {
-                "The :attribute field must be a multiple of :step."
+                "The :attribute field must be a multiple of :value."
             } else {
-                "The :attribute field must be :min plus a multiple of :step."
+                "The :attribute field must be :min plus a multiple of :value."
             };
 
+            // `:value` is the step, as in Laravel's `multiple_of` message, so one override words
+            // this check and the `multiple_of()` shortcut. `:step` stays for older messages.
             return Ok(Some(
                 field
-                    .validation_message("step", default)
+                    .validation_message("multiple_of", default)
+                    .replace(":value", &step.to_string())
                     .replace(":step", &step.to_string())
                     .replace(":min", &base.to_string()),
             ));
         }
 
-        Ok(None)
+        // The digits of the number as it's submitted, or `None` with a sign or decimals.
+        let text = number.to_string();
+        let digits = text
+            .bytes()
+            .all(|byte| byte.is_ascii_digit())
+            .then_some(text.len());
+
+        self.lengths.error(context, field, digits, true).await
     }
 }
 
@@ -574,13 +804,9 @@ fn on_step(number: f64, base: f64, step: f64) -> bool {
     ((number - base) % step).is_zero()
 }
 
-/// `step`, or `1` when it isn't positive.
-fn step_or_one(step: f64) -> f64 {
-    if step > 0.0 && step.is_finite() {
-        step
-    } else {
-        1.0
-    }
+/// `step`, or `None` when it isn't positive.
+fn positive_step(step: Option<f64>) -> Option<f64> {
+    step.filter(|step| *step > 0.0 && step.is_finite())
 }
 
 /// A filled value as the number a numeric or integer input holds: a number stays one, decimal
@@ -617,7 +843,32 @@ fn is_decimal(text: &str) -> bool {
 /// `.` and `/`.
 const TEL_PATTERN: &str = r"^[+]*[(]{0,1}[0-9]{1,4}[)]{0,1}[-\t\n\f\r ./0-9]*$";
 
-/// `length`, or `None` for `0`, which means no limit.
-fn positive(length: usize) -> Option<usize> {
-    (length > 0).then_some(length)
+fn tel_rule(regex: &str) -> Result<Rule, String> {
+    Rule::regex(if regex.is_empty() { TEL_PATTERN } else { regex }).map_err(|error| {
+        // A regex parse error spans several lines; its last one names the problem.
+        format!(
+            "its tel_regex() isn't a valid pattern: {}",
+            error
+                .to_string()
+                .lines()
+                .last()
+                .unwrap_or_default()
+                .trim_start_matches("error: ")
+        )
+    })
+}
+
+/// The message shown after copying unless [`TextInput::copy_message`] sets another.
+const DEFAULT_COPY_MESSAGE: &str = "Copied";
+
+/// A whole number as a JSON integer, so a bound of `1.0` is described as `1`.
+fn json_number(number: f64) -> Value {
+    if number.fract() == 0.0 && number.abs() <= MAX_SAFE_INTEGER {
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "the integer is within ±(2⁵³ − 1)"
+        )]
+        return Value::from(number as i64);
+    }
+    Value::from(number)
 }

@@ -113,7 +113,7 @@ test('scoped theme colors reach selection, focus and errors without component Ja
         </style>
         <div class="fi-topbar-item fi-active"><a class="fi-topbar-item-btn">Projects</a></div>
         <section class="fi-color-scope">
-            <button class="fi-select-input-btn" data-open>Draft</button>
+            <div class="fi-input-wrp" id="select"><button class="fi-input fi-select-input-btn" data-open>Draft</button></div>
             <span class="fi-select-input-option-indicator" data-selected></span>
             <div class="fi-fo-field" data-invalid>
                 <div class="fi-input-wrp"><input /></div>
@@ -128,9 +128,10 @@ test('scoped theme colors reach selection, focus and errors without component Ja
                 getComputedStyle(document.querySelector(selector), pseudo)
             return [
                 style('.fi-topbar-item-btn', '::after').backgroundColor,
-                style('.fi-select-input-btn').outlineColor,
+                // The open select's frame keeps its ring while focus is in the list.
+                style('#select').outlineColor,
                 style('.fi-select-input-option-indicator').color,
-                style('.fi-input-wrp').outlineColor,
+                style('.fi-fo-field .fi-input-wrp').outlineColor,
                 style('.fi-fo-field-wrp-error-message').color,
             ]
         }, dark)
@@ -146,6 +147,58 @@ test('scoped theme colors reach selection, focus and errors without component Ja
     }
 })
 
+test('dark controls keep one edge without a highlight inside their ring', async (context) => {
+    const browser = await chromium.launch()
+    context.after(() => browser.close())
+    const page = await browser.newPage({ reducedMotion: 'reduce' })
+    const css = readFileSync(
+        'node_modules/@filament-hq/ui/core/components.css',
+        'utf8',
+    )
+    await page.setContent(`<style>${css}</style>
+        <div class="fi-fo-field"><div class="fi-input-wrp"><input class="fi-input" /></div></div>
+        <div class="fi-fo-field"><div class="fi-input-wrp" id="select"><button class="fi-input fi-select-input-btn">Draft</button></div></div>
+        <button class="fi-btn fi-btn-solid" id="solid">Save</button>
+        <button class="fi-btn fi-btn-solid fi-btn-secondary" id="secondary">Cancel</button>`)
+    const shadows = () =>
+        page.evaluate(() =>
+            Object.fromEntries(
+                ['.fi-input-wrp', '#select', '#solid', '#secondary'].map(
+                    (selector) => [
+                        selector,
+                        getComputedStyle(document.querySelector(selector))
+                            .boxShadow,
+                    ],
+                ),
+            ),
+        )
+    const insets = (shadow) => shadow.match(/inset/g)?.length ?? 0
+
+    // Light controls keep their soft outer elevation.
+    for (const shadow of Object.values(await shadows())) {
+        assert.match(shadow, /0px 1px 2px/)
+    }
+
+    await page.evaluate(() => document.documentElement.classList.add('dark'))
+    const dark = await shadows()
+    assert.equal(insets(dark['.fi-input-wrp']), 0)
+    assert.equal(insets(dark['#select']), 0)
+    assert.equal(insets(dark['#secondary']), 0)
+    // The solid button keeps its own edge treatment, with nothing stacked on it.
+    const edge = await page.evaluate(() =>
+        getComputedStyle(document.documentElement).getPropertyValue(
+            '--fi-button-edge-shadow',
+        ),
+    )
+    assert.ok(insets(edge) > 0)
+    assert.equal(insets(dark['#solid']), insets(edge))
+
+    await page.locator('input').focus()
+    const focused = await shadows()
+    assert.equal(insets(focused['.fi-input-wrp']), 0)
+    assert.match(focused['.fi-input-wrp'], /0px 0px 0px 3px/)
+})
+
 test('density varies control and layout roles independently without scaling typography or icons', async (context) => {
     const root = process.cwd()
     const browser = await chromium.launch()
@@ -159,10 +212,10 @@ test('density varies control and layout roles independently without scaling typo
         <section class="fi-section"><div class="fi-section-content"><div class="fi-sc">
         <div class="fi-fo-field"><label class="fi-fo-field-label" for="name">Name</label>
         <div class="fi-input-wrp"><input id="name" class="fi-input" value="Adelaide" />
-        <button class="fi-input-wrp-reveal-btn"><span class="fi-input-wrp-reveal-btn-icon"></span></button></div></div>
-        <button class="fi-btn">Save</button><button class="fi-select-input-btn">Published</button>
+        <button class="fi-input-wrp-reveal-btn"><svg class="fi-icon fi-size-md"></svg></button></div></div>
+        <button class="fi-btn">Save</button><div class="fi-input-wrp"><button class="fi-input fi-select-input-btn">Published</button></div>
         <div class="fi-input-wrp fi-select-input-value-badges-ctn"><span class="fi-badge">Draft<button class="fi-badge-delete-btn">×</button></span><input class="fi-input" /></div>
-        <div class="fi-select-input-ctn" style="width: 160px"><button class="fi-select-input-btn"><span class="fi-select-input-value-ctn">A deliberately long selected country name</span></button><button class="fi-select-input-clear-btn"><span class="fi-select-input-clear-btn-icon"></span></button></div>
+        <div class="fi-select-input fi-select-input-ctn fi-select-input-ctn-clearable" style="width: 160px"><button class="fi-select-input-btn"><span class="fi-select-input-value-ctn">A deliberately long selected country name</span></button><button class="fi-select-input-value-remove-btn"><svg class="fi-icon fi-size-sm"></svg></button></div>
         </div></div></section>
         <div class="fi-dropdown-panel" style="--anchor-width: 200px; --available-height: 400px"><div class="fi-select-input-options-ctn"><div class="fi-select-input-option">Published</div></div></div>`)
     const measure = () =>
@@ -184,7 +237,7 @@ test('density varies control and layout roles independently without scaling typo
                 ),
                 font: style('#name').fontSize,
                 lineHeight: style('#name').lineHeight,
-                icon: style('.fi-input-wrp-reveal-btn-icon').width,
+                icon: style('.fi-input-wrp-reveal-btn .fi-icon').width,
                 remove: style('.fi-badge-delete-btn').minHeight,
                 focusWidth: style('.fi-input-wrp').outlineWidth,
                 radius: style('.fi-input-wrp').borderRadius,
@@ -248,7 +301,7 @@ test('density varies control and layout roles independently without scaling typo
                 .querySelector('.fi-select-input-value-ctn')
                 .getBoundingClientRect()
             const clear = document
-                .querySelector('.fi-select-input-clear-btn')
+                .querySelector('.fi-select-input-value-remove-btn')
                 .getBoundingClientRect()
             return document.documentElement.dir === 'rtl'
                 ? value.left - clear.right
@@ -313,7 +366,8 @@ test('density varies control and layout roles independently without scaling typo
     context.after(() => touch.close())
     const touchPage = await touch.newPage()
     await touchPage.setContent(
-        `<style>${css}</style><style>:root { --fi-control-density: .5; }</style><input class="fi-input" /><button class="fi-btn">Save</button><div class="fi-select-input-option">Published</div>`,
+        `<style>${css}</style><style>:root { --fi-control-density: .5; }</style><input class="fi-input" /><button class="fi-btn">Save</button><div class="fi-select-input-option">Published</div>
+        <a class="fi-dropdown-list-item"><span class="fi-dropdown-list-item-label">Projects</span></a>`,
     )
     assert.ok(
         await touchPage.evaluate(() => matchMedia('(pointer: coarse)').matches),
@@ -322,6 +376,7 @@ test('density varies control and layout roles independently without scaling typo
         '.fi-input',
         '.fi-btn',
         '.fi-select-input-option',
+        '.fi-dropdown-list-item',
     ]) {
         assert.ok(
             await touchPage

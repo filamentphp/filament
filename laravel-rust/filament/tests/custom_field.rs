@@ -7,12 +7,17 @@ mod common;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
-use filament::forms::{BoxFuture, Field, FieldBase, Form, ResolvedField, Select, TextInput};
+use filament::expression;
+use filament::forms::{
+    BoxFuture, Field, FieldBase, FieldName, Form, Repeater, ResolvedField, Select, TextInput,
+};
+use filament::infolists::TextEntry;
 use filament::props::{Prop, Props};
-use filament::schema::{Component, Method};
-use filament::{Context, Page, Panel, Schema};
+use filament::schemas::{Component, CustomComponent, Method, Text};
+use filament::{Attribute, Attributes, Context, Page, Panel, Schema};
+use laravel::Enum;
 use laravel::testing::prelude::*;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use common::{METHODS, PAGE, Submission, Submitted};
@@ -27,7 +32,7 @@ struct Rating {
 filament::field_builders!(Rating);
 
 impl Rating {
-    fn new(name: &str) -> Self {
+    fn new(name: impl Into<FieldName>) -> Self {
         Self {
             field: FieldBase::new("rating", name),
             stars: Prop::fixed(5),
@@ -115,44 +120,42 @@ impl Field for Rating {
         )])
     }
 
-    fn problems(&self) -> Vec<String> {
+    fn validate(&self) -> Result<(), Vec<String>> {
         match self.stars.value() {
-            Some(0) => vec!["it has stars(0), which shows no stars".to_owned()],
-            _ => Vec::new(),
+            Some(0) => Err(vec!["it has stars(0), which shows no stars".to_owned()]),
+            _ => Ok(()),
         }
     }
 }
 
 fn form(submitted: &Submitted) -> Form {
-    submitted.form().schema([
-        Component::from(
-            Select::new("scale")
-                .options([("5", "Five"), ("10", "Ten")])
-                .default("5")
-                .live(true),
-        ),
-        Component::from(
-            Rating::new("score")
-                .required(true)
-                .label("Score")
-                .live_on_blur()
-                .stars(|context: Context| async move {
-                    Ok(if context.get_string("scale").as_deref() == Some("10") {
-                        10
-                    } else {
-                        5
-                    })
+    submitted.form().schema((
+        Select::new("scale")
+            .options([("5", "Five"), ("10", "Ten")])
+            .default("5")
+            .live(true),
+        Rating::new("score")
+            .required(true)
+            .label("Score")
+            .live_on_blur(true)
+            .stars(|context: Context| async move {
+                Ok(if context.get_string("scale").as_deref() == Some("10") {
+                    10
+                } else {
+                    5
                 })
-                .after_state_updated(|context: Context| async move {
-                    context.set("summary", format!("Rated {}", context.get("score")));
-                    Ok(())
-                }),
-        ),
-        Component::from(TextInput::new("summary")),
-        Component::from(Rating::new("bonus").hidden(|context: Context| async move {
-            Ok(context.get_string("scale").as_deref() != Some("10"))
-        })),
-    ])
+            })
+            .after_state_updated(|context: Context| async move {
+                context.set("summary", format!("Rated {}", context.get("score")));
+                Ok(())
+            }),
+        TextInput::new("summary"),
+        Rating::new("bonus")
+            .column_span_full()
+            .hidden(|context: Context| async move {
+                Ok(context.get_string("scale").as_deref() != Some("10"))
+            }),
+    ))
 }
 
 fn state(values: Value) -> Value {
@@ -184,6 +187,7 @@ async fn a_custom_field_renders_with_every_fields_props_and_its_own() {
             }),
         )
         .equals("page.schema.0.schema.3.hidden", true)
+        .missing("page.schema.0.schema.3.columnSpan")
         .equals("page.schema.0.schema.3.props", json!({}));
 
     // Its own props follow the form's state, as Filament's fields' do.
@@ -191,7 +195,123 @@ async fn a_custom_field_renders_with_every_fields_props_and_its_own() {
         .json(common::update("scale", &state(json!({ "scale": "10" }))))
         .await
         .assert_ok()
+        .assert_json_path("schema.3.columnSpan", json!({ "default": "full" }))
         .assert_json_path("schema.1.props.stars", 10);
+}
+
+#[laravel::test]
+async fn custom_fields_and_components_replace_and_clear_ids_without_changing_keys() {
+    let app = common::form_app(
+        Form::new("settings")
+            .id("removed")
+            .without_id()
+            .id("ratings")
+            .schema((
+                Rating::new("score")
+                    .id(|_: Context| async {
+                        Err::<String, _>(laravel::Error::msg("replaced id ran"))
+                    })
+                    .id("<ra>\0\x1f ti\tng\"'`\x7f-é")
+                    .extra_input_attributes([("id", "overridden")])
+                    .extra_attributes([("id", "outer")]),
+                Rating::new("bonus")
+                    .extra_input_attributes([("id", "fallback")])
+                    .id("removed")
+                    .without_id(),
+                CustomComponent::new("note", ())
+                    .id("old")
+                    .id(|_: Context| async { Ok("<new>".to_owned()) }),
+                TextEntry::new("summary").id(" \t<>"),
+            )),
+    );
+
+    app.get(PAGE)
+        .await
+        .assert_inertia()
+        .equals("page.schema.0.props.extraAttributes.id", "ratings")
+        .equals("page.schema.0.schema.0.key", "settings.score")
+        .equals("page.schema.0.schema.0.props.name", "score")
+        .equals(
+            "page.schema.0.schema.0.props.extraInputAttributes.id",
+            "rating-é",
+        )
+        .equals("page.schema.0.schema.0.props.extraAttributes.id", "outer")
+        .equals(
+            "page.schema.0.schema.1.props.extraInputAttributes.id",
+            "fallback",
+        )
+        .equals("page.schema.0.schema.2.props.extraAttributes.id", "new")
+        .missing("page.schema.0.schema.3.props.extraAttributes");
+}
+
+#[laravel::test]
+async fn slot_alignment_accepts_fixed_content_and_preserves_layout_in_a_callback() {
+    let app = common::form_app(
+        Form::new("settings").schema([Rating::new("score")
+            .above_label(Schema::start("Stars"))
+            .before_content(Schema::center(Text::new("Your score")))
+            .below_content(|_: Context| async {
+                Ok(Schema::end(Schema::start(["One", "Two"]).columns(2)))
+            })]),
+    );
+
+    app.get(PAGE)
+        .await
+        .assert_inertia()
+        .equals(
+            "page.schema.0.schema.0.schema.0.schemaLayout.alignment",
+            "start",
+        )
+        .equals(
+            "page.schema.0.schema.0.schema.1.schemaLayout.alignment",
+            "center",
+        )
+        .equals(
+            "page.schema.0.schema.0.schema.2.schemaLayout",
+            json!({"alignment":"end", "columns":{"lg":2}}),
+        );
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize, Enum)]
+enum ReviewAttribute {
+    Stars,
+}
+
+impl Attributes for ReviewAttribute {
+    fn attribute(self) -> Attribute {
+        Attribute::new("stars").label("Review stars")
+    }
+}
+
+#[laravel::test]
+async fn a_custom_field_built_from_an_attribute_keeps_it_and_takes_its_label() {
+    let rating = filament::forms::from_attribute(ReviewAttribute::Stars, Rating::new);
+    assert_eq!(
+        rating.base().attribute_case().map(Attribute::name),
+        Some("stars")
+    );
+    common::form_app(Submitted::default().form().schema([rating]))
+        .get(PAGE)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals("page.schema.0.schema.0.props.label", "Review stars");
+}
+
+#[laravel::test]
+async fn a_custom_field_starts_with_its_default_converted_for_the_browser() {
+    let app = common::form_app(Form::new("settings").schema([
+        Rating::new("score").default(4.0),
+        Rating::new("bonus").default(|context: Context| async move {
+            Ok(Value::from(context.get_string("missing").map_or(2, |_| 9)))
+        }),
+        Rating::new("unset"),
+    ]));
+
+    app.get(PAGE).await.assert_inertia().equals(
+        "page.schema.0.props.state",
+        json!({ "score": 4, "bonus": 2, "unset": null }),
+    );
 }
 
 #[laravel::test]
@@ -258,7 +378,7 @@ async fn a_custom_field_runs_its_hook_and_its_methods() {
 #[laravel::test]
 async fn a_custom_fields_problems_stop_the_app() {
     let error = common::configure([Panel::new("admin").pages([Page::new("settings")
-        .schema([Form::new("settings").schema([Rating::new("score").stars(0)])])])])
+        .content([Form::new("settings").schema([Rating::new("score").stars(0)])])])])
     .create()
     .boot()
     .await
@@ -291,8 +411,22 @@ impl Field for Echo {
         &mut self.field
     }
 
-    fn props<'a>(&'a self, _: &'a Context, _: &'a ResolvedField) -> BoxFuture<'a, Props> {
-        Box::pin(async { Ok(Props::new()) })
+    fn props<'a>(&'a self, context: &'a Context, _: &'a ResolvedField) -> BoxFuture<'a, Props> {
+        Box::pin(async move {
+            let dynamic = Prop::<bool>::from(expression::state("qty").is_blank());
+            Props::new()
+                .prop("required", &dynamic, context)
+                .await?
+                .prop("highlight", &dynamic, context)
+                .await?
+                .insert("highlight", false)
+                .prop("compact", &dynamic, context)
+                .await?
+                .prop("compact", &Prop::fixed(false), context)
+                .await?
+                .prop("empty", &dynamic, context)
+                .await
+        })
     }
 
     fn browser_state<'a>(&'a self, context: &'a Context, value: Value) -> BoxFuture<'a, Value> {
@@ -307,23 +441,78 @@ impl Field for Echo {
 }
 
 #[laravel::test]
+async fn a_required_distinct_boolean_needs_a_selection_only_when_it_has_siblings() {
+    let primary = Echo {
+        field: FieldBase::new("echo", "primary"),
+        seen: Arc::default(),
+    }
+    .required(true)
+    .distinct()
+    .validation_messages([("distinct.must_be_selected", "Choose a primary contact.")]);
+    let app = common::form_app(
+        Submitted::default()
+            .form()
+            .schema([Repeater::new("contacts").schema([primary])]),
+    );
+
+    app.post(METHODS)
+        .json(common::submit(
+            json!({"contacts": ["a"], "contacts.a.primary": false}),
+        ))
+        .await
+        .assert_submitted();
+    app.post(METHODS)
+        .json(common::submit(json!({
+            "contacts": ["a", "b"], "contacts.a.primary": false, "contacts.b.primary": false,
+        })))
+        .await
+        .assert_ok()
+        .assert_json_path(
+            "errors",
+            json!({
+                "contacts.a.primary": "Choose a primary contact.",
+                "contacts.b.primary": "Choose a primary contact.",
+            }),
+        );
+}
+
+#[laravel::test]
+async fn replacing_custom_props_and_merging_shared_props_drop_only_the_overridden_expressions() {
+    let echo = Echo {
+        field: FieldBase::new("echo", "echo"),
+        seen: Arc::default(),
+    };
+    let app = common::form_app(Form::new("settings").schema([echo]));
+    app.get(PAGE)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals("page.schema.0.schema.0.props.required", false)
+        .equals("page.schema.0.schema.0.props.highlight", false)
+        .equals("page.schema.0.schema.0.props.compact", false)
+        .equals("page.schema.0.schema.0.props.empty", true)
+        .missing("page.schema.0.schema.0.expressions.required")
+        .missing("page.schema.0.schema.0.expressions.highlight")
+        .missing("page.schema.0.schema.0.expressions.compact")
+        .has("page.schema.0.schema.0.expressions.empty");
+}
+
+#[laravel::test]
 async fn converting_values_a_hook_set_reads_the_fields_before_already_converted() {
     let seen = Arc::default();
     let echo = Echo {
         field: FieldBase::new("echo", "echo"),
         seen: Arc::clone(&seen),
     };
-    let app = common::form_app(Submitted::default().form().schema([
-        Component::from(TextInput::new("seed").after_state_updated(
-            |context: Context| async move {
-                context.set("qty", 5);
-                context.set("echo", "set");
-                Ok(())
-            },
-        )),
-        Component::from(TextInput::new("qty")),
-        Component::from(echo),
-    ]));
+    let app = common::form_app(Submitted::default().form().schema((
+        TextInput::new("seed").after_state_updated(|context: Context| async move {
+            context.set("qty", 5);
+            context.set("echo", "set");
+            Ok(())
+        }),
+        TextInput::new("qty"),
+        echo,
+    )));
 
     app.post(METHODS)
         .json(json!({ "component": "settings", "method": "submit", "state": { "seed": "x", "qty": "", "echo": "" }, "updated": ["seed"] }))
@@ -340,11 +529,7 @@ async fn a_custom_fields_submission_conversion_cannot_change_the_state_its_submi
         seen: Arc::default(),
     }
     .submit_using(|context: Context, _| async move { Ok(context.get("qty")) });
-    let app = common::form_app(
-        submitted
-            .form()
-            .schema([Component::from(TextInput::new("qty")), echo.into()]),
-    );
+    let app = common::form_app(submitted.form().schema((TextInput::new("qty"), echo)));
 
     app.post(METHODS)
         .json(common::submit(json!({ "qty": "5", "echo": "" })))
@@ -358,6 +543,7 @@ async fn a_custom_fields_submission_conversion_cannot_change_the_state_its_submi
 struct Tasks {
     field: FieldBase,
     schema: Prop<Schema>,
+    identity: Option<&'static str>,
 }
 
 filament::field_builders!(Tasks);
@@ -379,9 +565,20 @@ impl Field for Tasks {
         Some(&self.schema)
     }
 
+    fn item_identity(&self) -> Option<&str> {
+        self.identity
+    }
+
     fn item_props<'a>(&'a self, context: &'a Context) -> BoxFuture<'a, Props> {
         Box::pin(async move {
-            Ok(Props::new().insert("done", context.get_string("done").as_deref() == Some("yes")))
+            Props::new()
+                .insert("done", context.get_string("done").as_deref() == Some("yes"))
+                .prop::<bool>(
+                    "item",
+                    &expression::state("title").is("Write").into(),
+                    context,
+                )
+                .await
         })
     }
 }
@@ -390,24 +587,41 @@ impl Field for Tasks {
 async fn a_custom_field_with_items_sends_props_for_each_item_read_inside_it() {
     let tasks = Tasks {
         field: FieldBase::new("tasks", "tasks"),
+        identity: None,
         schema: Prop::fixed(
-            Schema::new([TextInput::new("title"), TextInput::new("done")]).columns(2),
+            Schema::new([TextInput::new("title"), TextInput::new("done")])
+                .columns(2)
+                .dense(true),
         ),
-    };
+    }
+    .column_span(2)
+    .column_span_full();
     let app = common::form_app(
         Submitted::default()
             .form()
             .fill_using(|_| async {
                 Ok(json!({ "tasks": [{ "title": "Write", "done": "yes" }, { "title": "Ship", "done": "no" }] }))
             })
-            .schema([Component::from(tasks)]),
+            .schema([tasks]),
     );
 
     app.get(PAGE)
         .await
         .assert_inertia()
-        .equals("page.schema.0.schema.0.schema.0.schemaColumns", 2)
-        .equals("page.schema.0.schema.0.schema.1.schemaColumns", 2)
+        .equals(
+            "page.schema.0.schema.0.columnSpan",
+            json!({ "default": "full", "lg": 2 }),
+        )
+        .equals("page.schema.0.schema.0.schema.0.type", "collection-item")
+        .missing("page.schema.0.schema.0.schema.0.expressions.item")
+        .equals(
+            "page.schema.0.schema.0.schema.0.schemaLayout",
+            json!({ "columns": { "lg": 2 }, "gap": "compact" }),
+        )
+        .equals(
+            "page.schema.0.schema.0.schema.1.schemaLayout",
+            json!({ "columns": { "lg": 2 }, "gap": "compact" }),
+        )
         .equals(
             "page.schema.0.schema.0.schema.0.props",
             json!({ "item": "0", "done": true }),
@@ -419,17 +633,80 @@ async fn a_custom_field_with_items_sends_props_for_each_item_read_inside_it() {
 }
 
 #[laravel::test]
+async fn custom_collections_and_plain_repeaters_refresh_only_the_targeted_items() {
+    let tasks = Tasks {
+        field: FieldBase::new("tasks", "tasks"),
+        identity: None,
+        schema: Prop::fixed(Schema::new([TextInput::new("title")])),
+    };
+    let app = common::form_app(
+        Form::new("settings").schema((
+            TextInput::new("project")
+                .live(true)
+                .partially_render_components_after_state_updated(|_: Context| async {
+                    Ok(vec!["/tasks.a".to_owned(), "/members.b".to_owned()])
+                }),
+            tasks,
+            Repeater::new("members").schema([TextInput::new("name")]),
+        )),
+    );
+    let values = json!({"project":"Design", "tasks":["a"], "members":["b"]});
+    let response = app
+        .post(METHODS)
+        .json(common::update("project", &values))
+        .await
+        .assert_ok()
+        .json();
+    assert_eq!(
+        response["nodes"]["settings.tasks.a"]["type"],
+        "collection-item"
+    );
+    assert_eq!(
+        response["nodes"]["settings.members.b"]["type"],
+        "repeater-item"
+    );
+    assert_eq!(common::rendered_keys(&response).len(), 2);
+}
+
+#[laravel::test]
+async fn a_custom_identity_is_a_literal_item_key_in_browser_state_and_expressions() {
+    let tasks = Tasks {
+        field: FieldBase::new("tasks", "tasks"),
+        identity: Some("@odata.id"),
+        schema: Prop::fixed(Schema::new([
+            TextEntry::new("saved").state(expression::state("@odata.id").is("Tasks(7)"))
+        ])),
+    };
+    let app = common::form_app(
+        Submitted::default()
+            .form()
+            .fill_using(|_| async { Ok(json!({ "tasks": [{ "@odata.id": "Tasks(7)" }] })) })
+            .schema([tasks]),
+    );
+
+    app.get(PAGE)
+        .await
+        .assert_inertia()
+        .equals(
+            "page.schema.0.props.state",
+            json!({ "tasks": ["0"], "tasks.0.@odata.id": "Tasks(7)" }),
+        )
+        .equals(
+            "page.schema.0.schema.0.schema.0.props",
+            json!({ "item": "0", "done": false }),
+        )
+        .equals("page.schema.0.schema.0.schema.0.schema.0.props.state", true);
+}
+
+#[laravel::test]
 async fn an_empty_custom_item_schema_still_submits_a_collection() {
     let submitted = Submitted::default();
     let tasks = Tasks {
         field: FieldBase::new("tasks", "tasks"),
+        identity: None,
         schema: Prop::fixed(Schema::default().columns(2)),
     };
-    let app = common::form_app(
-        submitted
-            .form()
-            .schema([Component::from(tasks), TextInput::new("note").into()]),
-    );
+    let app = common::form_app(submitted.form().schema((tasks, TextInput::new("note"))));
 
     app.post(METHODS)
         .json(common::submit(
@@ -443,11 +720,14 @@ async fn an_empty_custom_item_schema_still_submits_a_collection() {
     );
 }
 
-/// A field whose value is a flat list of tags, each item holding one `tag`.
+/// A field whose items hold one `tag`, optionally as a flat list.
 #[derive(Clone, Debug)]
 struct Tags {
     field: FieldBase,
     schema: Prop<Schema>,
+    count: Option<Prop<usize>>,
+    item_slots: Vec<Component>,
+    simple: bool,
 }
 
 filament::field_builders!(Tags);
@@ -469,8 +749,125 @@ impl Field for Tags {
         Some(&self.schema)
     }
 
+    fn item_kind(&self) -> &'static str {
+        "tag-item"
+    }
+
+    fn slots(&self, _: &Context, item: Option<(&str, usize, usize)>) -> Vec<Component> {
+        item.map_or_else(Vec::new, |_| self.item_slots.clone())
+    }
+
+    fn supports_local_items(&self) -> bool {
+        true
+    }
+
+    fn default_item_count(&self) -> Option<&Prop<usize>> {
+        self.count.as_ref()
+    }
+
     fn simple_item(&self) -> Option<&str> {
-        Some("tag")
+        self.simple.then_some("tag")
+    }
+}
+
+#[laravel::test]
+async fn undeclared_item_slot_collections_in_real_or_template_rows_defer_local_edits() {
+    let tags = Tags {
+        field: FieldBase::new("tags", "tags"),
+        schema: Prop::fixed(Schema::new([TextInput::new("tag")])),
+        count: Some(Prop::fixed(0)),
+        item_slots: vec![Repeater::new("references").into()],
+        simple: false,
+    };
+    for (field, state) in [
+        (tags.clone(), json!({"tags": [], "orders": []})),
+        (
+            tags.default(json!([{"tag": "news"}]))
+                .fill_using(|_, value| async move { Ok(value) }),
+            json!({"tags": ["0"], "tags.0.tag": "news", "tags.0.references": ["0"], "orders": []}),
+        ),
+    ] {
+        common::form_app(
+            Form::new("settings").schema((field, Repeater::new("orders").default_items(0))),
+        )
+        .get(PAGE)
+        .await
+        .assert_inertia()
+        .equals("page.schema.0.props.state", state)
+        .missing("page.schema.0.props.localItems");
+    }
+}
+
+#[laravel::test]
+async fn a_nested_custom_collection_uses_only_fixed_counts_for_local_additions() {
+    let tags = Tags {
+        field: FieldBase::new("tags", "tags"),
+        schema: Prop::fixed(Schema::new([TextInput::new("tag").default("Featured")])),
+        count: Some(Prop::fixed(2)),
+        item_slots: Vec::new(),
+        simple: false,
+    };
+    for (field, mode, defaults) in [
+        (
+            Tags {
+                count: None,
+                ..tags.clone()
+            },
+            "create",
+            None,
+        ),
+        (tags.clone(), "create", Some(2)),
+        (
+            Tags {
+                count: Some(Prop::from(|_: Context| async { Ok(2) })),
+                ..tags.clone()
+            },
+            "copy",
+            None,
+        ),
+        (tags.clone().default(json!([{"tag": "news"}])), "copy", None),
+    ] {
+        let app = common::form_app(
+            Form::new("settings").schema([Repeater::new("posts").default_items(0).schema([field])]),
+        );
+        let mut nested = json!({"limit": 100, "mode": "create"});
+        if let Some(count) = defaults {
+            nested["defaultItems"] = json!(count);
+        }
+        app.get(PAGE).await.assert_inertia().equals(
+            "page.schema.0.props.localItems.fields",
+            json!({"posts": {"limit": 100, "mode": mode}, "posts.__fi__.tags": nested}),
+        );
+    }
+
+    let transformed = tags.clone().fill_using(|_, value| async move { Ok(value) });
+    assert_eq!(transformed.local_default_item_count(), None);
+
+    let simple = Tags {
+        simple: true,
+        ..tags
+    };
+    for (field, state) in [
+        (
+            simple.clone().default(json!(["news"])),
+            json!({
+                "posts": ["0"], "posts.0.tags": ["0"], "posts.0.tags.0.tag": "news"
+            }),
+        ),
+        (
+            simple,
+            json!({
+                "posts": ["0"], "posts.0.tags": ["0", "1"],
+                "posts.0.tags.0.tag": null, "posts.0.tags.1.tag": null
+            }),
+        ),
+    ] {
+        common::form_app(Form::new("settings").schema([Repeater::new("posts").schema([field])]))
+            .get(PAGE)
+            .await
+            .assert_inertia()
+            .equals("page.schema.0.props.localItems.fields.posts.mode", "copy")
+            .equals("page.schema.0.props.state", state);
     }
 }
 
@@ -479,19 +876,26 @@ async fn a_custom_field_with_simple_items_fills_and_submits_a_flat_list() {
     let tags = Tags {
         field: FieldBase::new("tags", "tags"),
         schema: Prop::fixed(Schema::new([TextInput::new("tag")])),
+        count: None,
+        item_slots: Vec::new(),
+        simple: true,
     };
     let submitted = Submitted::default();
     let app = common::form_app(
         submitted
             .form()
             .fill_using(|_| async { Ok(json!({ "tags": ["news", "rust"] })) })
-            .schema([Component::from(tags)]),
+            .schema([tags]),
     );
 
-    app.get(PAGE).await.assert_inertia().equals(
-        "page.schema.0.props.state",
-        json!({ "tags": ["0", "1"], "tags.0.tag": "news", "tags.1.tag": "rust" }),
-    );
+    app.get(PAGE)
+        .await
+        .assert_inertia()
+        .equals("page.schema.0.schema.0.schema.0.type", "tag-item")
+        .equals(
+            "page.schema.0.props.state",
+            json!({ "tags": ["0", "1"], "tags.0.tag": "news", "tags.1.tag": "rust" }),
+        );
     app.post(METHODS)
         .json(common::submit(
             json!({ "tags": ["1", "0"], "tags.0.tag": "news", "tags.1.tag": "go" }),

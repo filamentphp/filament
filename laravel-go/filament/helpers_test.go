@@ -3,6 +3,7 @@ package filament_test
 import (
 	"cmp"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"os"
 	"slices"
@@ -21,39 +22,60 @@ import (
 	"go.laravel.com/webtest"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/history"
 )
 
-// rootView shows the view data that panel pages pass to the root view, as an
-// app's resources/views/app.html reads it.
+// rootView is the app's resources/views/app.html.
 const rootView = `<!DOCTYPE html>
 <html>
 <head>{{.Head}}</head>
-<body data-theme="{{.Data.filament.theme}}" data-page-component="{{.Data.filament.page}}">{{.Body}}</body>
+<body>{{.Body}}</body>
 </html>`
 
-// newClient returns a test client for an app with these panels installed.
-func newClient(t testing.TB, panels ...*filament.Panel) *laraveltest.Client {
+func recordTotal(t testing.TB, page *filament.RecordPage) int {
 	t.Helper()
+	total, counted := page.Total()
+	if !counted {
+		t.Fatal("want a counted page")
+	}
 
-	return newApp(t, false, panels...)
+	return total
 }
 
-// newApp returns a test client for an app with these panels installed. With
+// newClient returns a test client for an app with these packages installed.
+func newClient(t testing.TB, packages ...laravel.Package) *laraveltest.Client {
+	t.Helper()
+
+	return newApp(t, false, packages...)
+}
+
+// newApp returns a test client for an app with these packages installed. With
 // rawInput, the app has no middleware that trims strings or converts empty
 // ones to null, so tests see Filament's own handling of text. Each test gets a
 // fresh copy of the database DATABASE_URL names, or an in-memory SQLite
 // database when it's unset.
-func newApp(t testing.TB, rawInput bool, panels ...*filament.Panel) *laraveltest.Client {
+func newApp(t testing.TB, rawInput bool, packages ...laravel.Package) *laraveltest.Client {
 	t.Helper()
 
-	packages := make([]laravel.Package, 0, len(panels))
-	for _, panel := range panels {
-		packages = append(packages, panel)
+	return newAppWithQueryListener(t, rawInput, nil, packages...)
+}
+
+func newAppWithQueryListener(t testing.TB, rawInput bool, listener db.Listener, packages ...laravel.Package) *laraveltest.Client {
+	t.Helper()
+
+	// RefreshDatabase runs migrations only for the first app on a shared database.
+	if !slices.ContainsFunc(packages, func(app laravel.Package) bool {
+		_, registered := app.(*history.History)
+		return registered
+	}) {
+		packages = append(packages, history.New())
 	}
 
 	return laraveltest.New(t, laravel.Options{
-		Packages:   packages,
-		Migrations: persistenceMigrations,
+		Packages:      packages,
+		Migrations:    append(persistenceMigrations, userMigration, resourceMigration, tenancyMigration, notificationsMigration, associationMigration, receiptMigration, acceptedActionMigration, filament.ApprovalRoundsMigration(), reviewMigration, accessOrderMigration, discussionMigration, schemaReadsMigration, discussionOriginsMigration),
+		QueryListener: listener,
 		Middleware: func(stack *laravel.Middleware, _ *config.Config) {
 			stack.Web.Append(inertia.Middleware{})
 
@@ -67,6 +89,7 @@ func newApp(t testing.TB, rawInput bool, panels ...*filament.Panel) *laraveltest
 		laraveltest.Env(map[string]string{
 			"DATABASE_URL": cmp.Or(os.Getenv("DATABASE_URL"), "sqlite::memory:"),
 		}),
+		laraveltest.FakeDisk("local", "public"),
 		laraveltest.RefreshDatabase,
 	)
 }
@@ -76,7 +99,7 @@ func newApp(t testing.TB, rawInput bool, panels ...*filament.Panel) *laraveltest
 func newPage(t testing.TB, components ...filament.Component) *laraveltest.Client {
 	t.Helper()
 
-	return newClient(t, filament.NewPanel("admin").Pages(filament.NewPage("edit").Schema(components)))
+	return newClient(t, filament.NewPanel("admin").Pages(filament.NewPage("edit").Content(components)))
 }
 
 // newRawInputPage works like newPage, for an app without the middleware that
@@ -84,7 +107,7 @@ func newPage(t testing.TB, components ...filament.Component) *laraveltest.Client
 func newRawInputPage(t testing.TB, components ...filament.Component) *laraveltest.Client {
 	t.Helper()
 
-	return newApp(t, true, filament.NewPanel("admin").Pages(filament.NewPage("edit").Schema(components)))
+	return newApp(t, true, filament.NewPanel("admin").Pages(filament.NewPage("edit").Content(components)))
 }
 
 const (
@@ -184,10 +207,23 @@ func call(component, method string, arguments, state map[string]any) map[string]
 
 // recordingForm returns the form "form", which keeps each valid submission's
 // values in submitted, as ctx.State holds them, without decoding them.
-func recordingForm(submitted *map[string]any) *filament.Form {
-	return filament.NewForm("form").SubmitUsing(func(ctx *filament.Context, _ map[string]any) error {
+func recordingForm(submitted *map[string]any) *forms.Form {
+	return forms.NewForm("form").SubmitUsing(func(ctx *filament.Context, _ map[string]any) error {
 		*submitted = ctx.State.All()
 
 		return nil
 	})
+}
+
+// assertNotified visits path and checks the popups it delivers, as "status: title".
+// The visit takes them from the session, so the next check sees only newer ones.
+func assertNotified(t testing.TB, client *laraveltest.Client, path string, want ...string) {
+	t.Helper()
+	var got []string
+	for _, popup := range client.Get(path).AssertOK().Flash[[]map[string]any]("filamentNotifications") {
+		got = append(got, fmt.Sprintf("%v: %v", popup["status"], popup["title"]))
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("popups on %s = %q, want %q", path, got, want)
+	}
 }

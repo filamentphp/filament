@@ -1,5 +1,7 @@
+use filament::actions::{Action, ActionGroup};
+use filament::expression::{state, when};
 use filament::forms::{Repeater, TextInput};
-use filament::schema::{Component, CustomComponent, Section, Text};
+use filament::schemas::{Component, CustomComponent, Method, Section, Text};
 use filament::{Context, Page, Schema};
 use serde::de::IgnoredAny;
 use serde_json::json;
@@ -13,21 +15,69 @@ fn tool() -> Component {
         .into()
 }
 
+pub(super) fn labels() -> Page {
+    Page::new("section-labels").content([super::recording(
+        "labels",
+        vec![
+            TextInput::new("mode").into(),
+            Section::new("Absent")
+                .key("absent")
+                .after_label(TextInput::new("missing").required(true))
+                .before_label(
+                    TextInput::new("kept")
+                        .default("Server")
+                        .submitted_when_hidden(true),
+                )
+                .into(),
+            Section::new("Blank")
+                .key("blank")
+                .label("   ")
+                .before_label(TextInput::new("blank").required(true))
+                .above_content(TextInput::new("other").required(true))
+                .into(),
+            Section::new("Callback")
+                .key("callback")
+                .state_path("details")
+                .before_label(TextInput::new("name").required(true))
+                .label(|context: Context| async move {
+                    Ok(if context.get_string("mode").as_deref() == Some("show") {
+                        "Name"
+                    } else {
+                        ""
+                    }
+                    .to_owned())
+                })
+                .into(),
+            Section::new("Expression")
+                .key("expression")
+                .state_path("shipping")
+                .label(when(state("mode").is("show"), "Address", " "))
+                .after_label(TextInput::new("street").required(true))
+                .into(),
+            Section::new("Visible")
+                .key("visible")
+                .label("0")
+                .after_label(TextInput::new("code").required(true))
+                .into(),
+        ],
+    )])
+}
+
 pub(super) fn page() -> Page {
-    Page::new("section-slots").schema([super::recording(
+    Page::new("section-slots").content([super::recording(
         "slots",
         vec![
             Section::new("Billing")
                 .key("billing")
                 .state_path("billing")
                 .after_state_updated(|context: Context| async move {
-                    context.set("event", context.get("billing.header.echo"));
+                    context.set("event", context.get("billing.afterHeader.echo"));
                     Ok(())
                 })
-                .header(|_| async {
+                .after_header(|_| async {
                     Err::<Vec<Component>, _>(laravel::Error::msg("replaced slot evaluated"))
                 })
-                .header(|context: Context| async move {
+                .after_header(|context: Context| async move {
                     let children = if context.get_string("mode").as_deref() == Some("empty") {
                         vec![]
                     } else {
@@ -36,7 +86,7 @@ pub(super) fn page() -> Page {
                                 .default("Header")
                                 .required(true)
                                 .live(true)
-                                .renders_only_itself(true)
+                                .partially_render_after_state_updated(true)
                                 .after_state_updated(|context: Context| async move {
                                     context.set(
                                         "echo",
@@ -63,39 +113,48 @@ pub(super) fn page() -> Page {
                     };
                     Ok(Schema::new(children).columns(2))
                 })
-                .footer([
-                    TextInput::new("note")
-                        .default("Footer")
-                        .required(true)
-                        .into(),
+                .footer((
+                    TextInput::new("note").default("Footer").required(true),
                     tool(),
-                ])
+                ))
                 .schema([TextInput::new("mode")
                     .default("monthly")
                     .live(true)
-                    .renders_only(["header"])])
+                    .partially_render_components_after_state_updated(["afterHeader"])])
                 .into(),
             TextInput::new("event").into(),
             Repeater::new("rows")
+                .default_items(0)
                 .schema([Section::new("Row")
                     .key("card")
-                    .header([TextInput::new("note").default("Row").into(), tool()])
-                    .footer([Text::new("").content(|context: Context| async move {
-                        Ok(context.get_string("../label").unwrap_or_default())
-                    })])
+                    .after_header(Schema::start((
+                        TextInput::new("note").default("Row"),
+                        tool(),
+                        Action::new("save").submit(),
+                    )))
+                    .footer(Schema::between((
+                        Text::new(|context: Context| async move {
+                            Ok(context.get_string("../label").unwrap_or_default())
+                        }),
+                        ActionGroup::new("tools").actions([Action::new("inspect").action(
+                            Method::new(|context: Context, _: IgnoredAny| async move {
+                                Ok(context.get("../label"))
+                            }),
+                        )]),
+                    )))
                     .schema([TextInput::new("label")])])
                 .into(),
             Section::new("Hidden")
                 .key("secret")
                 .hidden(true)
-                .header(|_| async {
+                .after_header(|_| async {
                     Err::<Vec<Component>, _>(laravel::Error::msg("hidden slot evaluated"))
                 })
                 .footer([tool()])
                 .into(),
             CustomComponent::new("section", json!({"heading": "Custom", "description": null}))
                 .key("custom")
-                .slot("header", [Text::new("Custom summary")])
+                .slot("header", Schema::center([Text::new("Custom summary")]))
                 .into(),
         ],
     )

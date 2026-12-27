@@ -1,0 +1,97 @@
+{
+    "target": 42,
+    "otherTarget": 43,
+    "input": {
+        "amount": 50,
+        "reason": "Late delivery"
+    },
+    "revision": {
+        "amount": 500,
+        "reason": "Late delivery"
+    },
+    "explanation": "Within the refund policy.",
+    "requestId": "refund-42-1",
+    "sharedPanels": ["app", "staff"],
+    "timeline": {
+        "requested": {
+            "requester": {
+                "action": "Refund",
+                "status": "pending",
+                "superseded": false,
+                "input": [
+                    {
+                        "name": "amount",
+                        "label": "Refund amount",
+                        "value": "50"
+                    },
+                    {
+                        "name": "reason",
+                        "label": "Reason",
+                        "value": "Late delivery"
+                    }
+                ],
+                "decidedAt": null,
+                "explanation": null,
+                "outcome": null,
+                "canDecide": false,
+                "canRun": false,
+                "requester": "Anna Lee"
+            },
+            "reviewer": {
+                "status": "pending",
+                "input": [
+                    {
+                        "name": "amount",
+                        "label": "Refund amount",
+                        "value": "50"
+                    },
+                    {
+                        "name": "reason",
+                        "label": "Reason",
+                        "value": "Late delivery"
+                    }
+                ],
+                "canDecide": true,
+                "canRun": false
+            },
+            "stranger": null
+        },
+        "approved": {
+            "requester": {
+                "status": "approved",
+                "explanation": "Within the refund policy.",
+                "outcome": null,
+                "canDecide": false,
+                "canRun": true,
+                "reviewer": "Sam Ortiz"
+            },
+            "reviewer": {
+                "status": "approved",
+                "canDecide": false,
+                "canRun": false
+            }
+        },
+        "ran": {
+            "requester": {
+                "status": "approved",
+                "outcome": "success",
+                "canRun": false
+            }
+        }
+    },
+    "names": {
+        "requester": "Anna Lee",
+        "reviewer": "Sam Ortiz"
+    },
+    "awaitingApproval": {
+        "meta": {
+            "outcome": "rejected"
+        },
+        "errors": [
+            {
+                "status": "409",
+                "detail": "This request is awaiting approval."
+            }
+        ]
+    }
+}
