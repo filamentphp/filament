@@ -322,6 +322,39 @@ public function panel(Panel $panel): Panel
 
 When this is enabled, users will be prompted to set up multi-factor authentication after they sign in, if they have not already done so.
 
+## Allowing trusted devices
+
+By default, every fresh password login to a panel requires multi-factor authentication when the user has an enabled provider. You may allow users to trust their current browser for a fixed duration in seconds:
+
+```php
+use Filament\Auth\MultiFactor\App\AppAuthentication;
+use Filament\Auth\MultiFactor\Email\EmailAuthentication;
+
+return $panel
+    ->multiFactorAuthentication([
+        AppAuthentication::make(),
+        EmailAuthentication::make(),
+    ])
+    ->multiFactorAuthenticationTrustedDeviceDuration(86_400);
+```
+
+After entering their password, users may select "Trust this device" before successfully completing the multi-factor challenge. Subsequent fresh password logins in that browser may omit the challenge until the duration has elapsed since that successful challenge. The duration is not extended by a password-only login. A different browser, a missing or invalid cookie, or expired trust requires another challenge. The normal password, panel access, required factor setup and rate-limiting rules still apply. This option does not extend a session or the lifetime of an authentication code.
+
+> [!WARNING]
+> Trust is bound to a browser cookie, not to hardware. A copied valid cookie combined with the user's password can be used until trust expires or is revoked. Only trust a private browser; leave this setting disabled on panels that require a fresh multi-factor challenge for every password login. The cookie is Secure, HttpOnly, SameSite=Lax and host-only. Serve your panel over HTTPS.
+
+The server stores the hashed token and expiration in Laravel's default cache, scoped by the panel, guard, authentication provider and user. Use a shared server-side cache with atomic locks and synchronized server clocks across application instances. If a cache entry or revocation state is missing, a challenge is required. Avoid restoring stale cache backups.
+
+A change to the password hash or enrolled factor version invalidates the trust. The built-in factor setup, disable and recovery-code regeneration flows revoke existing trusted devices. To revoke trust explicitly for a user, including after changes made through custom application code:
+
+```php
+use Filament\Auth\MultiFactor\TrustedDevice;
+
+app(TrustedDevice::class)->revokeForUser($user);
+```
+
+This revokes trusted devices across panels, not existing authenticated sessions. Custom multi-factor providers continue to challenge unless every enabled provider implements the optional `Filament\Auth\MultiFactor\Contracts\HasTrustedDeviceVersion` contract. Return a stable opaque version from `getTrustedDeviceVersion($user)` which changes when credentials or relevant configuration change; returning null requires MFA.
+
 ## Creating a custom multi-factor authentication provider
 
 You can add another MFA method by creating an object that implements the `MultiFactorAuthenticationProvider` interface. The provider tells Filament how to identify the method, determine whether it is enabled for a user, manage it, and validate its login challenge.

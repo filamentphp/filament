@@ -56,6 +56,9 @@ return [
             'provider' => [
                 'label' => 'How would you like to verify?',
             ],
+            'trust_device' => [
+                'label' => 'Trust this device',
+            ],
 
             'actions' => [
 

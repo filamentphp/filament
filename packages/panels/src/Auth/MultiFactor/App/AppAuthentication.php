@@ -13,7 +13,9 @@ use Filament\Auth\MultiFactor\App\Actions\SetUpAppAuthenticationAction;
 use Filament\Auth\MultiFactor\App\Contracts\HasAppAuthentication;
 use Filament\Auth\MultiFactor\App\Contracts\HasAppAuthenticationRecovery;
 use Filament\Auth\MultiFactor\Concerns\HasCacheStore;
+use Filament\Auth\MultiFactor\Contracts\HasTrustedDeviceVersion;
 use Filament\Auth\MultiFactor\Contracts\MultiFactorAuthenticationProvider;
+use Filament\Auth\MultiFactor\TrustedDevice;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\OneTimeCodeInput;
 use Filament\Forms\Components\TextInput;
@@ -34,7 +36,7 @@ use SensitiveParameter;
 
 use function Filament\Support\encode_key_segments;
 
-class AppAuthentication implements MultiFactorAuthenticationProvider
+class AppAuthentication implements HasTrustedDeviceVersion, MultiFactorAuthenticationProvider
 {
     use HasCacheStore;
 
@@ -58,6 +60,15 @@ class AppAuthentication implements MultiFactorAuthenticationProvider
     public static function make(): static
     {
         return app(static::class);
+    }
+
+    public function getTrustedDeviceVersion(Authenticatable $user): ?string
+    {
+        if (! ($user instanceof HasAppAuthentication)) {
+            return null;
+        }
+
+        return hash('sha256', serialize([$user->getAppAuthenticationSecret(), $this->isRecoverable()]));
     }
 
     public function getId(): string
@@ -98,6 +109,10 @@ class AppAuthentication implements MultiFactorAuthenticationProvider
     public function saveSecret(HasAppAuthentication $user, #[SensitiveParameter] ?string $secret): void
     {
         $user->saveAppAuthenticationSecret($secret);
+
+        if ($user instanceof Authenticatable) {
+            app(TrustedDevice::class)->revokeForUser($user);
+        }
     }
 
     /**

@@ -20,6 +20,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Str;
+use InvalidArgumentException;
 
 trait HasAuth
 {
@@ -101,6 +102,8 @@ trait HasAuth
      * @var array<MultiFactorAuthenticationProvider> | MultiFactorAuthenticationProvider | Closure
      */
     protected array | MultiFactorAuthenticationProvider | Closure $multiFactorAuthenticationProviders = [];
+
+    protected ?int $multiFactorAuthenticationTrustedDeviceDuration = null;
 
     protected bool | Closure $isAuthorizationStrict = false;
 
@@ -710,6 +713,22 @@ trait HasAuth
         return Collection::wrap($providers)
             ->mapWithKeys(fn (MultiFactorAuthenticationProvider $provider): array => [$provider->getId() => $provider])
             ->all();
+    }
+
+    public function multiFactorAuthenticationTrustedDeviceDuration(?int $seconds): static
+    {
+        if (($seconds !== null) && ($seconds < 1)) {
+            throw new InvalidArgumentException('The trusted device duration must be a positive number of seconds.');
+        }
+
+        $this->multiFactorAuthenticationTrustedDeviceDuration = $seconds;
+
+        return $this;
+    }
+
+    public function getMultiFactorAuthenticationTrustedDeviceDuration(): ?int
+    {
+        return $this->multiFactorAuthenticationTrustedDeviceDuration;
     }
 
     public function strictAuthorization(bool | Closure $condition = true): static

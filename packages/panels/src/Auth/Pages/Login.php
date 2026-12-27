@@ -9,6 +9,7 @@ use Filament\Actions\ActionGroup;
 use Filament\Auth\Http\Responses\Contracts\LoginResponse;
 use Filament\Auth\MultiFactor\Contracts\MultiFactorAuthenticationProvider;
 use Filament\Auth\MultiFactor\MultiFactorChallenge;
+use Filament\Auth\MultiFactor\TrustedDevice;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\TextInput;
@@ -129,7 +130,12 @@ class Login extends SimplePage
             return $user;
         }, $timeboxDuration);
 
-        $needsMultiFactorChallenge = app(Timebox::class)->call(function (Timebox $timebox) use ($user): bool {
+        $panel = Filament::getCurrentOrDefaultPanel();
+        $trustedDevice = app(TrustedDevice::class);
+        $usedTrustedDevice = false;
+        $verifiedAt = null;
+
+        $needsMultiFactorChallenge = app(Timebox::class)->call(function (Timebox $timebox) use ($user, $panel, $trustedDevice, &$usedTrustedDevice, &$verifiedAt): bool {
             $userUndertakingMultiFactorAuthenticationData = $this->getUserUndertakingMultiFactorAuthenticationData();
 
             if (
@@ -143,6 +149,7 @@ class Login extends SimplePage
 
                 $this->cacheSchema('multiFactorChallengeForm', null);
                 $this->multiFactorChallengeForm->validate();
+                $verifiedAt = now()->getTimestamp();
 
                 return false;
             }
@@ -151,12 +158,19 @@ class Login extends SimplePage
 
             $multiFactorChallenge = $this->getMultiFactorChallenge();
 
+            if ($trustedDevice->permitsLogin($panel, $user)) {
+                $usedTrustedDevice = true;
+
+                return false;
+            }
+
             if (($multiFactorAuthenticationProvider = $multiFactorChallenge->getFirstEnabledProvider($user)) instanceof MultiFactorAuthenticationProvider) {
                 $this->userUndertakingMultiFactorAuthentication = encrypt([
                     'identifier' => $user->getAuthIdentifier(),
                     'userKey' => Filament::getUserScopedAuthIdentifier($user),
                     'passwordKey' => $this->getUserUndertakingMultiFactorAuthenticationPasswordKey($user),
                     'loginDataHash' => $this->getMultiFactorChallengeLoginDataHash(),
+                    ...(($snapshot = $trustedDevice->snapshot($panel, $user, initialize: true)) === null ? [] : ['trustedDeviceSnapshot' => $snapshot]),
                 ]);
 
                 $multiFactorChallenge->beforeChallenge($user, $multiFactorAuthenticationProvider);
@@ -190,6 +204,7 @@ class Login extends SimplePage
             $credentials,
             fn (Authenticatable $user): bool => hash_equals($userScopedAuthIdentifier, Filament::getUserScopedAuthIdentifier($user))
                 && $this->isUserAllowedToAccessPanel($user)
+                && ((! $usedTrustedDevice) || $trustedDevice->permitsLogin($panel, $user))
                 && (($multiFactorChallengePasswordKey === null) || hash_equals($multiFactorChallengePasswordKey, $this->getUserUndertakingMultiFactorAuthenticationPasswordKey($user))),
             $remember,
         )) {
@@ -197,6 +212,13 @@ class Login extends SimplePage
         }
 
         session()->regenerate();
+
+        $trustedDeviceSnapshot = $this->getUserUndertakingMultiFactorAuthenticationData()['trustedDeviceSnapshot'] ?? null;
+        $authenticatedUser = $authGuard->user();
+
+        if (is_int($verifiedAt) && is_string($trustedDeviceSnapshot) && ($authenticatedUser instanceof Authenticatable) && ($this->data['multiFactor']['trustDevice'] ?? false)) {
+            $trustedDevice->remember($panel, $authenticatedUser, $trustedDeviceSnapshot, $verifiedAt);
+        }
 
         return app(LoginResponse::class);
     }
@@ -336,6 +358,11 @@ class Login extends SimplePage
 
                 return [
                     ...Arr::wrap($this->getMultiFactorProviderFormComponent()),
+                    ...(($this->getUserUndertakingMultiFactorAuthenticationData()['trustedDeviceSnapshot'] ?? null) === null ? [] : [
+                        Checkbox::make('trustDevice')
+                            ->label(__('filament-panels::auth/pages/login.multi_factor.form.trust_device.label'))
+                            ->default(false),
+                    ]),
                     ...$this->getMultiFactorChallenge()->getChallengeFormComponents($user),
                 ];
             })
@@ -371,7 +398,7 @@ class Login extends SimplePage
     }
 
     /**
-     * @return array{identifier: mixed, userKey: string, passwordKey: string, loginDataHash?: string} | null
+     * @return array{identifier: mixed, userKey: string, passwordKey: string, loginDataHash?: string, trustedDeviceSnapshot?: string} | null
      */
     protected function getUserUndertakingMultiFactorAuthenticationData(): ?array
     {
