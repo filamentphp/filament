@@ -19,11 +19,11 @@ Select::new("status")
 
 <DynamicSetting language="rust" methods="options()" expressions="browser" />
 
-The form submits the chosen value as a string, or `null` when nothing is chosen.
+The form submits the chosen option's value, or `null` when nothing is chosen. Numbers submit numbers, and text submits text. See [using typed values](#using-typed-values).
 
 ## Enabling the JavaScript select
 
-By default, a single select uses the browser's native control. Use `native(false)` to use the JavaScript select instead. Searching, multiple selection and HTML option labels enable it automatically.
+By default, a single select uses the browser's native control. Use `native(false)` to use the JavaScript select instead. Searching, pagination, multiple selection and HTML option labels enable it automatically.
 
 ```rust
 use filament::forms::Select;
@@ -37,7 +37,7 @@ Select::new("status")
 
 ### Customizing the loading placeholder
 
-Use `loading_placeholder()` to show text instead of a skeleton while the JavaScript select loads. Use `without_loading_placeholder()` to restore the skeleton. To change the message while searching for options, use [`searching_message()`](#setting-a-custom-searching-message).
+Use `loading_placeholder()` to show text in place of the chosen option or placeholder while the JavaScript select loads. Use `without_loading_placeholder()` to show the chosen option again. To change the message while searching for options, use [`searching_message()`](#setting-a-custom-searching-message).
 
 ```rust
 use filament::forms::Select;
@@ -89,19 +89,25 @@ Select::new("currency")
 
 ### Returning custom search results
 
-If you have lots of options and want to populate them from a database search, use `get_search_results_using()` and `get_option_labels_using()` instead of `options()`. Both are required, and together they make the select searchable.
+To search a database instead of filtering options in the browser, use `searchable(true)` and pass `SelectOptions::remote()` to `options()`. Filament passes `None` when rendering the initial options and `Some(search)` with the user's text when searching.
 
-`get_search_results_using()` receives the user's search and returns matching options. `get_option_labels_using()` receives the chosen values as a `Vec<String>` and returns their options, for a single select as well as a multiple one:
+Remote options require `get_option_labels_using()`. It receives the chosen values as a `Vec<String>` and returns their options, for a single select as well as a multiple one:
 
 ```rust
-use filament::forms::{Select, SelectOption};
+use filament::forms::{Select, SelectOption, SelectOptions};
 
 use crate::models::User;
 
 Select::new("author_id")
-    .get_search_results_using(|_, search: String| async move {
-        let users = User::query()
-            .filter(User::email.contains(&search))
+    .searchable(true)
+    .options(SelectOptions::remote(|_, search| async move {
+        let mut query = User::query();
+        if let Some(search) = search {
+            query = query.filter(User::email.contains(&search));
+        }
+
+        let users = query
+            .order_by(User::id.desc())
             .limit(50)
             .get()
             .await?;
@@ -110,7 +116,7 @@ Select::new("author_id")
             .into_iter()
             .map(|user| SelectOption::new(user.id.to_string(), user.email))
             .collect())
-    })
+    }))
     .get_option_labels_using(|_, values: Vec<String>| async move {
         let ids: Vec<u64> = values.iter().filter_map(|value| value.parse().ok()).collect();
         let users = User::query()
@@ -125,11 +131,68 @@ Select::new("author_id")
     })
 ```
 
-<DynamicSetting language="rust" methods="get_search_results_using() get_option_labels_using()" expressions="none" />
+<DynamicSetting language="rust" methods="options() get_option_labels_using()" expressions="none" />
 
 Filament rejects a submitted value whose option `get_option_labels_using()` doesn't return, so return only the options the user may choose. It may return options that are [disabled](#disabling-specific-options). Apply the same authorization to both queries. A select that searches the server accepts at most 100 values.
 
-To show a list before the user types, such as the newest records, also pass `options()`. Search results replace it while the search input has text.
+This example shows the newest users before the user types. To wait until the user searches before querying the database, return `Ok(Vec::new())` when `search` is `None`.
+
+### Paginating options
+
+Use `SelectOptions::paginated()` to load the first page when the list opens and more options as users scroll or move through the list with the arrow keys. The callback receives the context, the optional search text, the page number starting at `1`, and the [number of options per page](#limiting-the-number-of-options) (50 by default).
+
+Pagination works without `searchable(true)`. Add it to let users search as well. The callback receives `None` while users browse without searching:
+
+```rust
+use filament::forms::{Select, SelectOption, SelectOptionPage, SelectOptions};
+
+use crate::models::User;
+
+Select::new("author_id")
+    .searchable(true)
+    .options_limit(25)
+    .options(SelectOptions::paginated(|_, search, page, per_page| async move {
+        let mut query = User::query().filter(User::editor.eq(true));
+        if let Some(search) = search {
+            query = query.filter(User::email.contains(&search));
+        }
+
+        let authors = query
+            .order_by(User::email.asc())
+            .order_by(User::id.asc())
+            .simple_paginate(per_page)
+            .page(page)
+            .await?;
+
+        let has_more = authors.has_more_pages();
+        let options = authors.into_items().into_iter().map(|user| (user.id, user.email));
+
+        Ok(SelectOptionPage::new(options, has_more))
+    }))
+    .get_option_labels_using(|_, values| async move {
+        let ids: Vec<u64> = values.iter().filter_map(|value| value.parse().ok()).collect();
+        let authors = User::query()
+            .filter(User::editor.eq(true))
+            .filter(User::id.is_in(ids))
+            .get()
+            .await?;
+
+        Ok(authors
+            .into_iter()
+            .map(|user| SelectOption::new(user.id, user.email))
+            .collect())
+    })
+```
+
+<DynamicSetting language="rust" methods="options() get_option_labels_using()" expressions="none" />
+
+Use a stable order, such as `email` followed by `id` when email addresses can repeat. Use `simple_paginate()` to avoid counting all matches.
+
+Return at most `per_page` options. [Group headings](#grouping-options) don't count towards the limit, and a group may span pages.
+
+`get_option_labels_using()` is still required. Look up all chosen values in one query with the same eligibility restrictions, regardless of the current search or page.
+
+The last call to `options()` replaces the previous one. When switching back to local options, clear the label callback with `without_option_labels_using()`.
 
 ### Setting a custom no search results message
 
@@ -168,7 +231,7 @@ Select::new("author_id")
 
 ### Setting a custom searching message
 
-You may change the message shown while search results load, using the `searching_message()` method:
+You may change the message shown while options load during browsing or searching, using the `searching_message()` method:
 
 ```rust
 use filament::forms::Select;
@@ -186,10 +249,11 @@ By default, Filament waits 1000 milliseconds (1 second) after the user stops typ
 ```rust
 use std::time::Duration;
 
-use filament::forms::Select;
+use filament::forms::{Select, SelectOptions};
 
 Select::new("author_id")
-    .get_search_results_using(|_, _: String| async move { Ok(Vec::new()) })
+    .searchable(true)
+    .options(SelectOptions::remote(|_, _| async { Ok(Vec::new()) }))
     .get_option_labels_using(|_, _: Vec<String>| async move { Ok(Vec::new()) })
     .search_debounce(Duration::from_millis(500))
 ```
@@ -215,7 +279,63 @@ Select::new("technologies")
 
 <DynamicSetting language="rust" methods="multiple()" expressions="browser" />
 
-The form submits the chosen values as a list of strings, or an empty list when nothing is chosen.
+The form submits a list of the chosen options' values, or an empty list when nothing is chosen.
+
+A multi-select is searchable by default. Use `searchable(false)` to show the options without a search input. Selects with [remote options](#returning-custom-search-results) or [paginated options](#paginating-options) search only when you call `searchable(true)`.
+
+## Using typed values
+
+The browser holds each option's value as text. After validation, the form submits the chosen option's own value, such as a number, an enum's variant or a bool. Validation rules, and callbacks and expressions that read the field before submission, see the text, such as `"2"`.
+
+This select submits the number `2` when **High** is chosen:
+
+```rust
+use filament::forms::Select;
+
+Select::new("priority")
+    .options([
+        (1, "Low"),
+        (2, "High"),
+    ])
+```
+
+Pass an [enum's variants](#using-an-enum-for-the-options) to submit the chosen variant. `SelectOption::new()` accepts any value that serializes as text, a number or a bool, and the form submits it as it serializes:
+
+```rust
+use filament::forms::{Select, SelectOption};
+
+Select::new("discount")
+    .options([
+        SelectOption::new(0.1, "10%"),
+        SelectOption::new(0.25, "25%"),
+    ])
+```
+
+A value that isn't one of the options fails validation. Options returned by [`get_option_labels_using()`](#returning-custom-search-results) submit their values the same way.
+
+### Setting boolean options
+
+Use `boolean()` for **Yes** and **No** options. The form submits `true`, `false`, or `null` when nothing is chosen. Use an `Option<bool>` in a [typed submit handler](overview#submitting-a-form) to distinguish `false` from `null`. When reading the field in a callback or expression before submission, use `"1"` for **Yes** and `"0"` for **No**.
+
+```rust
+use filament::forms::Select;
+
+Select::new("is_public")
+    .boolean()
+```
+
+You may customize either label with `boolean_true_label()` or `boolean_false_label()`:
+
+```rust
+use filament::forms::Select;
+
+Select::new("is_public")
+    .boolean()
+    .boolean_true_label("Public")
+    .boolean_false_label("Private")
+```
+
+Calling `options()` afterwards replaces the boolean options.
 
 ## Grouping options
 
@@ -252,36 +372,37 @@ Select::new("status")
 
 ## Using an enum for the options
 
-You may pass a list of enum variants to `options()` once the enum converts into a `SelectOption`. Each variant becomes an option with the value and label it converts to:
+To use an enum's variants as options, derive `laravel::Enum`, implement `filament::HasLabel`, and pass its `VARIANTS` to `options()`:
 
 ```rust
-use filament::forms::{Select, SelectOption};
+use filament::HasLabel;
+use filament::forms::Select;
+use laravel::Enum;
+use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Serialize, Deserialize, laravel::Enum)]
+#[serde(rename_all = "snake_case")]
 enum Status {
     Draft,
     Reviewing,
     Published,
 }
 
-impl Status {
-    const ALL: [Self; 3] = [Self::Draft, Self::Reviewing, Self::Published];
-}
-
-impl From<Status> for SelectOption {
-    fn from(status: Status) -> Self {
-        match status {
-            Status::Draft => SelectOption::new("draft", "Draft"),
-            Status::Reviewing => SelectOption::new("reviewing", "Reviewing"),
-            Status::Published => SelectOption::new("published", "Published"),
+impl HasLabel for Status {
+    fn label(&self) -> String {
+        match self {
+            Self::Draft => "Draft",
+            Self::Reviewing => "Reviewing",
+            Self::Published => "Published",
         }
+        .to_owned()
     }
 }
 
-Select::new("status").options(Status::ALL)
+Select::new("status").options(Status::VARIANTS)
 ```
 
-The form submits the variant's value as a string, and rejects any value that isn't one of the options. To offer only some variants, pass just those, such as `.options([Status::Draft, Status::Reviewing])`.
+Each option's value is the variant as it serializes, such as `"reviewing"`, and the form submits the chosen variant, which deserializes into a `Status` field of a [typed submit handler](overview#submitting-a-form). To offer only some variants, pass just those, such as `.options([Status::Draft, Status::Reviewing])` or `.options(&Status::VARIANTS[..2])`.
 
 ## Changing the options based on other fields
 
@@ -327,11 +448,167 @@ Select::new("city")
 
 Every branch reaches the browser, so don't put options the user mustn't see in an expression.
 
+## Integrating with a model relationship
+
+Use `relationship()` to get options from a `BelongsTo` relationship on the form's [subject](subjects). Pass the relationship method and the column to use for option labels:
+
+```rust
+use crate::models::{Post, User};
+use filament::forms::Select;
+
+Select::new(Post::author_id)
+    .relationship(Post::author, User::name)
+    .authorize_option_using(|_, record: User| async move { Ok(record.editor) })
+```
+
+`authorize_option_using()` is required. Return `Ok(true)` or an allowed `Access` for each record the user may choose. Filament checks access when displaying choices and again when saving. Filament loads the options a page at a time as the user scrolls, using the JavaScript select. [`options_limit()`](#limiting-the-number-of-options) sets the page size.
+
+With [model persistence](persistence), pass the typed foreign key to `Select::new()` or `attribute()`. The relationship must reference the related model's primary key. Use a nullable foreign key to allow clearing the selection without deleting the record.
+
+If the current record is outside the options query or access is denied, the field appears empty and cannot clear or replace that link. Use `submitted(false)` to leave a relationship unchanged.
+
+A `BelongsToMany` relationship makes the select multiple:
+
+```rust
+use crate::models::{Post, Tag};
+use filament::forms::Select;
+
+Select::new("tags")
+    .relationship(Post::tags, Tag::name)
+    .authorize_option_using(|_, record: Tag| async move { Ok(record.active) })
+```
+
+Filament only changes links within the query that the user may manage. A record outside that scope stays linked even when the selection is cleared.
+
+You can select up to 100 records, even when searching is disabled. If a record has more than 100 accessible links, submitting the field fails validation even when the selection is unchanged.
+
+### Searching relationship options across multiple columns
+
+Pass column names or typed columns to `searchable()` to search more than the title column:
+
+```rust
+use crate::models::{Post, User};
+use filament::forms::Select;
+
+Select::new(Post::author_id)
+    .relationship(Post::author, User::name)
+    .authorize_option_using(|_, record: User| async move { Ok(record.editor) })
+    .searchable([User::name, User::email])
+```
+
+Multiple relationship selects are searchable by default. Use `searchable(false)` to browse every option instead. Filament looks up selected labels together, including records outside the search results.
+
+Use `force_search_case_insensitive(false)` to use your database's `LIKE` behavior, which may still ignore case. Pass `true` to restore the default.
+
+For relationship selects, Filament evaluates `searchable()` expressions on the server together with the options. Use `live(true)` on the field the expression reads to update the search mode when it changes.
+
+### Preloading relationship options
+
+A searchable relationship select starts without options. Use `preload(true)` to list them before the user searches and when they clear the search:
+
+```rust
+use crate::models::{Post, User};
+use filament::forms::Select;
+
+Select::new(Post::author_id)
+    .relationship(Post::author, "name")
+    .authorize_option_using(|_, record: User| async move { Ok(record.editor) })
+    .searchable(true)
+    .preload(true)
+```
+
+<DynamicSetting language="rust" methods="preload() force_search_case_insensitive()" expressions="server" />
+
+For [custom search results](#returning-custom-search-results), use `options()` to provide the starting list directly.
+
+### Excluding the current record
+
+Use `relationship_ignore_record(true)` on a self-referencing relationship to prevent a record from selecting itself.
+
+### Customizing the relationship query
+
+Use `relationship_modify_query_using()` to filter or order the options. Its third argument contains the search term, or `None` outside a search:
+
+```rust
+use crate::models::{Post, User};
+use filament::forms::Select;
+use laravel::db::Builder;
+
+Select::new(Post::author_id)
+    .relationship(Post::author, User::name)
+    .relationship_modify_query_using(|_, query: Builder<User>, _| async move {
+        Ok(query.order_by(User::name.desc()))
+    })
+    .authorize_option_using(|_, record: User| async move { Ok(record.editor) })
+```
+
+If your query uses `offset()` or `limit()`, Filament pages and searches only within those rows, in the query's order. Use `options_limit()` instead to set the page size without restricting which records you can select.
+
+### Customizing the relationship option labels
+
+Use `get_option_label_from_record_using()` to build a label from the authorized record. `relationship_without_title()` requires this callback and uses the related key for ordering and searching:
+
+```rust
+use crate::models::{Post, User};
+use filament::forms::Select;
+
+Select::new(Post::author_id)
+    .relationship_without_title(Post::author)
+    .authorize_option_using(|_, record: User| async move { Ok(record.editor) })
+    .get_option_label_from_record_using(|_, record: User| async move {
+        Ok(format!("{} ({})", record.name, record.email))
+    })
+```
+
+With `relationship()`, the title column can also be a callback, such as `|_: Context| async { Ok(User::name.into()) }`. Use `without_get_option_label_from_record_using()` to restore the title column as the label.
+
+### Saving pivot data to the relationship
+
+Use `pivot_data()` to set extra columns on new and retained links:
+
+```rust
+use crate::models::{Post, Tag};
+use filament::forms::Select;
+use serde_json::json;
+
+Select::new("tags")
+    .relationship(Post::tags, Tag::name)
+    .authorize_option_using(|_, record: Tag| async move { Ok(record.active) })
+    .pivot_data(json!({ "role": "editor" }))
+```
+
+<DynamicSetting language="rust" methods="pivot_data()" expressions="server" />
+
+You can also [link existing records in a custom field](custom-fields#linking-existing-records).
+
 ## Creating a new option in a modal
 
-Use `create_option_form()` to add a button beside the select that opens a modal. Return the new option's key from `create_option_using()` as a non-empty string or an integer.
+Use `create_option_form()` to add a button beside the select that opens a modal. On a [relationship select](#integrating-with-a-model-relationship), Filament creates the related record and selects it without submitting the parent form. Use the related model's typed columns, just as you would for [model persistence](persistence):
 
-[Authorize](../actions/overview#authorizing-and-controlling-execution) option creation and updates separately from the parent form.
+```rust
+use crate::models::{Post, Tag, User};
+use filament::Context;
+use filament::actions::Action;
+use filament::forms::{Select, TextInput};
+
+Select::new("tags")
+    .relationship(Post::tags, Tag::name)
+    .authorize_option_using(|_, record: Tag| async move { Ok(record.active) })
+    .create_option_form([TextInput::new(Tag::name)
+        .required(true)])
+    .create_option_action(|action: Action| action
+        .authorize(|context: Context| async move {
+            Ok(context.request().user::<User>().await?.is_some_and(|user| user.editor))
+        }))
+```
+
+[Authorize](../actions/overview#authorizing-and-controlling-execution) creation and updates on the actions separately from permission to select a record. Filament rolls back an automatic save if the record is no longer an eligible option in the scoped relationship or an edit changes its key.
+
+For non-nullable columns omitted from the form, set a database default and mark the model field with `#[default]`. For example, new tags here need to be active by default.
+
+### Customizing option creation
+
+Use `create_option_using()` to override automatic creation or to create an option without a relationship. Return its key as a non-empty string or an integer.
 
 This example stores draft categories in the user's session:
 
@@ -380,7 +657,29 @@ On a multiple select, **Create & create another** resets the modal for the next 
 
 ## Editing the selected option in a modal
 
-Use `edit_option_form()` on a single select. `fill_edit_option_action_form_using()` fills the form for the selected `value`, and `update_option_using()` receives that key and the validated `data`.
+Use `edit_option_form()` on a single select. For a relationship, Filament fills the form from the selected record and updates that record when you save. Use `manage_option_form()` to set both the create and edit forms at once:
+
+```rust
+use crate::models::{Post, User};
+use filament::Context;
+use filament::actions::Action;
+use filament::forms::{Select, TextInput};
+
+Select::new(Post::author_id)
+    .relationship(Post::author, User::name)
+    .authorize_option_using(|_, record: User| async move { Ok(record.editor) })
+    .edit_option_form([TextInput::new(User::name)
+        .required(true)])
+    .edit_option_action(|context: Context, action: Action, value: String| async move {
+        let user = context.request().user::<User>().await?;
+
+        Ok(action.authorize(user.is_some_and(|user| user.id.to_string() == value)))
+    })
+```
+
+### Customizing option editing
+
+Use `fill_edit_option_action_form_using()` to override the initial values and `update_option_using()` to override saving. Without a relationship, supply the update callback yourself.
 
 ```rust
 use std::collections::BTreeMap;
@@ -431,7 +730,7 @@ Select::new("category_id")
 
 Only enabled choices returned by `options()` or `get_option_labels_using()` can be edited. Restrict those queries to records the user may see. Filament checks authorization for the selected record again when the user saves.
 
-Use `manage_option_form()` to set both forms at once. An edit form, or a create form on a multiple select, makes the field [live](live-updates) even if you call `live(false)`. Filament also sends pending changes to refresh the buttons when a browser expression switches between single and multiple selection, changes the item limit on a multiple select, or enables or disables the selected option on a single select.
+An edit form, or a create form on a multiple select, makes the field [live](live-updates) even if you call `live(false)`. Filament also sends pending changes to refresh the buttons when a browser expression switches between single and multiple selection, changes the item limit on a multiple select, or enables or disables the selected option on a single select.
 
 Use `without_create_option_form()` or `without_edit_option_form()` to remove one button, or `without_manage_option_form()` to remove both. To clear a fill or save callback, use `without_fill_edit_option_action_form_using()`, `without_create_option_using()` or `without_update_option_using()`.
 
@@ -627,7 +926,7 @@ Select::new("category_id")
 
 ## Limiting the number of options
 
-You can limit the number of options that are displayed in a searchable select or multi-select using the `options_limit()` method. The default is 50:
+You can limit the number of options that are displayed in a searchable select or multi-select using the `options_limit()` method. The default is 50. For [paginated options](#paginating-options) and relationships, this limit applies to each page:
 
 ```rust
 use filament::forms::Select;

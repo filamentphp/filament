@@ -205,8 +205,7 @@ async fn increment(context: Context) -> laravel::Result<()> {
 
 #[laravel::test]
 async fn a_slot_edit_bubbles_to_an_owner_skipped_until_a_later_hook_enabled_it() {
-    let app = common::form_app(
-        Submitted::default().form().schema([
+    let app = common::form_app(Submitted::default().form().schema(vec![
             TextInput::new("name")
                 .disabled(|context: Context| async move { Ok(context.get("enabled") != "yes") })
                 .after_state_updated(increment)
@@ -217,8 +216,7 @@ async fn a_slot_edit_bubbles_to_an_owner_skipped_until_a_later_hook_enabled_it()
             }),
             TextInput::new("enabled"),
             TextInput::new("count"),
-        ]),
-    );
+        ]));
     app.post(METHODS)
         .json(json!({
             "component": "settings", "method": "afterStateUpdated",

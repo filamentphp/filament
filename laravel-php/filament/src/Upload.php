@@ -1028,9 +1028,11 @@ class Upload
         $form = ($this->entry->ancestors[0] ?? $this->entry)->parentKey;
         $tenant = $context->getTenantIdentity();
         $user = $context->request->user();
+        $record = $context->request->route()?->originalParameter('record');
 
         return hash('sha256', serialize([
             $context->request->route('filamentPanel'), $context->request->route('filamentPage'),
+            ...($record === null ? [] : [$record]),
             ...($tenant === null ? [] : [$tenant, $user instanceof Authenticatable ? $user->getAuthIdentifier() : null]),
             $form, $this->entry->key, $this->getName(), $this->temporaryDisk, $scope, $token,
         ]));

@@ -44,7 +44,7 @@ func TestResourceAPICapOnlyReplacesAnOtherwiseValidDefaultOrder(t *testing.T) {
 	projects := NewResource[cappedProject]().List(list).Attributes([]ResourceAttribute{NewAttribute("name").Sortable(true), NewAttribute("status").Sortable(true)})
 	read := NewAPI().Only("name").listRead("")
 	page, _, err := projects.paginate(ctx, read)
-	if err != nil || page.Total() != 2 || page.Items()[0].Key != int64(1) || len(page.Items()[0].Attributes) != 1 {
+	if err != nil || page.total != 2 || page.Items()[0].Key != int64(1) || len(page.Items()[0].Attributes) != 1 {
 		t.Fatalf("got %+v, %v, want ascending keys and only name", page, err)
 	}
 	page, err = projects.Paginate(ctx)

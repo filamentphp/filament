@@ -35,8 +35,8 @@ macro_rules! field_builders {
         }
     };
     // For a field with its own typed `default()`, such as a text input's.
-    ($field:ty, own_default) => {
-        $crate::__persistence_field_builders!($field);
+    ($field:ty, own_default $(, $binding:ident)?) => {
+        $crate::__persistence_field_builders!($field $(, $binding)?);
         $crate::__rule_shortcut_builders!($field);
         impl $field {
             /// Replaces a named modal owned by the field.
@@ -120,7 +120,7 @@ macro_rules! field_builders {
             /// [`live()`](Self::live).
             #[must_use]
             pub fn label(mut self, label: impl Into<$crate::props::Prop<String>>) -> Self {
-                $crate::forms::Field::base_mut(&mut self).label = label.into();
+                $crate::forms::Field::base_mut(&mut self).set_label(label.into());
                 self
             }
 
@@ -674,6 +674,20 @@ macro_rules! field_builders {
                 self
             }
 
+            /// Sets whether this child grows inside a flex layout.
+            #[must_use]
+            pub fn grow(mut self, condition: impl Into<$crate::props::Prop<bool>>) -> Self {
+                $crate::forms::Field::base_mut(&mut self).grow = Some(condition.into());
+                self
+            }
+
+            /// Restores the parent layout's default growth.
+            #[must_use]
+            pub fn without_grow(mut self) -> Self {
+                $crate::forms::Field::base_mut(&mut self).grow = None;
+                self
+            }
+
             /// Sets whether the field shows, the opposite of [`hidden()`](Self::hidden).
             #[must_use]
             pub fn visible(mut self, visible: impl Into<$crate::props::Prop<bool>>) -> Self {
@@ -826,7 +840,9 @@ mod field_name;
 mod file_upload;
 mod form;
 mod hidden;
+mod item_actions;
 mod item_count;
+mod key_value;
 mod limit;
 mod option_disabling;
 mod radio;
@@ -835,6 +851,9 @@ mod rule_shortcut;
 mod select;
 mod state;
 mod text_input;
+mod text_lengths;
+mod textarea;
+mod toggle;
 
 use std::future::Future;
 use std::pin::Pin;
@@ -849,33 +868,43 @@ pub use content_slot::ContentSlot;
 pub use field::FieldTransform;
 #[doc(hidden)]
 pub use field::FieldWrapper;
+pub use field::from_attribute;
 pub use field::{DEFAULT_MAX_ITEMS_FOR_PROCESSING, Field, FieldBase, ResolvedField};
-pub(crate) use field::{valid_item_key, validate_field};
+pub(crate) use field::{InputDescription, describe_input, fills, valid_item_key, validate_field};
 pub use field_name::FieldName;
 pub use file_upload::{Dimensions, FileUpload, FileUploadPanelLayout, FileUploadResizeMode};
 pub(crate) use form::disabled_component;
 #[cfg(feature = "database")]
 pub(crate) use form::submitted_anyway;
 pub use form::{DEFAULT_FORM_MAX_ITEMS_FOR_PROCESSING, Form, MAX_HOOKED_CHANGES};
-pub(crate) use form::{RESOLVE_LIMIT, keyed_items, within};
+pub(crate) use form::{RESOLVE_LIMIT, within, written_items};
 pub use hidden::Hidden;
+#[cfg(feature = "database")]
+pub(crate) use item_actions::ItemPermissions;
+pub use item_actions::RepeaterActionCustomizer;
+pub(crate) use item_actions::new_key as new_item_key;
+pub use key_value::KeyValue;
 pub use limit::Limit;
 pub use option_disabling::DisableOptionWhen;
 pub use radio::Radio;
-#[cfg(feature = "database")]
-pub(crate) use repeater::ItemPermissions;
-pub(crate) use repeater::new_key as new_item_key;
-pub use repeater::{IntoRepeaterLabel, Repeater, RepeaterActionCustomizer};
+pub use repeater::{IntoRepeaterLabel, Repeater};
 pub use rule_shortcut::DateComparison;
 #[doc(hidden)]
 pub use rule_shortcut::RuleShortcut;
 #[cfg(feature = "database")]
 #[doc(hidden)]
 pub use rule_shortcut::{DatabaseRuleSettings, ModifyQuery, ModifyRule};
-pub use select::{Select, SelectActionCustomizer, SelectDefault, SelectOption, SelectOptionLabel};
+#[cfg(feature = "database")]
+pub use select::Association;
+pub use select::{
+    Select, SelectActionCustomizer, SelectDefault, SelectOption, SelectOptionLabel,
+    SelectOptionPage, SelectOptions, SelectSearch,
+};
 pub use state::FormState;
 pub(crate) use state::{get_path, item_keys, join, relative, set_path, skeleton};
 pub use text_input::{InputType, IntoNumericBound, TextInput};
+pub use textarea::Textarea;
+pub use toggle::Toggle;
 
 pub(crate) type CallbackFuture<T> = Pin<Box<dyn Future<Output = laravel::Result<T>> + Send>>;
 

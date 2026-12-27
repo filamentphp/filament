@@ -11,6 +11,24 @@ pub async fn migrate(connection: &Connection) -> laravel::Result<()> {
             table.string("status");
             table.big_integer("budget");
             table.json("metadata").nullable();
+            table.big_integer("priority").nullable();
+        })
+        .await?;
+    connection
+        .schema()
+        .create("organizations", |table| {
+            table.id();
+            table.string("name");
+            table.string("email");
+            table.big_integer("marker");
+        })
+        .await?;
+    connection
+        .schema()
+        .create("tasks", |table| {
+            table.id();
+            table.big_integer("project_id");
+            table.big_integer("marker");
         })
         .await?;
     connection

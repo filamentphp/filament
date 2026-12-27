@@ -52,7 +52,7 @@ it('generates JavaScript components with framework and TypeScript options', func
     expect(File::exists(base_path($entry)))->toBeTrue();
     expect(File::exists(resource_path('views/filament/schemas/components/sales-chart.blade.php')))->toBeFalse();
 
-    if (in_array($framework, ['vue', 'svelte'])) {
+    if (in_array($framework, ['vue', 'svelte'], true)) {
         expect(File::get(resource_path("js/filament/schemas/components/SalesChart.{$framework}")))
             ->toContain('configuration.message')->not->toContain('<input', 'onChange');
     }

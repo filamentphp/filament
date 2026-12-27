@@ -6,6 +6,8 @@ title: Real-time updates
 
 Use `realtime(true)` to refresh a read-only component or an [edit form](#refreshing-an-edit-form) when another user changes its [subject](../forms/subjects).
 
+For [live lists](../tables/overview#refreshing-live-lists), a resource table can listen for changes to its model. A read-only component with an explicit `subject_key()` can listen without a subject record.
+
 Configure [Laravel broadcasting](https://github.com/laravel/rust-framework/blob/0.x/docs/broadcasting.md) with Reverb and [connect your frontend](../../../ui/docs/02-pages-and-schemas.md#receiving-real-time-updates). Filament authorizes private channels and sends the signals directly, so you don't need custom channel routes or a queue worker.
 
 ## Refreshing a read-only component
@@ -113,7 +115,7 @@ Application::configure()
     })
 ```
 
-Filament listens for the registered model's `Created`, `Updated` and `Deleted` events. It signals the record's private channel after the outer transaction commits, without sending any record values.
+Filament listens for the registered model's `Created`, `Updated` and `Deleted` events. After the outer transaction commits, it signals the private channels for the record and its [live lists](../tables/overview#refreshing-live-lists) without sending any record values.
 
 Use the same application key, model morph name, connection name, database URL, writer hosts, table and stable record key wherever you read and write the record. Give different databases distinct connection names.
 
@@ -157,6 +159,8 @@ async fn rename_post(mut post: Post, title: String) -> laravel::Result<()> {
     realtime::broadcast_change(&post).await
 }
 ```
+
+If you transfer a record between tenants without firing model events, keep a copy of the original record. After the transfer commits, call `realtime::broadcast_change()` with each version so both tenants' lists refresh.
 
 An invalid subject returns an error even if the write already committed. Filament reports delivery failures separately, so a successful call doesn't confirm delivery.
 
@@ -223,8 +227,8 @@ The resource returns a `Record` containing only readable attributes. Give it an 
 
 Filament checks access and refreshes when joining or rejoining the channel and when the tab becomes visible. If the record disappears or you lose access, Filament removes the editor on the next check.
 
-For read-only components without polling, Filament retries temporary failures in the background up to three times. A missed signal can leave the component out of date until the next refresh.
+If the connection drops or a refresh fails temporarily, read-only components keep their previous content and show an out-of-date notice with **Try again**.
 
-When combined with [polling](polling), a temporary read-only refresh failure keeps the previous content until the next polling interval or real-time signal.
+Without [polling](polling), Filament retries temporary refresh failures in the background up to three times. With polling, Filament retries at the next interval or real-time signal.
 
 Edit forms keep the draft and offer **Try again** after a failed refresh or **Refresh now** while disconnected.

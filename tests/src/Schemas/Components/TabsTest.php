@@ -777,6 +777,23 @@ it('prioritizes visible native validation errors before revealing invalid fields
     'hidden invalid field before visible invalid field' => ['contact', '+44 7700 900123', 'account', 'alex'],
 ]);
 
+it('excludes the fields of a `Tab` hidden with JavaScript from native validation', function (): void {
+    $this->actingAs(User::factory()->create());
+
+    $page = visit('/tabs-browser-test?hidden-tab-validation=1');
+
+    $page->fill('#profile-account input', 'alex')
+        ->assertMissing('#company-billing:visible')
+        ->click('[data-testid="save"]')
+        ->assertVisible('[data-testid="saved"]')
+        ->click('[data-testid="is-company"]')
+        ->assertMissing('#company-billing:visible')
+        ->click('[data-testid="save"]')
+        ->assertVisible('#company-billing')
+        ->assertPresent('[data-testid="vat-number"]:focus')
+        ->assertNoAccessibilityIssues();
+});
+
 it('can render `Tabs` in the browser', function (): void {
     $this->actingAs(User::factory()->create());
 
@@ -1134,7 +1151,7 @@ class TabsWithLivewirePropertyAction extends Component implements HasActions, Ha
                         'first' => Tab::make('First')
                             ->schema([
                                 Action::make('set_value')
-                                    ->action(fn (TabsWithLivewirePropertyAction $livewire) => $livewire->actionCalled = true),
+                                    ->action(fn (TabsWithLivewirePropertyAction $livewire): bool => $livewire->actionCalled = true),
                             ]),
                         'second' => Tab::make('Second')
                             ->schema([]),

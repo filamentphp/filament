@@ -26,11 +26,17 @@ All panels use Laravel's application session. A user who signs in to one panel c
 
 Keep `auth.Session[models.User]{}` in the `web` middleware group, after session startup. The login page checks an email address and password and offers to remember the user, so use Laravel's email login and keep the `remember_token` column.
 
+The built-in login form uses Laravel's limit of five password attempts per minute per email address and IP address or IPv6 `/64` network, shared across panels. A correct password clears this limit.
+
+If your users have enabled Laravel's two-factor authentication, name your application's challenge route `two-factor.challenge`. Return an Inertia page or an Inertia location response for a full-page visit.
+
+Starting a challenge replaces Laravel's intended URL with the panel's login URL. After completing the challenge, use `auth.RedirectIntended()` to return users to the panel and resume their original request.
+
 Serve the panel over HTTPS or localhost so Inertia can encrypt its browser history. If your application already has routes such as `/login` and `/logout`, give the panel its own path, such as `/admin`, to avoid route conflicts.
 
 After sign-in, Filament returns the user to the requested page or redirects them to the panel's path. If you remove all panel pages, register a route at that path that returns an Inertia page or an Inertia location response for a full-page visit.
 
-If your application requires a custom sign-in flow, such as a second factor, keep using your [application's middleware](overview#protecting-a-panel) instead of enabling `Login()`. The built-in page doesn't run your application's login handler.
+If your application requires a custom sign-in flow, keep using your [application's middleware](overview#protecting-a-panel) instead of enabling `Login()`. The built-in page doesn't run your application's login handler.
 
 ## Checking panel access without a login page
 
@@ -187,7 +193,7 @@ The profile belongs to the signed-in user. On tenant panels, it omits tenant nav
 
 Changing the email address or password requires the current password. Leaving the new password blank keeps the existing one.
 
-Filament allows five profile save attempts per minute per user and per IP address. Component requests and uploads don't count toward these limits.
+Filament allows five profile save attempts per minute per user and per IP address. An IPv6 `/64` network counts as one address, as in Laravel's own rate limits. Component requests and uploads don't count toward these limits.
 
 By default, Filament displays the profile on a simple page. To use the panel layout, call `SimpleProfilePage(false)` after `Profile()`. Use `ProfileURL()` to link to the page or `WithoutProfile()` to remove it. `ProfileURL()` returns an empty string when the page is disabled.
 
@@ -235,7 +241,7 @@ Only add fields users may edit on their own account. Submit the profile email ad
 
 Use [`Unique[models.User]()`](../forms/validation#unique) on each additional field that must be unique. Filament reports a conflict on `email` only when another account has claimed that address.
 
-To [replace the layout](#customizing-the-page-layout), include `page.Form` and `page.Status` in `page.Content()`.
+To [replace the layout](#customizing-the-page-layout), include `page.Form` in `page.Content()`.
 
 ### Verifying a new email address
 
@@ -405,6 +411,8 @@ func login(page *filament.LoginPage) {
 
 Use `SubmitUsing()` on the form to replace the built-in operation. On the registration and profile forms, call `page.Form.WithoutPersistence()` first. Your handler then takes responsibility for saving the user, hashing passwords and handling email changes or sign-in.
 
+Filament limits replacement login handlers to six submissions per minute per email address and IP network, including successful attempts. For password sign-in, use `auth.Validate()` and `auth.LoginWithTwoFactor()` to apply Laravel's password limit as well and challenge enrolled users.
+
 On a profile form, also use `FillUsing()` to load the editable values without the password hash or remember token. Keep the current password check for sensitive changes.
 
 For example, use `RequestPasswordResetPage()` to send reset links through your application's `PasswordRecovery` service:
@@ -439,13 +447,13 @@ func Projects(recovery PasswordRecovery) *filament.Panel {
 
 Your handler receives validated form data and takes responsibility for the operation, including checking panel access before sending a link or signing a user in.
 
-Filament keeps the panel's routes and redirects and skips the built-in success message. Return a [`*web.InputError`](../forms/overview#returning-validation-errors-from-the-submit-handler) to display errors. Returning a result from `SubmitResultUsing()` doesn't change the redirect.
+Filament keeps the panel's routes and redirects and skips the built-in success notification. Return a [`*web.InputError`](../forms/overview#returning-validation-errors-from-the-submit-handler) to display errors. Returning a result from `SubmitResultUsing()` doesn't change the redirect.
 
 ### Customizing the page layout
 
 Authentication pages use the [simple page](pages#using-a-simple-page) layout by default. A [centered schema](../schemas/layouts#centering-a-schema) limits the card to `filament.WidthMedium`. You may [change the width across the panel](../../../ui/docs/08-themes.md#changing-the-width-of-authentication-cards) in your theme.
 
-Use `page.Content()` to arrange the [header](../schemas/layouts#adding-a-simple-header), [section](../schemas/sections) and form. Include `page.Status` to show password reset and profile messages.
+Use `page.Content()` to arrange the [header](../schemas/layouts#adding-a-simple-header), [section](../schemas/sections) and form.
 
 This example puts the header above the card and leaves half the screen for a photo on larger screens:
 
@@ -471,7 +479,6 @@ func login(page *filament.LoginPage) {
 							schemas.NewText("Sign in to view your projects."),
 							page.Form.
 								SubmitActionLabel("Continue"),
-							page.Status,
 						}),
 				}),
 		}))
@@ -489,7 +496,7 @@ Add the decorative photo to the second column in your [theme](themes):
 }
 ```
 
-To remove the card, place `page.Form` directly in `Center`. The form keeps its schema and original submission route.
+To remove the card, place `page.Form` directly in `Center`. The form keeps its schema and original submission route. Messages such as a successful password reset appear as [notifications](../notifications/overview), whatever the layout.
 
 `page.Title()` sets the browser title and default heading. On the login and registration pages, it also sets the default submit label. `page.Header.Heading()` and `page.Form.SubmitActionLabel()` override these defaults in either order.
 

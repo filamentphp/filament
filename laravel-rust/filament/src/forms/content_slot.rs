@@ -6,7 +6,7 @@ use crate::props::Prop;
 use crate::schemas::SchemaContent;
 use crate::{Context, Schema};
 
-/// A field, entry or section slot accepts text, a component, a list of either or a [`Schema`].
+/// A field, entry, section or form slot accepts text, a component, a list of either or a [`Schema`].
 /// A closure receives the owner's [`Context`] and returns any of these. `Kind` is inferred.
 pub struct ContentSlot<Kind>(pub(crate) Prop<Schema>, PhantomData<fn() -> Kind>);
 

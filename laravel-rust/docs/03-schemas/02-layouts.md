@@ -143,6 +143,64 @@ Use `contained(true)` to restore the border.
 
 Like other containers, fieldsets support [state paths](overview#nesting-state), visibility, disabling, [schema callbacks](overview#working-out-components-from-the-forms-state) and [relationships](../forms/persistence#saving-owned-relationships).
 
+## Arranging content with flex
+
+Use `Flex` to place ordinary schema components side by side with flexible widths. Set `from()` to stack them below a breakpoint:
+
+```rust
+use filament::forms::TextInput;
+use filament::schemas::{Breakpoint, Flex, Section};
+
+Flex::new([
+    Section::new("Details")
+        .schema([
+            TextInput::new("name"),
+            TextInput::new("email"),
+        ]),
+    Section::new("Publishing")
+        .grow(false)
+        .schema([
+            TextInput::new("status"),
+        ]),
+])
+    .from(Breakpoint::Md)
+```
+
+The breakpoints are `Breakpoint::Sm` (40rem), `Md` (48rem), `Lg` (64rem), `Xl` (80rem) and `TwoXl` (96rem). By default, or with `without_from()` or `from(Breakpoint::Default)`, the layout is horizontal at every width.
+
+Children grow equally by default, except actions and action groups, which keep their natural width. Use `grow(false)` to keep a child's natural width; `grow(true)` enables growth, and `without_grow()` restores the default. Growth works on fields, forms, entries, actions and custom components too, and only affects immediate children of a flex layout.
+
+<DynamicSetting language="rust" methods="from() grow()" expressions="browser" />
+
+Flex accepts a `Schema` or a schema callback, and reuses `gap(false)` and `dense(true)` for spacing. Its immediate children do not use grid columns or spans; each child's own schema may still use a grid.
+
+The layout keeps schema order in both directions, including right-to-left pages, and never creates a form. Child state paths, visibility, validation and server methods work as they do in other layouts.
+
+### Aligning flex children
+
+Use `alignment()` to position children along the row and `vertical_alignment()` to position them vertically. Alignments apply while the layout is horizontal; stacked children use the available width:
+
+```rust
+use filament::{Alignment, VerticalAlignment};
+use filament::schemas::{Breakpoint, Flex, Text};
+
+Flex::new([
+    Text::new("Draft")
+        .grow(false),
+    Text::new("Last saved today")
+        .grow(false),
+])
+    .from(Breakpoint::Sm)
+    .alignment(Alignment::Between)
+    .vertical_alignment(VerticalAlignment::Center)
+```
+
+Both default to `Start`. Horizontal alignment supports `Start`, `Center`, `End` and `Between`; `Left` aliases `Start`, `Right` aliases `End`, and `Justify` aliases `Between`. Vertical alignment supports `Start`, `Center` and `End`.
+
+You may also use `align_start()`, `align_center()`, `align_end()`, `align_between()`, `align_left()`, `align_right()`, `align_justify()`, `vertically_align_start()`, `vertically_align_center()` and `vertically_align_end()`. These shortcuts take no arguments; `align_start()` and `vertically_align_start()` restore the defaults. The last setter or shortcut replaces the previous setting.
+
+<DynamicSetting language="rust" methods="alignment() vertical_alignment()" expressions="browser" />
+
 ## Grid system
 
 Sections, unordered lists, forms, repeaters and custom components arrange their children in columns with `columns()`. With `columns(2)`, these fields sit side by side from 64rem wide and stack on narrower screens:

@@ -250,6 +250,10 @@ func (t *itemTemplate) projectChildren(resolved *tree, entry *entry, current wir
 	if current.Hidden || len(children) != len(current.Schema) {
 		return false
 	}
+	// Only the server can apply an attribute's decisions.
+	if entry.attributeCase() != nil {
+		return false
+	}
 	var key, statePath string
 	if field := entry.field; field != nil {
 		if !localVisibility(field.hidden, field.disabled) {
@@ -259,10 +263,10 @@ func (t *itemTemplate) projectChildren(resolved *tree, entry *entry, current wir
 		key = field.fieldKey()
 	} else {
 		settings := settingsOf(entry.component)
-		if settings == nil || !localVisibility(settings.hidden, settings.disabled) || hasTemplateItem(settings.key) || hasTemplateItem(settings.statePath) {
+		if settings == nil || !localVisibility(settings.hidden, settings.disabled) || hasTemplateItem(settings.ownKey()) || hasTemplateItem(settings.statePath) {
 			return false
 		}
-		key, statePath = settings.key, settings.statePath
+		key, statePath = settings.ownKey(), settings.statePath
 	}
 	if hasExamples {
 		node.hidden = fixed(false)
@@ -310,7 +314,7 @@ func (t *itemTemplate) field(branch *itemBranch, field Field, path string, setti
 	if len(base.buttons) > 0 || len(base.surfaces) > 0 || !localVisibility(base.hidden, base.disabled) {
 		branch.protected = true
 	}
-	if support.Component == nil || base.subject.set || base.relationship != nil || HasCallbacks(base.label, base.helperText, base.required, base.trim, base.stripCharacters, base.live, base.liveOnBlur, base.liveDebounce) || base.hasCallbacks() || base.hints.hasCallbacks() || slices.ContainsFunc(base.extraInput, func(setting Prop[map[string]string]) bool { return HasCallbacks(setting) }) {
+	if support.Component == nil || base.subject.set || base.relationship != nil || base.grow != nil && base.grow.hasCallback() || HasCallbacks(base.label, base.helperText, base.required, base.trim, base.stripCharacters, base.live, base.liveOnBlur, base.liveDebounce) || base.hasCallbacks() || base.hints.hasCallbacks() || slices.ContainsFunc(base.extraInput, func(setting Prop[map[string]string]) bool { return HasCallbacks(setting) }) {
 		branch.existingOnly = true
 	}
 	if setting == nil {
@@ -349,6 +353,9 @@ func (t *itemTemplate) field(branch *itemBranch, field Field, path string, setti
 // Inspect even the descendants of unsupported rows: their collections still
 // count against the same limit, and their previews must not go stale.
 func (t *itemTemplate) inspect(branch *itemBranch, schema *Schema, parent string, owner *localItemField) bool {
+	if schema.hasLazyLoadingConfiguration() {
+		return false
+	}
 	if schema != nil && schema.subject.set {
 		branch.protected = true
 	}
@@ -383,7 +390,7 @@ func (t *itemTemplate) content(branch *itemBranch, component Component, parent s
 	if settings == nil {
 		return true
 	}
-	if settings.schema.dynamic() || len(slotsOf(component, settings)) > 0 || hasTemplateItem(settings.key) || hasTemplateItem(settings.statePath) {
+	if settings.hasLazyLoadingConfiguration() || settings.lazyState.configured() || settings.schema.dynamic() || len(slotsOf(component, settings)) > 0 || hasTemplateItem(settings.ownKey()) || hasTemplateItem(settings.statePath) {
 		return false
 	}
 	if settings.hidden.using != nil || settings.hidden.value {
@@ -393,7 +400,7 @@ func (t *itemTemplate) content(branch *itemBranch, component Component, parent s
 	if settings.subject.set || settings.relationship != nil || len(settings.surfaces) > 0 || settings.disabled.dynamic() || settings.disabled.value {
 		branch.protected = true
 	}
-	if settings.id.hasCallback() || slices.ContainsFunc(settings.extraAttributes, func(setting Prop[map[string]string]) bool { return HasCallbacks(setting) }) {
+	if settings.grow != nil && settings.grow.hasCallback() || settings.id.hasCallback() || slices.ContainsFunc(settings.extraAttributes, func(setting Prop[map[string]string]) bool { return HasCallbacks(setting) }) {
 		branch.existingOnly = true
 	}
 	if display, ok := component.(DisplayItemComponent); ok {

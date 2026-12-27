@@ -3,6 +3,7 @@ package filament
 import (
 	"context"
 
+	"github.com/filamentphp/filament-laravel-go/internal/fields"
 	"go.laravel.com/web"
 )
 
@@ -17,13 +18,18 @@ type memo struct {
 	formTargets *tree
 	fills       map[string]*FormState
 	// filling loads each form's filled values, which uploads trust.
-	filling  map[string]func() (*FormState, error)
-	trees    map[string]*tree
-	subjects map[string]resolvedSubject
-	request  *web.Request
-	method   *methodRequest
-	panel    *Panel
-	page     *Page
+	filling map[string]func() (*FormState, error)
+	trees   map[string]*tree
+	// collections holds the fields with items of each form by state path.
+	collections map[string]map[string]Field
+	subjects    map[string]resolvedSubject
+	request     *web.Request
+	method      *methodRequest
+	panel       *Panel
+	page        *Page
+	// remembered holds what fields.Remember loaded, with the form values it
+	// loaded them for.
+	remembered map[any]rememberedValue
 }
 
 type memoKey struct{}
@@ -40,8 +46,9 @@ func withMemo(ctx context.Context) context.Context {
 	request, _ := ctx.(*web.Request)
 
 	return context.WithValue(ctx, memoKey{}, &memo{
-		fills: map[string]*FormState{}, filling: map[string]func() (*FormState, error){}, trees: map[string]*tree{}, subjects: map[string]resolvedSubject{},
-		request: request,
+		fills: map[string]*FormState{}, filling: map[string]func() (*FormState, error){}, trees: map[string]*tree{}, collections: map[string]map[string]Field{}, subjects: map[string]resolvedSubject{},
+		remembered: map[any]rememberedValue{},
+		request:    request,
 	})
 }
 
@@ -71,6 +78,19 @@ func (m *memo) keepTree(form string, resolved *tree) {
 	if m != nil {
 		m.trees[form] = resolved
 	}
+}
+
+// collectionsOf returns the fields with items of the form whose absolute key
+// is form, by state path, which resolving the form's components fills in.
+func (m *memo) collectionsOf(form string) map[string]Field {
+	if m == nil {
+		return map[string]Field{}
+	}
+	if m.collections[form] == nil {
+		m.collections[form] = map[string]Field{}
+	}
+
+	return m.collections[form]
 }
 
 // fill returns the filled values of the form whose absolute key is form,
@@ -103,5 +123,32 @@ func (m *memo) forget() {
 	if m != nil {
 		m.fills = map[string]*FormState{}
 		m.trees = map[string]*tree{}
+		m.remembered = map[any]rememberedValue{}
+	}
+}
+
+type rememberedValue struct {
+	values *FormState
+	value  any
+}
+
+func init() {
+	fields.Remember = func(ctx context.Context, key any, load func() (any, error)) (any, error) {
+		memo := memoOf(ctx)
+		here, inForm := ctx.(*Context)
+		if memo == nil || !inForm {
+			return load()
+		}
+
+		if kept, ok := memo.remembered[key]; ok && here.State.sameValues(kept.values) {
+			return kept.value, nil
+		}
+
+		value, err := load()
+		if err == nil {
+			memo.remembered[key] = rememberedValue{values: copyState(here.State), value: value}
+		}
+
+		return value, err
 	}
 }

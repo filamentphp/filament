@@ -5,6 +5,7 @@ use laravel_http::error::ErrorInternals;
 use laravel_http::errors::Handled;
 use serde_json::{Value, json};
 
+use crate::actions::ActionResponse;
 use crate::resources::{InvalidSelection, MEDIA_TYPE};
 
 #[middleware]
@@ -27,7 +28,9 @@ pub(super) async fn negotiate(request: Request, next: Next) -> Response {
 }
 
 fn json_response(mut response: Response) -> Response {
-    if response.status().is_client_error() || response.status().is_server_error() {
+    if (response.status().is_client_error() || response.status().is_server_error())
+        && response.extensions().get::<ActionResponse>().is_none()
+    {
         // Laravel has already reported and rendered the error. Keep its headers and extensions,
         // but never forward the rendered body, which can include debugging information.
         let error = error_object(&response);

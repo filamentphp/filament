@@ -19,9 +19,29 @@ Radio::new("status")
 
 <DynamicSetting language="rust" methods="options()" expressions="browser" />
 
-The form submits the chosen value as a string, or `null` when nothing is selected. Use `required(true)` to require a choice.
+The form submits `null` when nothing is selected. Use `required(true)` to require a choice.
 
 You may also use [HTML labels](select#using-html-in-option-labels) or an [expression with `SelectOption` instances](select#changing-the-options-in-the-browser). Radio options cannot be grouped. Option values must be nonempty strings once converted to text.
+
+## Using typed values
+
+As with [select fields](select#using-typed-values), you may use a fixed list or a callback to submit numbers, booleans or an [enum's variants](select#using-an-enum-for-the-options). Before submission, validation rules, callbacks and expressions read the value as text.
+
+Options from expressions submit strings.
+
+Choosing **Normal** submits the integer `0`:
+
+```rust
+use filament::forms::Radio;
+
+Radio::new("priority")
+    .options([
+        (0, "Normal"),
+        (1, "High"),
+    ])
+```
+
+To select **Normal** by default, use `default(0)`. A default of `false` selects the option with value `"false"`, or `"0"` when using the [`boolean()` shortcut](#setting-boolean-options).
 
 ## Setting option descriptions
 

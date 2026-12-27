@@ -61,12 +61,12 @@ return [
 
         'max_rows' => [
             'title' => 'Įkeltas CSV filas per didelis',
-            'body' => 'Negalite importuoti daugiau nei 1 eilutės vienu metu.|Negalite importuoti daugiau nei :count eilutės vienu metu.|Negalite importuoti daugiau nei :count eilučių vienu metu.',
+            'body' => 'Negalite importuoti daugiau nei :count eilutės vienu metu.|Negalite importuoti daugiau nei :count eilutės vienu metu.|Negalite importuoti daugiau nei :count eilučių vienu metu.',
         ],
 
         'started' => [
             'title' => 'Importas pradėtas',
-            'body' => 'Importas pradėtas ir 1 eilutė bus apdorojama fone.|Importas pradėtas ir :count eilutės bus apdorojamos fone.|Importas pradėtas ir :count eilučių bus apdorojama fone.',
+            'body' => 'Importas pradėtas ir :count eilutė bus apdorojama fone.|Importas pradėtas ir :count eilutės bus apdorojamos fone.|Importas pradėtas ir :count eilučių bus apdorojama fone.',
         ],
 
     ],

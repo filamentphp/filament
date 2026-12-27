@@ -8,7 +8,7 @@ import (
 	"github.com/filamentphp/filament-laravel-go/forms"
 )
 
-func TestRadioFillsStringChoicesAndConvertsOnlyBooleanOptionsAfterValidation(t *testing.T) {
+func TestRadioFillsStringChoicesAndConvertsTypedOptionsAfterValidation(t *testing.T) {
 	var submitted map[string]any
 	client := newRawInputPage(t, recordingForm(&submitted).FillUsing(func(*filament.Context) (any, error) {
 		return map[string]any{"notify": false, "optional": nil, "level": 1}, nil
@@ -22,14 +22,31 @@ func TestRadioFillsStringChoicesAndConvertsOnlyBooleanOptionsAfterValidation(t *
 			return value, nil
 		}),
 		forms.NewRadio("optional").Boolean().Default(true),
-		forms.NewRadio("level").Boolean().Options([]forms.SelectOption{forms.NewSelectOption(1, "High")}),
+		forms.NewRadio("level").Boolean().Options([]forms.SelectOption{forms.NewSelectOption(1, "High")}).In([]string{"1"}),
 	}))
 
 	client.Get(editPage).AssertOK().
 		AssertProp("page.schema.0.props.state", map[string]any{"notify": "0", "archive": "1", "optional": nil, "level": "1"}).
 		AssertProp("page.schema.0.schema.0.props.options", []forms.SelectOption{forms.NewSelectOption("1", "Send"), forms.NewSelectOption("0", "Skip")})
 	assertSubmitted(t, submit(client, map[string]any{"notify": "0", "archive": "1", "optional": "", "level": "1"}))
-	assertJSONEqual(t, submitted, map[string]any{"notify": false, "archive": true, "optional": nil, "level": "1"})
+	assertJSONEqual(t, submitted, map[string]any{"notify": false, "archive": true, "optional": nil, "level": 1})
+}
+
+func TestRadioSubmitsTheEnabledOptionsNamedKeyWhenValuesShareText(t *testing.T) {
+	var submitted map[string]any
+	client := newPage(t, recordingForm(&submitted).Schema([]filament.Component{
+		forms.NewRadio("status").Options([]forms.SelectOption{
+			forms.NewSelectOption("pending", "Old"),
+			forms.NewSelectOption(orderStatusPending, "Pending"),
+		}).DisableOptionWhen(func(_ *filament.Context, _, label string) (bool, error) {
+			return label == "Old", nil
+		}),
+	}))
+
+	assertSubmitted(t, submit(client, map[string]any{"status": "pending"}))
+	if submitted["status"] != orderStatusPending {
+		t.Fatalf("got %T(%v), want orderStatus(pending)", submitted["status"], submitted["status"])
+	}
 }
 
 func TestRadioResolvesLayoutAndDescriptionsWithoutAChildSchema(t *testing.T) {

@@ -19,6 +19,7 @@ import (
 // item's. Rendering, method calls, hooks, validation and the startup checks
 // all walk it, so they agree on where every component is.
 type tree struct {
+	menuRoots   bool
 	entries     []entry
 	fillTargets map[string]map[string]any
 	// Display rows resolve separately but preview fields from the original tree.
@@ -107,6 +108,7 @@ type entry struct {
 	parent       int
 	children     []int
 	schemaLayout schemaLayout
+	lazySchema   *Schema
 	entryScope   entryScope
 	// A callback anywhere above this component can replace it on a live update.
 	fromDynamicSchema bool
@@ -249,8 +251,15 @@ func resolveTree(schema *Schema, keys []string, mode resolveMode) (*tree, error)
 	}
 
 	resolved.index()
+	resolved.keepCollections(mode.ctx)
 	if err := resolved.appendSuffixActions(mode); err != nil {
 		return nil, err
+	}
+	for index := range resolved.entries {
+		entry := &resolved.entries[index]
+		if settings := settingsOf(entry.component); settings.hasLazyLoadingConfiguration() && (strings.TrimSpace(settings.ownKey()) == "" || entry.direct || !resolved.readOnlyBranch(index)) {
+			return nil, errors.New("filament: lazy loading requires a keyed, read-only component in an ordinary page or form")
+		}
 	}
 	targets := resolved
 	if mode.live {
@@ -393,6 +402,59 @@ func (t *tree) index() {
 	}
 }
 
+// keepCollections lets callbacks read the fields with items through
+// [Field.CallbackState]. Different types of field can share a path, where
+// callbacks read the stored items.
+func (t *tree) keepCollections(ctx context.Context) {
+	here, ok := ctx.(*Context)
+	if !ok || here.collections == nil {
+		return
+	}
+
+	for path, indexes := range t.byPath {
+		field := t.entries[indexes[0]].field
+		differs := func(index int) bool {
+			return reflect.TypeOf(t.entries[index].field.Field) != reflect.TypeOf(field.Field)
+		}
+		if field.ItemSchema() != nil && !slices.ContainsFunc(indexes, differs) {
+			here.collections[path] = field.Field
+		} else {
+			delete(here.collections, path)
+		}
+	}
+}
+
+// expectCollections lets a schema or visibility callback read a field with
+// items that comes after it.
+func expectCollections(ctx context.Context, schema *Schema, container []string) {
+	here, ok := ctx.(*Context)
+	if !ok || here.collections == nil {
+		return
+	}
+
+	for _, component := range schema.children() {
+		if field, ok := component.(Field); ok {
+			path := strings.Join(with(container, field.base().name), ".")
+			if here.collections[path] == nil && field.ItemSchema() != nil {
+				here.collections[path] = field
+			}
+
+			continue
+		}
+		settings := settingsOf(component)
+		if settings == nil {
+			continue
+		}
+		if children, fixed := settings.schema.Value(); fixed {
+			inner := container
+			if settings.statePath != "" {
+				inner = with(container, settings.statePath)
+			}
+			expectCollections(ctx, children, inner)
+		}
+	}
+}
+
 // settle walks components and keeps the values they were walked for. A walk
 // keys items a callback set, which a dynamic component before them read
 // unkeyed, so the components are walked again until the values stop
@@ -457,6 +519,19 @@ func (t *tree) inForm(parent int) bool {
 }
 
 func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inherited resolveMode, slots ...*slot) error {
+	if schema.hasLazyLoadingConfiguration() {
+		var owner *componentSettings
+		if parent >= 0 {
+			owner = settingsOf(t.entries[parent].component)
+		}
+		if owner == nil || strings.TrimSpace(owner.ownKey()) == "" || inherited.direct || inherited.entryScope.displayItem {
+			return errors.New("filament: a lazy child schema requires a keyed owner in an ordinary page or form")
+		}
+		t.entries[parent].lazySchema = schema
+	}
+	if inherited.live {
+		expectCollections(inherited.ctx, schema, statePath)
+	}
 	body := inherited
 	// A dynamic body doesn't build its owner's independently declared slots.
 	if parent >= 0 && t.entries[parent].dynamic {
@@ -551,6 +626,9 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 		}
 		place := where{container: statePath, entryScope: mode.entryScope}
 		if mode.entryScope.displayItem {
+			if settingsOf(component).hasLazyLoadingConfiguration() {
+				return errors.New("filament: lazy load the display collection instead of an individual display item")
+			}
 			if settingsOf(component).hasPollingConfiguration() {
 				return errors.New("filament: poll the display collection instead of an individual display item")
 			}
@@ -563,22 +641,24 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 			}
 		}
 		var relationship *relationshipSetting
+		var association *Association
 		if field, ok := component.(Field); ok {
 			if mode.fieldRestriction != nil {
 				return mode.fieldRestriction
 			}
 			relationship = field.base().relationship
+			association = associationOf(field)
 			if mode.live && field.SimpleItem() != "" && (relationship != nil || field.ItemIdentity() != "") {
 				return errors.New("filament: a simple collection cannot have item identity, which needs items that are maps")
 			}
 		} else if settings := settingsOf(component); settings != nil {
 			relationship = settings.relationship
 		}
-		if relationship != nil {
+		if relationship != nil || association != nil {
 			if _, display := component.(DisplayItemComponent); display || mode.entryScope.displayItem {
 				return errors.New("filament: display items cannot map relationships")
 			}
-			if relationship.err != nil {
+			if relationship != nil && relationship.err != nil {
 				return relationship.err
 			}
 			for ancestor := parent; ancestor >= 0; ancestor = t.stateParent(ancestor) {
@@ -602,7 +682,7 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 				ownKey = field.base().fieldKey()
 			} else if settings := settingsOf(component); settings != nil {
 				setting = settings.subject
-				ownKey = settings.key
+				ownKey = settings.ownKey()
 				if relationship != nil && (!setting.set || mode.owner != nil) {
 					source := at(mode.ctx, place, copyState(mode.state))
 					bound, err := mode.bindRelationship(source, relationship, strings.Join(keys, ".")+"/"+location+"/"+ownKey)
@@ -612,6 +692,11 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 					if !setting.set {
 						mode.ctx = bound
 					}
+				}
+			}
+			if action, ok := component.(actionComponent); ok && !setting.set && action.pageSubject() != nil {
+				if bound, ok := mode.ctx.(*Context); !ok || bound.subject == nil {
+					setting = subjectSetting{set: true, value: action.pageSubject()}
 				}
 			}
 			if setting.set {
@@ -646,7 +731,7 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 			}
 			if form.protectAgainstConflicts && form.persistence == nil {
 				subject := form.subject.value
-				if subject == nil || subject.resolve == nil || subject.fixed || form.subjectKey == nil || form.fillUsing == nil || form.submitUsing == nil {
+				if subject == nil || subject.resolve == nil || subject.fixed || form.subjectKey == nil || form.fillUsing == nil || (form.submitUsing == nil && !form.submittedByAction) {
 					return errors.New("filament: ProtectAgainstConflicts requires model persistence or a subject with ResolveUsing, SubjectKey, FillUsing and SubmitUsing")
 				}
 				if key, fixed := form.subjectKey.Value(); fixed && strings.TrimSpace(key) == "" {
@@ -723,7 +808,11 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 			if mode.live {
 				// Items a callback set as a list or an object of their values
 				// get keys, so their fields find their values.
-				if set, ok := setItems(mode.state.Get(here.path)); ok {
+				set, ok, err := setItems(component, mode.state.Get(here.path))
+				if err != nil {
+					return err
+				}
+				if ok {
 					mode.state.set(here.path, set)
 				}
 
@@ -823,15 +912,19 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 			}
 
 			innerKeys := keys
-			if len(surfaces) > 0 && settings.key == "" {
+			ownKey := settings.ownKey()
+			if len(surfaces) > 0 && ownKey == "" {
 				return errors.New("filament: a surface owner needs a key")
 			}
-			if settings.key != "" {
-				innerKeys = with(keys, settings.key)
+			if ownKey != "" {
+				innerKeys = with(keys, ownKey)
 				here.key = strings.Join(innerKeys, ".")
 			}
 			if mode.direct && settings.hasPollingConfiguration() {
 				return errors.New("filament: polling requires a keyed, read-only component in an ordinary page or form")
+			}
+			if mode.direct && settings.lazyState.configured() {
+				return errors.New("filament: lazy-loaded entry state requires an ordinary page or form")
 			}
 			if mode.direct && here.upload != nil {
 				return fmt.Errorf("filament: component %q needs an ordinary form for uploads; remove SubmitDirectly", here.key)
@@ -1047,7 +1140,7 @@ func (t *tree) contextFor(ctx context.Context, index int, state *FormState) *Con
 func (t *tree) inMenu(index int) bool {
 	parent := t.entries[index].parent
 	if parent < 0 {
-		return false
+		return t.menuRoots
 	}
 	group, ok := t.entries[parent].component.(interface{ opensMenu() bool })
 
@@ -1063,7 +1156,7 @@ func (t *tree) parentRepeater(index int) parentRepeater {
 			continue
 		}
 
-		return parentRepeater{field: t.entries[parent].field.Field, path: t.entries[parent].path, itemKey: t.entries[item].item, itemIndex: t.entries[item].position}
+		return parentRepeater{field: t.entries[parent].field.Field, index: parent, path: t.entries[parent].path, itemKey: t.entries[item].item, itemIndex: t.entries[item].position}
 	}
 
 	return parentRepeater{}
@@ -1121,10 +1214,34 @@ func (e *entry) settings() (hidden, disabled Prop[bool]) {
 	return hidden, disabled
 }
 
-// hiddenByCallback reports whether the entry index is hidden by its own
-// fixed value or callback, for state, which an Expression never is. A callback's
-// result is worked out once for the values the tree was resolved for.
+// attributeCase returns the case a field or entry was built from, whose
+// decisions apply to it, or nil.
+func (e *entry) attributeCase() HasAttribute {
+	if attributed, ok := e.component.(interface{ AttributeCase() HasAttribute }); ok {
+		return attributed.AttributeCase()
+	}
+
+	return nil
+}
+
+// hiddenByCallback reports whether the entry index is hidden by its
+// attribute's view decision or its own fixed value or callback, for state,
+// which an Expression never is.
 func (t *tree) hiddenByCallback(ctx context.Context, index int, state *FormState) (bool, error) {
+	if attributeCase := t.entries[index].attributeCase(); attributeCase != nil {
+		denial, err := componentAttributeDenial(t.contextFor(ctx, index, state), attributeCase, false)
+		if err != nil || denial != nil {
+			return denial != nil, err
+		}
+	}
+
+	return t.hiddenBySetting(ctx, index, state)
+}
+
+// hiddenBySetting reports whether the entry index is hidden by its own fixed
+// value or callback, for state. A callback's result is worked out once for
+// the values the tree was resolved for.
+func (t *tree) hiddenBySetting(ctx context.Context, index int, state *FormState) (bool, error) {
 	entry := &t.entries[index]
 
 	hidden, _ := entry.settings()
@@ -1226,9 +1343,10 @@ func (t *tree) own(ctx context.Context, index int, state *FormState) (ownFlags, 
 	hidden, disabled := entry.settings()
 	action, _ := entry.component.(actionComponent)
 	checksAccess := action != nil && action.authorizer() != nil
+	attributeCase := entry.attributeCase()
 
 	// Fixed settings need no callback, so no comparison of the state.
-	if !checksAccess && !hidden.dynamic() && !disabled.dynamic() {
+	if !checksAccess && attributeCase == nil && !hidden.dynamic() && !disabled.dynamic() {
 		return ownFlags{hidden: hidden.value, disabled: disabled.value}, nil
 	}
 
@@ -1248,26 +1366,42 @@ func (t *tree) own(ctx context.Context, index int, state *FormState) (ownFlags, 
 		}
 	}
 
-	var (
-		flags ownFlags
-		err   error
-	)
+	// An attribute's denial hides or disables the component whatever its own
+	// settings, including an Expression, say. Only a field can be updated.
+	viewDenial, err := componentAttributeDenial(around, attributeCase, false)
+	if err != nil {
+		return ownFlags{}, err
+	}
+	var updateDenial error
+	if entry.field != nil {
+		if updateDenial, err = componentAttributeDenial(around, attributeCase, true); err != nil {
+			return ownFlags{}, err
+		}
+	}
 
-	if hidden.expr == nil {
-		flags.hidden, err = t.hiddenByCallback(ctx, index, state)
-	} else {
+	var flags ownFlags
+
+	switch {
+	case viewDenial != nil:
+		flags.hidden = true
+	case hidden.expr == nil:
+		flags.hidden, err = t.hiddenBySetting(ctx, index, state)
+	default:
 		flags.hidden, err = hidden.resolve(around, state)
+		flags.hiddenWhen = hidden.exprAt(entry.container)
 	}
 
 	if err != nil {
 		return ownFlags{}, err
 	}
 
-	if flags.disabled, err = disabled.resolve(around, state); err != nil {
+	if updateDenial != nil {
+		flags.disabled = true
+	} else if flags.disabled, err = disabled.resolve(around, state); err != nil {
 		return ownFlags{}, err
+	} else {
+		flags.disabledWhen = disabled.exprAt(entry.container)
 	}
-
-	flags.hiddenWhen, flags.disabledWhen = hidden.exprAt(entry.container), disabled.exprAt(entry.container)
 
 	if remembered {
 		t.flags[index] = flags

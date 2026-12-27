@@ -47,22 +47,44 @@ trait HasActions
                 throw new LogicException("Invalid or duplicate action name [{$name}].");
             }
 
+            $action->ensureReceiptConfiguration();
             $registered[$name] = $action->copyForConfiguration();
         }
 
         return $registered;
     }
 
-    public function getAction(string $name): Action
+    /** @return array<string, Action> */
+    private function registeredActions(): array
     {
         // An override may build fresh actions. Keep their identity stable until `actions()` replaces them.
-        $this->registeredActions ??= new ReflectionMethod($this, 'getActions')->getDeclaringClass()->name === self::class
+        return $this->registeredActions ??= new ReflectionMethod($this, 'getActions')->getDeclaringClass()->name === self::class
             ? $this->actions
             : $this->indexActions($this->getActions());
-        $action = $this->registeredActions[$name] ?? throw new LogicException("Unknown action [{$name}].");
+    }
 
-        return $action->copyForConfiguration()->bindRegistration(function (?Context $context) use ($name, $action): void {
+    /**
+     * @return list<string>
+     *
+     * @internal
+     */
+    public function getRegisteredActionNames(): array
+    {
+        return array_map(strval(...), array_keys($this->registeredActions()));
+    }
+
+    public function getAction(string $name): Action
+    {
+        $action = $this->registeredActions()[$name] ?? throw new LogicException("Unknown action [{$name}].");
+
+        return $action->copyForConfiguration()->bindRegistration(function (?Context $context, bool $forApproval = false) use ($name, $action): void {
             $registered = ($this->registeredActions[$name] ?? null) === $action;
+
+            // A saved request must not bring another panel's handler or permissions with it.
+            if ($forApproval && request()->route('filamentPanel') !== null) {
+                $panel = Panel::fromRequest(request());
+                abort_unless($registered && ($this instanceof Resource ? $panel->hasRegisteredResource($this) : $panel === $this), 404);
+            }
 
             if ($context !== null) {
                 abort_unless($registered && (! $this instanceof Panel || Panel::fromRequest($context->request) === $this), 404);

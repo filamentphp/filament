@@ -242,7 +242,7 @@ return [
             'svg' => [
 
                 'messages' => [
-                    'confirmation' => 'No es recomana editar fitxers SVG ja que pot provocar una pèrdua de qualitat en escalar-los.\n Esteu segur que voleu continuar?',
+                    'confirmation' => "No es recomana editar fitxers SVG ja que pot provocar una pèrdua de qualitat en escalar-los.\n Esteu segur que voleu continuar?",
                     'disabled' => "L'edició de fitxers SVG està desactivada ja que pot provocar una pèrdua de qualitat en escalar-los.",
                 ],
 

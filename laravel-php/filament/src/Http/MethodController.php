@@ -5,6 +5,7 @@ namespace Filament\Http;
 use Closure;
 use Filament\Context;
 use Filament\Forms\Components\Form;
+use Filament\Notifications\Notification;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Persistence\AfterSaveException;
@@ -25,6 +26,8 @@ class MethodController
 {
     public const int MAX_BODY_BYTES = 512 * 1024;
 
+    private const int MAX_LOADED_SCHEMAS = 500;
+
     public function __invoke(Request $request, #[RouteParameter] string $filamentPage): JsonResponse | Response | RedirectResponse
     {
         $panel = Panel::fromRequest($request);
@@ -34,8 +37,9 @@ class MethodController
     }
 
     /** @internal */
-    public function handle(Request $request, Page $page, ?string $defaultForm = null): JsonResponse | Response | RedirectResponse | null
+    public function handle(Request $request, Page $page, ?string $defaultForm = null, bool $readOnly = false): JsonResponse | Response | RedirectResponse | null
     {
+        abort_if($readOnly && ($request->hasHeader('X-Filament-Upload') || $request->hasHeader('X-Filament-Form')), 403);
         $context = app(Context::class, ['request' => $request]);
 
         if (($operation = $request->headers->get('X-Filament-Upload')) !== null) {
@@ -118,6 +122,19 @@ class MethodController
                 'updated.*' => ['string'],
             ])->validate();
 
+            // Laravel skips non-implicit rules for whitespace-only strings.
+            $loadedSchemas = $data['loadedSchemas'] ?? [];
+
+            if (! is_array($loadedSchemas) || count($loadedSchemas) > self::MAX_LOADED_SCHEMAS) {
+                throw ValidationException::withMessages(['loadedSchemas' => 'The loaded schemas must be a list of at most ' . self::MAX_LOADED_SCHEMAS . ' keys.']);
+            }
+
+            foreach ($loadedSchemas as $index => $key) {
+                if (! is_string($key) || strlen($key) > 1024) {
+                    throw ValidationException::withMessages(["loadedSchemas.{$index}" => 'The schema key must be a string of at most 1024 bytes.']);
+                }
+            }
+
             foreach (['arguments', 'state', 'old'] as $name) {
                 if (isset($data[$name]) && ! $data[$name] instanceof stdClass) {
                     throw ValidationException::withMessages([$name => "The {$name} field must be an object."]);
@@ -143,9 +160,20 @@ class MethodController
         // Associative decoding loses the distinction between an empty object and an explicit empty list.
         $context->wireRequest = $body;
 
+        if ($decoded['component'] === 'filament:databaseNotifications') {
+            $notifications = Panel::fromRequest($request)->getDatabaseNotifications($context) ?? abort(404);
+
+            return response()->json(['result' => $notifications->handle($decoded['method'], $decoded['arguments'])]);
+        }
+
         // A hook, rendering or JSON encoding can fail after a successful write. Never imply the caller should retry it.
         try {
-            return response()->json($page->call($context, $decoded));
+            $response = $page->call($context, $decoded, $readOnly);
+            if ($notifications = Notification::pull($request)) {
+                $response['notifications'] = $notifications;
+            }
+
+            return response()->json($response);
         } catch (Throwable $exception) {
             $completed = $request->attributes->get('filament.savedForm') ?? $request->attributes->get('filament.appliedForm');
 
@@ -164,6 +192,11 @@ class MethodController
                 $response = ['result' => $response];
             }
 
+            $notifications ??= Notification::pull($request);
+            if ($notifications) {
+                $response['notifications'] = $notifications;
+            }
+
             return response()->json($response);
         } finally {
             $request->attributes->remove('filament.actionFeedback');
@@ -178,7 +211,7 @@ class MethodController
         abort_if($key === '' || strlen($key) > 1024, 404);
 
         try {
-            $tree = new Tree($page->getContent(), $context, $context->state);
+            $tree = new Tree($page->getPageSchema(), $context, $context->state);
             $entry = $tree->find($key);
 
             if (! $entry?->component instanceof Form || ! $entry->component->shouldSubmitDirectly() || $entry->isHidden($context, $context->state)) {

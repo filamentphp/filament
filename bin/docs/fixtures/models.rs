@@ -1,16 +1,20 @@
-use filament::Context;
 use filament::persistence::Operation;
+use filament::{Attribute, Attributes, Context};
 use laravel::auth::{Authenticatable, RememberToken, policy};
 use laravel::hash::PasswordHash;
-use laravel::model::{BelongsTo, HasMany, HasOne, model};
+use laravel::model::{BelongsTo, BelongsToMany, HasMany, HasOne, model};
+use laravel::time::Timestamp;
 
 #[model]
 #[derive(Authenticatable)]
 pub struct User {
     pub id: u64,
+    pub name: String,
     pub email: String,
     pub organization_id: u64,
     pub editor: bool,
+    pub can_view_orders: bool,
+    pub can_change_totals: bool,
     #[serde(skip)]
     pub password: PasswordHash,
     #[serde(skip)]
@@ -21,6 +25,7 @@ pub struct User {
 pub struct Organization {
     pub id: u64,
     pub user_id: u64,
+    pub name: String,
     pub slug: String,
 }
 
@@ -32,14 +37,55 @@ pub struct Project {
     pub name: String,
     pub status: String,
     pub active: bool,
+    pub needs_call: bool,
     pub budget: i64,
     pub spent: i64,
+    pub created_at: Timestamp,
     #[belongs_to]
     pub organization: BelongsTo<Organization>,
     #[belongs_to]
     pub sponsor: BelongsTo<Option<Organization>>,
     #[has_many]
     pub tasks: HasMany<Task>,
+    #[has_one]
+    pub brief: HasOne<Option<ProjectBrief>>,
+}
+
+#[model]
+pub struct ProjectBrief {
+    pub id: u64,
+    pub project_id: u64,
+    pub summary: String,
+}
+
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize, laravel::Enum)]
+pub enum ProjectAttribute {
+    Name,
+    CreatedAt,
+}
+
+impl Attributes for ProjectAttribute {
+    fn attribute(self) -> Attribute {
+        match self {
+            Self::Name => Attribute::new(Project::name).sortable(true),
+            Self::CreatedAt => Attribute::new(Project::created_at).sortable(true),
+        }
+    }
+}
+
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize, laravel::Enum)]
+pub enum CountryAttribute {
+    Name,
+    Region,
+}
+
+impl Attributes for CountryAttribute {
+    fn attribute(self) -> Attribute {
+        match self {
+            Self::Name => Attribute::new("name"),
+            Self::Region => Attribute::new("region"),
+        }
+    }
 }
 
 #[model]
@@ -55,15 +101,27 @@ pub struct Task {
 pub struct Post {
     pub id: u64,
     pub user_id: u64,
+    pub author_id: Option<u64>,
     pub title: String,
     pub body: Option<String>,
     pub slug: String,
+    #[belongs_to]
+    pub author: BelongsTo<Option<User>>,
+    #[belongs_to_many]
+    pub tags: BelongsToMany<Tag>,
     #[has_one]
     pub metadata: HasOne<PostMetadata>,
     #[has_many]
     pub comments: HasMany<Comment>,
     #[has_many]
     pub notes: HasMany<PostNote>,
+}
+
+#[model]
+pub struct Tag {
+    pub id: u64,
+    pub name: String,
+    pub active: bool,
 }
 
 #[model]

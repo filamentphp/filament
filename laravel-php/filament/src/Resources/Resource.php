@@ -4,28 +4,39 @@ namespace Filament\Resources;
 
 use Closure;
 use Filament\Actions\Concerns\HasActions;
+use Filament\Auth\ModelAuthorization;
 use Filament\Context;
+use Filament\Contracts\HasAttribute;
 use Filament\Panel;
+use Filament\Schema;
+use Filament\Subject\DisplaySubject;
+use Filament\Tables\Enums\PaginationMode;
 use Filament\Tables\Table;
-use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\Access\Response;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Database\Query\Grammars\SQLiteGrammar;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\CursorPaginator;
 use Illuminate\Pagination\LengthAwarePaginator;
-use Illuminate\Support\Facades\Gate;
+use Illuminate\Pagination\Paginator;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
 use LogicException;
 use ReflectionMethod;
-use ReflectionProperty;
 
 class Resource
 {
     use Concerns\BelongsToTenant;
+    use Concerns\CanBeInspected;
     use Concerns\EvaluatesResourceCallbacks;
     use Concerns\HasApi;
+    use Concerns\HasDataSource;
+    use Concerns\HasLabels;
+    use Concerns\HasNavigation;
+    use Concerns\HasPages;
     use Concerns\ReadsModels;
     use HasActions;
 
@@ -44,10 +55,41 @@ class Resource
 
     protected ?Closure $authorizeResourceUsing = null;
 
+    protected ?Closure $authorizeCreateUsing = null;
+
+    protected ?Schema $form = null;
+
     protected ?Closure $authorizeRecordUsing = null;
 
-    /** @var list<Attribute | AttributeGroup> | Closure | null */
-    protected array | Closure | null $attributes = null;
+    protected ?Closure $authorizeDeleteUsing = null;
+
+    protected ?Closure $readIdentifierUsing = null;
+
+    /** @var list<string> | Closure */
+    protected array | Closure $relationships = [];
+
+    /** @param list<string> | Closure $relationships */
+    public function relationships(array | Closure $relationships): static
+    {
+        $this->relationships = $relationships;
+
+        return $this;
+    }
+
+    /** @return list<string> */
+    public function getRelationships(): array
+    {
+        $relationships = $this->relationships instanceof Closure ? $this->evaluate($this->relationships) : $this->relationships;
+
+        if (! is_array($relationships) || ! array_is_list($relationships)) {
+            throw new LogicException('Expected a list of relationship names.');
+        }
+
+        return array_map(static fn (mixed $name): string => is_string($name) && preg_match('/^[a-zA-Z_][a-zA-Z0-9_]*$/D', $name) ? $name : throw new LogicException('Expected a direct relationship name.'), $relationships);
+    }
+
+    /** @var class-string<HasAttribute> | list<Attribute | AttributeGroup> | Closure | null */
+    protected string | array | Closure | null $attributes = null;
 
     protected ?Table $table = null;
 
@@ -131,6 +173,13 @@ class Resource
         return $this;
     }
 
+    public function authorizeDeleteUsing(Closure $callback): static
+    {
+        $this->authorizeDeleteUsing = $callback;
+
+        return $this;
+    }
+
     public function getViewAnyAuthorizationResponse(): Response
     {
         return $this->authorizationResponse('viewAny', $this->authorizeResourceUsing);
@@ -146,6 +195,28 @@ class Resource
         $this->getViewAnyAuthorizationResponse()->authorize();
     }
 
+    public function authorizeCreateUsing(Closure $callback): static
+    {
+        $this->authorizeCreateUsing = $callback;
+
+        return $this;
+    }
+
+    public function getCreateAuthorizationResponse(): Response
+    {
+        return $this->authorizationResponse('create', $this->authorizeCreateUsing);
+    }
+
+    final public function canCreate(): bool
+    {
+        return $this->getCreateAuthorizationResponse()->allowed();
+    }
+
+    final public function authorizeCreate(): void
+    {
+        $this->getCreateAuthorizationResponse()->authorize();
+    }
+
     public function getViewAuthorizationResponse(Model $record): Response
     {
         return $this->authorizationResponse('view', $this->authorizeRecordUsing, $record);
@@ -153,45 +224,11 @@ class Resource
 
     private function authorizationResponse(string $ability, ?Closure $callback, ?Model $record = null): Response
     {
-        $user = Context::currentUser();
-        $gate = Gate::forUser($user);
-        $subject = $record ?? $this->getModel();
-        $policy = $gate->getPolicyFor($subject);
-
-        if (is_object($policy) && method_exists($policy, $ability)) {
-            $response = $gate->inspect($ability, $subject);
-        } else {
-            // Honor `Gate::before()` without reporting a policy evaluation when the method is missing.
-            try {
-                $result = new ReflectionMethod($gate, 'callBeforeCallbacks')->invoke($gate, $user, $ability, [$subject]);
-            } catch (AuthorizationException $exception) {
-                return $exception->toResponse();
-            }
-
-            if (($result !== null) && (! $result)) {
-                $denial = new ReflectionProperty($gate, 'defaultDenialResponse')->getValue($gate);
-
-                return $denial instanceof Response ? $denial : Response::deny();
-            }
-
-            $response = $result instanceof Response ? $result : Response::allow();
-        }
-
-        if ($response->denied() || ($callback === null)) {
-            return $response;
-        }
-
-        try {
-            $result = $this->evaluate($callback, $record === null ? [] : ['record' => $record]);
-        } catch (AuthorizationException $exception) {
-            return $exception->toResponse();
-        }
-
-        if ($result instanceof Response) {
-            return $result;
-        }
-
-        return $result === true ? $response : Response::deny();
+        return ModelAuthorization::inspect(
+            $ability,
+            $record ?? $this->getModel(),
+            $callback === null ? null : fn (): mixed => $this->evaluate($callback, $record === null ? [] : ['record' => $record]),
+        );
     }
 
     final public function canView(Model $record): bool
@@ -204,24 +241,54 @@ class Resource
         $this->getViewAuthorizationResponse($record)->authorize();
     }
 
-    /** @param list<Attribute | AttributeGroup> | Closure $attributes */
-    public function attributes(array | Closure $attributes): static
+    public function getDeleteAuthorizationResponse(Model $record): Response
+    {
+        return $this->authorizationResponse('delete', $this->authorizeDeleteUsing, $record);
+    }
+
+    final public function canDelete(Model $record): bool
+    {
+        return $this->getDeleteAuthorizationResponse($record)->allowed();
+    }
+
+    final public function authorizeDelete(Model $record): void
+    {
+        $this->getDeleteAuthorizationResponse($record)->authorize();
+    }
+
+    /** @param class-string<HasAttribute> | list<Attribute | AttributeGroup> | Closure | null $attributes */
+    public function attributes(string | array | Closure | null $attributes): static
     {
         $this->attributes = $attributes;
 
         return $this;
     }
 
+    /** @internal */
+    public function hasDeclaredAttributes(): bool
+    {
+        return is_string($this->attributes) || $this->hasManualAttributes();
+    }
+
+    private function hasManualAttributes(): bool
+    {
+        return is_array($this->attributes) || ($this->attributes instanceof Closure) || (new ReflectionMethod($this, 'getAttributes')->getDeclaringClass()->getName() !== self::class);
+    }
+
     /** @return list<Attribute | AttributeGroup> */
     public function getAttributes(): array
     {
         if ($this->attributes === null) {
-            return array_values($this->getTableDefinition()->getBoundAttributes());
+            return $this->usesTableDefaults ? array_values($this->getTableDefinition()->getBoundAttributes()) : [];
         }
 
         $attributes = $this->attributes instanceof Closure
             ? $this->evaluate($this->attributes)
             : $this->attributes;
+
+        if (is_string($attributes)) {
+            return Attribute::fromEnum($attributes);
+        }
 
         if ((! is_array($attributes)) || (! array_is_list($attributes))) {
             throw new LogicException('Resource attributes must be a list of attributes or groups.');
@@ -242,11 +309,23 @@ class Resource
      */
     protected function getReadableAttributes(Model $model, ?array $only): array
     {
+        $attributes = $this->readableDisplayAttributes($model, $only);
+        $columns = $this->usesTableDefaults ? $this->getTableDefinition()->getColumns() : null;
+
+        return array_filter($attributes, static fn (string $name): bool => ! str_contains($name, '.') && ! (isset($columns[$name]) && $columns[$name]->hasAggregate()), ARRAY_FILTER_USE_KEY);
+    }
+
+    /**
+     * @param  list<string> | null  $only
+     * @return array<string, Attribute>
+     */
+    private function readableDisplayAttributes(Model $model, ?array $only): array
+    {
         $readable = [];
         $seen = [];
 
         foreach ($this->getAttributes() as $definition) {
-            $allowed = (! $definition instanceof AttributeGroup) || $definition->isReadable();
+            $allowed = (! $definition instanceof AttributeGroup) || $this->allowsRead($definition);
 
             foreach ($definition instanceof AttributeGroup ? $definition->getAttributes() : [$definition] as $attribute) {
                 $name = $attribute->getName();
@@ -257,13 +336,30 @@ class Resource
 
                 $seen[$name] = true;
 
-                if ($allowed && (($only === null) || in_array($name, $only, true)) && $attribute->isReadable()) {
+                if ($allowed && (($only === null) || in_array($name, $only, true)) && $this->allowsRead($attribute)) {
                     $readable[$name] = $attribute;
                 }
             }
         }
 
         return $this->visibleAttributes($model, $readable);
+    }
+
+    public function form(?Schema $form): static
+    {
+        $this->form = $form;
+
+        return $this;
+    }
+
+    public function getForm(): Schema
+    {
+        return $this->configureForm($this->form === null ? Schema::make() : Schema::forConfiguration($this->form));
+    }
+
+    public function configureForm(Schema $schema): Schema
+    {
+        return $schema;
     }
 
     public function table(?Table $table): static
@@ -284,37 +380,166 @@ class Resource
      */
     public function getTableForList(?string $list): Table
     {
-        $table = $this->getTableDefinition();
+        [$table, $definition] = $this->resolveTableList($list);
+
+        return $table
+            ->listDefaults($definition, $this->getSlug(), $list, $this->getPluralModelLabel())
+            ->query($this->registeredResource());
+    }
+
+    /**
+     * @return array{Table, RecordList}
+     *
+     * @internal
+     */
+    public function resolveTableList(?string $list): array
+    {
+        $previous = $this->readingTable;
+        $this->readingTable = $this->getTableDefinition();
+
+        try {
+            return [$this->readingTable, $this->resolveList($list)];
+        } finally {
+            $this->readingTable = $previous;
+        }
+    }
+
+    /** @return Closure(Request): self */
+    private function registeredResource(): Closure
+    {
         $slug = $this->getSlug();
         $class = static::class;
         $model = $this->getModel();
 
-        if ($table->getKey() === 'table') {
-            $table->key($slug);
-        }
+        return static function (Request $request) use ($slug, $class, $model): Resource {
+            $resource = Panel::fromRequest($request)->getResource($slug);
 
-        $previous = $this->readingTable;
-        $this->readingTable = $table;
+            if (($resource::class !== $class) || ($resource->getModel() !== $model)) {
+                throw new LogicException("The panel's [{$slug}] resource isn't the resource this table belongs to.");
+            }
 
-        try {
-            $definition = $this->resolveList($list);
-        } finally {
-            $this->readingTable = $previous;
-        }
+            return $resource;
+        };
+    }
 
-        return $table
-            ->listDefaults($definition)
-            ->query(static function (Request $request) use ($slug, $class, $model, $list): Builder {
-                $resource = Panel::fromRequest($request)->getResource($slug);
+    /** @return Closure(Request): DisplaySubject */
+    public function getRecordSubject(int | string | Closure $key): Closure
+    {
+        $registered = $this->registeredResource();
 
-                if (($resource::class !== $class) || ($resource->getModel() !== $model)) {
-                    throw new LogicException("The panel's [{$slug}] resource isn't the resource this table belongs to.");
+        return static function (Request $request) use ($registered, $key): DisplaySubject {
+            $record = null;
+            $preloaded = [];
+            $resource = $registered($request);
+
+            $find = static function () use ($resource, $key, &$record, &$preloaded): Model {
+                if ($record === null) {
+                    $id = $key instanceof Closure ? $resource->evaluate($key) : $key;
+
+                    if (! is_int($id) && ! is_string($id)) {
+                        throw new LogicException('Expected a record key.');
+                    }
+
+                    $record = $resource->findViewableRecord($id) ?? abort(404);
+                    $preloaded = $record->getRelations();
                 }
 
-                $resource->authorizeViewAny();
+                return $record;
+            };
 
-                return $resource->scopedQuery($resource->resolveList($list));
-            });
+            return app(DisplaySubject::class, [
+                'read' => static function (?array $paths) use ($resource, $find, &$preloaded): array {
+                    $record = $find();
+
+                    return $resource->displayValues($record, $paths, $preloaded);
+                },
+                'record' => $find,
+            ]);
+        };
+    }
+
+    /**
+     * @param  array<array-key, mixed> | null  $paths
+     * @param  array<array-key, mixed>  $preloaded
+     * @return array<string, mixed>
+     */
+    private function displayValues(Model $record, ?array $paths, array $preloaded): array
+    {
+        $attributes = $this->viewableAttributes($this->readableDisplayAttributes($record, $paths === null ? null : array_values(array_filter($paths, is_string(...)))), $record);
+        $columns = $this->getTableDefinition()->getColumns() ?? [];
+        $relationships = null;
+
+        foreach (array_keys($attributes) as $path) {
+            if (isset($columns[$path]) && $columns[$path]->hasAggregate()) {
+                unset($attributes[$path]);
+
+                continue;
+            }
+
+            if (! str_contains($path, '.')) {
+                continue;
+            }
+
+            $relationships ??= $this->getRelationships();
+
+            if (! in_array(Str::beforeLast($path, '.'), $relationships, true)) {
+                unset($attributes[$path]);
+            }
+        }
+
+        $this->loadRelatedAttributes($record, $attributes, $preloaded);
+        $values = [];
+
+        foreach ($attributes as $path => $attribute) {
+            if (str_contains($path, '.')) {
+                $values[$path] = $this->relatedValue($record, $path);
+            } elseif ($record->hasAttribute($path)) {
+                $values[$path] = $record->getAttributeValue($path);
+            }
+        }
+
+        return $values;
+    }
+
+    /**
+     * @param  array<string, Attribute>  $attributes
+     * @param  array<array-key, mixed>  $preloaded
+     */
+    private function loadRelatedAttributes(Model $record, array $attributes, array $preloaded): void
+    {
+        $related = array_filter($attributes, static fn (Attribute $attribute): bool => str_contains($attribute->getName(), '.')
+            && ! array_key_exists(Str::before($attribute->getName(), '.'), $preloaded));
+
+        if (! $related) {
+            return;
+        }
+
+        // @phpstan-ignore filament.directQuery (Only eager load relationships on the authorized model. Eloquent applies the related model's panel tenant scope.)
+        $query = $record->newModelQuery();
+        $this->selectAttributes($query, $related);
+        $query->eagerLoadRelations([$record]);
+    }
+
+    /**
+     * @param  array<string, Attribute>  $requested
+     * @param  array<string, mixed>  $aggregates
+     * @return array<string, Attribute>
+     *
+     * @internal
+     */
+    public function readableTableAttributes(Model $model, Table $table, array $requested, array $aggregates): array
+    {
+        foreach ($table->getColumns() ?? [] as $name => $column) {
+            if ($column->hasAggregate() && ! isset($aggregates[$name])) {
+                unset($requested[$name]);
+            }
+        }
+
+        if (! $this->hasDeclaredAttributes()) {
+            return $this->visibleAttributes($model, $requested);
+        }
+
+        return array_intersect_key($requested, $this->readableDisplayAttributes($model, array_keys($requested)));
     }
 
     public function configureTable(Table $table): Table
@@ -339,6 +564,10 @@ class Resource
     {
         if ($this->list === null) {
             return null;
+        }
+
+        if (! $this->usesTableDefaults) {
+            return $this->configureList(clone $this->list);
         }
 
         $defaults = $this->getTableDefinition()->getListDefaults();
@@ -393,17 +622,16 @@ class Resource
         return $this->getModel()::query();
     }
 
-    /** @return Builder<Model> */
     /**
      * @return Builder<Model>
      *
      * @internal
      */
-    public function scopedQuery(?RecordList $list = null): Builder
+    public function scopedQuery(?RecordList $list = null, PaginationMode $mode = PaginationMode::Default): Builder
     {
         $source = $this->getEloquentQuery();
         $ownership = $this->prepareTenantQuery($source);
-        $query = $this->modelQuery($source);
+        $query = $this->modelQuery($source, $mode);
         $ownership?->scope($query);
 
         foreach ([...$this->queryModifiers, ...($list?->resolveQueryModifiers() ?? [])] as $modify) {
@@ -420,10 +648,43 @@ class Resource
                 throw new LogicException('Modify the supplied resource query instead of replacing it.');
             }
 
-            $this->restrictQuery($query, $scope->applyScopes());
+            $this->restrictQuery($query, $scope->applyScopes(), $mode);
         }
 
         return $query;
+    }
+
+    public function readIdentifierUsing(?Closure $callback): static
+    {
+        $this->readIdentifierUsing = $callback;
+
+        return $this;
+    }
+
+    public function hasReadIdentifier(): bool
+    {
+        return $this->readIdentifierUsing !== null;
+    }
+
+    public function getReadIdentifier(Model $record): ?string
+    {
+        if ($this->readIdentifierUsing === null) {
+            return null;
+        }
+
+        $version = $this->evaluate($this->readIdentifierUsing, ['record' => $record]);
+
+        if (! is_int($version) && ! is_string($version)) {
+            throw new LogicException('A read identifier must be a string or integer.');
+        }
+
+        $tenant = request()->attributes->get('filament.tenant');
+
+        return hash_hmac('sha256', serialize([
+            request()->route('filamentPanel'), $tenant instanceof Model ? $tenant->getKey() : null,
+            Context::currentUser()?->getAuthIdentifier(), $this->getSlug(), $record::class,
+            $record->getConnection()->getName(), $record->getKey(), $version,
+        ]), Crypt::getKey());
     }
 
     protected function resolveRecord(int | string $key): ?Model
@@ -433,14 +694,59 @@ class Resource
         return $query->whereKey($key)->first([$query->qualifyColumn('*')]);
     }
 
-    /** @internal */
-    public function resolveActionRecord(int | string $key): Model
+    /**
+     * @param  Builder<Model> | null  $query
+     *
+     * @internal
+     */
+    public function resolveActionRecord(int | string $key, ?Builder $query = null, bool $lock = false): Model
     {
-        return $this->resolveRecord($key) ?? throw (new ModelNotFoundException)->setModel($this->getModel(), [$key]);
+        if ($query === null) {
+            return $this->resolveRecord($key) ?? throw (new ModelNotFoundException)->setModel($this->getModel(), [$key]);
+        }
+
+        if ($lock) {
+            // SQLite ignores `FOR UPDATE`. Reserve the writer before reading, even in a deferred transaction.
+            if ($query->getQuery()->getGrammar() instanceof SQLiteGrammar) {
+                (clone $query)->toBase()->whereRaw('0 = 1')->update([$query->getModel()->getKeyName() => null]);
+            }
+
+            $query->lockForUpdate();
+        }
+
+        return $query->whereKey($key)->firstOrFail([$query->qualifyColumn('*')]);
+    }
+
+    /**
+     * @internal
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    public function filterActionResult(Model $record, array $data, ?Api $api): array
+    {
+        if (! $this->canViewAny() || ! $this->canView($record)) {
+            return [];
+        }
+
+        $attributes = $api === null ? $this->getReadableAttributes($record, array_keys($data)) : $this->apiRecordAttributes($record, $api);
+
+        return array_intersect_key($data, $this->viewableAttributes(array_intersect_key($attributes, $data), $record));
     }
 
     /** @param list<string> | null $only */
     public function find(int | string $key, ?array $only = null): ?Record
+    {
+        $record = $this->findViewableRecord($key);
+
+        if ($record === null) {
+            return null;
+        }
+
+        return $this->toRecord($record, $this->getReadableAttributes($record, $only));
+    }
+
+    private function findViewableRecord(int | string $key): ?Model
     {
         if (! $this->canViewAny()) {
             return null;
@@ -452,12 +758,22 @@ class Resource
             return null;
         }
 
-        return $this->toRecord($record, $this->getReadableAttributes($record, $only));
+        return $record;
+    }
+
+    /**
+     * @internal
+     *
+     * @return list<string>
+     */
+    public function getReadableAttributeNames(Model $record): array
+    {
+        return array_keys($this->getReadableAttributes($record, null));
     }
 
     /**
      * @param  array<string, mixed>  $filters
-     * @return LengthAwarePaginator<int, Record>
+     * @return LengthAwarePaginator<int, Record> | Paginator<int, Record> | CursorPaginator<int, Record>
      */
     public function paginate(
         ?string $list = null,
@@ -466,13 +782,16 @@ class Resource
         string $direction = 'asc',
         int $page = 1,
         ?int $perPage = null,
-    ): LengthAwarePaginator {
-        return $this->readList($list, $filters, $sort, $direction, $page, $perPage)[0];
+        ?string $cursor = null,
+    ): LengthAwarePaginator | Paginator | CursorPaginator {
+        [$query, $selection] = $this->listQuery($list, $filters, $sort, $direction, $page, $perPage);
+
+        return $this->paginateQuery($query, $selection, $page, false, $cursor, ['resource', $this->getSlug(), $list]);
     }
 
     /**
      * @param  array<string, mixed>  $filters
-     * @return LengthAwarePaginator<int, Record>
+     * @return LengthAwarePaginator<int, Record> | Paginator<int, Record> | CursorPaginator<int, Record>
      *
      * @internal
      */
@@ -484,41 +803,85 @@ class Resource
         string $direction = 'asc',
         int $page = 1,
         ?int $perPage = null,
-    ): LengthAwarePaginator {
-        return $this->readList($list, $filters, $sort, $direction, $page, $perPage, $api)[0];
+        ?string $searchTerm = null,
+        ?string $cursor = null,
+    ): LengthAwarePaginator | Paginator | CursorPaginator {
+        [$query, $selection] = $this->withoutTableDefaults(fn (): array => $this->listQuery($list, $filters, $sort, $direction, $page, $perPage, $api));
+
+        if ($searchTerm !== null) {
+            $this->applyApiSearch($query, $selection, $searchTerm);
+        }
+
+        return $this->paginateQuery($query, $selection, $page, true, $cursor, ['api', $this->getSlug(), $list, $searchTerm]);
+    }
+
+    /**
+     * @param  list<int | string>  $keys
+     * @param  array<string, mixed>  $filters
+     */
+    public function selectRecords(array $keys, ?string $list = null, array $filters = []): RecordSelection
+    {
+        return RecordSelection::capture($this, $list, $filters, $keys, false);
+    }
+
+    /**
+     * @param  list<int | string>  $except
+     * @param  array<string, mixed>  $filters
+     */
+    public function selectAllRecords(?string $list = null, array $filters = [], array $except = []): RecordSelection
+    {
+        return RecordSelection::capture($this, $list, $filters, $except, true);
     }
 
     /**
      * @param  array<string, mixed>  $filters
-     * @return array{LengthAwarePaginator<int, Record>, ListSelection}
+     * @return array{Builder<Model>, array<string, scalar | array<array-key, mixed>>, array<string, string>}
      *
      * @internal
      */
-    public function readList(
-        ?string $list,
-        array $filters,
-        ?string $sort,
-        string $direction,
-        int $page,
-        ?int $perPage,
-        ?Api $api = null,
-    ): array {
+    public function selectionQuery(?string $list, array $filters, bool $validateInput = false): array
+    {
+        [$query, $selection] = $this->listQuery($list, $filters);
+        $this->applyListFilters($query, $selection, $validateInput);
+        ksort($selection->values);
+        $attributes = [];
+
+        foreach ($selection->values as $name => $value) {
+            $attributes[$name] = $selection->filters[$name]->getAttribute();
+        }
+
+        return [$query, $selection->values, $attributes];
+    }
+
+    /**
+     * @param  array<string, mixed>  $filters
+     * @param  array<string, Attribute> | null  $attributes
+     * @return array{Builder<Model>, ListSelection}
+     */
+    private function listQuery(?string $list, array $filters, ?string $sort = null, string $direction = 'asc', int $page = 1, ?int $perPage = null, Api | DataSource | null $reads = null, ?array $attributes = null, bool $forOptions = false): array
+    {
         $this->authorizeViewAny();
 
         $previous = $this->readingTable;
-        $this->readingTable = $this->getTableDefinition();
+        $this->readingTable = $this->usesTableDefaults ? $this->getTableDefinition() : null;
 
         try {
-            $definition = $this->resolveList($list);
-            $definition = $api?->applyToList($definition, $list) ?? $definition;
-            $query = $this->scopedQuery($definition);
-            $attributes = $this->getReadableAttributes($query->getModel(), $definition->getSourceOnly());
+            $resolved = $this->resolveList($list);
+            $definition = $reads?->applyToList($resolved, $list) ?? $resolved;
+            $mode = $forOptions ? PaginationMode::Simple : $definition->getPaginationMode();
+            $definition = (clone $definition)->paginationMode($mode);
+            $query = $this->scopedQuery($definition, $mode);
+
+            if ($attributes === null) {
+                $attributes = $this->getReadableAttributes($query->getModel(), $definition->getSourceOnly());
+            } elseif ($resolved->hasExplicitOnly()) {
+                // A data source ignores the selection a list infers from the table.
+                $attributes = array_intersect_key($attributes, array_flip($resolved->getOnly() ?? array_keys($attributes)));
+            }
         } finally {
             $this->readingTable = $previous;
         }
 
-        $selection = $definition->select($attributes, $filters, $sort, $direction, $page, $perPage, $api?->getOnly());
-
-        return [$this->paginateQuery($query, $selection, $page, validateInput: $api !== null), $selection];
+        return [$query, $definition->select($attributes, $filters, $sort, $direction, $page, $perPage, $reads?->getOnly(), model: $query->getModel(), fromApi: $reads instanceof Api)];
     }
 }

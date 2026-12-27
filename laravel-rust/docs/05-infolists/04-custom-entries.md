@@ -53,6 +53,8 @@ Score::new("rating")
 
 Register the matching [React renderer for `score`](../../../ui/docs/05-custom-entries.md#creating-a-custom-entry). It extends `EntryProps` with `maximum` and uses `Entry` to render the common settings, slots and children. Custom entries support the same keys, visibility and [server methods](../schemas/custom-components#adding-server-methods) as other schema components. Add server methods to the `CustomComponent` before passing it to `Entry::custom()`.
 
+To build the entry from a [record attribute](../resources/attributes), pass the variant to `Entry::custom_from_attribute()` instead of a path, such as `Entry::custom_from_attribute(OrderAttribute::Total, CustomComponent::new("score", ()))`. The entry selects the attribute's field name and gets its label, and `attribute_case()` returns the attribute.
+
 ## Reusing text formatting
 
 Use `TextEntry::custom()` instead of `Entry::custom()` to reuse [formatting and relationship summaries](text-entry). Pass the props to the [React `TextEntry` renderer](../../../ui/docs/05-custom-entries.md#reusing-text-formatting):

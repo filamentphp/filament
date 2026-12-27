@@ -52,7 +52,9 @@ class Text extends Component
     protected string | Expression | Closure | null $copyMessage = null;
 
     /** @param string | Htmlable | Expression<string> | Closure | null $content */
-    public function __construct(protected string | Htmlable | Expression | Closure | null $content) {}
+    public function __construct(
+        protected string | Htmlable | Expression | Closure | null $content,
+    ) {}
 
     /** @param string | Htmlable | Expression<string> | Closure | null $content */
     public static function make(string | Htmlable | Expression | Closure | null $content): static

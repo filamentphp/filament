@@ -1418,7 +1418,7 @@ func TestTextEntriesRejectMapsAndNestedListsAndOmitOptionalPropsThatFollowAnExpr
 		Badge(filament.When(filament.State("vip").IsFilled(), true, false)),
 	).Get(editPage).AssertOK().
 		AssertProp("page.schema.0.props.alignment", "end").
-		AssertProp("page.schema.0.schema.0.key", "belowLabel")
+		AssertProp("page.schema.0.schema.0.key", "name.belowLabel")
 	if _, follows := page.Prop[map[string]any]("page.schema.0.expressions")["badge"]; !follows {
 		t.Fatal("got no badge expression, want one")
 	}

@@ -286,7 +286,7 @@ return [
 
     'selection_indicator' => [
 
-        'selected_count' => '1 kayıt seçildi|:count kayıt seçildi',
+        'selected_count' => ':count kayıt seçildi',
 
         'actions' => [
 

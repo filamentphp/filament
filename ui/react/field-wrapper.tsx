@@ -4,7 +4,6 @@ import {
     FieldError,
     FieldLabel,
 } from '@ui-sdk/react/field'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@ui-sdk/react/tooltip'
 import DOMPurify from 'dompurify'
 import {
     type HTMLAttributes,
@@ -20,7 +19,10 @@ import { validationMessages } from '../core/object'
 import { useComponentColor } from './colors'
 import { Icon } from './icon'
 import { withInputAttributes } from './input-attributes'
+import { useFieldPresence } from './presence'
+import { TableCellErrors } from './repeatable-table'
 import { textColors } from './text'
+import { withTooltip } from './tooltip'
 
 /** The field settings a standalone control, such as `TextInput`, passes on to its wrapper. */
 export type FieldWrapperSettings = Partial<
@@ -137,8 +139,10 @@ export function FieldWrapper({
     }, [])
 
     const errors = validationMessages(field.error)
+    const presence = useFieldPresence(name)
     const root = withInputAttributes(extraFieldWrapperAttributes, {
         ...rootProps,
+        ...presence.attributes,
         'data-fi-error-for': errors.length ? name : undefined,
         className: [
             'fi-fo-field',
@@ -190,6 +194,7 @@ export function FieldWrapper({
     ))
     const labelColumn = (labelElement: ReactNode) =>
         (!hiddenLabel ||
+            presence.indicator ||
             inlineLabel ||
             hasHint ||
             slots.aboveLabel ||
@@ -201,6 +206,7 @@ export function FieldWrapper({
                 <div className="fi-fo-field-label-ctn">
                     {slots.beforeLabel}
                     {labelElement}
+                    {presence.indicator}
                     {slots.afterLabel}
                     {hasHint && (
                         <Hint
@@ -252,43 +258,47 @@ export function FieldWrapper({
                         {helperText}
                     </FieldDescription>
                 ))}
-            {errors.length > 0 && slots.aboveErrorMessage}
-            {errors.length > 1 &&
-                (group ? (
-                    <ul
-                        id={field.errorId}
-                        className="fi-fo-field-wrp-error-list"
-                    >
-                        {errorItems}
-                    </ul>
-                ) : (
-                    <FieldError
-                        id={field.errorId}
-                        match
-                        className="fi-fo-field-wrp-error-list"
-                        render={<ul />}
-                    >
-                        {errorItems}
-                    </FieldError>
-                ))}
-            {errors.length === 1 &&
-                (group ? (
-                    <p
-                        id={field.errorId}
-                        className="fi-fo-field-wrp-error-message"
-                    >
-                        {errorMessage(errors[0])}
-                    </p>
-                ) : (
-                    <FieldError
-                        id={field.errorId}
-                        match
-                        className="fi-fo-field-wrp-error-message"
-                    >
-                        {errorMessage(errors[0])}
-                    </FieldError>
-                ))}
-            {errors.length > 0 && slots.belowErrorMessage}
+            {errors.length > 0 && (
+                <TableCellErrors>
+                    {slots.aboveErrorMessage}
+                    {errors.length > 1 &&
+                        (group ? (
+                            <ul
+                                id={field.errorId}
+                                className="fi-fo-field-wrp-error-list"
+                            >
+                                {errorItems}
+                            </ul>
+                        ) : (
+                            <FieldError
+                                id={field.errorId}
+                                match
+                                className="fi-fo-field-wrp-error-list"
+                                render={<ul />}
+                            >
+                                {errorItems}
+                            </FieldError>
+                        ))}
+                    {errors.length === 1 &&
+                        (group ? (
+                            <p
+                                id={field.errorId}
+                                className="fi-fo-field-wrp-error-message"
+                            >
+                                {errorMessage(errors[0])}
+                            </p>
+                        ) : (
+                            <FieldError
+                                id={field.errorId}
+                                match
+                                className="fi-fo-field-wrp-error-message"
+                            >
+                                {errorMessage(errors[0])}
+                            </FieldError>
+                        ))}
+                    {slots.belowErrorMessage}
+                </TableCellErrors>
+            )}
         </div>
     )
 
@@ -365,21 +375,16 @@ export function Hint({
                     {hint && <span>{hint}</span>}
                     {graphic &&
                         (tooltip?.trim() ? (
-                            <Tooltip type="description">
-                                <TooltipTrigger
-                                    render={
-                                        <span
-                                            className={`${classPrefix}-hint-icon`}
-                                            tabIndex={0}
-                                        >
-                                            {graphic}
-                                        </span>
-                                    }
-                                />
-                                <TooltipContent className="fi-tooltip">
-                                    {tooltip}
-                                </TooltipContent>
-                            </Tooltip>
+                            withTooltip(
+                                <span
+                                    className={`${classPrefix}-hint-icon`}
+                                    tabIndex={0}
+                                >
+                                    {graphic}
+                                </span>,
+                                tooltip,
+                                { type: 'description' },
+                            )
                         ) : (
                             <span className={`${classPrefix}-hint-icon`}>
                                 {graphic}

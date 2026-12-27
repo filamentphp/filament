@@ -1,31 +1,148 @@
 mod actions;
+#[cfg(feature = "database")]
+mod relationship;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
 use std::future::Future;
 use std::marker::PhantomData;
+use std::num::NonZeroU32;
+use std::ptr;
+use std::slice;
 use std::sync::Arc;
 use std::time::Duration;
 
 use laravel::validation::InvalidInput;
 use serde::ser::SerializeMap;
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 use super::item_count::ItemCount;
 use super::option_disabling::OptionDisabling;
-use super::{Affixes, BoxFuture, CallbackFuture, Field, FieldBase, ResolvedField, to_text};
+use super::{Affixes, BoxFuture, CallbackFuture, Field, FieldBase, ResolvedField, fills, to_text};
 use crate::expression::Expression;
 use crate::props::{Prop, Props, non_empty};
 use crate::schemas::Method;
-use crate::{Context, HtmlString};
+use crate::{Attribute, Attributes, Context, HasLabel, HtmlString};
 use actions::OptionActions;
 
 pub use actions::SelectActionCustomizer;
+#[cfg(feature = "database")]
+pub use relationship::Association;
 
-type SearchFn = Arc<dyn Fn(Context, String) -> CallbackFuture<Vec<SelectOption>> + Send + Sync>;
+/// A search flag, callback, expression, or list of relationship columns.
+#[derive(Debug)]
+pub struct SelectSearch {
+    enabled: Prop<bool>,
+    #[cfg(feature = "database")]
+    columns: Vec<crate::resources::AttributeName<String>>,
+}
+
+impl<T: Into<Prop<bool>>> From<T> for SelectSearch {
+    fn from(value: T) -> Self {
+        Self {
+            enabled: value.into(),
+            #[cfg(feature = "database")]
+            columns: Vec::new(),
+        }
+    }
+}
+
+type PageFn =
+    dyn Fn(Context, Option<String>, u64, u64) -> CallbackFuture<SelectOptionPage> + Send + Sync;
+
+#[derive(Clone)]
+enum SearchFn {
+    All(Arc<dyn Fn(Context, String) -> CallbackFuture<Vec<SelectOption>> + Send + Sync>),
+    Paginated(Arc<PageFn>),
+}
+
+/// A local or remote source for [`Select::options`].
+#[derive(Clone)]
+pub struct SelectOptions {
+    initial: Prop<Vec<SelectOption>>,
+    search: Option<SearchFn>,
+}
+
+impl SelectOptions {
+    /// Loads starting options with `None` and matches with `Some(search)`.
+    #[must_use]
+    pub fn remote<F, Fut>(options: F) -> Self
+    where
+        F: Fn(Context, Option<String>) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<Vec<SelectOption>>> + Send + 'static,
+    {
+        let options = Arc::new(options);
+        let initial = Arc::clone(&options);
+        Self {
+            initial: Prop::from(move |context| initial(context, None)),
+            search: Some(SearchFn::All(Arc::new(move |context, search| {
+                Box::pin(options(context, Some(search)))
+            }))),
+        }
+    }
+
+    /// Loads pages on demand, with `None` for browsing or `Some(search)` for matches,
+    /// a page number starting at 1 and [`Select::options_limit`].
+    #[must_use]
+    pub fn paginated<F, Fut>(options: F) -> Self
+    where
+        F: Fn(Context, Option<String>, u64, u64) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<SelectOptionPage>> + Send + 'static,
+    {
+        Self {
+            initial: Prop::fixed(Vec::new()),
+            search: Some(SearchFn::Paginated(Arc::new(
+                move |context, search, page, per_page| {
+                    Box::pin(options(context, search, page, per_page))
+                },
+            ))),
+        }
+    }
+}
+
+impl<T: Into<Prop<Vec<SelectOption>>>> From<T> for SelectOptions {
+    fn from(options: T) -> Self {
+        Self {
+            initial: options.into(),
+            search: None,
+        }
+    }
+}
+
+impl fmt::Debug for SelectOptions {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("SelectOptions")
+            .field("initial", &self.initial)
+            .field("remote", &self.search.is_some())
+            .finish()
+    }
+}
+
 type ResolveFn =
     Arc<dyn Fn(Context, Vec<String>) -> CallbackFuture<Vec<SelectOption>> + Send + Sync>;
+
+/// One page of results from [`SelectOptions::paginated`].
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SelectOptionPage {
+    /// Matching options, optionally grouped.
+    pub options: Vec<SelectOption>,
+    /// Whether the user can load another page.
+    pub has_more: bool,
+}
+
+impl SelectOptionPage {
+    /// Creates a page with at most [`Select::options_limit`] options, excluding group headings.
+    #[must_use]
+    pub fn new(options: impl IntoIterator<Item = impl Into<SelectOption>>, has_more: bool) -> Self {
+        Self {
+            options: options.into_iter().map(Into::into).collect(),
+            has_more,
+        }
+    }
+}
 
 /// An option's literal text or explicitly marked HTML. Pass strings or [`HtmlString`]
 /// directly to [`SelectOption::new`] or as the label in a tuple.
@@ -63,6 +180,9 @@ fn deserialize_html<'de, D: serde::Deserializer<'de>>(
 /// One option of a [`Select`] or [`Radio`](super::Radio): the value the form submits and the
 /// label the user sees. Selects also accept a [group](SelectOption::group) under a label.
 ///
+/// The browser holds the value as text, and the form submits the option's own value, such as a
+/// number or an enum's variant.
+///
 /// An option serializes as `{ "value", "label", "disabled"? }` and a group as
 /// `{ "label", "options" }`, and both deserialize from those shapes, such as from an
 /// [`Expression`](crate::expression::Expression) that returns options.
@@ -70,17 +190,31 @@ fn deserialize_html<'de, D: serde::Deserializer<'de>>(
 #[serde(try_from = "SelectOptionData")]
 pub struct SelectOption {
     pub(super) value: String,
+    pub(super) key: Value,
     pub(super) label: SelectOptionLabel,
     pub(super) disabled: bool,
     pub(super) options: Option<Vec<SelectOption>>,
 }
 
 impl SelectOption {
-    /// Creates an option with literal text or an [`HtmlString`].
+    /// Creates an option with literal text or an [`HtmlString`]. The value is text, a number,
+    /// a bool, or anything that serializes as one, such as an enum's variant. The form submits
+    /// it as it serializes, and the browser holds it as text.
+    ///
+    /// # Panics
+    ///
+    /// Panics when the value doesn't serialize as text, a number or a bool.
     #[must_use]
-    pub fn new(value: impl Into<String>, label: impl Into<SelectOptionLabel>) -> Self {
+    pub fn new(value: impl Serialize, label: impl Into<SelectOptionLabel>) -> Self {
+        let Ok(key @ (Value::String(_) | Value::Number(_) | Value::Bool(_))) =
+            serde_json::to_value(value)
+        else {
+            panic!("a select option value must serialize as text, a number or a bool");
+        };
+
         Self {
-            value: value.into(),
+            value: to_text(key.clone()).as_str().unwrap_or_default().to_owned(),
+            key,
             label: label.into(),
             disabled: false,
             options: None,
@@ -97,6 +231,7 @@ impl SelectOption {
     ) -> Self {
         Self {
             value: String::new(),
+            key: Value::Null,
             label: SelectOptionLabel::Text(label.into()),
             disabled: false,
             options: Some(options.into_iter().map(Into::into).collect()),
@@ -111,10 +246,17 @@ impl SelectOption {
         self
     }
 
-    /// The value the form submits for the option, empty for a group.
+    /// The option's value as the browser holds it, empty for a group.
     #[must_use]
     pub fn value(&self) -> &str {
         &self.value
+    }
+
+    /// The value a [`Select`] submits for the option, as [`SelectOption::new`] received it,
+    /// `null` for a group.
+    #[must_use]
+    pub fn key(&self) -> &Value {
+        &self.key
     }
 
     /// The option's plain text, also passed to [`Select::disable_option_when`].
@@ -173,9 +315,17 @@ impl TryFrom<SelectOptionData> for SelectOption {
     }
 }
 
-impl<V: Into<String>, L: Into<SelectOptionLabel>> From<(V, L)> for SelectOption {
+impl<V: Serialize, L: Into<SelectOptionLabel>> From<(V, L)> for SelectOption {
     fn from((value, label): (V, L)) -> Self {
         Self::new(value, label)
+    }
+}
+
+/// An enum's variant, labelled by [`HasLabel`], such as in
+/// `Select::new("status").options([OrderStatus::Pending])`.
+impl<T: laravel::Enum + HasLabel + Serialize> From<T> for SelectOption {
+    fn from(variant: T) -> Self {
+        Self::new(&variant, variant.label())
     }
 }
 
@@ -201,6 +351,13 @@ impl<O: Into<SelectOption>, const N: usize> From<[O; N]> for Prop<Vec<SelectOpti
     }
 }
 
+/// An enum's variants, such as `OrderStatus::VARIANTS` or `&OrderStatus::VARIANTS[..1]`.
+impl<T: laravel::Enum + HasLabel + Serialize + Clone> From<&[T]> for Prop<Vec<SelectOption>> {
+    fn from(variants: &[T]) -> Self {
+        Self::fixed(variants.iter().cloned().map(Into::into).collect())
+    }
+}
+
 impl From<u32> for Prop<Option<u32>> {
     fn from(limit: u32) -> Self {
         Self::fixed(Some(limit))
@@ -220,6 +377,8 @@ impl From<Duration> for Prop<Duration> {
 /// [`live()`](Select::live).
 #[derive(Clone)]
 pub struct Select {
+    #[cfg(feature = "database")]
+    relationship: Box<relationship::Settings>,
     pub(super) field: FieldBase,
     pub(super) default: Option<Prop<Value>>,
     pub(super) placeholder: Option<Prop<String>>,
@@ -229,8 +388,10 @@ pub struct Select {
     actions: OptionActions,
     pub(super) multiple: Prop<bool>,
     pub(super) searchable: Prop<bool>,
+    explicit_multiple: bool,
+    explicit_searchable: bool,
     pub(super) options: Prop<Vec<SelectOption>>,
-    pub(super) search: Option<SearchFn>,
+    search: Option<SearchFn>,
     get_option_labels: Option<ResolveFn>,
     disabling: OptionDisabling,
     search_debounce: Prop<Duration>,
@@ -241,6 +402,7 @@ pub struct Select {
     pub(super) selectable_placeholder: Prop<bool>,
     item_count: ItemCount,
     pub(super) messages: Messages,
+    boolean_labels: Option<(String, String)>,
 }
 
 /// The select's own text, each Classic's English until it's set, and again when it's blank.
@@ -272,7 +434,7 @@ impl Default for Messages {
     }
 }
 
-field_builders!(Select, own_default);
+field_builders!(Select, own_default, attribute_only);
 crate::affix_builders!(Select, affixes);
 
 impl Select {
@@ -282,6 +444,8 @@ impl Select {
     pub fn new(name: impl Into<super::FieldName>) -> Self {
         Self {
             field: FieldBase::new("select", name),
+            #[cfg(feature = "database")]
+            relationship: Box::default(),
             default: None,
             placeholder: None,
             affixes: Affixes::default(),
@@ -290,6 +454,8 @@ impl Select {
             actions: OptionActions::default(),
             multiple: Prop::fixed(false),
             searchable: Prop::fixed(false),
+            explicit_multiple: false,
+            explicit_searchable: false,
             options: Prop::fixed(Vec::new()),
             search: None,
             get_option_labels: None,
@@ -302,10 +468,28 @@ impl Select {
             selectable_placeholder: Prop::fixed(true),
             item_count: ItemCount::default(),
             messages: Messages::default(),
+            boolean_labels: None,
         }
     }
 
-    /// Uses a native select by default. Searchable selects, multiple selects and HTML
+    /// Creates a select for the form value that `case` describes, with the attribute's label, rules
+    /// and options. Settings you call afterwards replace the attribute's, and `rules()` adds to its
+    /// rules.
+    #[must_use]
+    pub fn from_attribute(case: impl Attributes) -> Self {
+        let field = super::from_attribute(case, Self::new);
+        match field
+            .field
+            .attribute_case()
+            .and_then(Attribute::option_list)
+            .cloned()
+        {
+            Some(options) => field.options(options),
+            None => field,
+        }
+    }
+
+    /// Uses a native select by default. Searchable, paginated and multiple selects and HTML
     /// option labels always use the enhanced control.
     #[must_use]
     pub fn native(mut self, native: impl Into<Prop<bool>>) -> Self {
@@ -383,44 +567,83 @@ impl Select {
     /// [`Expression`](crate::expression::Expression) that the browser follows as the user changes the form, such
     /// as a list for each country. The list may contain [groups](SelectOption::group) of
     /// options. A local select accepts only enabled options from this list, and never a group's
-    /// label. With [`Select::get_search_results_using`], this list appears when the search is
-    /// empty and [`Select::get_option_labels_using`] supplies selected labels and validates
-    /// submitted values.
+    /// label. With [`SelectOptions::remote`] or [`SelectOptions::paginated`], also set
+    /// [`Select::get_option_labels_using`] to label and validate chosen values. Enable
+    /// [`Select::searchable`] to accept typed searches.
     ///
-    /// A closure runs again only when a [`live()`](Select::live) field changes, so make each
-    /// field it reads live. It reads the values from [`Context::state`]; after the page loads,
-    /// they come from the browser unvalidated, so authorize with [`Context::request`] before
-    /// querying with them.
+    /// Make each field the options depend on [`live()`](Select::live). The search and
+    /// [`Context::state`] come from the browser unvalidated, so authorize with
+    /// [`Context::request`] before querying with them.
+    ///
+    /// Each option may hold a typed value, such as a number or an enum's variant, which the form
+    /// submits. Pass an enum's variants, such as `OrderStatus::VARIANTS`, when it derives
+    /// [`laravel::Enum`] and implements [`HasLabel`]. Replaces [`boolean()`](Self::boolean).
     #[must_use]
-    pub fn options(mut self, options: impl Into<Prop<Vec<SelectOption>>>) -> Self {
-        self.options = options.into();
+    pub fn options(mut self, options: impl Into<SelectOptions>) -> Self {
+        #[cfg(feature = "database")]
+        {
+            self.relationship.custom_options = true;
+        }
+        let options = options.into();
+        self.options = options.initial;
+        self.search = options.search;
+        self.boolean_labels = None;
+        self
+    }
+
+    /// Replaces the options with Yes and No, submitting `true`, `false` or `null`. The browser
+    /// holds `"1"` and `"0"`.
+    #[must_use]
+    pub fn boolean(mut self) -> Self {
+        #[cfg(feature = "database")]
+        {
+            self.relationship.custom_options = true;
+        }
+        self.options = Prop::fixed(Vec::new());
+        self.search = None;
+        self.boolean_labels = Some(("Yes".to_owned(), "No".to_owned()));
+        self
+    }
+
+    /// Replaces the Yes label of [`boolean()`](Self::boolean).
+    #[must_use]
+    pub fn boolean_true_label(mut self, label: impl Into<String>) -> Self {
+        if let Some((yes, _)) = &mut self.boolean_labels {
+            *yes = label.into();
+        }
+        self
+    }
+
+    /// Replaces the No label of [`boolean()`](Self::boolean).
+    #[must_use]
+    pub fn boolean_false_label(mut self, label: impl Into<String>) -> Self {
+        if let Some((_, no)) = &mut self.boolean_labels {
+            *no = label.into();
+        }
         self
     }
 
     /// Sets whether the user can filter the options by typing: a `bool`, a closure, or an
-    /// [`Expression`](crate::expression::Expression) that the browser follows. A select that searches the server
-    /// always can.
+    /// [`Expression`](crate::expression::Expression) that the browser follows. Until you set
+    /// it, a select with local options or a relationship follows [`multiple()`](Self::multiple),
+    /// and remote options don't search. For a relationship, pass an array of related columns to
+    /// search instead of the title column.
     #[must_use]
-    pub fn searchable(mut self, searchable: impl Into<Prop<bool>>) -> Self {
-        self.searchable = searchable.into();
+    pub fn searchable(mut self, searchable: impl Into<SelectSearch>) -> Self {
+        let searchable = searchable.into();
+        #[cfg(feature = "database")]
+        {
+            self.relationship.columns = searchable.columns;
+        }
+        self.explicit_searchable = true;
+        self.searchable = searchable.enabled;
         self
     }
 
-    /// Searches the server for options as the user types, such as records in a large table.
-    /// The results may contain [groups](SelectOption::group) of options. Also set
-    /// [`Select::get_option_labels_using`], which labels and validates chosen values.
-    ///
-    /// The search and [`Context::state`] come from the browser unvalidated, so authorize with
-    /// [`Context::request`] before querying with them.
+    /// Removes the label resolver when replacing remote options with local options.
     #[must_use]
-    pub fn get_search_results_using<F, Fut>(mut self, search: F) -> Self
-    where
-        F: Fn(Context, String) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = laravel::Result<Vec<SelectOption>>> + Send + 'static,
-    {
-        self.search = Some(Arc::new(move |context, query| {
-            Box::pin(search(context, query))
-        }));
+    pub fn without_option_labels_using(mut self) -> Self {
+        self.get_option_labels = None;
         self
     }
 
@@ -435,8 +658,8 @@ impl Select {
 
     /// Sets the most matching options the list shows while the user can filter it, 50 until
     /// you set it: a positive number such as `20`, a closure, or an
-    /// [`Expression`](crate::expression::Expression). It limits what the browser shows, not
-    /// what a search callback returns, and chosen values keep their labels.
+    /// [`Expression`](crate::expression::Expression). For paginated searches this limits
+    /// each page. Otherwise it only limits what the browser shows.
     #[must_use]
     pub fn options_limit(mut self, limit: impl Into<Prop<u32>>) -> Self {
         self.options_limit = limit.into();
@@ -529,9 +752,11 @@ impl Select {
     /// `bool`, a closure that works it out from the [`Context`] each time the form renders,
     /// validates and fills, such as for some users only, or an [`Expression`](crate::expression::Expression) that
     /// the browser follows. A value of the other shape becomes this one: a list keeps its first
-    /// value, and a value becomes a list of it.
+    /// value, and a value becomes a list of it. Until you set it, a relationship select is
+    /// multiple for a belongs-to-many relationship.
     #[must_use]
     pub fn multiple(mut self, multiple: impl Into<Prop<bool>>) -> Self {
+        self.explicit_multiple = true;
         self.multiple = multiple.into();
         self
     }
@@ -579,8 +804,28 @@ impl Select {
         self
     }
 
+    fn has_association(&self) -> bool {
+        #[cfg(feature = "database")]
+        return self.field.association.is_some();
+        #[cfg(not(feature = "database"))]
+        false
+    }
+
     async fn loaded_options(&self, context: &Context) -> laravel::Result<Vec<SelectOption>> {
-        let options = checked_groups(self.options.resolve(context).await?)?;
+        let options = if let Some((yes, no)) = &self.boolean_labels {
+            vec![
+                SelectOption {
+                    key: Value::Bool(true),
+                    ..SelectOption::new("1", yes)
+                },
+                SelectOption {
+                    key: Value::Bool(false),
+                    ..SelectOption::new("0", no)
+                },
+            ]
+        } else {
+            checked_groups(self.options.resolve(context).await?)?
+        };
 
         self.disabling
             .apply(context, &self.field.name, options)
@@ -636,6 +881,39 @@ impl Select {
             .await
     }
 
+    /// [`Self::selected_options`] for validating `values` and then submitting them, which runs
+    /// the select's callbacks once while the form values stay the same.
+    async fn valid_options(
+        &self,
+        context: &Context,
+        values: &[&str],
+    ) -> laravel::Result<Vec<SelectOption>> {
+        if self.get_option_labels.is_none()
+            && self.disabling.is_local()
+            && !self.disabling.siblings
+            && self.options.value().is_some()
+        {
+            return self.selected_options(context, values).await;
+        }
+
+        let key = (
+            ptr::from_ref(self) as usize,
+            [
+                context.container().as_str(),
+                &self.field.name,
+                &values.join("\0"),
+            ]
+            .join("\0"),
+        );
+
+        context
+            .memo()
+            .remember(key, context.state(), || {
+                self.selected_options(context, values)
+            })
+            .await
+    }
+
     async fn option_labels(
         &self,
         context: &Context,
@@ -644,13 +922,8 @@ impl Select {
     ) -> laravel::Result<Map<String, Value>> {
         let mut option_labels = Map::new();
 
-        // The browser decides which values the state holds, and each label may query the
-        // database, so each value is looked up once, and only the first ones.
         let state = context.state().get(field.state_path());
-        let mut values = Self::values(&state);
-        let mut seen = BTreeSet::new();
-        values.retain(|value| seen.insert(*value));
-        values.truncate(MAX_LABELS);
+        let values = first_unique_values(Self::values(&state));
         let selected_options = if self.search.is_some() {
             self.selected_options(context, &values).await?
         } else {
@@ -671,6 +944,15 @@ impl Select {
         }
 
         Ok(option_labels)
+    }
+
+    async fn ensure_searchable(&self, context: &Context) -> laravel::Result<()> {
+        if !self.searchable.resolve(context).await? {
+            return Err(InvalidInput::new()
+                .with("arguments.search", "This select is not searchable.")
+                .into());
+        }
+        Ok(())
     }
 
     /// The search debounce in milliseconds, unless it's under a millisecond without being zero.
@@ -731,6 +1013,12 @@ impl Field for Select {
     }
 
     fn configure(&mut self) {
+        #[cfg(feature = "database")]
+        self.configure_relationship();
+        // As in Classic, a multiple select is searchable until `searchable(false)`.
+        if !self.explicit_searchable && self.search.is_none() {
+            self.searchable = self.multiple.clone();
+        }
         self.configure_option_actions();
     }
 
@@ -839,9 +1127,14 @@ impl Field for Select {
             if self.actions.enabled() {
                 props = props.insert("managesOptions", true);
             }
+            if matches!(self.search, Some(SearchFn::Paginated(_))) {
+                props = props.insert("searchesPages", true);
+            }
 
-            let props = if self.search.is_some() {
-                props.insert("searchable", true)
+            // The server decides whether a relationship's first page is empty, so it resolves
+            // the setting rather than letting the browser follow an expression.
+            let props = if self.has_association() {
+                props.insert("searchable", self.searchable.resolve(context).await?)
             } else {
                 props.prop("searchable", &self.searchable, context).await?
             };
@@ -870,13 +1163,18 @@ impl Field for Select {
         })
     }
 
-    /// A filled number or boolean becomes the text the select submits for it, so a record's
-    /// integer ID submits unchanged and finds its option's label, and a value of the other
+    /// A filled number or boolean becomes its option's text, `"1"` or `"0"` for a bool in a
+    /// [`Select::boolean`], so a record's integer ID finds its option, and a value of the other
     /// shape becomes this one's: a list keeps its first value, and a value becomes a list of
     /// it. Other shapes are left for validation to reject.
     fn browser_state<'a>(&'a self, context: &'a Context, value: Value) -> BoxFuture<'a, Value> {
         Box::pin(async move {
             let multiple = self.multiple.resolve(context).await?;
+            let value = if self.boolean_labels.is_some() {
+                boolean_text(value)
+            } else {
+                value
+            };
 
             Ok(match value {
                 Value::Null if multiple => Value::Array(Vec::new()),
@@ -984,7 +1282,7 @@ impl Field for Select {
                 return Ok(Some(error));
             }
 
-            let options = self.selected_options(context, &values).await?;
+            let options = self.valid_options(context, &values).await?;
             let labels = enabled_labels(&options);
 
             for value in values {
@@ -997,17 +1295,115 @@ impl Field for Select {
         })
     }
 
-    /// What the select's React component calls: `search`, for a select with
-    /// [`Select::get_search_results_using`], which takes `{ "search": "..." }`.
+    fn inspected_settings(&self) -> Vec<(&'static str, &Prop<bool>)> {
+        vec![
+            ("required", &self.field.required),
+            ("hidden", &self.field.hidden),
+            ("disabled", &self.field.disabled),
+            ("multiple", &self.multiple),
+        ]
+    }
+
+    /// A fixed multiple select with a fixed minimum number of items rejects a missing value.
+    fn requires_value(&self) -> bool {
+        self.multiple.value() == Some(&true)
+            && self
+                .item_count
+                .min
+                .value()
+                .copied()
+                .flatten()
+                .is_some_and(|min| min > 0)
+    }
+
+    fn has_default(&self) -> bool {
+        self.default
+            .as_ref()
+            .is_some_and(|default| default.value().is_none_or(fills))
+    }
+
+    /// Lists fixed options unless the server searches or labels them. A required multiple
+    /// select needs at least one.
+    fn json_schema(&self, required: bool) -> Value {
+        let Some(&multiple) = self.multiple.value() else {
+            return json!({});
+        };
+        let mut value = json!({"type": "string"});
+        if self.search.is_none()
+            && self.get_option_labels.is_none()
+            && let Some(values) = fixed_values(
+                self.options.value().map(Vec::as_slice),
+                self.boolean_labels.is_some(),
+            )
+        {
+            value["enum"] = json!(values);
+        }
+        if !multiple {
+            return value;
+        }
+
+        let mut schema = json!({"type": "array", "items": value, "uniqueItems": true});
+        let min = self.item_count.min.value().copied().flatten().unwrap_or(0);
+        let min = min.max(u32::from(required));
+        if min > 0 {
+            schema["minItems"] = json!(min);
+        }
+        if let Some(max) = self.item_count.max.value().copied().flatten() {
+            schema["maxItems"] = json!(max);
+        }
+        schema
+    }
+
+    /// Each chosen value becomes its enabled option's [`SelectOption::key`], or a bool for
+    /// [`Select::boolean`]. It converts after validation, so rules compare the text the browser
+    /// holds. A value that isn't an option's stays as it is.
+    fn submit_value<'a>(&'a self, context: &'a Context, value: Value) -> BoxFuture<'a, Value> {
+        Box::pin(async move {
+            let mut values = Self::values(&value);
+            if values.is_empty() {
+                return Ok(value);
+            }
+
+            // Validation bounds the values, but a repeater item's snapshot submits without it.
+            if self.search.is_some() {
+                values = first_unique_values(values);
+            }
+
+            let mut options = self.valid_options(context, &values).await?;
+            let Value::Array(items) = value else {
+                return Ok(submitted_choice(value, options));
+            };
+
+            options.sort_by_key(|option| option.disabled);
+            let mut keys = HashMap::new();
+            for option in options {
+                keys.entry(option.value).or_insert(option.key);
+            }
+
+            let key = |item: Value| match item.as_str().and_then(|text| keys.get(text)) {
+                Some(key) => key.clone(),
+                None => item,
+            };
+            Ok(Value::Array(items.into_iter().map(key).collect()))
+        })
+    }
+
     fn methods(&self) -> BTreeMap<String, Method> {
         #[derive(Deserialize)]
         struct Search {
             search: Option<String>,
         }
 
+        #[derive(Deserialize)]
+        struct SearchPage {
+            #[serde(deserialize_with = "Option::deserialize")]
+            search: Option<String>,
+            page: NonZeroU32,
+        }
+
         let mut methods = BTreeMap::new();
 
-        if let Some(search_using) = self.search.clone() {
+        if let Some(SearchFn::All(search_using)) = self.search.clone() {
             let select = self.clone();
             methods.insert(
                 "search".to_owned(),
@@ -1022,6 +1418,7 @@ impl Field for Select {
                                 .into());
                         };
 
+                        select.ensure_searchable(&context).await?;
                         let options =
                             search_using(context.with_state(context.state().snapshot()), search)
                                 .await?;
@@ -1034,17 +1431,62 @@ impl Field for Select {
             );
         }
 
+        if let Some(SearchFn::Paginated(search_using)) = self.search.clone() {
+            let select = self.clone();
+            methods.insert(
+                "optionsPage".to_owned(),
+                Method::new(move |context: Context, arguments: SearchPage| {
+                    let search_using = Arc::clone(&search_using);
+                    let select = select.clone();
+
+                    async move {
+                        if arguments.search.is_some() {
+                            select.ensure_searchable(&context).await?;
+                        }
+                        let per_page = select.positive_options_limit(&context).await?;
+                        let results = search_using(
+                            context.with_state(context.state().snapshot()),
+                            arguments.search,
+                            arguments.page.get().into(),
+                            per_page.into(),
+                        )
+                        .await?;
+                        let options = checked_groups(results.options)?;
+                        let count: usize = options
+                            .iter()
+                            .map(|option| option.options().map_or(1, <[_]>::len))
+                            .sum();
+                        if count > per_page as usize {
+                            return Err(laravel::Error::msg(
+                                "a search page cannot exceed options_limit()",
+                            ));
+                        }
+
+                        Ok(SelectOptionPage {
+                            options: select
+                                .disabling
+                                .apply(&context, &select.field.name, options)
+                                .await?,
+                            has_more: results.has_more,
+                        })
+                    }
+                }),
+            );
+        }
+
         methods
     }
 
     fn validate(&self) -> Result<(), Vec<String>> {
         let mut problems = Vec::new();
 
+        #[cfg(feature = "database")]
+        if self.relationship.requires_relationship() {
+            problems.push("relationship option settings require relationship() or relationship_without_title()".to_owned());
+        }
+
         if self.search.is_some() != self.get_option_labels.is_some() {
-            problems.push(
-                "a select must configure get_search_results_using() and get_option_labels_using() together; the label callback validates chosen values"
-                    .to_owned(),
-            );
+            problems.push("a select must configure remote options() and get_option_labels_using() together; the label callback validates chosen values".to_owned());
         }
 
         if self
@@ -1204,6 +1646,53 @@ fn enabled_labels(options: &[SelectOption]) -> HashMap<&str, &SelectOptionLabel>
     }
 
     labels
+}
+
+/// The distinct values of fixed options that aren't disabled, in order, or `None` when a callback
+/// or expression supplies them. Ignores `disable_option_when()` conditions, which may depend on
+/// the form.
+pub(super) fn fixed_values(options: Option<&[SelectOption]>, boolean: bool) -> Option<Vec<String>> {
+    if boolean {
+        return Some(vec!["1".to_owned(), "0".to_owned()]);
+    }
+    let mut seen = BTreeSet::new();
+    Some(
+        options?
+            .iter()
+            .flat_map(|option| option.options.as_deref().unwrap_or(slice::from_ref(option)))
+            .filter(|option| !option.disabled && seen.insert(option.value.as_str()))
+            .map(|option| option.value.clone())
+            .collect(),
+    )
+}
+
+/// The first [`MAX_LABELS`] distinct values, in order. The browser decides which values the
+/// state holds, and each label lookup may query the database.
+fn first_unique_values(mut values: Vec<&str>) -> Vec<&str> {
+    let mut seen = BTreeSet::new();
+    values.retain(|value| seen.insert(*value));
+    values.truncate(MAX_LABELS);
+
+    values
+}
+
+pub(super) fn submitted_choice(value: Value, options: Vec<SelectOption>) -> Value {
+    // An enabled option wins a shared value, but a field submitted while disabled or
+    // hidden can hold a disabled option's value without validation.
+    options
+        .into_iter()
+        .filter(|option| value == option.value)
+        .min_by_key(|option| option.disabled)
+        .map_or(value, |option| option.key)
+}
+
+/// A bool, or each bool in a list, as `"1"` or `"0"`.
+pub(super) fn boolean_text(value: Value) -> Value {
+    match value {
+        Value::Bool(boolean) => Value::String(u8::from(boolean).to_string()),
+        Value::Array(values) => Value::Array(values.into_iter().map(boolean_text).collect()),
+        value => value,
+    }
 }
 
 /// `options`, unless a group contains a group.

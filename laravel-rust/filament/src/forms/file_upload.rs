@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use super::{BoxFuture, CallbackFuture, Field, FieldBase, FieldName, ResolvedField};
 use crate::props::{Prop, Props, non_empty};
 use crate::upload::{self, FileName, Store, UploadMove, Url};
-use crate::{Context, Upload, UploadFile};
+use crate::{Attributes, Context, Upload, UploadFile};
 
 type SaveFile = Arc<dyn Fn(Context, String) -> CallbackFuture<String> + Send + Sync>;
 
@@ -327,6 +327,14 @@ impl FileUpload {
             image_editor_empty_fill_color: Prop::fixed(None),
         }
         .with_storage()
+    }
+
+    /// Creates a file upload for the form value that `case` describes, with the attribute's label
+    /// and rules. Settings you call afterwards replace the attribute's, and `rules()` adds to its
+    /// rules.
+    #[must_use]
+    pub fn from_attribute(case: impl Attributes) -> Self {
+        super::from_attribute(case, Self::new)
     }
 
     /// Replaces the policy for this field's uploads and existing files. The field's own

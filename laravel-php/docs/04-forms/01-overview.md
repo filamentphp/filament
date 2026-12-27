@@ -42,11 +42,14 @@ To load and save an Eloquent record instead, use [persistence](persistence). To 
 Filament provides these fields:
 
 - [Text input](text-input)
+- [Textarea](textarea)
 - [Checkbox](checkbox)
+- [Toggle](toggle)
 - [Radio](radio)
 - [Select](select)
 - [File upload](file-upload)
 - [Repeater](repeater)
+- [Key-value](key-value)
 - [Hidden](hidden)
 
 You may also build your own [custom fields](custom-fields).
@@ -225,7 +228,7 @@ TextInput::make('site_name')
     ->default('Acme Inc.');
 ```
 
-A [repeater](repeater#setting-default-items) takes its starting items. To show an existing [file upload](file-upload), fill the form with an authorized application ID.
+A [repeater](repeater#setting-default-items) takes its starting items and a [key-value field](key-value#setting-default-values) its starting rows. To show an existing [file upload](file-upload), fill the form with an authorized application ID.
 
 ## Disabling a field
 
@@ -511,7 +514,7 @@ Form::make('settings')
 
 After the handler runs, the form shows the values that `fillUsing()` loads.
 
-An empty text input or single select submits `null`, and an empty [multiple select](select#multi-select) submits an empty array.
+An empty text input, textarea or single select submits `null`, and an empty [multiple select](select#multi-select) submits an empty array.
 
 You may request `array $arguments` to read the [submit action's arguments](../actions/modals#customizing-the-footer), which come from the browser.
 
@@ -532,6 +535,26 @@ Form::make('settings')
 ```
 
 For a [repeater](repeater), use positions in the list your handler receives, starting at `0`. For example, `teams.0.members.1.email` is the second member of the first team.
+
+### Adding a header and footer
+
+Use `header()` and `footer()` to add text, fields, [actions](../actions/overview) or other schema components above and below the form's fields. The submit button follows the footer content. To place Cancel beside Save, [align](#aligning-extra-content) the footer:
+
+```php
+use Filament\Actions\Action;
+use Filament\Forms\Components\Form;
+use Filament\Forms\Components\TextInput;
+use Filament\Schema;
+
+Form::make('profile')
+    ->header('We send invoices to this address.')
+    ->schema([TextInput::make('email')->email()])
+    ->footer(Schema::end([
+        Action::make('cancel')->url('/account'),
+    ]));
+```
+
+Each position accepts the same content as a [section footer](../schemas/sections#inserting-actions-and-other-components-in-the-footer-of-a-section), including a callback. Pass `null` to remove it. A field named `note` in the header has the state path `header.note`.
 
 ### Changing the submit button's label
 
@@ -590,6 +613,44 @@ Form::make('project')
     ])
     ->submitAction(false);
 ```
+
+To move Publish to the header, use `->header(Action::make('publish')->submit('project'))` instead of putting the action in `schema()`. The form key keeps it targeting `project` even if you move the action outside the form.
+
+### Customizing submission notifications
+
+A form shows a "Saved" [notification](../notifications/overview) after a successful submission. Use `successNotificationTitle()` to change its title and `failureNotificationTitle()` to add a notification when validation fails or a failure has no reason. Field errors stay beside their fields:
+
+```php
+use Filament\Forms\Components\Form;
+
+Form::make('profile')
+    ->successNotificationTitle('Profile saved')
+    ->failureNotificationTitle('Could not save your profile');
+```
+
+<DynamicSetting language="php" methods="successNotificationTitle() failureNotificationTitle()" expressions="server" />
+
+To add a body or change its appearance, pass a notification to `successNotification()` or `failureNotification()` without calling `send()`. The form supplies the success or danger status unless you set one. The last notification or title setting for each outcome wins:
+
+```php
+use Filament\Forms\Components\Form;
+use Filament\Notifications\Notification;
+
+Form::make('profile')
+    ->successNotification(
+        Notification::make()
+            ->title('Profile saved')
+            ->body('Your changes are live.'),
+    );
+```
+
+<DynamicSetting language="php" methods="successNotification() failureNotification()" expressions="none" />
+
+Pass `null` to `successNotification()` to show no notification. A blank title from `successNotificationTitle()` shows none either. Forms that submit directly have no success notification by default.
+
+Callbacks and expressions read the initial form state. To describe the submitted data, [send a notification](../notifications/overview#sending-a-notification) from the submit handler and pass `null` to `successNotification()`.
+
+A reason passed to [`$action->failure()`](../actions/overview#reporting-the-outcome-of-an-action) replaces `failureNotification()`. In an [action's modal](../actions/modals), the action's [notifications](../actions/overview#sending-notifications-and-redirecting) report the outcome of a submission instead.
 
 ## Changing a field's submitted value
 

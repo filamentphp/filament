@@ -425,6 +425,29 @@ func TestUploadsResolveOnlyTheRequestedFormWhenKeysOverlap(t *testing.T) {
 	lookup.PostJSON(methodsURL, body).AssertOK()
 }
 
+func TestResourcePagesDecodeMultipartStateAndBindUploadsToTheRecord(t *testing.T) {
+	policy := documents().AcceptUsing(func(ctx *filament.Context, _ []byte, _ string) (bool, error) {
+		return ctx.String("name") == "Project", nil
+	})
+	form := forms.NewForm("form").Schema(filament.NewSchema(
+		forms.NewTextInput("name"),
+		forms.NewFileUpload("photo").Upload(policy),
+	))
+	projects := filament.NewResource[project]().Pages(map[string]*filament.Page{
+		"history": filament.NewResourcePage("/{record}/history").Content(filament.NewSchema(form)),
+	})
+	client := newClient(t, filament.NewPanel("admin").Resources(projects))
+	const path = "/admin/projects/11/history"
+	image := webtest.FakeImage("file", "photo.png", 8, 8)
+	file := client.WithHeader("X-Filament-Upload", "upload").Upload(path, url.Values{
+		"component": {"form.photo"}, "state": {`{"name":" Project "}`},
+	}, image).AssertCreated().JSON[filament.UploadFile]()
+	lookup := client.WithHeader("X-Filament-Upload", "metadata")
+	input := map[string]any{"component": "form.photo", "reference": file.Reference, "state": map[string]any{"name": "Project"}}
+	lookup.PostJSON(path, input).AssertOK()
+	lookup.PostJSON("/admin/projects/12/history", input).AssertNotFound()
+}
+
 func TestUploadsUseProtectedStateAndTheResolvedItemWithoutRunningChanges(t *testing.T) {
 	checks := 0
 	policy := documents().ScopeUsing(func(ctx *filament.Context) (string, error) {

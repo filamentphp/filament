@@ -17,7 +17,7 @@ What if two people edit the address? Even if the form missed every live update, 
 What you compare depends on where the changes are going:
 
 - Compare [agent suggestions](agent-interfaces.md#humanagent-handoff) with the current draft, including anything the user typed while the agent was working.
-- When saving a draft, applying a [stored proposal](work-and-reviews.md#stored-proposals), or reversing a saved change, compare with the latest saved values.
+- When saving a draft, [approving and applying an edit](work-and-reviews.md#who-runs-the-action), or reversing a saved change, compare with the latest saved values.
 
 Someone else might save again while the user is deciding. Saving the result checks again for conflicts and still enforces validation, [write access](actions.md#write-access), and any required approval.
 
@@ -33,7 +33,7 @@ You can record that a field changed without keeping either value. The timeline s
 
 Recovery always requires [human confirmation](actions.md#confirmation) of the proposed changes, even when an agent requests it. Applying them preserves unrelated edits, enforces current [write access](actions.md#write-access), validation, application rules, and [concurrent-edit protection](#live-editing-guarantees), and adds the new change to the timeline.
 
-Recovery doesn't undo external effects. Restoring a payment record, for example, doesn't reverse the payment itself. You can offer recovery without introducing [proposals or approvals](work-and-reviews.md#stored-proposals).
+Recovery doesn't undo external effects. Restoring a payment record, for example, doesn't reverse the payment itself. You can offer recovery without introducing [approvals](work-and-reviews.md#approval-rounds).
 
 ## Presence and field focus
 

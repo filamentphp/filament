@@ -26,8 +26,16 @@
     box-shadow: 0 var(--fi-border-width) 0 0 var(--fi-surface-ring-color);
 }
 
+.fi-topbar-start {
+    @apply flex max-w-full min-w-0 flex-wrap items-center gap-x-4 gap-y-2;
+
+    & .fi-logo {
+        @apply wrap-anywhere;
+    }
+}
+
 .fi-topbar-end {
-    @apply ms-auto;
+    @apply gap-x-fi-action ms-auto flex items-center;
 }
 
 .fi-logo {
@@ -52,9 +60,10 @@
 }
 
 .fi-topbar-item-btn {
-    @apply gap-fi-control-gap rounded-fi px-fi-control-inline py-fi-item flex items-center justify-center no-underline;
+    @apply rounded-fi px-fi-control-inline py-fi-item flex items-center justify-center no-underline;
 
     min-height: var(--fi-control-min-height);
+    gap: calc(var(--fi-control-gap) * 3 / 4);
     border: 0;
     background-color: transparent;
     font: inherit;
@@ -80,8 +89,19 @@
     }
 }
 
+/* As in buttons, an icon at the item's edge reaches into the padding to look as far in as the label. An active item ends with its indicator instead. */
+.fi-topbar-item-btn > .fi-topbar-item-icon:first-child {
+    margin-inline-start: -0.25em;
+}
+
+.fi-topbar-item:not(.fi-active)
+    > .fi-topbar-item-btn
+    > .fi-topbar-group-toggle-icon:last-child {
+    margin-inline-end: -0.25em;
+}
+
 .fi-topbar-item-icon {
-    @apply text-fi-label size-5 shrink-0;
+    @apply text-fi-label shrink-0;
 }
 
 .fi-topbar-group-toggle-icon {
@@ -186,6 +206,30 @@
 .fi-page,
 .fi-page-content {
     @apply gap-fi-schema grid;
+}
+
+.fi-header {
+    @apply flex min-w-0 flex-col;
+
+    gap: calc(var(--fi-schema-gap) * 2 / 3);
+
+    & > .fi-sr-only {
+        @apply sr-only;
+    }
+
+    & > .fi-header-actions-ctn {
+        @apply max-w-full;
+
+        &:empty {
+            @apply hidden;
+        }
+    }
+
+    @media (width >= 40rem) {
+        &:has(> .fi-header-actions-ctn) {
+            @apply flex-row flex-wrap items-center justify-between;
+        }
+    }
 }
 
 .fi-header-heading {

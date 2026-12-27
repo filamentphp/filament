@@ -322,8 +322,10 @@ class LocalItems
     {
         return new class($type, $props) extends Component
         {
-            public function __construct(private readonly string $type, private readonly ?object $props)
-            {
+            public function __construct(
+                private readonly string $type,
+                private readonly ?object $props,
+            ) {
                 $this->hidden($props === null);
             }
 

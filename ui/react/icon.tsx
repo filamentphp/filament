@@ -1,5 +1,6 @@
 import { type ReactNode, useId, useSyncExternalStore } from 'react'
 
+import type { IconSize } from '../core/contract'
 import { type IconAlias, iconAliases } from '../core/icon-aliases'
 import { ownValue } from '../core/object'
 import {
@@ -26,7 +27,7 @@ export type IconProps = (
           name?: never
       }
 ) & {
-    size?: 'sm' | 'md' | 'lg'
+    size?: IconSize
     className?: string
     /** Shown while loading, for an unknown name or if the icon pack couldn't load. */
     fallback?: ReactNode
@@ -73,7 +74,12 @@ function resolve(value: string, size: IconProps['size']) {
         return
     }
 
-    const automatic = size === 'sm' ? 'c' : size === 'lg' ? 's' : 'm'
+    const automatic =
+        size === 'xs' || size === 'sm'
+            ? 'c'
+            : size === 'lg' || size === 'xl' || size === '2xl'
+              ? 's'
+              : 'm'
     let variant = (match?.[1] ?? automatic) as Variant
     if (variant === 'c' && withoutMicro.has(key)) variant = 'm'
 

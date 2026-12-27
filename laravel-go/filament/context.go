@@ -38,6 +38,7 @@ type Context struct {
 	itemState         func(path string, validate bool) (map[string]any, error)
 	actionReplacement *actionReplacement
 	actionFeedback    *actionOutcome
+	actionFields      []Component
 
 	// Old is, in an after-state-updated hook, the field's value before the
 	// change: the value the server last saw, or nil when the browser didn't
@@ -55,12 +56,16 @@ type Context struct {
 	itemIndex    int
 	repeater     parentRepeater
 	uploadScope  string
+	// collections are the form's fields with items by state path, which
+	// convert what Get returns, or nil when State holds submitted values.
+	collections map[string]Field
 }
 
 // parentRepeater is the nearest field with items around a component, and the
 // item of it that holds the component, or nothing outside one.
 type parentRepeater struct {
 	field     Field
+	index     int
 	path      string
 	itemKey   string
 	itemIndex int
@@ -217,6 +222,8 @@ type where struct {
 	entryScope entryScope
 	// entryState is local to an entry's render, including its prop callbacks.
 	entryState any
+	// loadedState is a lazy-loaded state group's value for the entry rendered.
+	loadedState *loadedEntryState
 	// Only the hidden field's own `ValidateState()` can inspect its uploads.
 	validatingHidden bool
 	// Distinct reads these after every sibling has converted its own value.
@@ -252,26 +259,58 @@ func (c *Context) Request() *web.Request {
 	return nil
 }
 
+// PanelID returns the ID of the panel handling the request, such as "admin",
+// or "" outside one.
+func (c *Context) PanelID() string {
+	for memo := memoOf(c); memo != nil; memo = memoOf(memo.owner) {
+		if memo.panel != nil {
+			return memo.panel.id
+		}
+		if memo.owner == nil {
+			break
+		}
+	}
+	if tenant, ok := c.Value(tenantKey{}).(*identifiedTenant); ok {
+		return tenant.panel.id
+	}
+
+	return ""
+}
+
 // Get returns the value at the state path path relative to the component's
 // container, such as a sibling field's name, or nil when the form has none.
 // Each leading `../` leaves one level of the container, such as a repeater
 // item, and a leading `/` starts from the form. Outside repeaters and
-// components with a state path, it reads the same as State.
+// components with a state path, it reads the same as State, except that a
+// field can convert its value, as a key-value field reads as a map of its
+// keys to their values.
 func (c *Context) Get(path string) any {
-	return c.State.Get(relative(c.where.container, nil, path))
+	path = relative(c.where.container, nil, path)
+	value := c.State.Get(path)
+	if field := c.collections[path]; field != nil {
+		return field.CallbackState(value)
+	}
+
+	return value
 }
 
 // String returns the text value at the state path path relative to the
 // component's container, as [Context.Get] reads it, or "" when it's empty or
 // not text.
 func (c *Context) String(path string) string {
-	return c.State.String(relative(c.where.container, nil, path))
+	value, _ := c.Get(path).(string)
+
+	return value
 }
 
 // Set sets the value at the state path path relative to the component's
 // container, as [Context.Get] reads it.
 func (c *Context) Set(path string, value any) {
-	c.State.Set(relative(c.where.container, nil, path), value)
+	path = relative(c.where.container, nil, path)
+	if field := c.collections[path]; field != nil {
+		value = writtenTexts(field, value)
+	}
+	c.State.Set(path, value)
 }
 
 // newContext returns the context of a callback for the request ctx, with its
@@ -296,16 +335,18 @@ func at(ctx context.Context, where where, state *FormState) *Context {
 	var itemIndex int
 	var repeater parentRepeater
 	var itemState func(string, bool) (map[string]any, error)
+	var collections map[string]Field
 	if parent, ok := ctx.(*Context); ok {
 		subject = parent.subject
 		mount = parent.mount
 		itemKey, itemIndex = parent.itemKey, parent.itemIndex
 		repeater = parent.repeater
 		itemState = parent.itemState
+		collections = parent.collections
 		ctx = parent.Context
 	}
 
-	return &Context{Context: ctx, State: state, where: where, subject: subject, itemKey: itemKey, itemIndex: itemIndex, repeater: repeater, mount: mount, itemState: itemState}
+	return &Context{Context: ctx, State: state, where: where, subject: subject, itemKey: itemKey, itemIndex: itemIndex, repeater: repeater, mount: mount, itemState: itemState, collections: collections}
 }
 
 // whereOf returns where the component that ctx is for is, or nothing when

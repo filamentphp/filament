@@ -79,7 +79,10 @@ async fn reseeding_preserves_the_workspace_administrators_profile_changes(
     app: Application,
 ) -> laravel::Result<()> {
     app.seed(seeders::admin).await;
-    let mut admin = User::query().first_or_fail().await?;
+    let mut admin = User::query()
+        .filter(User::email.eq("admin@example.com"))
+        .first_or_fail()
+        .await?;
     update!(admin {
         password: "changed password"
     })
@@ -93,7 +96,9 @@ async fn reseeding_preserves_the_workspace_administrators_profile_changes(
     .await?;
     app.seed(seeders::admin).await;
 
-    app.assert_database_count("users", 1).await;
+    app.assert_database_count("users", 2).await;
+    app.assert_database_has("users", json!({"email": "colleague@example.com"}))
+        .await;
     app.assert_database_has(
         "users",
         json!({"id": admin.id, "email": "updated@example.com", "email_verified_at": null}),
@@ -116,7 +121,10 @@ async fn conflicting_workspace_ownership_is_rejected_without_creating_another_ad
     app: Application,
 ) -> laravel::Result<()> {
     app.seed(seeders::admin).await;
-    let mut admin = User::query().first_or_fail().await?;
+    let mut admin = User::query()
+        .filter(User::email.eq("admin@example.com"))
+        .first_or_fail()
+        .await?;
     update!(admin {
         email: "updated@example.com"
     })
@@ -131,7 +139,7 @@ async fn conflicting_workspace_ownership_is_rejected_without_creating_another_ad
         .await
         .assert_failed()
         .assert_error_output_contains("before seeding admin@example.com");
-    app.assert_database_count("users", 2).await;
+    app.assert_database_count("users", 3).await;
     app.assert_database_has(
         "organizations",
         json!({"slug": "south", "user_id": member.id}),

@@ -1,7 +1,13 @@
-import type { MouseEvent, ReactElement, ReactNode } from 'react'
+import {
+    type MouseEvent,
+    type ReactElement,
+    type ReactNode,
+    useContext,
+} from 'react'
 
 import type { AffixProps } from '../core/contract'
 import type { ColorMap } from '../core/colors'
+import { ButtonScopeContext } from './action'
 import { useComponentColor } from './colors'
 import { Icon, hasIcon } from './icon'
 
@@ -81,8 +87,21 @@ function AffixIcon({ name, color }: { name: string; color: string }) {
 
     return (
         <span ref={reference} className="fi-input-wrp-icon">
-            <Icon name={name} />
+            <Icon name={name} size="sm" />
         </span>
+    )
+}
+
+/** Holds an affix's buttons, which draw in their color alone to sit inside the frame. */
+function AffixActions({ children }: { children: ReactNode }) {
+    const scope = useContext(ButtonScopeContext)
+
+    return (
+        <div className="fi-input-wrp-actions">
+            <ButtonScopeContext.Provider value={{ ...scope, attached: true }}>
+                {children}
+            </ButtonScopeContext.Provider>
+        </div>
     )
 }
 
@@ -136,9 +155,7 @@ export function InputWrapper({
                         onClick={focusInput}
                     >
                         {prefixActions && (
-                            <div className="fi-input-wrp-actions">
-                                {prefixActions}
-                            </div>
+                            <AffixActions>{prefixActions}</AffixActions>
                         )}
                         {hasPrefixIcon && (
                             <AffixIcon
@@ -173,9 +190,7 @@ export function InputWrapper({
                             />
                         )}
                         {suffixActions && (
-                            <div className="fi-input-wrp-actions">
-                                {suffixActions}
-                            </div>
+                            <AffixActions>{suffixActions}</AffixActions>
                         )}
                     </div>
                 )}

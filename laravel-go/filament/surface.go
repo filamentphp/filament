@@ -57,10 +57,33 @@ func surfacesOf(component Component) (surfaceSet, error) {
 	case Field:
 		return owner.base().surfaces, nil
 	case baseComponent:
-		return owner.componentBase().surfaces, nil
+		return withProvidedSurfaces(component, owner.componentBase().surfaces)
 	}
 
 	return nil, nil
+}
+
+// A component such as a timeline may add surfaces its parts provide, under names of their own.
+func withProvidedSurfaces(component Component, surfaces surfaceSet) (surfaceSet, error) {
+	provider, ok := component.(interface {
+		ProvidedSurfaces() (map[string]Surface, error)
+	})
+	if !ok {
+		return surfaces, nil
+	}
+	provided, err := provider.ProvidedSurfaces()
+	if err != nil || len(provided) == 0 {
+		return surfaces, err
+	}
+	merged := maps.Clone(surfaces)
+	for name, modal := range provided {
+		if merged[name] != nil {
+			return nil, fmt.Errorf("filament: the surface %q is already registered", name)
+		}
+		merged.set(name, modal)
+	}
+
+	return merged, nil
 }
 
 func (s surfaceSet) render(ctx *Context) (map[string]modalDefinition, error) {
@@ -97,13 +120,26 @@ func (r *footerActionReference) Node() Node {
 func (m *modalSettings) resolve(schema *Schema, owner *Context, mode resolveMode) (*tree, error) {
 	body := schema.snapshot()
 	if m.hasActionForm {
-		form := NewForm("form").Schema(schema).SubmitAction(false)
+		var fillUsing func(*Context) (any, error)
 		if m.fillUsing != nil && owner != nil {
-			form.FillUsing(func(*Context) (any, error) {
-				return m.fillUsing(owner.Clone())
-			})
+			fillUsing = func(*Context) (any, error) {
+				here := owner.Clone()
+				here.actionFields = schema.children()
+
+				return m.fillUsing(here)
+			}
 		}
-		body = NewSchema(form)
+		var form *Form
+		if m.createAction != nil {
+			// The browser applies modal bindings. Only the mounted callback
+			// supplies initial values on the server, unlike a standalone form.
+			button := *m.createAction
+			button.fill, button.fillUsing = nil, fillUsing
+			form = button.createForm("form")
+		} else {
+			form = NewForm("form").Schema(schema).FillUsing(fillUsing)
+		}
+		body = NewSchema(form.SubmitAction(false))
 	}
 
 	// Leave only references in the footer so each action is resolved, rendered
@@ -239,6 +275,9 @@ func (m *modalSettings) prepare(ctx *Context, name string, mount map[string]any)
 		if hidden {
 			return nil, fmt.Errorf("filament: Fill cannot address a hidden form: %q", key)
 		}
+		if len(m.fill[key]) > 0 {
+			resolved.revealLazyAncestors(index, nil)
+		}
 		fields := map[string]*expressionNode{}
 		for path, value := range m.fill[key] {
 			var node *expressionNode
@@ -260,9 +299,10 @@ func (m *modalSettings) prepare(ctx *Context, name string, mount map[string]any)
 	return content, err
 }
 
+// Opening a modal checks field editability both before and after applying the bindings.
 func (t *tree) checkFill(ctx *Context, fields map[string]any) error {
 	for _, path := range slices.Sorted(maps.Keys(fields)) {
-		editable := false
+		editable := -1
 		for _, index := range t.fieldsAt(path) {
 			hidden, disabled, _, err := t.hiddenDisabled(ctx, index, ctx.State)
 			if err != nil {
@@ -270,22 +310,22 @@ func (t *tree) checkFill(ctx *Context, fields map[string]any) error {
 			}
 			_, identity := t.itemIdentities(index, ctx.State)[path]
 			if !hidden && !disabled && !identity && t.entries[index].itemSchema() == nil {
-				editable = true
-				break
+				editable = index
 			}
 		}
-		if !editable {
+		if editable < 0 {
 			return fmt.Errorf("filament: surface fill target %q must be an existing editable leaf field", path)
 		}
+		t.revealLazyAncestors(editable, nil)
 	}
 
 	return nil
 }
 
 type surfaceCall struct {
-	modal              *modalSettings
-	owner              *Context
-	readOnly, applying bool
+	modal    *modalSettings
+	owner    *Context
+	applying bool
 }
 
 type completion struct {
@@ -335,7 +375,8 @@ func (s surfaceSet) method(method string) (Method, bool) {
 		}
 		owner := *ctx
 		owner.mount = mount
-		surface := &surfaceCall{modal: modal, owner: &owner, readOnly: method == "readSurface", applying: method == "applySurface"}
+		request.readOnly = method == "readSurface"
+		surface := &surfaceCall{modal: modal, owner: &owner, applying: method == "applySurface"}
 		memoOf(ctx).method.nested = request
 		response, found, err := resolved.dispatch(local, request, surface)
 		if err != nil {
@@ -374,6 +415,11 @@ func nestedRequest(value any) (*methodRequest, error) {
 	}
 	request.EditBaseline, _ = input["editBaseline"].(string)
 	request.Resolutions, _ = input["resolutions"].(map[string]any)
+	var ok bool
+	request.loadedSchemas, ok = parseLoadedSchemas(input["loadedSchemas"])
+	if !ok {
+		return nil, badSurfaceArguments()
+	}
 	if raw, exists := input["old"]; exists {
 		old, ok := raw.(map[string]any)
 		if !ok {

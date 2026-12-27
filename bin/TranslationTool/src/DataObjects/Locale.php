@@ -29,7 +29,7 @@ final class Locale
             }
         }
 
-        return $locales->unique()->mapInto(Locale::class);
+        return $locales->unique()->mapInto(self::class);
     }
 
     public function displayName(): string

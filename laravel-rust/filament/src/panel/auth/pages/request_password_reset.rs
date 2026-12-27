@@ -8,9 +8,10 @@ use url::Url;
 
 use super::{
     Accounts, AuthPage, EmailInput, Settings, account_request, credentials, email, fields,
-    flash_status, login_link, user_provider,
+    login_link, user_provider,
 };
 use crate::forms::TextInput;
+use crate::notifications::Notification;
 use crate::panel::auth::{FORGOT, RESET};
 use crate::{Context, Page, Schema};
 
@@ -72,8 +73,9 @@ async fn request_password_reset<User: Authenticatable>(
             })
             .await?;
     }
-    flash_status(
-        &context,
-        "If your account exists, we’ve emailed you a password reset link.",
-    )
+    Notification::new()
+        .title("We have emailed your password reset link.")
+        .body("If your account doesn't exist, you will not receive the email.")
+        .success()
+        .send(context.request())
 }

@@ -13,6 +13,21 @@ class FilamentServiceProvider extends ServiceProvider
 {
     public function boot(): void
     {
+        $this->publishesMigrations([
+            __DIR__ . '/../database/migrations/2026_12_21_000000_create_filament_action_receipts_table.php' => database_path('migrations/2026_12_21_000000_create_filament_action_receipts_table.php'),
+            __DIR__ . '/../database/migrations/2026_12_22_000000_create_filament_approval_rounds_table.php' => database_path('migrations/2026_12_22_000000_create_filament_approval_rounds_table.php'),
+        ], 'filament-actions-migrations');
+        $this->publishesMigrations([
+            __DIR__ . '/../database/migrations/2026_01_01_000000_create_filament_history_table.php' => database_path('migrations/2026_01_01_000000_create_filament_history_table.php'),
+        ], 'filament-history-migrations');
+
+        $this->publishesMigrations([
+            __DIR__ . '/../database/stubs/create_filament_discussions.php.stub' => database_path('migrations/2026_12_21_000000_create_filament_discussions.php'),
+        ], 'filament-discussions-migrations');
+        $this->publishesMigrations([
+            __DIR__ . '/../database/stubs/add_filament_discussion_origins.php.stub' => database_path('migrations/2026_12_26_000000_add_filament_discussion_origins.php'),
+        ], ['filament-discussions-migrations', 'filament-discussion-origins-migration']);
+
         RateLimiter::for('filament-auth', static function (Request $request): Limit | array {
             /** @var string $action */
             $action = $request->route('screen');
@@ -40,6 +55,10 @@ class FilamentServiceProvider extends ServiceProvider
                 ->by($action . '|' . $key . '|' . $request->ip())
                 ->response($response);
         });
+
+        if ($this->app->runningInConsole()) {
+            $this->commands([Commands\InspectCommand::class]);
+        }
 
         Blade::directive('filamentVite', static fn (string $expression): string => "<?php echo app(\\Filament\\Vite::class)->render(\$filament ?? null, {$expression}); ?>");
     }

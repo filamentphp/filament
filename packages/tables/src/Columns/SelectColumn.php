@@ -1130,12 +1130,25 @@ class SelectColumn extends Column implements Editable, HasEmbeddedView
                         <?php } ?>
 
                         <?php foreach ($options as $value => $label) { ?>
-                            <option
-                                <?= $this->isOptionDisabled($value, $label) ? 'disabled' : null ?>
-                                value="<?= e($value) ?>"
-                            >
-                                <?= e($label) ?>
-                            </option>
+                            <?php if (is_array($label)) { ?>
+                                <optgroup label="<?= e($value) ?>">
+                                    <?php foreach ($label as $groupedValue => $groupedLabel) { ?>
+                                        <option
+                                            <?= $this->isOptionDisabled($groupedValue, $groupedLabel) ? 'disabled' : null ?>
+                                            value="<?= e($groupedValue) ?>"
+                                        >
+                                            <?= e($groupedLabel) ?>
+                                        </option>
+                                    <?php } ?>
+                                </optgroup>
+                            <?php } else { ?>
+                                <option
+                                    <?= $this->isOptionDisabled($value, $label) ? 'disabled' : null ?>
+                                    value="<?= e($value) ?>"
+                                >
+                                    <?= e($label) ?>
+                                </option>
+                            <?php } ?>
                         <?php } ?>
                     </select>
                 <?php } else { ?>

@@ -29,7 +29,9 @@ func Projects() *filament.Resource[Project] {
 }
 ```
 
-This example allows every caller to read every project in the model's query. Without `Attributes()`, Filament uses the columns bound to the resource's [table](../tables/overview#inferring-resource-attributes-and-lists), or returns only the key if there's no table.
+This example allows every caller to read every project in the model's query. You may also pass a slice of [record attribute cases](attributes) to `Attributes()`.
+
+Without `Attributes()`, `Find()` and `Paginate()` use the columns bound to the resource's [table](../tables/overview#inferring-resource-attributes-and-lists), or return only the key if there's no table. Call `WithoutAttributes()` to restore these defaults. The [HTTP API](api) requires explicit attributes.
 
 Each result is a `filament.Record`, not a model. Its `Key` holds the primary key and its `Attributes` map uses database column names. Filament leaves out relationships and fields tagged `json:"-"`.
 
@@ -52,7 +54,13 @@ func StaffPanel(projects filament.ResourceReader) *filament.Panel {
 
 Filament infers the slug `projects` from `Project`. Before registering the resource, use `Slug("work")` to override it or `WithoutSlug()` to restore it.
 
-Each call to `Resources()` adds to the panel. Slugs must be unique within it and can't change after registration. To expose records over HTTP, [enable the read-only API](api).
+Filament uses Laravel's plural forms, so `Feedback` gets the slug `feedback`. Use `Slug("feedbacks")` to serve it at `feedbacks` instead.
+
+Each call to `Resources()` adds to the panel. Slugs must be unique within it and can't change after registration.
+
+To add a navigation item and display the resource's table, [register a list page](listing-records). To expose records and shared actions over HTTP, [enable the resource API](api).
+
+Signed-in users with access to the panel and resource can [embed the default table](../schemas/embedding) even without a list page or API. To opt out, call `Embeddable(false)` on the table.
 
 ## Authorizing resource access
 
@@ -142,6 +150,31 @@ Each `ModifyQueryUsing()` call adds a restriction. Return the supplied builder w
 
 For a model already in scope, use `projects.AuthorizeView(ctx, record)` or `projects.CanView(ctx, record)` on the typed resource. Neither runs the resource check or query. Calling either authorization setter again replaces only its own check.
 
+### Checking delete access
+
+Use `AuthorizeDeleteUsing()` to restrict the [delete action](../actions/delete). Without a delete policy, any signed-in caller with resource access can delete records in the resource query.
+
+```go
+import (
+	"context"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"go.laravel.com/auth"
+)
+
+type Project struct {
+	ID     int64
+	Status string
+}
+
+filament.NewResource[Project]().
+	AuthorizeDeleteUsing(func(ctx context.Context, record *Project) error {
+		return auth.Allow(record.Status == "draft")
+	})
+```
+
+For a record already in scope, use `projects.AuthorizeDelete(ctx, record)` for the original decision or `projects.CanDelete(ctx, record)` for a `(bool, error)` result.
+
 ## Restricting attributes
 
 Use `Readable()` on an attribute or on a group of attributes that share a rule. For example, add `Attributes(ProjectAttributes(CanViewBudgets))` to `Projects()` to restrict financial information to managers:
@@ -168,13 +201,13 @@ func ProjectAttributes(canViewBudgets func(ctx context.Context) (bool, error)) [
 }
 ```
 
-Both the group and the attribute must allow access. The group's members appear alongside `name` and `status`. Filament omits unavailable attributes and rejects filters and sorts on them. Hiding a form field doesn't restrict a resource attribute.
+Both the group and the attribute must allow access. The group's members appear alongside `name` and `status`. Filament omits unavailable attributes from the result and [API search](api#searching-and-sorting-by-attribute), and rejects attribute filters and sorts on them. Hiding a form field doesn't restrict a resource attribute.
 
-`Readable()` and `Sortable()` accept a `bool` or `func(ctx context.Context) (bool, error)`. To choose attributes for each caller, pass `func(ctx context.Context) ([]filament.ResourceAttribute, error)` to the resource's `Attributes()`.
+`Readable()`, `Searchable()` and `Sortable()` accept a `bool` or `func(ctx context.Context) (bool, error)`. To choose attributes for each caller, pass `func(ctx context.Context) ([]filament.ResourceAttribute, error)` to the resource's `Attributes()`.
 
 ## Filtering and sorting a list
 
-Use `List(ProjectList())` to configure the default list. `Filter` compares an attribute with a scalar value. `SelectFilter` accepts only the values of enabled options:
+Use `List(ProjectList())` to configure the default list. `TextFilter` compares an attribute with a scalar value. `SelectFilter` accepts only the values of enabled options:
 
 ```go
 import (
@@ -187,14 +220,16 @@ func ProjectList() *filament.RecordList {
 		Filters([]filament.ListFilter{
 			filters.NewSelectFilter("status").
 				Options([][2]string{{"open", "Open"}, {"closed", "Closed"}}),
-			filters.NewFilter("cost").
+			filters.NewTextFilter("cost").
 				Attribute("budget"),
 		}).
 		DefaultSort("name")
 }
 ```
 
-By default, a filter uses the attribute of the same name. In this example, `cost` filters `budget`. Use `WithoutAttribute()` to restore the original mapping. A record must match every supplied filter.
+By default, text and select filters use the attribute of the same name. In this example, `cost` filters `budget`. Use `WithoutAttribute()` to restore the original mapping. A record must match every supplied filter.
+
+Use [a named condition](../tables/filters) instead to apply a query when the caller enables a filter or supplies validated form fields. These filters don't require a matching readable attribute.
 
 Filament checks text and JSON numbers against the numeric model field after `ResolveValue()` runs. If `budget` is an integer, `abc` and `1.5` return `InvalidSelection("filters.cost")` unless your filter converts them to valid integers.
 
@@ -250,6 +285,21 @@ filament.NewRecordList().
 Use `WithoutPaginationPageOptions()` or `WithoutDefaultPaginationPageOption()` to restore each inherited setting independently. The default must be one of the list's permitted sizes, even when the caller supplies `PerPage`.
 
 Without an explicit default, Filament uses 10 if available or the first size otherwise. Zero values for `Page` and `PerPage` use the defaults.
+
+## Choosing a pagination mode
+
+To skip the count on a list, use `filament.PaginationModeSimple` for numbered requests or `filament.PaginationModeCursor` to read from a position in the sort order:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewRecordList().
+	PaginationMode(filament.PaginationModeCursor)
+```
+
+<DynamicSetting language="go" methods="PaginationMode()" expressions="none" />
+
+Pass `filament.PaginationModeDefault` to `PaginationMode()` to count matching records or use `WithoutPaginationMode()` to restore the inherited mode. Named lists inherit the default list's mode. The [HTTP API](api#reading-a-list) ignores modes set only on the table.
 
 ## Defining named lists
 
@@ -310,10 +360,9 @@ import (
 	"context"
 
 	"github.com/filamentphp/filament-laravel-go"
-	"go.laravel.com/pagination"
 )
 
-func ActiveProjects(ctx context.Context, projects filament.ResourceReader) (*pagination.Paginator[filament.Record], error) {
+func ActiveProjects(ctx context.Context, projects filament.ResourceReader) (*filament.RecordPage, error) {
 	return projects.Paginate(ctx, filament.ListOptions{
 		List:      "active",
 		Filters:   map[string]any{"status": "open"},
@@ -324,9 +373,11 @@ func ActiveProjects(ctx context.Context, projects filament.ResourceReader) (*pag
 }
 ```
 
-Use `page.Items()` for the records and `page.Total()` for the number of matching records across all pages. `Paginate()` returns an error for unavailable lists, filters, sorts and page sizes.
+Use `page.Items()` for the records. `page.Total()` returns `(total, true)` for counted pagination and `(0, false)` otherwise. `page.CurrentPage()` returns `(number, true)` for counted and simple pagination, and `(0, false)` for cursor pagination.
 
-Use `errors.AsType[filament.InvalidSelection](err)` to identify an invalid `page`, `perPage`, `sort`, `direction` or `filters.{name}` separately from a configuration or callback error.
+With simple pagination, use `page.HasMorePages()` instead of `page.Total()`. With cursor pagination, if `cursor := page.NextCursor()` or `page.PreviousCursor()` is non-nil, set `options.Cursor = *cursor` instead of `Page`, keeping the same list, filters, sort and page size. A `nil` cursor means there's no page in that direction.
+
+Use `errors.AsType[filament.InvalidSelection](err)` to identify an invalid `page`, `perPage`, `cursor`, `sort`, `direction` or `filters.{name}` separately from a configuration or callback error.
 
 ## Reading records outside a request
 

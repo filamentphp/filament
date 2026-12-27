@@ -155,7 +155,7 @@ async fn only_a_group_with_a_menu_or_inside_one_draws_its_actions_as_dropdown_it
 }
 
 #[laravel::test]
-async fn an_explicit_trigger_wins_over_a_default_regardless_of_order_then_callbacks_run_in_order() {
+async fn an_explicit_trigger_wins_over_a_default_in_any_order_using_its_size_then_callbacks_run() {
     let mut count = 0;
     let mut action = || {
         count += 1;
@@ -199,6 +199,10 @@ async fn an_explicit_trigger_wins_over_a_default_regardless_of_order_then_callba
                 .without_dropdown()
                 .actions([action()])
                 .into(),
+            action()
+                .trigger(Link::new().size(Size::Large))
+                .default_trigger(IconButton::new().size(Size::Small))
+                .into(),
         ]),
     );
     let response = app.get(PAGE).await;
@@ -208,7 +212,7 @@ async fn an_explicit_trigger_wins_over_a_default_regardless_of_order_then_callba
     assert_eq!(props(0)["trigger"], "button");
     assert!(props(0).get("size").is_none());
     assert_eq!(props(1)["trigger"], "link");
-    assert!(props(1).get("size").is_none());
+    assert_eq!(props(1)["size"], "sm");
     assert_eq!(props(2)["trigger"], "link");
     assert_eq!(props(2)["size"], "sm");
     assert_eq!(props(3)["trigger"], "link");
@@ -228,6 +232,8 @@ async fn an_explicit_trigger_wins_over_a_default_regardless_of_order_then_callba
     assert_eq!(item["badge"], "1");
     assert_eq!(schema[8]["props"]["dropdown"], false);
     assert_eq!(schema[8]["schema"][0]["props"]["trigger"], "button");
+    assert_eq!(props(9)["trigger"], "link");
+    assert_eq!(props(9)["size"], "lg");
 }
 
 #[laravel::test]

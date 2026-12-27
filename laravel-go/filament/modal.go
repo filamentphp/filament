@@ -32,6 +32,8 @@ type modalSettings struct {
 	key                                      string
 	schema                                   Prop[*Schema]
 	hasActionForm                            bool
+	persistsForm                             bool
+	createAction                             *Action
 	fillUsing                                func(*Context) (any, error)
 	footer                                   *Schema
 	extraFooterActions                       []ActionGroupItem
@@ -41,6 +43,7 @@ type modalSettings struct {
 	operation, unsavedChangesAlert, keepOpen bool
 	applyForm                                string
 	apply                                    func(*Context, *FormState, any) (any, error)
+	defaultSubmitActionLabel                 string
 	// Text settings are nil until set, so the defaults apply.
 	heading, description, submitActionLabel, cancelActionLabel anyProp
 }
@@ -365,16 +368,22 @@ func (m *modalSettings) defaultLabels() (submit, cancel string) {
 	}
 }
 
+const confirmationDescription = "Are you sure you would like to do this?"
+
+func (m *modalSettings) textSettings(submit anyProp, cancel string, description anyProp) map[string]any {
+	return map[string]any{
+		"heading": cmp.Or(m.heading, anyProp(fixed("Details"))), "description": cmp.Or(m.description, description),
+		"submitActionLabel": cmp.Or(m.submitActionLabel, submit), "cancelActionLabel": cmp.Or(m.cancelActionLabel, anyProp(fixed(cancel))),
+	}
+}
+
 func (m *modalSettings) definition(ctx *Context, name string) (modalDefinition, error) {
 	submit, cancel := m.defaultLabels()
 	var description anyProp = fixed[*string](nil)
 	if m.operation {
-		description = fixed("Are you sure you would like to do this?")
+		description = fixed(confirmationDescription)
 	}
-	settings := map[string]any{
-		"heading": cmp.Or(m.heading, anyProp(fixed("Details"))), "description": cmp.Or(m.description, description),
-		"submitActionLabel": cmp.Or(m.submitActionLabel, anyProp(fixed(submit))), "cancelActionLabel": cmp.Or(m.cancelActionLabel, anyProp(fixed(cancel))),
-	}
+	settings := m.textSettings(fixed(cmp.Or(m.defaultSubmitActionLabel, submit)), cancel, description)
 	maps.Copy(settings, m.options)
 	if m.alignment != nil {
 		alignment, err := AlignmentProp(ctx, *m.alignment)

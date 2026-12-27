@@ -171,7 +171,7 @@ Copying needs HTTPS. Only copy text the user can already see.
 
 ## Reusing a select
 
-If your custom field sends `SelectFieldProps`, [reuse the select renderer](custom-components#reusing-a-built-in-renderer). It binds the selection to the form, calls the field's `search` method for remote options and displays its create and edit actions:
+If your custom field sends `SelectFieldProps`, [reuse the select renderer](custom-components#reusing-a-built-in-renderer). It binds the selection to the form, calls the field's `search` or `optionsPage` method for remote options and displays its create and edit actions:
 
 ```tsx
 import { builtInRenderers } from '@filament-hq/ui/react'
@@ -181,9 +181,55 @@ export const reviewer = builtInRenderers.select
 
 The renderer converts between a single key and a list of keys when `multiple` changes. Rendering `SelectField` directly handles the control and its actions, but doesn't register that conversion.
 
-For a standalone control, use `Select` with `value` and `onValueChange`, or `defaultValue`. A plain single select is native by default. Set `native={false}` to use the JavaScript control, or enable `searchable`, `search`, `multiple` or HTML labels. `loadingPlaceholder` replaces the skeleton while the control loads. `searchingMessage` applies while a search runs.
+For a standalone control, use `Select` with `value` and `onValueChange`, or `defaultValue`. A plain single select is native by default. Set `native={false}` to use the JavaScript control, or use `searchable`, `multiple`, HTML labels or an `options` callback. `loadingPlaceholder` replaces the chosen option or placeholder while the control loads. `searchingMessage` applies while options load during browsing or searching.
 
 Pass the backend's option `label` and selected `optionLabels` through unchanged. Filament renders strings literally, sanitizes HTML without interactive links, and uses the accompanying plain text for filtering and accessible names. Keep both search results and selected labels restricted to records the user may see.
+
+### Paginating options
+
+For a custom schema field, set `searchesServer` and `searchesPages` to `true`. Its `optionsPage` method receives `{ search, page }` and returns `{ options, hasMore }`. Opening the list or clearing the search requests page `1` with `search: null`.
+
+For a standalone `Select`, pass an `options` callback. Return `{ options, hasMore: true }` to load another page as users scroll or press the arrow keys. Return `{ options, hasMore: false }` on the last page. A plain array supplies a single list. Filament limits that list to `optionsLimit` only when `searchable` is enabled.
+
+Add `searchable` to let users narrow the list. The callback receives `null` when browsing and the search text when filtering. To show a search prompt until the user types, return an empty list for `null`. This example accepts both browsing and searching:
+
+```tsx
+import { Select, type SelectOptionPage } from '@filament-hq/ui/react'
+import { useCallback } from 'react'
+
+export function ProjectPicker({ csrfToken }: { csrfToken: string }) {
+    const options = useCallback(async (search: string | null, page: number, signal: AbortSignal): Promise<SelectOptionPage> => {
+        const response = await fetch('/projects/search', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-CSRF-TOKEN': csrfToken,
+                Accept: 'application/json',
+            },
+            body: JSON.stringify({ search, page }),
+            signal,
+        })
+
+        if (!response.ok) throw new Error('Could not load projects.')
+
+        return response.json()
+    }, [csrfToken])
+
+    return (
+        <Select
+            name="project_id"
+            label="Project"
+            optionsLimit={20}
+            searchable
+            options={options}
+        />
+    )
+}
+```
+
+Changing the `options` callback restarts the list on page one. Use `useCallback()` to keep loaded pages across unrelated renders.
+
+Set the page size on the server to match `optionsLimit` (`50` by default). A group can span pages, so count individual options rather than groups.
 
 ## Reusing a radio group
 
@@ -200,6 +246,12 @@ export const plans: ComponentRenderer<RadioFieldProps> = (props, context) => (
 ```
 
 The [conflict review modal](#reviewing-concurrent-edits) uses the registered `radio` renderer too. If you replace it, keep each option's description visible and bind the choice with `useField()`. The review stores choices separately from the draft.
+
+## Reusing the rule builder
+
+Use `builtInRenderers['rule-builder']` for a table filter that sends `RuleBuilderProps`. Each constraint offers operators with a `schema` and `defaults` for their settings. Custom fields in an operator's schema bind to the local setting name with `useField()`, such as `text`, not the path of the rule. Edits stay local until the user applies the filters.
+
+The field holds `null` when empty. Otherwise its value is a group with `boolean` set to `and` or `or` and a `rules` array. Each item is another group or a rule with a `constraint` name, an `operator` name and any `settings`. An inverse operator uses the `.inverse` suffix, such as `contains.inverse`.
 
 ## Sending changes to the server
 
@@ -237,6 +289,23 @@ Use `form: true` for the enclosing form or pass a form key such as `form: 'conta
 An action with `refreshForm` or a form with `realtime` uses the same queue as the form's writes. Filament keeps pending edits for the next write.
 
 `filament:refreshForm` sends the draft, pending paths and `editBaseline` without running pending update hooks. A successful refresh returns `state`, `schema` and a new `editBaseline`.
+
+### Returning feedback after a form submission
+
+To use the saved record in a redirect, return `actionSuccess` alongside `submitted` and, for a dialog, `completion`. Return a notification about the saved record in `notifications`; the action then skips its own `successNotification` and `successNotificationTitle`. Keep the application's `result` separate:
+
+```json
+{
+    "result": null,
+    "notifications": [{ "title": "Created Acme", "status": "success" }],
+    "submitted": { "state": {}, "schema": [] },
+    "actionSuccess": { "redirectUrl": "/customers/42" }
+}
+```
+
+The redirect overrides the action's `successRedirectUrl`, and Filament keeps the notifications open through the redirect. Filament skips the redirect when repeating the submission or opening a replacement action.
+
+When a submit action sets `resetFormAfterSubmit`, you may return `actionSuccess.preserve` with raw values keyed by opening form state path, such as `{ "country": "GB" }`. These values override the reset defaults and retained fields, but not newer edits. Never return passwords.
 
 ### Reviewing concurrent edits
 

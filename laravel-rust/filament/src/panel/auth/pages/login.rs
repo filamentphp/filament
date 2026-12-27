@@ -80,7 +80,10 @@ async fn authenticate<User: Authenticatable>(
             .with("email", "These credentials do not match our records.")
             .into());
     };
-    auth.login(&user).remember(input.remember).await
+    auth.login(&user)
+        .with_two_factor()
+        .remember(input.remember)
+        .await
 }
 
 #[derive(Deserialize)]

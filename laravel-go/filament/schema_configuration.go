@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+
+	"go.laravel.com/validation"
 )
 
 // Columns sets positive column counts by minimum viewport width: default,
@@ -81,11 +83,15 @@ type wireColumnSpan map[string]any
 // snapshots its configuration, but does not clone the components themselves.
 // The zero Schema is an empty, one-column schema.
 type Schema struct {
-	components  []Component
-	layout      schemaLayout
-	subject     subjectSetting
-	fromState   *bool
-	inlineLabel *bool
+	name               string
+	inputs             map[string][]validation.Rule
+	components         []Component
+	layout             schemaLayout
+	subject            subjectSetting
+	fromState          *bool
+	inlineLabel        *bool
+	lazyLoaded         Prop[bool]
+	loadingPlaceholder Prop[*HTMLString]
 }
 
 // NewSchema returns a one-column schema containing components.
@@ -153,6 +159,28 @@ func (s *Schema) Components[V componentList](components V) *Schema {
 	case []HTMLString:
 		s.components = textComponents(components)
 	}
+
+	return s
+}
+
+// LazyLoaded defers rendering a keyed component's child schema, not its form state.
+func (s *Schema) LazyLoaded[V bool | func(ctx *Context) (bool, error)](condition V) *Schema {
+	s.lazyLoaded = NewProp[bool](condition)
+
+	return s
+}
+
+// LoadingPlaceholder replaces the loading indicator with decorative markup.
+// A callback may return a nil *HTMLString to use the default indicator.
+func (s *Schema) LoadingPlaceholder[V loadingPlaceholderContent](placeholder V) *Schema {
+	s.loadingPlaceholder = loadingPlaceholderSetting(placeholder)
+
+	return s
+}
+
+// WithoutLoadingPlaceholder restores the default loading indicator.
+func (s *Schema) WithoutLoadingPlaceholder() *Schema {
+	s.loadingPlaceholder = Prop[*HTMLString]{}
 
 	return s
 }

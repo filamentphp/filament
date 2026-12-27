@@ -7,6 +7,7 @@ use Filament\Context;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\TextInput;
+use Filament\Notifications\Notification;
 use Illuminate\Auth\Events\PasswordReset;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Model;
@@ -67,7 +68,7 @@ class ResetPassword extends AuthFormPage
             throw ValidationException::withMessages(['email' => 'This password reset link is invalid or has expired.']);
         }
 
-        $this->flashStatus('Your password has been reset.');
+        Notification::make()->title('Your password has been reset.')->success()->send();
     }
 
     protected function getEmailFormComponent(): TextInput

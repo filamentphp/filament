@@ -50,7 +50,10 @@
                                                 }
                                             }
                                         },
-                                        "submitActionLabel": "Save"
+                                        "submitActionLabel": "Save",
+                                        "successNotification": {
+                                            "title": "Saved"
+                                        }
                                     },
                                     "schema": [
                                         {

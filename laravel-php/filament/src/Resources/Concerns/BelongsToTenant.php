@@ -6,6 +6,8 @@ use Filament\Models\TenantOwnership;
 use Filament\Panel;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\MorphTo;
 
 trait BelongsToTenant
 {
@@ -35,6 +37,31 @@ trait BelongsToTenant
     public function getTenantOwnershipRelationshipName(): string
     {
         return $this->tenantOwnershipRelationshipName ?? Panel::fromRequest(request())->getTenantOwnershipRelationshipName($this->getModel());
+    }
+
+    /** @internal */
+    public function getListTenantColumn(Panel $panel): string | false | null
+    {
+        if (! $panel->hasTenancy() || ! $this->isScopedToTenant()) {
+            return null;
+        }
+
+        $model = app($this->getModel());
+        if ($model::class === $panel->getTenantModel()) {
+            return $model->getKeyName();
+        }
+
+        // Observers can run outside a panel request. Supply its default without changing the shared resource.
+        $resource = clone $this;
+        $resource->tenantOwnershipRelationshipName ??= $panel->getTenantOwnershipRelationshipName($model::class);
+        $name = $resource->getTenantOwnershipRelationshipName();
+        $relationship = $model->isRelation($name) ? $model->{$name}() : null;
+
+        if (! $relationship instanceof BelongsTo || $relationship instanceof MorphTo || ($relationship->getRelated()::class !== $panel->getTenantModel()) || ($relationship->getOwnerKeyName() !== $relationship->getRelated()->getKeyName())) {
+            return false;
+        }
+
+        return $relationship->getForeignKeyName();
     }
 
     /** @param Builder<Model> $query */

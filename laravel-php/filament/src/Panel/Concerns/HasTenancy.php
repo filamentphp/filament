@@ -5,9 +5,14 @@ namespace Filament\Panel\Concerns;
 use Closure;
 use Filament\Context;
 use Filament\Http\IdentifyTenant;
+use Filament\Http\MethodController;
+use Filament\Http\PageContinuation;
 use Filament\Models\Contracts\HasDefaultTenant;
 use Filament\Models\Contracts\HasTenants;
 use Filament\Models\TenantOwnership;
+use Filament\Pages\Tenancy\EditTenantProfile;
+use Filament\Pages\Tenancy\RegisterTenant;
+use Filament\Persistence\SaveRejectedException;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
@@ -15,7 +20,10 @@ use Illuminate\Routing\RouteRegistrar;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
+use Inertia\Inertia;
+use Inertia\Response;
 use LogicException;
+use Symfony\Component\HttpFoundation\Response as HttpResponse;
 
 trait HasTenancy
 {
@@ -37,6 +45,138 @@ trait HasTenancy
 
     /** @var list<string> */
     protected array $tenantMiddleware = [];
+
+    /** @var RegisterTenant | class-string<RegisterTenant> | null */
+    protected RegisterTenant | string | null $tenantRegistrationPage = null;
+
+    /** @var EditTenantProfile | class-string<EditTenantProfile> | null */
+    protected EditTenantProfile | string | null $tenantProfilePage = null;
+
+    /** @param RegisterTenant | class-string<RegisterTenant> | null $page */
+    public function tenantRegistration(RegisterTenant | string | null $page): static
+    {
+        $this->tenantRegistrationPage = $page;
+
+        return $this;
+    }
+
+    public function hasTenantRegistration(): bool
+    {
+        return $this->tenantRegistrationPage !== null;
+    }
+
+    public function getTenantRegistrationPage(): ?RegisterTenant
+    {
+        $page = $this->tenantRegistrationPage;
+
+        if (is_string($page)) {
+            $page = app($page, ['panel' => $this]);
+        }
+
+        return $page?->forPanel($this);
+    }
+
+    /** @param EditTenantProfile | class-string<EditTenantProfile> | null $page */
+    public function tenantProfile(EditTenantProfile | string | null $page): static
+    {
+        $this->tenantProfilePage = $page;
+
+        return $this;
+    }
+
+    public function hasTenantProfile(): bool
+    {
+        return $this->tenantProfilePage !== null;
+    }
+
+    public function getTenantProfilePage(): ?EditTenantProfile
+    {
+        $page = $this->tenantProfilePage;
+
+        if (is_string($page)) {
+            $page = app($page, ['panel' => $this]);
+        }
+
+        return $page?->forPanel($this);
+    }
+
+    /** @param array<string, mixed> $parameters */
+    public function getTenantRegistrationUrl(array $parameters = []): ?string
+    {
+        return $this->hasTenantRegistration() ? route("filament.{$this->id}.tenant.registration", $parameters, false) : null;
+    }
+
+    /** @param array<string, mixed> $parameters */
+    public function getTenantProfileUrl(array $parameters = []): ?string
+    {
+        if (! $this->hasTenantProfile()) {
+            return null;
+        }
+
+        $tenant = $parameters['tenant'] ?? request()->attributes->get('filament.tenant');
+        $slug = $this->getTenantSlugAttribute();
+        $parameters['tenant'] = $tenant instanceof Model && $slug !== null ? $tenant->getAttribute($slug) : $tenant;
+
+        return route("filament.{$this->id}.tenant.profile", $parameters, $this->hasTenantDomain());
+    }
+
+    public function getTenantUrl(Model $tenant): string
+    {
+        return $this->tenantPath($tenant, $this->hasTenantDomain());
+    }
+
+    /** @param array<string, bool> $slugs */
+    protected function validateTenantPages(array &$slugs): void
+    {
+        foreach ([$this->getTenantRegistrationPage(), $this->getTenantProfilePage()] as $page) {
+            if ($page === null) {
+                continue;
+            }
+
+            if (! $this->hasTenancy()) {
+                throw new LogicException("Panel [{$this->id}] needs `tenant()` to use tenant pages.");
+            }
+
+            $slug = $page->getSlug();
+            $separateProfile = $page instanceof EditTenantProfile && ! $this->hasTenantDomain() && $slug === $this->getProfilePage()?->getSlug();
+
+            if (isset($slugs[$slug]) && ! $separateProfile) {
+                throw new LogicException("Panel [{$this->id}] has more than one page with the slug [{$slug}].");
+            }
+
+            $slugs[$slug] = true;
+            $page->validate();
+        }
+    }
+
+    /** @internal */
+    public function tenantForm(Request $request): Response | HttpResponse
+    {
+        $registration = $request->routeIs("filament.{$this->id}.tenant.registration");
+        $page = ($registration ? $this->getTenantRegistrationPage() : $this->getTenantProfilePage()) ?? abort(404);
+        $url = PageContinuation::url($request, $page instanceof EditTenantProfile ? $page->getTenant() : null);
+        $page->getViewAuthorizationResponse()->authorize();
+
+        if (! $request->isMethod('POST')) {
+            return $this->renderPage($request, $page, $url, $this->getProps($page->isSimple() ? null : $page));
+        }
+
+        try {
+            if ($response = app(MethodController::class)->handle($request, $page, 'form')) {
+                return $response;
+            }
+        } catch (SaveRejectedException) {
+            abort(403);
+        }
+
+        $redirect = $page->getRedirectUrl() ?? $url;
+
+        if ($this->hasTenantDomain() && ! str_starts_with($redirect, '/') && ! str_starts_with($redirect, $request->getSchemeAndHttpHost() . '/')) {
+            return Inertia::location($redirect);
+        }
+
+        return redirect($redirect);
+    }
 
     /** @param class-string<Model> | null $model */
     public function tenant(?string $model, ?string $slugAttribute = null, ?string $ownershipRelationship = null): static
@@ -246,7 +386,7 @@ trait HasTenancy
     }
 
     /** @internal */
-    public function identifyTenant(Request $request): Model
+    public function identifyTenant(Request $request): ?Model
     {
         $user = $request->user();
 
@@ -261,6 +401,10 @@ trait HasTenancy
 
             $tenant = $user instanceof HasDefaultTenant ? $user->getDefaultTenant($this) : null;
             $tenant ??= Arr::first($user->getTenants($this));
+
+            if ($tenant === null) {
+                return null;
+            }
         } elseif (is_string($key)) {
             $tenant = $this->getTenant($key);
         } else {

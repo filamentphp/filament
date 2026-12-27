@@ -5,6 +5,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/acme/billing"
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/schemas"
@@ -16,11 +17,12 @@ import (
 	"app/models"
 )
 
-func Panel(documents *filament.Upload, projectsPage *filament.Page) *filament.Panel {
-	projectResource := projects()
+func Panel(documents *filament.Upload, projectsPage *filament.Page, projectResource *filament.Resource[models.Project]) *filament.Panel {
+	productResource := products()
 
 	return filament.NewPanel("admin").
 		BrandName("Admin").
+		DatabaseNotifications(true).
 		Login[models.User]().
 		CanAccessPanel(func(user *models.User) bool { return user.IsAdmin }).
 		Profile().
@@ -31,17 +33,23 @@ func Panel(documents *filament.Upload, projectsPage *filament.Page) *filament.Pa
 		ViteTheme("resources/css/filament/admin/theme.css").
 		NavigationGroups(filament.NewNavigationGroup("Settings").Icon(filament.HeroiconOutlinedCog6Tooth)).
 		Middleware(web.MiddlewareFunc(withProjectSelection)).
-		Resources(projectResource).
+		Resources(projectResource, productResource).
+		Plugin(billing.New().Currency("GBP")).
 		Pages(
 			pages.Dashboard().
 				NavigationIcon(filament.HeroiconOutlinedHome).
 				ActiveNavigationIcon(filament.HeroiconHome).
 				Subheading("Your workspace at a glance."),
 			pages.Sections(),
+			pages.Callouts(),
 			pages.EmptyStates(),
+			pages.Icons(),
 			pages.Contact(),
 			pages.Publishing(),
 			pages.Teams(),
+			pages.Discussions(),
+			pages.CollaborationCenter(),
+			pages.Products(productResource),
 			projectsPage,
 			pages.Tables(projectResource),
 			pages.FileUploads(documents),
@@ -62,7 +70,7 @@ func withProjectSelection(request *web.Request, next web.Next) *web.Response {
 	return next(request.WithContext(context.WithValue(request.Context(), projectSelectionKey{}, selection)))
 }
 
-func projects() *filament.Resource[models.Project] {
+func ProjectResource() *filament.Resource[models.Project] {
 	return filament.NewResource[models.Project]().
 		ModifyQueryUsing(func(ctx context.Context, query *model.Builder[models.Project]) *model.Builder[models.Project] {
 			selection, _ := ctx.Value(projectSelectionKey{}).(projectSelection)

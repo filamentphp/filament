@@ -1,14 +1,39 @@
+#[cfg(feature = "database")]
+use std::any::TypeId;
 use std::sync::Arc;
 
 use serde_json::{Value, json};
 
+use super::key_value_entry::KeyValueSettings;
 use super::text_entry::{DateFormat, TextSettings};
 use super::{Presentation, subject_value};
 use crate::actions::Action;
 use crate::expression::Node;
+#[cfg(feature = "database")]
+use crate::forms::BoxFuture;
 use crate::props::{Prop, Props, browser_number, non_empty};
+use crate::resources::{AttributeName, IntoRequirements};
 use crate::schemas::{Component, ComponentProps, ComponentSchema, CustomComponent, NodeProps};
-use crate::{Alignment, Context};
+#[cfg(feature = "database")]
+use crate::subject::Instance;
+use crate::subject::Scope;
+use crate::support::state::LazyLoadedStateGroup;
+use crate::{Alignment, Attribute, Attributes, Context};
+
+#[cfg(feature = "database")]
+pub(crate) trait ReadDisplay: Send + Sync {
+    fn read<'a>(
+        &'a self,
+        context: &'a Context,
+        names: Option<&'a [AttributeName<&'a str>]>,
+    ) -> BoxFuture<'a, Value>;
+
+    /// The record's type and the record, for access checks. It never reaches the browser.
+    fn record<'a>(&'a self, context: &'a Context) -> BoxFuture<'a, (TypeId, Instance)>;
+}
+
+#[cfg(feature = "database")]
+pub(crate) struct DisplaySubject(pub(crate) Box<dyn ReadDisplay>);
 
 /// Adds a labelled, read-only value to a custom component. For plain text, use
 /// [`TextEntry`](super::TextEntry).
@@ -36,6 +61,7 @@ impl Entry {
             settings: Settings {
                 presentation: Presentation::new(path.into()),
                 state: State::Inherited,
+                requirements: None,
                 default: Prop::fixed(Value::Null),
                 alignment: Alignment::Start.into(),
                 tooltip: Prop::fixed(String::new()),
@@ -45,6 +71,10 @@ impl Entry {
                 open_url_in_new_tab: false.into(),
                 tooltip_date: None,
                 text: None,
+                key_value: None,
+                lazy_loaded_state: None,
+                lazy_loaded_state_group: None,
+                lazy_loaded_state_key: None,
             },
         }
     }
@@ -69,6 +99,20 @@ impl Entry {
         self.with_state(State::Setting(state.into()))
     }
 
+    /// Selects the readable attributes for this calculation's display subject.
+    #[must_use]
+    pub fn requires<Kind>(mut self, names: impl IntoRequirements<Kind>) -> Self {
+        self.settings.requirements = Some(names.requirements());
+        self
+    }
+
+    /// Restores the default subject selection.
+    #[must_use]
+    pub fn without_requires(mut self) -> Self {
+        self.settings.requirements = None;
+        self
+    }
+
     pub(super) fn with_state(mut self, state: State) -> Self {
         self.settings.state = state;
         self
@@ -84,15 +128,70 @@ impl Entry {
 
     /// Calculates the entry's state, including its default, in the caller's scope without rendering.
     /// Each call evaluates the projection anew. It doesn't bind a subject or check visibility.
+    /// Lazy-loaded state is `null`.
     ///
     /// # Errors
     ///
     /// Returns any callback error, or an error if the state isn't a scalar or null, or for a
     /// text entry, a list of them.
     pub async fn resolve_state(&self, context: &Context) -> laravel::Result<Value> {
+        if let Some(condition) = self.settings.lazy_condition()
+            && condition.resolve(context).await?
+        {
+            return Ok(Value::Null);
+        }
         let mut context = context.clone();
         context.entry_state = None;
-        Ok(self.settings.resolve_state(&context).await?.state)
+        Ok(self.settings.resolve_state(&mut context).await?.state)
+    }
+
+    /// Defers the entry's state until it enters the viewport, showing its label while it
+    /// loads: a flag or a callback. `false` restores eager state, removing any group and
+    /// result key.
+    #[must_use]
+    pub fn lazy_loaded_state(mut self, condition: impl Into<Prop<bool>>) -> Self {
+        let condition = condition.into();
+        if condition.value() == Some(&false) {
+            self.settings.lazy_loaded_state = None;
+            self.settings.lazy_loaded_state_group = None;
+            self.settings.lazy_loaded_state_key = None;
+        } else {
+            self.settings.lazy_loaded_state = Some(condition);
+        }
+        self
+    }
+
+    /// Loads the entry's state with the other members of `group` on the page, in one call of
+    /// its [`state()`](LazyLoadedStateGroup::state) callback. The state is lazy-loaded unless
+    /// [`lazy_loaded_state()`](Self::lazy_loaded_state) sets a condition.
+    #[must_use]
+    pub fn lazy_loaded_state_group(mut self, group: LazyLoadedStateGroup) -> Self {
+        self.settings.lazy_loaded_state_group = Some(group);
+        self
+    }
+
+    /// Removes the group, so the entry's state loads on its own, or eagerly without a
+    /// [`lazy_loaded_state()`](Self::lazy_loaded_state) condition.
+    #[must_use]
+    pub fn without_lazy_loaded_state_group(mut self) -> Self {
+        self.settings.lazy_loaded_state_group = None;
+        self
+    }
+
+    /// Sets the key of the entry's state in its group's results, by default its name: text or
+    /// a callback, such as one returning the record's ID for an entry in each item of a
+    /// collection.
+    #[must_use]
+    pub fn lazy_loaded_state_key(mut self, key: impl Into<Prop<String>>) -> Self {
+        self.settings.lazy_loaded_state_key = Some(key.into());
+        self
+    }
+
+    /// Restores the entry's name as its result key.
+    #[must_use]
+    pub fn without_lazy_loaded_state_key(mut self) -> Self {
+        self.settings.lazy_loaded_state_key = None;
+        self
     }
 
     /// Sets the label. Blank text falls back to the last path segment as a field label.
@@ -100,6 +199,28 @@ impl Entry {
     pub fn label(mut self, label: impl Into<Prop<String>>) -> Self {
         self.settings.presentation.label(label.into());
         self
+    }
+
+    /// Adds the entry settings to a custom component as [`Entry::custom`] does, selecting the
+    /// field name of the attribute that `case` describes, with the attribute's label.
+    ///
+    /// # Panics
+    ///
+    /// Panics if any segment of the name or the generated label is blank.
+    #[must_use]
+    pub fn custom_from_attribute(case: impl Attributes, component: CustomComponent) -> Self {
+        let attribute = Arc::new(case.attribute());
+        let mut entry = Self::custom(attribute.name(), component);
+        super::authorize_view(&mut entry.component, &attribute);
+        entry.settings.presentation.apply_attribute(attribute);
+        entry
+    }
+
+    /// The attribute definition [`Entry::custom_from_attribute`] built the entry from, or
+    /// `None` for an entry built with a path.
+    #[must_use]
+    pub fn attribute_case(&self) -> Option<&Attribute> {
+        self.settings.presentation.attribute_case.as_deref()
     }
 
     /// Sets the hint shown instead of a null value, without changing the value.
@@ -225,6 +346,10 @@ impl Entry {
         self
     }
 
+    pub(super) fn key_value_mut(&mut self) -> &mut KeyValueSettings {
+        Arc::make_mut(self.settings.key_value.get_or_insert_default())
+    }
+
     pub(super) fn text_mut(&mut self) -> &mut TextSettings {
         Arc::make_mut(self.settings.text.get_or_insert_default())
     }
@@ -250,6 +375,7 @@ impl Entry {
             && settings.url.is_local()
             && settings.open_url_in_new_tab.is_local()
             && settings.tooltip_date.is_none()
+            && settings.lazy_condition().is_none()
             && settings
                 .text
                 .as_ref()
@@ -261,19 +387,27 @@ impl Entry {
 impl From<Entry> for Component {
     fn from(mut entry: Entry) -> Self {
         let mut component = entry.component;
-        let presentation = &entry.settings.presentation;
+        let action = entry.settings.action.take();
+        let settings = Arc::new(entry.settings);
+        component.lazy_loaded_state = settings.lazy_condition().map(|condition| {
+            Arc::new(LazyLoadedState {
+                condition,
+                settings: Arc::clone(&settings),
+            })
+        });
+        super::infer_key(&mut component, &settings.presentation.path);
+        let presentation = &settings.presentation;
         let key = component.key.as_deref();
         let hint = presentation
             .hint
             .actions_slot(presentation.slot_key(key, "hintActions"));
-        let action = entry.settings.action.take().map(|action| {
+        let action = action.map(|action| {
             CustomComponent::new("slot", json!({ "slot": "action" }))
                 .key(presentation.slot_key(key, "action"))
                 .schema([*action])
                 .into()
         });
         component.slots.extend(hint.into_iter().chain(action));
-        let settings = Arc::new(entry.settings);
         let extra = component.props;
         component.props = NodeProps::render(move |mut context| {
             let settings = Arc::clone(&settings);
@@ -378,6 +512,27 @@ macro_rules! entry_builders {
             open_url_in_new_tab: bool,
         );
         impl $type {
+            /// Selects the readable attributes for this calculation's display subject.
+            #[must_use]
+            pub fn requires<Kind>(mut self, names: impl $crate::resources::IntoRequirements<Kind>) -> Self {
+                self.component = self.component.requires(names);
+                self
+            }
+
+            /// Restores the default subject selection.
+            #[must_use]
+            pub fn without_requires(mut self) -> Self {
+                self.component = self.component.without_requires();
+                self
+            }
+
+            /// The attribute definition `from_attribute()` built the entry from, or `None`
+            /// for an entry built with a path.
+            #[must_use]
+            pub fn attribute_case(&self) -> Option<&$crate::Attribute> {
+                self.component.attribute_case()
+            }
+
             /// Adds an action beside the hint, or a closure that works it out. Each call adds
             /// another.
             #[must_use]
@@ -393,6 +548,44 @@ macro_rules! entry_builders {
                 actions: impl Into<$crate::schemas::ComponentSchema<Kind>>,
             ) -> Self {
                 self.component = self.component.hint_actions(actions);
+                self
+            }
+
+            /// Defers the entry's state until it enters the viewport: a flag or a callback.
+            /// `false` restores eager state, removing any group and result key.
+            #[must_use]
+            pub fn lazy_loaded_state(mut self, condition: impl Into<$crate::props::Prop<bool>>) -> Self {
+                self.component = self.component.lazy_loaded_state(condition);
+                self
+            }
+
+            /// Loads the entry's state with the other members of the group, lazily unless
+            /// `lazy_loaded_state()` sets a condition.
+            #[must_use]
+            pub fn lazy_loaded_state_group(mut self, group: $crate::support::state::LazyLoadedStateGroup) -> Self {
+                self.component = self.component.lazy_loaded_state_group(group);
+                self
+            }
+
+            /// Sets the key of the entry's state in its group's results, by default its name.
+            #[must_use]
+            pub fn lazy_loaded_state_key(mut self, key: impl Into<$crate::props::Prop<String>>) -> Self {
+                self.component = self.component.lazy_loaded_state_key(key);
+                self
+            }
+
+            /// Removes the group, so the state loads on its own, or eagerly without a
+            /// `lazy_loaded_state()` condition.
+            #[must_use]
+            pub fn without_lazy_loaded_state_group(mut self) -> Self {
+                self.component = self.component.without_lazy_loaded_state_group();
+                self
+            }
+
+            /// Restores the entry's name as its result key.
+            #[must_use]
+            pub fn without_lazy_loaded_state_key(mut self) -> Self {
+                self.component = self.component.without_lazy_loaded_state_key();
                 self
             }
 
@@ -433,7 +626,8 @@ macro_rules! entry_builders {
                 self
             }
 
-            /// Calculates the entry's state in the caller's scope without rendering or checking visibility.
+            /// Calculates the entry's state in the caller's scope without rendering or checking
+            /// visibility. Lazy-loaded state is `null`.
             ///
             /// # Errors
             ///
@@ -553,6 +747,7 @@ pub(super) enum State {
 pub(super) struct Settings {
     presentation: Presentation,
     state: State,
+    requirements: Option<Prop<Vec<AttributeName>>>,
     default: Prop<Value>,
     alignment: Prop<Alignment>,
     pub(super) tooltip: Prop<String>,
@@ -564,14 +759,78 @@ pub(super) struct Settings {
     pub(super) url: Prop<String>,
     pub(super) open_url_in_new_tab: Prop<bool>,
     text: Option<Arc<TextSettings>>,
+    key_value: Option<Arc<KeyValueSettings>>,
+    lazy_loaded_state: Option<Prop<bool>>,
+    lazy_loaded_state_group: Option<LazyLoadedStateGroup>,
+    lazy_loaded_state_key: Option<Prop<String>>,
 }
 
 impl Settings {
-    async fn resolve_state(&self, context: &Context) -> laravel::Result<ResolvedState> {
+    /// Whether the state is lazy-loaded, which a group implies without a condition.
+    fn lazy_condition(&self) -> Option<Prop<bool>> {
+        self.lazy_loaded_state.clone().or_else(|| {
+            self.lazy_loaded_state_group
+                .as_ref()
+                .map(|_| Prop::fixed(true))
+        })
+    }
+
+    #[cfg(feature = "database")]
+    async fn display_context(
+        &self,
+        source: &State,
+        context: &Context,
+    ) -> laravel::Result<Option<Context>> {
+        let Some(subject) = context
+            .subject_instance()
+            .and_then(|subject| subject.downcast::<DisplaySubject>().ok())
+        else {
+            return Ok(None);
+        };
+        let mut names = match &self.requirements {
+            Some(requirements) => Some(requirements.resolve(context).await?),
+            None if matches!(source, State::Setting(state) if !state.is_local()) => None,
+            None => Some(Vec::new()),
+        };
+        let path;
+        if matches!(source, State::Inherited) && !context.entry_scope.from_state {
+            let field = &self.presentation.path;
+            path = context
+                .entry_scope
+                .subject_path
+                .as_ref()
+                .map_or_else(|| field.clone(), |prefix| format!("{prefix}.{field}"));
+            names.get_or_insert_default().push(path.as_str().into());
+        }
+        let value = match names.as_deref() {
+            Some([]) => json!({}),
+            selection => subject.0.read(context, selection).await?,
+        };
+        Ok(Some(context.clone().with_fresh_record(value)))
+    }
+
+    async fn resolve_state(&self, context: &mut Context) -> laravel::Result<ResolvedState> {
+        self.resolve_state_from(&self.state, context, true).await
+    }
+
+    /// Resolves `source` in `context`, first reading the display subject's attributes the
+    /// entry uses when `reads_display`.
+    async fn resolve_state_from(
+        &self,
+        source: &State,
+        context: &mut Context,
+        reads_display: bool,
+    ) -> laravel::Result<ResolvedState> {
+        #[cfg(feature = "database")]
+        if reads_display && let Some(display) = self.display_context(source, context).await? {
+            *context = display;
+        }
+        #[cfg(not(feature = "database"))]
+        let _ = reads_display;
         let path = &self.presentation.path;
-        let (mut state, state_path) = if let State::Setting(state) = &self.state {
+        let (mut state, state_path) = if let State::Setting(state) = source {
             (state.resolve(context).await?, None)
-        } else if let State::Invalid(problem) = self.state {
+        } else if let State::Invalid(problem) = *source {
             return Err(laravel::Error::msg(problem));
         } else if context.entry_scope.from_state {
             let source = context.entry_state_at(path);
@@ -607,7 +866,7 @@ impl Settings {
                 state = Value::Null;
             }
         }
-        if self.text.is_none() {
+        if self.text.is_none() && self.key_value.is_none() {
             ensure_scalar(&state)?;
         }
 
@@ -619,21 +878,23 @@ impl Settings {
     }
 
     async fn normalize(&self, state: Value, context: &Context) -> laravel::Result<Value> {
-        match &self.text {
-            Some(text) => text.normalize(state, context).await,
-            None => Ok(state),
+        match (&self.text, &self.key_value) {
+            (Some(text), _) => text.normalize(state, context).await,
+            (None, Some(_)) => KeyValueSettings::normalize(state),
+            (None, None) => Ok(state),
         }
     }
 
     fn state_expression(
         &self,
+        source: &State,
         container: &[String],
         state_path: Option<String>,
         used_default: bool,
     ) -> Option<(Node, Node)> {
         let source = if let Some(path) = state_path {
             Node::State(path)
-        } else if let State::Setting(state) = &self.state
+        } else if let State::Setting(state) = source
             && let Some(expression) = state.expression_node_at(container)
         {
             expression
@@ -651,11 +912,20 @@ impl Settings {
     }
 
     async fn props(&self, context: &mut Context) -> laravel::Result<Props> {
+        // A group's state replaces the entry's own, keeping its formatting and default, and
+        // the record it was worked out for replaces the display subject.
+        let loaded = context.lazy_loaded_state.take().map(|loaded| {
+            context.subject.clone_from(&loaded.1);
+            State::Setting(Prop::fixed(loaded.0.clone()))
+        });
+        let source = loaded.as_ref().unwrap_or(&self.state);
         let ResolvedState {
             state,
             state_path,
             used_default,
-        } = self.resolve_state(context).await?;
+        } = self
+            .resolve_state_from(source, context, loaded.is_none())
+            .await?;
         let mut props = Props::new();
         props
             .values
@@ -664,13 +934,14 @@ impl Settings {
         context.entry_state = Some(Arc::clone(&state));
 
         // Text formatted on the server can't follow the state in the browser.
-        let displays_state = self
-            .text
-            .as_ref()
-            .is_none_or(|text| text.can_display_state_in_browser());
+        let displays_state = self.key_value.is_none()
+            && self
+                .text
+                .as_ref()
+                .is_none_or(|text| text.can_display_state_in_browser());
         if displays_state
             && let Some((mut source, mut fallback)) =
-                self.state_expression(context.container_levels(), state_path, used_default)
+                self.state_expression(source, context.container_levels(), state_path, used_default)
         {
             normalize_results(&mut source)?;
             normalize_results(&mut fallback)?;
@@ -694,14 +965,146 @@ impl Settings {
         if let Some(text) = &self.text {
             return text.props(props, context, &state, self).await;
         }
-        props
+        let props = props
             .prop_map("tooltip", &self.tooltip, context, non_empty)
             .await?
             .prop_map("url", &self.url, context, non_empty)
             .await?
             .prop("openUrlInNewTab", &self.open_url_in_new_tab, context)
-            .await
+            .await?;
+        match &self.key_value {
+            Some(key_value) => key_value.props(props, context, &state).await,
+            None => Ok(props),
+        }
     }
+}
+
+/// An entry's lazy-loaded state settings, as the schema tree reads them.
+#[derive(Debug)]
+pub(crate) struct LazyLoadedState {
+    pub(crate) condition: Prop<bool>,
+    settings: Arc<Settings>,
+}
+
+impl LazyLoadedState {
+    pub(crate) fn group(&self) -> Option<&LazyLoadedStateGroup> {
+        self.settings.lazy_loaded_state_group.as_ref()
+    }
+
+    /// The key of the entry's state in its group's results.
+    pub(crate) async fn result_key(&self, context: &Context) -> laravel::Result<String> {
+        match &self.settings.lazy_loaded_state_key {
+            Some(key) => key.resolve(context).await,
+            None => Ok(self.settings.presentation.path.clone()),
+        }
+    }
+
+    /// The label the entry keeps while its state loads.
+    pub(crate) async fn label(&self, context: &Context) -> laravel::Result<Value> {
+        self.settings.presentation.label_props(context).await
+    }
+
+    /// The context the entry's condition, label, group name and result key read: with a
+    /// display subject and any of them a callback, the attributes it `requires()`, and never
+    /// the deferred value. Fixed settings read nothing.
+    pub(crate) async fn metadata(&self, context: &Context) -> laravel::Result<Context> {
+        #[cfg(feature = "database")]
+        if self.has_callbacks()
+            && let Some(subject) = display_subject(context)
+        {
+            let value = match &self.settings.requirements {
+                Some(requirements) => {
+                    let names = requirements.resolve(context).await?;
+                    if names.is_empty() {
+                        json!({})
+                    } else {
+                        subject.0.read(context, Some(names.as_slice())).await?
+                    }
+                }
+                None => json!({}),
+            };
+            return Ok(context.clone().with_fresh_record(value));
+        }
+        Ok(context.clone())
+    }
+
+    /// The context the group's callback reads the entry's record from, and that formats its
+    /// value: the attributes it `requires()` of a display subject, or all those the user may
+    /// view. `metadata` is the context from [`Self::metadata`].
+    pub(crate) async fn record(
+        &self,
+        context: &Context,
+        metadata: &Context,
+    ) -> laravel::Result<Context> {
+        #[cfg(feature = "database")]
+        if let Some(subject) = display_subject(context) {
+            let value = match &self.settings.requirements {
+                // The metadata already holds the required attributes.
+                Some(_) if self.has_callbacks() => return Ok(metadata.clone()),
+                Some(requirements) => {
+                    let names = requirements.resolve(context).await?;
+                    if names.is_empty() {
+                        json!({})
+                    } else {
+                        subject.0.read(context, Some(names.as_slice())).await?
+                    }
+                }
+                None => subject.0.read(context, None).await?,
+            };
+            return Ok(context.clone().with_fresh_record(value));
+        }
+        let _ = metadata;
+        Ok(context.clone())
+    }
+
+    /// Whether any setting [`Self::metadata`] serves is a callback.
+    #[cfg(feature = "database")]
+    fn has_callbacks(&self) -> bool {
+        let settings = &self.settings;
+        let presentation = &settings.presentation;
+        !self.condition.is_local()
+            || !presentation.label.is_local()
+            || !presentation.hidden_label.is_local()
+            || presentation
+                .inline_label
+                .as_ref()
+                .is_some_and(|inline| !inline.is_local())
+            || settings
+                .lazy_loaded_state_group
+                .as_ref()
+                .is_some_and(LazyLoadedStateGroup::has_dynamic_name)
+            || settings
+                .lazy_loaded_state_key
+                .as_ref()
+                .is_some_and(|key| !key.is_local())
+    }
+
+    pub(crate) fn problems(&self) -> Vec<String> {
+        let mut problems = Vec::new();
+        if self.condition.is_expression() {
+            problems.push("lazy_loaded_state() does not accept an expression".to_owned());
+        }
+        if self
+            .settings
+            .lazy_loaded_state_key
+            .as_ref()
+            .is_some_and(Prop::is_expression)
+        {
+            problems.push("lazy_loaded_state_key() does not accept an expression".to_owned());
+        }
+        problems
+    }
+}
+
+/// The value a lazy-loaded state group worked out for an entry, with the subject scope of the
+/// record it was worked out for.
+pub(crate) type LoadedState = (Value, Option<Arc<Scope>>);
+
+#[cfg(feature = "database")]
+fn display_subject(context: &Context) -> Option<Arc<DisplaySubject>> {
+    context
+        .subject_instance()
+        .and_then(|subject| subject.downcast::<DisplaySubject>().ok())
 }
 
 struct ResolvedState {

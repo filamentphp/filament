@@ -17,10 +17,7 @@ class EmailVerificationPrompt extends BaseEmailVerificationPrompt
                 ->maxWidth(Width::Medium)
                 ->schema([
                     $this->getHeaderComponent(),
-                    Section::make()->schema([
-                        $this->resendNotificationAction(),
-                        $this->getStatusComponent(),
-                    ]),
+                    Section::make()->schema([$this->resendNotificationAction()]),
                 ]),
         ]);
     }

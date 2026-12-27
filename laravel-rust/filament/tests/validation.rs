@@ -676,8 +676,7 @@ async fn validated_false_skips_validation_of_a_field_left_out_of_the_submission(
 #[laravel::test]
 async fn scalar_fields_exclude_their_slot_fields_even_at_sibling_paths() {
     let submitted = Submitted::default();
-    let app = common::form_app(
-        submitted.form().schema([
+    let app = common::form_app(submitted.form().schema(vec![
             TextInput::new("locked")
                 .disabled(true)
                 .after_label(TextInput::new("code").submitted_when_disabled(true)),
@@ -689,8 +688,7 @@ async fn scalar_fields_exclude_their_slot_fields_even_at_sibling_paths() {
                 .validated(false)
                 .below_content(TextInput::new("required").required(true)),
             TextInput::new("name"),
-        ]),
-    );
+        ]));
 
     app.post(METHODS)
         .json(common::submit(json!({

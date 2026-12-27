@@ -683,7 +683,7 @@ it('does not apply an unsafe view when restoring via `fromArray()`', function ()
 
 it('can accumulate safe views across multiple calls to `safeViews()`', function (): void {
     Notification::configureUsing(
-        static fn (Notification $notification) => $notification
+        static fn (Notification $notification): Notification => $notification
             ->safeViews('notifications::first')
             ->safeViews(['notifications::second']),
         during: static function (): void {

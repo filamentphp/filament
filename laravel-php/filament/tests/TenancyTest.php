@@ -4,26 +4,46 @@ namespace Filament\Tests\Tenancy;
 
 use Closure;
 use Filament\Actions\Action;
+use Filament\Actions\Approval;
+use Filament\Actions\Approvals;
+use Filament\Actions\DeleteAction;
 use Filament\Context;
+use Filament\Facades\FilamentHistory;
+use Filament\Facades\FilamentRealtime;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Repeater;
+use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
+use Filament\History;
+use Filament\History\Tracking;
 use Filament\Models\Contracts\HasDefaultTenant;
 use Filament\Models\Contracts\HasTenants;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Persistence\ModelPersistence;
 use Filament\Persistence\Operation;
+use Filament\QueryBuilder\Constraints\Operators\Operator;
+use Filament\QueryBuilder\Constraints\TextConstraint;
 use Filament\Resources\Api;
+use Filament\Resources\Attribute;
+use Filament\Resources\Filters\Filter;
+use Filament\Resources\Filters\QueryBuilder;
+use Filament\Resources\Pages\ListRecords;
+use Filament\Resources\Pages\Page as ResourcePage;
 use Filament\Resources\Record;
 use Filament\Resources\RecordList;
 use Filament\Resources\Resource;
+use Filament\Schemas\Components\Presence;
 use Filament\Schemas\Components\Text;
+use Filament\Schemas\Components\Timeline;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Enums\PaginationMode;
 use Filament\Tables\Table;
 use Filament\Upload;
+use Illuminate\Broadcasting\Broadcasters\NullBroadcaster;
 use Illuminate\Container\Attributes\RouteParameter;
+use Illuminate\Contracts\Broadcasting\Broadcaster;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
@@ -45,6 +65,14 @@ class Organization extends Model
     public function projects(): HasMany
     {
         return $this->hasMany(Project::class);
+    }
+}
+
+class SponsoredProjectResource extends Resource
+{
+    public function getTenantOwnershipRelationshipName(): string
+    {
+        return 'sponsor';
     }
 }
 
@@ -70,6 +98,16 @@ class Project extends Model
     public function organizations(): BelongsToMany
     {
         return $this->belongsToMany(Organization::class);
+    }
+}
+
+class Assignment extends Model
+{
+    public $timestamps = false;
+
+    public function project(): BelongsTo
+    {
+        return $this->belongsTo(Project::class);
     }
 }
 
@@ -116,6 +154,327 @@ beforeEach(function (): void {
     $this->actingAs($this->member);
 });
 
+it('switches only to accessible tenants and preserves the resource index without carrying the record', function (): void {
+    $cases = json_decode(file_get_contents(__DIR__ . '/../../../conformance/tenant-menu.json'), true, flags: JSON_THROW_ON_ERROR);
+    DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer)');
+    DB::table('projects')->insert($this->tenancy['projects']);
+    $member = new class extends Member
+    {
+        public function getTenants(Panel $panel): array
+        {
+            return Organization::all()->all();
+        }
+    };
+    $member->id = 7;
+    $this->actingAs($member);
+    Panel::make('app')
+        ->tenant(Organization::class, 'slug')
+        ->resources([Resource::make(Project::class)
+            ->table(Table::make()->columns([TextColumn::make('sponsor_id')]))
+            ->pages(['index' => ListRecords::route('/list'), 'history' => ResourcePage::route('/{record}/history')])])
+        ->searchableTenantMenu(static fn (): bool => true)
+        ->tenantMenuItems([
+            [
+                Action::make('terms')->url('/terms')->sort(2),
+                Action::make('hidden')->url('/hidden')->hidden(static fn (): bool => true),
+                Action::make('help')->url('/help'),
+            ],
+            [Action::make('settings')->url('/settings')->sort(static fn (): int => -1)],
+        ])
+        ->tenantMenuItems([Action::make('lock')->url('/lock')->postToUrl()])
+        ->register();
+
+    foreach ($cases['visits'] as $visit) {
+        $menu = $this->get($visit['path'], ['X-Inertia' => 'true'])->assertOk()->json('props.panel.tenantMenu');
+        expect($menu['current'])->toBe(['name' => $visit['current']])
+            ->and($menu['tenants'])->toBe([['name' => $visit['other'], 'url' => $visit['url']]])
+            ->and($menu['searchable'])->toBeTrue()
+            ->and(array_column($menu['before'], 'key'))->toBe($cases['before'])
+            ->and(array_map(static fn (array $group): array => array_column($group, 'key'), $menu['groups']))->toBe($cases['groups']);
+    }
+
+    $this->get('/app/north/projects/11/history?tab=notes', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.panel.tenantMenu.tenants.0.url', '/app/south/projects/list');
+});
+
+it('keeps menu, switching and automatic search independent', function (): void {
+    foreach (range(4, 11) as $id) {
+        DB::table('organizations')->insert(['id' => $id, 'slug' => "team-{$id}"]);
+    }
+    $this->member->memberships = range(1, 11);
+    $panel = Panel::make('app')->tenant(Organization::class, 'slug')->searchableTenantMenu(false)->searchableTenantMenu(null);
+    $panel->register();
+    $visit = fn () => $this->get('/app/north/dashboard', ['X-Inertia' => 'true'])->assertOk();
+    $visit()->assertJsonPath('props.panel.tenantMenu.searchable', true);
+    $panel->searchableTenantMenu(static fn (): ?bool => null);
+    $visit()->assertJsonPath('props.panel.tenantMenu.searchable', true);
+    array_pop($this->member->memberships);
+    $visit()->assertJsonPath('props.panel.tenantMenu.searchable', false);
+    $panel->tenantSwitcher(static fn (): bool => false);
+    $visit()->assertJsonPath('props.panel.tenantMenu.tenants', [])->assertJsonPath('props.panel.tenantMenu.current.name', 'north');
+    $panel->tenantMenu(false);
+    $visit()->assertJsonMissingPath('props.panel.tenantMenu');
+});
+
+it('binds a table cursor to the current tenant even for a member of both tenants', function (): void {
+    DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer)');
+    DB::table('projects')->insert($this->tenancy['projects']);
+    $projects = Resource::make(Project::class)->table(Table::make()->columns([TextColumn::make('sponsor_id')])
+        ->paginated([1])->paginationMode(PaginationMode::Cursor));
+    Panel::make('app')->tenant(Organization::class, 'slug')->resources([$projects])
+        ->pages([Page::make('projects')->content([$projects->getTable()])])->register();
+
+    $north = $this->get('/app/north/projects', ['X-Inertia' => 'true'])->assertOk()->json('props.page');
+    $read = ['component' => 'projects', 'method' => 'getRecords', 'arguments' => ['cursor' => $north['schema'][0]['props']['nextCursor']]];
+    $this->postJson($north['methodsUrl'], $read)->assertOk()->assertJsonPath('result.records.0.key', '13');
+    $south = $this->get('/app/south/projects', ['X-Inertia' => 'true'])->assertOk()->json('props.page');
+    $this->postJson($south['methodsUrl'], $read)->assertUnprocessable()->assertJsonValidationErrors('arguments.cursor');
+});
+
+it('binds presence to the current tenant even for a member of both tenants', function (): void {
+    config(['auth.providers.users.model' => Member::class]);
+    DB::statement('create table members (id integer primary key, name text)');
+    DB::table('members')->insert(['id' => 7, 'name' => 'Ada']);
+    Panel::make('app')->login()->canAccessPanel(true)->tenant(Organization::class, 'slug')->pages([
+        Page::make('settings')->content([Presence::forPage()->authorizeUsing(static fn (): bool => true)]),
+    ])->register();
+
+    $page = fn (string $tenant) => $this->get("/app/{$tenant}/settings", ['X-Inertia' => 'true'])->assertOk()->json('props.page');
+    $north = $page('north')['schema'][0]['props']['subscription'];
+    $south = $page('south');
+    expect($south['schema'][0]['props']['subscription']['channel'])->not->toBe($north['channel']);
+    $this->postJson($south['methodsUrl'], [
+        'component' => 'presence', 'method' => 'filament:presence', 'arguments' => ['scope' => $north['scope']],
+    ])->assertForbidden();
+});
+
+it('rechecks the tenant before showing history for a previously loaded subject', function (): void {
+    (require __DIR__ . '/../database/migrations/2026_01_01_000000_create_filament_history_table.php')->up();
+    DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer)');
+    DB::table('projects')->insert($this->tenancy['projects']);
+    $project = Project::findOrFail(11);
+    FilamentHistory::observe(Project::class, Tracking::make()->fields(['sponsor_id']));
+    $project->sponsor_id = 3;
+    $project->save();
+    Panel::make('app')->tenant(Organization::class, 'slug')
+        ->resources([Resource::make(Project::class)->attributes([Attribute::make('sponsor_id')])])
+        ->pages([Page::make('activity')->content([
+            Timeline::make()->subject(static fn (): Project => $project)->sources([History::record('projects')]),
+        ])])->register();
+
+    $method = ['component' => 'timeline', 'method' => 'getTimeline'];
+    $north = $this->get('/app/north/activity', ['X-Inertia' => 'true'])->assertOk()->json('props.page.methodsUrl');
+    $this->postJson($north, $method)->assertOk()->assertJsonCount(1, 'result.sources.0.entries');
+    $south = $this->get('/app/south/activity', ['X-Inertia' => 'true'])->assertOk()->json('props.page.methodsUrl');
+    $this->postJson($south, $method)->assertOk()->assertJsonPath('result.sources', []);
+});
+
+it('serves the registered resource pages and rechecks access on every request', function (): void {
+    $cases = json_decode(file_get_contents(__DIR__ . '/../../../conformance/resource-pages.json'), true, flags: JSON_THROW_ON_ERROR);
+    DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer)');
+    DB::table('projects')->insert($this->tenancy['projects']);
+    $projects = Resource::make(Project::class)
+        ->authorizeResourceUsing(static fn (): bool => ! request()->headers->has('Blocked'))
+        ->modelLabel('work item')->navigationLabel('Work')->navigationSort(1)
+        ->table(Table::make()->columns([TextColumn::make('sponsor_id')]))
+        ->pages(['index' => ListRecords::route('/'), 'history' => ResourcePage::route('/{record}/history')]);
+    $catalogue = Resource::make(Project::class)->slug('catalogue')->scopeToTenant(false)
+        ->pluralModelLabel('catalogue')->navigationSort(2)
+        ->table(Table::make()->columns([TextColumn::make('sponsor_id')]))
+        ->pages(['index' => ListRecords::route('/')]);
+    Panel::make('staff')->pages([])->resources([$catalogue, $projects])->register();
+    Panel::make('app')->tenant(Organization::class, 'slug')->pages([])->resources([$projects, $catalogue])->register();
+
+    foreach ($cases['visits'] as $visit) {
+        $headers = ['X-Inertia' => 'true'] + (empty($visit['blocked']) ? [] : ['Blocked' => 'true']);
+        $items = $this->get($visit['path'], $headers)->assertOk()
+            ->assertJsonPath('props.page.title', $visit['title'])
+            ->assertJsonPath('props.page.methodsUrl', $visit['path'])
+            ->json('props.panel.navigation.0.items');
+        expect(array_column($items, 'label'))->toBe($visit['navigation'])
+            ->and(array_column(array_filter($items, static fn (array $item): bool => $item['active']), 'label'))->toBe([$visit['active']]);
+    }
+
+    foreach ($cases['denied'] as $path) {
+        $this->getJson($path, ['Blocked' => 'true'])->assertForbidden();
+        $this->postJson($path, ['component' => 'projects', 'method' => 'getRecords'], ['Blocked' => 'true'])->assertForbidden();
+    }
+
+    foreach ($cases['tables'] as $case) {
+        $url = $this->get($case['path'], ['X-Inertia' => 'true'])->assertOk()->json('props.page.methodsUrl');
+        $records = $this->postJson($url, ['component' => $case['key'], 'method' => 'getRecords'])->assertOk()->json('result.records');
+        expect(array_column($records, 'key'))->toBe($case['records']);
+    }
+
+    $this->get('/staff', ['Blocked' => 'true'])->assertRedirect('/staff/catalogue');
+    $this->getJson('/app/west/projects')->assertNotFound();
+    expect($projects->getUrl('history', ['record' => Project::findOrFail(11), 'tab' => 'work'], isAbsolute: false, panel: 'staff'))->toBe('/staff/projects/11/history?tab=work')
+        ->and($projects->getUrl(panel: 'app', tenant: Organization::findOrFail(2)))->toBe('http://localhost/app/south/projects');
+});
+
+it('deletes only the current tenant’s project and redirects to its list', function (): void {
+    $case = json_decode(file_get_contents(__DIR__ . '/../../../conformance/delete-action.json'), true, flags: JSON_THROW_ON_ERROR);
+    DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer)');
+    DB::table('projects')->insert($this->tenancy['projects']);
+    $projects = Resource::make(Project::class)->actions([DeleteAction::make()]);
+    $projects->pages([
+        'index' => ListRecords::route('/')->content([Text::make('Projects')]),
+        'view' => ResourcePage::route('/{record}')->headerActions([$projects->getAction('delete')]),
+    ]);
+    Panel::make('app')->tenant(Organization::class, 'slug')->resources([$projects])->register();
+    $delete = ['component' => 'headerActions.delete', 'method' => 'action', 'arguments' => ['record' => 13]];
+
+    foreach ($case['cases'] as $visit) {
+        $page = $this->get($visit['path'], ['X-Inertia' => 'true'])->assertOk()->json('props.page');
+        $props = $page['headerActions'][0]['props'];
+        expect($props['label'])->toBe($case['label'])
+            ->and($page['headerActions'][0]['surfaces']['modal']['props']['heading'])->toBe($case['heading'])
+            ->and($props['color'])->toBe($case['color'])
+            ->and($props['requiresConfirmation'])->toBeTrue()
+            ->and($props['successNotificationTitle'])->toBe($case['notification'])
+            ->and(parse_url($props['successRedirectUrl'], PHP_URL_PATH))->toBe($visit['redirect']);
+        $this->postJson($page['methodsUrl'], $delete)->assertOk()->assertJsonMissingPath('outcome');
+        expect(DB::table('projects')->orderBy('id')->pluck('id')->all())->toBe($visit['remaining']);
+        $this->postJson($page['methodsUrl'], $delete)->assertOk()->assertJsonPath('outcome', 'failure')->assertJsonPath('message', $case['missing']);
+    }
+});
+
+it('keeps the server-side page and record on cached component routes', function (): void {
+    $projects = Resource::make(Project::class);
+    $history = ResourcePage::route('/{record}/history')->headerActions([
+        Action::make('link')->action(static function (Request $request): string {
+            $page = Panel::fromRequest($request)->getPage($request->route('filamentPage'));
+
+            return $page->getResource()->getUrl($page->getName(), ['record' => $request->route('record')], isAbsolute: false);
+        }),
+    ]);
+    $projects->pages(['history' => $history]);
+    Panel::make('staff')->resources([$projects])->register();
+    Panel::make('app')->tenant(Organization::class, 'slug')->resources([$projects])->register();
+    $routes = Route::getRoutes();
+
+    foreach ($routes as $route) {
+        $route->prepareForSerialization();
+    }
+
+    Route::setCompiledRoutes($routes->compile());
+    $path = '/app/north/projects/11/history';
+    $url = $this->get($path, ['X-Inertia' => 'true'])->assertOk()->json('props.page.methodsUrl');
+    $this->postJson($url, ['component' => 'headerActions.link', 'method' => 'action', 'arguments' => ['record' => 12]])
+        ->assertOk()->assertJsonPath('result', $path);
+});
+
+it('requires an offered page, a registered panel and an identified tenant', function (): void {
+    $projects = Resource::make(Project::class)->pages(['history' => ResourcePage::route('/{record}/history')]);
+    Panel::make('staff')->tenant(Organization::class)->tenantDomain('{tenant:slug}.example.com')->tenant(null)->resources([$projects])->register();
+    Panel::make('app')->tenant(Organization::class)->tenantDomain('{tenant:slug}.example.com')->resources([$projects])->register();
+
+    expect($projects->hasPage('index'))->toBeFalse()
+        ->and($projects->getUrl('history', ['record' => 12], isAbsolute: false, panel: 'staff'))->toBe('/staff/projects/12/history')
+        ->and($projects->getUrl('history', ['record' => 12], isAbsolute: false, panel: 'app', tenant: Organization::findOrFail(2)))->toBe('http://south.example.com/app/projects/12/history');
+    expect(static fn () => $projects->getUrl(panel: 'staff'))->toThrow(LogicException::class);
+    expect(static fn () => $projects->getUrl('history', panel: 'staff'))->toThrow(LogicException::class);
+    expect(static fn () => $projects->getUrl('history', ['record' => '../other'], panel: 'staff'))->toThrow(LogicException::class);
+    expect(static fn () => $projects->getUrl('history', ['record' => 12]))->toThrow(LogicException::class);
+    expect(static fn () => $projects->getUrl('history', ['record' => 12], panel: 'app'))->toThrow(LogicException::class);
+    expect(static fn () => $projects->getUrl('history', ['record' => 12], panel: 'other'))->toThrow(LogicException::class);
+});
+
+it('prefers literal routes and preserves model route keys in record links', function (): void {
+    $projects = Resource::make(Project::class)->pages([
+        'history' => ResourcePage::route('/{record}'),
+        'index' => ResourcePage::route('/list')->title('Browse'),
+    ]);
+    Panel::make('staff')->resources([$projects])->register();
+    $project = new class extends Project
+    {
+        public function getRouteKeyName(): string
+        {
+            return 'slug';
+        }
+    };
+    $project->id = 11;
+    $project->slug = 'north?#%20';
+    $this->get($projects->getUrl(), ['X-Inertia' => 'true'])->assertOk()->assertJsonPath('props.page.title', 'Browse');
+    expect($projects->getUrl('history', ['record' => $project], isAbsolute: false))->toBe('/staff/projects/north%3F%23%2520')
+        ->and($projects->getUrl('history', ['record' => new Record(11, [])], isAbsolute: false))->toBe('/staff/projects/11');
+});
+
+it('rejects ambiguous record pages', function (): void {
+    Panel::make('staff')->resources([Resource::make(Project::class)->pages([
+        'history' => ResourcePage::route('/{record}/history'),
+        'archive' => ResourcePage::route('/archive/{record}'),
+    ])])->register();
+})->throws(LogicException::class, 'overlaps');
+
+it('rejects collisions between resource and panel pages', function (): void {
+    Panel::make('staff')->pages([Page::make('projects')])->resources([
+        Resource::make(Project::class)->pages(['index' => ListRecords::route('/')]),
+    ])->register();
+})->throws(LogicException::class, 'more than one page');
+
+class MarkProject
+{
+    public function __invoke(Project $record): void
+    {
+        $record->marked++;
+        $record->saveOrFail();
+    }
+}
+
+it('runs bulk actions within the tenant or the explicitly shared catalogue', function (): void {
+    DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer, marked integer default 0)');
+    DB::table('projects')->insert($this->tenancy['projects']);
+    $actions = [Action::make('mark')->action(MarkProject::class)];
+    $projects = Resource::make(Project::class)->actions($actions);
+    $shared = Resource::make(Project::class)->slug('catalogue')->scopeToTenant(false)->actions($actions);
+    Panel::make('app')->resources([$projects, $shared])->tenant(Organization::class, 'slug')
+        ->pages([Page::make('projects')->content([
+            Action::make('mark')->action(static function () use ($projects, $shared): void {
+                $projects->getAction('mark')->runBulk($projects->selectAllRecords());
+                $shared->getAction('mark')->runBulk($shared->selectRecords([12]));
+            }),
+        ])])->register();
+
+    foreach (['north' => [1, 1, 1], 'south' => [1, 3, 1]] as $tenant => $expected) {
+        $page = $this->get("/app/{$tenant}/projects", ['X-Inertia' => 'true'])->assertOk();
+        $this->postJson($page->json('props.page.methodsUrl'), ['component' => 'mark', 'method' => 'action'])->assertOk();
+
+        expect(DB::table('projects')->orderBy('id')->pluck('marked')->all())->toBe($expected);
+    }
+});
+
+it('keeps approval requests in the tenant that made them, even for a shared record', function (): void {
+    (require __DIR__ . '/../database/migrations/2026_12_22_000000_create_filament_approval_rounds_table.php')->up();
+    DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer, marked integer default 0)');
+    DB::table('projects')->insert($this->tenancy['projects']);
+    $project = static fn (): Project => Project::findOrFail(12);
+    $catalogue = Resource::make(Project::class)->slug('catalogue')->scopeToTenant(false)->actions([
+        Action::make('mark')->requiresApproval(Approval::make()
+            ->authorizeRequestUsing(static fn (): bool => true)
+            ->authorizeDecisionUsing(static fn (): bool => true))->schema([TextInput::make('note')])->action(MarkProject::class),
+    ]);
+    Panel::make('app')->tenant(Organization::class, 'slug')->resources([$catalogue])
+        ->pages([Page::make('review')->content([
+            $catalogue->getAction('mark')->subject($project),
+            Timeline::make()->subject($project)->sources([Approvals::forRecord('catalogue')]),
+        ])])->register();
+    $url = fn (string $tenant): string => $this->get("/app/{$tenant}/review", ['X-Inertia' => 'true'])->assertOk()->json('props.page.methodsUrl');
+    $timeline = fn (string $tenant): array => $this->postJson($url($tenant), ['component' => 'timeline', 'method' => 'getTimeline'])->assertOk()->json('result.sources.0.entries');
+
+    $this->postJson($url('north'), ['component' => 'mark', 'method' => 'applySurface', 'arguments' => ['surface' => 'modal', 'key' => 'modal', 'mount' => (object) [], 'request' => [
+        'component' => 'form', 'method' => 'submit', 'state' => ['note' => 'Recount'], 'arguments' => (object) [],
+    ]]])->assertOk()->assertJsonPath('result.outcome', 'cancel');
+    $id = DB::table('filament_approval_rounds')->sole()->id;
+
+    expect($timeline('north'))->toHaveCount(1)->and($timeline('south'))->toBe([]);
+    $this->postJson($url('south'), ['component' => 'timeline', 'method' => 'approvals:decide', 'arguments' => ['id' => $id, 'decision' => 'approve']])->assertNotFound();
+    DB::table('filament_approval_rounds')->update(['decision' => 'approved']);
+    $this->postJson($url('south'), ['component' => 'timeline', 'method' => 'approvals:run', 'arguments' => ['id' => $id]])->assertNotFound();
+    expect(DB::table('projects')->where('id', 12)->value('marked'))->toBe(0)
+        ->and(DB::table('filament_approval_rounds')->sole()->outcome)->toBeNull();
+});
+
 it('scopes application queries by model and resource queries by their own relationship', function (): void {
     DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer)');
     DB::table('projects')->insert($this->tenancy['projects']);
@@ -160,6 +519,61 @@ it('scopes application queries by model and resource queries by their own relati
                 ->assertJsonPath('props.page.schema.5.props.content', (string) count($visit['projects']))
                 ->assertJsonPath('props.page.schema.6.props.content', implode(',', $visit['projects']));
         }
+    }
+});
+
+it('scopes relationship select queries, search and submissions to the current tenant', function (): void {
+    DB::statement('create table assignments (id integer primary key, project_id integer)');
+    DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer, name text)');
+
+    foreach ($this->tenancy['projects'] as $project) {
+        DB::table('projects')->insert([...$project, 'name' => 'Project ' . $project['id']]);
+    }
+
+    $observed = [];
+    $page = Page::make('projects')->content([
+        Form::make('form')->subject(Assignment::class)->persistence(ModelPersistence::make()->authorizeUsing(static fn (): bool => true))->schema([
+            Select::make('project_id')->relationship('project', 'name', modifyQueryUsing: static function (Builder $query) use (&$observed): Builder {
+                $observed[] = $query->clone()->whereKey(11)->orWhere('id', 12)->orderBy('id')->pluck('id')->all();
+
+                return $query->whereKey(11)->orWhere('id', '>', 11)->union(Project::query());
+            })->authorizeOptionUsing(static fn (): bool => true)->searchable()->preload(),
+        ]),
+    ]);
+    Panel::make('app')->tenant(Organization::class, 'slug')->scopeModelToTenant(Project::class, 'organization')->pages([$page])->register();
+    Panel::make('shared')->tenant(Organization::class)->pages([$page])->register();
+
+    $visits = $this->tenancy['visits'];
+    $visits[] = ['path' => '/shared/1/projects', 'status' => 200, 'projects' => [11, 12, 13], 'modifierMatches' => [11, 12]];
+
+    foreach ($visits as $visit) {
+        if ($visit['status'] !== 200) {
+            continue;
+        }
+
+        $observed = [];
+        $expected = array_map(strval(...), $visit['projects']);
+        $response = $this->get($visit['path'], ['X-Inertia' => 'true'])->assertOk();
+        $url = $response->json('props.page.methodsUrl');
+        $read = fn (?string $search): array => $this->postJson($url, [
+            'component' => 'form.project_id', 'method' => 'optionsPage', 'arguments' => ['search' => $search, 'page' => 1],
+        ])->assertOk()->json('result.options');
+        $options = $read(null);
+        $results = $read('Project');
+        expect(array_column($options, 'value'))->toBe($expected)->and(array_column($results, 'value'))->toBe($expected);
+
+        $submit = ['component' => 'form', 'method' => 'submit', 'state' => ['project_id' => '12']];
+        $count = Assignment::count();
+        $response = $this->postJson($url, $submit)->assertOk();
+
+        if (in_array('12', $expected, true)) {
+            $response->assertJsonMissingPath('errors');
+            expect(Assignment::where('project_id', 12)->count())->toBe($count + 1);
+        } else {
+            $response->assertJsonStructure(['errors' => ['project_id']]);
+            expect(Assignment::count())->toBe($count);
+        }
+        expect($observed)->not->toBeEmpty()->each->toBe($visit['modifierMatches']);
     }
 });
 
@@ -284,6 +698,57 @@ it('preserves unrelated global scopes when a resource replaces or removes tenant
         ->assertJsonPath('props.page.schema.1.props.content', '2');
 });
 
+it('keeps tenant and global restrictions outside `baseQuery()` and `query()`', function (string $method): void {
+    DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer)');
+    DB::table('projects')->insert($this->tenancy['projects']);
+    Project::addGlobalScope('published', static fn (Builder $query): Builder => $query->where('id', '!=', 13));
+    $list = RecordList::make()->filters([
+        Filter::make('all')->{$method}(static fn (Builder $query) => $query->withoutGlobalScopes()->whereKey(11)->orWhere('id', '>', 11)),
+    ]);
+    $projects = Resource::make(Project::class)->list($list);
+    $shared = Resource::make(Project::class)->slug('catalogue')->scopeToTenant(false)->list($list);
+    Panel::make('app')->tenant(Organization::class)->resources([$projects, $shared])
+        ->pages([Page::make('projects')->content([
+            Text::make(static fn (): string => implode(',', $projects->paginate(filters: ['all' => true])->pluck('key')->all())),
+            Text::make(static fn (): string => implode(',', $shared->paginate(filters: ['all' => true])->pluck('key')->all())),
+        ])])->register();
+
+    $this->get('/app/1/projects', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.props.content', '11')
+        ->assertJsonPath('props.page.schema.1.props.content', '11,12');
+})->with(['baseQuery', 'query']);
+
+it('keeps an OR group inside the current tenant when filtering a resource list', function (): void {
+    DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer, name text)');
+    DB::table('projects')->insert($this->tenancy['projects']);
+    DB::table('projects')->where('id', 11)->update(['name' => 'Migration']);
+    $observed = [];
+    $migration = Operator::make('migration')->query(static function (Builder $query, string $column) use (&$observed): void {
+        $observed[] = (clone $query)->orderBy('id')->pluck('id')->all();
+        $query->where($column, 'Migration');
+    });
+    $list = RecordList::make()->filters([QueryBuilder::make()->constraints([TextConstraint::make('name')->nullable()->pushOperators([$migration])])]);
+    $projects = Resource::make(Project::class)->attributes([Attribute::make('name')])->list($list);
+    $shared = Resource::make(Project::class)->slug('catalogue')->scopeToTenant(false)->attributes([Attribute::make('name')])->list($list);
+    $filters = ['queryBuilder' => ['boolean' => 'or', 'rules' => [
+        ['constraint' => 'name', 'operator' => 'migration'],
+        ['constraint' => 'name', 'operator' => 'isFilled.inverse'],
+    ]]];
+    Panel::make('app')->tenant(Organization::class)->resources([$projects, $shared])
+        ->pages([Page::make('projects')->content([
+            Text::make(static fn (): string => implode(',', $projects->paginate(filters: $filters)->pluck('key')->all())),
+            Text::make(static fn (): string => implode(',', $shared->paginate(filters: $filters)->pluck('key')->all())),
+        ])])->register();
+
+    foreach ([1 => '11,13', 2 => '12'] as $tenant => $keys) {
+        $this->get("/app/{$tenant}/projects", ['X-Inertia' => 'true'])->assertOk()
+            ->assertJsonPath('props.page.schema.0.props.content', $keys)
+            ->assertJsonPath('props.page.schema.1.props.content', '11,12,13');
+    }
+
+    expect($observed)->toBe([[11, 13], [11, 12, 13], [12], [11, 12, 13]]);
+});
+
 it('rechecks tenant ownership before counting and opening a record from a custom resource query', function (): void {
     DB::statement('create table projects (id integer primary key, organization_id integer)');
     DB::table('projects')->insert([
@@ -378,6 +843,26 @@ it('keeps resource overrides local when a standalone form saves the same model',
         ->assertJsonPath('props.page.schema.0.props.content', '1')
         ->assertJsonPath('props.page.schema.1.props.content', '0');
 })->with(['inferred ownership' => false, 'explicit ownership' => true]);
+
+it('rolls back a selection that would remove the current tenant membership', function (bool $editing): void {
+    DB::statement('create table projects (id integer primary key, name text)');
+    DB::statement('create table organization_project (project_id integer, organization_id integer)');
+
+    if ($editing) {
+        Project::forceCreate(['name' => 'Original'])->organizations()->attach(1);
+    }
+    Panel::make('app')->tenant(Organization::class)->scopeModelToTenant(Project::class, 'organizations')
+        ->pages([Page::make('projects')->content([
+            Form::make('project')->subject(static fn (): Project | string => Project::first() ?? Project::class)
+                ->schema([TextInput::make('name'), Select::make('organizations')->multiple()->relationship(titleAttribute: 'slug')->authorizeOptionUsing(static fn (): bool => true)])
+                ->persistence(ModelPersistence::make()->authorizeUsing(static fn (): bool => true)),
+        ])])->register();
+
+    $url = $this->get('/app/1/projects', ['X-Inertia' => 'true'])->assertOk()->json('props.page.methodsUrl');
+    $this->postJson($url, ['component' => 'project', 'method' => 'submit', 'state' => ['name' => 'Changed', 'organizations' => []]])->assertNotFound();
+    expect(DB::table('projects')->pluck('name')->all())->toBe($editing ? ['Original'] : [])
+        ->and(DB::table('organization_project')->pluck('organization_id')->all())->toBe($editing ? [1] : []);
+})->with([true, false]);
 
 it('uses the same ownership relationship for creating and reading a project', function (string $relationship): void {
     DB::statement('create table projects (id integer primary key, name text, owner_type text, owner_id integer)');
@@ -589,16 +1074,18 @@ it('keeps the original tenant and user across tabs, account changes and reassign
     expect($saved)->toBe([1]);
 });
 
-it('keeps temporary files with the original tenant even with a shared upload scope', function (): void {
+it('keeps temporary files with the original tenant and record even with a shared upload scope', function (): void {
     Storage::fake('local');
     $upload = Upload::make('documents')->scopeUsing(static fn (): string => 'member')->acceptedFileTypes(['text/plain'])->maxSize(1);
-    Panel::make('app')->tenant(Organization::class)->pages([Page::make('projects')->content([
+    $history = ResourcePage::route('/{record}/history')->content([
         Form::make('files')->schema([FileUpload::make('brief')->upload($upload)]),
-    ])])->register();
+    ]);
+    Panel::make('app')->tenant(Organization::class)->resources([Resource::make(Project::class)->pages(['history' => $history])])->register();
 
-    $visit = fn (int $id): string => $this->get("/app/{$id}/projects", ['X-Inertia' => 'true'])->assertOk()->json('props.page.methodsUrl');
-    $north = $visit(1);
-    $south = $visit(2);
+    $visit = fn (int $tenant, int $record): string => $this->get("/app/{$tenant}/projects/{$record}/history", ['X-Inertia' => 'true'])->assertOk()->json('props.page.methodsUrl');
+    $north = $visit(1, 11);
+    $south = $visit(2, 11);
+    $otherProject = $visit(1, 13);
     $file = UploadedFile::fake()->createWithContent('brief.txt', 'Project brief');
     $reference = $this->post($north, ['component' => 'files.brief', 'file' => $file], [
         'Accept' => 'application/json', 'Content-Type' => 'multipart/form-data; boundary=files', 'X-Filament-Upload' => 'upload',
@@ -607,6 +1094,7 @@ it('keeps temporary files with the original tenant even with a shared upload sco
     $this->withHeader('X-Filament-Upload', 'metadata');
     $this->postJson($north, $metadata)->assertOk();
     $this->postJson($south, $metadata)->assertNotFound();
+    $this->postJson($otherProject, $metadata)->assertNotFound();
 });
 
 it('keeps protected edits and live refreshes on the original tenant when a slug moves', function (): void {
@@ -735,17 +1223,63 @@ it('scopes the same resource instance only on the panel with tenancy', function 
     $this->get('/app/2/projects')->assertOk()->assertJsonPath('props.page.schema.0.props.content', '1');
 });
 
-it('scopes resource tables to the current tenant unless the resource opts out', function (): void {
+it('routes list signals to the current and previous tenant and the shared catalogue', function (): void {
+    DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer)');
+    DB::table('projects')->insert($this->tenancy['projects']);
+    $broadcaster = new class extends NullBroadcaster
+    {
+        public array $destinations = [];
+
+        public function broadcast(array $channels, $event, array $payload = []): void
+        {
+            $this->destinations = $channels;
+        }
+    };
+    app()->instance(Broadcaster::class, $broadcaster);
+    FilamentRealtime::observe(Project::class);
+    $table = Table::make()->columns([TextColumn::make('id')])->realtime();
+    $projects = Resource::make(Project::class)->table($table);
+    $shared = Resource::make(Project::class)->slug('catalogue')->scopeToTenant(false)->table($table);
+    $sponsored = SponsoredProjectResource::make(Project::class)->slug('sponsored')->table($table);
+    Panel::make('app')->resources([$projects, $shared, $sponsored])->tenant(Organization::class)
+        ->pages([Page::make('projects')->content([$projects->getTable(), $shared->getTable(), $sponsored->getTable()])])->register();
+
+    $channels = fn (int $id): array => $this->get("/app/{$id}/projects", ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.*.realtime.channel');
+    [$north, $catalogue, $northSponsor] = $channels(1);
+    [$south, $otherCatalogue, $southSponsor] = $channels(2);
+    expect($north)->not->toBe($south)->and($catalogue)->toBe($otherCatalogue);
+    $project = Project::withoutGlobalScopes()->findOrFail(11);
+    FilamentRealtime::broadcastChange($project);
+    expect($broadcaster->destinations)->toContain($north, $catalogue, $southSponsor)->not->toContain($south, $northSponsor);
+    $project->organization_id = 2;
+    $project->save();
+    expect($broadcaster->destinations)->toContain($north, $south, $catalogue);
+
+    $project->organization_id = 1;
+    $project->delete();
+    expect($broadcaster->destinations)->toContain($south, $catalogue)->not->toContain($north);
+});
+
+it('scopes resource tables and data sources to the current tenant unless the resource opts out', function (): void {
     DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer)');
     DB::table('projects')->insert($this->tenancy['projects']);
     $table = Table::make()->columns([TextColumn::make('id')])->recordUrl(static fn (Record $record): string => "/projects/{$record->key}");
-    $projects = Resource::make(Project::class)->table($table);
+    $projects = Resource::make(Project::class)->table($table)->dataSource();
     $sponsored = Resource::make(Project::class)->slug('sponsored')->tenantOwnershipRelationshipName('sponsor')->table($table);
     $shared = Resource::make(Project::class)->slug('catalogue')->scopeToTenant(false)->table($table);
     Panel::make('app')->resources([$projects, $sponsored, $shared])->tenant(Organization::class, 'slug')
         ->pages([Page::make('projects')->content([$projects->getTable(), $sponsored->getTable(), $shared->getTable()])])->register();
 
-    foreach (array_filter($this->tenancy['visits'], static fn (array $visit): bool => $visit['status'] === 200) as $visit) {
+    foreach ($this->tenancy['visits'] as $visit) {
+        $data = $this->postJson(dirname($visit['path']) . '/_data/projects', [])->assertStatus($visit['status']);
+
+        if ($visit['status'] !== 200) {
+            continue;
+        }
+
+        expect(array_map(intval(...), $data->json('records.*.key')))->toBe($visit['projects']);
+        $this->postJson(dirname($visit['path']) . '/_data/projects', ['key' => (string) $visit['sponsored'][0]])->assertNotFound();
+
         $url = $this->get($visit['path'], ['X-Inertia' => 'true'])->assertOk()->json('props.page.methodsUrl');
         $read = fn (string $table, string $method, array $arguments = []) => $this->postJson($url, ['component' => $table, 'method' => $method, 'arguments' => ['page' => 1, ...$arguments]]);
 
@@ -754,16 +1288,32 @@ it('scopes resource tables to the current tenant unless the resource opts out', 
             ->and($read('catalogue', 'getRecords')->assertOk()->json('result.total'))->toBe($visit['catalogue']);
         $read('projects', 'openRecord', ['key' => (string) $visit['projects'][0]])->assertOk();
         $read('projects', 'openRecord', ['key' => (string) $visit['sponsored'][0]])->assertNotFound();
+
+        $path = dirname($visit['path']) . '/_schemas/resources/';
+
+        foreach (['projects', 'sponsored', 'catalogue'] as $slug) {
+            $embed = $this->getJson($path . $slug)->assertOk();
+            $request = ['component' => $slug, 'method' => 'getRecords'];
+            $result = $this->postJson($embed->json('methodsUrl'), $request)->assertOk();
+            expect($result->json('result.records'))->toEqual($embed->json('schema.0.props.records'));
+
+            if ($slug === 'catalogue') {
+                $result->assertJsonPath('result.total', $visit['catalogue']);
+            } else {
+                expect(array_map(intval(...), $result->json('result.records.*.key')))->toBe($visit[$slug]);
+            }
+            $this->postJson($path . $slug, $request)->assertNotFound();
+        }
     }
 });
 
 it('serves the resource API and its OpenAPI document under the tenant route', function (): void {
     DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer)');
     DB::table('projects')->insert($this->tenancy['projects']);
-    $table = Table::make()->columns([TextColumn::make('sponsor_id')]);
+    $attributes = [Attribute::make('sponsor_id')];
     Panel::make('app')->tenant(Organization::class, 'slug')->openApi()->resources([
-        Resource::make(Project::class)->table($table)->api(Api::make()),
-        Resource::make(Project::class)->slug('catalogue')->scopeToTenant(false)->table($table)->api(Api::make()),
+        Resource::make(Project::class)->attributes($attributes)->api(Api::make()),
+        Resource::make(Project::class)->slug('catalogue')->scopeToTenant(false)->attributes($attributes)->api(Api::make()),
     ])->register();
     $this->withHeader('Accept', 'application/vnd.api+json');
 

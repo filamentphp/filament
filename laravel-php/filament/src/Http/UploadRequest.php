@@ -30,8 +30,10 @@ class UploadRequest
 
     protected int $stateBytes = 0;
 
-    public function __construct(protected Request $request, protected string $operation)
-    {
+    public function __construct(
+        protected Request $request,
+        protected string $operation,
+    ) {
         if ($request->headers->has('X-Inertia')) {
             abort(response()->json(['message' => 'Uploads cannot be Inertia visits.'], 400));
         }

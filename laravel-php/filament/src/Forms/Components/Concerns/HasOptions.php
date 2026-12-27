@@ -80,6 +80,41 @@ trait HasOptions
         return $enum === null ? null : array_map(static::getEnumCaseValue(...), $enum::cases());
     }
 
+    /**
+     * The values of fixed options that aren't disabled, within a fixed enum, or `null` when a callback or expression supplies them.
+     * Ignores `disableOptionWhen()` conditions, which may depend on the form.
+     *
+     * @return list<string> | null
+     */
+    protected function getFixedOptionValues(): ?array
+    {
+        $enum = $this->enum ?? (is_string($this->options) ? $this->options : null);
+
+        if ((! is_string($enum) && $enum !== null) || $this->options instanceof Closure || $this->options instanceof Expression) {
+            return null;
+        }
+
+        $cases = $enum === null ? null : array_map(static::getEnumCaseValue(...), $enum::cases());
+
+        if (! is_array($this->options)) {
+            return $cases;
+        }
+
+        $values = [];
+
+        foreach ($this->normalizeOptions($this->options) as $option) {
+            foreach (array_key_exists('options', $option) ? $option['options'] : [$option] as $item) {
+                if (! ($item['disabled'] ?? false)) {
+                    $values[] = $item['value'];
+                }
+            }
+        }
+
+        $values = array_values(array_unique($values));
+
+        return $cases === null ? $values : array_values(array_intersect($values, $cases));
+    }
+
     protected static function getEnumCaseValue(UnitEnum $case): string
     {
         return $case instanceof BackedEnum ? (string) $case->value : $case->name;
@@ -96,12 +131,80 @@ trait HasOptions
         }
     }
 
-    protected function evaluateOptions(Context $context): mixed
+    /** @param array<string, mixed> $parameters */
+    protected function evaluateOptions(Context $context, array $parameters = []): mixed
     {
         $isolated = clone $context;
         $isolated->state = clone $context->state;
 
-        return $this->evaluate($this->options, $isolated) ?? $this->getEnum($context);
+        return $this->evaluate($this->options, $isolated, $parameters) ?? $this->getEnum($context);
+    }
+
+    /**
+     * @template TOption
+     *
+     * @param  Closure(int | string, mixed): TOption  $map
+     * @return list<TOption>
+     */
+    protected function mapOptions(mixed $options, Closure $map): array
+    {
+        $result = [];
+
+        foreach ($this->getOptionItems($options) as $value => $option) {
+            $result[] = $map($value, $option);
+        }
+
+        return $result;
+    }
+
+    /**
+     * Each option's own value keyed by the text the browser holds. Only `SelectOption` values and enum cases are typed; array keys stay text.
+     *
+     * @return array<string, mixed>
+     */
+    protected function getOptionValues(Context $context, mixed $options, bool $fromLabels = false): array
+    {
+        $values = [];
+        $options = $this->mapOptions($options, function (int | string $key, mixed $option): array {
+            $normalized = $this->normalizeOption($key, $option);
+
+            return [$normalized, match (true) {
+                $option instanceof SelectOption => $option->getValue(),
+                $option instanceof UnitEnum => $option,
+                default => $normalized['value'],
+            }];
+        });
+        // Label callback results are disabled after filtering to the requested values, and conflicting duplicates are rejected there.
+        $siblingValues = $fromLabels ? null : $this->getSiblingRepeaterItemValues($context);
+        $disabledValues = [];
+
+        foreach ($options as $option) {
+            $items = array_key_exists('options', $option) ? $option['options'] : [$option];
+            $normalizedItems = array_column($items, 0);
+
+            foreach ($siblingValues === null ? $normalizedItems : $this->disableOptions($context, $normalizedItems, $siblingValues) as $index => $normalized) {
+                if ($normalized['disabled'] ?? false) {
+                    $disabledValues += [$normalized['value'] => $items[$index][1]];
+                } elseif (! array_key_exists($normalized['value'], $values)) {
+                    $values[$normalized['value']] = $items[$index][1];
+                }
+            }
+        }
+
+        // An enabled option wins a shared value, but a field submitted while disabled or hidden can hold a disabled option's value without validation.
+        $values += $disabledValues;
+
+        $enum = $this->getEnum($context);
+
+        foreach ($enum === null ? [] : $enum::cases() as $case) {
+            $text = static::getEnumCaseValue($case);
+
+            if (array_key_exists($text, $values)) {
+                $values[$text] = $case;
+            }
+        }
+
+        return $values;
     }
 
     /** @return array<array-key, mixed> */
@@ -112,10 +215,7 @@ trait HasOptions
         }
 
         if (is_string($options) && enum_exists($options)) {
-            return array_map(static fn (UnitEnum $case): array => [
-                'value' => static::getEnumCaseValue($case),
-                'label' => ($case instanceof HasLabel ? $case->getLabel() : null) ?? $case->name,
-            ], $options::cases());
+            return $options::cases();
         }
 
         if ($options instanceof Arrayable) {
@@ -138,6 +238,11 @@ trait HasOptions
             $option = (array) $option;
         } elseif (is_string($option) || $option instanceof Htmlable) {
             $option = ['value' => (string) $value, 'label' => $option];
+        } elseif ($option instanceof UnitEnum) {
+            $option = [
+                'value' => static::getEnumCaseValue($option),
+                'label' => ($option instanceof HasLabel ? $option->getLabel() : null) ?? $option->name,
+            ];
         }
 
         if (is_array($option) && array_key_exists('options', $option)) {

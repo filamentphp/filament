@@ -14,7 +14,7 @@ import {
     unknownOutcome,
 } from './method-error'
 import { replaceNodes } from './replace-nodes'
-import { reconcileValues } from './schema-values'
+import { fieldNames, reconcileValues, shownValues } from './schema-values'
 
 type Conflict = NonNullable<MethodResponse['conflict']>
 type Choice = 'draft' | 'saved'
@@ -49,6 +49,8 @@ export interface WriteRequest {
     /** The writing method's arguments, for a component's. */
     arguments?: Record<string, unknown>
     state: Record<string, FormValue>
+    /** Absolute owner keys of editable child schemas already loaded by this form. */
+    loadedSchemas?: string[]
     /**
      * The state paths of the fields whose value the server hasn't seen, in
      * the order of their last change.
@@ -79,13 +81,154 @@ export function resetFormValues(
     initial: Record<string, FormValue>,
     sent: Record<string, FormValue>,
     retain: string[],
+    preserve?: Record<string, unknown>,
+    paths?: Set<string>,
 ) {
-    const state = { ...initial }
-    for (const path of retain) {
-        if (Object.hasOwn(state, path) && Object.hasOwn(sent, path))
-            state[path] = sent[path]
+    const kept = new Map<string, FormValue>()
+    for (const path of paths ?? Object.keys(initial)) {
+        if (preserve && Object.hasOwn(preserve, path))
+            kept.set(path, preserve[path] as FormValue)
+        else if (
+            Object.hasOwn(sent, path) &&
+            retain.some(
+                (root) =>
+                    path === root || (paths && path.startsWith(`${root}.`)),
+            )
+        )
+            kept.set(path, sent[path])
     }
-    return state
+    return { ...initial, ...Object.fromEntries(kept) }
+}
+
+function resetSubmission(
+    opening: NonNullable<Call['repeat']>,
+    sent: Record<string, FormValue>,
+    current: SchemaComponent[],
+    submitted: SchemaComponent[],
+    preserve?: Record<string, unknown>,
+) {
+    const { state, schema, retain } = opening
+    if (!retain.length && !preserve) return opening
+    if (!schema.length)
+        return {
+            ...opening,
+            state: resetFormValues(state, sent, retain, preserve),
+        }
+
+    const visible = new Set<string>()
+    const loaded = new Map<string, SchemaComponent[]>()
+    const rows = new Map<string, Map<string, SchemaComponent>>()
+
+    function collect(node: SchemaComponent, source: boolean) {
+        if (node.hidden) return
+        if (source && node.key && node.schema) loaded.set(node.key, node.schema)
+        const name = 'name' in node.props && node.props.name
+        if (source && typeof name === 'string') visible.add(name)
+        for (const child of node.schema ?? []) {
+            if (
+                typeof name === 'string' &&
+                'item' in child.props &&
+                typeof child.props.item === 'string'
+            ) {
+                const items =
+                    rows.get(name) ?? new Map<string, SchemaComponent>()
+                if (items.has(child.props.item)) continue
+                items.set(child.props.item, child)
+                rows.set(name, items)
+                collect(child, true)
+            } else {
+                collect(child, source)
+            }
+        }
+    }
+    current.forEach((node) => collect(node, true))
+    submitted.forEach((node) => collect(node, false))
+
+    const values = resetFormValues(state, sent, retain, preserve, visible)
+    const paths = new Set<string>()
+    const collections: string[] = []
+    // Keep the opening controls, but use the rows that belong to the retained keys.
+    function restore(
+        node: SchemaComponent,
+        allowed?: Set<string>,
+    ): SchemaComponent {
+        if (node.hidden) return node
+        // Check the loaded fields against the reset values without replacing the placeholder.
+        if (
+            node.key &&
+            (node.lazyLoaded?.target === 'schema' || node.lazyLoaded?.fields)
+        ) {
+            const fields = new Set(node.lazyLoaded.fields)
+            // The placeholder's own children, such as an entry's slots, aren't deferred.
+            const own = node.schema ?? []
+            const eager = (child: SchemaComponent) =>
+                own.some((candidate) =>
+                    child.key
+                        ? candidate.key === child.key
+                        : candidate.type === 'slot' &&
+                          child.type === 'slot' &&
+                          candidate.props.slot === child.props.slot,
+                )
+            loaded.get(node.key)?.forEach((child) => {
+                if (!eager(child)) restore(child, fields)
+            })
+            return own.length
+                ? {
+                      ...node,
+                      schema: own.map((child) => restore(child, allowed)),
+                  }
+                : node
+        }
+        let children = node.schema
+        if ('name' in node.props && typeof node.props.name === 'string') {
+            const name = node.props.name
+            const order = ownValue(values, name)
+            const available = rows.get(name)
+            if (
+                Array.isArray(order) &&
+                order !== ownValue(state, name) &&
+                (available || children?.some((child) => 'item' in child.props))
+            ) {
+                if (!order.every((item) => typeof item === 'string'))
+                    return node
+                const items = order.map((item) => available?.get(item))
+                if (!items.every((item) => item !== undefined)) return node
+                // The placeholder predates new rows. Only extend it with fields
+                // belonging to retained keys in this loaded collection.
+                if (allowed?.has(name)) {
+                    const rendered = new Set(children)
+                    if (!items.every((item) => rendered.has(item))) return node
+                    for (const [index, item] of items.entries()) {
+                        const prefix = `${name}.${order[index]}.`
+                        for (const path of fieldNames([item])) {
+                            if (path.startsWith(prefix)) allowed.add(path)
+                        }
+                    }
+                }
+                const slots =
+                    children?.filter((child) => !('item' in child.props)) ?? []
+                children = [...slots, ...items]
+                collections.push(name)
+            }
+            if (!allowed || allowed.has(name)) paths.add(name)
+        }
+        return children
+            ? {
+                  ...node,
+                  schema: children.map((child) => restore(child, allowed)),
+              }
+            : node
+    }
+    const restored = schema.map((node) => restore(node))
+    return {
+        ...opening,
+        state: withoutRemovedItems(
+            { ...state, ...shownValues(values, paths) },
+            state,
+            collections,
+        ),
+        schema: restored,
+    }
 }
 
 function isSubmitResponse(response: MethodResponse | null) {
@@ -109,14 +252,21 @@ function isSubmitResponse(response: MethodResponse | null) {
 
 export function blocksResubmission(response: MethodResponse) {
     return (
-        response.outcome === 'partialSuccess' || response.outcome === 'unknown'
+        response.outcome === 'accepted' ||
+        response.outcome === 'partialSuccess' ||
+        response.outcome === 'unknown'
     )
 }
 
-export function outcomeMessage({ outcome, message }: MethodResponse) {
+export function outcomeMessage(
+    { outcome, message }: MethodResponse,
+    failure = 'The action failed.',
+) {
     switch (outcome) {
+        case 'halt':
+            return message?.trim() || null
         case 'failure':
-            return message?.trim() || 'The action failed.'
+            return message?.trim() || failure
         case 'partialSuccess':
             return (
                 message?.trim() ||
@@ -357,7 +507,10 @@ export class FormUpdates {
         }
     }
 
-    private invalidateChoices(previous: Record<string, FormValue> | string) {
+    private invalidateChoices(
+        previous: Record<string, FormValue> | string,
+        previousSchema?: SchemaComponent[],
+    ) {
         const review = this.review
         if (!review?.fields.length) return
         const current = this.options.values()
@@ -368,6 +521,7 @@ export class FormUpdates {
                       previous,
                       current,
                       this.options.schema?.() ?? [],
+                      previousSchema,
                   )
         let invalidated = false
         const fields = review.fields.flatMap((field) => {
@@ -479,7 +633,13 @@ export class FormUpdates {
                     if (!state || !Array.isArray(schema) || !editBaseline) break
                     if (this.options.hasChildDraft?.()) break
                     const current = this.options.values()
-                    const replaced = replacedItems(sent, state, schema)
+                    const currentSchema = this.options.schema?.()
+                    const replaced = replacedItems(
+                        sent,
+                        state,
+                        schema,
+                        currentSchema,
+                    )
                     if (
                         current !== sent &&
                         (changedUnidentifiedList(
@@ -507,7 +667,7 @@ export class FormUpdates {
                     const next = advanceBaseline(state, sent, current)
                     // A changed schema can drop an edit even if the server echoed its raw value.
                     const preview = reconcileValues(
-                        this.options.schema?.() ?? [],
+                        currentSchema ?? [],
                         current,
                         schema,
                         next,
@@ -571,7 +731,7 @@ export class FormUpdates {
                     this.serverValues = server
                     this.editBaseline = editBaseline
                     this.options.onRefreshed?.(sent, state, only)
-                    this.invalidateChoices(current)
+                    this.invalidateChoices(current, currentSchema)
                     return true
                 }
                 this.options.onStale?.({ only, scope })
@@ -1001,16 +1161,20 @@ export class FormUpdates {
 
             // Check the proposed reset for lost edits before discarding the
             // created record's baseline. Existing edits keep the entire refill.
+            const currentSchema = this.options.schema?.()
             const reset =
-                response.submitted && this.editBaseline === undefined
-                    ? repeat
+                repeat && response.submitted && this.editBaseline === undefined
+                    ? resetSubmission(
+                          repeat,
+                          sent,
+                          currentSchema ?? repeat.schema,
+                          response.submitted.schema,
+                          response.actionSuccess?.preserve,
+                      )
                     : undefined
-            const reloaded = reset
-                ? resetFormValues(reset.state, sent, reset.retain)
-                : response.submitted?.state
+            const reloaded = reset?.state ?? response.submitted?.state
             const schema =
                 reset?.schema ?? response.submitted?.schema ?? response.schema
-            const currentSchema = this.options.schema?.()
             const returnedSchema =
                 schema ??
                 (currentSchema
@@ -1026,7 +1190,12 @@ export class FormUpdates {
             }
 
             const state = reloaded ?? response.state ?? {}
-            const replaced = replacedItems(sent, state, returnedSchema)
+            const replaced = replacedItems(
+                sent,
+                state,
+                returnedSchema,
+                currentSchema,
+            )
             const changedNames = reloaded ? [] : Object.keys(state)
             const server =
                 reloaded ??
@@ -1127,7 +1296,7 @@ export class FormUpdates {
                 ) {
                     this.options.setValues(merged, returnedSchema, response)
                 }
-                this.invalidateChoices(current)
+                this.invalidateChoices(current, currentSchema)
             }
 
             this.initialValues.clear()
@@ -1150,7 +1319,7 @@ export class FormUpdates {
                     if (token && choice) fields.push({ path, token, choice })
                 }
                 this.setReview({ fields, again: !!this.review })
-                this.invalidateChoices(this.serverValues)
+                this.invalidateChoices(this.serverValues, currentSchema)
                 return response
             }
             this.options.clearFailure()
@@ -1277,6 +1446,7 @@ export function refused(error: unknown): boolean {
 function refusedMethod(error: unknown): error is MethodError {
     return (
         error instanceof MethodError &&
+        !error.csrfTokenMismatch &&
         (error.status === 403 || error.status === 404)
     )
 }
@@ -1288,8 +1458,7 @@ export function failureMessage(error: unknown): string {
     }
 
     if (error instanceof MethodError) {
-        // Laravel's status for a CSRF token that expired with the session.
-        if (error.status === 419) {
+        if (error.csrfTokenMismatch) {
             return 'This page has expired. Reload it to continue.'
         }
 
@@ -1470,19 +1639,24 @@ export function replacedItems(
     sent: Record<string, FormValue>,
     returned: Record<string, FormValue>,
     schema: SchemaComponent[],
+    previousSchema?: SchemaComponent[],
 ): string[] {
-    return schema.flatMap((component) => {
-        if (component.hidden) {
-            return []
-        }
-
-        const replaced: string[] = []
-
-        if (
-            'name' in component.props &&
-            typeof component.props.name === 'string' &&
-            typeof component.props.itemIdentity === 'string'
-        ) {
+    const replaced: string[] = []
+    const deferred = new Set<string>()
+    function visit(nodes: SchemaComponent[], fallback = false) {
+        for (const component of nodes) {
+            if (component.hidden) continue
+            if (!fallback)
+                for (const name of component.lazyLoaded?.fields ?? [])
+                    deferred.add(name)
+            if (component.schema) visit(component.schema, fallback)
+            if (
+                !('name' in component.props) ||
+                typeof component.props.name !== 'string' ||
+                typeof component.props.itemIdentity !== 'string' ||
+                (fallback && !deferred.has(component.props.name))
+            )
+                continue
             const { name, itemIdentity } = component.props
             const prefix = `${name}.`
             const suffix = `.${itemIdentity}`
@@ -1503,12 +1677,12 @@ export function replacedItems(
                 }
             }
         }
-
-        return [
-            ...replaced,
-            ...replacedItems(sent, returned, component.schema ?? []),
-        ]
-    })
+    }
+    visit(schema)
+    // A fresh placeholder still declares the collection path, but not its item identity.
+    if (previousSchema && previousSchema !== schema && deferred.size)
+        visit(previousSchema, true)
+    return replaced
 }
 
 function removedItemPrefixes(

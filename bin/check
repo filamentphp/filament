@@ -94,7 +94,7 @@ check_rust() {
     # Rustdoc does not enable the test dependencies' database drivers.
     step laravel-rust/filament env RUSTDOCFLAGS='-D warnings' cargo doc --locked --all-features --features laravel/database-sqlite --no-deps
     step laravel-rust/filament cargo deny check
-    step laravel-rust/demo cargo clippy --locked --all-targets -- -D warnings
+    step laravel-rust/demo cargo clippy --locked --workspace --all-targets -- -D warnings
     step laravel-rust/demo env DB_CONNECTION=sqlite DATABASE_URL='sqlite::memory:' cargo test --locked
     step laravel-rust/demo env RUSTDOCFLAGS='-D warnings' cargo doc --locked --no-deps
     step laravel-rust/demo cargo deny --config ../filament/deny.toml check
@@ -120,6 +120,7 @@ check_go() {
     step laravel-go/filament go test -race ./...
     step laravel-go/filament "${tool[@]}" govulncheck ./...
     step laravel-go/demo "${tool[@]}" golangci-lint run ./...
+    step laravel-go/demo/packages/billing go tool -modfile=../../../tools/go.mod golangci-lint run ./...
     step laravel-go/demo env DATABASE_URL=sqlite:storage/database.sqlite go test -race ./...
     step laravel-go/demo "${tool[@]}" govulncheck ./...
     check_frontend laravel-go/demo
@@ -134,6 +135,10 @@ check_ui() {
     step ui node heroicons.mjs --check
     step ui npm run types:check
     step ui npm run lint
+    # Stories render backend props, so they type-check against the contract.
+    # Copy `ui/` first, so they check the current contract rather than the one installed.
+    step ui/storybook npm run postinstall
+    step ui/storybook npm run types:check
 
     # Check the CSS plugin against each demo's Tailwind installation. The backend jobs build the demos.
     for demo in laravel-php/demo laravel-rust/demo laravel-go/demo; do
@@ -189,6 +194,7 @@ if [[ "$stack" == ui ]]; then
                 step . npx playwright install chromium
             fi
             step conformance npm ci --ignore-scripts
+            step ui/storybook npm ci
             step laravel-rust/demo npm ci
             step laravel-go/demo npm ci
         fi
@@ -205,12 +211,14 @@ elif $install; then
 fi
 
 if ! $install && ! $examples_only; then
-    dependencies="$stack/demo/node_modules"
-    if [[ "$stack" == ui ]]; then dependencies=ui/node_modules; fi
-    if [[ ! -d "$repository_root/$dependencies" ]]; then
-        echo "Missing $dependencies. Run bin/check $stack --install first." >&2
-        exit 1
-    fi
+    dependencies=("$stack/demo/node_modules")
+    if [[ "$stack" == ui ]]; then dependencies=(ui/node_modules ui/storybook/node_modules); fi
+    for dependency in "${dependencies[@]}"; do
+        if [[ ! -d "$repository_root/$dependency" ]]; then
+            echo "Missing $dependency. Run bin/check $stack --install first." >&2
+            exit 1
+        fi
+    done
 fi
 
 if ! $examples_only; then "check_${stack#laravel-}"; fi

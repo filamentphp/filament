@@ -158,7 +158,7 @@ Aside sections don't collapse. A collapsed section's fields still fill, validate
 
 ### Persisting collapsed sections in the user's browser
 
-You may remember whether the user collapsed a section in local storage using `PersistCollapsed()`, so it stays that way when they reload the page. The section needs a `Key()`:
+You may remember whether the user collapsed a section in local storage using `PersistCollapsed()`, so it stays that way when they reload the page. The choice is stored under the section's [key](#setting-a-sections-key):
 
 ```go
 import (
@@ -168,7 +168,6 @@ import (
 )
 
 schemas.NewSection("Cart").
-	Key("cart").
 	Schema([]filament.Component{
 		forms.NewTextInput("coupon_code"),
 	}).
@@ -335,7 +334,29 @@ When the label is missing or blank, Filament hides both label slots. Fields in t
 
 Each of these six positions accepts plain text, a [`filament.HTMLString`](primes#rendering-html), a [list of text or components](overview#adding-text-to-a-schema), a `*filament.Schema` or a callback returning any of these with an error. Each position has a remover, such as `WithoutAfterLabel()`.
 
-The position's name adds a level to the keys and state paths of its fields, so a field named `note` in `AfterHeader()` has the state path `afterHeader.note`. Give sections distinct keys when they share a parent.
+The position's name adds a level to the keys and state paths of its fields, so a field named `note` in `AfterHeader()` has the state path `afterHeader.note`. A section with content in any of these positions uses its [key](#setting-a-sections-key) for them.
+
+## Setting a section's key
+
+When a section needs a key, Filament derives it from the fixed heading and state path. For example, `schemas.NewSection("Rate limiting").PersistCollapsed(true)` uses `rate-limiting::section`, or `rate-limiting::settings::section` with `StatePath("settings")`.
+
+You may set the key yourself with `Key()`. Do this when the heading is a callback or an expression, when sections with the same heading share a parent, or to keep the same key if the heading changes:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+schemas.NewSection("Cart").
+	Key("cart").
+	Schema([]filament.Component{
+		forms.NewTextInput("coupon_code"),
+	}).
+	Collapsible(true).
+	PersistCollapsed(true)
+```
 
 ## Using grid columns within a section
 

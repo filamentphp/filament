@@ -481,6 +481,11 @@ entries:
 			if draft {
 				snapshot.Relationships[path] = keys
 			}
+		} else if association := associationOf(entry.field.Field); association != nil {
+			column = "association:" + association.Name
+			if !draft {
+				field.Stored = fingerprint(value)
+			}
 		} else if f.persistence == nil && entry.itemSchema() != nil {
 			value = manualEditValue(value)
 		} else if !draft {
@@ -532,7 +537,7 @@ func (f *formSettings) editBaseline(ctx *Context, key string, state *FormState, 
 			}
 		}
 	}
-	updates, err := subscription(ctx, key, "form", f.realtime, f.subjectKey)
+	updates, err := subscription(ctx, key, "form", f.realtime, f.subjectKey, nil)
 	if err != nil {
 		return "", nil, err
 	}

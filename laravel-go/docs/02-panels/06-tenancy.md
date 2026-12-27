@@ -21,7 +21,7 @@ filament.NewPanel("app").
 	Resources(filament.NewResource[models.Project]())
 ```
 
-Use a unique slug for each organization. Omit `TenantSlugAttribute()` to use the model's route key. To disable tenancy on a configured panel, use `WithoutTenant()`.
+Use a unique slug for each organization. Omit `TenantSlugAttribute()` to use the model's route key. Use `WithoutTenant()` to disable tenancy on a panel without tenant pages or tenant policies.
 
 Use your application's [authenticated user type](authentication) with `Login()` or `CanAccessPanel[models.User]()`. Account pages such as `/app/login` stay outside tenancy.
 
@@ -37,6 +37,7 @@ import (
 
 type Organization struct {
 	ID   int64
+	Name string
 	Slug string
 }
 
@@ -68,6 +69,202 @@ Filament checks `CanAccessTenant()` on every tenant page request, including subm
 ## Setting the default tenant
 
 When users visit `/app`, Filament opens the first tenant returned by `GetTenants()`. Implement `filament.HasDefaultTenant[Organization]` on your user model and return a tenant from `GetDefaultTenant(ctx context.Context, panel *filament.Panel) (*Organization, error)` to choose another default. Returning `nil, nil` uses the first tenant.
+
+## Adding a tenant registration page
+
+Use `TenantRegistration()` to let signed-in users create an organization at `/app/new`. If a user has no tenants and can register one, Filament redirects them from `/app` to this page.
+
+Add the user to the organization in `AfterCreate()`. Filament rolls back the transaction if `CanAccessTenant()` doesn't allow the user to access the new organization:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"go.laravel.com/auth"
+	"go.laravel.com/db"
+
+	"app/models"
+)
+
+func registerOrganization(page *filament.RegisterTenant[models.Organization]) {
+	page.Label("Create organization")
+	page.Form.Schema([]filament.Component{
+		page.Name,
+		forms.NewTextInput("slug").
+			Required(true).
+			AlphaDash().
+			NotIn([]string{"new", "login", "logout", "profile"}).
+			Unique[models.Organization](),
+	})
+	page.Persistence.AfterCreate(func(ctx *filament.Context, data map[string]any, organization *models.Organization) error {
+		return db.Table("organization_user").Insert(ctx, db.Values{
+			"organization_id": organization.ID,
+			"user_id": auth.User[models.User](ctx).ID,
+		})
+	})
+}
+
+filament.NewPanel("app").
+	CanAccessPanel[models.User](true).
+	Tenant[models.Organization]().
+	TenantSlugAttribute("slug").
+	TenantRegistration(registerOrganization)
+```
+
+Reserve slugs used by other panel routes, or set a [tenant route prefix](#customizing-the-tenant-url). Filament opens the new tenant after registration. To choose another destination, call `page.RedirectURL()` with a URL or a callback that reads the saved tenant using `ctx.Subject[models.Organization]()`.
+
+## Adding a tenant profile page
+
+Use `TenantProfile()` to let users edit the current organization at `/app/north/profile`. The user's own profile stays at `/app/profile`:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+
+	"app/models"
+)
+
+func editOrganization(page *filament.EditTenantProfile[models.Organization]) {
+	page.Label("Organization profile")
+}
+
+filament.NewPanel("app").
+	CanAccessPanel[models.User](true).
+	Tenant[models.Organization]().
+	TenantSlugAttribute("slug").
+	TenantProfile(editOrganization)
+```
+
+Both pages have a required `name` field by default. Use `page.Form.Schema()` to change the fields, `page.Content()` to replace the layout and `page.Persistence` to customize [model persistence](../forms/persistence). Calling `TenantRegistration()` or `TenantProfile()` again replaces the page. Use `WithoutTenantRegistration()` or `WithoutTenantProfile()` to remove it.
+
+Use `panel.TenantRegistrationURL()` and `panel.TenantProfileURL(ctx, organization)` to link to these pages. When using tenant domains with a personal profile, give the tenant profile a distinct slug, for example `page.Slug("organization-profile")`.
+
+After saving, Filament opens the profile using the saved tenant's URL and keeps the query string. To choose a different destination, use `page.RedirectURL()`. If there's no other accessible page, the panel opens the tenant profile when the user can view it.
+
+## Authorizing tenant pages
+
+Pass your Laravel create and update abilities to the panel. Filament checks them for menu links and on every page request, including submissions. An omitted ability allows access unless a page check denies it. A profile always requires membership.
+
+```go
+import (
+	"context"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"go.laravel.com/auth"
+
+	"app/models"
+)
+
+func updateOrganization(organization *models.Organization) auth.Ability[models.User] {
+	return func(ctx context.Context, user *models.User) error {
+		return auth.Allow(user.IsAdmin && organization.Slug != "archive")
+	}
+}
+
+filament.NewPanel("app").
+	CanAccessPanel[models.User](true).
+	Tenant[models.Organization]().
+	AuthorizeTenantCreationUsing(func(ctx context.Context, user *models.User) error {
+		return auth.Allow(user.IsAdmin)
+	}).
+	AuthorizeTenantUpdateUsing(updateOrganization)
+```
+
+Use `page.AuthorizeUsing(func(ctx *filament.Context) error { ... })` to restrict access further. Return `nil` to allow access or a denial such as `auth.DenyAsNotFound()` to refuse it.
+
+## Customizing the tenant menu
+
+The topbar shows the current tenant and lists the other tenants returned by `GetTenants()` that pass `CanAccessTenant()`. Switching from a resource opens its index for the other tenant, or the tenant's home page if there's no index.
+
+Use `TenantMenuItems()` to add [actions](../actions/overview) that link to URLs. Use `PostToURL(true)` to send a POST request to a URL on the same origin. Hiding an item doesn't restrict access to its destination:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"go.laravel.com/auth"
+
+	"app/models"
+)
+
+filament.NewPanel("app").
+	TenantMenuItems(
+		actions.NewAction("settings").
+			Icon(filament.HeroiconCog6Tooth).
+			URL("/settings").
+			Visible(func(ctx *filament.Context) (bool, error) {
+				return auth.User[models.User](ctx).IsAdmin, nil
+			}),
+		actions.NewAction("lockSession").
+			URL("/lock-session").
+			PostToURL(true),
+	)
+```
+
+### Grouping and sorting items
+
+Pass slices of actions to separate groups with a divider. Passing individual actions appends them to the last group. Use `Sort()` to order items within each group. Negative values place items above the switcher.
+
+By default, the profile link appears first and registration appears last. Pass `filament.TenantProfileAction()` or `filament.TenantRegistrationAction()` to `TenantMenuItems()` to customize a link or move it to a different group while keeping its URL and access checks:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+)
+
+filament.NewPanel("app").
+	TenantMenuItems(
+		[]*actions.Action{
+			filament.TenantRegistrationAction().
+				Label("Create organization"),
+			actions.NewAction("settings").
+				URL("/settings").
+				Sort(1),
+		},
+		[]*actions.Action{
+			filament.TenantProfileAction().
+				Label("Edit organization").
+				Sort(0),
+			actions.NewAction("help").
+				URL("/help"),
+		},
+	)
+```
+
+To replace a built-in link entirely, supply your own URL action with the key `profile` or `register`. The replacement has its own visibility rules.
+
+### Searching and switching tenants
+
+Filament shows a search field when there are at least 10 other tenants. Use `SearchableTenantMenu(true)` to show it for shorter lists, `SearchableTenantMenu(false)` to hide it or `WithoutSearchableTenantMenu()` to restore the default.
+
+Use `TenantSwitcher(false)` to keep the current tenant and actions but hide the other tenants. Use `TenantMenu(false)` to hide the entire menu. You can also [replace the menu in React](../../../ui/docs/02-pages-and-schemas.md#replacing-the-tenant-menu).
+
+<DynamicSetting language="go" methods="TenantMenu() TenantSwitcher() SearchableTenantMenu() Sort()" expressions="none" />
+
+### Setting the tenant name, avatar and current label
+
+Filament displays the tenant's `name` or route key and its `avatar_url` or initials. Implement these interfaces on your model to customize the plain-text name, image URL or label above the current tenant:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+type Organization struct {
+	ID int64
+	CompanyName string
+	LogoURL string
+}
+
+var _ filament.HasName = (*Organization)(nil)
+var _ filament.HasAvatar = (*Organization)(nil)
+var _ filament.HasCurrentTenantLabel = (*Organization)(nil)
+
+func (o *Organization) GetFilamentName() string { return o.CompanyName }
+
+func (o *Organization) GetFilamentAvatarURL() string { return o.LogoURL }
+
+func (o *Organization) GetCurrentTenantLabel() string { return "Active organization" }
+```
 
 ## Customizing the tenant URL
 

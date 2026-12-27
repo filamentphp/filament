@@ -8,7 +8,9 @@ use JsonSerializable;
 class Submission implements JsonSerializable
 {
     /** @param array<string, mixed> $response */
-    public function __construct(protected array $response) {}
+    public function __construct(
+        protected array $response,
+    ) {}
 
     public function isAccepted(): bool
     {

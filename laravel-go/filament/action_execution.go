@@ -20,6 +20,14 @@ var (
 	ErrCancel = errors.New("filament: action cancelled")
 )
 
+type actionHalt string
+
+func (h actionHalt) Error() string { return string(h) }
+func (h actionHalt) Unwrap() error { return ErrHalt }
+
+// Halt rolls back the action and keeps its editor open with a user-facing message.
+func Halt(message string) error { return actionHalt(message) }
+
 // AuthorizeUsing hides denied actions and checks access again on requests.
 func (a *ActionBase[Self]) AuthorizeUsing(authorize func(ctx *Context) error) Self {
 	a.authorize = authorize
@@ -57,9 +65,11 @@ func (a *ActionBase[Self]) After(after func(ctx *Context) error) Self {
 }
 
 type actionOutcome struct {
-	outcome string
-	message string
-	errors  *submissionErrors
+	outcome   string
+	requestID string
+	workerID  string
+	message   string
+	errors    *submissionErrors
 }
 
 type actionReplacement struct {
@@ -97,9 +107,13 @@ func (a *ActionBase[Self]) execute(ctx *Context, arguments map[string]any) (any,
 	if a.isRegistered != nil && !a.isRegistered(ctx) {
 		return nil, web.Errorf(http.StatusNotFound, "Not found")
 	}
+	// A delayed submission from an older page must never fall back to Run.
+	if _, requested := ctx.mount["requestId"]; requested && a.isRegistered != nil && !a.retryable {
+		return nil, web.Errorf(http.StatusConflict, "This action no longer accepts retries.")
+	}
 	if len(a.limits) > 0 {
 		request := ctx.Request()
-		identity := "ip:" + request.IP()
+		identity := "ip:" + request.IPNetwork()
 		if user := auth.ID(request); user != "" {
 			identity = "user:" + user
 		}
@@ -109,27 +123,143 @@ func (a *ActionBase[Self]) execute(ctx *Context, arguments map[string]any) (any,
 		}
 	}
 
-	run := func(transaction context.Context) (any, error) {
-		here := *ctx
-		here.Context = transaction
-		here.actionReplacement = nil
-		here.actionFeedback = &actionOutcome{}
-
-		if a.before != nil {
-			if err := a.before(&here); err != nil {
+	identifier, supplied := ctx.mount["readIdentifier"]
+	check := a.recordBinding != nil && (a.recordBinding.required || supplied)
+	approvalID, approving := ctx.mount["approvalId"]
+	if a.approval != nil && a.approvals == nil {
+		return nil, errors.New("filament: RequiresApproval needs a handler registered on a resource or panel")
+	}
+	if approving && a.approvals == nil {
+		return nil, errApprovalNotRequired()
+	}
+	var approved *approvedRun
+	if a.approvals != nil {
+		if id, ok := approvalID.(string); approving && (!ok || id == "") {
+			return nil, web.Errorf(http.StatusUnprocessableEntity, "Invalid approval ID.")
+		}
+		if !approving && a.approval.authorizeDirectRun.call != nil {
+			prepared, err := a.approvals.prepare.call(ctx, arguments)
+			if err == nil {
+				approved = prepared.(*approvedRun)
+			} else if _, denied := errors.AsType[*auth.Denial](err); !denied {
 				return nil, err
 			}
 		}
-		result, err := a.handler.call(&here, arguments)
+		if !approving && approved == nil {
+			if _, err := a.approvals.request.call(ctx, arguments); err != nil {
+				return nil, err
+			}
+			if err := NewNotification().ID("filament:approval-requested").Title("Approval requested").Success().Send(ctx.Request()); err != nil {
+				return nil, err
+			}
+			// The action hasn't run, so close the modal without its success feedback or redirect.
+			return actionOutcome{outcome: "cancel"}, nil
+		}
+		if !a.retryable && approved == nil {
+			prepared, err := a.approvals.prepare.call(ctx, arguments)
+			if err != nil {
+				return nil, err
+			}
+			approved = prepared.(*approvedRun)
+		}
+	}
+	var attempt *actionAttempt
+	if a.retryable {
+		if a.receipts == nil {
+			return nil, auth.DenyAsNotFound()
+		}
+		prepared, err := a.receipts.prepare.call(ctx, arguments)
 		if err != nil {
 			return nil, err
 		}
-		if a.after != nil {
-			if err := a.after(&here); err != nil {
+		attempt = prepared.(*actionAttempt)
+		approved = attempt.approved
+		switch attempt.previous.Outcome {
+		case "":
+			// A used or reserved round refuses the attempt before anything runs.
+			if approved != nil {
+				if err := approved.reserve(ctx); err != nil {
+					return nil, errors.Join(err, attempt.finish(ctx, "failure"))
+				}
+			}
+			// From this point even a panic may follow an external effect.
+			markActionUncertain(ctx)
+		case "success":
+			return nil, nil
+		case "accepted":
+			return actionOutcome{outcome: "accepted", requestID: attempt.previous.ID}, nil
+		case "halt", "cancel":
+			return actionOutcome{outcome: attempt.previous.Outcome}, nil
+		case "failure":
+			return actionOutcome{outcome: "failure", message: "The action did not complete."}, nil
+		case "partialSuccess":
+			return actionOutcome{outcome: "partialSuccess", message: "The action completed in part."}, nil
+		default:
+			return actionOutcome{outcome: "unknown", message: "Check the result before continuing."}, nil
+		}
+	}
+
+	stoppedBeforeHandler := false
+	stale := false
+	run := func(transaction context.Context) (any, error) {
+		here := *ctx
+		here.Context = transaction
+		if attempt != nil {
+			here.Context = context.WithValue(transaction, receiptIDKey{}, attempt.id)
+		}
+		here.actionReplacement = nil
+		here.actionFeedback = &actionOutcome{}
+		handler := a.handler
+		if attempt != nil {
+			if err := attempt.load(here.Context); err != nil {
+				stale = rejectedStaleRecord(err)
+				return nil, err
+			}
+			stoppedBeforeHandler = true
+			handler.call = func(ctx *Context, _ map[string]any) (any, error) {
+				stoppedBeforeHandler = false
+
+				return nil, attempt.invoke(ctx.Context)
+			}
+		} else if approved != nil {
+			var err error
+			handler, err = a.approvals.checked(&here, approved)
+			if err != nil {
+				stale = rejectedStaleRecord(err)
+				return nil, err
+			}
+		} else if a.resourceAction != nil {
+			var read *string
+			if supplied {
+				value, _ := identifier.(string)
+				read = &value
+			}
+			if err := a.resourceAction.prepare(&here, nil, read); err != nil {
+				return nil, err
+			}
+		} else if check {
+			value, _ := identifier.(string)
+			var err error
+			handler, err = a.recordBinding.checked(&here, value)
+			if err != nil {
 				return nil, err
 			}
 		}
 
+		result, err := a.process(&here, handler, arguments)
+		if err == nil && attempt != nil {
+			if receipt, ok := attempt.result().(ActionReceipt); ok && receipt.Outcome == "accepted" {
+				requestID, _ := ctx.mount["requestId"].(string)
+				result = actionOutcome{outcome: "accepted", requestID: requestID, workerID: receipt.ID}
+			}
+		}
+		if err != nil {
+			return nil, err
+		}
+
+		if feedback, ok := result.(actionOutcome); ok && feedback.outcome == "accepted" {
+			return feedback, nil
+		}
 		if here.actionFeedback.outcome != "" {
 			return *here.actionFeedback, nil
 		}
@@ -146,22 +276,74 @@ func (a *ActionBase[Self]) execute(ctx *Context, arguments map[string]any) (any,
 
 	var result any
 	var err error
-	if a.transaction {
+	if approved != nil && attempt == nil {
+		if err := approved.reserve(ctx); err != nil {
+			return nil, err
+		}
+	}
+	if a.transaction || check || a.requiresRecordLock || approved != nil {
 		result, err = runActionTransaction(ctx, run)
 	} else {
 		result, err = run(ctx.Context)
 	}
-	if err != nil {
+	if approved != nil {
+		feedback, _ := result.(actionOutcome)
+		if settled := approved.finish(ctx, feedback.outcome, err); settled != nil {
+			err = errors.Join(err, settled)
+		}
+		// Nothing ran when the round refused the attempt, so the request ID can't have an effect.
+		if attempt != nil && !approved.started && err != nil {
+			request, _ := memoOf(ctx).method.innermost()
+			request.terminal = nil
+
+			return nil, errors.Join(err, attempt.finish(ctx, "failure"))
+		}
+	}
+	if rejectedStaleRecord(err) && (attempt == nil || stale) {
+		if attempt != nil {
+			if err := attempt.finish(ctx, "failure"); err != nil {
+				return markActionUncertain(ctx), nil
+			}
+		}
+
+		return actionOutcome{outcome: "failure", message: staleRecordMessage}, nil
+	}
+	if err != nil && a.resourceAction != nil && !uncertainActionError(err) {
+		if db.IsNotFound(err) {
+			return actionOutcome{outcome: "failure", message: missingActionRecord}, nil
+		}
+		if errors.Is(err, ErrActionFailed) {
+			return actionOutcome{outcome: "failure", message: a.resourceAction.failure}, nil
+		}
+	}
+	if err != nil && attempt == nil {
 		return resolveActionOutcome(nil, err)
+	}
+	// Even an explicit stop from the handler or After may follow an external effect.
+	if err != nil && stoppedBeforeHandler {
+		result, err = resolveActionOutcome(nil, err)
 	}
 
 	feedback, reported := result.(actionOutcome)
+	if attempt != nil && err == nil && feedback.outcome != "unknown" && feedback.outcome != "accepted" {
+		outcome := "success"
+		if reported {
+			outcome = feedback.outcome
+		}
+		err = attempt.finish(ctx, outcome)
+	}
+	if err != nil {
+		// A correctable form error would let the browser submit a new request ID.
+		ctx.Request().Report(web.Errorf(http.StatusInternalServerError, "filament: could not confirm the action outcome: %w", err))
+
+		return markActionUncertain(ctx), nil
+	}
 	if !reported || feedback.outcome == "failure" {
 		return result, nil
 	}
 	// Releasing a savepoint doesn't commit the enclosing transaction.
 	if db.InTransaction(ctx) {
-		feedback = actionOutcome{outcome: "unknown", message: "The transaction has not committed yet. Check the result before continuing."}
+		feedback = actionOutcome{outcome: "unknown", requestID: feedback.requestID, message: "The transaction has not committed yet. Check the result before continuing."}
 	}
 	request, _ := memoOf(ctx).method.innermost()
 	request.terminal = &feedback
@@ -169,17 +351,46 @@ func (a *ActionBase[Self]) execute(ctx *Context, arguments map[string]any) (any,
 	return feedback, nil
 }
 
-func markActionUncertain(ctx *Context) {
+func (a *ActionBase[Self]) process(ctx *Context, handler Method, arguments map[string]any) (result any, err error) {
+	if a.resourceAction != nil {
+		defer func() {
+			if _, query := errors.AsType[*db.QueryError](err); query && !db.IsNotFound(err) {
+				err = resourceActionFailure{cause: err}
+			}
+		}()
+	}
+	if a.before != nil {
+		if err := a.before(ctx); err != nil {
+			return nil, err
+		}
+	}
+	result, err = handler.call(ctx, arguments)
+	if err != nil {
+		return nil, err
+	}
+	if a.after != nil {
+		if err := a.after(ctx); err != nil {
+			return nil, err
+		}
+	}
+
+	return result, nil
+}
+
+func markActionUncertain(ctx *Context) actionOutcome {
 	request, _ := memoOf(ctx).method.innermost()
 	request.terminal = &actionOutcome{outcome: "unknown", message: "Check the result before continuing."}
+
+	return *request.terminal
 }
 
 // TransactionValue reports after-commit failures but returns success. Commit
 // returns the failure so the action can't confirm work that didn't finish.
-func runActionTransaction(ctx *Context, run func(context.Context) (any, error)) (result any, err error) {
+func runActionTransaction[R any](ctx context.Context, run func(context.Context) (R, error)) (result R, err error) {
+	var zero R
 	transaction, err := db.From(ctx).Begin(ctx)
 	if err != nil {
-		return nil, err
+		return zero, err
 	}
 	// Rollback is a no-op after commit and also runs on panic.
 	defer func() {
@@ -190,18 +401,36 @@ func runActionTransaction(ctx *Context, run func(context.Context) (any, error)) 
 
 	result, err = run(transaction.Context(ctx))
 	if err != nil {
-		return nil, err
+		return result, err
 	}
 	if err := transaction.Commit(ctx); err != nil {
-		markActionUncertain(ctx)
+		// A queue push can fail after the receipt commits. Never overwrite a
+		// worker that already reported a result before a later callback failed.
+		var workerID string
+		switch value := any(result).(type) {
+		case ActionReceipt:
+			if value.Outcome == "accepted" {
+				workerID = value.ID
+			}
+		case actionOutcome:
+			workerID = value.workerID
+		}
+		if workerID != "" {
+			if _, failure := MarkActionReceiptUnknown(ctx, workerID); failure != nil {
+				err = errors.Join(err, failure)
+			}
+		}
+		if here, ok := ctx.(*Context); ok && memoOf(here) != nil && memoOf(here).method != nil {
+			markActionUncertain(here)
+		}
 
-		return nil, err
+		return zero, &web.Error{Status: http.StatusInternalServerError, Err: err}
 	}
 
 	return result, nil
 }
 
-func resolveActionOutcome(result any, err error) (any, error) {
+func uncertainActionError(err error) bool {
 	// A rollback failure is joined to the callback error. A join of
 	// ordinary client errors alone still carries the application's status.
 	group, joined := errors.AsType[interface {
@@ -209,15 +438,21 @@ func resolveActionOutcome(result any, err error) (any, error) {
 		Unwrap() []error
 	}](err)
 	_, afterCommit := errors.AsType[*db.AfterCommitError](err)
-	if afterCommit || (joined && len(group.Unwrap()) > 1 && slices.ContainsFunc(group.Unwrap(), func(cause error) bool {
+
+	return afterCommit || (joined && len(group.Unwrap()) > 1 && slices.ContainsFunc(group.Unwrap(), func(cause error) bool {
 		return web.StatusOf(cause) >= http.StatusInternalServerError
-	})) {
+	}))
+}
+
+func resolveActionOutcome(result any, err error) (any, error) {
+	if uncertainActionError(err) {
 		return nil, &web.Error{Status: http.StatusInternalServerError, Err: err}
 	}
 
 	switch {
 	case errors.Is(err, ErrHalt):
-		return actionOutcome{outcome: "halt"}, nil
+		message, _ := errors.AsType[actionHalt](err)
+		return actionOutcome{outcome: "halt", message: string(message)}, nil
 	case errors.Is(err, ErrCancel):
 		return actionOutcome{outcome: "cancel"}, nil
 	}

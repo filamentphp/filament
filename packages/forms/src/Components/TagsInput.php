@@ -3,7 +3,6 @@
 namespace Filament\Forms\Components;
 
 use Closure;
-use Filament\Actions\Action;
 use Filament\Schemas\Components\Concerns\CanStripCharactersFromState;
 use Filament\Schemas\Components\Concerns\CanTrimState;
 use Filament\Schemas\Components\StateCasts\StripCharactersStateCast;
@@ -234,12 +233,10 @@ class TagsInput extends Field implements Contracts\HasAffixes, Contracts\HasNest
         $placeholder = $this->getPlaceholder();
         $prefixActions = $this->getPrefixActions();
         $prefixIcon = $this->getPrefixIcon();
-        $prefixIconColor = $this->getPrefixIconColor();
         $prefixLabel = $this->getPrefixLabel();
         $statePath = $this->getStatePath();
         $suffixActions = $this->getSuffixActions();
         $suffixIcon = $this->getSuffixIcon();
-        $suffixIconColor = $this->getSuffixIconColor();
         $suffixLabel = $this->getSuffixLabel();
 
         $inputAttributes = $extraInputAttributeBag
@@ -260,16 +257,6 @@ class TagsInput extends Field implements Contracts\HasAffixes, Contracts\HasNest
                 'fi-input-has-inline-prefix' => $isPrefixInline && (count($prefixActions) || $prefixIcon || filled($prefixLabel)),
                 'fi-input-has-inline-suffix' => $isSuffixInline && (count($suffixActions) || $suffixIcon || filled($suffixLabel)),
             ]);
-
-        // Filter visible prefix/suffix actions
-        $prefixActions = array_filter(
-            $prefixActions,
-            static fn (Action $action): bool => $action->isVisible(),
-        );
-        $suffixActions = array_filter(
-            $suffixActions,
-            static fn (Action $action): bool => $action->isVisible(),
-        );
 
         $wrapperAttributes = $this->getExtraAttributeBag()
             ->merge([

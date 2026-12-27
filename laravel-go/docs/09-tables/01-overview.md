@@ -47,7 +47,7 @@ This example lets every caller read all projects. [Restrict the resource](../res
 
 ## Displaying a resource table
 
-Register `Projects()` with `Resources()` on the panel, then add its `GetTable()` to a [page](../panels/pages), for example by registering `Overview(Projects())` with `Pages()`. To display a [named list](../resources/overview#defining-named-lists), use `GetTableForList()`:
+[Add a list page](../resources/listing-records) to `Projects()` before registering the resource with `Resources()` on the panel. Alternatively, place its `GetTable()` on a [custom page](../panels/pages). To display a [named list](../resources/overview#defining-named-lists), use `GetTableForList()`:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
@@ -63,33 +63,194 @@ func Overview[T any](projects *filament.Resource[T]) *filament.Page {
 
 The resource fills the table's `Query()` with the list's records from the resource registered on the current panel, so that panel's restrictions and tenancy apply. If the panel has no resource with the same slug and model type, the read fails. Use `panel.Resource("projects")` to retrieve the registered resource.
 
-Naming a list doesn't add a page or tab. The table uses the resource slug as its key. Use `Key("active-projects")` to distinguish tables for the same resource on one page.
+Naming a list doesn't add a page or tab. The default list's table uses the resource slug as its key, and a named list's table adds a colon and the list name, such as `projects:active`. Use `Key("active-projects")` to set another key, such as to show the same list twice on one page.
 
 The returned table is an ordinary table, so a page may change any of its settings. Replacing its `Query()` replaces the resource's records.
 
 ### Inferring resource attributes and lists
 
-By default, `Find()` and `Paginate()` return the attributes bound to the resource's columns. An explicit `Attributes()` replaces those attributes, even when empty. A resource table instead reads the attributes bound to its own columns, limited to the list's `Only()` selection.
+By default, `Find()` and `Paginate()` return the attributes bound to the resource's columns. An explicit `Attributes()` replaces those attributes, even when empty, and limits what the resource table may read.
 
-The default list takes its `Only()` selection, filters, order and page sizes from the table. `List()` overrides individual settings, so the example still offers 10 and 25 records per page but starts at 25. Named lists inherit the resulting default unless you call `WithoutList()`.
+For `Paginate()`, the default list takes its `Only()` selection, filters, order and page sizes from the table. `List()` overrides individual settings, so the example still offers 10 and 25 records per page but starts at 25. Named lists inherit the resulting default unless you call `WithoutList()`.
+
+The [HTTP API](../resources/api) uses the resource's declared attributes and list settings independently of the table.
+
+### Displaying data from relationships
+
+Use dot notation to display a `belongs_to` or `has_one` attribute. On the registered resource, list the relationships the caller may read using `Relationships()`:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/tables"
+)
+
+type Owner struct {
+	ID int64
+	Name string
+}
+
+type Task struct {
+	ID, ProjectID, Hours int64
+}
+
+type Project struct {
+	ID, OwnerID int64
+	Name string
+	Owner *Owner `model:"belongs_to"`
+	Tasks []Task `model:"has_many"`
+}
+
+func Projects() *filament.Resource[Project] {
+	return filament.NewResource[Project]().
+		Relationships(
+			filament.NewRelationship[Owner]("owner"),
+			filament.NewRelationship[Task]("tasks"),
+		).
+		Table(tables.NewTable().
+			Columns(
+				tables.NewTextColumn("name"),
+				tables.NewTextColumn("owner.name"),
+				tables.NewTextColumn("tasks_count").
+					Counts("tasks"),
+			))
+}
+```
+
+Scope each direct relationship to the records the caller may see, including [tenant ownership](../panels/tenancy) for tenant-specific models. Standalone queries and relationships the resource doesn't allow leave related columns blank.
+
+If you set `Attributes()` explicitly, include `owner.name` and `tasks_count` to display them in the table. `Find()` and `Paginate()` omit both.
+
+The HTTP API ignores dotted names and reads `tasks_count` from the model independently of the table. If it's only a table aggregate, exclude it from lists and lookups with the [API's `Only()`](../resources/api#choosing-attributes-and-lists).
+
+`Relationships()` also accepts a `func(context.Context) ([]filament.Relationship, error)`. Use `WithoutRelationships()` to remove all declarations.
+
+#### Counting relationships
+
+`Counts("tasks")` counts tasks without loading them. To count only open tasks, declare `OpenTasks []Task` with the tag `model:"has_many,scope=Open"`, define the `Open` scope on `Task` and allow `open_tasks` on the resource.
+
+#### Determining relationship existence
+
+Use `Exists("tasks")` to check whether the project has any tasks.
+
+#### Aggregating relationships
+
+Use `Avg()`, `Max()`, `Min()` or `Sum()` to summarize a numeric column:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/tables"
+
+tables.NewTextColumn("tasks_sum_hours").
+	Sum("tasks", "hours")
+```
+
+<DynamicSetting language="go" methods="Counts() Exists() Avg() Max() Min() Sum()" expressions="none" />
+
+Each column displays one aggregate. The last aggregate replaces the previous one. Apply constraints on the relationship itself, and use `WithoutAggregate()` to restore the column's attribute binding.
 
 ### Filtering and sorting records
 
-`Filters()` displays a select for `NewSelectFilter()` and a text input for `NewFilter()`. The resource's table settings also define its [filters, sorting](../resources/overview#filtering-and-sorting-a-list) and [page sizes](../resources/overview#setting-the-page-size) for `Paginate()` and the API. Changing them on a page's table affects only that table.
+Use [filters](filters) to display a checkbox or custom form with `NewFilter()`, a select with `NewSelectFilter()` or a text input with `NewTextFilter()`. The resource's table settings also define its [filters, sorting](../resources/overview#filtering-and-sorting-a-list) and [page sizes](../resources/overview#setting-the-page-size) for `Paginate()`. Changing them on a page's table affects only that table.
 
-Users can open **Filters** and choose **Apply filters** to update the table. They can remove an applied filter from the toolbar or choose **Reset** to clear all filters.
+Users can open **Filters** and choose **Apply filters** to update the table. They can remove an applied filter from the toolbar or choose **Reset** to return to the default filters.
 
-When the surrounding form refreshes or saves, or [polling](../schemas/polling) or [real-time updates](../schemas/realtime) refresh the table or a layout containing it, the table reloads the page, page size, sort and filters the user chose, and keeps their unfinished filter edits. If that reload fails, the table shows its initial page, page size, sort and filters.
+When the table or its surrounding layout refreshes, Filament keeps the current position, page size, sort, applied filters and unfinished filter edits. If the current page disappears, counted pagination loads the last remaining page; simple and cursor pagination return to the first page without counting. If the server rejects the table settings, Filament restores the initial settings.
 
-If you embed `filters.Filter` or `filters.SelectFilter`, override `ResolveValue()` to validate or convert the caller's value. Whenever a default or named list amends inherited filters, implement `Clone() filament.ListFilter` on your custom filter to return a copy of the same concrete type, not the embedded filter.
+If you embed `filters.TextFilter` or `filters.SelectFilter`, override `ResolveValue()` to validate or convert the caller's value. Whenever a default or named list amends inherited filters, implement `Clone() filament.ListFilter` on your custom filter to return a copy of the same concrete type, not the embedded filter.
 
 Pass `ctx` through to `SelectFilter.ResolveValue()` to reuse the choices displayed by the select. Opening a record loads choices only for selected filters.
 
-`Sortable(true)` makes the column sortable in the table. For `Find()`, `Paginate()` and the API, explicitly declared attributes decide sorting instead. `Sortable(false)` on the column hides sorting in the table.
+`Sortable(true)` makes the column sortable in the table. When you declare resource attributes, their `Sortable()` settings decide sorting for `Paginate()` and the API. `Sortable(false)` on the column hides sorting in the table.
+
+### Using simple pagination
+
+By default, Filament counts the matching records and displays numbered pages. Use `filament.PaginationModeSimple` to skip the count and show **Previous** and **Next** instead:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/tables"
+)
+
+tables.NewTable().
+	Columns(tables.NewTextColumn("name")).
+	PaginationMode(filament.PaginationModeSimple)
+```
+
+### Using cursor pagination
+
+Simple pagination still skips the records on earlier pages. To start at the last record you saw, use `filament.PaginationModeCursor` and index the sort column and primary key together:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/tables"
+)
+
+tables.NewTable().
+	Columns(tables.NewTextColumn("name")).
+	PaginationMode(filament.PaginationModeCursor)
+```
+
+<DynamicSetting language="go" methods="PaginationMode()" expressions="none" />
+
+Pass `filament.PaginationModeDefault` to `PaginationMode()` to count records or use `WithoutPaginationMode()` to clear the current setting and restore the [inherited mode](../resources/overview#choosing-a-pagination-mode).
+
+## Refreshing live lists
+
+[Observe the resource model](../schemas/realtime#observing-model-changes) and enable `Realtime(true)` on each table that should refresh. This example assumes the resource defines `open` and `closed` lists filtered by status. When a project closes, both lists refresh their records and counts, even if the project was on another page or the closed list was empty:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+func ProjectLists[T any](projects *filament.Resource[T]) []filament.Component {
+	return []filament.Component{
+		projects.GetTableForList("open").
+			Realtime(true),
+		projects.GetTableForList("closed").
+			Realtime(true),
+	}
+}
+```
+
+Filament rechecks access to the resource list on subscription and refresh. Subscribers can tell when the model changes within their tenant, even for records they can't see. Shared resources expose model-wide activity.
+
+Automatic tenant routing requires a direct `belongs_to` relationship to the tenant's primary key. Load the tenant key before transferring a record. Delete a freshly loaded model without changing its tenant key.
+
+For [custom records](#supplying-your-own-records), include the tenant ID in the application-wide subject key. Use `SubjectKey("shipments.7")` if everyone with access to the page may know when tenant 7's shipments change.
+
+Otherwise, check access in `SubjectKey()`. In either case, return only authorized records from `Records()`:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/tables"
+)
+
+func Shipments(
+	loadShipments func(*filament.Context, filament.ListOptions) ([]filament.Record, error),
+	authorizeShipments func(*filament.Context, int) error,
+) *tables.Table {
+	return tables.NewTable().
+		Key("shipments").
+		Columns(tables.NewTextColumn("status")).
+		Records(loadShipments).
+		SubjectKey(func(ctx *filament.Context) (string, error) {
+			return "shipments.7", authorizeShipments(ctx, 7)
+		}).
+		Realtime(true)
+}
+```
+
+Once the changes are available, call `realtime.BroadcastChange(ctx, "shipments.7")` [with the same key](../schemas/realtime#refreshing-data-from-an-api). A separate count or summary can listen to the same key. For sources without change notifications, use [polling](../schemas/polling) instead.
+
+Filament combines nearby changes and refreshes on reconnect. If the connection drops or a refresh fails temporarily, users see an [out-of-date notice](../schemas/realtime#recovering-missed-updates) and can choose **Try again** without losing the previous results. Filament removes the list if access is refused.
 
 ## Customizing headings
 
-Use `Label()` to replace the heading derived from a column name and `EmptyStateHeading()` to replace “No records”:
+Filament generates each column heading from its name. For example, `tasks_count` becomes “Tasks count” and `owner.name` uses the relationship name, “Owner”.
+
+Use `Label()` to change a column heading and `EmptyStateHeading()` to replace the empty state's heading. It defaults to “No records”, or “No” followed by the resource's plural model label, such as “No projects”:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/tables"
@@ -102,7 +263,9 @@ tables.NewTable().
 	EmptyStateHeading("No matching projects")
 ```
 
-<DynamicSetting language="go" methods="Label() EmptyStateHeading()" expressions="none" />
+<DynamicSetting language="go" methods="Label()" expressions="server" />
+
+<DynamicSetting language="go" methods="EmptyStateHeading()" expressions="none" />
 
 ## Customizing the empty state
 
@@ -148,6 +311,8 @@ Use `WithoutEmptyState()` to remove a customization and restore the default empt
 
 ## Formatting a column
 
+By default, `TextColumn` displays `time.Time` values using `time.DateTime` (`2006-01-02 15:04:05`). A `FormatStateUsing()` callback receives the original time value.
+
 `FormatStateUsing()` changes the displayed value without changing the attribute or sort order:
 
 ```go
@@ -166,7 +331,7 @@ tables.NewTextColumn("status").
 
 ## Calculating column state
 
-Use `State()` to display a fixed value or calculate one from the record. Return a string, number, boolean or `nil`. This column doesn't bind an attribute, so it doesn't add `reference` to the resource:
+Use `State()` to display a fixed value or calculate one from the record. Return a string, number, boolean, `time.Time` (for `TextColumn`) or `nil`. This column doesn't bind an attribute, so it doesn't add `reference` to the resource:
 
 ```go
 import (
@@ -181,6 +346,33 @@ tables.NewTextColumn("reference").
 		return fmt.Sprintf("P-%v", record.Key), nil
 	})
 ```
+
+### Loading attributes for a calculation
+
+Use `Requires()` to read additional attributes in a column without adding them to other columns or the resource's response:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/tables"
+)
+
+tables.NewTextColumn("over_budget").
+	Requires("budget", "spent").
+	State(func(ctx *filament.Context, record filament.Record) (any, error) {
+		budget, hasBudget := record.Attributes["budget"].(int64)
+		spent, hasSpent := record.Attributes["spent"].(int64)
+		if !hasBudget || !hasSpent {
+			return nil, nil
+		}
+
+		return spent > budget, nil
+	})
+```
+
+<DynamicSetting language="go" methods="Requires()" expressions="none" />
+
+Filament omits attributes excluded by the model, the resource's read rules or an explicit `Only()` on the list. Use `WithoutRequires()` to remove the column's additional inputs.
 
 ## Opening records
 
@@ -232,7 +424,7 @@ tables.NewTable().
 			Sortable(true),
 		tables.NewTextColumn("status"),
 	).
-	Filters([]filament.ListFilter{filters.NewFilter("status")}).
+	Filters([]filament.ListFilter{filters.NewTextFilter("status")}).
 	DefaultSort("name").
 	Paginated(10, 25)
 ```
@@ -288,6 +480,10 @@ tables.NewTable().
 
 Apply the filters and ordering in `options` before returning records. If you set `Paginated()` or `PaginationPageOptions()`, apply `options.Page` and `options.PerPage` too and return `(*pagination.Paginator[filament.Record], error)` from `go.laravel.com/pagination` with the total before pagination.
 
+For simple pagination, return `*pagination.SimplePaginator[filament.Record]`. For cursor pagination, parse `options.Cursor` with `pagination.ParseCursor()` when nonempty and return `*pagination.CursorPaginator[filament.Record]`. The paginator must match the configured mode; Filament validates and protects the browser's cursor before calling `Records()`.
+
+If the mode varies, use `filament.RecordPaginator` as the return type and choose the Laravel paginator based on `options.PaginationMode`.
+
 Use `WithoutRecords()` to remove the callback before switching to `Query()`.
 
 ## Creating a custom column
@@ -309,6 +505,12 @@ func NewStatusColumn(name string) *StatusColumn {
 
 	return column
 }
+
+func NewStatusColumnFromAttribute(attributeCase filament.HasAttribute) *StatusColumn {
+	return filament.FromAttribute(attributeCase, NewStatusColumn)
+}
 ```
+
+`filament.FromAttribute()` builds the column from a [record attribute](../resources/attributes#building-components-from-attributes) with its label and `Sortable()` setting, as `tables.NewTextColumnFromAttribute()` does.
 
 To supply extra props, implement `Props(ctx *filament.Context, state any) (map[string]any, error)` on your column. `Props()` receives the formatted Go value. For example, `uint64(9007199254740993)` stays a `uint64` in `Props()`, while the React renderer receives `state` as the exact string `"9007199254740993"`.

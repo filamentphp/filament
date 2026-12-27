@@ -30,7 +30,16 @@ impl Surfaces {
     }
 
     pub(crate) fn has_modal(&self) -> bool {
-        self.0.contains_key("modal")
+        self.contains("modal")
+    }
+
+    #[cfg(feature = "database")]
+    pub(crate) fn configured_modal(&self) -> Option<&Modal> {
+        self.0.get("modal")
+    }
+
+    pub(crate) fn contains(&self, name: &str) -> bool {
+        self.0.contains_key(name)
     }
 
     pub(crate) fn take_modal(&mut self) -> Option<Modal> {
@@ -45,6 +54,11 @@ impl Surfaces {
 
     pub(crate) fn is_empty(&self) -> bool {
         self.0.is_empty()
+    }
+
+    #[cfg(feature = "database")]
+    pub(crate) fn modals(&self) -> impl Iterator<Item = &Modal> {
+        self.0.values()
     }
 
     pub(crate) async fn validate(
@@ -198,6 +212,24 @@ pub(crate) struct Surface {
 }
 
 impl Surface {
+    /// The content and footer components, or `None` when a callback builds the content.
+    #[cfg(feature = "database")]
+    pub(crate) fn fixed_components(&self) -> Option<Vec<Component>> {
+        let content = self.schema.value()?;
+        Some(
+            content
+                .components
+                .iter()
+                .chain(
+                    self.footer
+                        .iter()
+                        .flat_map(|footer| footer.components.iter()),
+                )
+                .cloned()
+                .collect(),
+        )
+    }
+
     pub(crate) fn has_body(&self) -> bool {
         self.schema
             .value()
@@ -382,6 +414,10 @@ impl Surface {
     ) -> laravel::Result<Value> {
         let mut mounted = owner.mounted(name);
         let (tree, layout) = self.resolve(owner, &mut mounted, footer).await?;
+        for key in self.fill.keys() {
+            let index = tree.index_of(key).expect("validated local form");
+            tree.reveal_lazy_ancestors(index, &mut mounted);
+        }
         let schema = tree
             .render_all(&tree.roots, &mounted, mounted.state())
             .await?;
@@ -427,6 +463,7 @@ impl Default for Surface {
 #[derive(Clone, Copy)]
 pub(crate) enum Dispatch<'a> {
     Page,
+    Embedded,
     Mounted {
         mode: MethodMode,
         owner: &'a Context,
@@ -438,10 +475,11 @@ impl Dispatch<'_> {
     pub(crate) fn check(self, mode: MethodMode) -> laravel::Result<()> {
         if matches!(
             self,
-            Self::Mounted {
-                mode: MethodMode::Read,
-                ..
-            }
+            Self::Embedded
+                | Self::Mounted {
+                    mode: MethodMode::Read,
+                    ..
+                }
         ) && mode != MethodMode::Read
         {
             return Err(laravel::abort(403));
@@ -464,7 +502,7 @@ impl Dispatch<'_> {
 
     pub(crate) fn close(self) -> Option<bool> {
         match self {
-            Self::Page => None,
+            Self::Page | Self::Embedded => None,
             Self::Mounted { surface, .. } => {
                 Some(surface.close && (surface.apply.is_none() || self.applies()))
             }
@@ -495,7 +533,7 @@ impl Dispatch<'_> {
                 let (_, apply) = surface.apply.as_ref().ok_or_else(|| laravel::abort(403))?;
                 apply.call(owner.with_result(result), values).await
             }
-            Self::Page => Ok(Value::Null.into()),
+            Self::Page | Self::Embedded => Ok(Value::Null.into()),
             Self::Mounted { .. } => Ok(result.into()),
         }
     }
@@ -508,6 +546,8 @@ struct NestedRequest {
     method: String,
     arguments: Map<String, Value>,
     state: Map<String, Value>,
+    #[serde(rename = "loadedSchemas")]
+    loaded_schemas: Option<Vec<String>>,
     #[serde(rename = "editBaseline")]
     edit_baseline: Option<Value>,
     resolutions: Option<Value>,
@@ -525,6 +565,7 @@ impl From<NestedRequest> for MethodRequest {
             method: request.method,
             arguments: Some(request.arguments),
             state: Some(request.state),
+            loaded_schemas: request.loaded_schemas,
             edit_baseline: request.edit_baseline,
             resolutions: request.resolutions,
             updated: Some(request.updated),

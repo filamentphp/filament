@@ -17,10 +17,10 @@ use crate::props::{Prop, Props, attributes, default_label, non_empty};
 use crate::schemas::Modal;
 use crate::schemas::{
     Component, CustomComponent, Hint, Inner, Method, Node, Responsive, Schema, SchemaLayout,
-    Spacing, Span, Surfaces,
+    Spacing, Span, Surfaces, TableColumn,
 };
 use crate::tree::{Inherited, OwnFlags, Resolution};
-use crate::{Context, Subject, Upload};
+use crate::{Attribute, Attributes, Context, Subject, Upload};
 
 pub(crate) type TransformFn = Arc<dyn Fn(Context, Value) -> CallbackFuture<Value> + Send + Sync>;
 
@@ -142,6 +142,12 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
         Box::pin(async { Ok(false) })
     }
 
+    /// Whether a create action may send the submitted value back for the next draft.
+    #[doc(hidden)]
+    fn can_preserve_value<'a>(&'a self, _: &'a Context) -> BoxFuture<'a, bool> {
+        Box::pin(async { Ok(true) })
+    }
+
     /// Whether the browser can reuse this field's rendering across collection items.
     /// Opt in only when rendering (including slots and item settings) needs no application
     /// callbacks or server data, and all changing settings use browser expressions.
@@ -213,8 +219,9 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
 
     /// Converts a validated scalar field's value before `submit_using()`. Unchanged by
     /// default. Use this when validation needs the option value rather than its stored type.
-    fn submit_value(&self, value: Value) -> Value {
-        value
+    fn submit_value<'a>(&'a self, context: &'a Context, value: Value) -> BoxFuture<'a, Value> {
+        let _ = context;
+        Box::pin(async { Ok(value) })
     }
 
     /// The validation message for `value`, after `strip_characters()` and `trim()`, or `None` when it's
@@ -228,6 +235,44 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
     ) -> BoxFuture<'a, Option<String>> {
         let _ = context;
         Box::pin(async move { Ok(field.required_error(value)) })
+    }
+
+    /// The JSON Schema of the value an API or agent sends for this field, without its presence
+    /// or `null`, for a field that is `required` or not. Uses only fixed settings, so a setting
+    /// from a callback or expression leaves the value unrestricted. Describes nothing by
+    /// default. It never validates the value.
+    #[doc(hidden)]
+    fn json_schema(&self, required: bool) -> Value {
+        let _ = required;
+        json!({})
+    }
+
+    /// Whether a fixed setting other than `required()` rejects a missing value. None by default.
+    #[doc(hidden)]
+    fn requires_value(&self) -> bool {
+        false
+    }
+
+    /// The on/off settings that panel inspection describes when a callback or expression
+    /// decides them, by name.
+    #[doc(hidden)]
+    fn inspected_settings(&self) -> Vec<(&'static str, &Prop<bool>)> {
+        let base = self.base();
+        vec![
+            ("required", &base.required),
+            ("hidden", &base.hidden),
+            ("disabled", &base.disabled),
+        ]
+    }
+
+    /// Whether the field's default fills a missing value: a fixed default that isn't `null`,
+    /// empty text or an empty list, or a callback.
+    #[doc(hidden)]
+    fn has_default(&self) -> bool {
+        self.base()
+            .default
+            .as_deref()
+            .is_some_and(|default| default.value().is_none_or(fills))
     }
 
     /// Whether to validate even a hidden or disabled field's protected server value when
@@ -268,7 +313,8 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
     /// by default. The form then holds the value as items keyed in order, fills them from a
     /// list or an object, sends the browser the item keys in order at the field's state path
     /// and each item's values under `<state path>.<item key>`, renders a [`Field::item_kind`] node
-    /// for each item, and submits them as a list. [`Field::browser_state`] and
+    /// for each item, and submits them as a list, or as an object with [`Field::map_item`].
+    /// [`Field::browser_state`] and
     /// [`Field::submitted_state`] aren't called, and [`Field::default_state`] returns the items
     /// the field starts with, none by default.
     /// Return `Some` even for an empty schema to keep collection semantics. Its columns and gap
@@ -313,6 +359,41 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
         None
     }
 
+    /// The items for a value the form filled, after `fill_using()`, or for an object or a list a
+    /// callback set with an entry that isn't an object, for a field with [`Field::item_schema`]:
+    /// a list or an object of items. Unchanged by default. Override it when the field's stored
+    /// value has another shape.
+    ///
+    /// # Errors
+    ///
+    /// Return an error when the value doesn't fit the field.
+    fn filled_items(&self, value: Value) -> laravel::Result<Value> {
+        Ok(value)
+    }
+
+    /// The value [`Context::get`] returns and the field's `rules()` check, for a field with
+    /// [`Field::item_schema`], from an object of its items by their keys, or from what a callback
+    /// just set. Unchanged by default.
+    fn callback_state(&self, value: Value) -> Value {
+        value
+    }
+
+    /// The names of the two fields each item holds, its key and its value, for a field with
+    /// [`Field::item_schema`] that submits an object, such as a [`KeyValue`](super::KeyValue), or
+    /// `None` for a list, as by default. The form leaves out items without a key, the last item
+    /// with a key wins, and a handler's error for a key belongs to that item's value.
+    fn map_item(&self) -> Option<(&str, &str)> {
+        None
+    }
+
+    /// Whether one item belongs in the submitted value, for a field with [`Field::item_schema`].
+    /// `item` holds the values its fields submit. The form leaves out the others and still maps
+    /// a handler's errors to the right items. `true` by default.
+    fn should_submit_item(&self, item: &Value) -> bool {
+        let _ = item;
+        true
+    }
+
     /// The props of one item's node besides its `item` key, for a field with
     /// [`Field::item_schema`], built with [`Props`] so the browser follows their
     /// [`Expression`](crate::expression::Expression)s. `context` is inside the item, so
@@ -336,12 +417,55 @@ impl<F: Field> From<F> for Component {
     }
 }
 
+/// How the API describes a field's input, from its fixed settings.
+pub(crate) struct InputDescription {
+    pub(crate) schema: Value,
+    pub(crate) required: bool,
+    pub(crate) nullable: bool,
+}
+
+/// Describes the field's input from its fixed settings, or returns `None` when the API ignores
+/// its value. A field that rejects a missing value is required unless a default fills it, and
+/// never accepts `null`.
+pub(crate) fn describe_input(field: &dyn Field) -> Option<InputDescription> {
+    let base = field.base();
+    let submitted = base.submitted.value().copied();
+    let hidden = base.hidden.value().copied();
+    let disabled = base.disabled.value().copied();
+    if submitted == Some(false)
+        || (hidden == Some(true) && base.submitted_when_hidden.value() == Some(&false))
+        || (disabled == Some(true) && base.submitted_when_disabled.value() == Some(&false))
+    {
+        return None;
+    }
+
+    let rejects_missing = submitted == Some(true)
+        && hidden == Some(false)
+        && disabled == Some(false)
+        && (base.required.value() == Some(&true) || field.requires_value());
+    let has_default = base.fill_using.is_some() || field.has_default();
+    Some(InputDescription {
+        schema: field.json_schema(rejects_missing),
+        required: rejects_missing && !has_default,
+        nullable: !rejects_missing,
+    })
+}
+
+/// Whether a fixed default fills a missing value, unlike `null`, empty text or an empty list.
+pub(crate) fn fills(default: &Value) -> bool {
+    !(default.is_null() || default == "" || default.as_array().is_some_and(Vec::is_empty))
+}
+
 /// Checks a field's setup: its [`Field::validate`] and the relationship settings every field
 /// with items shares.
 pub(crate) fn validate_field(field: &dyn Field) -> Result<(), Vec<String>> {
     let mut problems = field.validate().err().unwrap_or_default();
     let base = field.base();
     problems.extend(base.relationship_problems());
+    #[cfg(feature = "database")]
+    if let Some(association) = &base.association {
+        problems.extend(association.problems());
+    }
     for (name, is_expression) in [
         ("trim", base.trim.is_expression()),
         (
@@ -374,6 +498,9 @@ pub struct FieldBase {
     pub(crate) surfaces: Surfaces,
     #[cfg(feature = "database")]
     pub(crate) attribute: Option<crate::persistence::model::ColumnBinding>,
+    /// A relationship that links existing records instead of owning them.
+    #[cfg(feature = "database")]
+    pub association: Option<super::Association>,
     #[cfg(feature = "database")]
     pub(crate) relationship: Option<Arc<crate::persistence::model::RelationshipSubject>>,
     #[cfg(feature = "database")]
@@ -401,6 +528,7 @@ pub struct FieldBase {
     pub(crate) item_spacing: Spacing,
     #[doc(hidden)]
     pub label: Prop<String>,
+    pub(super) has_explicit_label: bool,
     #[doc(hidden)]
     pub helper_text: Prop<String>,
     #[doc(hidden)]
@@ -409,6 +537,8 @@ pub struct FieldBase {
     pub disabled: Prop<bool>,
     #[doc(hidden)]
     pub hidden: Prop<bool>,
+    #[doc(hidden)]
+    pub grow: Option<Prop<bool>>,
     #[doc(hidden)]
     pub submitted: Prop<bool>,
     #[doc(hidden)]
@@ -472,6 +602,7 @@ pub struct FieldBase {
     pub allow_html_validation_messages: Prop<bool>,
     #[doc(hidden)]
     pub validated: Prop<bool>,
+    attribute_case: Option<Arc<Attribute>>,
 }
 
 /// The problem with an [`Expression`](crate::expression::Expression) given to `live()`,
@@ -529,6 +660,23 @@ impl Default for FieldWrapper {
 }
 
 impl FieldBase {
+    /// The column [`Repeater::table_from_schema`](super::Repeater::table_from_schema) builds from
+    /// the field's label and required indicator, or `None` when a closure or expression sets
+    /// either.
+    pub(crate) fn table_column(&self) -> Option<TableColumn> {
+        let label = self
+            .label
+            .value()
+            .filter(|label| !label.trim().is_empty())?;
+        let required = self
+            .wrapper
+            .marked_as_required
+            .as_ref()
+            .unwrap_or(&self.required)
+            .value()?;
+        Some(TableColumn::new(label.clone()).mark_as_required(*required))
+    }
+
     /// Makes a field that isn't live live, keeping a closure that [`live()`] set.
     ///
     /// [`live()`]: super::TextInput::live
@@ -706,6 +854,12 @@ impl FieldBase {
         slots
     }
 
+    #[doc(hidden)]
+    pub fn set_label(&mut self, label: Prop<String>) {
+        self.label = label;
+        self.has_explicit_label = true;
+    }
+
     /// The base of a field of the React component type `kind`, such as `rating`, for the form
     /// value `name`, labelled from its name until it gets a label: `owner_id` is labelled
     /// "Owner id".
@@ -715,6 +869,8 @@ impl FieldBase {
         Self {
             #[cfg(feature = "database")]
             attribute: name.attribute,
+            #[cfg(feature = "database")]
+            association: None,
             #[cfg(feature = "database")]
             relationship: None,
             #[cfg(feature = "database")]
@@ -727,6 +883,7 @@ impl FieldBase {
             surfaces: Surfaces::default(),
             kind: kind.into(),
             label: Prop::fixed(default_label(&name.name)),
+            has_explicit_label: false,
             key: None,
             column_span: Responsive::default(),
             item_columns: None,
@@ -736,6 +893,7 @@ impl FieldBase {
             required: Prop::fixed(false),
             disabled: Prop::fixed(false),
             hidden: Prop::fixed(false),
+            grow: None,
             submitted: Prop::fixed(true),
             submitted_when_hidden: Prop::fixed(false),
             submitted_when_disabled: Prop::fixed(false),
@@ -763,7 +921,15 @@ impl FieldBase {
             show_all_validation_messages: Prop::fixed(false),
             allow_html_validation_messages: Prop::fixed(false),
             validated: Prop::fixed(true),
+            attribute_case: None,
         }
+    }
+
+    /// The attribute definition `from_attribute()` built the field from, or `None` for a field
+    /// built with `new()`.
+    #[must_use]
+    pub fn attribute_case(&self) -> Option<&Attribute> {
+        self.attribute_case.as_deref()
     }
 
     /// Whether `strip_characters()` or `trim()` is configured, including a callback that
@@ -910,9 +1076,21 @@ impl FieldBase {
         false
     }
 
+    #[cfg(feature = "database")]
+    pub(crate) async fn read_attribute(&self, context: &Context) -> laravel::Result<Option<Value>> {
+        if let Some(association) = &self.association {
+            return association.read(context).await;
+        }
+        self.attribute
+            .as_ref()
+            .map(|attribute| attribute.read(context))
+            .transpose()
+            .map(Option::flatten)
+    }
+
     pub(crate) fn has_attribute(&self) -> bool {
         #[cfg(feature = "database")]
-        return self.attribute.is_some();
+        return self.attribute.is_some() || self.association.is_some();
         #[cfg(not(feature = "database"))]
         false
     }
@@ -923,6 +1101,45 @@ impl FieldBase {
         #[cfg(not(feature = "database"))]
         false
     }
+}
+
+/// Builds a field with its ordinary constructor `new`, given the field name of the attribute
+/// that `case` describes, then adds the attribute's label and rules as `label()` and `rules()`
+/// do and keeps the attribute for [`FieldBase::attribute_case`]. A custom field's
+/// `from_attribute()` calls it with its own `new()`, as Filament's own fields do.
+pub fn from_attribute<F: Field>(case: impl Attributes, new: impl FnOnce(FieldName) -> F) -> F {
+    let attribute = case.attribute();
+    let mut field = new(attribute.field_name());
+    let base = field.base_mut();
+
+    if let Some(label) = &attribute.label {
+        base.set_label(label.clone());
+    }
+    for (rules, condition) in &attribute.rules {
+        base.add_rules(rules_when(rules.clone(), condition.clone()));
+    }
+    base.attribute_case = Some(Arc::new(attribute));
+
+    field
+}
+
+/// `rules`, active only while `condition` holds.
+fn rules_when(rules: Prop<Vec<Rule>>, condition: Prop<bool>) -> Prop<Vec<Rule>> {
+    match condition.value() {
+        Some(true) => return rules,
+        Some(false) => return Prop::fixed(Vec::new()),
+        None => {}
+    }
+    Prop::from(move |context: Context| {
+        let (rules, condition) = (rules.clone(), condition.clone());
+        async move {
+            if condition.resolve(&context).await? {
+                rules.resolve(&context).await
+            } else {
+                Ok(Vec::new())
+            }
+        }
+    })
 }
 
 /// Rules a field adds, in the order it adds them.
@@ -1355,8 +1572,11 @@ impl dyn Field {
             key,
             hidden: true,
             hidden_when: None,
+            grow: None,
+            grow_when: None,
             realtime: None,
             polling_interval: None,
+            lazy_loaded: None,
             items_from: None,
             props: Map::new(),
             surfaces: Map::new(),
@@ -1445,7 +1665,7 @@ impl dyn Field {
         node.props = props.values;
         node.expressions = props.expressions;
 
-        Ok(node)
+        node.with_growth(base.grow.as_ref(), context, state).await
     }
 }
 

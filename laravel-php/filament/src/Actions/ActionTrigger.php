@@ -16,10 +16,11 @@ use Filament\Schemas\Components\IconButton;
 use Filament\Schemas\Components\Link;
 use Filament\Schemas\Components\Trigger;
 use Filament\Schemas\Concerns\HasIcon;
+use Filament\Schemas\Contracts\RendersDisabledState;
 use Illuminate\Support\Str;
 use LogicException;
 
-abstract class ActionTrigger extends Component
+abstract class ActionTrigger extends Component implements RendersDisabledState
 {
     use HasIcon;
 
@@ -55,6 +56,15 @@ abstract class ActionTrigger extends Component
     public function afterStateUpdated(?Closure $callback): static
     {
         throw new LogicException('Actions and action groups cannot register state update hooks.');
+    }
+
+    /** @internal
+     * @return array{grow?: bool, growWhen?: array<string, mixed>}
+     */
+    public function getGrowthProps(Context $context): array
+    {
+        // Actions keep their natural width in a flex layout unless they opt in to growth.
+        return $this->canGrow === null ? ['grow' => false] : parent::getGrowthProps($context);
     }
 
     public function relationship(string $name, bool | Expression | Closure $condition = true, ModelPersistence | Closure | null $persistence = null): static
@@ -145,7 +155,7 @@ abstract class ActionTrigger extends Component
         return $this;
     }
 
-    /** Sets the trigger a slot gives its actions. An explicit `trigger()` or shortcut wins regardless of order. */
+    /** Sets the trigger a slot gives its actions. An explicit `trigger()` or shortcut wins regardless of order, and uses this trigger's size unless it sets its own. */
     public function defaultTrigger(?Trigger $trigger): static
     {
         $this->defaultTrigger = $trigger;
@@ -204,6 +214,10 @@ abstract class ActionTrigger extends Component
             default => $this->trigger ?? $this->defaultTrigger ?? $this->getBuiltInTrigger(),
         };
         $trigger = clone $trigger;
+
+        if ((! $this->isInMenu) && ($this->trigger !== null) && ($this->defaultTrigger !== null)) {
+            $trigger->defaultSizeFrom($this->defaultTrigger);
+        }
 
         foreach ($this->triggerCallbacks as $callback) {
             $result = $callback($trigger);

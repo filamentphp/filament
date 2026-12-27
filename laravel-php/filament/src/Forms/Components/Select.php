@@ -4,44 +4,53 @@ namespace Filament\Forms\Components;
 
 use Closure;
 use Filament\Context;
+use Filament\Contracts\HasAttribute;
 use Filament\Expression;
 use Filament\Forms\Components\Concerns\HasAffixes;
 use Filament\Forms\Components\Concerns\HasOptions;
+use Filament\Forms\Components\Concerns\HasRelationshipOptions;
 use Filament\Forms\Components\Concerns\ManagesOptions;
 use Filament\Forms\Concerns\CanLimitItemCount;
 use Filament\Forms\Rules\SelectValue;
 use Filament\Forms\SelectOption;
+use Filament\Forms\SelectOptionPage;
+use Filament\Persistence\Association;
 use Filament\Schemas\Method;
+use Illuminate\Contracts\Pagination\Paginator;
 use Illuminate\Contracts\Support\Arrayable;
 use Illuminate\Contracts\Support\Htmlable;
+use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
 use LogicException;
+use ReflectionFunction;
 use stdClass;
 use UnitEnum;
+use WeakMap;
 
 /**
  * @phpstan-import-type SelectOptionData from SelectOption
  *
  * @phpstan-type SelectOptionGroupData array{label: string, options: list<SelectOptionData>}
  */
-class Select extends Field
+class Select extends Field implements Association
 {
     use CanLimitItemCount;
     use HasAffixes;
     use HasOptions {
         hasDisabledOptions as protected;
     }
+    use HasRelationshipOptions;
     use ManagesOptions;
 
     public const int MAX_LABELS = 100;
 
     protected const bool CAN_CONTAIN_CHILDREN = false;
 
-    /** @var bool | Expression<bool> | Closure */
-    protected bool | Expression | Closure $isMultiple = false;
+    /** @var bool | Expression<bool> | Closure | null */
+    protected bool | Expression | Closure | null $isMultiple = null;
 
-    /** @var bool | Expression<bool> | Closure */
-    protected bool | Expression | Closure $isSearchable = false;
+    /** @var bool | Expression<bool> | Closure | null */
+    protected bool | Expression | Closure | null $isSearchable = null;
 
     /** @var bool | Expression<bool> | Closure */
     protected bool | Expression | Closure $isNative = true;
@@ -84,11 +93,22 @@ class Select extends Field
     /** @var int | Expression<int> | Closure */
     protected int | Expression | Closure $optionsLimit = 50;
 
-    protected ?Closure $getSearchResultsUsing = null;
+    protected bool $searchesServer = false;
+
+    protected bool $searchesPages = false;
 
     protected ?Closure $getOptionLabelsUsing = null;
 
     protected bool $hasDefault = false;
+
+    protected bool $isBoolean = false;
+
+    /**
+     * The typed values of options the label callback returned, per request, so submission reuses what validation resolved.
+     *
+     * @var WeakMap<Request, array<string, array{state: array<array-key, mixed>, values: array<string, mixed>}>> | null
+     */
+    private static ?WeakMap $resolvedOptionValues = null;
 
     public function getType(): string
     {
@@ -128,7 +148,7 @@ class Select extends Field
 
     public function hasLocalItemDefault(): bool
     {
-        if (! is_bool($this->isMultiple) || $this->fillUsing !== null) {
+        if (! is_bool($this->getFixedMultiple()) || $this->fillUsing !== null) {
             return false;
         }
 
@@ -136,10 +156,36 @@ class Select extends Field
             || (is_array($this->default) && array_is_list($this->default) && array_all($this->default, static fn (mixed $value): bool => is_scalar($value)));
     }
 
-    /** @param array<array-key, string | Htmlable | array<array-key, string | Htmlable | SelectOption> | SelectOption> | Arrayable<*, *> | class-string<UnitEnum> | Expression<mixed> | Closure | null $options */
+    public static function fromAttribute(HasAttribute $case): static
+    {
+        $field = parent::fromAttribute($case);
+        $attribute = $case->getAttribute();
+
+        return $field->options($attribute->getOptions() ?? static fn (Context $context) => $attribute->getOptions($context->getSubjectType()));
+    }
+
+    /** @param array<array-key, string | Htmlable | UnitEnum | array<array-key, string | Htmlable | UnitEnum | SelectOption> | SelectOption> | Arrayable<*, *> | class-string<UnitEnum> | Expression<mixed> | Closure | null $options */
     public function options(array | Arrayable | string | Expression | Closure | null $options): static
     {
+        $this->isBoolean = false;
+        $parameters = $options instanceof Closure ? array_column(new ReflectionFunction($options)->getParameters(), 'name') : [];
+        $this->searchesPages = in_array('page', $parameters, true) || in_array('perPage', $parameters, true);
+        $this->searchesServer = $this->searchesPages || in_array('search', $parameters, true);
+
+        if ($this->hasRelationship() && ! $this->searchesServer) {
+            // A local list labels and validates its own options; saving still authorizes each related record.
+            $this->getOptionLabelsUsing = null;
+        }
+
         return $this->setOptions($options);
+    }
+
+    public function boolean(?string $trueLabel = null, ?string $falseLabel = null): static
+    {
+        $this->options([1 => $trueLabel ?? 'Yes', 0 => $falseLabel ?? 'No']);
+        $this->isBoolean = true;
+
+        return $this;
     }
 
     /** @param bool | Expression<bool> | Closure $condition */
@@ -152,7 +198,35 @@ class Select extends Field
 
     public function isMultiple(Context $context): bool
     {
-        return $this->evaluateBoolean($this->isMultiple, $context);
+        return $this->evaluateBoolean($this->getMultipleSetting($context), $context);
+    }
+
+    /**
+     * Without `multiple()`, a relationship select follows its relationship's kind.
+     *
+     * @return bool | Expression<bool> | Closure
+     */
+    protected function getMultipleSetting(Context $context): bool | Expression | Closure
+    {
+        return $this->isMultiple ?? ($this->hasRelationship() && $this->isRelationshipMultiple($context));
+    }
+
+    /** Returns `null` when a callback, an expression or the relationship decides. */
+    protected function getFixedMultiple(): ?bool
+    {
+        if ($this->isMultiple === null) {
+            return $this->hasRelationship() ? null : false;
+        }
+
+        return is_bool($this->isMultiple) ? $this->isMultiple : null;
+    }
+
+    protected function getInspectedSettings(Context $context): array
+    {
+        return [
+            ...parent::getInspectedSettings($context),
+            'multiple' => [$this->isMultiple, fn (): bool => $this->isMultiple($context)],
+        ];
     }
 
     public function default(mixed $state): static
@@ -169,10 +243,11 @@ class Select extends Field
             : parent::getDefault($context);
     }
 
-    /** @param bool | Expression<bool> | Closure $condition */
-    public function searchable(bool | Expression | Closure $condition = true): static
+    /** @param bool | list<string> | Expression<bool> | Closure $condition */
+    public function searchable(bool | array | Expression | Closure $condition = true): static
     {
-        $this->isSearchable = $condition;
+        $this->searchColumns = is_array($condition) ? $condition : null;
+        $this->isSearchable = is_array($condition) ? true : $condition;
 
         return $this;
     }
@@ -283,13 +358,6 @@ class Select extends Field
         return $this;
     }
 
-    public function getSearchResultsUsing(?Closure $callback): static
-    {
-        $this->getSearchResultsUsing = $callback;
-
-        return $this;
-    }
-
     public function getOptionLabelsUsing(?Closure $callback): static
     {
         $this->getOptionLabelsUsing = $callback;
@@ -306,13 +374,32 @@ class Select extends Field
 
     public function searchesServer(): bool
     {
-        return $this->getSearchResultsUsing !== null;
+        return $this->searchesServer;
     }
 
     public function validate(): void
     {
-        if (($this->getSearchResultsUsing === null) !== ($this->getOptionLabelsUsing === null)) {
-            throw new LogicException('A select must configure getSearchResultsUsing() and getOptionLabelsUsing() together; the label callback validates chosen values.');
+        if (! $this->hasRelationship() && (
+            $this->isPreloaded !== false ||
+            $this->pivotData !== [] ||
+            $this->searchColumns !== null ||
+            $this->authorizeOptionUsing !== null ||
+            $this->hasOptionLabelFromRecordUsingCallback() ||
+            $this->isSearchForcedCaseInsensitive
+        )) {
+            throw new LogicException('Relationship option settings require relationship().');
+        }
+
+        if ($this->hasRelationship() && $this->authorizeOptionUsing === null) {
+            throw new LogicException('A relationship select requires authorizeOptionUsing().');
+        }
+
+        if ($this->hasRelationship() && $this->relationshipTitleAttribute === null && ! $this->hasOptionLabelFromRecordUsingCallback()) {
+            throw new LogicException('Provide a relationship title attribute or getOptionLabelFromRecordUsing().');
+        }
+
+        if ($this->searchesServer() !== ($this->getOptionLabelsUsing !== null)) {
+            throw new LogicException('A select must configure remote options() and getOptionLabelsUsing() together; the label callback validates chosen values.');
         }
 
         if (is_int($this->searchDebounce) && $this->searchDebounce < 0) {
@@ -331,7 +418,13 @@ class Select extends Field
     /** @return list<SelectOptionData | SelectOptionGroupData> */
     public function getOptions(Context $context): array
     {
-        return $this->applyOptionDisabling($context, $this->normalizeOptions($this->evaluateOptions($context)));
+        if ($this->searchesPages) {
+            return [];
+        }
+
+        $options = $this->evaluateOptions($context, $this->searchesServer() ? ['search' => null] : []);
+
+        return $this->applyOptionDisabling($context, $this->normalizeOptions($options));
     }
 
     /**
@@ -350,7 +443,10 @@ class Select extends Field
 
         $isolated = clone $context;
         $isolated->state = clone $context->state;
-        $options = static::flattenOptions($this->normalizeOptions($this->evaluate($this->getOptionLabelsUsing, $isolated, ['values' => $values])));
+        $resolved = $this->evaluate($this->getOptionLabelsUsing, $isolated, ['values' => $values]);
+        $options = static::flattenOptions($this->normalizeOptions($resolved));
+        $cache = self::$resolvedOptionValues ??= new WeakMap;
+        $cache[$context->request] = [...($cache[$context->request] ?? []), $this->getResolvedOptionValuesKey($context, $values) => ['state' => $context->state->all(), 'values' => $this->getOptionValues($context, $resolved, fromLabels: true)]];
         $requested = array_fill_keys($values, true);
         $matched = [];
 
@@ -448,6 +544,7 @@ class Select extends Field
     protected function toText(mixed $value): mixed
     {
         return match (true) {
+            is_bool($value) && $this->isBoolean => $value ? '1' : '0',
             is_bool($value) => $value ? 'true' : 'false',
             is_scalar($value) => (string) $value,
             $value instanceof UnitEnum => static::getEnumCaseValue($value),
@@ -464,9 +561,89 @@ class Select extends Field
         };
     }
 
+    /** Validation checks the text the browser holds, so each chosen value becomes its option's own value only afterwards. */
+    public function submitValue(Context $context, mixed $value): mixed
+    {
+        if ($value !== null && $value !== []) {
+            $values = match (true) {
+                $this->isBoolean => ['1' => true, '0' => false],
+                $this->searchesServer() => $this->getResolvedOptionValues($context, is_array($value) ? $value : [$value]),
+                default => $this->getOptionValues($context, $this->evaluateOptions($context)),
+            };
+            $convert = static fn (mixed $item): mixed => is_string($item) && array_key_exists($item, $values) ? $values[$item] : $item;
+            $value = is_array($value) ? array_map($convert, $value) : $convert($value);
+        }
+
+        return parent::submitValue($context, $value);
+    }
+
+    /**
+     * The typed values of the chosen options that the label callback returned, reusing what validation resolved while the state is unchanged.
+     *
+     * @param  array<mixed>  $values
+     * @return array<string, mixed>
+     */
+    protected function getResolvedOptionValues(Context $context, array $values): array
+    {
+        // Validation bounds the values, but a repeater item's snapshot submits without it.
+        $values = array_slice(array_values(array_unique(array_filter($values, is_string(...)))), 0, static::MAX_LABELS);
+        $key = $this->getResolvedOptionValuesKey($context, $values);
+        $resolved = self::$resolvedOptionValues[$context->request][$key] ?? null;
+
+        if (($resolved['state'] ?? null) !== $context->state->all()) {
+            $this->resolveOptions($context, $values);
+            $resolved = self::$resolvedOptionValues[$context->request][$key] ?? null;
+        }
+
+        return $resolved['values'] ?? [];
+    }
+
+    /** @param list<string> $values */
+    private function getResolvedOptionValuesKey(Context $context, array $values): string
+    {
+        return implode("\0", [spl_object_id($this), $context->getContainer(), $this->getName(), ...$values]);
+    }
+
     protected function getTypeRules(Context $context): array
     {
         return [app(SelectValue::class, ['select' => $this, 'context' => $context])];
+    }
+
+    /** A fixed multiple select with a fixed minimum number of items rejects a missing value. */
+    protected function requiresValue(): bool
+    {
+        return ($this->getFixedMultiple() === true) && is_int($this->minItems) && ($this->minItems > 0);
+    }
+
+    /** Lists fixed options unless the server searches or labels them. A required multiple select needs at least one. */
+    public function getJsonSchema(bool $isRequired): array
+    {
+        $isMultiple = $this->getFixedMultiple();
+
+        if (! is_bool($isMultiple)) {
+            return [];
+        }
+
+        $value = ['type' => 'string'];
+        $values = ($this->searchesServer() || $this->getOptionLabelsUsing !== null) ? null : $this->getFixedOptionValues();
+
+        if ($values !== null) {
+            $value['enum'] = $values;
+        }
+
+        if (! $isMultiple) {
+            return $value;
+        }
+
+        $minItems = max(is_int($this->minItems) ? $this->minItems : 0, $isRequired ? 1 : 0);
+
+        return array_filter([
+            'type' => 'array',
+            'items' => $value,
+            'uniqueItems' => true,
+            'minItems' => $minItems > 0 ? $minItems : null,
+            'maxItems' => is_int($this->maxItems) ? $this->maxItems : null,
+        ], static fn (mixed $setting): bool => $setting !== null);
     }
 
     public function getMethods(): array
@@ -475,16 +652,59 @@ class Select extends Field
             return parent::getMethods();
         }
 
-        return [...parent::getMethods(), 'search' => Method::make(function (Context $context, array $arguments): array {
-            if (! isset($arguments['search']) || ! is_string($arguments['search'])) {
+        return [...parent::getMethods(), ($this->searchesPages ? 'optionsPage' : 'search') => Method::make(function (Context $context, array $arguments): array {
+            $search = $arguments['search'] ?? null;
+
+            if (! is_string($search) && ! ($this->searchesPages && $search === null && array_key_exists('search', $arguments))) {
                 throw ValidationException::withMessages(['arguments.search' => 'The search field is required.']);
             }
 
-            $isolated = clone $context;
-            $isolated->state = clone $context->state;
+            if ($search !== null && ! $this->isSearchable($context)) {
+                throw ValidationException::withMessages(['arguments.search' => 'This select is not searchable.']);
+            }
 
-            return $this->applyOptionDisabling($context, $this->normalizeOptions($this->evaluate($this->getSearchResultsUsing, $isolated, ['search' => $arguments['search']])));
+            if (! $this->searchesPages) {
+                $options = $this->evaluateOptions($context, ['search' => $search]);
+
+                return $this->applyOptionDisabling($context, $this->normalizeOptions($options));
+            }
+
+            $page = $arguments['page'] ?? null;
+
+            if (! is_int($page) || $page < 1 || $page > 4294967295) {
+                throw ValidationException::withMessages(['arguments.page' => 'The page must be a positive integer.']);
+            }
+
+            $perPage = $this->getOptionsLimit($context);
+            $results = $this->evaluateOptions($context, ['search' => $search, 'page' => $page, 'perPage' => $perPage]);
+
+            if ($results instanceof Paginator) {
+                $results = SelectOptionPage::make($results->items(), $results->hasMorePages());
+            }
+
+            if (! $results instanceof SelectOptionPage) {
+                throw new LogicException('Paginated options() must return a SelectOptionPage or a paginator.');
+            }
+
+            $options = $this->normalizeOptions($results->options);
+
+            if (count(static::flattenOptions($options)) > $perPage) {
+                throw new LogicException('A search page cannot exceed optionsLimit().');
+            }
+
+            return ['options' => $this->applyOptionDisabling($context, $options), 'hasMore' => $results->hasMore];
         })];
+    }
+
+    public function getOptionsLimit(Context $context): int
+    {
+        $limit = $context->prop('optionsLimit', $this->optionsLimit, $this);
+
+        if (! is_int($limit) || $limit < 1) {
+            throw new LogicException('optionsLimit() must be a positive integer.');
+        }
+
+        return $limit;
     }
 
     public function getProps(Context $context): array
@@ -510,11 +730,7 @@ class Select extends Field
             }
         }
 
-        $optionsLimit = $context->prop('optionsLimit', $this->optionsLimit, $this);
-
-        if (! is_int($optionsLimit) || $optionsLimit < 1) {
-            throw new LogicException('optionsLimit() must be a positive integer.');
-        }
+        $optionsLimit = $this->getOptionsLimit($context);
 
         if (! $this->hasDisabledOptions() && $this->options instanceof Expression) {
             $context->prop('options', $this->options, $this);
@@ -530,9 +746,10 @@ class Select extends Field
             'native' => $this->isNative($context),
             'loadingPlaceholder' => $this->getLoadingPlaceholder($context),
             ...($this->hasCreateOptionActionFormSchema() || $this->hasEditOptionActionFormSchema() ? ['managesOptions' => true] : []),
-            'multiple' => $this->evaluateBoolean($this->isMultiple, $context, 'multiple'),
-            'searchable' => $this->searchesServer() || $this->evaluateBoolean($this->isSearchable, $context, 'searchable'),
+            'multiple' => $this->evaluateBoolean($this->getMultipleSetting($context), $context, 'multiple'),
+            'searchable' => $this->isSearchable($context),
             'searchesServer' => $this->searchesServer(),
+            ...($this->searchesPages ? ['searchesPages' => true] : []),
             'options' => $options,
             'optionLabels' => (object) $optionLabels,
             'searchDebounce' => $this->getSearchDebounce($context),
@@ -564,16 +781,27 @@ class Select extends Field
 
     /**
      * Options as the wire sends them: value-to-label arrays, `SelectOption` instances, option records,
-     * an enum class, or groups of any of these under a label.
+     * an enum class or its cases, or groups of any of these under a label.
      *
      * @return list<SelectOptionData | SelectOptionGroupData>
      */
     protected function normalizeOptions(mixed $options): array
     {
+        return $this->mapOptions($options, $this->normalizeOption(...));
+    }
+
+    /**
+     * @template TOption
+     *
+     * @param  Closure(int | string, mixed): TOption  $map
+     * @return list<TOption | array{label: string, options: list<TOption>}>
+     */
+    protected function mapOptions(mixed $options, Closure $map): array
+    {
         $result = [];
 
         foreach ($this->getOptionItems($options) as $value => $option) {
-            if ($option instanceof SelectOption) {
+            if ($option instanceof SelectOption && $option->getOptions() !== null) {
                 $option = $option->jsonSerialize();
             } elseif ($option instanceof stdClass) {
                 $option = (array) $option;
@@ -587,7 +815,7 @@ class Select extends Field
             }
 
             if (! (is_array($option) && array_key_exists('options', $option))) {
-                $result[] = $this->normalizeOption($value, $option);
+                $result[] = $map($value, $option);
 
                 continue;
             }
@@ -599,7 +827,7 @@ class Select extends Field
             $groupOptions = [];
 
             foreach ($option['options'] as $groupValue => $groupOption) {
-                $groupOptions[] = $this->normalizeOption($groupValue, $groupOption);
+                $groupOptions[] = $map($groupValue, $groupOption);
             }
 
             $result[] = ['label' => $option['label'], 'options' => $groupOptions];

@@ -53,8 +53,6 @@ pub struct Upload {
     pub(crate) min_size: Option<u64>,
     pub(crate) max_size: u64,
     chunk_size: Option<u64>,
-    #[cfg(feature = "s3")]
-    multipart: multipart::Storage,
     pub(crate) accepted_file_types: Vec<String>,
     accept: Option<Accept>,
     temporary_disk: String,
@@ -82,8 +80,6 @@ impl Upload {
             min_size: None,
             max_size: 12 * 1024,
             chunk_size: None,
-            #[cfg(feature = "s3")]
-            multipart: multipart::Storage::default(),
             accepted_file_types: vec!["image/jpeg".to_owned(), "image/png".to_owned()],
             accept: None,
             temporary_disk: "local".to_owned(),
@@ -530,10 +526,12 @@ impl Middleware for UploadThrottle {
         // Laravel's throttle needs the owned request. Share the already loaded input with
         // the component callbacks without consuming the stream or resolving the tree twice.
         let loaded = request.into_http().map(|_| Bytes::new());
-        let context = Context::new(
+        let context = Context::for_page(
             Request::from_http(loaded.clone().map(Into::into)),
             Arc::clone(&self.panel),
-        );
+            &self.page,
+        )
+        .await?;
         let context = self
             .page
             .upload_context(

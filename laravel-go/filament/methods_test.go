@@ -108,8 +108,8 @@ func TestAMethodNeedsAComponentAtItsAbsoluteKeyThatHasIt(t *testing.T) {
 		"an unknown form method":       {"component": "form", "method": "nope"},
 		// Only a select that searches the server has a search method, and
 		// options render with the form instead.
-		"a search without GetSearchResultsUsing": {"component": "form.city", "method": "search", "arguments": map[string]any{"search": "x"}},
-		"options":                                {"component": "form.city", "method": "options"},
+		"a search without remote options": {"component": "form.city", "method": "search", "arguments": map[string]any{"search": "x"}},
+		"options":                         {"component": "form.city", "method": "options"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			client.PostJSON(methodsURL, body).AssertNotFound()
@@ -348,12 +348,15 @@ func TestASuccessfulSubmitReportsReloadFailuresWithoutReturningState(t *testing.
 				}
 
 				return map[string]any{}, nil
-			}).SubmitUsing(func(*filament.Context, map[string]any) error {
+			}).SubmitUsing(func(ctx *filament.Context, _ map[string]any) error {
 				saves++
 
-				return nil
+				return filament.NewNotification().ID("post").Title("Saved").Send(ctx.Request())
 			}))
-			response := submit(client, map[string]any{}).AssertOK().AssertExactJSON(map[string]any{"result": nil, "savedWithoutReload": true})
+			response := submit(client, map[string]any{}).AssertOK().AssertExactJSON(map[string]any{
+				"result": nil, "savedWithoutReload": true,
+				"notifications": []map[string]any{{"id": "post", "title": "Saved"}},
+			})
 			if saves != 1 || len(response.Reported) != 1 {
 				t.Fatalf("got %d saves and %d reports, want one each", saves, len(response.Reported))
 			}
@@ -587,7 +590,11 @@ func TestAfterStateUpdatedRunsTheHooksOfTheChangesItSendsAndOtherMethodsOnlyRead
 		forms.NewTextInput("locked").Disabled(true).AfterStateUpdated(panics),
 		forms.NewTextInput("secret").Hidden(true).AfterStateUpdated(panics),
 		forms.NewSelect("owner").
-			GetSearchResultsUsing(func(ctx *filament.Context, _ string) ([]forms.SelectOption, error) {
+			Searchable(true).
+			Options(func(ctx *filament.Context, search *string) ([]forms.SelectOption, error) {
+				if search == nil {
+					return nil, nil
+				}
 				path := ctx.State.String("path")
 				// Dropped: a method only reads.
 				ctx.State.Set("title", "changed")

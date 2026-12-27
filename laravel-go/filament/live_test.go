@@ -541,7 +541,12 @@ func TestAFieldDisabledByAnotherDisabledFieldKeepsItsValue(t *testing.T) {
 			forms.NewSelect("plan").Options([]forms.SelectOption{forms.NewSelectOption("free", "Free"), forms.NewSelectOption("paid", "Paid")}).Disabled(true),
 			forms.NewTextInput("price").Disabled(unpaid),
 			forms.NewSelect("owner").
-				GetSearchResultsUsing(func(ctx *filament.Context, _ string) ([]forms.SelectOption, error) {
+				Searchable(true).
+				Options(func(ctx *filament.Context, search *string) ([]forms.SelectOption, error) {
+					if search == nil {
+						return nil, nil
+					}
+
 					return []forms.SelectOption{forms.NewSelectOption("1", ctx.State.String("price"))}, nil
 				}).
 				GetOptionLabelsUsing(func(*filament.Context, []string) ([]forms.SelectOption, error) { return nil, nil }),

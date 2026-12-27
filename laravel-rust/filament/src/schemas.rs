@@ -2,69 +2,97 @@
 
 mod badge;
 mod button;
+mod callout;
 mod center;
-mod display_items;
+#[cfg(feature = "database")]
+mod collaboration_center;
+pub(crate) mod display_items;
 mod dropdown;
 mod dropdown_item;
 mod empty_state;
 mod fieldset;
+mod flex;
 mod hint;
+mod icon;
 mod icon_button;
+mod image;
+mod inbox;
+mod inbox_item;
 mod layout;
 mod link;
 mod modal;
+#[cfg(feature = "database")]
+pub(crate) mod presence;
 mod section;
 mod simple_header;
 mod surface;
 mod table_column;
 mod text;
+mod timeline;
 mod trigger;
 mod unordered_list;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 use std::fmt;
 use std::future::Future;
 use std::marker::PhantomData;
 use std::sync::Arc;
+#[cfg(feature = "database")]
+use std::sync::Weak;
 use std::time::Duration;
 
-use laravel::validation::InvalidInput;
+use laravel::validation::{InvalidInput, Rules};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
+#[cfg(feature = "database")]
+use crate::actions::Action;
 use crate::actions::ParentForm;
-use crate::forms::{AfterStateUpdated, CallbackFuture, Field, Form};
+use crate::forms::{AfterStateUpdated, CallbackFuture, Field, Form, FormState};
 use crate::infolists::EntryScope;
 use crate::props::{IntoProps, Prop, Props};
+#[cfg(feature = "database")]
+use crate::realtime::ListSubscription;
 use crate::tree::lock;
-use crate::{Alignment, Context, Subject, Upload};
+use crate::{Alignment, Context, HtmlString, Subject, Upload};
 
 pub use badge::Badge;
 pub use button::Button;
+pub use callout::Callout;
 pub use center::Center;
+#[cfg(feature = "database")]
+pub use collaboration_center::CollaborationCenter;
 pub use display_items::{DisplayItem, DisplayItems};
 pub use dropdown::{Dropdown, DropdownConfiguration, DropdownPlacement};
 pub use dropdown_item::DropdownItem;
 pub use empty_state::EmptyState;
 pub use fieldset::Fieldset;
+pub use flex::Flex;
 #[doc(hidden)]
 pub use hint::Hint;
 pub use hint::IntoHintAction;
 pub(crate) use hint::actions_slot;
+pub use icon::Icon;
 pub use icon_button::IconButton;
+pub use image::{Image, ImageDimension};
+pub use inbox::Inbox;
+pub use inbox_item::InboxItem;
 pub(crate) use layout::SchemaLayout;
 pub(crate) use layout::Spacing;
 pub use layout::{Breakpoint, Responsive, Span};
 pub use link::Link;
 pub(crate) use modal::DefaultAction;
 pub use modal::{FooterAction, Modal, ModalConfiguration};
+#[cfg(feature = "database")]
+pub use presence::Presence;
 pub use section::{HeadingLevel, Section};
 pub use simple_header::SimpleHeader;
 pub(crate) use surface::{Dispatch, Surface, Surfaces};
 pub use table_column::{TableColumn, TableColumnWidth};
 pub use text::{Text, TextContent};
+pub use timeline::{Timeline, TimelineEntry, TimelinePage, TimelineSource};
 #[doc(hidden)]
 pub use trigger::TriggerChange;
 pub(crate) use trigger::Triggers;
@@ -123,19 +151,29 @@ macro_rules! optional_settings {
 }
 pub(crate) use optional_settings;
 
+#[derive(Debug)]
+pub(crate) struct SchemaInputs {
+    pub(crate) names: BTreeSet<String>,
+    pub(crate) rules: Rules,
+}
+
 /// A reusable collection of components and its presentation, without a key or state scope.
 #[derive(Clone, Debug)]
 pub struct Schema {
+    pub(crate) name: Option<Arc<str>>,
+    pub(crate) inputs: Option<Arc<SchemaInputs>>,
     pub(crate) components: Arc<Vec<Component>>,
     pub(crate) layout: SchemaLayout,
     pub(crate) subject: Option<Subject>,
+    pub(crate) lazy_loaded: Option<Arc<Prop<bool>>>,
+    pub(crate) loading_placeholder: Option<Arc<Prop<Option<HtmlString>>>>,
     from_state: Option<bool>,
     inline_label: Option<bool>,
 }
 
 impl Schema {
     /// Creates a one-column schema from an array, a vector or a tuple of up to 16 items.
-    /// Strings and [`HtmlString`](crate::HtmlString) values become [`Text`] components.
+    /// Strings and [`HtmlString`] values become [`Text`] components.
     #[must_use]
     pub fn new(components: impl Into<Self>) -> Self {
         components.into()
@@ -173,12 +211,38 @@ impl Schema {
 
     fn from_components(components: impl IntoIterator<Item = impl Into<Component>>) -> Self {
         Self {
+            name: None,
+            inputs: None,
             components: Arc::new(components.into_iter().map(Into::into).collect()),
             layout: SchemaLayout::default(),
             subject: None,
+            lazy_loaded: None,
+            loading_placeholder: None,
             from_state: None,
             inline_label: None,
         }
+    }
+
+    /// Defers rendering a keyed owner's child schema without deferring form state or validation.
+    #[must_use]
+    pub fn lazy_loaded(mut self, condition: impl Into<Prop<bool>>) -> Self {
+        let condition = condition.into();
+        self.lazy_loaded = (condition.value() != Some(&false)).then(|| Arc::new(condition));
+        self
+    }
+
+    /// Shows decorative HTML while loading. A callback may return `None` for the default indicator.
+    #[must_use]
+    pub fn loading_placeholder(mut self, placeholder: impl Into<Prop<Option<HtmlString>>>) -> Self {
+        self.loading_placeholder = Some(Arc::new(placeholder.into()));
+        self
+    }
+
+    /// Restores the default loading indicator.
+    #[must_use]
+    pub fn without_loading_placeholder(mut self) -> Self {
+        self.loading_placeholder = None;
+        self
     }
 
     /// Updates column counts with a number for [`Breakpoint::Lg`] or an array of
@@ -348,6 +412,7 @@ where
 
 /// Adds the builders that every component shares, which
 /// [`CustomComponent`](crate::schemas::CustomComponent) has, to `$type`: `key()`, `state_path()`,
+/// `lazy_loaded()`, `lazy_loading_placeholder()`, `without_lazy_loading_placeholder()`,
 /// `realtime()`, `poll()`, `without_polling()`, `subject_key()`, `without_subject_key()`,
 /// `column_span()`, `column_span_full()`, `schema()`, `columns()`, `gap()`, `after_state_updated()`,
 /// `id()`, `without_id()`, `extra_attributes()`, `merge_extra_attributes()`, `hidden()`, `visible()` and `disabled()`. `$type` keeps them in a `component` field holding a `CustomComponent`, and sets
@@ -406,10 +471,39 @@ where
 /// ```
 #[macro_export]
 macro_rules! component_builders {
+    (@lazy [$($generics:tt)*] $type:ty) => {
+        impl<$($generics)*> $type {
+            /// Defers this keyed, read-only component until it enters the viewport.
+            #[must_use]
+            pub fn lazy_loaded(mut self, condition: impl Into<$crate::props::Prop<bool>>) -> Self {
+                self.component = self.component.lazy_loaded(condition);
+                self
+            }
+
+            /// Shows decorative HTML while loading this component.
+            #[must_use]
+            pub fn lazy_loading_placeholder(mut self, placeholder: impl Into<$crate::props::Prop<Option<$crate::HtmlString>>>) -> Self {
+                self.component = self.component.lazy_loading_placeholder(placeholder);
+                self
+            }
+
+            /// Restores the default loading indicator.
+            #[must_use]
+            pub fn without_lazy_loading_placeholder(mut self) -> Self {
+                self.component = self.component.without_lazy_loading_placeholder();
+                self
+            }
+        }
+    };
     ($type:ty) => {
         $crate::__persistence_component_builders!($type);
         $crate::component_builders!(@display $type);
-        impl $type {
+        $crate::component_builders!(@lazy [] $type);
+        $crate::component_builders!(@updates [] $type);
+        $crate::component_builders!(@state $type);
+    };
+    (@updates [$($generics:tt)*] $type:ty) => {
+        impl<$($generics)*> $type {
             /// Refreshes this keyed, read-only page component when its subject changes.
             #[must_use]
             pub fn realtime(mut self, condition: impl Into<$crate::props::Prop<bool>>) -> Self {
@@ -448,7 +542,10 @@ macro_rules! component_builders {
                 self.component = self.component.without_subject_key();
                 self
             }
-
+        }
+    };
+    (@state $type:ty) => {
+        impl $type {
             /// Nests fields and entries inside the component under `path`, as
             /// [`CustomComponent::state_path`]($crate::schemas::CustomComponent::state_path) does.
             #[must_use]
@@ -663,6 +760,20 @@ macro_rules! component_builders {
                 self
             }
 
+            /// Sets whether this child grows inside a flex layout.
+            #[must_use]
+            pub fn grow(mut self, condition: impl Into<$crate::props::Prop<bool>>) -> Self {
+                self.component = self.component.grow(condition);
+                self
+            }
+
+            /// Restores the parent layout's default growth.
+            #[must_use]
+            pub fn without_grow(mut self) -> Self {
+                self.component = self.component.without_grow();
+                self
+            }
+
             /// Sets whether the component shows, the opposite of `hidden()`.
             #[must_use]
             pub fn visible(mut self, visible: impl Into<$crate::props::Prop<bool>>) -> Self {
@@ -722,7 +833,15 @@ pub(crate) enum Inner {
 /// on the request or the form's state. Give it methods that its React component calls on the
 /// server with [`CustomComponent::method`].
 #[derive(Clone, Debug)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "components opt into independent rendering capabilities"
+)]
 pub struct CustomComponent {
+    #[cfg(feature = "database")]
+    pub(crate) timeline_sources: Option<Arc<[Box<dyn TimelineSource>]>>,
+    #[cfg(feature = "database")]
+    pub(crate) presence: Option<Arc<presence::Settings>>,
     #[cfg(feature = "database")]
     pub(crate) relationship: Option<Arc<crate::persistence::model::RelationshipSubject>>,
     #[cfg(feature = "database")]
@@ -730,8 +849,18 @@ pub struct CustomComponent {
     #[cfg(feature = "database")]
     pub(crate) relationship_condition: Option<Arc<Prop<bool>>>,
     pub(crate) realtime: Option<Arc<Prop<bool>>>,
+    pub(crate) lazy_loaded: Option<Arc<Prop<bool>>>,
+    pub(crate) lazy_loading_placeholder: Option<Arc<Prop<Option<HtmlString>>>>,
+    /// An entry's lazy-loaded state settings.
+    pub(crate) lazy_loaded_state: Option<Arc<crate::infolists::LazyLoadedState>>,
     pub(crate) polling_interval: Option<Arc<Prop<Option<Duration>>>>,
     pub(crate) subject_key: Option<Arc<Prop<String>>>,
+    #[cfg(feature = "database")]
+    pub(crate) list_subscription: Option<Arc<ListSubscription>>,
+    /// For a resource's table, the resource's slug and the list it reads, or `None` for the
+    /// default list.
+    #[cfg(feature = "database")]
+    pub(crate) resource_read: Option<Arc<(String, Option<String>)>>,
     pub(crate) subject: Option<Subject>,
     pub(crate) kind: String,
     pub(crate) key: Option<String>,
@@ -757,6 +886,7 @@ pub struct CustomComponent {
     pub(crate) surfaces: Surfaces,
     pub(crate) uses_item_context: bool,
     pub(crate) is_action: bool,
+    pub(crate) renders_disabled_state: bool,
     /// What only actions and action groups hold, behind one pointer so other components stay small.
     pub(crate) action: Option<Box<ActionNode>>,
     /// The triggers a slot gives the actions and action groups directly inside it.
@@ -766,6 +896,7 @@ pub struct CustomComponent {
     pub(crate) authorized: Option<Arc<Prop<bool>>>,
     /// Whether it's hidden, with everything inside it.
     pub(crate) hidden: Prop<bool>,
+    pub(crate) grow: Option<Prop<bool>>,
     /// Whether it's disabled, with every field inside it.
     pub(crate) disabled: Prop<bool>,
     /// The checks that `validate_using()` added.
@@ -777,6 +908,7 @@ pub struct CustomComponent {
 /// The settings of an action or action group node.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct ActionNode {
+    pub(crate) default_subject: Option<Subject>,
     pub(crate) parent_form: Option<ParentForm>,
     pub(crate) refresh_form: Option<RefreshForm>,
     /// Whether disabling the owner also blocks reads such as opening the action's form.
@@ -784,6 +916,9 @@ pub(crate) struct ActionNode {
     /// For an action group, whether it draws its actions in a dropdown menu, as it does unless
     /// it's a button group or has no dropdown.
     pub(crate) menu: Option<bool>,
+    /// For an action, the registered definition it places.
+    #[cfg(feature = "database")]
+    pub(crate) registration: Option<Weak<Action>>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -858,14 +993,25 @@ impl CustomComponent {
     pub fn new<Kind>(kind: impl Into<String>, props: impl Into<ComponentProps<Kind>>) -> Self {
         Self {
             #[cfg(feature = "database")]
+            timeline_sources: None,
+            #[cfg(feature = "database")]
+            presence: None,
+            #[cfg(feature = "database")]
             relationship: None,
             #[cfg(feature = "database")]
             relationship_binding: crate::persistence::model::RelationshipBinding::default(),
             #[cfg(feature = "database")]
             relationship_condition: None,
             realtime: None,
+            lazy_loaded: None,
+            lazy_loading_placeholder: None,
+            lazy_loaded_state: None,
             polling_interval: None,
             subject_key: None,
+            #[cfg(feature = "database")]
+            list_subscription: None,
+            #[cfg(feature = "database")]
+            resource_read: None,
             subject: None,
             kind: kind.into(),
             key: None,
@@ -886,12 +1032,14 @@ impl CustomComponent {
             surfaces: Surfaces::default(),
             uses_item_context: false,
             is_action: false,
+            renders_disabled_state: false,
             action: None,
             default_triggers: None,
             upload: None,
             after_state_updated: None,
             authorized: None,
             hidden: Prop::fixed(false),
+            grow: None,
             disabled: Prop::fixed(false),
             validators: Validators::default(),
             item_schema_validator: ItemSchemaValidator::default(),
@@ -955,6 +1103,22 @@ impl CustomComponent {
         );
     }
 
+    /// Whether the component uses a key to address itself or its content: for slots, methods,
+    /// surfaces, lazy loading, a fixed lazy child schema, polling or real-time updates.
+    pub(crate) fn needs_key(&self) -> bool {
+        !self.slots.is_empty()
+            || !self.methods.is_empty()
+            || !self.surfaces.is_empty()
+            || self.lazy_loaded.is_some()
+            || self.lazy_loaded_state.is_some()
+            || self.polling_interval.is_some()
+            || self.realtime.is_some()
+            || self
+                .schema
+                .value()
+                .is_some_and(|schema| schema.lazy_loaded.is_some())
+    }
+
     /// Runs every check that `validate_using()` added.
     pub(crate) fn validate(&self) -> Result<(), Vec<String>> {
         let mut problems: Vec<String> = self
@@ -968,6 +1132,12 @@ impl CustomComponent {
         problems.extend(self.relationship_binding.problems(None));
         if self.realtime.as_deref().is_some_and(Prop::is_expression) {
             problems.push("realtime() does not accept an expression".to_owned());
+        }
+        if self.lazy_loaded.as_deref().is_some_and(Prop::is_expression) {
+            problems.push("lazy_loaded() does not accept an expression".to_owned());
+        }
+        if let Some(lazy) = &self.lazy_loaded_state {
+            problems.extend(lazy.problems());
         }
         if let Some(interval) = self.polling_interval.as_deref() {
             if interval.is_expression() {
@@ -1065,6 +1235,7 @@ impl CustomComponent {
 
     pub(crate) fn with_action_behavior(mut self) -> Self {
         self.is_action = true;
+        self.renders_disabled_state = true;
         self.with_item_context()
     }
 
@@ -1189,6 +1360,45 @@ impl CustomComponent {
     #[must_use]
     pub fn hidden(mut self, hidden: impl Into<Prop<bool>>) -> Self {
         self.hidden = hidden.into();
+        self
+    }
+
+    /// Sets whether this child grows inside a flex layout: a boolean, callback or expression.
+    #[must_use]
+    pub fn grow(mut self, condition: impl Into<Prop<bool>>) -> Self {
+        self.grow = Some(condition.into());
+        self
+    }
+
+    /// Restores the parent layout's default growth.
+    #[must_use]
+    pub fn without_grow(mut self) -> Self {
+        self.grow = None;
+        self
+    }
+
+    /// Defers this keyed, read-only component until it enters the viewport.
+    #[must_use]
+    pub fn lazy_loaded(mut self, condition: impl Into<Prop<bool>>) -> Self {
+        let condition = condition.into();
+        self.lazy_loaded = (condition.value() != Some(&false)).then(|| Arc::new(condition));
+        self
+    }
+
+    /// Shows decorative HTML while loading. A callback may return `None` for the default indicator.
+    #[must_use]
+    pub fn lazy_loading_placeholder(
+        mut self,
+        placeholder: impl Into<Prop<Option<HtmlString>>>,
+    ) -> Self {
+        self.lazy_loading_placeholder = Some(Arc::new(placeholder.into()));
+        self
+    }
+
+    /// Restores the default loading indicator.
+    #[must_use]
+    pub fn without_lazy_loading_placeholder(mut self) -> Self {
+        self.lazy_loading_placeholder = None;
         self
     }
 
@@ -1493,6 +1703,14 @@ impl CustomComponent {
         self.with_slot(name, components.into().0, true)
     }
 
+    pub(crate) fn content_slot(name: &str, components: Prop<Schema>) -> Self {
+        let mut slot = Self::new("slot", serde_json::json!({ "slot": name }))
+            .key(name)
+            .state_path(name);
+        slot.schema = components;
+        slot
+    }
+
     pub(crate) fn with_slot(mut self, name: &str, components: Prop<Schema>, small: bool) -> Self {
         assert!(
             name.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
@@ -1503,7 +1721,10 @@ impl CustomComponent {
                         || character == b'-'),
             "invalid slot name"
         );
-        if matches!(self.kind.as_str(), "text-entry" | "repeatable-entry") {
+        if matches!(
+            self.kind.as_str(),
+            "text-entry" | "repeatable-entry" | "key-value-entry"
+        ) {
             assert!(
                 matches!(
                     name,
@@ -1521,13 +1742,10 @@ impl CustomComponent {
                 self.kind
             );
         }
-        let mut slot = CustomComponent::new("slot", serde_json::json!({ "slot": name }))
-            .key(name)
-            .state_path(name);
+        let mut slot = Self::content_slot(name, components);
         if small {
             slot = slot.small_action_triggers(name);
         }
-        slot.schema = components;
         if let Some(existing) = self
             .slots
             .iter_mut()
@@ -1859,9 +2077,15 @@ pub(crate) struct Node {
     #[serde(rename = "hiddenWhen", skip_serializing_if = "Option::is_none")]
     pub(crate) hidden_when: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) grow: Option<bool>,
+    #[serde(rename = "growWhen", skip_serializing_if = "Option::is_none")]
+    pub(crate) grow_when: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) realtime: Option<crate::realtime::Subscription>,
     #[serde(rename = "pollingInterval", skip_serializing_if = "Option::is_none")]
     pub(crate) polling_interval: Option<u32>,
+    #[serde(rename = "lazyLoaded", skip_serializing_if = "Option::is_none")]
+    pub(crate) lazy_loaded: Option<Value>,
     #[serde(rename = "itemsFrom", skip_serializing_if = "Option::is_none")]
     pub(crate) items_from: Option<String>,
     pub(crate) props: Map<String, Value>,
@@ -1879,6 +2103,21 @@ pub(crate) struct Node {
     pub(crate) schema_layout: SchemaLayout,
     #[serde(rename = "columnSpan", skip_serializing_if = "Responsive::is_default")]
     pub(crate) column_span: Responsive<Span>,
+}
+
+impl Node {
+    pub(crate) async fn with_growth(
+        mut self,
+        grow: Option<&Prop<bool>>,
+        context: &Context,
+        state: &FormState,
+    ) -> laravel::Result<Self> {
+        if let Some(grow) = grow {
+            self.grow = Some(grow.resolve_in(context, state).await?);
+            self.grow_when = grow.expression_at(context.container_levels());
+        }
+        Ok(self)
+    }
 }
 
 pub(crate) fn polling_milliseconds(interval: Duration) -> Result<u32, &'static str> {

@@ -100,7 +100,9 @@ function TransferStatus({
                 ? `File exceeds ${formatFileSize(maxBytes)}.`
                 : transfer.prepared && transfer.prepared.size < minBytes
                   ? `Choose a file of at least ${formatFileSize(minBytes)}.`
-                  : props.uploadFailedMessage
+                  : [props.uploadFailedMessage, failureReason(error)]
+                        .filter(Boolean)
+                        .join(' ')
         return (
             <span role="alert">
                 {message}
@@ -129,6 +131,24 @@ function TransferStatus({
         editing: 'Editing…',
     }
     return <span role="status">{messages[status]}</span>
+}
+
+/** What the user can do about a failed request. Server errors only need the retry button. */
+function failureReason(error: UploadError | undefined) {
+    if (error?.csrfTokenMismatch) {
+        return 'Your session expired. Refresh the page and try again.'
+    }
+
+    switch (error?.status) {
+        case 0:
+            return 'Check your connection and try again.'
+        case 401:
+            return 'Your session expired. Refresh the page and try again.'
+        case 422:
+            return "The server didn't accept this file."
+        case 429:
+            return 'Too many uploads at once.'
+    }
 }
 
 function TransferActions({

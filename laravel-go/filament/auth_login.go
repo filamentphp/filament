@@ -22,7 +22,9 @@ func (a *PanelLogin[U]) buildLoginPage(brand string) authScreen {
 		Remember: NewCheckbox("remember").Label("Remember me"),
 	}
 	login.AuthFormPage = a.newAuthFormPage(brand, "login", "Sign in", login.Email, login.Password, login.Remember)
+	login.page.isLogin = true
 	login.Form.SubmitUsing(a.authenticate)
+	login.Form.throttlesSubmission = true
 
 	if a.registration {
 		login.RegisterAction = NewAction("register").Link().Label("sign up for an account").URL(a.authURL("register"))
@@ -57,5 +59,5 @@ func (a *PanelLogin[U]) authenticate(ctx *Context, values map[string]any) error 
 	}
 	remember, _ := strconv.ParseBool((validation.Field{Value: values["remember"]}).String())
 
-	return auth.Login(ctx.Request(), user, remember)
+	return auth.LoginWithTwoFactor(ctx.Request(), user, remember)
 }

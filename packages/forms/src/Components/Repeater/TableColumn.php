@@ -23,7 +23,9 @@ class TableColumn extends Component
 
     protected bool | Closure $isMarkedAsRequired = false;
 
-    public function __construct(protected string | Htmlable | Closure $label) {}
+    public function __construct(
+        protected string | Htmlable | Closure $label,
+    ) {}
 
     public static function make(string | Htmlable | Closure $label): static
     {

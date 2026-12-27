@@ -49,7 +49,7 @@ return [
     'columns' => [
 
         'actions' => [
-            'label' => 'Akce|Akce',
+            'label' => 'Akce|Akce|Akce',
         ],
 
         'editable' => [

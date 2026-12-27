@@ -1,12 +1,15 @@
 /// <reference path="./virtual-components.d.ts" />
 import type { ResolvedComponent } from '@inertiajs/react'
 
+import type { Notification, Panel } from '../core/contract'
 import type { ComponentRenderer } from './components'
+import { redirectWithNotifications } from './notification-queue'
 import type { Realtime } from './realtime'
 
 interface PageObject {
     url: string
     props: Record<string, unknown>
+    flash?: Record<string, unknown>
 }
 
 // The CSS the current document loaded: the app's, or one panel's theme.
@@ -54,7 +57,16 @@ export function createPageResolver(
             loadedCss ??= css
 
             if (css !== loadedCss) {
-                window.location.assign(page.url)
+                const panel = page.props.panel as Panel | undefined
+                const flash = page.flash?.filamentNotifications as
+                    Notification[] | undefined
+                redirectWithNotifications(
+                    page.url,
+                    flash?.map((message) => ({
+                        ...message,
+                        scope: panel?.databaseNotifications?.scope,
+                    })),
+                )
 
                 return new Promise<never>(() => {})
             }

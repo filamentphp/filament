@@ -27,41 +27,63 @@ import { evaluate } from '../core/expression'
 import { ownValue, validationMessages } from '../core/object'
 import { Action } from './action'
 import { ActionGroup } from './action-group'
-import { MethodsUrlContext } from './call-method'
+import { Button } from './button'
+import { EmbeddedSchemaContext, MethodsUrlContext } from './call-method'
+import { Callout } from './callout'
 import { Center } from './center'
 import { CheckboxField } from './checkbox'
-import { useComponentMethod } from './component-methods'
+import { CollaborationCenter } from './collaboration-center'
+import { useComponentTransport } from './component-methods'
 import {
     type ComponentRenderer,
     type ComponentRendererContext,
     components,
     registerBuiltIns,
+    retryRefresh,
+    visibleWhenEmbedded,
 } from './components'
 import { EmptyState } from './empty-state'
 import { FileUpload } from './file-upload'
 import { Fieldset } from './fieldset'
+import { Image } from './image'
+import { Inbox, InboxItem } from './inbox'
+import { Flex } from './flex'
 import { Form, FormContext, LocalFieldContext, useFieldState } from './form'
+import type { SchemaMethods } from './data'
 import { FooterAction } from './footer-action'
 import { FormTargets, FormTargetsContext } from './form-targets'
 import { HiddenField } from './hidden'
+import { Icon } from './icon'
 import { withAttributes } from './input-attributes'
+import { KeyValueEntry } from './infolists/key-value-entry'
 import { RepeatableEntry } from './infolists/repeatable-entry'
 import { TextEntry } from './infolists/text-entry'
 import { OperationScopeContext } from './operation-scope'
-import { MethodError } from './method-error'
+import {
+    createLazyGroups,
+    LazyContent,
+    LazyGroupsContext,
+} from './lazy-content'
 import { nextRefreshSequence, poll } from './poll'
 import { RadioField } from './radio'
-import { subscribeToSubject } from './realtime'
+import { denied, subscribeToSubject } from './realtime'
 import { RepeatableItem } from './repeatable-table'
+import { KeyValueField, KeyValueInputField } from './key-value'
 import { RepeaterField, RepeaterItem } from './repeater'
-import { componentProps, renderKeys } from './schema-values'
+import { RuleBuilder } from './rule-builder'
+import { SchemaIcon } from './schema-icon'
+import { Presence, PresenceScope } from './presence'
+import { componentProps, fieldNames, renderKeys } from './schema-values'
 import { Section } from './section'
 import { convertSelectValue, SelectField } from './select'
 import { SimpleHeader } from './simple-header'
-import { RefreshScopeContext } from './surface-context'
+import { MethodTransportContext, RefreshScopeContext } from './surface-context'
 import { Table, TextColumn } from './table'
 import { Text } from './text'
 import { convertTextInputValue, TextInputField } from './text-input'
+import { TextareaField } from './textarea'
+import { Timeline } from './timeline'
+import { ToggleField } from './toggle'
 import { UnorderedList } from './unordered-list'
 import { canCloneFiles } from './upload-queue'
 import { type SurfaceAnchor, SurfaceOwner, SurfaceTrigger } from './use-surface'
@@ -91,6 +113,13 @@ export const builtInRenderers: {
         ) => <Center {...props}>{children}</Center>,
         { layoutOnly: true },
     ),
+    flex: Object.assign(
+        (
+            props: SchemaComponentProps['flex'],
+            { schema, layout }: ComponentRendererContext,
+        ) => <Flex {...props} schema={schema} layout={layout} />,
+        { layoutOnly: true },
+    ),
     fieldset: Object.assign(
         (
             props: SchemaComponentProps['fieldset'],
@@ -113,6 +142,12 @@ export const builtInRenderers: {
         ) => <SimpleHeader {...props}>{children}</SimpleHeader>,
         { layoutOnly: true },
     ),
+    callout: Object.assign(
+        ((props, { slots }) => (
+            <Callout {...props} slots={slots} />
+        )) satisfies ComponentRenderer<SchemaComponentProps['callout']>,
+        { layoutOnly: true },
+    ),
     'empty-state': Object.assign(
         ((props, { slots }) => (
             <EmptyState {...props} slots={slots} />
@@ -120,6 +155,15 @@ export const builtInRenderers: {
         { layoutOnly: true },
     ),
     text: (props: SchemaComponentProps['text']) => <Text {...props} />,
+    timeline: (props: SchemaComponentProps['timeline'], { key }) => (
+        <Timeline {...props} component={key} />
+    ),
+    presence: (
+        props: SchemaComponentProps['presence'],
+        { key }: ComponentRendererContext,
+    ) => <Presence {...props} componentKey={key} />,
+    icon: (props: SchemaComponentProps['icon']) => <SchemaIcon {...props} />,
+    image: (props: SchemaComponentProps['image']) => <Image {...props} />,
     'footer-action': (props: SchemaComponentProps['footer-action']) => (
         <FooterAction {...props} />
     ),
@@ -149,13 +193,35 @@ export const builtInRenderers: {
         ) => <RepeatableItem schema={schema}>{children}</RepeatableItem>,
         { hideWhenEmpty: true, scopesIds: true },
     ),
+    'key-value-entry': (
+        props: SchemaComponentProps['key-value-entry'],
+        { children, slots },
+    ) => (
+        <KeyValueEntry {...props} slots={slots}>
+            {children}
+        </KeyValueEntry>
+    ),
     table: Object.assign(
-        ((props, { key, schema }) => (
-            <Table initial={props} componentKey={key} schema={schema} />
+        ((props, { key, schema, [retryRefresh]: retry }) => (
+            <Table
+                initial={props}
+                componentKey={key}
+                schema={schema}
+                retry={retry}
+            />
         )) satisfies ComponentRenderer<SchemaComponentProps['table']>,
-        { ownsSlots: true },
+        { ownsSlots: true, [retryRefresh]: true },
     ),
     'text-column': (props) => <TextColumn {...props} />,
+    inbox: (props, { schema, layout }) => (
+        <Inbox {...props} schema={schema} layout={layout} />
+    ),
+    'inbox-item': (props, { children }) => (
+        <InboxItem {...props}>{children}</InboxItem>
+    ),
+    'collaboration-center': (props, { key }) => (
+        <CollaborationCenter {...props} component={key} />
+    ),
     'unordered-list': Object.assign(
         (
             props: SchemaComponentProps['unordered-list'],
@@ -176,6 +242,12 @@ export const builtInRenderers: {
         {
             isRegistration: (props: SchemaComponentProps['button']) =>
                 props.hiddenTrigger === true,
+            [visibleWhenEmbedded]: (props: SchemaComponentProps['button']) =>
+                !!props.url &&
+                !props.postToUrl &&
+                !props.surface &&
+                !props.action &&
+                !props.submit,
         },
     ),
     'action-group': Object.assign(
@@ -204,10 +276,16 @@ export const builtInRenderers: {
         )) satisfies ComponentRenderer<SchemaComponentProps['text-input']>,
         { convertValue: convertTextInputValue },
     ),
+    textarea: ((props, { slots }) => (
+        <TextareaField {...props} slots={slots} />
+    )) satisfies ComponentRenderer<SchemaComponentProps['textarea']>,
     hidden: (props) => <HiddenField {...props} />,
     checkbox: ((props, { slots }) => (
         <CheckboxField {...props} slots={slots} />
     )) satisfies ComponentRenderer<SchemaComponentProps['checkbox']>,
+    toggle: ((props, { slots }) => (
+        <ToggleField {...props} slots={slots} />
+    )) satisfies ComponentRenderer<SchemaComponentProps['toggle']>,
     radio: ((props, { slots }) => (
         <RadioField {...props} slots={slots} />
     )) satisfies ComponentRenderer<SchemaComponentProps['radio']>,
@@ -217,13 +295,16 @@ export const builtInRenderers: {
                 <FileUpload {...props} componentKey={key} slots={slots} />
             </SyncedField>
         )) satisfies ComponentRenderer<SchemaComponentProps['file-upload']>,
-        { canCloneValue: canCloneFiles },
+        { canCloneValue: canCloneFiles, [visibleWhenEmbedded]: () => false },
     ),
     select: Object.assign(
         ((props, { key, slots }) => (
             <SelectField {...props} componentKey={key} slots={slots} />
         )) satisfies ComponentRenderer<SchemaComponentProps['select']>,
         { convertValue: convertSelectValue },
+    ),
+    'rule-builder': (props, { slots }) => (
+        <RuleBuilder {...props} slots={slots} />
     ),
     'collection-item': Object.assign(
         (
@@ -255,6 +336,22 @@ export const builtInRenderers: {
         )) satisfies ComponentRenderer<SchemaComponentProps['repeater-item']>,
         { preserveEmptySlots: true, scopesIds: true },
     ),
+    'key-value': Object.assign(
+        ((props, { schema, key, slots }) => (
+            <SyncedField>
+                <KeyValueField
+                    {...props}
+                    componentKey={key}
+                    schema={schema}
+                    slots={slots}
+                />
+            </SyncedField>
+        )) satisfies ComponentRenderer<SchemaComponentProps['key-value']>,
+        { preserveEmptySlots: true },
+    ),
+    'key-value-input': ((props, { slots }) => (
+        <KeyValueInputField {...props} slots={slots} />
+    )) satisfies ComponentRenderer<SchemaComponentProps['key-value-input']>,
 }
 
 registerBuiltIns(builtInRenderers)
@@ -263,14 +360,95 @@ const noValues: Record<string, FormValue> = {}
 const noSurfaces: Record<string, ModalSurfaceDefinition> = {}
 
 const unavailableSubject = Symbol('unavailableSubject')
+export const RefuseRefreshContext = createContext<
+    ((key: string) => void) | null
+>(null)
+const loading = Symbol('loading')
+const deferred = Symbol('deferred')
+// An installed entry keeps the definition it loaded from so its layout stays mounted.
+const loadedFrom = Symbol('loadedFrom')
 type Node = Exclude<SchemaComponent, { hidden: true }> & {
     [unavailableSubject]?: true
+    [retryRefresh]?: () => Promise<void>
+    [loading]?: (context?: ComponentRendererContext) => ReactNode
+    [loadedFrom]?: Node
+    /** Renders a loaded deferred entry in the layout it loaded in, so its slots and children stay mounted. */
+    [deferred]?: (
+        context: ComponentRendererContext,
+        props: unknown,
+        output: ReactNode,
+    ) => ReactNode
 }
 
 interface SubjectView {
     node: Node | null
-    definition: SchemaComponent
+    definition?: SchemaComponent
     sequence: number
+}
+
+function markStale(
+    setViews: Dispatch<SetStateAction<Map<string, SubjectView>>>,
+    component: string,
+    definition: SchemaComponent,
+    retry: () => Promise<void>,
+    sequence: number,
+) {
+    setViews((views) => {
+        const view = views.get(component)
+        if (view && (view.sequence > sequence || !view.node)) return views
+        const node = view?.definition === definition ? view.node : definition
+        if (!node || node.hidden || node.lazyLoaded) return views
+        return new Map(views).set(component, {
+            definition,
+            // A notice is not a new snapshot. Keep newer child reads and pending denials.
+            sequence: view?.definition === definition ? view.sequence : 0,
+            node: { ...node, [retryRefresh]: retry },
+        })
+    })
+}
+
+// A grouped read returns a nested member beside the parent that resends it deferred.
+function withNestedResults(
+    node: Node,
+    results: Map<string, SchemaComponent>,
+): Node {
+    if (!node.schema) return node
+    let changed = false
+    const schema = node.schema.map((child) => {
+        if (child.hidden) return child
+        const result =
+            child.key && child.lazyLoaded ? results.get(child.key) : undefined
+        const next =
+            result && !result.hidden && result.type === child.type
+                ? withNestedResults(
+                      { ...result, [loadedFrom]: child as Node },
+                      results,
+                  )
+                : withNestedResults(child, results)
+        if (next !== child) changed = true
+        return next
+    })
+    return changed ? { ...node, schema } : node
+}
+
+export function RefreshNotice({ retry }: { retry: () => Promise<void> }) {
+    return (
+        <div className="fi-sc-refresh-notice">
+            <p role="status">
+                <Icon alias="schemas::refresh-notice" size="sm" />
+                This content may be out of date.
+            </p>
+            <Button
+                type="button"
+                color="gray"
+                variant="outlined"
+                size="sm"
+                onClick={retry}
+            >
+                Try again
+            </Button>
+        </div>
+    )
 }
 
 const IdScope = createContext(new Map<string, string>())
@@ -283,7 +461,7 @@ const targets = [
     'extraDropdownAttributes',
 ] as const
 
-function ItemIds({
+export function ItemIds({
     schema,
     children,
 }: {
@@ -452,6 +630,7 @@ export function gridStyle(
 /** Applies the same visibility rules to raw schema rows and ordinary components. */
 export function useSchemaVisibility() {
     const values = useFieldState()?.shownValues ?? noValues
+    const embedded = useContext(EmbeddedSchemaContext)
 
     return function isVisible(node: SchemaComponent): node is Node {
         if (
@@ -459,8 +638,16 @@ export function useSchemaVisibility() {
             (node.hiddenWhen && evaluate(node.hiddenWhen, values) === true)
         )
             return false
-        if (unavailableSubject in node) return true
-        if (!components.get(node.type)?.hideWhenEmpty) return true
+        if (unavailableSubject in node || node.lazyLoaded) return true
+        const render = components.get(node.type) as
+            ComponentRenderer<unknown> | undefined
+        if (
+            embedded &&
+            render?.[visibleWhenEmbedded] &&
+            !render[visibleWhenEmbedded](componentProps(node, values))
+        )
+            return false
+        if (!render?.hideWhenEmpty) return true
         return (
             node.schema?.some(
                 (child) => child.type !== 'slot' && isVisible(child),
@@ -471,6 +658,15 @@ export function useSchemaVisibility() {
 
 interface SchemaProps {
     schema: SchemaComponent[]
+    /** The server-provided URL for reads outside a Filament page. */
+    methodsUrl?: string
+    /**
+     * Answers the component reads of a schema built in the browser, such as
+     * {@link dataMethods}, instead of a server-defined `methodsUrl`.
+     */
+    methods?: SchemaMethods
+    /** Controls the owner places after the components in the same layout. */
+    children?: ReactNode
     layout?: SchemaLayout
     list?: 'ul' | 'ol'
     className?: string
@@ -478,6 +674,8 @@ interface SchemaProps {
     attributes?: ExtraAttributes
     /** Render directly into a parent that owns the layout, such as a table body. */
     unwrapped?: boolean
+    /** Mark each child that grows in a flex layout with `fi-growable`. */
+    growable?: boolean
 }
 
 /** Renders a schema, evaluating expressions against the surrounding form's shown values. */
@@ -485,6 +683,12 @@ export function Schema(props: SchemaProps) {
     const targets = useContext(FormTargetsContext)
     const scope = useContext(RefreshScopeContext)
     const form = useContext(FormContext)
+    if (props.methodsUrl !== undefined) {
+        return <EmbeddedSchema key={props.methodsUrl} {...props} />
+    }
+    if (props.methods) {
+        return <BrowserSchema {...props} methods={props.methods} />
+    }
     if (targets)
         return scope === (form?.componentKey ?? '') ? (
             <SchemaContent {...props} />
@@ -493,24 +697,101 @@ export function Schema(props: SchemaProps) {
         )
     return (
         <FormTargets schema={props.schema}>
-            <PageSchema {...props} />
+            <PresenceScope>
+                <PageSchema {...props} />
+            </PresenceScope>
         </FormTargets>
+    )
+}
+
+function BrowserSchema({
+    methods,
+    ...props
+}: SchemaProps & { methods: SchemaMethods }) {
+    const instance = useId()
+
+    return (
+        <EmbeddedSchemaContext.Provider value={instance}>
+            <MethodsUrlContext.Provider value={null}>
+                <MethodTransportContext.Provider value={methods}>
+                    <FormContext.Provider value={null}>
+                        <FormTargets schema={props.schema}>
+                            <ItemIds schema={props.schema}>
+                                <BrowserMethodsContext.Provider value>
+                                    <LazyGroupsContext.Provider value={null}>
+                                        <PageSchema {...props} />
+                                    </LazyGroupsContext.Provider>
+                                </BrowserMethodsContext.Provider>
+                            </ItemIds>
+                        </FormTargets>
+                    </FormContext.Provider>
+                </MethodTransportContext.Provider>
+            </MethodsUrlContext.Provider>
+        </EmbeddedSchemaContext.Provider>
+    )
+}
+
+// Nested schemas, such as a form's, resolve lazy nodes through the browser's methods too.
+const BrowserMethodsContext = createContext(false)
+
+function EmbeddedSchema({ methodsUrl, ...props }: SchemaProps) {
+    const instance = useId()
+    if (
+        !methodsUrl ||
+        !/^\/(?![\\/])/.test(methodsUrl) ||
+        /[\r\n\t]/.test(methodsUrl)
+    ) {
+        throw new Error('An embedded schema needs a same-origin method path.')
+    }
+
+    return (
+        <EmbeddedSchemaContext.Provider value={instance}>
+            <MethodsUrlContext.Provider value={methodsUrl}>
+                <MethodTransportContext.Provider value={null}>
+                    <FormContext.Provider value={null}>
+                        <LazyGroupsContext.Provider value={null}>
+                            <FormTargets schema={props.schema}>
+                                <ItemIds schema={props.schema}>
+                                    <PageSchema {...props} />
+                                </ItemIds>
+                            </FormTargets>
+                        </LazyGroupsContext.Provider>
+                    </FormContext.Provider>
+                </MethodTransportContext.Provider>
+            </MethodsUrlContext.Provider>
+        </EmbeddedSchemaContext.Provider>
     )
 }
 
 // An empty list may disappear from the layout, but still needs its first update.
 function PageSchema(props: SchemaProps) {
     const url = useContext(MethodsUrlContext)
+    const browser = useContext(BrowserMethodsContext)
     const form = useContext(FormContext)
     const values = form?.shownValues ?? noValues
     const [anchors] = useState(() => new Map<string, Set<HTMLElement>>())
     const [views, setViews] = useState(() => new Map<string, SubjectView>())
+    // A form, page or dialog shares its groups between its schemas. Embeds keep their own.
+    const sharedLazyGroups = useContext(LazyGroupsContext)
+    const [schemaLazyGroups] = useState(createLazyGroups)
+    const lazyGroups = form?.lazyGroups ?? sharedLazyGroups ?? schemaLazyGroups
     const [page, setPage] = useState(props.schema)
     if (page !== props.schema) {
         setPage(props.schema)
-        setViews(new Map())
+        // Partial renders and lazy form loads keep unaffected definitions by reference.
+        const retained = new Map<string, SubjectView>()
+        function retain(node: SchemaComponent) {
+            if (node.hidden) return
+            const view = node.key ? views.get(node.key) : undefined
+            if (node.key && view?.definition === node) {
+                retained.set(node.key, view)
+                view.node?.schema?.forEach(retain)
+            } else node.schema?.forEach(retain)
+        }
+        if (views.size) props.schema.forEach(retain)
+        setViews(retained)
     }
-    if (!url) return <SchemaContent {...props} />
+    if (!url && !browser) return <SchemaContent {...props} />
 
     const subscriptions: ReactNode[] = []
     function resolve(
@@ -531,7 +812,8 @@ function PageSchema(props: SchemaProps) {
                 const view =
                     snapshot &&
                     (snapshot.node === null || snapshot.definition === node) &&
-                    snapshot.sequence > parentSequence
+                    (snapshot.sequence > parentSequence ||
+                        snapshot.node?.[retryRefresh])
                         ? snapshot
                         : undefined
                 if (view?.node === null) {
@@ -543,7 +825,96 @@ function PageSchema(props: SchemaProps) {
                     }
                 } else if (view) {
                     current = view.node
-                    sequence = view.sequence
+                    sequence = Math.max(parentSequence, view.sequence)
+                }
+                const origin = (node as Node)[loadedFrom] ?? node
+                const entry =
+                    origin.lazyLoaded && 'entry' in origin.lazyLoaded
+                        ? origin.lazyLoaded.entry
+                        : undefined
+                // A loaded entry keeps its wrapper, so its slots and children stay mounted.
+                if (
+                    current.lazyLoaded ||
+                    (entry && !(unavailableSubject in current))
+                ) {
+                    const component = node.key
+                    const lazyLoaded = current.lazyLoaded ?? origin.lazyLoaded!
+                    const loaded = !current.lazyLoaded
+                    const placeholder = (
+                        context?: ComponentRendererContext,
+                        props?: unknown,
+                        output?: ReactNode,
+                    ) => (
+                        <LazyContent
+                            slots={context?.slots}
+                            body={context?.children}
+                            loadedProps={props}
+                            component={component}
+                            definition={origin}
+                            loading={lazyLoaded}
+                            loaded={loaded}
+                            groups={lazyGroups}
+                            replace={(loadedNode, sequence, results) => {
+                                const result =
+                                    loadedNode && results
+                                        ? withNestedResults(loadedNode, results)
+                                        : loadedNode
+                                // Read-only snapshots retain the lazy definition for isolated polls.
+                                if (
+                                    form &&
+                                    result &&
+                                    node.lazyLoaded?.target === 'schema' &&
+                                    node.lazyLoaded.fields?.length
+                                ) {
+                                    form.installSchemaNode(result, node)
+                                    return
+                                }
+                                // The form owns an entry's editable children, so their own loads and validation find them.
+                                if (
+                                    form &&
+                                    result &&
+                                    entry &&
+                                    fieldNames([result]).size &&
+                                    form.installSchemaNode(
+                                        {
+                                            ...result,
+                                            [loadedFrom]: node as Node,
+                                        } as Node,
+                                        node,
+                                    )
+                                )
+                                    return
+                                setViews((views) => {
+                                    if (
+                                        (views.get(component)?.sequence ?? 0) >
+                                        sequence
+                                    )
+                                        return views
+                                    return new Map(views).set(component, {
+                                        node: result,
+                                        definition: node,
+                                        sequence,
+                                    })
+                                })
+                            }}
+                        >
+                            {output}
+                        </LazyContent>
+                    )
+                    if (current.lazyLoaded?.target === 'schema') {
+                        // Custom layouts can render the raw schema instead of `children`.
+                        const child: Node = {
+                            type: 'lazy-loading',
+                            props: {},
+                            [loading]: placeholder,
+                        }
+                        current = {
+                            ...current,
+                            schema: [...(current.schema ?? []), child],
+                        }
+                    } else if (loaded)
+                        current = { ...current, [deferred]: placeholder }
+                    else current = { ...current, [loading]: placeholder }
                 }
                 const interval = current.pollingInterval
                 const visible = () => {
@@ -615,11 +986,19 @@ function PageSchema(props: SchemaProps) {
         return resolved ?? nodes
     }
     const schema = resolve(props.schema)
+    function refuseRefresh(component: string) {
+        const sequence = nextRefreshSequence()
+        setViews((views) =>
+            new Map(views).set(component, { node: null, sequence }),
+        )
+    }
     return (
         <RefreshScopeContext.Provider value={form?.componentKey ?? ''}>
             <RefreshAnchorsContext.Provider value={anchors}>
                 {subscriptions}
-                <SchemaContent {...props} schema={schema} />
+                <RefuseRefreshContext.Provider value={refuseRefresh}>
+                    <SchemaContent {...props} schema={schema} />
+                </RefuseRefreshContext.Provider>
             </RefreshAnchorsContext.Provider>
         </RefreshScopeContext.Provider>
     )
@@ -667,11 +1046,13 @@ function refreshAnchor(
 
 function SchemaContent({
     schema,
+    children,
     layout,
     list,
     className,
     attributes,
     unwrapped,
+    growable,
 }: SchemaProps) {
     const form = useFieldState()
     const values = form?.shownValues ?? noValues
@@ -688,8 +1069,12 @@ function SchemaContent({
     )
     const rendered = items.map(
         ({ component, key, body, slots: namedSlots, anchor }) => {
-            const render = components.get(component.type) as
-                ComponentRenderer<unknown> | undefined
+            const render: ComponentRenderer<unknown> | undefined =
+                loading in component
+                    ? (_props, context) =>
+                          (component as Node)[loading]!(context)
+                    : (components.get(component.type) as
+                          ComponentRenderer<unknown> | undefined)
 
             // The server may send a `type` that nothing registered.
             if (!render) {
@@ -728,8 +1113,19 @@ function SchemaContent({
                 return (
                     <Item
                         key={key}
-                        className="fi-sc-item"
+                        className={[
+                            'fi-sc-item',
+                            growable &&
+                                (component.growWhen
+                                    ? evaluate(component.growWhen, values) ===
+                                      true
+                                    : component.grow !== false) &&
+                                'fi-growable',
+                        ]
+                            .filter(Boolean)
+                            .join(' ')}
                         data-span={component.columnSpan && ''}
+                        data-fi-lazy-owner={component.lazyLoaded && ''}
                         style={
                             component.columnSpan &&
                             gridStyle(layout?.columns, component.columnSpan)
@@ -769,7 +1165,9 @@ function SchemaContent({
                 }
             }
 
-            const content = render(scopeIds(props, ids), {
+            const retry = (component as Node)[retryRefresh]
+            const context: ComponentRendererContext = {
+                [retryRefresh]: retry,
                 children: (render.hideWhenEmpty || body.some(isVisible)) && (
                     <Schema schema={body} layout={component.schemaLayout} />
                 ),
@@ -778,7 +1176,11 @@ function SchemaContent({
                 layout: component.schemaLayout,
                 slots,
                 surfaces: component.surfaces,
-            })
+            }
+            const scopedProps = scopeIds(props, ids)
+            const output = render(scopedProps, context)
+            const keep = (component as Node)[deferred]
+            const content = keep ? keep(context, scopedProps, output) : output
 
             if (list && (content == null || typeof content === 'boolean')) {
                 return null
@@ -804,7 +1206,14 @@ function SchemaContent({
             ) : (
                 owned
             )
-            return wrap(scoped)
+            return wrap(
+                <>
+                    {retry && !render[retryRefresh] && (
+                        <RefreshNotice retry={retry} />
+                    )}
+                    {scoped}
+                </>,
+            )
         },
     )
 
@@ -853,22 +1262,29 @@ function SchemaContent({
                     </OperationScopeContext.Provider>
                 )
             })}
-            {unwrapped
-                ? rendered
-                : rendered.some(Boolean) && (
-                      <Root
-                          {...withAttributes(attributes, {
-                              className: `fi-sc${className ? ` ${className}` : ''}`,
-                              'data-gap': layout?.gap,
-                              'data-alignment': layout?.alignment,
-                              'data-columns': layout?.columns && '',
-                              style:
-                                  layout?.columns && gridStyle(layout.columns),
-                          })}
-                      >
-                          {rendered}
-                      </Root>
-                  )}
+            {unwrapped ? (
+                <>
+                    {rendered}
+                    {children}
+                </>
+            ) : (
+                (children || rendered.some(Boolean)) && (
+                    <Root
+                        {...withAttributes(attributes, {
+                            className: `fi-sc${className ? ` ${className}` : ''}`,
+                            'data-gap': layout?.gap,
+                            'data-alignment': layout?.alignment,
+                            'data-columns': layout?.columns && '',
+                            style: layout?.columns && gridStyle(layout.columns),
+                        })}
+                    >
+                        {rendered}
+                        {children && (
+                            <Item className="fi-sc-item">{children}</Item>
+                        )}
+                    </Root>
+                )
+            )}
         </>
     )
 }
@@ -895,7 +1311,10 @@ function SubjectSubscription({
     setViews: Dispatch<SetStateAction<Map<string, SubjectView>>>
 }) {
     const url = useContext(MethodsUrlContext)
-    const method = useComponentMethod(component)
+    const method = useComponentTransport(
+        component,
+        !definition.hidden && !!definition.lazyLoaded,
+    )
     const latest = useRef({ method, visible })
     latest.current = { method, visible }
     // Only rejoin if a newer snapshot kept this component available despite a refusal.
@@ -935,6 +1354,9 @@ function SubjectSubscription({
                     })
                 }),
             setRefusal,
+            (retry, sequence) =>
+                markStale(setViews, component, definition, retry, sequence),
+            !definition.hidden && !!definition.lazyLoaded,
             interval
                 ? {
                       interval,
@@ -978,7 +1400,10 @@ function PollingSubscription({
     visible: () => boolean
     setViews: Dispatch<SetStateAction<Map<string, SubjectView>>>
 }) {
-    const method = useComponentMethod(component)
+    const method = useComponentTransport(
+        component,
+        !definition.hidden && !!definition.lazyLoaded,
+    )
     const form = useContext(FormContext)
     const latest = useRef({ method, form, visible })
     latest.current = { method, form, visible }
@@ -993,18 +1418,23 @@ function PollingSubscription({
                 node = await latest.current.method.call<SchemaComponent>(
                     'filament:refresh',
                     {},
-                    AbortSignal.any([
-                        controller.signal,
-                        AbortSignal.timeout(15000),
-                    ]),
+                    controller.signal,
                 )
             } catch (error) {
-                if (
-                    !(error instanceof MethodError) ||
-                    (!error.redirected &&
-                        ![401, 403, 404, 410, 419].includes(error.status))
-                )
+                if (!denied(error)) {
+                    if (
+                        !controller.signal.aborted &&
+                        latest.current.form?.currentValues() === sent
+                    )
+                        markStale(
+                            setViews,
+                            component,
+                            definition,
+                            retry,
+                            sequence,
+                        )
                     return
+                }
                 node = null
             }
             if (
@@ -1024,7 +1454,7 @@ function PollingSubscription({
                 })
             })
         }
-        poll(
+        const retry = poll(
             interval,
             refresh,
             () => latest.current.visible(),

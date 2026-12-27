@@ -6,13 +6,116 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use filament::Context;
-use filament::expression::{state, value};
-use filament::forms::{Repeater, TextInput};
+use filament::expression::{state, value, when};
+use filament::forms::{Form, Repeater, TextInput};
+use filament::notifications::Notification;
 use filament::schemas::{Component, Section};
 use laravel::testing::prelude::*;
 use serde_json::Value;
 
 use common::{METHODS, PAGE, Submission, Submitted};
+
+#[laravel::test]
+async fn form_notifications_default_to_saved_and_the_last_setting_wins() {
+    for direct in [false, true] {
+        for setting in [
+            "unset",
+            "without",
+            "empty",
+            "whitespace",
+            "callback",
+            "expression",
+            "replaced",
+            "title",
+            "notification",
+        ] {
+            let form = Form::new("settings")
+                .submit_directly(direct)
+                .schema([TextInput::new("feedback").default(" \t\n")]);
+            let form = match setting {
+                "unset" => form,
+                "without" => form
+                    .success_notification_title("Replaced")
+                    .without_success_notification(),
+                "empty" => form
+                    .success_notification_title("")
+                    .failure_notification_title(""),
+                "whitespace" => form
+                    .success_notification_title(" \t\n")
+                    .failure_notification_title(" \t\n"),
+                "callback" => form
+                    .success_notification_title(|context: Context| async move {
+                        Ok(context.get_string("feedback").expect("initial form state"))
+                    })
+                    .failure_notification_title(|context: Context| async move {
+                        Ok(context.get_string("feedback").expect("initial form state"))
+                    }),
+                "expression" => form
+                    .success_notification_title(when(
+                        state("feedback").is(" \t\n"),
+                        " \t\n",
+                        "Unexpected",
+                    ))
+                    .failure_notification_title(when(
+                        state("feedback").is(" \t\n"),
+                        " \t\n",
+                        "Unexpected",
+                    )),
+                "replaced" => form
+                    .success_notification(|_: Context| async {
+                        Err::<Notification, _>(laravel::Error::msg("replaced callback ran"))
+                    })
+                    .success_notification_title(""),
+                "title" => form
+                    .success_notification(Notification::new().title("Replaced"))
+                    .success_notification_title("Profile saved")
+                    .failure_notification_title("Could not save your profile"),
+                "notification" => form
+                    .success_notification_title("Replaced")
+                    .success_notification(
+                        Notification::new()
+                            .id("profile")
+                            .title("Profile saved")
+                            .body("Ada is up to date.")
+                            .info()
+                            .persistent(true),
+                    )
+                    .failure_notification(|_: Context| async {
+                        Ok(Notification::new().title("Could not save your profile"))
+                    }),
+                _ => unreachable!(),
+            };
+            let app = common::form_app(form);
+            let response = app.get(PAGE).await;
+            let page = response.assert_ok().assert_inertia();
+            let props = page.prop("page.schema.0.props").expect("form props");
+            let success = match setting {
+                "unset" if !direct => Some(json!({ "title": "Saved" })),
+                "title" => Some(json!({ "title": "Profile saved" })),
+                "notification" => Some(json!({
+                    "title": "Profile saved",
+                    "body": "Ada is up to date.",
+                    "status": "info",
+                    "id": "profile",
+                    "persistent": true,
+                })),
+                _ => None,
+            };
+            assert_eq!(
+                props.get("successNotification"),
+                success.as_ref(),
+                "{setting}, direct={direct}"
+            );
+            let failure = matches!(setting, "title" | "notification")
+                .then(|| json!({ "title": "Could not save your profile" }));
+            assert_eq!(
+                props.get("failureNotification"),
+                failure.as_ref(),
+                "{setting}, direct={direct}"
+            );
+        }
+    }
+}
 
 #[laravel::test]
 async fn fields_can_hide_what_users_type_transform_their_value_and_stay_out_of_the_submission() {

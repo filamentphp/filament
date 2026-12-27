@@ -19,11 +19,11 @@ Select::make('status')
 
 <DynamicSetting language="php" methods="options()" expressions="browser" />
 
-The form submits the chosen value as a string, or `null` when nothing is chosen.
+The form submits the chosen value as a string, or `null` when nothing is chosen. To submit an integer, an enum case or a boolean instead, see [using typed values](#using-typed-values).
 
 ## Enabling the JavaScript select
 
-By default, a single select uses the browser's native control. Use `native(false)` to use the JavaScript select instead. Searching, multiple selection and HTML option labels enable it automatically.
+By default, a single select uses the browser's native control. Use `native(false)` to use the JavaScript select instead. Searching, pagination, multiple selection and HTML option labels enable it automatically.
 
 ```php
 use Filament\Forms\Components\Select;
@@ -37,7 +37,7 @@ Select::make('status')
 
 ### Customizing the loading placeholder
 
-Use `loadingPlaceholder()` to show text instead of a skeleton while the JavaScript select loads. Pass `null` to restore the skeleton. To change the message while searching for options, use [`searchingMessage()`](#setting-a-custom-searching-message).
+Use `loadingPlaceholder()` to show text in place of the chosen option or placeholder while the JavaScript select loads. Pass `null` to show the chosen option again. To change the message while searching for options, use [`searchingMessage()`](#setting-a-custom-searching-message).
 
 ```php
 use Filament\Forms\Components\Select;
@@ -80,17 +80,19 @@ Select::make('currency')
 
 ### Returning custom search results
 
-If you have lots of options and want to populate them from a database search, use `getSearchResultsUsing()` and `getOptionLabelsUsing()` instead of `options()`. Both are required, and together they make the select searchable.
+To search a database instead of filtering options in the browser, use `searchable()` and accept `?string $search` in your `options()` callback. Filament passes `null` when rendering the initial options and the user's search text when searching.
 
-`getSearchResultsUsing()` receives the user's `$search` and returns matching options. `getOptionLabelsUsing()` receives the chosen `$values` as a list of strings and returns their labels, for a single select as well as a multiple one:
+You must also use `getOptionLabelsUsing()` to look up the chosen options. It receives the chosen `$values` as a list of strings, for a single select as well as a multiple one:
 
 ```php
 use App\Models\User;
 use Filament\Forms\Components\Select;
 
 Select::make('author_id')
-    ->getSearchResultsUsing(fn (string $search): array => User::query()
-        ->where('name', 'like', "%{$search}%")
+    ->searchable()
+    ->options(fn (?string $search): array => User::query()
+        ->when($search !== null, fn ($query) => $query->where('name', 'like', "%{$search}%"))
+        ->latest()
         ->limit(50)
         ->pluck('name', 'id')
         ->all())
@@ -100,11 +102,50 @@ Select::make('author_id')
         ->all());
 ```
 
-<DynamicSetting language="php" methods="getSearchResultsUsing() getOptionLabelsUsing()" expressions="none" />
+<DynamicSetting language="php" methods="options() getOptionLabelsUsing()" expressions="none" />
 
 Filament rejects a submitted value whose label `getOptionLabelsUsing()` doesn't return, so return only the options the user may choose. It may return `SelectOption` instances that are [disabled](#disabling-specific-options). Apply the same authorization to both queries. A select that searches the server accepts at most 100 values.
 
-To show a list before the user types, such as the newest records, also pass `options()`. Search results replace it while the search input has text.
+This example shows the newest users before the user types. To wait until the user searches before querying the database, return `[]` when `$search` is `null`.
+
+### Paginating options
+
+Accept `int $page` or `int $perPage` in your `options()` callback to load the first page when the select opens and more options as users scroll or move through the list with the arrow keys. Pages start at `1`, and [`optionsLimit()`](#limiting-the-number-of-options) sets the page size (50 by default).
+
+Pagination works without `searchable()`. To let users search as well, add `searchable()` and accept `?string $search`. It is `null` while users browse without searching:
+
+```php
+use App\Models\User;
+use Filament\Forms\Components\Select;
+use Filament\Forms\SelectOption;
+use Illuminate\Contracts\Pagination\Paginator;
+
+Select::make('author_id')
+    ->searchable()
+    ->optionsLimit(25)
+    ->options(fn (?string $search, int $page, int $perPage): Paginator => User::query()
+        ->where('is_active', true)
+        ->when($search !== null, fn ($query) => $query->where('name', 'like', "%{$search}%"))
+        ->orderBy('name')
+        ->orderBy('id')
+        ->simplePaginate($perPage, page: $page)
+        ->through(fn (User $user): SelectOption => SelectOption::make($user->getKey(), $user->name)))
+    ->getOptionLabelsUsing(fn (array $values): array => User::query()
+        ->where('is_active', true)
+        ->whereKey($values)
+        ->pluck('name', 'id')
+        ->all());
+```
+
+<DynamicSetting language="php" methods="options() getOptionLabelsUsing()" expressions="none" />
+
+Use a stable order, such as `name` followed by `id` when names can repeat. Use `simplePaginate()` to avoid counting all matches.
+
+Instead of a paginator, you may return `Filament\Forms\SelectOptionPage::make($options, hasMore: $hasMore)`. Return at most `$perPage` options. [Group headings](#grouping-options) don't count towards the limit, and a group may span pages.
+
+`getOptionLabelsUsing()` is still required. Look up all chosen values in one query with the same eligibility restrictions, regardless of the current search or page.
+
+The last call to `options()` replaces the previous one. When switching back to local options, clear the label callback with `getOptionLabelsUsing(null)`.
 
 ### Setting a custom no search results message
 
@@ -143,7 +184,7 @@ Select::make('author_id')
 
 ### Setting a custom searching message
 
-You may change the message shown while search results load, using the `searchingMessage()` method:
+You may change the message shown while options load during browsing or searching, using the `searchingMessage()` method:
 
 ```php
 use Filament\Forms\Components\Select;
@@ -162,7 +203,8 @@ By default, Filament waits 1000 milliseconds (1 second) after the user stops typ
 use Filament\Forms\Components\Select;
 
 Select::make('author_id')
-    ->getSearchResultsUsing(fn (string $search): array => [/* ... */])
+    ->searchable()
+    ->options(fn (?string $search): array => [/* ... */])
     ->getOptionLabelsUsing(fn (array $values): array => [/* ... */])
     ->searchDebounce(500);
 ```
@@ -188,7 +230,65 @@ Select::make('technologies')
 
 <DynamicSetting language="php" methods="multiple()" expressions="browser" />
 
-The form submits the chosen values as a list of strings, or an empty list when nothing is chosen.
+The form submits a list of the chosen options' values, or an empty list when nothing is chosen.
+
+A multi-select is searchable by default. Use `searchable(false)` to show the options without a search input. Selects with [remote options](#returning-custom-search-results) or [paginated options](#paginating-options) search only when you call `searchable()`.
+
+## Using typed values
+
+Array keys submit strings, unless you [set an enum](#using-an-enum-for-the-options) with `enum()`. To submit an integer, float, boolean or enum case, pass `SelectOption` instances with typed values, an enum, or use [`boolean()`](#setting-boolean-options). The form converts the chosen value after validation, so validation rules, and callbacks and expressions that read the field before submission, see text such as `'2'`.
+
+This select submits the integer `2` when **High** is chosen:
+
+```php
+use Filament\Forms\Components\Select;
+use Filament\Forms\SelectOption;
+
+Select::make('priority')
+    ->options([
+        SelectOption::make(1, 'Low'),
+        SelectOption::make(2, 'High'),
+    ]);
+```
+
+`SelectOption::make()` accepts a string, integer, float, boolean or backed enum value. A value that isn't one of the options fails validation.
+
+Pass an [enum](#using-an-enum-for-the-options) class, or a list of its cases, to submit the chosen case:
+
+```php
+use App\Enums\Status;
+use Filament\Forms\Components\Select;
+
+Select::make('status')
+    ->options([
+        Status::Draft,
+        Status::Reviewing,
+    ]);
+```
+
+A select that [searches the server](#returning-custom-search-results) submits the typed values of the `SelectOption` instances that `getOptionLabelsUsing()` returns.
+
+### Setting boolean options
+
+Use `boolean()` for **Yes** and **No** options. The form submits `true`, `false`, or `null` when nothing is chosen. When reading the field in a callback or expression before submission, use `'1'` for **Yes** and `'0'` for **No**.
+
+```php
+use Filament\Forms\Components\Select;
+
+Select::make('is_public')
+    ->boolean();
+```
+
+You may customize either label with `trueLabel` or `falseLabel`:
+
+```php
+use Filament\Forms\Components\Select;
+
+Select::make('is_public')
+    ->boolean(trueLabel: 'Public', falseLabel: 'Private');
+```
+
+Calling `options()` afterwards replaces the boolean options.
 
 ## Grouping options
 
@@ -238,7 +338,7 @@ Select::make('status')
     ->options(Status::class);
 ```
 
-The form submits the case's value as a string. To offer only some cases while rejecting any value that isn't a case, pass the enum to `enum()` and the cases you want to `options()`:
+The form submits the chosen case. To offer only some cases, pass a list of them to `options()`, as in [using typed values](#using-typed-values). You may also pass the enum to `enum()` and an array of case values and labels to `options()`. The form then rejects any value that isn't a case and submits the chosen case:
 
 ```php
 use App\Enums\Status;
@@ -289,9 +389,186 @@ Select::make('city')
 
 Every branch reaches the browser, so don't put options the user mustn't see in an expression.
 
+## Integrating with an Eloquent relationship
+
+Use `relationship()` to get options from a `BelongsTo` relationship on the form's [subject](subjects). The `titleAttribute` supplies each option's label:
+
+```php
+use App\Models\User;
+use Filament\Forms\Components\Select;
+use Illuminate\Support\Facades\Gate;
+
+Select::make('author_id')
+    ->relationship(name: 'author', titleAttribute: 'name')
+    ->authorizeOptionUsing(static fn (User $record): bool => Gate::allows('assign', $record));
+```
+
+The model method must declare its relationship return type. `authorizeOptionUsing()` is required. Return `true` or an allowed authorization response for each record the user may choose. Filament checks this when displaying options and looks up the selected records again when saving. Filament loads the options a page at a time as the user scrolls, using the JavaScript select. [`optionsLimit()`](#limiting-the-number-of-options) sets the page size.
+
+With [model persistence](persistence), Filament loads the current selection and saves the foreign key when creating or updating the parent. Use a nullable foreign key to allow clearing the link without deleting the related record. Use `submitted(false)` to leave the relationship unchanged.
+
+If the current record falls outside the options query or the user may not choose it, the select appears empty. Submitting the form cannot clear or replace that link.
+
+You may use callbacks for `name` and `titleAttribute`. Only return trusted relationship and column names, never raw form values.
+
+When the model method declares a `BelongsToMany` return type, Filament makes the select multiple. If you omit `name`, Filament uses the field name:
+
+```php
+use App\Models\Tag;
+use Filament\Forms\Components\Select;
+use Illuminate\Support\Facades\Gate;
+
+Select::make('tags')
+    ->relationship(titleAttribute: 'name')
+    ->authorizeOptionUsing(static fn (Tag $record): bool => Gate::allows('attach', $record));
+```
+
+Filament only changes links within the query that the user may manage. A record outside that scope stays linked even when the selection is cleared.
+
+If a record has more than 100 accessible links, submitting the field fails validation even when the selection is unchanged. This limit also applies when search is off.
+
+### Searching relationship options across multiple columns
+
+`searchable()` searches the title column. Pass an array to search other columns instead:
+
+```php
+use App\Models\User;
+use Filament\Forms\Components\Select;
+use Illuminate\Support\Facades\Gate;
+
+Select::make('author_id')
+    ->relationship(name: 'author', titleAttribute: 'name')
+    ->authorizeOptionUsing(static fn (User $record): bool => Gate::allows('assign', $record))
+    ->searchable(['name', 'email']);
+```
+
+Multiple relationship selects are searchable by default. Use `searchable(false)` to browse every option instead. Filament looks up selected labels together, including records outside the search results.
+
+Filament evaluates `searchable()` on the server with the starting options. Use `live()` on any field it depends on.
+
+Searches ignore case by default. Use `forceSearchCaseInsensitive(false)` to follow your database's `LIKE` behavior.
+
+<DynamicSetting language="php" methods="forceSearchCaseInsensitive()" expressions="none" />
+
+### Preloading relationship options
+
+A searchable relationship select starts without options. Use `preload()` to list them before the user searches and when they clear the search:
+
+```php
+use App\Models\User;
+use Filament\Forms\Components\Select;
+use Illuminate\Support\Facades\Gate;
+
+Select::make('author_id')
+    ->relationship(name: 'author', titleAttribute: 'name')
+    ->authorizeOptionUsing(static fn (User $record): bool => Gate::allows('assign', $record))
+    ->searchable()
+    ->preload()
+    ->optionsLimit(20);
+```
+
+<DynamicSetting language="php" methods="preload()" expressions="none" />
+
+For [custom search results](#returning-custom-search-results), use `options()` to provide the starting list directly.
+
+### Excluding the current record
+
+Pass `ignoreRecord: true` to exclude the record being edited from its own parent choices:
+
+```php
+use App\Models\Category;
+use Filament\Forms\Components\Select;
+use Illuminate\Support\Facades\Gate;
+
+Select::make('parent_id')
+    ->relationship(name: 'parent', titleAttribute: 'name', ignoreRecord: true)
+    ->authorizeOptionUsing(static fn (Category $record): bool => Gate::allows('useAsParent', $record));
+```
+
+### Customizing the relationship query
+
+Use `modifyQueryUsing` to filter or order the options. It receives the query and, during a search, the search text as `$search`:
+
+```php
+use App\Models\User;
+use Filament\Forms\Components\Select;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\Gate;
+
+Select::make('author_id')
+    ->relationship(
+        name: 'author',
+        titleAttribute: 'name',
+        modifyQueryUsing: static fn (Builder $query) => $query->where('active', true)->orderBy('email'),
+    )
+    ->authorizeOptionUsing(static fn (User $record): bool => Gate::allows('assign', $record));
+```
+
+If your query uses `offset()` or `limit()`, Filament pages and searches only within those rows, in the query's order. Use `optionsLimit()` instead to set the page size without restricting which records you can select.
+
+### Customizing the relationship option labels
+
+Use `getOptionLabelFromRecordUsing()` to build each label from the related record. You may then omit `titleAttribute` and specify the columns to search:
+
+```php
+use App\Models\User;
+use Filament\Forms\Components\Select;
+use Illuminate\Support\Facades\Gate;
+
+Select::make('author_id')
+    ->relationship(name: 'author')
+    ->authorizeOptionUsing(static fn (User $record): bool => Gate::allows('assign', $record))
+    ->getOptionLabelFromRecordUsing(static fn (User $record): string => "{$record->name} ({$record->email})")
+    ->searchable(['name', 'email']);
+```
+
+### Saving pivot data to the relationship
+
+Use `pivotData()` to set extra columns on each selected link, including existing links:
+
+```php
+use App\Models\User;
+use Filament\Forms\Components\Select;
+use Illuminate\Support\Facades\Gate;
+
+Select::make('members')
+    ->relationship(titleAttribute: 'name')
+    ->authorizeOptionUsing(static fn (User $record): bool => Gate::allows('invite', $record))
+    ->pivotData(['role' => 'editor']);
+```
+
+<DynamicSetting language="php" methods="pivotData()" expressions="none" />
+
+If your relationship allows several pivot values, group the alternatives in a `wherePivot()` closure. Filament rejects ungrouped `orWherePivot()` conditions because they can affect links on another parent.
+
 ## Creating a new option in a modal
 
-Use `createOptionForm()` to add a button beside the select that opens a modal. Return the new option's key from `createOptionUsing()` as a non-empty string or an integer.
+Use `createOptionForm()` to add a button beside the select that opens a modal. With `relationship()`, Filament creates the related record and selects it without submitting the parent form. Use `manageOptionForm()` to also fill and save edits on a single select using the same fields:
+
+```php
+use App\Models\Category;
+use Filament\Forms\Components\Select;
+use Filament\Forms\Components\TextInput;
+use Illuminate\Support\Facades\Gate;
+
+Select::make('category_id')
+    ->relationship('category', 'name')
+    ->authorizeOptionUsing(static fn (Category $record) => Gate::allows('assign', $record))
+    ->manageOptionForm([
+        TextInput::make('name')
+            ->required(),
+    ]);
+```
+
+Filament rolls back an automatic save if the record is no longer an eligible option in the scoped relationship or an edit changes its key.
+
+Filament checks the related model's `create` or `update` policy method when defined. A missing method allows the action. Use `createOptionAction()` or `editOptionAction()` to [restrict access further](../actions/overview#authorizing-and-controlling-execution).
+
+You may override creation, filling or updating independently with `createOptionUsing()`, `fillEditOptionActionFormUsing()` or `updateOptionUsing()`. If the relationship inherits a different database connection from its parent, use custom write callbacks so the writes run on that connection.
+
+### Customizing option creation
+
+To override creation or create an option without `relationship()`, return the new option's key from `createOptionUsing()` as a non-empty string or an integer.
 
 [Authorize](../actions/overview#authorizing-and-controlling-execution) option creation and updates separately from the parent form.
 
@@ -322,7 +599,11 @@ On a multiple select, **Create & create another** resets the modal for the next 
 
 ## Editing the selected option in a modal
 
-Use `editOptionForm()` on a single select. `fillEditOptionActionFormUsing()` fills the form for the selected `$value`, and `updateOptionUsing()` receives that key and the validated `$data`.
+Use `editOptionForm()` on a single select. With `relationship()`, Filament fills the fields from the selected record and saves the submitted attributes automatically.
+
+### Customizing option editing
+
+Use `fillEditOptionActionFormUsing()` to override the initial values for the selected `$value` and `updateOptionUsing()` to save that key's validated `$data`. Without a relationship, supply the update callback yourself.
 
 ```php
 use App\Models\Category;
@@ -546,7 +827,7 @@ Select::make('category_id')
 
 ## Limiting the number of options
 
-You can limit the number of options that are displayed in a searchable select or multi-select using the `optionsLimit()` method. The default is 50:
+You can limit the number of options that are displayed in a searchable select or multi-select using the `optionsLimit()` method. The default is 50. For [paginated options](#paginating-options) and relationships, this limit applies to each page:
 
 ```php
 use Filament\Forms\Components\Select;

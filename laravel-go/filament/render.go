@@ -1,6 +1,7 @@
 package filament
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -22,11 +23,14 @@ import (
 type wireNode struct {
 	Surfaces        map[string]modalDefinition `json:"surfaces,omitempty"`
 	Realtime        *realtimeSubscription      `json:"realtime,omitempty"`
+	LazyLoaded      *lazyLoading               `json:"lazyLoaded,omitempty"`
 	PollingInterval int                        `json:"pollingInterval,omitzero"`
 	Type            string                     `json:"type"`
 	Key             string                     `json:"key,omitempty"`
 	Hidden          bool                       `json:"hidden,omitzero"`
 	HiddenWhen      *expressionNode            `json:"hiddenWhen,omitempty"`
+	Grow            *bool                      `json:"grow,omitempty"`
+	GrowWhen        *expressionNode            `json:"growWhen,omitempty"`
 	ItemsFrom       string                     `json:"itemsFrom,omitempty"`
 	Props           any                        `json:"props"`
 	Expressions     map[string]*expressionNode `json:"expressions,omitempty"`
@@ -80,6 +84,9 @@ func (t *tree) renderRoots(ctx context.Context, state *FormState) ([]wireNode, e
 }
 
 func (t *tree) renderAll(ctx context.Context, indexes []int, state *FormState) ([]wireNode, error) {
+	if err := t.requestDisplayAttributes(ctx, indexes, state); err != nil {
+		return nil, err
+	}
 	nodes := make([]wireNode, 0, len(indexes))
 
 	for _, index := range indexes {
@@ -129,9 +136,14 @@ func (t *tree) renderKeys(ctx context.Context, keys []string, state *FormState) 
 	return nodes, nil
 }
 
-// render returns the entry index as the frontend receives it, with the
-// values state.
-func (t *tree) render(ctx context.Context, index int, state *FormState, updates *realtimeSubscription) (wireNode, error) {
+// Only the target of a load or refresh bypasses lazy loading, not its children.
+type targetRead struct {
+	updates *realtimeSubscription
+	// loaded is a group's value for a lazy-loaded entry, already authorized.
+	loaded *loadedEntryState
+}
+
+func (t *tree) render(ctx context.Context, index int, state *FormState, read *targetRead) (wireNode, error) {
 	entry := &t.entries[index]
 
 	here, err := t.contextAround(ctx, index, state)
@@ -158,6 +170,9 @@ func (t *tree) render(ctx context.Context, index int, state *FormState, updates 
 
 		node, err := form.render(at(ctx, where{disabled: disabled, locked: disabled}, nil), entry.key, t.fillTargets[entry.key])
 		node.HiddenWhen = flags.hiddenWhen
+		if err == nil {
+			err = node.resolveGrowth(here, form.grow)
+		}
 
 		return node, err
 	}
@@ -167,6 +182,8 @@ func (t *tree) render(ctx context.Context, index int, state *FormState, updates 
 		node            wireNode
 		hiddenWhen      *expressionNode
 		rows            []wireNode
+		updates         *realtimeSubscription
+		loading         *lazyLoading
 		pollingInterval int
 	)
 
@@ -193,25 +210,57 @@ func (t *tree) render(ctx context.Context, index int, state *FormState, updates 
 			break
 		}
 
-		pollingInterval, err = t.pollingInterval(here, index)
-		if err != nil {
-			return wireNode{}, err
+		settings := component.componentBase()
+		if read != nil && read.loaded == nil {
+			// A refresh of a grouped entry still reads its state through the group.
+			if node, grouped, err := t.refreshGroupedState(ctx, here, index, state, read.updates); grouped || err != nil {
+				return node, err
+			}
 		}
-
-		if updates == nil && !here.where.hidden && !flags.hidden {
-			updates, err = t.subscription(here, index)
+		if read != nil {
+			updates = read.updates
+		} else {
+			loading, err = t.lazyLoading(here, index)
 			if err != nil {
 				return wireNode{}, err
 			}
 		}
-
-		hiddenWhen = flags.hiddenWhen
-		var itemsFrom string
-		if display, ok := component.(DisplayItemComponent); ok {
-			if err := validateFixedItemSchema(display, &display.componentBase().schema); err != nil {
+		if loading == nil {
+			pollingInterval, err = t.pollingInterval(here, index)
+			if err != nil {
 				return wireNode{}, err
 			}
-			items, err := display.DisplayItems(here.Clone())
+			if updates == nil && !here.where.hidden && !flags.hidden {
+				updates, err = t.subscription(here, index)
+				if err != nil {
+					return wireNode{}, err
+				}
+			}
+		} else if loading.Target == "component" {
+			node = wireNode{Key: cmp.Or(loading.key, entry.key), Type: component.Node().Type, Props: struct{}{}, HiddenWhen: flags.hiddenWhen, ColumnSpan: settings.columnSpan, LazyLoaded: loading}
+			if err := node.resolveGrowth(here, settings.grow); err != nil || loading.Entry == nil {
+				return node, err
+			}
+			// A deferred entry keeps its children, so the form still finds their fields.
+			children := entry.children
+			if loading.body {
+				children = t.namedSlots(index)
+			}
+			node.Schema, err = t.renderAll(ctx, children, state)
+
+			return node, err
+		}
+
+		hiddenWhen = flags.hiddenWhen
+		if read != nil && read.loaded != nil {
+			here.where.loadedState = read.loaded
+			here.subject = read.loaded.subject
+		} else if err := readDisplay(here, entry, component); err != nil {
+			return wireNode{}, err
+		}
+		var itemsFrom string
+		if display, ok := component.(DisplayItemComponent); ok {
+			items, err := displayItemsAt(here, display)
 			if err != nil {
 				return wireNode{}, err
 			}
@@ -223,9 +272,6 @@ func (t *tree) render(ctx context.Context, index int, state *FormState, updates 
 				}
 			}
 			layout.Columns = items.Columns
-			if state := items.EntryState(); state != nil {
-				here.where.entryState = state
-			}
 			rows, err = t.renderDisplayItems(here, index, display, items)
 			if err != nil {
 				return wireNode{}, err
@@ -236,8 +282,7 @@ func (t *tree) render(ctx context.Context, index int, state *FormState, updates 
 			return wireNode{}, err
 		}
 		node.ItemsFrom = itemsFrom
-		node.ColumnSpan = component.componentBase().columnSpan
-		settings := component.componentBase()
+		node.ColumnSpan = settings.columnSpan
 		attributes, err := resolveAttributesWithID(at(here, here.where, state), settings.extraAttributes, settings.id)
 		if err != nil {
 			return wireNode{}, err
@@ -245,7 +290,8 @@ func (t *tree) render(ctx context.Context, index int, state *FormState, updates 
 		if node.Props, err = withProp(node.Props, "extraAttributes", attributes); err != nil {
 			return wireNode{}, err
 		}
-		if _, action := component.(ActionGroupItem); action {
+		switch component.(type) {
+		case ActionGroupItem, interface{ InheritsDisabledState() }:
 			if props, ok := node.Props.(map[string]any); ok && props["disabled"] != nil {
 				// A custom Node can return the same props on every request.
 				props = maps.Clone(props)
@@ -273,7 +319,24 @@ func (t *tree) render(ctx context.Context, index int, state *FormState, updates 
 		return node, nil
 	}
 
+	var growth *Prop[bool]
+	if entry.field != nil {
+		growth = entry.field.grow
+	} else if settings := settingsOf(entry.component); settings != nil {
+		growth = settings.grow
+	}
+	if err := node.resolveGrowth(here, growth); err != nil {
+		return wireNode{}, err
+	}
+	// Actions keep their natural width in a flex layout unless they opt in to growth.
+	_, action := entry.component.(actionComponent)
+	_, group := entry.component.(interface{ actionGroup() })
+	if growth == nil && (action || group) {
+		node.Grow = new(bool)
+	}
+
 	node.Realtime = updates
+	node.LazyLoaded = loading
 	node.PollingInterval = pollingInterval
 	node.SchemaLayout = layout
 
@@ -281,7 +344,9 @@ func (t *tree) render(ctx context.Context, index int, state *FormState, updates 
 		return wireNode{}, err
 	}
 	indexes := entry.children
-	if len(entry.slots) > 0 || len(entry.buttons) > 0 {
+	if loading != nil {
+		indexes = t.namedSlots(index)
+	} else if len(entry.slots) > 0 || len(entry.buttons) > 0 {
 		indexes = slices.Concat(entry.slots, entry.buttons, indexes)
 	}
 	children, err := t.renderAll(ctx, indexes, state)
@@ -294,11 +359,45 @@ func (t *tree) render(ctx context.Context, index int, state *FormState, updates 
 	return node, nil
 }
 
+func (t *tree) namedSlots(index int) []int {
+	var slots []int
+	for _, child := range t.entries[index].children {
+		if _, named := t.entries[child].component.(*slot); named {
+			slots = append(slots, child)
+		}
+	}
+
+	return slots
+}
+
+func (n *wireNode) resolveGrowth(ctx *Context, setting *Prop[bool]) error {
+	if setting == nil {
+		return nil
+	}
+	value, err := setting.Resolve(ctx)
+	if err != nil {
+		return err
+	}
+	n.Grow = &value
+	n.GrowWhen = setting.exprAt(ctx.where.container)
+
+	return nil
+}
+
 // renderNode returns component as the frontend receives it, for ctx: its
 // [Renderer]'s node, with each [Prop] in the map of props it returns replaced
 // by its value and its [Expression] sent to the browser, or the node its Node
 // returns.
 func renderNode(component Component, ctx *Context) (wireNode, error) {
+	if participant, ok := component.(presenceComponent); ok {
+		session, err := presenceFor(ctx, participant.PresenceAudience())
+		props := map[string]any{}
+		if session != nil && session.identity != "" {
+			props["subscription"] = session.subscription
+		}
+
+		return wireNode{Type: component.Node().Type, Props: props}, err
+	}
 	renderer, ok := component.(Renderer)
 	if !ok {
 		node := component.Node()
@@ -390,8 +489,8 @@ func (f *formField) render(ctx *Context) (wireNode, error) {
 	}
 
 	// The browser hides and shows a field that an Expression hides, so it needs
-	// its props.
-	if where.rendersHidden || ownHidden && hiddenWhen == nil {
+	// its props, unless its attribute refuses the value.
+	if where.rendersHidden || resolved.viewDenied || ownHidden && hiddenWhen == nil {
 		return hiddenNode(f.kind), nil
 	}
 
@@ -439,7 +538,7 @@ func (f *formField) render(ctx *Context) (wireNode, error) {
 
 	// Whether the user can't change the field whatever they do in the form,
 	// which the browser can't follow.
-	locked := where.locked || ownDisabled && f.disabled.expr == nil
+	locked := where.locked || resolved.updateDenied || ownDisabled && f.disabled.expr == nil
 
 	var live *liveProps
 

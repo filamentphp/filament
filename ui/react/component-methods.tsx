@@ -2,10 +2,14 @@ import { useContext, useEffect, useId, useRef } from 'react'
 
 import type { FieldProps, FormValue, MethodResponse } from '../core/contract'
 import { ownValue } from '../core/object'
-import { callMethod, MethodsUrlContext } from './call-method'
+import {
+    callMethod,
+    EmbeddedSchemaContext,
+    MethodsUrlContext,
+} from './call-method'
 import { FormContext, type FormWriteOptions, useFieldState } from './form'
 import { unconfirmed, unknownOutcome } from './method-error'
-import { queueRefresh } from './poll'
+import { independentRead, queueRefresh } from './poll'
 import {
     MethodTransportContext,
     SurfaceActivityContext,
@@ -24,7 +28,16 @@ import {
  *   failure. Outside a form it sends an independent request with empty state.
  */
 export function useComponentMethod(key: string) {
+    return useComponentTransport(key, false)
+}
+
+export function useComponentTransport(
+    key: string,
+    lazyLoaded: boolean,
+    readState?: Record<string, FormValue>,
+) {
     const methodsUrl = useContext(MethodsUrlContext)
+    const embed = useContext(EmbeddedSchemaContext)
     const form = useContext(FormContext)
     const transport = useContext(MethodTransportContext)
     const activity = useContext(SurfaceActivityContext)
@@ -40,7 +53,14 @@ export function useComponentMethod(key: string) {
             signal: AbortSignal,
         ) => {
             if (form) {
-                return form.call(key, method, methodArguments, signal, mode)
+                return form.call(
+                    key,
+                    method,
+                    methodArguments,
+                    signal,
+                    mode,
+                    readState,
+                )
             }
 
             return (
@@ -49,7 +69,8 @@ export function useComponentMethod(key: string) {
             )(
                 {
                     component: key,
-                    ...(method === 'filament:refresh' && { form: '' }),
+                    ...((method === 'filament:refresh' ||
+                        method === 'filament:load') && { form: '' }),
                     method,
                     arguments: methodArguments,
                     state: {},
@@ -59,18 +80,25 @@ export function useComponentMethod(key: string) {
             )
         }
 
+        if (lazyLoaded && method === 'filament:refresh') {
+            return independentRead(
+                (signal) => send(methodArguments, signal),
+                signal,
+            )
+        }
+
         return method === 'filament:refresh' &&
             mode === 'read' &&
             Object.keys(methodArguments).length === 0
             ? queueRefresh(
-                  form ?? transport ?? methodsUrl,
+                  form ?? transport ?? embed ?? methodsUrl,
                   key,
                   (components, signal) =>
                       send(
                           components.length === 1 ? {} : { components },
                           signal,
                       ),
-                  signal,
+                  AbortSignal.any([signal, AbortSignal.timeout(15000)]),
               )
             : send(methodArguments, signal)
     }
@@ -139,6 +167,7 @@ export function useField({
     extraInputAttributes,
 }: Pick<FieldProps, 'name' | 'live' | 'extraInputAttributes'>) {
     const form = useFieldState()
+    const embed = useContext(EmbeddedSchemaContext)
     const generatedId = useId()
     const id = extraInputAttributes?.id
     const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
@@ -155,7 +184,7 @@ export function useField({
         clearTimeout(timer.current)
         onBlur.current = undefined
 
-        if (!live || !update) return
+        if (embed || !live || !update) return
 
         if (live.onBlur && !committed) {
             onBlur.current = update

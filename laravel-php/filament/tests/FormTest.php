@@ -7,9 +7,11 @@ use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Repeater;
+use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Get;
 use Filament\Forms\Set;
+use Filament\Notifications\Notification;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Schema;
@@ -53,6 +55,78 @@ it('customizes a fresh `submitAction()` with the form state and restores the def
         'component' => 'profile', 'method' => 'afterStateUpdated',
         'state' => ['name' => 'Ben'], 'updated' => ['name'], 'old' => ['name' => 'Asha'],
     ])->assertOk()->assertJsonPath('schema.1.schema.0.props.label', 'Submit Ben');
+});
+
+it('targets each form from its `header()` and `footer()` callbacks after cloning', function (): void {
+    $form = Form::make('profile')
+        ->header(static fn (Form $component): Action => Action::make('publish')->submit($component->getKey()))
+        ->footer(static fn (Form $component): Action => Action::make('save')->submit($component->getKey()))
+        ->submitAction(false);
+
+    Panel::make('admin')->pages([Page::make('settings')->content([
+        $form,
+        (clone $form)->key('account'),
+    ])])->register();
+
+    $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.*.schema.0.schema.0.props.submit', ['profile', 'account'])
+        ->assertJsonPath('props.page.schema.*.schema.1.schema.0.props.submit', ['profile', 'account']);
+});
+
+it('isolates the submit action label and feedback callbacks from each other and the form state', function (): void {
+    Panel::make('admin')->pages([Page::make('settings')->content([
+        Form::make('profile')
+            ->schema([TextInput::make('name')->default('Ada')])
+            ->submitActionLabel(static function (Get $get, Set $set): string {
+                $name = $get('name');
+                $set('name', 'Grace');
+
+                return "Save {$name}";
+            })
+            ->successNotification(static function (Get $get, Set $set): Notification {
+                $name = $get('name');
+                $set('name', 'Ben');
+
+                return Notification::make()->title("Saved {$name}");
+            })
+            ->failureNotificationTitle(static fn (Get $get): string => "Could not save {$get('name')}"),
+    ])])->register();
+
+    $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.props.submitActionLabel', 'Save Ada')
+        ->assertJsonPath('props.page.schema.0.props.successNotification', ['title' => 'Saved Ada'])
+        ->assertJsonPath('props.page.schema.0.props.failureNotification', ['title' => 'Could not save Ada'])
+        ->assertJsonPath('props.page.schema.0.props.state.name', 'Ada');
+});
+
+it('defaults the success notification, lets the last setting win, and omits blank or removed notifications', function (): void {
+    $forms = [
+        Form::make('default'),
+        Form::make('title')->successNotification(Notification::make()->title('Replaced'))->successNotificationTitle('Profile saved'),
+        Form::make('notification')
+            ->successNotificationTitle('Replaced')
+            ->successNotification(Notification::make('profile')->title('Profile saved')->body('Ada is up to date.')->info()->persistent())
+            ->failureNotificationTitle('Could not save your profile'),
+        Form::make('direct')->submitDirectly(),
+        Form::make('removed')->successNotification(null),
+        Form::make('removed-title')->successNotificationTitle(null),
+        Form::make('blank')->successNotificationTitle('')->failureNotificationTitle(''),
+        Form::make('whitespace')->successNotificationTitle(" \t\n")->failureNotificationTitle(" \t\n"),
+        Form::make('callback')->successNotificationTitle(static fn (): string => ' ')->failureNotification(static fn (): ?Notification => null),
+        Form::make('expression')->successNotificationTitle(Expression::when(Expression::value(true)->is(true), then: '', otherwise: 'Saved')),
+    ];
+    $rendered = Schema::render($forms, new Context(Request::create('/')));
+
+    expect($rendered[0]['props']['successNotification'])->toBe(['title' => 'Saved'])
+        ->and($rendered[0]['props'])->not->toHaveKey('failureNotification')
+        ->and($rendered[1]['props']['successNotification'])->toBe(['title' => 'Profile saved'])
+        ->and($rendered[2]['props']['successNotification'])->toBe(['title' => 'Profile saved', 'body' => 'Ada is up to date.', 'status' => 'info', 'id' => 'profile', 'persistent' => true])
+        ->and($rendered[2]['props']['failureNotification'])->toBe(['title' => 'Could not save your profile']);
+
+    foreach (array_slice($rendered, 3) as $form) {
+        expect($form['props'])->not->toHaveKey('successNotification')
+            ->not->toHaveKey('failureNotification');
+    }
 });
 
 it('fills nested state, converts text values, and submits only declared fields as an array', function (): void {
@@ -228,6 +302,64 @@ it('reports an invalid `telRegex()` callback when resolving the phone rules', fu
     $field->validate();
 
     expect(fn () => $field->getRules(new Context(Request::create('/'))))->toThrow(LogicException::class, 'telRegex()');
+});
+
+it('renders and validates text fields using overridden length getters', function (): void {
+    Panel::make('admin')->pages([Page::make('settings')->content([
+        Form::make('profile')->schema([
+            new class('name') extends TextInput
+            {
+                public function getMinLength(Context $context): ?int
+                {
+                    return 2;
+                }
+            },
+            new class('bio') extends Textarea
+            {
+                public function getMaxLength(Context $context): ?int
+                {
+                    return 3;
+                }
+            },
+        ]),
+    ])])->register();
+
+    $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.schema.0.props.minLength', 2)
+        ->assertJsonPath('props.page.schema.0.schema.1.props.maxLength', 3);
+
+    $request = ['component' => 'profile', 'method' => 'submit'];
+    $this->postJson('/admin/settings', [...$request, 'state' => ['name' => 'A', 'bio' => "A\nBC"]])
+        ->assertOk()->assertJsonStructure(['errors' => ['name', 'bio']]);
+    $this->postJson('/admin/settings', [...$request, 'state' => ['name' => 'Al', 'bio' => "A\nB"]])
+        ->assertOk()->assertJsonStructure(['submitted']);
+});
+
+it('isolates `length()` callback writes from `submitted()`', function (): void {
+    $saved = null;
+
+    Panel::make('admin')->pages([Page::make('settings')->content([
+        Form::make('post')->schema([
+            TextInput::make('status'),
+            Textarea::make('summary')
+                ->length(static function (Set $set): int {
+                    $set('status', 'published');
+
+                    return 3;
+                })
+                ->submitted(static fn (Get $get): bool => $get('status') === 'published'),
+        ])->submitUsing(static function (array $data) use (&$saved): void {
+            $saved = $data;
+        }),
+    ])])->register();
+
+    $request = ['component' => 'post', 'method' => 'submit'];
+    $this->postJson('/admin/settings', [...$request, 'state' => ['status' => 'draft', 'summary' => 'AB']])
+        ->assertOk()->assertJsonStructure(['errors' => ['summary']]);
+    $this->postJson('/admin/settings', [...$request, 'state' => ['status' => 'draft', 'summary' => "A\nB"]])
+        ->assertOk()->assertJsonStructure(['submitted']);
+
+    expect($saved)->toBe(['status' => 'draft']);
 });
 
 it('cleans defaults and hook writes once before validation without replacing the raw field value', function (): void {
@@ -1278,12 +1410,13 @@ it('only reports a save when a handler succeeded before rendering failed', funct
         Form::make('profile')->schema([Text::make($content)])
             ->submitUsing(static function () use (&$saved): void {
                 $saved++;
+                Notification::make('post')->title('Saved')->send();
             }),
         Form::make('preview')->schema([Text::make($content)]),
     ])])->register();
 
     $this->postJson('/admin/settings', ['component' => 'profile', 'method' => 'submit'])
-        ->assertOk()->assertExactJson(['result' => null, 'savedWithoutReload' => true]);
+        ->assertOk()->assertExactJson(['result' => null, 'savedWithoutReload' => true, 'notifications' => [['id' => 'post', 'title' => 'Saved']]]);
     expect($saved)->toBe(1);
     $this->postJson('/admin/settings', ['component' => 'preview', 'method' => 'submit'])->assertConflict();
 });

@@ -45,9 +45,13 @@ class JsFieldFrameworkTest extends Page
     public function mount(): void
     {
         $this->framework = request('framework', 'react');
-        abort_unless(in_array($this->framework, request('scenario') === 'generated'
+        abort_unless(in_array(
+            $this->framework,
+            request('scenario') === 'generated'
             ? ['js', 'react', 'vue', 'svelte', 'js-ts', 'react-ts', 'vue-ts', 'svelte-ts', 'pending']
-            : ['react', 'vue', 'svelte']), 404);
+            : ['react', 'vue', 'svelte'],
+            true,
+        ), 404);
         $this->mounted = ! request()->boolean('unmounted');
         $this->blurIsLive = ! request()->boolean('deferredBlur');
         $this->hasAlternateLayout = request()->boolean('layout');

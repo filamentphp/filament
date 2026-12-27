@@ -9,7 +9,9 @@ class AttributeGroup
     /** @var list<Attribute> */
     protected array $attributes = [];
 
-    public function __construct(protected string $name) {}
+    public function __construct(
+        protected string $name,
+    ) {}
 
     public static function make(string $name): static
     {

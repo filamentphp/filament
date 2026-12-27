@@ -9,6 +9,7 @@ import { expect } from 'playwright/test'
 
 import { iconModules } from '../../vite-plugin/icons.js'
 import { addTheme, assertAccessible } from './fixtures/accessibility.mjs'
+import { heroiconPath } from './fixtures/icon.mjs'
 import { renderRepeater } from './fixtures/repeater.mjs'
 
 test('icon actions select artwork independently of display size and keep missing icons usable', async (context) => {
@@ -77,7 +78,7 @@ test('icon actions select artwork independently of display size and keep missing
     await assertAccessible(page)
 })
 
-test('`Icon` shows its fallback until the pack loads and scopes shared SVG IDs to each instance', async (context) => {
+test('icons handle pending and failed packs and scope shared SVG IDs to each instance', async (context) => {
     const root = mkdtempSync(join(tmpdir(), 'filament-icon-'))
     context.after(() => rmSync(root, { recursive: true, force: true }))
     const body = `<defs><linearGradient id="svgIDa"/><circle id='shape' r="5"/></defs><use href="#shape" fill="url(#svgIDa)"/>`
@@ -95,11 +96,14 @@ test('`Icon` shows its fallback until the pack loads and scopes shared SVG IDs t
             loader: 'tsx',
             contents: `import { createRoot } from 'react-dom/client'
                 import { Icon } from './react/icon'
+                import { SchemaIcon } from './react/schema-icon'
                 createRoot(document.querySelector('main')).render(<>
                     <Icon name="logos-first" fallback="Logo" />
                     <Icon name="logos-second" />
                     <Icon name="brand-mark" />
                     <Icon name="brand-mark" />
+                    <SchemaIcon icon="heroicon-clock" color="primary" tooltip="Pending" />
+                    <button>Next</button>
                 </>)`,
         },
         plugins: [
@@ -130,6 +134,7 @@ test('`Icon` shows its fallback until the pack loads and scopes shared SVG IDs t
     const browser = await chromium.launch()
     context.after(() => browser.close())
     const page = await browser.newPage()
+    const clock = heroiconPath('20/solid/clock')
     const ready = Promise.withResolvers()
     context.after(() => ready.resolve())
     await page.route('http://filament.test/**', async (route) => {
@@ -142,15 +147,28 @@ test('`Icon` shows its fallback until the pack loads and scopes shared SVG IDs t
         const source = bundle.outputFiles.find(
             (output) => output.path === join(root, file),
         ).text
+        if (source.includes(clock)) {
+            await ready.promise
+            return route.abort()
+        }
         if (source.includes('svgIDa')) await ready.promise
         return route.fulfill({ contentType: 'text/javascript', body: source })
     })
     await page.goto('http://filament.test/', { waitUntil: 'commit' })
     await expect(page.getByText('Logo')).toBeVisible()
     await expect(page.locator('main > svg')).toHaveCount(3)
+    await addTheme(page)
+    const pending = page.getByRole('img', { name: 'Pending' })
+    await expect(pending.locator('svg')).toBeVisible()
+
     ready.resolve()
     await expect(page.locator('use')).toHaveCount(4)
     await expect(page.getByText('Logo')).toHaveCount(0)
+    await expect(page.locator('.fi-sc-icon svg')).toHaveCount(0)
+    await page.keyboard.press('Tab')
+    await expect(page.getByRole('button', { name: 'Next' })).toBeFocused()
+    await expect(pending).toHaveCount(0)
+
     const ids = await page.locator('main > svg').evaluateAll((icons) =>
         icons.map((icon) => {
             const shape = icon.querySelector('circle').id
@@ -252,10 +270,6 @@ test('`Icon` draws the build’s alias replacements, defaults and bundled icons 
     await page.goto('http://filament.test/')
     const icons = page.locator('main > svg')
     await expect(icons).toHaveCount(4)
-    const artwork = (file) =>
-        readFileSync(`ui/node_modules/heroicons/${file}.svg`, 'utf8').match(
-            / d="([^"]+)"/,
-        )[1]
 
     assert.deepEqual(
         await icons.evaluateAll((elements) =>
@@ -264,9 +278,9 @@ test('`Icon` draws the build’s alias replacements, defaults and bundled icons 
             ),
         ),
         [
-            artwork('24/outline/x-circle'),
-            artwork('20/solid/chevron-down'),
-            artwork('20/solid/chevron-down'),
+            heroiconPath('24/outline/x-circle'),
+            heroiconPath('20/solid/chevron-down'),
+            heroiconPath('20/solid/chevron-down'),
             'M2 10l6-6 6 6',
         ],
     )

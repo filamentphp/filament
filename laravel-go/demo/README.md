@@ -15,9 +15,15 @@ In an Amp orb, run this command from the monorepo root:
 
 For application setup, see the [installation guide](../docs/01-introduction/02-installation.md).
 
+Open `/admin/settings` as two different administrators to try [presence and field focus](../docs/03-schemas/09-presence.md).
+
 ## Trying authentication
 
 On first use, sign in at `/admin` with `admin@example.com` and `password`. The orb seeds this verified administrator on startup. Outside an orb, run `go run . db:seed admin` after migrating.
+
+To try discussions, open `/admin/discussions` in two browser profiles. In a freshly seeded demo, sign in to the second profile with `colleague@example.com` and `password`. Reload to see the other participant's messages.
+
+Mention the other participant in a message. In their profile, open `/admin/collaboration-center`, select **Mentions**, then open the message.
 
 All panels share one session. Only administrators can open `/admin`. The `/app` panel uses Laravel's `Authenticate` middleware and accepts any signed-in user. The `/account` panel requires a verified email address.
 
@@ -26,6 +32,12 @@ Open `/admin/profile` to try the simple profile page or `/account/profile` to se
 If you change the administrator’s email address or password, use the new credentials instead of the defaults shown on the login page. Reseeding keeps the administrator who owns both `north` and `south` and does not reset the account.
 
 Sign out and open `/account/register` to try [registration](../docs/02-panels/05-authentication.md). Open the verification link from the application log in the same browser. To try password reset, sign out and request a link at `/account/login`. The orb processes mail immediately. With the default database queue outside an orb, run `go run . queue:work`.
+
+## Trying resource lists
+
+Open `/app/project-templates` and click **Name** to sort the shared templates. Any signed-in user can see this list. Only administrators can open `/app/organizations`, which lists the workspaces they own.
+
+Select **north** or **south** to open that workspace’s project list. Click **New project**, enter a name and brief, then click **Create & create another**. The name clears and the brief stays in the form. Enter another name and click **Create** to return to the list. Switch workspaces to see the other organization’s list.
 
 ## Trying real-time updates
 
@@ -42,6 +54,8 @@ Rebuild the frontend and restart the demo. Reopen `/admin/projects` in two side-
 In another administrator's session, only **Shared project** updates. Remove `FILAMENT_DEMO_SHARED_PROJECT_ID` and restart to stop sharing.
 
 ## Trying tenancy
+
+Create an account at `/account/register`, then visit `/workspace` to create your first workspace. Open **Workspace profile** to rename it. The URL stays the same. Use **Create workspace** to add another, then search the menu to switch between them.
 
 As the demo administrator, open `/workspace/north/projects` and `/workspace/south/projects` in separate tabs. Save a different project and brief in each, then reload both tabs. The two [organizations](../docs/02-panels/06-tenancy.md) share templates but keep their projects separate.
 

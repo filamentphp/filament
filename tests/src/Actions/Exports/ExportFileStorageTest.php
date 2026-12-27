@@ -21,6 +21,7 @@ use Illuminate\Support\Facades\Storage;
 use League\Csv\Reader as CsvReader;
 use League\Flysystem\UnableToWriteFile;
 use OpenSpout\Common\Entity\Cell\FormulaCell;
+use OpenSpout\Reader\XLSX\Options as XlsxReaderOptions;
 use OpenSpout\Reader\XLSX\Reader as XlsxReader;
 use OpenSpout\Writer\XLSX\Writer as XlsxWriter;
 
@@ -288,6 +289,54 @@ it('preserves CSV cells and records in exports', function (string $format, bool 
 
     expect($rows)->toBe($expected);
 })->with(['csv', 'xlsx'])->with([false, true]);
+
+it('keeps rows without a value in XLSX files with one column', function (bool $hasXlsxFile): void {
+    app()->bind(Authenticatable::class, User::class);
+    $disk = Storage::fake('local');
+    $posts = collect(['First', null, null, 'Last'])->map(static fn (?string $content): Post => Post::factory()->create(['content' => $content]));
+    $export = Export::create([
+        'user_id' => auth()->id(),
+        'exporter' => WorkerPostExporter::class,
+        'file_disk' => 'local',
+        'file_name' => 'posts',
+        'total_rows' => 4,
+    ]);
+    $query = EloquentSerializeFacade::serialize(Post::query()->orderBy('id'));
+
+    (new PrepareCsvExport($export, $query, ['content' => 'Content'], records: []))->withFakeBatch()[0]->handle();
+    (new ExportCsv($export, $query, $posts->take(3)->pluck('id')->all(), 1, ['content' => 'Content']))->handle();
+    (new ExportCsv($export, $query, $posts->skip(3)->pluck('id')->all(), 2, ['content' => 'Content']))->handle();
+
+    $path = $disk->path('posts.xlsx');
+
+    if ($hasXlsxFile) {
+        (new CreateXlsxFile($export, ['content' => 'Content']))->handle();
+        $path = $disk->path($export->getFileDirectory() . '/posts.xlsx');
+    } else {
+        $writer = new XlsxWriter;
+        $writer->openToFile($path);
+        app(XlsxExportContentGenerator::class)($export, $writer);
+        $writer->close();
+    }
+
+    $readerOptions = new XlsxReaderOptions;
+    $readerOptions->SHOULD_PRESERVE_EMPTY_ROWS = true;
+    $reader = new XlsxReader($readerOptions);
+    $reader->open($path);
+    $rows = [];
+
+    try {
+        foreach ($reader->getSheetIterator() as $sheet) {
+            foreach ($sheet->getRowIterator() as $row) {
+                $rows[] = $row->toArray()[0] ?? '';
+            }
+        }
+    } finally {
+        $reader->close();
+    }
+
+    expect($rows)->toBe(['Content', 'First', '', '', 'Last']);
+})->with(['created by the job' => true, 'created when it is downloaded' => false]);
 
 it('applies `preventFormulaInjection()` to native strings and `AsStringable` attributes in export files', function (string $format, bool $preventFormulaInjection): void {
     app()->bind(Authenticatable::class, User::class);

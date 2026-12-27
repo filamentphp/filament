@@ -142,14 +142,13 @@ Aside sections don't collapse. A collapsed section's fields still fill, validate
 
 ### Persisting collapsed sections in the user's browser
 
-You may remember whether the user collapsed a section in local storage using `persistCollapsed()`, so it stays that way when they reload the page. The section needs a `key()`:
+You may remember whether the user collapsed a section in local storage using `persistCollapsed()`, so it stays that way when they reload the page. The choice is stored under the section's [key](#setting-a-sections-key):
 
 ```php
 use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Components\Section;
 
 Section::make('Cart')
-    ->key('cart')
     ->schema([
         TextInput::make('coupon_code'),
     ])
@@ -303,7 +302,26 @@ When the label is missing or blank, Filament hides both label slots. Fields in t
 
 Each of these six positions accepts plain text, a component, an array of either, a `Schema` or a callback returning any of these. Pass `null` to remove the content.
 
-The position's name adds a level to the keys and state paths of its fields, so a field named `note` in `afterHeader()` has the state path `afterHeader.note`. Give sections distinct keys when they share a parent.
+The position's name adds a level to the keys and state paths of its fields, so a field named `note` in `afterHeader()` has the state path `afterHeader.note`. A section with content in any of these positions uses its [key](#setting-a-sections-key) for them.
+
+## Setting a section's key
+
+When a section needs a key, Filament derives it from the fixed heading and state path. For example, `Section::make('Rate limiting')->persistCollapsed()` uses `rate-limiting::section`, or `rate-limiting::settings::section` with `statePath('settings')`.
+
+You may set the key yourself with `key()`. Do this when the heading is a callback or an expression, when sections with the same heading share a parent, or to keep the same key if the heading changes:
+
+```php
+use Filament\Forms\Components\TextInput;
+use Filament\Schemas\Components\Section;
+
+Section::make('Cart')
+    ->key('cart')
+    ->schema([
+        TextInput::make('coupon_code'),
+    ])
+    ->collapsible()
+    ->persistCollapsed();
+```
 
 ## Using grid columns within a section
 

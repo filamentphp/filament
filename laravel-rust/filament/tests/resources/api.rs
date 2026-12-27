@@ -4,21 +4,26 @@ use std::panic::catch_unwind;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use filament::Panel;
-use filament::resources::filters::{Filter, SelectFilter};
+use filament::forms::{Checkbox, Select, SelectOption, TextInput};
+use filament::query_builder::{EqualsOperator, TextConstraint};
+use filament::resources::filters::{BaseFilter, Filter, QueryBuilder, SelectFilter, TextFilter};
 use filament::resources::{Api, Attribute, AttributeGroup, RecordList, Resource};
-use filament::tables::TextColumn;
+use filament::tables::{PaginationMode, TextColumn};
+use filament::{Attribute as RecordAttribute, Attributes, Context, Panel};
+use laravel::Enum;
 use laravel::auth::{
     Access, Authenticatable, Authenticate, MustVerifyEmail, RememberToken, RequestGuard,
 };
-use laravel::db::{self, Direction};
+use laravel::db::{self, Builder, Direction};
 use laravel::foundation::ApplicationBuilder;
 use laravel::hash::PasswordHash;
 use laravel::http::{Next, Request, Response, middleware};
 use laravel::mail::Address;
 use laravel::model::model;
 use laravel::testing::prelude::*;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use url::form_urlencoded;
 
 use super::{Project, common, migrations, seed};
 
@@ -108,12 +113,20 @@ fn projects() -> Resource<Project, Caller> {
                 .readable(|caller: &Caller| caller.role == "manager"),
         ])
         .list(
-            RecordList::new().filters([
-                Filter::new("cost").attribute(Project::budget),
+            RecordList::new().filters((
+                TextFilter::new("cost").attribute(Project::budget),
                 SelectFilter::new(Project::status)
-                    .options([("open", "Open"), ("closed", "Closed")])
-                    .into(),
-            ]),
+                    .options([("open", "Open"), ("closed", "Closed")]),
+                QueryBuilder::new().constraints([
+                    TextConstraint::new("title")
+                        .attribute(Project::name)
+                        .operators([EqualsOperator::new()]),
+                    TextConstraint::new("state").attribute(Project::status),
+                    TextConstraint::new("cost")
+                        .attribute(Project::budget)
+                        .operators([EqualsOperator::new()]),
+                ]),
+            )),
         )
         .lists([
             (
@@ -127,17 +140,47 @@ fn projects() -> Resource<Project, Caller> {
         ])
 }
 
+#[derive(Clone, Copy, Serialize, Deserialize, Enum)]
+enum ProjectAttribute {
+    Name,
+    Status,
+    Budget,
+}
+
+impl Attributes for ProjectAttribute {
+    fn attribute(self) -> RecordAttribute {
+        match self {
+            Self::Name => RecordAttribute::new(Project::name)
+                .sortable(|context: Context| async move { Ok(context.panel_id() == Some("staff")) })
+                .searchable(true)
+                .description("Project name"),
+            Self::Status => RecordAttribute::new(Project::status)
+                .searchable(true)
+                .options([SelectOption::group(
+                    "Status",
+                    [("open", "Open"), ("closed", "Closed")],
+                )]),
+            Self::Budget => RecordAttribute::new(Project::budget).sortable(true),
+        }
+    }
+}
+
 fn catalog() -> Resource<Project, Caller> {
+    let member_mode = |mode| {
+        move |caller: &Caller| {
+            if caller.role == "manager" {
+                PaginationMode::Default
+            } else {
+                mode
+            }
+        }
+    };
     Resource::new(Project::query)
         .slug("catalog")
         .modify_query_using(|caller: &Caller, query| {
             query.filter(Project::organization_id.eq(caller.tenant))
         })
-        .attributes([
-            Attribute::new(Project::name).sortable(true),
-            Attribute::new(Project::status),
-            Attribute::new(Project::budget).sortable(true),
-        ])
+        .attributes(ProjectAttribute::VARIANTS)
         .table(|table| {
             table
                 .columns([
@@ -164,13 +207,14 @@ fn catalog() -> Resource<Project, Caller> {
                     RecordList::new()
                         .only([Project::name, Project::status])
                         .paginated([1, 3])
-                        .filters([SelectFilter::new(Project::status)
-                            .options([("open", "Open")])
-                            .into()]),
+                        .pagination_mode(member_mode(PaginationMode::Simple))
+                        .filters([SelectFilter::new(Project::status).options([("open", "Open")])]),
                 )
                 .lists(["active"])
-                .modify_list_using("active", |_, list| {
-                    list.only([Project::name]).paginated([2, 3])
+                .modify_list_using("active", move |_, list| {
+                    list.only([Project::name])
+                        .paginated([2, 3])
+                        .pagination_mode(member_mode(PaginationMode::Cursor))
                 })
                 .modify_list_using("summary", |_, _| panic!("unpublished list")),
         )
@@ -187,6 +231,15 @@ fn project_apis() -> Application {
             };
             let directory = Resource::new(Project::query)
                 .slug("directory")
+                .attributes([
+                    Attribute::new(Project::name),
+                    Attribute::from_attribute(ProjectAttribute::Budget),
+                ])
+                .list(
+                    RecordList::new()
+                        .default_sort(Project::budget)
+                        .paginated([2]),
+                )
                 .modify_query_using(|caller: &Caller, query| {
                     query.filter(Project::organization_id.eq(caller.tenant))
                 })
@@ -200,18 +253,27 @@ fn project_apis() -> Application {
                         .paginated([2])
                 })
                 .api(Api::new().only([Project::name]));
-            providers.add(panel("staff").path("work").resources([
-                projects().api(|api: Api<Caller>| {
-                    api.lists(["active"])
-                        .only([Project::name, Project::status])
-                        .attribute_schema(
-                            Project::status,
-                            json!({"type":"string", "enum":["open", "closed"]}),
-                        )
-                }),
-                directory,
-                catalog(),
-            ]));
+            providers.add(
+                panel("staff").path("work").resources([
+                    projects().api(|api: Api<Caller>| {
+                        api.lists(["active"])
+                            .only([Project::name, Project::status])
+                            .attribute_schema(
+                                Project::status,
+                                json!({"type":"string", "enum":["open", "closed"]}),
+                            )
+                    }),
+                    directory,
+                    catalog(),
+                    Resource::new(Project::query)
+                        .slug("table-only")
+                        .attributes(ProjectAttribute::VARIANTS)
+                        .table(|table| table.columns([TextColumn::new(Project::name)]))
+                        .lists([("active", RecordList::new())])
+                        .without_attributes()
+                        .api(Api::new().lists(["active"])),
+                ]),
+            );
             providers.add(panel("office").resources([projects().api(true)]));
         })
         .create()
@@ -225,7 +287,14 @@ async fn shared_api_reads_apply_panel_access_scopes_and_the_api_attribute_limit(
         serde_json::from_str(include_str!("../../../../conformance/api-reads.json"))
             .expect("API cases");
     for case in cases {
-        let path = case["path"].as_str().expect("path");
+        let mut path = case["path"].as_str().expect("path").to_owned();
+        if let Some(group) = case.get("queryBuilder") {
+            let query = form_urlencoded::Serializer::new(String::new())
+                .append_pair("filter[queryBuilder]", &group.to_string())
+                .finish();
+            path.push('?');
+            path.push_str(&query);
+        }
         let caller = case["caller"].as_str().unwrap_or("manager");
         let mut request = app
             .get(path)
@@ -265,6 +334,157 @@ async fn shared_api_reads_apply_panel_access_scopes_and_the_api_attribute_limit(
     }
 }
 
+#[laravel::test]
+async fn search_matches_literal_text_and_bounds_the_number_and_length_of_terms() {
+    let app = project_apis();
+    app.scope(async || {
+        seed().await?;
+        let mut project = Project::find_or_fail(1).await?;
+        project.update().name("Oak 0%_".to_owned()).await?;
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+    let search = async |term: &str| {
+        app.get(format!("/api/staff/catalog?searchTerm={term}"))
+            .token("manager")
+            .await
+    };
+    for (term, total) in [
+        ("+%09+", 6),
+        ("0", 1),
+        ("_", 1),
+        ("%25", 1),
+        ("%22Oak++0%22", 1),
+        ("%22Oak+0%22+closed", 0),
+        (&"oak+".repeat(50), 3),
+        (&"oak+".repeat(51), 0),
+        (&"%C3%A9".repeat(1000), 0),
+    ] {
+        search(term)
+            .await
+            .assert_ok()
+            .assert_json_path("meta.total", total);
+    }
+    for term in ["a%00b", &"a".repeat(1001)] {
+        search(term)
+            .await
+            .assert_status(400)
+            .assert_json_path("errors.0.source.parameter", "searchTerm");
+    }
+    app.get("/api/staff/table-only/lists/active")
+        .token("manager")
+        .await
+        .assert_not_found();
+}
+
+#[laravel::test]
+async fn a_manual_declaration_replaces_the_enum_and_can_restrict_individual_variants() {
+    let app = staff_api(
+        projects()
+            .attributes(ProjectAttribute::VARIANTS)
+            .attributes(|caller: &Caller| {
+                [
+                    Attribute::from_attribute(ProjectAttribute::Name)
+                        .sortable(false)
+                        .searchable(false)
+                        .readable(caller.role == "manager"),
+                    Attribute::from_attribute(ProjectAttribute::Status).readable(false),
+                    Attribute::new(Project::budget)
+                        .searchable(|caller: &Caller| caller.role == "manager"),
+                ]
+            })
+            .table(|table| {
+                table
+                    .columns([TextColumn::new(Project::status).sortable(true)])
+                    .filters([TextFilter::new(Project::budget)])
+                    .default_sort(Project::status)
+                    .paginated([2])
+            })
+            .list(RecordList::new())
+            .api(true),
+    );
+    app.scope(seed).await.unwrap();
+    let get = async |query: &str, caller: &str| {
+        app.get(format!("/api/staff/projects{query}"))
+            .token(caller)
+            .await
+    };
+    get("", "staff")
+        .await
+        .assert_ok()
+        .assert_json_path("meta.perPage", 10)
+        .assert_json_path("data.0.attributes", json!({"budget":60}));
+    get("/1", "manager")
+        .await
+        .assert_ok()
+        .assert_json_path("data.attributes", json!({"name":"Oak", "budget":60}));
+    get("?sort=name", "manager").await.assert_status(400);
+    get("?filter[budget]=60", "manager")
+        .await
+        .assert_status(400);
+    get("?searchTerm=oak", "manager")
+        .await
+        .assert_ok()
+        .assert_json_path("meta.total", 0);
+    get("?searchTerm=60", "manager")
+        .await
+        .assert_ok()
+        .assert_json_path("meta.total", 1);
+    get("?searchTerm=oak", "staff").await.assert_status(400);
+    for caller in ["staff", "manager"] {
+        let document = app
+            .get("/api/staff/openapi.json")
+            .token(caller)
+            .await
+            .assert_ok()
+            .json();
+        let query = parameters(&document["paths"]["/api/staff/projects"]["get"]);
+        assert_eq!(query.contains_key("searchTerm"), caller == "manager");
+        assert!(!query.contains_key("sort"));
+        assert!(!query.contains_key("filter[budget]"));
+    }
+}
+
+#[laravel::test]
+async fn an_api_cap_excludes_display_aliases_before_resolving_model_columns() {
+    let app = staff_api(
+        projects()
+            .attributes([
+                Attribute::new(Project::name).searchable(true),
+                Attribute::new("tasks_count"),
+                Attribute::from_attribute(ProjectAttribute::Status)
+                    .searchable(|_: &Caller| -> bool { panic!("excluded attribute") }),
+            ])
+            .list(RecordList::new().default_sort(Project::status))
+            .api(Api::new().only([Project::name]).lists(["active"])),
+    );
+    app.scope(seed).await.unwrap();
+    for (path, field) in [
+        ("/1", "data.attributes"),
+        ("?searchTerm=oak", "data.0.attributes"),
+        ("/lists/active?searchTerm=oak", "data.0.attributes"),
+    ] {
+        app.get(format!("/api/staff/projects{path}"))
+            .token("manager")
+            .await
+            .assert_ok()
+            .assert_json_path(field, json!({"name":"Oak"}));
+    }
+    let document = app
+        .get("/api/staff/openapi.json")
+        .token("manager")
+        .await
+        .assert_ok()
+        .json();
+    let operation = &document["paths"]["/api/staff/projects"]["get"];
+    assert!(parameters(operation).contains_key("searchTerm"));
+    assert_eq!(
+        parameters(operation)["fields[projects]"]["schema"]["items"]["enum"],
+        json!(["name"])
+    );
+}
+
 fn parameters(operation: &Value) -> BTreeMap<&str, &Value> {
     let parameters = operation["parameters"].as_array().expect("parameters");
     let named: BTreeMap<_, _> = parameters
@@ -280,6 +500,242 @@ fn response_schema(operation: &Value) -> &Value {
 }
 
 #[laravel::test]
+async fn pagination_modes_on_http_and_open_api_come_only_from_lists_and_routes() {
+    let resource = projects()
+        .attributes([Attribute::new(Project::name)
+            .sortable(true)
+            .searchable(true)])
+        .table(|table| {
+            table
+                .columns([TextColumn::new(Project::name).sortable(true)])
+                .paginated([10])
+                .pagination_mode(|_: &Caller| panic!("not an API default"))
+        })
+        .list(RecordList::new().paginated([2, 5]))
+        .lists([
+            (
+                "simple",
+                RecordList::new().pagination_mode(PaginationMode::Simple),
+            ),
+            (
+                "recent",
+                RecordList::new().pagination_mode(PaginationMode::Simple),
+            ),
+        ])
+        .api(
+            Api::new()
+                .lists(["simple", "recent"])
+                .modify_list_using("recent", |_, list| {
+                    list.pagination_mode(|_: &Caller| PaginationMode::Cursor)
+                }),
+        );
+    let app = staff_api(resource);
+    app.scope(seed).await.unwrap();
+    let get = async |path: &str| app.get(path).token("manager").await;
+    let default = "/api/staff/projects";
+    let simple = "/api/staff/projects/lists/simple";
+    let recent = "/api/staff/projects/lists/recent";
+    get(default)
+        .await
+        .assert_ok()
+        .assert_json_path("meta", json!({"page":1,"perPage":2,"total":6}));
+    get(simple)
+        .await
+        .assert_ok()
+        .assert_json_path("meta", json!({"page":1,"perPage":2,"hasMore":true}));
+    let first = get(&format!("{recent}?sort=-name&fields[projects]="))
+        .await
+        .assert_ok()
+        .json();
+    assert_eq!(first["data"][0]["attributes"], json!({}));
+    let cursor = first["meta"]["nextCursor"].as_str().unwrap();
+    let second = get(&format!("{recent}?sort=-name&page[cursor]={cursor}"))
+        .await
+        .assert_ok()
+        .json();
+    assert_eq!(second["data"][0]["id"], "1");
+    assert_eq!(second["data"][0]["attributes"]["name"], "Oak");
+    assert!(second["meta"]["previousCursor"].is_string());
+    assert!(second["meta"].get("page").is_none() && second["meta"].get("total").is_none());
+    get(&format!(
+        "{recent}?sort=-name&searchTerm=Oak&page[cursor]={cursor}"
+    ))
+    .await
+    .assert_status(400)
+    .assert_json_path("errors.0.source.parameter", "page[cursor]");
+    for (query, parameter) in [
+        ("page[number]=2", "page[number]"),
+        ("page[cursor]=bad", "page[cursor]"),
+    ] {
+        get(&format!("{recent}?{query}"))
+            .await
+            .assert_status(400)
+            .assert_json_path("errors.0.source.parameter", parameter);
+    }
+    let document = get("/api/staff/openapi.json").await.assert_ok().json();
+    for (path, names) in [
+        (default, ["page", "perPage", "total"]),
+        (simple, ["page", "perPage", "hasMore"]),
+        (recent, ["perPage", "previousCursor", "nextCursor"]),
+    ] {
+        let operation = &document["paths"][path]["get"];
+        let query = parameters(operation);
+        assert_eq!(query.contains_key("page[cursor]"), path == recent);
+        assert_eq!(query.contains_key("page[number]"), path != recent);
+        let meta = &response_schema(operation)["properties"]["meta"];
+        assert_eq!(meta["required"], json!(names));
+        if path == recent {
+            assert_eq!(
+                meta["properties"]["previousCursor"]["type"],
+                json!(["string", "null"])
+            );
+        }
+    }
+}
+
+#[laravel::test]
+async fn the_api_validates_named_conditions_and_uses_the_source_form_and_scope() {
+    let resource = projects()
+        .list(
+            RecordList::new().filters([
+                Filter::new("featured")
+                    .default(true)
+                    .query(|_, query: Builder<Project>, _| {
+                        query.filter(Project::budget.gt(85) | Project::name.eq("Ash"))
+                    }),
+                Filter::new("cost")
+                    .form((
+                        TextInput::new("from").integer().required(true),
+                        Select::new("status").options([("open", "Open")]),
+                    ))
+                    .query(|_, query: Builder<Project>, data| {
+                        query.filter(
+                            Project::budget.ge(data["from"].as_i64().expect("validated integer")),
+                        )
+                    }),
+                Filter::new("flags")
+                    .form([Checkbox::new("archived")])
+                    .query(|_, query: Builder<Project>, _| query.filter(Project::active.eq(false))),
+            ]),
+        )
+        .api(Api::new().default_list(RecordList::new().filters([
+            Filter::new("featured"),
+            Filter::new("cost"),
+            Filter::new("flags"),
+        ])));
+    let app = staff_api(resource);
+    app.scope(seed).await.expect("seed projects");
+    let document = app
+        .get("/api/staff/openapi.json")
+        .token("manager")
+        .await
+        .assert_ok()
+        .json();
+    let query = parameters(&document["paths"]["/api/staff/projects"]["get"]);
+    assert_eq!(query["filter[featured]"]["schema"]["type"], "boolean");
+    assert_eq!(query["filter[cost][from]"]["schema"]["type"], "string");
+    assert!(query.contains_key("filter[cost][status]"));
+    assert!(!query.contains_key("filter[cost]"));
+    for (input, total) in [
+        ("", 6),
+        ("filter[featured]=true", 2),
+        ("filter[featured]=false", 6),
+        ("filter[flags][archived]=true", 1),
+        ("filter[flags][archived]=1", 1),
+        ("filter[flags][archived]=false", 6),
+        ("filter[flags][archived]=0", 6),
+        ("filter[cost][from]=60", 2),
+        (
+            "filter[cost][from]=60&filter[cost][status]=open&filter[featured]=1",
+            1,
+        ),
+    ] {
+        app.get(format!("/api/staff/projects?{input}"))
+            .token("manager")
+            .await
+            .assert_ok()
+            .assert_json_path("meta.total", total);
+    }
+    for input in [
+        "filter[featured]=maybe",
+        "filter[cost][from]=bad",
+        "filter[cost][status]=open",
+        "filter[cost][from]=1&filter[cost][status]=closed",
+        "filter[cost][from]=0&filter[cost][other]=0",
+        "filter[cost][from]=1&filter[cost][from]=2",
+        "filter[cost]=1&filter[cost][from]=50",
+        "filter[cost][from]=50&filter[cost]=1",
+        "filter[cost][from][field]=0",
+    ] {
+        app.get(format!("/api/staff/projects?{input}"))
+            .token("manager")
+            .await
+            .assert_status(400);
+    }
+}
+
+#[laravel::test]
+async fn the_api_accepts_repeated_array_parameters_only_for_multiple_filter_fields() {
+    let resource = projects()
+        .list(
+            RecordList::new().filters([Filter::new("cost")
+                .form([
+                    Select::new("status")
+                        .multiple(true)
+                        .options([("open", "Open"), ("closed", "Closed")]),
+                    Select::new("single").options([("open", "Open")]),
+                ])
+                .query(|_, query: Builder<Project>, data| {
+                    let statuses: Vec<String> =
+                        serde_json::from_value(data["status"].clone()).unwrap();
+                    query.filter(Project::status.is_in(statuses))
+                })]),
+        )
+        .api(true);
+    let app = staff_api(resource);
+    app.scope(seed).await.expect("seed projects");
+    let document = app
+        .get("/api/staff/openapi.json")
+        .token("manager")
+        .await
+        .assert_ok()
+        .json();
+    let query = parameters(&document["paths"]["/api/staff/projects"]["get"]);
+    assert!(!query.contains_key("filter[cost][status]"));
+    assert_eq!(
+        query["filter[cost][status][]"]["schema"],
+        json!({"type":"array", "items":{"type":"string"}})
+    );
+    for (input, total) in [
+        ("filter[cost][status][]=closed", 1),
+        // Like the browser state, a single value for a multiple select becomes a list.
+        ("filter[cost][status]=open", 5),
+        (
+            "filter[cost][status][]=open&filter[cost][status][]=closed",
+            6,
+        ),
+    ] {
+        app.get(format!("/api/staff/projects?{input}"))
+            .token("manager")
+            .await
+            .assert_ok()
+            .assert_json_path("meta.total", total);
+    }
+    for input in [
+        "filter[cost][status][]=other",
+        "filter[cost][single][]=open",
+        "filter[cost][status]=open&filter[cost][status][]=closed",
+        "filter[cost][status][]=open&filter[cost][status]=closed",
+        "filter[cost][]=open",
+    ] {
+        app.get(format!("/api/staff/projects?{input}"))
+            .token("manager")
+            .await
+            .assert_status(400);
+    }
+}
+
+#[laravel::test]
 async fn named_api_overrides_respect_explicit_limits_and_resolve_settings_once_when_needed() {
     let counters = [(); 5].map(|()| Arc::new(AtomicUsize::new(0)));
     let [modifiers, sizes, filters, options, conditions] = counters.clone();
@@ -290,11 +746,11 @@ async fn named_api_overrides_respect_explicit_limits_and_resolve_settings_once_w
             sizes.fetch_add(1, Ordering::Relaxed);
             [2, 5]
         })
-        .filters(move |_: &Caller, _: Vec<Filter<Caller>>| {
+        .filters(move |_: &Caller, _: Vec<BaseFilter<Caller>>| {
             filters.fetch_add(1, Ordering::Relaxed);
             let calls = Arc::clone(&options);
             [
-                Filter::new("alias").attribute(Project::name),
+                TextFilter::new("alias").attribute(Project::name).into(),
                 SelectFilter::new(Project::status)
                     .options(move |_: &Caller| {
                         calls.fetch_add(1, Ordering::Relaxed);
@@ -315,13 +771,16 @@ async fn named_api_overrides_respect_explicit_limits_and_resolve_settings_once_w
                     condition_calls.fetch_add(1, Ordering::Relaxed);
                     Project::active.eq(true)
                 })
-                .filters(|_: &Caller, mut inherited: Vec<Filter<Caller>>| {
+                .filters(|_: &Caller, mut inherited: Vec<BaseFilter<Caller>>| {
+                    let BaseFilter::Text(alias) = inherited.remove(0) else {
+                        panic!("expected a comparison")
+                    };
                     [
-                        inherited.remove(0).attribute(Project::status),
+                        alias.attribute(Project::status).into(),
                         SelectFilter::new("status")
                             .options([("open", "Open"), ("closed", "Closed")])
                             .into(),
-                        Filter::new(Project::name),
+                        TextFilter::new(Project::name).into(),
                     ]
                 })
         });
@@ -554,6 +1013,20 @@ fn assert_operation(panel: &str, path: &str, operation: &Value, expected: &Value
         expected["defaultSize"]
     );
     let mut count = 3;
+    if expected["search"] == true {
+        assert_eq!(
+            parameters["searchTerm"]["schema"],
+            json!({"type":"string", "maxLength":1000})
+        );
+        count += 1;
+    }
+    for property in ["description", "enum"] {
+        if let Some(fields) = expected[property].as_object() {
+            for (name, value) in fields {
+                assert_eq!(&attributes["properties"][name][property], value);
+            }
+        }
+    }
     if let Some(filters) = expected["filters"].as_object() {
         for (name, options) in filters {
             assert_eq!(
@@ -562,6 +1035,15 @@ fn assert_operation(panel: &str, path: &str, operation: &Value, expected: &Value
             );
             count += 1;
         }
+    }
+    if let Some(constraints) = expected.get("queryBuilder") {
+        let parameter = parameters["filter[queryBuilder]"];
+        assert_eq!(
+            parameter["content"]["application/json"]["schema"]["type"],
+            "object"
+        );
+        assert_eq!(&parameter["x-constraints"], constraints);
+        count += 1;
     }
     if let Some(sort) = expected.get("sort") {
         assert_eq!(&parameters["sort"]["schema"]["enum"], sort);
@@ -717,15 +1199,15 @@ struct MappedProject {
 fn mapped_projects() -> Resource<MappedProject, Caller> {
     Resource::new(MappedProject::query)
         .slug("projects")
-        .table(|table| {
-            table
-                .columns([
-                    TextColumn::new(MappedProject::title).sortable(true),
-                    TextColumn::new("status"),
-                    TextColumn::new(MappedProject::active),
-                    TextColumn::new(MappedProject::budget),
-                ])
-                .filters([
+        .attributes([
+            Attribute::new(MappedProject::title).sortable(true),
+            Attribute::new("status"),
+            Attribute::new(MappedProject::active),
+            Attribute::new(MappedProject::budget),
+        ])
+        .list(
+            RecordList::new()
+                .filters((
                     SelectFilter::new("cost")
                         .attribute(MappedProject::budget)
                         .options(|caller: &Caller| {
@@ -734,13 +1216,9 @@ fn mapped_projects() -> Resource<MappedProject, Caller> {
                             } else {
                                 vec![]
                             }
-                        })
-                        .into(),
-                    Filter::new("_invalid").attribute("title"),
-                ])
-        })
-        .list(
-            RecordList::new()
+                        }),
+                    TextFilter::new("_invalid").attribute("title"),
+                ))
                 .default_sort("title")
                 .default_sort_direction(Direction::Desc)
                 .paginated(|caller: &Caller| {
@@ -768,7 +1246,7 @@ fn mapped_projects() -> Resource<MappedProject, Caller> {
 }
 
 #[laravel::test]
-async fn table_schemas_list_settings_and_document_modifications_are_local_to_the_caller() {
+async fn attribute_schemas_list_settings_and_document_modifications_are_local_to_the_caller() {
     let app = configure()
         .with_providers(|providers| {
             providers.add(
@@ -847,17 +1325,16 @@ async fn the_document_uses_the_filter_binding_and_only_requestable_page_sizes() 
         ])
         .list(
             RecordList::new()
-                .filters([
-                    Filter::new("identifier").attribute("id"),
-                    Filter::new(Project::active),
-                    Filter::new("cost").attribute(Project::budget),
-                    Filter::new("budget"),
-                    Filter::new(Project::name).attribute("budget"),
+                .filters((
+                    TextFilter::new("identifier").attribute("id"),
+                    TextFilter::new(Project::active),
+                    TextFilter::new("cost").attribute(Project::budget),
+                    TextFilter::new("budget"),
+                    TextFilter::new(Project::name).attribute("budget"),
                     SelectFilter::new("tier")
                         .attribute(Project::budget)
-                        .options([(50, "Standard")])
-                        .into(),
-                ])
+                        .options([(50, "Standard")]),
+                ))
                 .paginated([oversized, maximum, 2]),
         )
         .lists([("large", RecordList::new().paginated([oversized]))])
@@ -917,27 +1394,24 @@ async fn the_document_omits_select_keys_rejected_by_a_typed_filter_on_either_lis
     let resource = Resource::<_, Caller>::new(Project::query)
         .attributes([Attribute::new(Project::budget)])
         .list(
-            RecordList::new().filters([
+            RecordList::new().filters((
                 SelectFilter::new("budget")
-                    .options([(json!("050"), "Padded"), (json!(50), "Standard")])
-                    .into(),
-                Filter::new("cost").attribute(Project::budget),
-                Filter::new("tier").attribute(Project::budget),
-            ]),
+                    .options([(json!("050"), "Padded"), (json!(50), "Standard")]),
+                TextFilter::new("cost").attribute(Project::budget),
+                TextFilter::new("tier").attribute(Project::budget),
+            )),
         )
         .api(
             Api::new().default_list(
-                RecordList::new().filters([
-                    Filter::new(Project::budget),
+                RecordList::new().filters((
+                    TextFilter::new(Project::budget),
                     SelectFilter::new("cost")
                         .attribute("budget")
-                        .options([("050", "Padded"), ("50", "Standard")])
-                        .into(),
+                        .options([("050", "Padded"), ("50", "Standard")]),
                     SelectFilter::new("tier")
                         .attribute("budget")
-                        .options([("050", "Padded")])
-                        .into(),
-                ]),
+                        .options([("050", "Padded")]),
+                )),
             ),
         );
     let app = staff_api(resource);
@@ -1026,7 +1500,7 @@ async fn reserved_fields_can_select_records_but_are_not_json_api_attributes() {
                             Attribute::new(TypedProject::r#type),
                             Attribute::new(TypedProject::name_),
                         ])
-                        .list(RecordList::new().filters([Filter::new(TypedProject::r#type)]))
+                        .list(RecordList::new().filters([TextFilter::new(TypedProject::r#type)]))
                         .api(true)]),
             );
         })

@@ -1,0 +1,163 @@
+{
+    "description": "Radio choices use text in the browser. The handler receives the enum backing value, integer zero and false from both explicit options and the boolean shortcut. A disabled field that keeps a disabled option submits its numeric value. Empty choices submit null and disabled or unknown choices fail validation.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/typed-radios",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "props": {
+                                        "$etc": true,
+                                        "state": {
+                                            "status": "shipped",
+                                            "priority": "0",
+                                            "public": "false",
+                                            "notify": "0",
+                                            "stage": "2"
+                                        }
+                                    },
+                                    "schema": [
+                                        "$any",
+                                        "$any",
+                                        {
+                                            "$etc": true,
+                                            "props": {
+                                                "$etc": true,
+                                                "options": [
+                                                    {
+                                                        "value": "false",
+                                                        "label": "Private"
+                                                    },
+                                                    {
+                                                        "value": "true",
+                                                        "label": "Public"
+                                                    }
+                                                ]
+                                            }
+                                        },
+                                        "$any",
+                                        "$any",
+                                        "$any"
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/typed-radios",
+                "json": {
+                    "component": "choices",
+                    "method": "submit",
+                    "state": {
+                        "status": "pending",
+                        "priority": "0",
+                        "public": "false",
+                        "notify": "0"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "result": null,
+                    "submitted": {
+                        "state": "$any",
+                        "schema": [
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            {
+                                "$etc": true,
+                                "props": {
+                                    "$etc": true,
+                                    "content": "notify: false, priority: 0, public: false, stage: 2, status: \"pending\""
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/typed-radios",
+                "json": {
+                    "component": "choices",
+                    "method": "submit",
+                    "state": {
+                        "status": "",
+                        "priority": "",
+                        "public": "true",
+                        "notify": ""
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "result": null,
+                    "submitted": {
+                        "state": "$any",
+                        "schema": [
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            "$any",
+                            {
+                                "$etc": true,
+                                "props": {
+                                    "$etc": true,
+                                    "content": "notify: null, priority: null, public: true, stage: 2, status: null"
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/typed-radios",
+                "json": {
+                    "component": "choices",
+                    "method": "submit",
+                    "state": { "priority": "1", "status": "lost" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "errors": {
+                        "priority": "The selected priority is invalid.",
+                        "status": "The selected status is invalid."
+                    }
+                }
+            }
+        }
+    ]
+}

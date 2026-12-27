@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/actions"
@@ -25,10 +26,16 @@ import (
 
 func TestTableQueriesFilterSortAndPageEligibleModelsWithoutChangingTheBuilder(t *testing.T) {
 	var cases []struct {
-		Arguments map[string]any
-		Keys      []string
-		Total     int
-		Status    int
+		Mode           filament.PaginationMode
+		HasMore        bool
+		PreviousCursor any
+		NextCursor     any
+		Arguments      map[string]any
+		Keys           []string
+		Total          int
+		Status         int
+		ErrorField     string
+		Indicators     []string
 	}
 	var fixture struct{ Projects []db.Values }
 	for path, target := range map[string]any{"query-table.json": &cases, "reads.json": &fixture} {
@@ -46,7 +53,37 @@ func TestTableQueriesFilterSortAndPageEligibleModelsWithoutChangingTheBuilder(t 
 		t.Run(source, func(t *testing.T) {
 			table := tables.NewTable().
 				Columns(tables.NewTextColumn("name").Sortable(true), tables.NewTextColumn("status"), tables.NewTextColumn("organization_id")).
-				Filters([]filament.ListFilter{filters.NewFilter("status")}).
+				Filters([]filament.ListFilter{
+					filters.NewTextFilter("status"),
+					filters.NewFilter("activeOnly").Label("Active only").Toggle().BaseQuery[project](func(_ context.Context, query *model.Builder[project]) *model.Builder[project] {
+						return query.WhereEq("active", true)
+					}),
+					filters.NewFilter("cost").Form([]filament.Component{forms.NewTextInput("from").Integer(), forms.NewTextInput("until").Integer()}).
+						Query[project](func(_ context.Context, query *model.Builder[project], data map[string]any) *model.Builder[project] {
+						if data["from"] != nil {
+							query = query.Where("budget", ">=", data["from"])
+						}
+						if data["until"] != nil {
+							query = query.Where("budget", "<=", data["until"])
+						}
+
+						return query
+					}).IndicateUsing(func(_ context.Context, data map[string]any) ([]*filters.Indicator, error) {
+						var indicators []*filters.Indicator
+						if data["from"] != nil {
+							indicators = append(indicators, filters.NewIndicator(fmt.Sprint("From ", data["from"])).RemoveField("from"))
+						}
+						if data["until"] != nil {
+							indicators = append(indicators, filters.NewIndicator(fmt.Sprint("Until ", data["until"])).Removable(false))
+						}
+
+						return indicators, nil
+					}),
+					filters.NewQueryBuilder().MaxRules(3).MaxNestingDepth(2).Constraints(
+						filters.NewTextConstraint("name").Nullable(true),
+						filters.NewTextConstraint("status"),
+					),
+				}).
 				DefaultSort("name").Paginated(2, 5).
 				RecordURL(func(_ *filament.Context, record filament.Record) (string, error) {
 					return fmt.Sprintf("/projects/%d", record.Key), nil
@@ -66,16 +103,38 @@ func TestTableQueriesFilterSortAndPageEligibleModelsWithoutChangingTheBuilder(t 
 			}
 
 			for _, test := range cases {
+				table.PaginationMode(test.Mode)
 				response := client.PostJSON(methodsURL, call("table", "getRecords", test.Arguments, nil))
 				if test.Status != 0 {
 					response.AssertStatus(test.Status)
+					if test.ErrorField != "" {
+						response.AssertInvalid(test.ErrorField)
+					}
 
 					continue
 				}
-				response.AssertOK().AssertJSONPath("result.total", test.Total).AssertJSONCount("result.columns", 2).
+				response.AssertOK().AssertJSONCount("result.columns", 2).
 					AssertJSONCount("result.records", len(test.Keys))
+				switch test.Mode {
+				case filament.PaginationModeSimple:
+					response.AssertJSONMissingPath("result.total").AssertJSONPath("result.hasMore", test.HasMore)
+				case filament.PaginationModeCursor:
+					response.AssertJSONMissingPath("result.total").AssertJSONMissingPath("result.page").AssertJSONMissingPath("result.hasMore").
+						AssertJSONPath("result.previousCursor", test.PreviousCursor).AssertJSONPath("result.nextCursor", test.NextCursor)
+				default:
+					response.AssertJSONPath("result.total", test.Total).AssertJSONMissingPath("result.hasMore")
+				}
 				for index, key := range test.Keys {
 					response.AssertJSONPath(fmt.Sprintf("result.records.%d.key", index), key)
+				}
+				if test.Indicators != nil {
+					response.AssertJSONCount("result.filterIndicators", len(test.Indicators))
+					if test.Arguments["filters"].(map[string]any)["cost"] != nil {
+						response.AssertJSONPath("result.filterIndicators.1.removeField", "from").AssertJSONPath("result.filterIndicators.2.removable", false)
+					}
+					for index, label := range test.Indicators {
+						response.AssertJSONPath(fmt.Sprintf("result.filterIndicators.%d.label", index), label)
+					}
 				}
 			}
 			keys, err := query.Pluck[int64](client.Context(), "id")
@@ -115,15 +174,30 @@ func TestTableQueriesKeepTheSourceConnectionAndFilterEveryBranchBeforePagination
 	}
 	query := model.Query[project]().On(archive).Join("projects as peers", "peers.status", "=", "status").
 		WhereEq("organization_id", 7).OrWhereEq("organization_id", 9).OrderBy("id")
-	client := newPage(t, tables.NewTable().Query[project](query).
+	table := tables.NewTable().Query[project](query).
 		Columns(tables.NewTextColumn("name"), tables.NewTextColumn("status")).
-		Filters([]filament.ListFilter{filters.NewFilter("status")}).DefaultSort("name").Paginated(1))
+		Filters([]filament.ListFilter{filters.NewTextFilter("status"), filters.NewQueryBuilder()}).DefaultSort("name").Paginated(1)
+	client := newPage(t, table)
 	if err := model.Create(client.Context(), &project{ID: 3, Name: "Current", Status: "open", OrganizationID: 7}); err != nil {
 		t.Fatal(err)
 	}
 	client.PostJSON(methodsURL, call("table", "getRecords", map[string]any{"filters": map[string]string{"status": "open"}}, nil)).
 		AssertOK().AssertJSONPath("result.total", 2).AssertJSONCount("result.records", 1).
 		AssertJSONPath("result.records.0.cells.0.props.state", "Ash")
+	client.PostJSON(methodsURL, call("table", "getRecords", map[string]any{"filters": map[string]any{
+		"queryBuilder": map[string]any{"boolean": "or", "rules": []any{
+			map[string]any{"constraint": "name", "operator": "contains", "settings": map[string]any{"text": "Oa"}},
+			map[string]any{"constraint": "status", "operator": "isFilled.inverse"},
+		}},
+	}}, nil)).AssertOK().AssertJSONPath("result.total", 1).AssertJSONPath("result.records.0.cells.0.props.state", "Oak")
+
+	client = newPage(t, table.PaginationMode(filament.PaginationModeCursor))
+	arguments := map[string]any{"filters": map[string]string{"status": "open"}}
+	first := client.PostJSON(methodsURL, call("table", "getRecords", arguments, nil)).AssertOK().
+		AssertJSONPath("result.records.0.cells.0.props.state", "Ash").JSON[map[string]any]()
+	arguments["cursor"] = first["result"].(map[string]any)["nextCursor"]
+	client.PostJSON(methodsURL, call("table", "getRecords", arguments, nil)).AssertOK().
+		AssertJSONPath("result.records.0.cells.0.props.state", "Oak").AssertJSONPath("result.nextCursor", nil)
 }
 
 func TestTableQueriesCanPageModelsWithPostgreSQLJSONColumns(t *testing.T) {
@@ -251,7 +325,7 @@ func TestTableBindingsSupplyResourceDefaultsWithoutRenderingDirectReads(t *testi
 		tables.NewTextColumn("budget").State(func(*filament.Context, filament.Record) (any, error) {
 			return nil, errors.New("rendering a computed column")
 		}),
-	).Filters([]filament.ListFilter{filters.NewFilter("status")}).DefaultSort("name").Paginated(5, 1))
+	).Filters([]filament.ListFilter{filters.NewTextFilter("status")}).DefaultSort("name").Paginated(5, 1))
 	want := filament.Record{Key: int64(1), Attributes: map[string]any{"name": "Oak", "status": "open"}}
 	record, err := projects.Find(ctx, 1)
 	if err != nil {
@@ -359,7 +433,7 @@ func TestTableControlsAndRowsShareAnAuthorizedListResolutionEvenOnEmptyPages(t *
 			return []int{2, 5}, nil
 		}).EmptyStateHeading("No matching projects")).
 		List(filament.NewRecordList().Filters(func(_ context.Context, inherited []filament.ListFilter) ([]filament.ListFilter, error) {
-			return append(inherited, filters.NewFilter("name")), nil
+			return append(inherited, filters.NewTextFilter("name")), nil
 		})).
 		Lists(map[string]*filament.RecordList{"active": filament.NewRecordList().Where("active", true)}).
 		ModifyQueryUsing(func(_ context.Context, query *model.Builder[project]) *model.Builder[project] {
@@ -379,14 +453,14 @@ func TestTableControlsAndRowsShareAnAuthorizedListResolutionEvenOnEmptyPages(t *
 			t.Fatal(err)
 		}
 	}
-	client.Get(editPage).AssertOK().AssertProp("page.schema.0.key", "projects").
+	client.Get(editPage).AssertOK().AssertProp("page.schema.0.key", "projects:active").
 		AssertProp("page.schema.0.props.total", 1).
 		AssertPropMissing("page.schema.0.props.emptyStateHeading").
 		AssertProp("page.schema.0.schema.0.schema.0.props.heading", "No matching projects").
 		AssertProp("page.schema.0.props.records.0.cells.0.props.state", "OAK").
 		AssertProp("page.schema.0.props.records.0.cells.1.type", "status-column").
 		AssertProp("page.schema.0.props.records.0.cells.3.props.state", "Oak: 3")
-	client.PostJSON(methodsURL, call("projects", "getRecords", map[string]any{
+	client.PostJSON(methodsURL, call("projects:active", "getRecords", map[string]any{
 		"sort": "name", "direction": "desc", "filters": map[string]any{"stage": "closed"}, "perPage": 5,
 	}, nil)).AssertOK().AssertJSONPath("result.records", []any{}).
 		AssertJSONPath("result.columns.0.label", "Project").AssertJSONPath("result.columns.0.sortable", true).
@@ -409,7 +483,7 @@ func TestTableControlsAndRowsShareAnAuthorizedListResolutionEvenOnEmptyPages(t *
 		{"filters": map[string]any{"cost": "1"}},
 		{"filters": map[string]any{"stage": "unknown"}},
 	} {
-		client.PostJSON(methodsURL, call("projects", "getRecords", arguments, nil)).AssertStatus(422)
+		client.PostJSON(methodsURL, call("projects:active", "getRecords", arguments, nil)).AssertStatus(422)
 	}
 }
 
@@ -436,6 +510,35 @@ func TestTableMountsOverrideTheEmptyStateAndItsHeadingIndependently(t *testing.T
 		AssertProp("page.schema.1.schema.0.schema.0.props.heading", "No projects").
 		AssertProp("page.schema.1.schema.0.schema.0.props.description", nil).
 		AssertProp("page.schema.1.schema.0.schema.0.schema.0.key", "recent.emptyState.footer")
+}
+
+func TestResourceTablesKeyNamedListsAndNameThePluralModelLabelInTheirEmptyState(t *testing.T) {
+	projects := filament.NewResource[project]().PluralModelLabel("initiatives").
+		Table(tables.NewTable().Columns(tables.NewTextColumn("name"))).
+		Lists(map[string]*filament.RecordList{
+			"open":   filament.NewRecordList().Where("status", "open"),
+			"closed": filament.NewRecordList().Where("status", "closed"),
+		})
+	client := newClient(t, filament.NewPanel("admin").Resources(projects).Pages(filament.NewPage("edit").Content(filament.NewSchema(
+		projects.GetTable(),
+		projects.GetTableForList("open"),
+		projects.GetTableForList("closed"),
+		projects.GetTableForList("open").Key("mine"),
+	))))
+	client.Get(editPage).AssertOK().
+		AssertProp("page.schema.0.key", "projects").
+		AssertProp("page.schema.1.key", "projects:open").
+		AssertProp("page.schema.2.key", "projects:closed").
+		AssertProp("page.schema.3.key", "mine").
+		AssertProp("page.schema.1.schema.0.schema.0.props.heading", "No initiatives")
+	for _, row := range []project{{ID: 1, Name: "Oak", Status: "open"}, {ID: 2, Name: "Ash", Status: "closed"}, {ID: 3, Name: "Elm", Status: "closed"}} {
+		if err := model.Create(client.Context(), &row); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for component, total := range map[string]int{"projects": 3, "projects:open": 1, "projects:closed": 2} {
+		client.PostJSON(methodsURL, call(component, "getRecords", map[string]any{}, nil)).AssertOK().AssertJSONPath("result.total", total)
+	}
 }
 
 func TestTableEmptyStateReplacementsSkipTheDefaultHeadingAndEarlierSettings(t *testing.T) {
@@ -528,22 +631,22 @@ func TestTableEmptyStatesRejectFieldsAndInlineFormsInsideASurroundingForm(t *tes
 	}
 }
 
-type projectBudgetFilter struct{ *filters.Filter }
+type projectBudgetFilter struct{ *filters.TextFilter }
 
 func (f *projectBudgetFilter) ResolveValue(ctx context.Context, value any) (any, error) {
 	if value == "free" {
 		return int64(0), nil
 	}
 
-	return f.Filter.ResolveValue(ctx, value)
+	return f.TextFilter.ResolveValue(ctx, value)
 }
 
 func TestTableQueriesValidateNumericFiltersAfterCustomConversions(t *testing.T) {
 	client := newPage(t, tables.NewTable().Query[project](model.Query[project]()).
 		Columns(tables.NewTextColumn("budget"), tables.NewTextColumn("active")).
 		Filters([]filament.ListFilter{
-			&projectBudgetFilter{filters.NewFilter("cost").Attribute("budget")},
-			filters.NewFilter("active"),
+			&projectBudgetFilter{filters.NewTextFilter("cost").Attribute("budget")},
+			filters.NewTextFilter("active"),
 		}))
 	if err := model.Create(client.Context(), &project{ID: 1, Budget: 0, Active: true}); err != nil {
 		t.Fatal(err)
@@ -569,7 +672,7 @@ func TestTableQueriesDistinguishZeroFromFloatingPointUnderflow(t *testing.T) {
 		Rating float32
 	}
 	client := newPage(t, tables.NewTable().Query[review](model.Query[review]()).
-		Columns(tables.NewTextColumn("rating")).Filters([]filament.ListFilter{filters.NewFilter("rating")}))
+		Columns(tables.NewTextColumn("rating")).Filters([]filament.ListFilter{filters.NewTextFilter("rating")}))
 	ctx := client.Context()
 	if err := schema.Create(ctx, "reviews", func(columns *schema.Blueprint) {
 		columns.Temporary()
@@ -589,10 +692,10 @@ func TestTableQueriesDistinguishZeroFromFloatingPointUnderflow(t *testing.T) {
 		AssertOK().AssertJSONPath("result.total", 1)
 }
 
-type projectNameFilter struct{ *filters.Filter }
+type projectNameFilter struct{ *filters.TextFilter }
 
 func (f *projectNameFilter) Clone() filament.ListFilter {
-	return &projectNameFilter{new(*f.Filter)}
+	return &projectNameFilter{new(*f.TextFilter)}
 }
 
 func (f *projectNameFilter) ResolveValue(_ context.Context, value any) (any, error) {
@@ -626,10 +729,10 @@ func TestTableFilterControlsPreserveCustomComparisonsAndShareSelectChoices(t *te
 	})
 	projects := filament.NewResource[project]().Table(tables.NewTable().
 		Columns(tables.NewTextColumn("name"), tables.NewTextColumn("status")).
-		Filters([]filament.ListFilter{&projectNameFilter{filters.NewFilter("name")}, &projectStageFilter{stage}}).
+		Filters([]filament.ListFilter{&projectNameFilter{filters.NewTextFilter("name")}, &projectStageFilter{stage}}).
 		RecordURL("/projects")).
 		List(filament.NewRecordList().Filters(func(_ context.Context, inherited []filament.ListFilter) ([]filament.ListFilter, error) {
-			return append(inherited, filters.NewFilter("project").Attribute("name")), nil
+			return append(inherited, filters.NewTextFilter("project").Attribute("name")), nil
 		}))
 	client := newClient(t, filament.NewPanel("admin").Resources(projects).Pages(filament.NewPage("edit").Content(filament.NewSchema(
 		projects.GetTable(),
@@ -656,7 +759,7 @@ func TestTableFilterControlsPreserveCustomComparisonsAndShareSelectChoices(t *te
 func TestTableFilterAmendmentsRejectClonesThatLoseTheCustomFilterType(t *testing.T) {
 	ctx := newClient(t).Context()
 	for _, filter := range []filament.ListFilter{
-		&struct{ *filters.Filter }{filters.NewFilter("name")},
+		&struct{ *filters.TextFilter }{filters.NewTextFilter("name")},
 		&struct{ *filters.SelectFilter }{filters.NewSelectFilter("status")},
 	} {
 		projects := filament.NewResource[project]().Table(tables.NewTable().
@@ -671,6 +774,25 @@ func TestTableFilterAmendmentsRejectClonesThatLoseTheCustomFilterType(t *testing
 			t.Fatalf("got %v, want a Clone configuration error for %T", err, filter)
 		}
 	}
+}
+
+func TestTableTextColumnsDisplayNativeTimesAndPassThemUnchangedToFormatStateUsing(t *testing.T) {
+	published := time.Date(2026, 3, 4, 5, 6, 7, 0, time.FixedZone("EET", 2*60*60))
+	client := newPage(t, tables.NewTable().Columns(
+		tables.NewTextColumn("published_at"),
+		tables.NewTextColumn("expires_at").State(published.AddDate(0, 1, 0)),
+		tables.NewTextColumn("day").State(published).FormatStateUsing(func(_ *filament.Context, state any) (any, error) {
+			return state.(time.Time).Format("2 Jan"), nil
+		}),
+		tables.NewTextColumn("timestamp").State("2026-03-04T05:06:07+02:00"),
+	).Records(func(*filament.Context, filament.ListOptions) ([]filament.Record, error) {
+		return []filament.Record{{Key: "p7", Attributes: map[string]any{"published_at": published}}}, nil
+	}))
+	client.Get(editPage).AssertOK().
+		AssertProp("page.schema.0.props.records.0.cells.0.props.state", "2026-03-04 05:06:07").
+		AssertProp("page.schema.0.props.records.0.cells.1.props.state", "2026-04-04 05:06:07").
+		AssertProp("page.schema.0.props.records.0.cells.2.props.state", "4 Mar").
+		AssertProp("page.schema.0.props.records.0.cells.3.props.state", "2026-03-04T05:06:07+02:00")
 }
 
 type referenceColumn struct {
@@ -738,7 +860,9 @@ func TestTableOpeningRequiresCurrentPageMembershipWithoutCheckingTheRecord(t *te
 	}
 	client.Get(editPage).AssertOK().AssertProp("page.schema.0.props.records.0.key", "2").
 		AssertProp("page.schema.0.props.columns", []map[string]any{{"name": "name", "label": "Name", "sortable": false}})
-	for _, arguments := range []map[string]any{{"key": "1", "list": "", "resource": "other"}, {"key": "3"}, {"key": "03", "page": 2}} {
+	client.PostJSON(methodsURL, call("current", "getRecords", map[string]any{"page": 3}, nil)).
+		AssertOK().AssertJSONPath("result.page", 2).AssertJSONPath("result.records.0.key", "3")
+	for _, arguments := range []map[string]any{{"key": "1", "list": "", "resource": "other"}, {"key": "3"}, {"key": "03", "page": 2}, {"key": "3", "page": 3}} {
 		client.PostJSON(methodsURL, call("current", "openRecord", arguments, nil)).AssertNotFound()
 	}
 	client.PostJSON(methodsURL, call("current", "openRecord", map[string]any{"key": "2"}, nil)).
@@ -813,7 +937,7 @@ func TestResourceTablesAreCopiesThatAPageMayChange(t *testing.T) {
 		Table(tables.NewTable().Columns(tables.NewTextColumn("name")).EmptyStateHeading("No projects").RecordURL("/projects"))
 	changed := projects.GetTable().Key("changed").
 		Query[project](model.Query[project]().WhereEq("organization_id", 9)).
-		Filters([]filament.ListFilter{filters.NewFilter("name")}).
+		Filters([]filament.ListFilter{filters.NewTextFilter("name")}).
 		DefaultSort("name").
 		DefaultSortDirection(db.Desc).
 		Paginated(5).

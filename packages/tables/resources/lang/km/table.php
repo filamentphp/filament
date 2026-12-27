@@ -236,7 +236,7 @@ return [
 
     'selection_indicator' => [
 
-        'selected_count' => 'បានជ្រើសរើស 1 កំណត់ត្រា|បានជ្រើសរើស :count កំណត់ត្រា',
+        'selected_count' => 'បានជ្រើសរើស :count កំណត់ត្រា',
 
         'actions' => [
 

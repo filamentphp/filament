@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/filamentphp/filament-laravel-go/internal/fields"
 	"go.laravel.com/validation"
 )
 
@@ -71,7 +72,7 @@ type Field interface {
 	SubmittedState(ctx *Context, value any) (any, error)
 	// SubmitValue converts a scalar field's value after validation and before
 	// SubmitUsing, such as an option value to a bool. Unchanged by default.
-	SubmitValue(value any) any
+	SubmitValue(ctx *Context, value any) (any, error)
 	// ValidateState returns the validation message for value, after
 	// StripCharacters and Trim, or "" when it's valid. By default, a required field
 	// needs a value that isn't blank, as [ResolvedField.RequiredError] says.
@@ -97,7 +98,7 @@ type Field interface {
 	// them from a list or a map, sends the browser the item keys in order at
 	// the field's state path and each item's values under
 	// `<state path>.<item key>`, renders an item node for each, and
-	// submits them as a list; BrowserState and SubmittedState aren't
+	// submits them as a list, or as a map with MapItem; BrowserState and SubmittedState aren't
 	// called. A callback resolves inside each item with its subject and
 	// current values, and is skipped during startup checks.
 	ItemSchema() *Prop[*Schema]
@@ -114,6 +115,27 @@ type Field interface {
 	// An enclosing schema callback can replace the field, so in that case
 	// Filament always renders it with the item.
 	ShouldRenderWithItem() bool
+	// FilledItems converts a value the form filled, after FillUsing and
+	// decoded with `json.Number` for numbers, or a map or list a callback
+	// set with an entry that isn't a map, to a list or map of items, for a field
+	// with an ItemSchema whose stored value has another shape. Unchanged by
+	// default.
+	FilledItems(value any) (any, error)
+	// CallbackState returns what [Context.Get] returns and the field's Rules
+	// check, for a field with an ItemSchema, from its [Items] or what a
+	// callback just set. Unchanged by default.
+	CallbackState(value any) any
+	// MapItem returns the names of the two fields each item holds, its key
+	// and its value, for a field with an ItemSchema that submits a map, such
+	// as a key-value field, or "" twice for a list, as by default. The form
+	// leaves out items without a key, the last item with a key wins, and a
+	// handler's error for a key belongs to that item's value.
+	MapItem() (key, value string)
+	// ShouldSubmitItem reports whether an item belongs in the submitted
+	// value, for a field with an ItemSchema. item holds the values its fields
+	// submit. The form leaves out the others and still maps a handler's
+	// errors to the right items. True by default.
+	ShouldSubmitItem(item map[string]any) bool
 	// ItemProps returns the props of one item's node besides
 	// its `item` key, for a field with an ItemSchema, as a map whose [Prop]
 	// values the browser follows as Props' do. ctx is inside the item, so
@@ -159,6 +181,9 @@ type ResolvedField struct {
 	messages         map[string]string
 	showAll          bool
 	rules            []validation.Rule
+	// viewDenied and updateDenied are whether the field's attribute refuses
+	// viewing or changing the value, which hidden and disabled include.
+	viewDenied, updateDenied bool
 }
 
 // StatePath returns the field's state path in its form, such as
@@ -235,10 +260,12 @@ type fieldSettings struct {
 	columnSpan               wireColumnSpan
 	itemLayout               schemaLayoutOverrides
 	label                    Prop[string]
+	hasLabel                 bool
 	helperText               Prop[string]
 	required                 Prop[bool]
 	disabled                 Prop[bool]
 	hidden                   Prop[bool]
+	grow                     *Prop[bool]
 	submitted                Prop[bool]
 	submittedHidden          Prop[bool]
 	submittedDisabled        Prop[bool]
@@ -272,6 +299,9 @@ type fieldSettings struct {
 	relationship             *relationshipSetting
 	relationshipBinding      relationshipBinding
 	orderColumn              string
+	input                    inputHooks
+	inspectedSettings        func() map[string]any
+	attributeCase            HasAttribute
 }
 
 // FieldBase holds what every field has, whatever its type, and the setters
@@ -379,8 +409,78 @@ func (f *FieldBase[Self]) ColumnSpanFull() Self {
 // When(State("is_company").IsTrue(), "Company name", "Full name").
 func (f *FieldBase[Self]) Label[V string | func(ctx *Context) (string, error) | Expression[string]](label V) Self {
 	f.label = NewProp[string](label)
+	f.hasLabel = true
 
 	return f.self
+}
+
+// AttributeCase returns the case the field was built from, such as by
+// forms.NewTextInputFromAttribute, or nil for a field made with a name.
+func (f *FieldBase[Self]) AttributeCase() HasAttribute { return f.attributeCase }
+
+// fromAttribute copies the label and rules as Label and Rules would, so later
+// calls replace the label and add rules.
+func (f *fieldSettings) fromAttribute(attributeCase HasAttribute, attribute *Attribute) {
+	f.attributeCase = attributeCase
+	if attribute.label != nil {
+		f.label, f.hasLabel = *attribute.label, true
+	}
+
+	for _, setting := range attribute.rules {
+		switch applies, fixedCondition := setting.condition.Value(); {
+		case !fixedCondition:
+			f.rules = append(f.rules, Prop[[]validation.Rule]{using: func(ctx *Context) ([]validation.Rule, error) {
+				if applies, err := setting.condition.Resolve(ctx); err != nil || !applies {
+					return nil, err
+				}
+
+				return setting.rules.Resolve(ctx)
+			}})
+		case applies:
+			f.rules = append(f.rules, setting.rules)
+		}
+	}
+}
+
+func init() {
+	fields.DefaultLabelFrom = func(field any, name string) {
+		settings := field.(Field).base()
+		if !settings.hasLabel {
+			settings.label = fixed(defaultLabel(name))
+		}
+	}
+	fields.DescribeInputUsing = func(field any, schema func(bool) map[string]any, requiresValue, fills func() bool) {
+		field.(Field).base().input = inputHooks{schema: schema, requiresValue: requiresValue, fills: fills}
+	}
+	fields.InspectSettingsUsing = func(field any, settings func() map[string]any) {
+		field.(Field).base().inspectedSettings = settings
+	}
+	fields.TableHeadings = func(schema any) ([]fields.TableHeading, string) {
+		components := schema.(*Schema).children()
+		if len(components) == 0 {
+			return nil, "an empty schema"
+		}
+		headings := make([]fields.TableHeading, len(components))
+		for index, component := range components {
+			field, ok := component.(Field)
+			if !ok {
+				return nil, fmt.Sprintf("a %q component", component.Node().Type)
+			}
+			settings := field.base()
+			marked := settings.required
+			if settings.markedAsRequired != nil {
+				marked = *settings.markedAsRequired
+			}
+			label, fixedLabel := settings.label.Value()
+			required, fixedRequired := marked.Value()
+			if !fixedLabel || strings.TrimSpace(label) == "" || !fixedRequired {
+				return nil, fmt.Sprintf("field %q, whose label or required mark is a callback or expression", settings.name)
+			}
+			headings[index] = fields.TableHeading{Label: label, Required: required}
+		}
+
+		return headings, ""
+	}
 }
 
 // HasLabelExpression reports whether the browser can change the field's label.
@@ -421,6 +521,20 @@ func (f *FieldBase[Self]) Disabled[V bool | func(ctx *Context) (bool, error) | E
 // expressions too.
 func (f *FieldBase[Self]) Hidden[V bool | func(ctx *Context) (bool, error) | Expression[bool]](hidden V) Self {
 	f.hidden = NewProp[bool](hidden)
+
+	return f.self
+}
+
+// Grow controls whether this child fills the available space in a Flex layout.
+func (f *FieldBase[Self]) Grow[V bool | func(ctx *Context) (bool, error) | Expression[bool]](condition V) Self {
+	f.grow = new(NewProp[bool](condition))
+
+	return f.self
+}
+
+// WithoutGrow restores the parent layout's default growth.
+func (f *FieldBase[Self]) WithoutGrow() Self {
+	f.grow = nil
 
 	return f.self
 }
@@ -817,7 +931,7 @@ func (f *FieldBase[Self]) BrowserState(_ *Context, value any) (any, error) { ret
 func (f *FieldBase[Self]) SubmittedState(_ *Context, value any) (any, error) { return value, nil }
 
 // SubmitValue leaves the validated value unchanged.
-func (f *FieldBase[Self]) SubmitValue(value any) any { return value }
+func (f *FieldBase[Self]) SubmitValue(_ *Context, value any) (any, error) { return value, nil }
 
 // ValidateState requires a value that isn't blank when the field is
 // required, as fields do by default.
@@ -849,6 +963,18 @@ func (f *FieldBase[Self]) ItemType() string { return "collection-item" }
 
 // ShouldRenderWithItem allows partial renders of individual items by default.
 func (f *FieldBase[Self]) ShouldRenderWithItem() bool { return false }
+
+// FilledItems returns value unchanged, as fields do by default.
+func (f *FieldBase[Self]) FilledItems(value any) (any, error) { return value, nil }
+
+// CallbackState returns value unchanged, as fields do by default.
+func (f *FieldBase[Self]) CallbackState(value any) any { return value }
+
+// MapItem returns no names, as fields submit a list of their items by default.
+func (f *FieldBase[Self]) MapItem() (key, value string) { return "", "" }
+
+// ShouldSubmitItem submits every item by default.
+func (f *FieldBase[Self]) ShouldSubmitItem(map[string]any) bool { return true }
 
 // ItemProps returns no props for a field's items, as fields do by default.
 func (f *FieldBase[Self]) ItemProps(*Context) (map[string]any, error) { return nil, nil }
@@ -906,6 +1032,68 @@ func (f *FieldBase[Self]) MaxItemsForProcessing[V int | func(ctx *Context) (int,
 }
 
 func (f *FieldBase[Self]) base() *fieldSettings { return &f.fieldSettings }
+
+// inputHooks describe a built-in field's input from its fixed settings. A nil
+// hook describes nothing, requires nothing beyond Required, or fills only
+// with [FieldBase.Default].
+type inputHooks struct {
+	schema        func(required bool) map[string]any
+	requiresValue func() bool
+	fills         func() bool
+}
+
+// inputDescription is how the API describes a field's input. A required field
+// must be present; a nullable one accepts null because it doesn't reject a
+// missing value.
+type inputDescription struct {
+	schema             map[string]any
+	required, nullable bool
+}
+
+// describeInput describes the value an API or agent sends for the field from
+// its fixed settings, so a setting from a callback or expression leaves the
+// value unrestricted. It returns false when the API ignores the field's value.
+// A field that rejects a missing value is required unless a default fills it,
+// and never accepts null.
+func (f *fieldSettings) describeInput() (inputDescription, bool) {
+	submitted, submittedFixed := f.submitted.Value()
+	hidden, hiddenFixed := f.hidden.Value()
+	disabled, disabledFixed := f.disabled.Value()
+	if (submittedFixed && !submitted) ||
+		(hiddenFixed && hidden && isFixed(f.submittedHidden, false)) ||
+		(disabledFixed && disabled && isFixed(f.submittedDisabled, false)) {
+		return inputDescription{}, false
+	}
+
+	rejectsMissing := isFixed(f.submitted, true) && isFixed(f.hidden, false) && isFixed(f.disabled, false) &&
+		(isFixed(f.required, true) || (f.input.requiresValue != nil && f.input.requiresValue()))
+	schema := map[string]any{}
+	if f.input.schema != nil {
+		schema = f.input.schema(rejectsMissing)
+	}
+
+	return inputDescription{schema: schema, required: rejectsMissing && !f.fillsMissing(), nullable: !rejectsMissing}, true
+}
+
+// fillsMissing reports whether a fill callback or a default that isn't blank,
+// or that a callback or expression supplies, fills a missing value.
+func (f *fieldSettings) fillsMissing() bool {
+	if f.fillUsing != nil {
+		return true
+	}
+	if f.input.fills != nil {
+		return f.input.fills()
+	}
+	value, fixed := f.fieldDefault.Value()
+
+	return f.hasDefault && (!fixed || fields.Fills(value))
+}
+
+func isFixed(setting Prop[bool], want bool) bool {
+	value, fixed := setting.Value()
+
+	return fixed && value == want
+}
 
 func (f *fieldSettings) fieldKey() string { return cmp.Or(f.key, f.name) }
 
@@ -995,13 +1183,34 @@ func (f *fieldSettings) resolve(ctx context.Context, state *FormState) (Resolved
 		return resolved, err
 	}
 
+	if resolved.viewDenied, resolved.updateDenied, err = f.attributeAccess(ctx); err != nil {
+		return resolved, err
+	}
+
 	if resolved.disabled, err = f.isDisabled(ctx, state); err != nil {
 		return resolved, err
 	}
 
 	resolved.hidden, err = f.isHidden(ctx, state)
+	resolved.hidden = resolved.hidden || resolved.viewDenied
+	resolved.disabled = resolved.disabled || resolved.updateDenied
 
 	return resolved, err
+}
+
+// attributeAccess reports whether the field's attribute refuses viewing, and
+// whether it refuses changing, the value of the record ctx is for.
+func (f *fieldSettings) attributeAccess(ctx context.Context) (viewDenied, updateDenied bool, err error) {
+	if f.attributeCase == nil {
+		return false, false, nil
+	}
+	view, err := componentAttributeDenial(ctx, f.attributeCase, false)
+	if err != nil {
+		return false, false, err
+	}
+	update, err := componentAttributeDenial(ctx, f.attributeCase, true)
+
+	return view != nil, update != nil, err
 }
 
 // partiallyRendered returns the keys, relative to the components around the
@@ -1123,6 +1332,10 @@ func (f *formField) fillValue(ctx context.Context, state *FormState, value any) 
 
 	if f.ItemSchema() != nil {
 		if _, isItems := value.(Items); !isItems {
+			value, err = f.FilledItems(value)
+			if err != nil {
+				return nil, err
+			}
 			value = keyedItems(value, f.SimpleItem())
 		}
 	}

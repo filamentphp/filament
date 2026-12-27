@@ -21,11 +21,11 @@ forms.NewSelect("status").
 
 Each pair is an option's value and label. For [option groups](#grouping-options) or [disabled options](#disabling-specific-options), pass a `[]forms.SelectOption` instead, made with `forms.NewSelectOption("draft", "Draft")`.
 
-`forms.NewSelectOption()` accepts string and integer keys, including named types. The form submits the chosen value as a string, or `null` when nothing is chosen. You can reuse the same options in a [resource filter](../resources/overview#filtering-and-sorting-a-list).
+`forms.NewSelectOption()` accepts string, integer and boolean keys, including named types. The form submits the chosen option's [typed value](#using-typed-values), or `nil` when nothing is chosen. You can reuse the same options in a [resource filter](../resources/overview#filtering-and-sorting-a-list).
 
 ## Enabling the JavaScript select
 
-By default, a single select uses the browser's native control. Use `Native(false)` to use the JavaScript select instead. Searching, multiple selection and HTML option labels enable it automatically.
+By default, a single select uses the browser's native control. Use `Native(false)` to use the JavaScript select instead. Searching, pagination, multiple selection and HTML option labels enable it automatically.
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/forms"
@@ -39,7 +39,7 @@ forms.NewSelect("status").
 
 ### Customizing the loading placeholder
 
-Use `LoadingPlaceholder()` to show plain text instead of a skeleton while the JavaScript select loads. Call `WithoutLoadingPlaceholder()` to restore the skeleton. To change the message while searching for options, use [`SearchingMessage()`](#setting-a-custom-searching-message).
+Use `LoadingPlaceholder()` to show plain text in place of the chosen option or placeholder while the JavaScript select loads. Call `WithoutLoadingPlaceholder()` to show the chosen option again. To change the message while searching for options, use [`SearchingMessage()`](#setting-a-custom-searching-message).
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/forms"
@@ -87,9 +87,9 @@ forms.NewSelect("currency").
 
 ### Returning custom search results
 
-If you have lots of options and want to populate them from a database search, use `GetSearchResultsUsing()` and `GetOptionLabelsUsing()` instead of `Options()`. Both are required, and together they make the select searchable.
+To search a database instead of filtering options in the browser, use `Searchable(true)` and accept `search *string` in your `Options()` callback. Filament passes `nil` when rendering the initial options and the user's search text when searching.
 
-`GetSearchResultsUsing()` receives the user's `search` and returns matching options. `GetOptionLabelsUsing()` receives the chosen `values` as a slice of strings and returns their options, for a single select as well as a multiple one:
+You must also use `GetOptionLabelsUsing()` to label and validate the chosen options. It receives the chosen `values` as a slice of strings, for a single select as well as a multiple one:
 
 ```go
 import (
@@ -113,9 +113,14 @@ func userOptions(users []models.User) []forms.SelectOption {
 }
 
 forms.NewSelect("author_id").
-	GetSearchResultsUsing(func(ctx *filament.Context, search string) ([]forms.SelectOption, error) {
+	Searchable(true).
+	Options(func(ctx *filament.Context, search *string) ([]forms.SelectOption, error) {
+		if search == nil {
+			return nil, nil
+		}
+
 		users, err := model.Query[models.User]().
-			Where("name", "like", "%"+search+"%").
+			Where("name", "like", "%"+*search+"%").
 			Limit(50).
 			Get(ctx)
 
@@ -130,11 +135,75 @@ forms.NewSelect("author_id").
 	})
 ```
 
-<DynamicSetting language="go" methods="GetSearchResultsUsing() GetOptionLabelsUsing()" expressions="none" />
+<DynamicSetting language="go" methods="Options() GetOptionLabelsUsing()" expressions="none" />
 
 Filament rejects a submitted value whose option `GetOptionLabelsUsing()` doesn't return, so return only the options the user may choose. It may return options that are [disabled](#disabling-specific-options). Apply the same authorization to both queries. A select that searches the server accepts at most 100 values.
 
-To show a list before the user types, such as the newest records, also pass `Options()`. Search results replace it while the search input has text.
+This example waits until the user searches before querying the database. To show a list before the user types, return options such as the newest records when `search` is `nil`.
+
+### Paginating options
+
+To load options on demand as users scroll or move through the list with the arrow keys, accept `page` and `perPage` in your `Options()` callback and return a `forms.SelectOptionPage`. Pages start at `1`, with [50 options per page](#limiting-the-number-of-options) by default.
+
+Pagination works without `Searchable(true)`. To let users search as well, add `Searchable(true)`. The `search` argument is `nil` while users browse without searching:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"go.laravel.com/model"
+	"go.laravel.com/pagination"
+
+	"app/models"
+)
+
+func authorOptions(authors []models.User) []forms.SelectOption {
+	options := make([]forms.SelectOption, 0, len(authors))
+	for _, author := range authors {
+		options = append(options, forms.NewSelectOption(author.ID, author.Name))
+	}
+
+	return options
+}
+
+forms.NewSelect("author_id").
+	Searchable(true).
+	OptionsLimit(25).
+	Options(func(ctx *filament.Context, search *string, page, perPage int) (forms.SelectOptionPage, error) {
+		query := model.Query[models.User]().WhereEq("is_active", true)
+		if search != nil {
+			query = query.Where("name", "like", "%"+*search+"%")
+		}
+
+		authors, err := query.
+			OrderBy("name").
+			OrderBy("id").
+			SimplePaginate(ctx, pagination.Page{Number: page, Size: perPage})
+		if err != nil {
+			return forms.SelectOptionPage{}, err
+		}
+
+		return forms.SelectOptionPage{Options: authorOptions(authors.Items()), HasMore: authors.HasMorePages()}, nil
+	}).
+	GetOptionLabelsUsing(func(ctx *filament.Context, values []string) ([]forms.SelectOption, error) {
+		authors, err := model.Query[models.User]().
+			WhereEq("is_active", true).
+			WhereIn("id", values).
+			Get(ctx)
+
+		return authorOptions(authors), err
+	})
+```
+
+<DynamicSetting language="go" methods="Options() GetOptionLabelsUsing()" expressions="none" />
+
+Use a stable order, such as `name` followed by `id` when names can repeat. Use `SimplePaginate()` to avoid counting all matches.
+
+Return at most `perPage` options. [Group headings](#grouping-options) don't count towards the limit, and a group may span pages.
+
+`GetOptionLabelsUsing()` is still required. Look up all chosen values in one query with the same eligibility restrictions, regardless of the current search or page.
+
+The last call to `Options()` replaces the previous options. When switching from remote options to local options, call `WithoutOptionLabelsUsing()` to remove the label callback.
 
 ### Setting a custom no search results message
 
@@ -173,7 +242,7 @@ forms.NewSelect("author_id").
 
 ### Setting a custom searching message
 
-You may change the message shown while search results load, using the `SearchingMessage()` method:
+You may change the message shown while options load during browsing or searching, using the `SearchingMessage()` method:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/forms"
@@ -197,7 +266,8 @@ import (
 )
 
 forms.NewSelect("author_id").
-	GetSearchResultsUsing(func(ctx *filament.Context, search string) ([]forms.SelectOption, error) {
+	Searchable(true).
+	Options(func(ctx *filament.Context, search *string) ([]forms.SelectOption, error) {
 		return nil, nil
 	}).
 	GetOptionLabelsUsing(func(ctx *filament.Context, values []string) ([]forms.SelectOption, error) {
@@ -227,7 +297,96 @@ forms.NewSelect("technologies").
 
 <DynamicSetting language="go" methods="Multiple()" expressions="browser" />
 
-The form submits the chosen values as a list of strings, or an empty list when nothing is chosen.
+The form submits the chosen options' values as a list, or an empty list when nothing is chosen.
+
+A multi-select is searchable by default. Use `Searchable(false)` to show the options without a search input. Selects with [remote options](#returning-custom-search-results) or [paginated options](#paginating-options) search only when you call `Searchable(true)`.
+
+## Using typed values
+
+The browser holds each option's value as text. After validation, the form submits the chosen option's own value. Validation rules, and callbacks and expressions that read the field before submission, see the text, such as `"2"`.
+
+To use a named type's constants as options, give the type a `Label()` method and pass its values to `forms.SelectOptions()`:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
+
+type OrderStatus string
+
+const (
+	OrderStatusPending OrderStatus = "pending"
+	OrderStatusShipped OrderStatus = "shipped"
+)
+
+var OrderStatuses = []OrderStatus{OrderStatusPending, OrderStatusShipped}
+
+func (s OrderStatus) Label() string {
+	switch s {
+	case OrderStatusShipped:
+		return "Shipped"
+	default:
+		return "Pending"
+	}
+}
+
+var _ filament.HasLabel = OrderStatus("")
+
+var statusSelect = forms.NewSelect("status").
+	Options(forms.SelectOptions(OrderStatuses...))
+```
+
+The form submits an `OrderStatus`, which decodes into a field of that type in a [typed submit handler](overview#submitting-a-form). Options made with integer keys submit numbers:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/forms"
+
+forms.NewSelect("priority").
+	Options([]forms.SelectOption{
+		forms.NewSelectOption(1, "Low"),
+		forms.NewSelectOption(2, "High"),
+	})
+```
+
+A [multi-select](#multi-select) submits a list of the chosen options' values. A value that isn't one of the options fails validation. Options returned by [`GetOptionLabelsUsing()`](#returning-custom-search-results) submit their keys the same way.
+
+### Setting boolean options
+
+Use `Boolean()` for **Yes** and **No** options. The form submits `true`, `false` or `nil` if neither option is chosen. Use a `*bool` in a typed submit handler to distinguish `false` from `nil`:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
+
+type Visibility struct {
+	Public *bool `json:"public"`
+}
+
+var visibilityForm = forms.NewForm("visibility").
+	Schema([]filament.Component{
+		forms.NewSelect("public").
+			Boolean(),
+	}).
+	SubmitUsing(func(ctx *filament.Context, submitted Visibility) error {
+		return nil
+	})
+```
+
+When reading the field in a callback or expression before submission, use `"1"` for **Yes** and `"0"` for **No**. You may customize either label with `BooleanTrueLabel()` or `BooleanFalseLabel()`:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/forms"
+
+forms.NewSelect("public").
+	Boolean().
+	BooleanTrueLabel("Public").
+	BooleanFalseLabel("Private")
+```
+
+Calling `Options()` afterwards replaces the boolean options.
 
 ## Grouping options
 
@@ -250,32 +409,7 @@ forms.NewSelect("status").
 	})
 ```
 
-Groups work the same way in an [expression](#changing-the-options-in-the-browser) and in the results of [`GetSearchResultsUsing()`](#returning-custom-search-results). Groups cannot contain groups.
-
-## Using typed constants for the options
-
-To use typed constants as options, pass their string values and labels to `Options()`:
-
-```go
-import "github.com/filamentphp/filament-laravel-go/forms"
-
-type Status string
-
-const (
-	StatusDraft     Status = "draft"
-	StatusReviewing Status = "reviewing"
-	StatusPublished Status = "published"
-)
-
-forms.NewSelect("status").
-	Options([][2]string{
-		{string(StatusDraft), "Draft"},
-		{string(StatusReviewing), "Reviewing"},
-		{string(StatusPublished), "Published"},
-	})
-```
-
-The form submits the constant's value as a string and rejects any value that isn't one of the listed options.
+Groups work the same way in an [expression](#changing-the-options-in-the-browser) and in [custom search results](#returning-custom-search-results). Groups cannot contain groups.
 
 ## Changing the options based on other fields
 
@@ -328,11 +462,285 @@ forms.NewSelect("city").
 
 Every branch reaches the browser, so don't put options the user mustn't see in an expression.
 
+## Integrating with a model relationship
+
+Use `Relationship()` to get options from a `belongs_to` relationship on the form's [subject](subjects). Pass the parent and related model types, the relationship field name and the column to use as the option label:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"go.laravel.com/auth"
+
+	"app/models"
+)
+
+forms.NewSelect("author_id").
+	Relationship[models.Post, models.User]("Author", "name").
+	AuthorizeOptionUsing(func(ctx *filament.Context, record *models.User) error {
+		return auth.Allow(record.EmailVerifiedAt != nil)
+	})
+```
+
+Declare `Author` as a `*User` with the `model:"belongs_to"` tag. To choose the title column dynamically, pass a `func(ctx *filament.Context) (string, error)` callback instead of `"name"`.
+
+`AuthorizeOptionUsing()` is required: return `nil` to allow a record or an `*auth.Denial` to exclude it. Filament checks this when displaying options and looks up the selected records again when saving. Filament loads the options a page at a time as the user scrolls, using the JavaScript select. [`OptionsLimit()`](#limiting-the-number-of-options) sets the page size.
+
+With [model persistence](persistence), Filament loads the current selection and saves the foreign key when creating or updating the parent. Use a nullable key such as `AuthorID *int64` to allow clearing the link without deleting the related record. Use `Submitted(false)` to leave the relationship unchanged.
+
+If the linked author is outside the query or denied, the field appears empty and cannot clear or replace that link. [Custom fields](custom-fields#linking-existing-records) can use the same association.
+
+A `belongs_to_many` relationship makes the select multiple:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"go.laravel.com/auth"
+)
+
+type Tag struct {
+	ID int64
+	Name string
+	Active bool
+}
+
+type Post struct {
+	ID int64
+	Tags []Tag `model:"belongs_to_many"`
+}
+
+forms.NewSelect("tags").
+	Relationship[Post, Tag]("Tags", "name").
+	AuthorizeOptionUsing(func(ctx *filament.Context, record *Tag) error {
+		return auth.Allow(record.Active)
+	})
+```
+
+Filament only changes links within the query that the user may manage. A record outside that scope stays linked even when the selection is cleared.
+
+A relationship select accepts at most 100 choices, even with search disabled. If a record has more than 100 accessible links, submitting the field fails validation even when the selection is unchanged.
+
+### Searching relationship options across multiple columns
+
+`Searchable(true)` searches the title column. Pass a slice to search other columns instead:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"go.laravel.com/auth"
+
+	"app/models"
+)
+
+forms.NewSelect("author_id").
+	Relationship[models.Post, models.User]("Author", "name").
+	AuthorizeOptionUsing(func(ctx *filament.Context, record *models.User) error {
+		return auth.Allow(record.EmailVerifiedAt != nil)
+	}).
+	Searchable([]string{"name", "email"})
+```
+
+Multiple relationship selects are searchable by default. Use `Searchable(false)` to browse every option instead. Filament looks up selected labels together, including records outside the search results.
+
+If `Searchable()` depends on another field, make that field [live](live-updates) so the server updates the search mode and options together.
+
+<DynamicSetting language="go" methods="Searchable()" expressions="server" />
+
+Searches ignore case by default. Use `ForceSearchCaseInsensitive(false)` to follow your database's `LIKE` behavior, or `ForceSearchCaseInsensitive(true)` to restore the default.
+
+<DynamicSetting language="go" methods="ForceSearchCaseInsensitive()" expressions="none" />
+
+### Preloading relationship options
+
+A searchable relationship select starts without options. Use `Preload(true)` to list them before the user searches and when they clear the search:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"go.laravel.com/auth"
+
+	"app/models"
+)
+
+forms.NewSelect("author_id").
+	Relationship[models.Post, models.User]("Author", "name").
+	AuthorizeOptionUsing(func(ctx *filament.Context, record *models.User) error {
+		return auth.Allow(record.EmailVerifiedAt != nil)
+	}).
+	Searchable(true).
+	Preload(true).
+	OptionsLimit(20)
+```
+
+<DynamicSetting language="go" methods="Preload()" expressions="none" />
+
+For [custom search results](#returning-custom-search-results), use `Options()` to provide the starting list directly.
+
+### Excluding the current record
+
+Use `RelationshipIgnoreRecord(true)` to exclude the record being edited from its own parent choices:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"go.laravel.com/auth"
+)
+
+type Category struct {
+	ID int64
+	Name string
+	Active bool
+	ParentID *int64
+	Parent *Category `model:"belongs_to"`
+}
+
+forms.NewSelect("parent_id").
+	Relationship[Category, Category]("Parent", "name").
+	RelationshipIgnoreRecord(true).
+	AuthorizeOptionUsing(func(ctx *filament.Context, record *Category) error {
+		return auth.Allow(record.Active)
+	})
+```
+
+### Customizing the relationship query
+
+Use `RelationshipModifyQueryUsing()` to filter or order the options. It receives the scoped query and the search text, which is `nil` outside a search:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"go.laravel.com/auth"
+	"go.laravel.com/model"
+
+	"app/models"
+)
+
+forms.NewSelect("author_id").
+	Relationship[models.Post, models.User]("Author", "name").
+	RelationshipModifyQueryUsing(func(ctx *filament.Context, query *model.Builder[models.User], search *string) *model.Builder[models.User] {
+		return query.WhereNotNull("email_verified_at").OrderBy("email")
+	}).
+	AuthorizeOptionUsing(func(ctx *filament.Context, record *models.User) error {
+		return auth.Allow(record.IsAdmin)
+	})
+```
+
+If your query uses `Offset()` or `Limit()`, Filament pages and searches only within those rows, in the query's order. Use `OptionsLimit()` instead to set the page size without restricting which records you can select.
+
+Calling `Relationship()` again replaces the relationship, including its title column, query modifier and `RelationshipIgnoreRecord()` setting.
+
+### Customizing the relationship option labels
+
+Use `GetOptionLabelFromRecordUsing()` to build each label from the related record. If you don't need a title column, use `RelationshipWithoutTitle()` with this callback:
+
+```go
+import (
+	"fmt"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"go.laravel.com/auth"
+
+	"app/models"
+)
+
+forms.NewSelect("author_id").
+	RelationshipWithoutTitle[models.Post, models.User]("Author").
+	AuthorizeOptionUsing(func(ctx *filament.Context, record *models.User) error {
+		return auth.Allow(record.IsAdmin)
+	}).
+	GetOptionLabelFromRecordUsing(func(ctx *filament.Context, record *models.User) (string, error) {
+		return fmt.Sprintf("%s (%s)", record.Name, record.Email), nil
+	}).
+	Searchable([]string{"name", "email"})
+```
+
+Without a title column, Filament orders and searches by the related key by default. If you supplied a title column with `Relationship()`, use `WithoutGetOptionLabelFromRecordUsing()` to restore it as the label.
+
+### Saving pivot data to the relationship
+
+Use `PivotData()` to set extra columns on each selected link, including existing links:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"go.laravel.com/auth"
+	"go.laravel.com/db"
+
+	"app/models"
+)
+
+type Team struct {
+	ID int64
+	Members []models.User `model:"belongs_to_many"`
+}
+
+forms.NewSelect("members").
+	Relationship[Team, models.User]("Members", "name").
+	AuthorizeOptionUsing(func(ctx *filament.Context, record *models.User) error {
+		return auth.Allow(record.EmailVerifiedAt != nil)
+	}).
+	PivotData(db.Values{"role": "editor"})
+```
+
+<DynamicSetting language="go" methods="PivotData()" expressions="none" />
+
 ## Creating a new option in a modal
 
-Use `CreateOptionForm()` to add a button beside the select that opens a modal. Return the new option's key from `CreateOptionUsing()` as a non-empty string or an integer.
+Use `CreateOptionForm()` to add a button beside the select that opens a modal. With `Relationship()`, Filament creates the related record and selects it without submitting the parent form. Use `ManageOptionForm()` to also fill and save edits using the same fields:
 
-[Authorize](../actions/overview#authorizing-and-controlling-execution) option creation and updates separately from the parent form.
+[Authorize](../actions/overview#authorizing-and-controlling-execution) creation and updates on the actions separately from the parent form and the required `AuthorizeOptionUsing()` link check. Filament doesn't discover policies for these actions.
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
+
+type Category struct {
+	ID   int64
+	Name string
+}
+
+type Product struct {
+	ID         int64
+	CategoryID int64
+	Category   *Category `model:"belongs_to"`
+}
+
+func CategorySelect(authorizeLink func(*filament.Context, *Category) error, authorizeCreate func(*filament.Context) error, authorizeUpdate func(*filament.Context, string) error) *forms.Select {
+	return forms.NewSelect("category_id").
+		Relationship[Product, Category]("Category", "name").
+		AuthorizeOptionUsing(authorizeLink).
+		ManageOptionForm([]filament.Component{
+			forms.NewTextInput("name").
+				Required(true),
+		}).
+		CreateOptionAction(func(action *actions.Action) *actions.Action {
+			return action.
+				AuthorizeUsing(authorizeCreate)
+		}).
+		EditOptionAction(func(ctx *filament.Context, action *actions.Action, value string) (*actions.Action, error) {
+			return action.
+				AuthorizeUsing(func(ctx *filament.Context) error {
+					return authorizeUpdate(ctx, value)
+				}), nil
+		})
+}
+```
+
+Filament rolls back an automatic save if the record is no longer an eligible option in the scoped relationship or an edit changes its key.
+
+### Customizing option creation
+
+To override creation, or to create an option without `Relationship()`, return the new option's key from `CreateOptionUsing()` as a non-empty string or an integer:
 
 ```go
 import (
@@ -376,7 +784,11 @@ On a multiple select, **Create & create another** resets the modal for the next 
 
 ## Editing the selected option in a modal
 
-Use `EditOptionForm()` on a single select. `FillEditOptionActionFormUsing()` fills the form for the selected `value`, and `UpdateOptionUsing()` receives that key and the validated `data`.
+Use `EditOptionForm()` on a single select. With `Relationship()`, Filament fills the fields from the selected record and saves the submitted attributes automatically.
+
+### Customizing option editing
+
+To override either step or edit an option without `Relationship()`, use `FillEditOptionActionFormUsing()` to fill the form for the selected `value`, and `UpdateOptionUsing()` to save that key's validated `data`:
 
 ```go
 import (
@@ -640,7 +1052,7 @@ forms.NewSelect("category_id").
 
 ## Limiting the number of options
 
-You can limit the number of options that are displayed in a searchable select or multi-select using the `OptionsLimit()` method. The default is 50:
+You can limit the number of options that are displayed in a searchable select or multi-select using the `OptionsLimit()` method. The default is 50. For [paginated options](#paginating-options) and relationships, this limit applies to each page:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/forms"

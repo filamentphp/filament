@@ -14,7 +14,7 @@ use laravel::Application;
 use laravel::foundation::ApplicationBuilder;
 use laravel::http::middleware::{ConvertEmptyStringsToNull, TrimStrings};
 use laravel::inertia::{self, RootPage};
-use laravel::testing::TestResponse;
+use laravel::testing::{MakesHttpRequests, TestResponse};
 use laravel::view::Html;
 use serde_json::{Value, json};
 
@@ -79,6 +79,36 @@ pub fn view_data(response: &TestResponse) -> Value {
     let end = start + text[start..].find("</template>").expect("view data end");
 
     serde_json::from_str(&text[start..end]).expect("view data is JSON")
+}
+
+/// Visits `path` with `session`'s cookies and returns the popups the page delivers, without their
+/// generated IDs. The visit takes them from the session, so the next call sees only newer ones.
+pub async fn popups(app: &Application, session: &TestResponse, path: &str) -> Value {
+    let page = app
+        .get(path)
+        .header("x-inertia", "true")
+        .with_cookies_from(session)
+        .await;
+    page.assert_ok();
+    let mut popups = page.json()["flash"]["filamentNotifications"].take();
+    for popup in popups.as_array_mut().into_iter().flatten() {
+        popup.as_object_mut().expect("popup").remove("id");
+    }
+    popups
+}
+
+/// Like [`popups`], as `status: title` lines.
+pub async fn notified(app: &Application, session: &TestResponse, path: &str) -> Vec<String> {
+    popups(app, session, path)
+        .await
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|popup| {
+            let text = |key: &str| popup[key].as_str().unwrap_or_default().to_owned();
+            format!("{}: {}", text("status"), text("title"))
+        })
+        .collect()
 }
 
 /// The page that [`form_app`] serves its form on.

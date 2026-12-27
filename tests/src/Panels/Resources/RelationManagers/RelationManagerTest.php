@@ -941,7 +941,7 @@ describe('record titles and select labels', function (): void {
         $record->save();
 
         AssociateAction::configureUsing(
-            static fn (AssociateAction $action) => $action->recordSelectOptionsQuery(
+            static fn (AssociateAction $action): AssociateAction => $action->recordSelectOptionsQuery(
                 static fn (Builder $query): Builder => $query->withCasts(['string_backed_enum' => $enumClass]),
             ),
             during: function () use ($ownerRecord, $record, $value, $title): void {

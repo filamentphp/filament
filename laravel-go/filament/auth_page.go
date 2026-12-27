@@ -11,11 +11,10 @@ import (
 	"go.laravel.com/web"
 )
 
-// AuthPage holds the layout and status message shared by account pages.
+// AuthPage holds the layout shared by account pages.
 type AuthPage struct {
 	Header  *SimpleHeader
 	Section *Section
-	Status  *Text
 	page    *Page
 }
 
@@ -77,29 +76,19 @@ func (a *PanelLogin[U]) authScreens(brand string) ([]authScreen, func(*routing.R
 	}
 }
 
-func (a *PanelLogin[U]) newAuthPage(brand, path, title string, body Component) AuthPage {
-	status := func(ctx *Context) (string, error) {
-		message, _ := ctx.Request().Session().Value[string](a.sessionKey("status"))
-
-		return message, nil
-	}
+func (p *Panel) newAuthPage(brand, path, title string, body Component) AuthPage {
 	account := AuthPage{page: NewSimplePage(path).Title(title)}
 	account.Header = NewSimpleHeader(account.defaultTitle).Logo(brand)
-	account.Status = NewText(status).Visible(func(ctx *Context) (bool, error) {
-		message, err := status(ctx)
-
-		return strings.TrimSpace(message) != "", err
-	}).ExtraAttributes(map[string]string{"role": "status"})
 	account.Section = NewSection("").ExtraAttributes(map[string]string{"class": "fi-simple-page-card"}).
-		Schema(NewSchema(account.Header, body, account.Status))
+		Schema(NewSchema(account.Header, body))
 	account.page.Content(NewSchema(NewCenter().MaxWidth(WidthMedium).Schema(NewSchema(account.Section))))
 
 	return account
 }
 
-func (a *PanelLogin[U]) newAuthFormPage(brand, path, title string, fields ...Component) AuthFormPage {
+func (p *Panel) newAuthFormPage(brand, path, title string, fields ...Component) AuthFormPage {
 	form := NewForm("form").SubmitDirectly(true).Schema(fields)
-	account := a.newAuthPage(brand, path, title, form)
+	account := p.newAuthPage(brand, path, title, form)
 	form.SubmitActionLabel(account.defaultTitle)
 
 	return AuthFormPage{AuthPage: account, Form: form}

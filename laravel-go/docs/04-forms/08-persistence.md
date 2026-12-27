@@ -142,6 +142,14 @@ When the server value matches the model field's type, Filament assigns it direct
 
 <DynamicSetting language="go" methods="Value()" expressions="server" />
 
+## Linking existing records
+
+Use a [relationship select](select#integrating-with-a-model-relationship) for a `belongs_to` foreign key or `belongs_to_many` pivot rows. Each select requires `AuthorizeOptionUsing()` in addition to the form's authorization.
+
+If a pivot row links the record to the current tenant, removing that link rolls back the save before `AfterCreate()` or `AfterUpdate()` runs.
+
+You can also [link existing records from a custom field](custom-fields#linking-existing-records).
+
 ## Saving owned relationships
 
 You may load and save a has-many relationship's records using a repeater's `Relationship()` method. Pass the owning model and the related model as type parameters, and the relationship's name:

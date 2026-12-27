@@ -175,3 +175,20 @@ import "github.com/filamentphp/filament-laravel-go"
 filament.NewPage("dashboard").
 	Subheading("Here is what changed since your last visit.")
 ```
+
+## Customizing the page header
+
+To place actions beside the heading, use `HeaderActions()`:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+)
+
+filament.NewPage("dashboard").
+	HeaderActions(actions.NewAction("reports").
+		URL("/admin/reports"))
+```
+
+To replace the heading, subheading and actions together, pass a schema to `Header()`. An empty schema restores the default header. [Simple pages](#using-a-simple-page) use their own header in the content instead.

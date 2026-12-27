@@ -1,52 +1,44 @@
 import { router } from '@inertiajs/react'
-import {
-    Toast,
-    ToastRegion,
-    ToastTitle,
-    createToaster,
-} from '@ui-sdk/react/toast'
-import { createContext, type ReactNode, useEffect, useState } from 'react'
 
-import type { ActionProps } from '../core/contract'
+import type {
+    ActionProps,
+    MethodResponse,
+    Notification,
+} from '../core/contract'
+import { recovered } from './action-receipt'
+import { blocksResubmission, outcomeMessage } from './form-updates'
+import { sendNotification } from './notification-queue'
 
-export const NotificationsContext = createContext<{
-    success: (message: string) => void
-    error: (message: string) => void
-} | null>(null)
+export function notifyError(message: string | Notification) {
+    sendNotification({
+        status: 'danger',
+        ...(typeof message === 'string' ? { title: message } : message),
+    })
+}
 
-export function ActionNotifications({ children }: { children: ReactNode }) {
-    const [toaster] = useState(() => createToaster())
-    const [active, setActive] = useState(false)
-    const [notify] = useState(() => ({
-        success(message: string) {
-            setActive(true)
-            toaster.success(message)
-        },
-        error(message: string) {
-            setActive(true)
-            toaster.error(message)
-        },
-    }))
-    useEffect(
-        () => () => {
-            toaster.dismiss()
-        },
-        [toaster],
-    )
-    return (
-        <NotificationsContext.Provider value={notify}>
-            {children}
-            {active && (
-                <ToastRegion toaster={toaster}>
-                    {() => (
-                        <Toast className="fi-action-notification">
-                            <ToastTitle />
-                        </Toast>
-                    )}
-                </ToastRegion>
-            )}
-        </NotificationsContext.Provider>
-    )
+/**
+ * Shows a failure, partial success or unknown outcome, and returns whether
+ * the response reported one. A failure without its own message uses `failure`.
+ */
+export function notifyOutcome(
+    response: MethodResponse,
+    failure?: string | Notification | null,
+): boolean {
+    const message = outcomeMessage(response)
+    if (!message) return false
+
+    if (recovered in response && response[recovered] === true)
+        sendNotification({ status: 'success', title: message })
+    // The trigger stays blocked until the page reloads.
+    else if (blocksResubmission(response))
+        sendNotification({
+            status: 'warning',
+            title: message,
+            persistent: true,
+        })
+    else notifyError(response.message?.trim() ? message : (failure ?? message))
+
+    return true
 }
 
 export function navigationUrl(url?: string | null) {

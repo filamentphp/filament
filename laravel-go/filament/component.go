@@ -14,30 +14,38 @@ import (
 // componentSettings are what every component that isn't a field or a form
 // may have, which the page reads to walk, render and address it.
 type componentSettings struct {
-	surfaces              surfaceSet
-	key                   string
-	id                    Prop[string]
-	statePath             string
-	statePathSet          bool
-	columnSpan            wireColumnSpan
-	schema                Prop[*Schema]
-	childLayout           schemaLayoutOverrides
-	fieldRestriction      error
-	slots                 []*slot
-	slotLabel             *Prop[string]
-	extraAttributes       []Prop[map[string]string]
-	afterUpdated          func(ctx *Context) error
-	afterUpdatedSet       bool
-	hidden                Prop[bool]
-	disabled              Prop[bool]
-	realtime              Prop[bool]
-	pollingInterval       Prop[*time.Duration]
-	subject               subjectSetting
-	subjectKey            *Prop[string]
-	relationship          *relationshipSetting
-	relationshipBinding   relationshipBinding
-	relationshipCondition Prop[bool]
-	triggers              slotTriggers
+	surfaces surfaceSet
+	key      string
+	// nameKey is an entry's name, which keys it when a feature needs a key
+	// and Key gives none. methods is whether the entry has component methods.
+	nameKey                string
+	methods                bool
+	lazyState              lazyLoadedState
+	id                     Prop[string]
+	statePath              string
+	statePathSet           bool
+	columnSpan             wireColumnSpan
+	schema                 Prop[*Schema]
+	childLayout            schemaLayoutOverrides
+	fieldRestriction       error
+	slots                  []*slot
+	slotLabel              *Prop[string]
+	extraAttributes        []Prop[map[string]string]
+	afterUpdated           func(ctx *Context) error
+	afterUpdatedSet        bool
+	hidden                 Prop[bool]
+	grow                   *Prop[bool]
+	disabled               Prop[bool]
+	realtime               Prop[bool]
+	lazyLoaded             Prop[bool]
+	lazyLoadingPlaceholder Prop[*HTMLString]
+	pollingInterval        Prop[*time.Duration]
+	subject                subjectSetting
+	subjectKey             *Prop[string]
+	relationship           *relationshipSetting
+	relationshipBinding    relationshipBinding
+	relationshipCondition  Prop[bool]
+	triggers               slotTriggers
 }
 
 // ComponentBase holds what components share, such as a key, the components
@@ -114,6 +122,28 @@ func (c *ComponentBase[Self]) WithoutSubjectKey() Self {
 // changes. The subject resolver must authorize each read.
 func (c *ComponentBase[Self]) Realtime[V bool | func(ctx *Context) (bool, error)](condition V) Self {
 	c.realtime = NewProp[bool](condition)
+
+	return c.self
+}
+
+// LazyLoaded defers rendering this keyed, read-only component until it enters the viewport.
+func (c *ComponentBase[Self]) LazyLoaded[V bool | func(ctx *Context) (bool, error)](condition V) Self {
+	c.lazyLoaded = NewProp[bool](condition)
+
+	return c.self
+}
+
+// LazyLoadingPlaceholder replaces the component's loading indicator with decorative markup.
+// A callback may return a nil *HTMLString to use the default indicator.
+func (c *ComponentBase[Self]) LazyLoadingPlaceholder[V loadingPlaceholderContent](placeholder V) Self {
+	c.lazyLoadingPlaceholder = loadingPlaceholderSetting(placeholder)
+
+	return c.self
+}
+
+// WithoutLazyLoadingPlaceholder restores the default loading indicator.
+func (c *ComponentBase[Self]) WithoutLazyLoadingPlaceholder() Self {
+	c.lazyLoadingPlaceholder = Prop[*HTMLString]{}
 
 	return c.self
 }
@@ -200,9 +230,11 @@ func (c *ComponentBase[Self]) Key(key string) Self {
 }
 
 // GetKey returns the key given to [ComponentBase.Key], or "" without one, so
-// a component's Validate can check it, as Laravel PHP's getKey() does.
+// a component's Validate can check it, as Laravel PHP's getKey() does. An
+// entry without one returns its name when it has slots, polling, real-time
+// updates, lazy loading, surfaces, component methods or lazy-loaded state.
 func (c *ComponentBase[Self]) GetKey() string {
-	return c.key
+	return c.ownKey()
 }
 
 // GetStatePath returns the state path given to [ComponentBase.StatePath], or
@@ -305,10 +337,7 @@ func (c *ComponentBase[Self]) Slot[V SlotContent](name string, schema V) Self {
 			panic("filament: invalid slot name")
 		}
 	}
-	child := &slot{name: name}
-	child.ComponentBase = NewComponentBase(child)
-	child.Key(name).StatePath(name)
-	child.schema = schemaSetting(schema)
+	child := newContentSlot(name, schema)
 	if index := slices.IndexFunc(c.slots, func(existing *slot) bool { return existing.name == name }); index >= 0 {
 		c.slots[index] = child
 	} else {
@@ -448,6 +477,14 @@ type slot struct {
 	fixedActions *Schema
 }
 
+func newContentSlot[V SlotContent](name string, content V) *slot {
+	child := &slot{name: name}
+	child.ComponentBase = NewComponentBase(child)
+	child.schema = schemaSetting(content)
+
+	return child.Key(name).StatePath(name)
+}
+
 func (s *slot) smallTriggers() {
 	var action Trigger = (&Link{}).Size(SizeSmall)
 	if s.name == "prefixActions" || s.name == "suffixActions" {
@@ -495,6 +532,20 @@ func (c *ComponentBase[Self]) Hidden[V bool | func(ctx *Context) (bool, error) |
 	return c.self
 }
 
+// Grow controls whether this child fills the available space in a Flex layout.
+func (c *ComponentBase[Self]) Grow[V bool | func(ctx *Context) (bool, error) | Expression[bool]](condition V) Self {
+	c.grow = new(NewProp[bool](condition))
+
+	return c.self
+}
+
+// WithoutGrow restores the parent layout's default growth.
+func (c *ComponentBase[Self]) WithoutGrow() Self {
+	c.grow = nil
+
+	return c.self
+}
+
 // Visible sets whether the component shows, the opposite of Hidden.
 func (c *ComponentBase[Self]) Visible[V bool | func(ctx *Context) (bool, error) | Expression[bool]](visible V) Self {
 	c.hidden = not(NewProp[bool](visible))
@@ -533,6 +584,23 @@ type baseComponent interface {
 
 // settingsOf returns the shared settings of a component that embeds a
 // [ComponentBase], or nil.
+// A plain entry stays unkeyed, so a preview can share its field's name.
+func (c *componentSettings) ownKey() string {
+	if c.key == "" && c.nameKey != "" && c.needsKey() {
+		return c.nameKey
+	}
+
+	return c.key
+}
+
+// needsKey reports whether a feature addresses the component by its key.
+func (c *componentSettings) needsKey() bool {
+	schema, fixed := c.schema.Value()
+
+	return len(c.slots) > 0 || len(c.surfaces) > 0 || c.methods || c.hasPollingConfiguration() || c.hasRealtimeConfiguration() ||
+		c.hasLazyLoadingConfiguration() || c.lazyState.configured() || fixed && schema.hasLazyLoadingConfiguration()
+}
+
 func settingsOf(component Component) *componentSettings {
 	if component, ok := component.(baseComponent); ok {
 		return component.componentBase()

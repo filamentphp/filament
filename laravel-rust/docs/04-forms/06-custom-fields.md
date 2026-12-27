@@ -100,6 +100,18 @@ For a fallback, use `self.note.clone().or_if_blank("No note")`, which applies it
 
 When `props()` already worked out a value from a setting, such as options it loaded, add it with `Props::resolved(name, value, &setting, context)`. The browser then still follows the setting's expression.
 
+### Building the field from an attribute
+
+To build the field from a [record attribute](../resources/attributes), add a `from_attribute()` constructor that passes your `new()` to `filament::forms::from_attribute()`. The field gets the attribute's label and rules, and `base().attribute_case()` returns the attribute:
+
+```rust
+impl Rating {
+    pub fn from_attribute(case: impl filament::Attributes) -> Self {
+        filament::forms::from_attribute(case, Self::new)
+    }
+}
+```
+
 ### Validating the value
 
 Override `validate_state()` in the `Field` implementation to return a validation message, or `None` for a valid value. This replaces the default required check, so call `field.required_error()` yourself. Check the value's type as well as its contents, since it comes from the browser:
@@ -147,7 +159,7 @@ The `Field` trait's other methods have defaults that suit a field holding one va
 - `default_state()` returns the value the field starts with when the form fills none, in its browser representation. `null` by default.
 - `browser_state()` converts a filled value, or one a hook set, to the type the React component sends back, such as a number to the text a text input holds.
 - `submitted_state()` converts the cleaned value after `validate_state()` and before additional validation rules, such as empty text to `null`.
-- `submit_value(&self, value: Value) -> Value` converts a scalar field's value after validation and before `submit_using()`. For example, a [boolean radio group](radio#setting-boolean-options) validates `"0"` and `"1"` and submits `false` and `true`.
+- `submit_value(&self, context: &Context, value: Value) -> BoxFuture<Value>` converts a scalar field's value after validation and before `submit_using()`. For example, a [boolean radio group](radio#setting-boolean-options) validates `"0"` and `"1"` and submits `false` and `true`, and a [select](select#using-typed-values) submits its chosen option's typed value.
 
 When validating one repeater item, [`distinct()`](repeater#distinct-state-validation) also calls `submitted_state()` on the matching fields in other items without running their `validate_state()` or `submit_using()`.
 
@@ -176,6 +188,29 @@ fn validate(&self) -> Result<(), Vec<String>> {
 }
 ```
 
+## Linking existing records
+
+Assign a [relationship select's](select#integrating-with-a-model-relationship) `association()` to your `FieldBase` to reuse its loading and saving rules. Map the typed foreign key on the custom field itself, even when the state path differs:
+
+```rust
+use crate::models::{Post, User};
+use filament::forms::{Field, Select};
+
+fn configure_author(field: &mut impl Field) {
+    let source = Select::new("author")
+        .relationship(Post::author, User::name)
+        .authorize_option_using(|_, record: User| async move { Ok(record.editor) });
+
+    field.base_mut().attribute(Post::author_id);
+    field.base_mut().association = source.association();
+}
+```
+
+Use the same association in your field's callbacks to load authorized choices:
+
+- `association.options_page(&context, search, page).await?` returns a `SelectOptionPage`, starting at page `1`. Pass `None` to browse or `Some(search)` to search.
+- `association.option_labels(&context, &["1", "2"]).await?` looks up selected options together as a `Vec<SelectOption>`.
+
 ## Building collection fields
 
 A field whose value is a list of items, as a [repeater](repeater)'s is, stores a `Prop<filament::Schema>` and returns a reference from `fn item_schema(&self) -> Option<&Prop<Schema>>`. `None`, the default, means a scalar field, and `Some` of an empty schema still means a collection, whose [columns](../schemas/layouts#grid-system) apply inside each item.
@@ -202,6 +237,10 @@ By default, [targeting an item](live-updates#rendering-only-some-components-agai
 
 If each item holds one field, return its name from `simple_item()`, and the collection fills from and submits a flat list of that field's values, as a [simple repeater](repeater#simple-repeaters-with-one-field) does.
 
+If the field fills from a value that isn't a list of items, convert it in `filled_items()`, which runs after `fill_using()` and when a hook sets an object or list with an entry that isn't an item. To submit an object instead of a list, return the names of the two fields that hold each item's key and value from `map_item()`, such as `Some(("key", "value"))`. `context.get()` and the field's `rules()` read the items by their keys unless you convert them in `callback_state()`.
+
+To leave an item out of the submitted value, return `false` for it from `should_submit_item()`, as the [key-value field](key-value#key-value-validation) does for blank rows. It receives the values the item's fields submit.
+
 ## Shipping a custom field in a package
 
-You may ship a custom field in its own crate, for other apps to use. Put its React half in a `ui` directory beside the crate's `Cargo.toml`, as the [UI documentation](../../../ui/docs/03-custom-components.md#shipping-components-in-a-package) explains. An app then lists the crate's name in its Vite plugin's `packages` option.
+You may ship a custom field in its own crate, for other apps to use. Put its React half in a `ui` directory beside the crate's `Cargo.toml`, as the [UI documentation](../../../ui/docs/03-custom-components.md#shipping-components-in-a-package) explains. An app then lists the crate's name in its Vite plugin's `packages` option. To add the field with resources and pages to chosen panels, bundle them in a [plugin](../panels/plugins).

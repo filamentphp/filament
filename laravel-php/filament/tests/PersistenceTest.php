@@ -6,6 +6,7 @@ use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Form;
+use Filament\Forms\Components\KeyValue;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Get;
@@ -83,7 +84,9 @@ class PersistedPost extends Model
 
 class FailingPostObserver implements ShouldHandleEventsAfterCommit
 {
-    public function __construct(private readonly Throwable $exception) {}
+    public function __construct(
+        private readonly Throwable $exception,
+    ) {}
 
     public function created(PersistedPost $post): never
     {
@@ -636,6 +639,28 @@ it('compares numeric input after a browser round trip', function (): void {
     expect($post->fresh()->subtitle)->toBe('12.00')->and($post->fresh()->title)->toBe('Mine');
 });
 
+it('saves a key-value field as a map in row order and keeps concurrent changes to untouched rows', function (): void {
+    $post = PersistedPost::create(['title' => 'Original', 'notes' => ['size' => 'L', 'og.count' => 5]]);
+    registerPersistenceForm(Form::make('form')->subject(static fn (): PersistedPost => $post->fresh())->persistence(postMapping())->schema([
+        TextInput::make('title'), KeyValue::make('notes'),
+    ]));
+    $form = loadPersistenceForm();
+    $this->postJson('/admin/persistence', [...persistenceEdit($form), 'state' => [...$form['state'], 'notes.0.value' => 'XL']])
+        ->assertOk()->assertJsonStructure(['submitted']);
+    expect($post->fresh()->notes)->toBe(['size' => 'XL', 'og.count' => 5]);
+
+    $form = loadPersistenceForm();
+    $saved = ['size' => 'S'];
+    $post->fresh()->update(['notes' => $saved]);
+    $this->postJson('/admin/persistence', [...persistenceEdit($form), 'state' => [...$form['state'], 'title' => 'Mine']])
+        ->assertOk()->assertJsonStructure(['submitted']);
+    expect($post->fresh()->notes)->toBe($saved)->and($post->fresh()->title)->toBe('Mine');
+
+    $this->postJson('/admin/persistence', [...persistenceEdit($form), 'state' => [...$form['state'], 'notes.0.value' => 'XXL']])
+        ->assertOk()->assertJsonStructure(['conflict'])->assertJsonMissingPath('submitted');
+    expect($post->fresh()->notes)->toBe($saved);
+});
+
 it('keeps a concurrently added item without round-tripping its filled value', function (): void {
     $post = PersistedPost::create(['title' => 'Original']);
     registerPersistenceForm(Form::make('form')->subject($post)->persistence(postMapping())->schema([
@@ -1041,6 +1066,23 @@ it('rejects a changed generation even if the record key and all submitted fields
     $this->postJson('/admin/persistence', [...$edit, 'state' => ['headline' => 'Mine']])
         ->assertOk()->assertExactJson(['result' => null, 'conflict' => ['reason' => 'reload', 'fields' => []]]);
     expect($post->fresh()->title)->toBe('Original');
+});
+
+it('loads and saves separate attributes for fields with the same name in a form header and footer', function (): void {
+    $post = PersistedPost::create(['title' => 'Original', 'subtitle' => 'Summary']);
+    registerPersistenceForm(Form::make('form')->subject(static fn (): PersistedPost => $post->fresh())
+        ->persistence(postMapping())
+        ->header(TextInput::make('text')->attribute('title'))
+        ->footer(TextInput::make('text')->attribute('subtitle')));
+
+    $form = loadPersistenceForm();
+    expect($form['state'])->toMatchArray(['header.text' => 'Original', 'footer.text' => 'Summary']);
+
+    $this->postJson('/admin/persistence', [...persistenceEdit($form), 'state' => [
+        'header.text' => 'Changed', 'footer.text' => 'New summary',
+    ]])->assertOk()->assertJsonStructure(['submitted']);
+    expect($post->fresh()->title)->toBe('Changed')
+        ->and($post->fresh()->subtitle)->toBe('New summary');
 });
 
 it('loads and persists fields in root and related section slots', function (): void {

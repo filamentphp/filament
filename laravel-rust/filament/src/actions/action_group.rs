@@ -176,6 +176,21 @@ impl ActionGroup {
         self
     }
 
+    /// Sets whether the group grows inside a flex layout. Groups keep their natural width by
+    /// default.
+    #[must_use]
+    pub fn grow(mut self, condition: impl Into<Prop<bool>>) -> Self {
+        self.component = self.component.grow(condition);
+        self
+    }
+
+    /// Restores the default, so the group keeps its natural width inside a flex layout.
+    #[must_use]
+    pub fn without_grow(mut self) -> Self {
+        self.component = self.component.without_grow();
+        self
+    }
+
     /// Disables the group and its children.
     #[must_use]
     pub fn disabled(mut self, disabled: impl Into<Prop<bool>>) -> Self {

@@ -1,7 +1,45 @@
+.fi-sc-refresh-notice {
+    @apply gap-fi-action text-fi-tight text-fi-text flex flex-wrap items-center;
+
+    & > p {
+        @apply gap-fi-control-gap m-0 flex items-center;
+    }
+}
+
 .fi-sc {
     @apply gap-fi-schema grid min-w-0;
 
     grid-template-columns: minmax(0, 1fr);
+
+    &.fi-sc-loading {
+        @apply text-fi-tight text-fi-muted min-h-32 place-items-center;
+    }
+
+    & .fi-sc-loading-indicator {
+        @apply grid w-full place-items-center;
+
+        & > .fi-sr-only {
+            @apply sr-only;
+        }
+
+        & > span[aria-hidden] {
+            @apply inline-flex items-center gap-2;
+
+            animation: fi-sc-loading-in var(--fi-motion-duration) 250ms both;
+
+            &::before {
+                @apply size-4 rounded-full motion-safe:animate-spin;
+
+                content: '';
+                border: 1.5px solid currentColor;
+                border-inline-end-color: transparent;
+            }
+        }
+    }
+
+    & .fi-sc-loading-error {
+        @apply flex flex-wrap items-center justify-center gap-3;
+    }
 
     &[data-alignment]:not([data-columns]) {
         @apply flex flex-wrap items-center;
@@ -67,13 +105,20 @@
     grid-template-columns: minmax(0, 1fr);
     gap: inherit;
 
+    &:focus-visible {
+        outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+        outline-offset: var(--fi-focus-offset);
+    }
+
     &:is(li) {
         @apply list-item;
     }
 
-    /* A renderer can return only hidden inputs. Keep them in the form without reserving a cell. */
+    /* A renderer can return only hidden inputs, or an icon whose pack failed to load. Keep them in the form without reserving a cell. */
     &:empty,
-    &:has(> *):not(:has(> :not([hidden], input[type='hidden']))) {
+    &:has(> *):not(
+            :has(> :not([hidden], input[type='hidden'], .fi-sc-icon:empty))
+        ) {
         @apply contents;
     }
 
@@ -99,5 +144,11 @@
         @media (width >= 96rem) {
             grid-column: span var(--fi-sc-2xl);
         }
+    }
+}
+
+@keyframes fi-sc-loading-in {
+    from {
+        opacity: 0;
     }
 }

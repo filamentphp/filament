@@ -1,15 +1,23 @@
+#[cfg(feature = "database")]
+use std::any::TypeId;
+use std::collections::BTreeSet;
 use std::fmt;
 use std::marker::PhantomData;
 use std::sync::Arc;
 
+use laravel::str::Str;
+#[cfg(feature = "database")]
+use laravel::time::Timestamp;
 use serde::Serialize;
 use serde_json::{Map, Value};
 
-use crate::Context;
 use crate::forms::CallbackFuture;
-use crate::props::{Prop, browser_number, default_label, non_empty};
-use crate::resources::{AttributeName, Record, Rule};
+use crate::props::{Prop, browser_number, default_label};
+#[cfg(feature = "database")]
+use crate::resources::Aggregate;
+use crate::resources::{AttributeName, IntoRequirements, Record, Rule};
 use crate::schemas::Node;
+use crate::{Attribute, Attributes, Context};
 
 type Compute = Box<dyn Fn(Context, Record<String>) -> CallbackFuture<Value> + Send + Sync>;
 type Transform = Box<dyn Fn(Context, Value) -> CallbackFuture<Value> + Send + Sync>;
@@ -55,6 +63,7 @@ where
 pub struct Column<A = Context> {
     pub(super) cell: Cell,
     pub(super) sortable: Option<Arc<Rule<A, bool>>>,
+    pub(super) attribute_case: Option<Arc<Attribute>>,
 }
 
 impl<A> Column<A> {
@@ -66,7 +75,7 @@ impl<A> Column<A> {
     pub fn custom(name: impl Into<AttributeName>, kind: impl Into<String>) -> Self {
         let name = name.into();
         let kind = kind.into();
-        let label = default_label(name.name);
+        let label = default_label(name.name.before_last("."));
         assert!(
             !kind.trim().is_empty() && !label.trim().is_empty(),
             "a column needs a type and name"
@@ -77,11 +86,43 @@ impl<A> Column<A> {
                 kind,
                 label: label.into(),
                 state: None,
+                requirements: None,
+                #[cfg(feature = "database")]
+                aggregate: None,
                 format: None,
                 props: None,
             },
             sortable: None,
+            attribute_case: None,
         }
+    }
+
+    /// Binds the field of the attribute that `case` describes to the registered React component
+    /// `kind`, as [`Column::custom`] binds a name or model column, with the attribute's label.
+    /// It's sortable when the attribute's `sortable()` is fixed at `true`.
+    ///
+    /// # Panics
+    /// Panics for a blank type or label.
+    #[must_use]
+    pub fn custom_from_attribute(case: impl Attributes, kind: impl Into<String>) -> Self {
+        let attribute = case.attribute();
+        let mut column = Self::custom(attribute.column_name(), kind);
+        if let Some(label) = &attribute.label {
+            column = column.label(label.clone());
+        }
+        // An attribute's sort callback takes the form's context, which sorting a list doesn't have.
+        if attribute.sortable.value() == Some(&true) {
+            column = column.sortable(true);
+        }
+        column.attribute_case = Some(Arc::new(attribute));
+        column
+    }
+
+    /// The attribute definition [`Column::custom_from_attribute`] built the column from, or
+    /// `None` for a column built with a name.
+    #[must_use]
+    pub fn attribute_case(&self) -> Option<&Attribute> {
+        self.attribute_case.as_deref()
     }
 
     /// Overrides the heading inferred from the name.
@@ -101,7 +142,25 @@ impl<A> Column<A> {
     /// Replaces the binding with a scalar, null or a calculation on a projected record.
     #[must_use]
     pub fn state<Kind>(mut self, state: impl Into<ColumnState<Kind>>) -> Self {
+        #[cfg(feature = "database")]
+        {
+            self.cell.aggregate = None;
+        }
         self.cell.state = Some(state.into().0);
+        self
+    }
+
+    /// Selects additional readable fields for this column's calculation only.
+    #[must_use]
+    pub fn requires<Kind>(mut self, names: impl IntoRequirements<Kind>) -> Self {
+        self.cell.requirements = Some(names.requirements());
+        self
+    }
+
+    /// Removes the calculation's extra inputs.
+    #[must_use]
+    pub fn without_requires(mut self) -> Self {
+        self.cell.requirements = None;
         self
     }
 
@@ -147,8 +206,11 @@ impl<A> fmt::Debug for Column<A> {
     }
 }
 
-pub(super) struct Cell {
+pub(crate) struct Cell {
     pub name: AttributeName,
+    pub requirements: Option<Prop<Vec<AttributeName>>>,
+    #[cfg(feature = "database")]
+    pub aggregate: Option<Aggregate>,
     kind: String,
     label: Prop<String>,
     state: Option<Compute>,
@@ -158,21 +220,45 @@ pub(super) struct Cell {
 
 impl Cell {
     pub fn bound(&self) -> bool {
+        #[cfg(feature = "database")]
+        if self.related() {
+            return false;
+        }
         self.state.is_none()
     }
 
+    #[cfg(feature = "database")]
+    pub fn related(&self) -> bool {
+        self.aggregate.is_some() || self.state.is_none() && self.name.name.contains('.')
+    }
+
+    #[cfg(feature = "database")]
+    pub(super) fn set_aggregate(&mut self, aggregate: Aggregate) {
+        self.state = None;
+        self.aggregate = Some(aggregate);
+    }
+
     pub async fn label(&self, context: &Context) -> laravel::Result<String> {
-        Ok(non_empty(self.label.resolve(context).await?)
-            .unwrap_or_else(|| default_label(self.name.name)))
+        self.label.resolve(context).await
     }
 
     pub async fn render(
         &self,
         context: &Context,
         record: &Record<String>,
+        inputs: Option<&[AttributeName]>,
+        visible: Option<&BTreeSet<&str>>,
     ) -> laravel::Result<Node> {
         let mut state = if let Some(compute) = &self.state {
-            compute(context.clone(), record.clone()).await?
+            let mut record = record.clone();
+            if let Some(visible) = visible {
+                record.attributes.retain(|name, _| {
+                    visible.contains(name.as_str())
+                        || inputs
+                            .is_some_and(|inputs| inputs.iter().any(|input| input.name == name))
+                });
+            }
+            compute(context.clone(), record).await?
         } else {
             record
                 .attributes
@@ -180,6 +266,18 @@ impl Cell {
                 .cloned()
                 .unwrap_or_default()
         };
+        #[cfg(feature = "database")]
+        if self.kind == "text-column"
+            && self.bound()
+            && self.format.is_none()
+            && self.name.value_type.is_some_and(|kind| {
+                kind == TypeId::of::<Timestamp>() || kind == TypeId::of::<Option<Timestamp>>()
+            })
+            && let Some(value) = state.as_str()
+            && let Ok(timestamp) = value.parse::<Timestamp>()
+        {
+            state = Value::String(timestamp.strftime("%Y-%m-%d %H:%M:%S").to_string());
+        }
         if let Some(format) = &self.format {
             state = format(context.clone(), state).await?;
         }
@@ -209,7 +307,32 @@ impl Cell {
 #[macro_export]
 macro_rules! column_builders {
     ($type:ident) => {
+        $crate::column_aggregate_builders!($type);
         impl<A> $type<A> {
+            /// Selects extra readable fields for this calculation only.
+            #[must_use]
+            pub fn requires<Kind>(
+                mut self,
+                names: impl $crate::resources::IntoRequirements<Kind>,
+            ) -> Self {
+                self.column = self.column.requires(names);
+                self
+            }
+
+            /// Removes the calculation's extra inputs.
+            #[must_use]
+            pub fn without_requires(mut self) -> Self {
+                self.column = self.column.without_requires();
+                self
+            }
+
+            /// The attribute definition `from_attribute()` built the column from, or `None`
+            /// for a column built with a name.
+            #[must_use]
+            pub fn attribute_case(&self) -> Option<&$crate::Attribute> {
+                self.column.attribute_case()
+            }
+
             /// Overrides the column heading.
             #[must_use]
             pub fn label(mut self, label: impl Into<$crate::props::Prop<String>>) -> Self {

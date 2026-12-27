@@ -232,6 +232,21 @@ impl RuleShortcut {
         })
     }
 
+    /// A `required` shortcut for while `condition` holds, for which a value of only Unicode spaces
+    /// is blank too.
+    pub(super) fn required_when(condition: Prop<bool>) -> Self {
+        Self::new("required", Vec::new(), move |context, target| {
+            let condition = condition.clone();
+            async move {
+                Ok(if condition.resolve(&context).await? {
+                    vec![Rule::required(), Rule::custom(NotBlank(target))]
+                } else {
+                    Vec::new()
+                })
+            }
+        })
+    }
+
     /// A shortcut for a rule naming the field at `path`.
     #[must_use]
     pub fn field(name: &'static str, path: String, build: fn(String) -> Rule) -> Self {
@@ -301,11 +316,26 @@ impl RuleShortcut {
 
             async move {
                 Ok(if condition.resolve(&context).await? {
-                    vec![Rule::custom(Distinct { context, target })]
+                    vec![Rule::custom(Distinct {
+                        context,
+                        target,
+                        exact: false,
+                    })]
                 } else {
                     Vec::new()
                 })
             }
+        })
+    }
+
+    /// A `distinct` shortcut that compares exact values, so `1` and `01` differ.
+    pub(super) fn distinct_exact() -> Self {
+        Self::new(None, Vec::new(), |context, target| async move {
+            Ok(vec![Rule::custom(Distinct {
+                context,
+                target,
+                exact: true,
+            })])
         })
     }
 
@@ -704,10 +734,29 @@ pub(super) enum SiblingValues {
     Unchecked(Arc<Tree>),
 }
 
+/// Refuses text of only Unicode spaces, which laravel-rust's `required` rule accepts.
+struct NotBlank(Target);
+
+impl ValidationRule for NotBlank {
+    fn validate(&self, field: &RuleField<'_>) -> impl Future<Output = Result<(), RuleError>> {
+        let is_blank = crate::expression::blank(&field.value.map_or(Value::Null, json));
+
+        std::future::ready(if is_blank {
+            Err(field.reject(
+                self.0
+                    .message("required", "The :attribute field is required."),
+            ))
+        } else {
+            Ok(())
+        })
+    }
+}
+
 /// Requires a value that the same field in the parent repeater's other items doesn't hold.
 struct Distinct {
     context: Context,
     target: Target,
+    exact: bool,
 }
 
 impl ValidationRule for Distinct {
@@ -742,6 +791,9 @@ impl ValidationRule for Distinct {
         }
 
         let failure = match &value {
+            value if self.exact => siblings
+                .contains(value)
+                .then(|| self.target.message("distinct", DUPLICATE_MESSAGE)),
             Value::Bool(selected) => {
                 let sibling_selected = siblings.contains(&Value::Bool(true));
                 if *selected && sibling_selected {

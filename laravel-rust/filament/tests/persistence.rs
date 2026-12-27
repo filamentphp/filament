@@ -20,8 +20,8 @@ use std::sync::{Arc, Mutex};
 use filament::actions::Action;
 use filament::expression::state;
 use filament::forms::{
-    BoxFuture, Field, FieldBase, FieldName, Form, Repeater, ResolvedField, Select, SelectOption,
-    TextInput,
+    BoxFuture, Field, FieldBase, FieldName, Form, KeyValue, Repeater, ResolvedField, Select,
+    SelectOption, TextInput,
 };
 use filament::infolists::{RepeatableEntry, TextEntry};
 use filament::persistence::{ModelPersistence, Operation};
@@ -641,6 +641,54 @@ async fn refreshing_a_driver_compares_the_newly_displayed_attribute() -> laravel
 }
 
 #[laravel::test]
+async fn persistence_loads_and_saves_separate_attributes_with_the_same_name_in_form_slots() {
+    let selected = Arc::new(AtomicU64::new(0));
+    let app = common::configure([Panel::new("admin").pages([Page::new("settings").content([
+        Form::new("settings")
+            .subject(selected_article(&selected))
+            .persistence(
+                ModelPersistence::<Article>::new().authorize_using(|_, _| async { Ok(()) }),
+            )
+            .header(
+                TextInput::new("text")
+                    .attribute(Article::title)
+                    .required(true),
+            )
+            .footer(
+                TextInput::new("text")
+                    .attribute(Article::owner)
+                    .required(true),
+            ),
+    ])])])
+    .with_migrations(migrations())
+    .create();
+    app.scope(async || {
+        let article = Article::create()
+            .title("Original")
+            .owner("Editor")
+            .await
+            .expect("article");
+        selected.store(article.id, Ordering::SeqCst);
+        app.get(PAGE).await.assert_ok().assert_inertia().equals(
+            "page.schema.0.props.state",
+            json!({"header.text": "Original", "footer.text": "Editor"}),
+        );
+        app.post(METHODS)
+            .json(common::submit(
+                json!({"header.text": "Changed", "footer.text": "Publisher"}),
+            ))
+            .await
+            .assert_submitted();
+        let saved = Article::find_or_fail(article.id)
+            .await
+            .expect("saved article");
+        assert_eq!(saved.title, "Changed");
+        assert_eq!(saved.owner, "Publisher");
+    })
+    .await;
+}
+
+#[laravel::test]
 async fn persistence_loads_and_writes_fields_in_root_section_slots_and_related_fieldsets() {
     for fieldset in [false, true] {
         let selected = Arc::new(AtomicU64::new(0));
@@ -998,6 +1046,23 @@ async fn repeatable_entries_reject_owned_relationship_mappings_at_startup() {
         .await
         .expect_err("invalid display mapping");
     assert!(error.to_string().contains("persistence mappings"));
+}
+
+#[laravel::test]
+async fn a_key_value_field_rejects_a_relationship_at_startup() {
+    let error = common::configure([Panel::new("admin").pages([Page::new("settings").content([
+        Form::new("settings").schema([KeyValue::new("notes").relationship(Article::notes)]),
+    ])])])
+    .create()
+    .boot()
+    .await
+    .expect_err("booting fails")
+    .to_string();
+
+    assert!(
+        error.contains("it has relationship(), which it doesn't support"),
+        "{error}"
+    );
 }
 
 #[laravel::test]

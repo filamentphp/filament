@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\User;
 use Filament\Page;
 use Filament\Panel;
 use Illuminate\Support\Facades\Vite;
@@ -151,4 +152,30 @@ it('previews the submitted email unless preparing another invitation', function 
         'component' => 'shortcuts.tools.review', 'method' => 'prepareSurface',
         'arguments' => ['surface' => 'modal', 'mount' => $response->json('result.replacement.arguments')],
     ])->assertOk()->assertJsonPath('result.schema.0.props.content', 'Prepared for ' . $email);
+});
+
+it('applies a product correction with a decimal price and zero stock', function (): void {
+    $correct = function (string $component, string $surface, string $form, array $mount, ?array $state = null): void {
+        $opened = $this->postJson('/admin/products', [
+            'component' => $component, 'method' => 'prepareSurface',
+            'arguments' => ['surface' => $surface, 'mount' => (object) $mount],
+        ])->assertOk()->json('result.schema.0.props');
+
+        $this->postJson('/admin/products', [
+            'component' => $component, 'method' => 'applySurface',
+            'arguments' => ['surface' => $surface, 'key' => $surface, 'mount' => (object) $mount, 'request' => [
+                'component' => $form, 'method' => 'submit', 'state' => $state ?? $opened['state'],
+                'arguments' => (object) [], 'editBaseline' => $opened['editBaseline'],
+            ]],
+        ])->assertOk()->assertJsonMissingPath('result.errors');
+    };
+
+    $this->actingAs(User::where('email', 'colleague@example.com')->sole());
+    $correct('product.correct', 'modal', 'form', [], ['price' => 0.01, 'stock' => 0]);
+    $this->assertDatabaseHas('products', ['name' => 'Oak desk lamp', 'price' => 89, 'stock' => 24]);
+
+    $this->actingAs(User::where('email', 'admin@example.com')->sole());
+    $source = data_get($this->get('/admin/products')->assertOk()->viewData('page'), 'props.page.schema.0.schema.3.props.sources.0');
+    $correct('product.timeline', 'applyApproval', 'approval', ['id' => $source['entries'][0]['id']]);
+    $this->assertDatabaseHas('products', ['name' => 'Oak desk lamp', 'price' => 0.01, 'stock' => 0]);
 });

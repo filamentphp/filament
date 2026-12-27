@@ -2,6 +2,7 @@ use filament::actions::{Action, ActionGroup};
 use filament::expression::{state, when};
 use filament::forms::{Form, Repeater, TextInput};
 use filament::infolists::TextEntry;
+use filament::notifications::Notification;
 use filament::schemas::{
     Breakpoint, Button, Component, Dropdown, DropdownPlacement, Method, Modal, Section, Text,
 };
@@ -20,6 +21,37 @@ struct Rename {
 #[derive(Deserialize)]
 struct Recipient {
     email: String,
+}
+
+pub(super) fn notifications() -> Page {
+    Page::new("notifications").content([Action::new("publish")
+        .success_notification_title("Old")
+        .success_notification(
+            Notification::new()
+                .id("post")
+                .title("Published")
+                .body(filament::HtmlString::new("<strong>Ready</strong>"))
+                .info()
+                .persistent(true),
+        )
+        .failure_notification(Notification::new().title("Old"))
+        .failure_notification_title("Failed")
+        .action(Method::write(|context, _: IgnoredAny| async move {
+            Notification::new()
+                .id("first")
+                .title("Saved")
+                .success()
+                .send(context.request())?;
+            Notification::new()
+                .id("second")
+                .title("Check")
+                .warning()
+                .icon("heroicon-bell")
+                .icon_color(Color::Primary)
+                .color(Color::Info)
+                .send(context.request())?;
+            Ok(true)
+        }))])
 }
 
 pub(super) fn outcomes() -> Page {

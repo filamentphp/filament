@@ -238,6 +238,8 @@ filament.NewUpload("documents").
 
 Leave the disk's `URL` empty, block public access to the bucket and configure CORS for your application's origin and `PUT`. Filament still reads each file to check it.
 
+Direct uploads, including chunks, use the temporary disk's server-side encryption and storage class. Allow `x-amz-server-side-encryption*` and `x-amz-storage-class` in your CORS policy if you configure these settings. If you use AWS KMS, grant the application `kms:GenerateDataKey` and `kms:Decrypt` on the key.
+
 ## Uploading in chunks
 
 Use `ChunkSize()` with direct S3 uploads to send larger files in parts. It's in kilobytes, from 5120 to 5242880, below `MaxSize()` and with at most 1,000 parts:

@@ -12,24 +12,39 @@ import (
 // Page is a page of a panel, served at the panel's path followed by its slug,
 // such as /admin/settings.
 type Page struct {
-	slug                 string
-	title                string
-	simple               bool
-	heading              string
-	subheading           string
+	pageNavigation
+	slug          string
+	resource      ResourceReader
+	resourcePage  bool
+	name          string
+	listRecords   bool
+	header        *Schema
+	headerActions *Schema
+	title         string
+	simple        bool
+	isLogin       bool
+	heading       string
+	subheading    string
+	content       *Schema
+	embedded      bool
+
+	errorNotifications errorNotifications
+}
+
+type pageNavigation struct {
 	navigationLabel      string
 	navigationIcon       string
 	activeNavigationIcon string
 	navigationSort       int
+	navigationSortSet    bool
 	navigationGroup      string
 	hiddenFromNavigation bool
-	content              *Schema
 }
 
 // NewPage returns a page with this slug. Its title is the slug as a headline,
 // such as "Site Settings" for site-settings, until [Page.Title] sets one.
 func NewPage(slug string) *Page {
-	return &Page{slug: slug, navigationSort: -1}
+	return &Page{slug: slug, pageNavigation: pageNavigation{navigationSort: -1}}
 }
 
 // NewSimplePage returns a page without the panel navigation or page header.
@@ -63,6 +78,23 @@ func (p *Page) Subheading(subheading string) *Page {
 	return p
 }
 
+// Header replaces the heading, subheading and header actions with a schema.
+func (p *Page) Header[V fixedSchemaContent](components V) *Page {
+	p.header = fixedSchema(components)
+
+	return p
+}
+
+// HeaderActions places actions and groups beside the heading.
+func (p *Page) HeaderActions(actions ...ActionGroupItem) *Page {
+	p.headerActions = NewSchema()
+	for _, action := range actions {
+		p.headerActions.components = append(p.headerActions.components, action)
+	}
+
+	return p
+}
+
 // NavigationLabel sets the label of the page's item in the panel's
 // navigation.
 func (p *Page) NavigationLabel(label string) *Page {
@@ -92,6 +124,15 @@ func (p *Page) ActiveNavigationIcon(icon string) *Page {
 // as -1. Pages with the same number keep their order in [Panel.Pages].
 func (p *Page) NavigationSort(sort int) *Page {
 	p.navigationSort = sort
+	p.navigationSortSet = true
+
+	return p
+}
+
+// WithoutNavigationSort restores the resource's sort, or -1 for an ordinary page.
+func (p *Page) WithoutNavigationSort() *Page {
+	p.navigationSort = -1
+	p.navigationSortSet = false
 
 	return p
 }
@@ -135,17 +176,38 @@ func (p *Page) displayTitle() string {
 }
 
 type pageProps struct {
-	Title        string       `json:"title"`
-	Simple       bool         `json:"simple,omitzero"`
-	Heading      string       `json:"heading"`
-	Subheading   string       `json:"subheading,omitempty"`
-	MethodsURL   string       `json:"methodsUrl"`
-	Schema       []wireNode   `json:"schema"`
-	SchemaLayout schemaLayout `json:"schemaLayout,omitzero"`
+	Title         string       `json:"title"`
+	Simple        bool         `json:"simple,omitzero"`
+	Heading       string       `json:"heading"`
+	Subheading    string       `json:"subheading,omitempty"`
+	Header        []wireNode   `json:"header,omitempty"`
+	HeaderLayout  schemaLayout `json:"headerLayout,omitzero"`
+	HeaderActions []wireNode   `json:"headerActions,omitempty"`
+	MethodsURL    string       `json:"methodsUrl"`
+	Schema        []wireNode   `json:"schema"`
+	SchemaLayout  schemaLayout `json:"schemaLayout,omitzero"`
+
+	ErrorNotifications map[string]errorNotification `json:"errorNotifications,omitempty"`
+}
+
+func (p *Page) pageSchema() *Schema {
+	header, key := p.header, "header"
+	if len(header.children()) == 0 {
+		header, key = p.headerActions, "headerActions"
+	}
+	if p.simple || len(header.children()) == 0 {
+		return p.content
+	}
+
+	// Append the keyed container so the content keeps its positions and keys.
+	schema := p.content.snapshot()
+	schema.components = append(schema.components, NewFlex(header).Key(key))
+
+	return schema
 }
 
 func (p *Page) tree(ctx context.Context, state *FormState) (*tree, error) {
-	return resolveTree(p.content, nil, resolveMode{live: true, page: true, ctx: ctx, state: state})
+	return resolveTree(p.pageSchema(), nil, resolveMode{live: true, page: true, ctx: ctx, state: state})
 }
 
 func (p *Page) props(ctx context.Context, url string) (pageProps, error) {
@@ -155,9 +217,12 @@ func (p *Page) props(ctx context.Context, url string) (pageProps, error) {
 		return pageProps{}, err
 	}
 	schema, err := resolved.renderRoots(ctx, state)
+	if err != nil {
+		return pageProps{}, err
+	}
 	title := p.displayTitle()
 
-	return pageProps{
+	props := pageProps{
 		Title:        title,
 		Simple:       p.simple,
 		Heading:      cmp.Or(p.heading, title),
@@ -165,7 +230,18 @@ func (p *Page) props(ctx context.Context, url string) (pageProps, error) {
 		MethodsURL:   url,
 		Schema:       schema,
 		SchemaLayout: p.content.wireLayout(),
-	}, err
+	}
+	if len(schema) > len(p.content.children()) {
+		header := schema[len(schema)-1]
+		props.Schema = schema[:len(schema)-1]
+		if header.Key == "header" {
+			props.Header, props.HeaderLayout = header.Schema, header.SchemaLayout
+		} else {
+			props.HeaderActions = header.Schema
+		}
+	}
+
+	return props, nil
 }
 
 func (p *Page) submitForm(ctx context.Context, key string, input map[string]any) error {
@@ -190,6 +266,13 @@ func (p *Page) submitForm(ctx context.Context, key string, input map[string]any)
 	if !usable {
 		return web.Errorf(http.StatusNotFound, "Not found")
 	}
+	if p.isLogin && !form.throttlesSubmission {
+		r := memoOf(ctx).request
+		email, _ := input["email"].(string)
+		if err := throttleAccount(r, "filament.auth.login|"+r.IPNetwork()+"|"+strings.ToLower(email), 6); err != nil {
+			return err
+		}
+	}
 
 	return form.submitOnce(ctx, key, input)
 }
@@ -197,14 +280,18 @@ func (p *Page) submitForm(ctx context.Context, key string, input map[string]any)
 // methodResponse is what a component's method sends back, as
 // `MethodResponse` in `ui/core/contract.ts` types it.
 type methodResponse struct {
-	Outcome      string                     `json:"outcome,omitempty"`
-	Message      string                     `json:"message,omitempty"`
-	Replacement  *actionReplacement         `json:"replacement,omitempty"`
-	Surfaces     map[string]modalDefinition `json:"surfaces,omitempty"`
-	Completion   *completion                `json:"completion,omitempty"`
-	Result       any                        `json:"result"`
-	State        map[string]any             `json:"state,omitzero"`
-	EditBaseline string                     `json:"editBaseline,omitempty"`
+	SavedWithoutReload bool                       `json:"savedWithoutReload,omitzero"`
+	Notifications      []popup                    `json:"notifications,omitempty"`
+	Outcome            string                     `json:"outcome,omitempty"`
+	RequestID          string                     `json:"requestId,omitempty"`
+	Message            string                     `json:"message,omitempty"`
+	ActionSuccess      *actionSuccess             `json:"actionSuccess,omitempty"`
+	Replacement        *actionReplacement         `json:"replacement,omitempty"`
+	Surfaces           map[string]modalDefinition `json:"surfaces,omitempty"`
+	Completion         *completion                `json:"completion,omitempty"`
+	Result             any                        `json:"result"`
+	State              map[string]any             `json:"state,omitzero"`
+	EditBaseline       string                     `json:"editBaseline,omitempty"`
 	*submissionErrors
 	Conflict  *editConflict       `json:"conflict,omitempty"`
 	Submitted *submittedForm      `json:"submitted,omitempty"`
@@ -222,6 +309,7 @@ func (r *methodResponse) setResult(result any, method string) {
 	case actionResult:
 		r.Result, r.Replacement = value.result, value.replacement
 	case actionOutcome:
+		r.RequestID = value.requestID
 		r.Outcome, r.Message, r.submissionErrors = value.outcome, value.message, value.errors
 	case *submissionErrors:
 		r.submissionErrors = value
@@ -288,11 +376,20 @@ func (t *tree) requestOwner(component, form string) int {
 // its Result. ok is false when the page has no such component or method, or
 // the component is hidden.
 func (p *Page) call(ctx context.Context, request *methodRequest) (response methodResponse, ok bool, err error) {
+	if p.embedded {
+		switch request.Method {
+		case "action", "prepareSurface", "readSurface", "surface", "applySurface":
+			return response, true, web.Errorf(http.StatusForbidden, "Forbidden")
+		}
+	}
 	resolved, err := p.tree(ctx, NewFormState(nil))
 	if err != nil {
 		return response, true, err
 	}
 
+	if request.Method == "filament:presence" {
+		return resolved.callPresence(ctx, request)
+	}
 	if request.Method == "filament:authorizeRealtime" || request.Method == "filament:refreshSubject" {
 		return resolved.callRealtime(ctx, request)
 	}
@@ -306,10 +403,13 @@ func (t *tree) dispatch(ctx context.Context, request *methodRequest, surface *su
 	form := ""
 	if request.Form != nil {
 		form = *request.Form
-		// A removed page target must not move its batch into a same-prefix form.
-		if request.Method == "filament:refresh" && form == "" {
+		// A removed page target must not move a read into a same-prefix form.
+		if (request.Method == "filament:refresh" || request.Method == "filament:load") && form == "" {
 			if surface != nil && surface.applying {
 				return response, true, errForbiddenSurface()
+			}
+			if request.Method == "filament:load" {
+				return t.load(ctx, request.Component, request.Arguments, NewFormState(nil))
 			}
 
 			return t.callPolling(ctx, request, NewFormState(nil))
@@ -320,6 +420,10 @@ func (t *tree) dispatch(ctx context.Context, request *methodRequest, surface *su
 	if index < 0 {
 		if _, batch := request.Arguments["components"]; batch && request.Method == "filament:refresh" && form == "" && (surface == nil || !surface.applying) {
 			return t.callPolling(ctx, request, NewFormState(nil))
+		}
+		// Entries inside display items resolve with their rows.
+		if request.Method == "filament:load" && form == "" && (surface == nil || !surface.applying) {
+			return t.load(ctx, request.Component, request.Arguments, NewFormState(nil))
 		}
 
 		return response, false, nil
@@ -351,6 +455,9 @@ func (t *tree) dispatch(ctx context.Context, request *methodRequest, surface *su
 	if surface != nil && surface.applying {
 		return response, true, errForbiddenSurface()
 	}
+	if request.Method == "filament:load" {
+		return t.load(ctx, request.Component, request.Arguments, NewFormState(nil))
+	}
 	if request.Method == "filament:refresh" {
 		return t.callPolling(ctx, request, NewFormState(nil))
 	}
@@ -361,9 +468,13 @@ func (t *tree) dispatch(ctx context.Context, request *methodRequest, surface *su
 	}
 
 	if usable, _, err := t.usable(ctx, index, NewFormState(nil), method.writes || method.isolated); !usable {
+		if action, ok := entry.component.(actionComponent); err == nil && ok && request.Method == "action" && method.writes && action.pageSubject() != nil && (entry.subject == nil || entry.subject.instance == nil) {
+			return methodResponse{Outcome: "failure", Message: missingActionRecord}, true, nil
+		}
+
 		return response, err != nil, err
 	}
-	if surface != nil && surface.readOnly && (method.writes || method.isolated) {
+	if request.readOnly && (method.writes || method.isolated) {
 		return response, true, errForbiddenSurface()
 	}
 

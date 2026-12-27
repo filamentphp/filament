@@ -1,0 +1,13 @@
+{
+    "description": "A guest cannot see a page discussion or use its methods, even through a message link.",
+    "steps": [
+        {
+            "request": { "method": "POST", "path": "/admin/discussions", "json": { "component": "timeline", "method": "getTimeline", "arguments": { "focus": { "source": "discussion", "id": "1" } } } },
+            "response": { "status": 200, "json": { "$etc": true, "result": { "sources": [] } } }
+        },
+        {
+            "request": { "method": "POST", "path": "/admin/discussions", "json": { "component": "timeline", "method": "discussion:post", "arguments": { "scope": "forged", "body": "Hello" } } },
+            "response": { "status": 404 }
+        }
+    ]
+}

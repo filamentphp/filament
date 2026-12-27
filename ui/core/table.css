@@ -14,6 +14,12 @@
     outline: var(--fi-border-width) solid var(--fi-surface-ring-color);
     box-shadow: var(--fi-surface-shadow);
 
+    & > .fi-sc-refresh-notice {
+        @apply px-fi-section py-fi-action;
+
+        border-block-end: var(--fi-border-width) solid var(--fi-divider-color);
+    }
+
     & > .fi-ta-header-toolbar,
     & > .fi-pagination {
         @apply gap-fi-action px-fi-section py-fi-action flex min-w-0 flex-wrap items-center;
@@ -59,14 +65,10 @@
         }
     }
 
-    & > .fi-ta-error {
-        @apply px-fi-section py-fi-field text-fi-danger;
-    }
-
     & > .fi-ta-content-ctn {
         @apply min-w-0 overflow-x-auto;
 
-        &:not(.fi-ta-header-toolbar ~ *, .fi-ta-error ~ *) {
+        &:not(.fi-ta-header-toolbar ~ *) {
             border-start-start-radius: inherit;
             border-start-end-radius: inherit;
         }
@@ -110,6 +112,10 @@
     outline: var(--fi-border-width) solid var(--fi-surface-ring-color);
     box-shadow: var(--fi-overlay-shadow);
     transition: opacity var(--fi-motion-duration) var(--fi-motion-easing);
+
+    &:has(.fi-fo-rule-builder) {
+        @apply w-xl;
+    }
 
     &[data-starting-style],
     &[data-ending-style] {
@@ -262,6 +268,28 @@ button.fi-ta-col,
         font-weight: var(--font-weight-medium, 500);
     }
 
+    &.fi-simple {
+        & .fi-pagination-previous-btn {
+            @apply justify-self-start;
+        }
+
+        & .fi-pagination-records-per-page-select-ctn {
+            @apply col-start-2 mx-auto;
+        }
+
+        & .fi-pagination-next-btn {
+            @apply col-start-3 ms-auto justify-self-end;
+        }
+    }
+
+    &.fi-simple .fi-btn .fi-icon,
+    & .fi-pagination-item-btn .fi-icon {
+        &:dir(rtl),
+        [dir='rtl'] & {
+            transform: scaleX(-1);
+        }
+    }
+
     & .fi-select-input-ctn {
         @apply min-w-16;
     }
@@ -310,10 +338,6 @@ button.fi-ta-col,
 
         & .fi-icon {
             @apply text-fi-muted;
-
-            &:dir(rtl) {
-                transform: scaleX(-1);
-            }
         }
 
         &:hover:not(:disabled, [aria-disabled='true'], [data-current]) {
@@ -372,6 +396,7 @@ button.fi-ta-col,
 }
 
 @container fi-table (width < 40rem) {
+    .fi-ta-ctn > .fi-sc-refresh-notice,
     .fi-ta-ctn > .fi-ta-header-toolbar,
     .fi-ta-ctn > .fi-pagination {
         @apply px-fi-group;

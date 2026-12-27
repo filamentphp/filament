@@ -6,6 +6,7 @@ use Filament\Auth\Notifications\ResetPassword;
 use Filament\Auth\Pages\AuthFormPage;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\TextInput;
+use Filament\Notifications\Notification as FilamentNotification;
 use Illuminate\Auth\Events\PasswordResetLinkSent;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Auth\CanResetPassword;
@@ -57,7 +58,11 @@ class RequestPasswordReset extends AuthFormPage
             });
         }, config()->integer('auth.timebox_duration', 200_000));
 
-        $this->flashStatus('If your account exists, we’ve emailed you a password reset link.');
+        FilamentNotification::make()
+            ->title('We have emailed your password reset link.')
+            ->body("If your account doesn't exist, you will not receive the email.")
+            ->success()
+            ->send();
     }
 
     protected function getEmailFormComponent(): TextInput

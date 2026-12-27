@@ -2,14 +2,14 @@
 
 #[cfg(feature = "database")]
 mod email_change;
-mod pages;
+pub(super) mod pages;
 mod verification;
 
 use std::fmt::{self, Write as _};
 use std::sync::{Arc, OnceLock};
 
 use laravel::OrAbort;
-use laravel::auth::{Auth, Authenticatable, MustVerifyEmail};
+use laravel::auth::{Auth, Authenticatable, MustVerifyEmail, TwoFactorRequired};
 use laravel::axum::http::request::Parts;
 use laravel::http::{IntoResponse, Middleware, MiddlewareGroup, Next, Redirect, Request, Response};
 use laravel::inertia;
@@ -22,7 +22,7 @@ use sha2::{Digest, Sha256};
 
 #[cfg(feature = "database")]
 pub use self::email_change::{EmailChangeVerified, NoticeOfEmailChangeRequest, VerifyEmailChange};
-use self::pages::{AccountRequest, EmailInput, Pages};
+use self::pages::{AccountRequest, Pages};
 pub use self::pages::{
     AuthPage, LoginFields, RegistrationFields, RequestPasswordResetFields, ResetPasswordFields,
 };
@@ -31,8 +31,10 @@ pub use self::pages::{ProfileColumns, ProfileFields};
 use self::verification::Verification;
 pub(super) use self::verification::VerificationPanels;
 pub use self::verification::verify_email;
-use super::{Panel, Settings, dispatch, is_json, method_middleware, validation_redirect};
+use super::{Host, Panel, Settings, dispatch, is_json, method_middleware, validation_redirect};
 use crate::actions::Action;
+#[cfg(feature = "database")]
+use crate::collaboration::audience::{self, Participant};
 use crate::forms::Form;
 use crate::props::Prop;
 use crate::{Color, Context, Page, Schema};
@@ -53,6 +55,12 @@ pub trait PanelAccess<User>: Send + Sync + 'static {
     fn disabled(&self) -> bool {
         false
     }
+
+    /// The fixed decision, or `None` for a predicate.
+    #[doc(hidden)]
+    fn fixed(&self) -> Option<bool> {
+        None
+    }
 }
 
 impl<User> PanelAccess<User> for bool {
@@ -62,6 +70,10 @@ impl<User> PanelAccess<User> for bool {
 
     fn disabled(&self) -> bool {
         !self
+    }
+
+    fn fixed(&self) -> Option<bool> {
+        Some(*self)
     }
 }
 
@@ -161,7 +173,9 @@ pub(super) struct Accounts<User> {
     pub(super) verification: Option<Verification<User>>,
     pub(super) revealable_passwords: Prop<bool>,
     logout_action: Arc<dyn Fn(Action) -> Action + Send + Sync>,
-    requires_verification: Arc<dyn PanelAccess<User>>,
+    pub(super) requires_verification: Arc<dyn PanelAccess<User>>,
+    #[cfg(feature = "database")]
+    pub(super) find_user: super::inspection::FindUser,
     registration: Option<Arc<dyn Fn(Form) -> Form + Send + Sync>>,
     profile: Option<Profile<User>>,
     profile_action: Option<Arc<dyn Fn(Action) -> Action + Send + Sync>>,
@@ -189,6 +203,8 @@ impl<User> Accounts<User> {
             },
             verification: None,
             requires_verification: Arc::new(false),
+            #[cfg(feature = "database")]
+            find_user: |id| Box::pin(super::inspection::find_user::<User>(id)),
             revealable_passwords: true.into(),
             logout_action: Arc::new(|action| action),
             registration: None,
@@ -309,6 +325,13 @@ impl<User: Authenticatable> PanelAuth<User> {
     }
 
     fn redirect(&self, request: &Request, user: &User) -> laravel::Result<Redirect> {
+        if request.uri().path() == self.panel.route(LOGIN)
+            && let Some(link) = request
+                .session()?
+                .pull::<String>(&self.session_key("verification"))
+        {
+            return Ok(Redirect::to(link));
+        }
         if self.accounts.needs_verification(user) {
             return Ok(Redirect::to(self.panel.route(PROMPT)));
         }
@@ -354,22 +377,25 @@ impl<User: Authenticatable> PanelAuth<User> {
             parts,
         });
         let context = Context::new(request, Arc::clone(&self.panel));
-        if let Some(response) = dispatch(page, &context, Some("form")).await? {
-            return Ok(response);
+        let request = context.request();
+        match dispatch(page, &context, Host::Page(Some("form"))).await {
+            Ok(Some(response)) => return Ok(response),
+            Ok(None) => {}
+            Err(error) => {
+                if slug == LOGIN && error.downcast_ref::<TwoFactorRequired>().is_some() {
+                    // Resume the panel's own redirect after the application's challenge.
+                    request
+                        .session()?
+                        .put("url.intended", self.panel.route(LOGIN));
+                }
+                return Err(error);
+            }
         }
 
-        let request = context.request();
         if matches!(slug, LOGIN | REGISTER)
             && let Some(user) = request.user::<User>().await?
         {
             self.accounts.authorize(&user)?;
-            if slug == LOGIN
-                && let Some(link) = request
-                    .session()?
-                    .pull::<String>(&self.session_key("verification"))
-            {
-                return Ok(Redirect::to(link).into_response());
-            }
             return Ok(self.redirect(request, &user)?.into_response());
         }
 
@@ -380,8 +406,11 @@ impl<User: Authenticatable> PanelAuth<User> {
     }
 }
 
+#[derive(Clone)]
+pub(crate) struct PanelUser<User>(pub(crate) User);
+
 impl<User: Authenticatable> Middleware for PanelAuth<User> {
-    async fn handle(&self, request: Request, next: Next) -> laravel::Result<Response> {
+    async fn handle(&self, mut request: Request, next: Next) -> laravel::Result<Response> {
         let Some(user) = request.user::<User>().await? else {
             return Ok(self
                 .redirect_guest(&request, Some("intended"))?
@@ -395,8 +424,25 @@ impl<User: Authenticatable> Middleware for PanelAuth<User> {
             self.remember(&request, "intended")?;
             return Ok(Redirect::to(self.panel.route(PROMPT)).into_response());
         }
+        #[cfg(feature = "database")]
+        crate::database_notifications::identify(&mut request, &user, &self.panel)?;
+        #[cfg(feature = "database")]
+        request
+            .extensions_mut()
+            .insert(Participant(audience::identify(&user)?));
+        #[cfg(feature = "database")]
+        crate::history::identify(&mut request, &user);
+        request.extensions_mut().insert(PanelUser(user));
+        request.extensions_mut().insert(Arc::clone(&self.accounts));
         Ok(next.run(request).await)
     }
+}
+
+#[cfg(feature = "database")]
+pub(crate) fn allows_participant<User: Authenticatable>(request: &Request, user: &User) -> bool {
+    request
+        .extension::<Arc<Accounts<User>>>()
+        .is_some_and(|accounts| accounts.allows(user) && !accounts.needs_verification(user))
 }
 
 #[cfg(feature = "database")]
@@ -468,7 +514,7 @@ struct AccountPost<User> {
     slug: String,
 }
 
-fn digest(value: impl AsRef<[u8]>) -> String {
+pub(crate) fn digest(value: impl AsRef<[u8]>) -> String {
     let mut digest = String::with_capacity(64);
     for byte in Sha256::digest(value) {
         write!(digest, "{byte:02x}").expect("writing to a string");
@@ -476,16 +522,40 @@ fn digest(value: impl AsRef<[u8]>) -> String {
     digest
 }
 
+pub(crate) async fn throttle_custom_login(
+    request: &Request,
+    input: &Map<String, Value>,
+) -> laravel::Result<()> {
+    let email = input
+        .get("email")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let key = format!(
+        "filament:auth:login:{}:{}",
+        request.ip_network(),
+        digest(email.to_lowercase())
+    );
+    throttle(request, &key, Limit::per_minute(6)).await
+}
+
+async fn throttle(request: &Request, key: &str, limit: Limit) -> laravel::Result<()> {
+    if let Err(error) = rate_limit::attempt(key, limit).await? {
+        if request.header("x-inertia").is_some() {
+            return Err(InvalidInput::new()
+                .with(
+                    "rateLimit",
+                    "Too many attempts. Please try again in a minute.",
+                )
+                .into());
+        }
+        return Err(error.into());
+    }
+    Ok(())
+}
+
 impl<User: Authenticatable> Middleware for AccountPost<User> {
     async fn handle(&self, mut request: Request, next: Next) -> laravel::Result<Response> {
-        let mut key = format!("filament:auth:{}:{}", self.slug, request.ip());
-        if self.slug == LOGIN {
-            request.load_input().await?;
-            if let Ok(input) = request.parse::<EmailInput>() {
-                key.push(':');
-                key.push_str(&digest(input.email.to_lowercase()));
-            }
-        }
+        let key = format!("filament:auth:{}:{}", self.slug, request.ip_network());
         let attempt = if self.slug == PROFILE {
             let user = request.user::<User>().await?.or_abort(401)?;
             #[cfg(feature = "database")]
@@ -495,37 +565,24 @@ impl<User: Authenticatable> Middleware for AccountPost<User> {
                 (PROFILE, user.auth_id()),
                 403,
             )?;
-            // Match `dispatch`: uploads and component methods aren't profile saves.
-            if request.headers().contains_key("x-filament-upload") {
+            if is_component_request(&mut request).await? {
                 return Ok(next.run(request).await);
-            }
-            if !request.headers().contains_key("x-filament-form") && is_json(&request) {
-                request.load_input().await?;
-                let input: Map<String, Value> = request.parse()?;
-                if input.contains_key("component") && input.contains_key("method") {
-                    return Ok(next.run(request).await);
-                }
             }
             let account = digest(serde_json::to_vec(&user.auth_id())?);
             let limit = Limit::per_minute(5);
             let account_key = format!("filament:auth:profile:account:{account}");
-            match rate_limit::attempt(&account_key, limit).await? {
-                Ok(_) => rate_limit::attempt(&key, limit).await?,
+            match throttle(&request, &account_key, limit).await {
+                Ok(()) => throttle(&request, &key, limit).await,
                 Err(error) => Err(error),
             }
+        } else if self.slug == LOGIN && !is_component_request(&mut request).await? {
+            // The resolved form determines whether Laravel throttles the login.
+            Ok(())
         } else {
-            rate_limit::attempt(&key, Limit::per_minute(6)).await?
+            throttle(&request, &key, Limit::per_minute(6)).await
         };
         if let Err(error) = attempt {
-            if request.header("x-inertia").is_some() {
-                let invalid = InvalidInput::new().with(
-                    "rateLimit",
-                    "Too many attempts. Please try again in a minute.",
-                );
-                return validation_redirect(&request, invalid.into())
-                    .map(IntoResponse::into_response);
-            }
-            return Err(error.into());
+            return validation_redirect(&request, error).map(IntoResponse::into_response);
         }
 
         // Check access before the upload middleware resolves any components.
@@ -541,6 +598,19 @@ impl<User: Authenticatable> Middleware for AccountPost<User> {
         }
         Ok(next.run(request).await)
     }
+}
+
+// Match `dispatch`: uploads and component methods aren't direct submissions.
+async fn is_component_request(request: &mut Request) -> laravel::Result<bool> {
+    if request.headers().contains_key("x-filament-upload") {
+        return Ok(true);
+    }
+    if request.headers().contains_key("x-filament-form") || !is_json(request) {
+        return Ok(false);
+    }
+    request.load_input().await?;
+    let input: Map<String, Value> = request.parse()?;
+    Ok(input.contains_key("component") && input.contains_key("method"))
 }
 
 #[laravel::query]

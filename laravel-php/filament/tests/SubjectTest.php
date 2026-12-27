@@ -19,7 +19,9 @@ use Illuminate\Validation\ValidationException;
 
 class BoundArticle
 {
-    public function __construct(public string $title) {}
+    public function __construct(
+        public string $title,
+    ) {}
 }
 
 it('keeps passive subjects server-only and isolates overrides and form boundaries', function (): void {

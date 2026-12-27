@@ -23,7 +23,7 @@ func (u *Upload) startMultipart(ctx *Context, scope string, size int64) (*web.Re
 	if size <= u.chunkBytes() {
 		return web.Abort(http.StatusUnprocessableEntity), nil
 	}
-	client, bucket, err := u.multipartClient(ctx)
+	client, disk, err := u.multipartClient(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -33,9 +33,18 @@ func (u *Upload) startMultipart(ctx *Context, scope string, size int64) (*web.Re
 		contentType = u.accepted[0]
 	}
 	key := temporaryDirectory + "/" + rand.Text()
-	started, err := client.CreateMultipartUpload(ctx, &s3.CreateMultipartUploadInput{
-		Bucket: bucket, Key: &key, ContentType: &contentType,
-	})
+	input := &s3.CreateMultipartUploadInput{
+		Bucket: &disk.Bucket, Key: &key, ContentType: &contentType,
+		ServerSideEncryption: types.ServerSideEncryption(disk.ServerSideEncryption),
+		StorageClass:         types.StorageClass(disk.StorageClass),
+	}
+	if disk.KMSKeyID != "" {
+		input.SSEKMSKeyId = &disk.KMSKeyID
+	}
+	if disk.BucketKeyEnabled {
+		input.BucketKeyEnabled = aws.Bool(true)
+	}
+	started, err := client.CreateMultipartUpload(ctx, input)
 	if err != nil {
 		return nil, err
 	}
@@ -68,10 +77,11 @@ func (u *Upload) multipart(ctx *Context) (*web.Response, error) {
 	if !ok || ticket.UploadID == "" || ticket.ChunkBytes != u.chunkBytes() {
 		return web.Abort(http.StatusNotFound), nil
 	}
-	client, bucket, err := u.multipartClient(ctx)
+	client, disk, err := u.multipartClient(ctx)
 	if err != nil {
 		return nil, err
 	}
+	bucket := &disk.Bucket
 
 	switch ctx.Request().Header.Get("X-Filament-Upload") {
 	case "sign-part":
@@ -171,7 +181,7 @@ func multipartErrorCode(err error) string {
 	return ""
 }
 
-func (u *Upload) multipartClient(ctx *Context) (*s3.Client, *string, error) {
+func (u *Upload) multipartClient(ctx *Context) (*s3.Client, *config.S3Disk, error) {
 	disk := config.From(ctx).Filesystems.Disks[u.temporaryDisk].(config.S3Disk)
 	options := []func(*awsconfig.LoadOptions) error{
 		awsconfig.WithRegion(disk.Region), awsconfig.WithDefaultRegion("us-east-1"),
@@ -196,5 +206,5 @@ func (u *Upload) multipartClient(ctx *Context) (*s3.Client, *string, error) {
 		}
 	})
 
-	return client, &disk.Bucket, nil
+	return client, &disk, nil
 }

@@ -22,7 +22,7 @@ use super::{Accounts, LOGIN, Panel, ResolvedPages, Settings};
 use crate::actions::Action;
 use crate::forms::{Form, TextInput};
 use crate::props::Prop;
-use crate::schemas::{Center, Component, Section, SimpleHeader, Text};
+use crate::schemas::{Center, Component, Section, SimpleHeader};
 use crate::{Context, Page, Schema, Width};
 pub use login::LoginFields;
 #[cfg(feature = "database")]
@@ -31,7 +31,7 @@ pub use registration::RegistrationFields;
 pub use request_password_reset::RequestPasswordResetFields;
 pub use reset_password::ResetPasswordFields;
 
-type Content<Body> = dyn Fn(SimpleHeader, Body, Text) -> Schema + Send + Sync;
+type Content<Body> = dyn Fn(SimpleHeader, Body) -> Schema + Send + Sync;
 
 /// The content of an account page. To replace registration or profile updates with `submit_using()`,
 /// remove its model mapping with `without_persistence()` first.
@@ -43,13 +43,13 @@ pub struct AuthPage<Fields, Body = Form> {
     submit_action_label: Option<Prop<String>>,
     form_content_component: Arc<dyn Fn(Form) -> Form + Send + Sync>,
     content: Option<Arc<Content<Body>>>,
-    simple: bool,
+    pub(in crate::panel) simple: bool,
     #[cfg(feature = "database")]
     redirect_url: Option<Prop<String>>,
 }
 
 impl<Fields: Into<Schema> + 'static, Body: Into<Component> + 'static> AuthPage<Fields, Body> {
-    fn new(title: &str) -> Self {
+    pub(in crate::panel) fn new(title: &str) -> Self {
         Self {
             title: title.to_owned(),
             header: Arc::new(|header| header),
@@ -81,44 +81,40 @@ impl<Fields: Into<Schema> + 'static, Body: Into<Component> + 'static> AuthPage<F
         self
     }
 
-    /// Arranges the header, form or resend action, and status text instead of placing them in a
-    /// centered section. The status text stays hidden when there is no message.
+    /// Arranges the header and the form or resend action instead of placing them in a centered
+    /// section.
     #[must_use]
     pub fn content<S: Into<Schema>>(
         mut self,
-        configure: impl Fn(SimpleHeader, Body, Text) -> S + Send + Sync + 'static,
+        configure: impl Fn(SimpleHeader, Body) -> S + Send + Sync + 'static,
     ) -> Self {
-        self.content = Some(Arc::new(move |header, body, status| {
-            configure(header, body, status).into()
-        }));
+        self.content = Some(Arc::new(move |header, body| configure(header, body).into()));
         self
     }
 
     fn page(&self, slug: &str, subheading: Schema, body: impl FnOnce(String) -> Body) -> Arc<Page> {
-        let page = if self.simple {
+        let mut page = if self.simple {
             Page::simple(slug)
         } else {
             Page::new(slug)
         }
         .title(self.title.clone());
+        page.is_login = slug == LOGIN;
         let title = page.title_text();
         let header = SimpleHeader::new(title.clone())
             .logo(|context: Context| async move { Ok(context.panel.brand_name()) })
             .schema(subheading);
-        let status = Text::new(|context: Context| async move { status_message(&context) })
-            .visible(|context: Context| async move { Ok(!status_message(&context)?.is_empty()) })
-            .extra_attributes([("role", "status")]);
         let header = (self.header)(header);
         let body = body(title);
         let schema = match &self.content {
-            Some(content) => content(header, body, status),
-            None if !self.simple => Schema::new([Section::new("").schema((body, status))]),
+            Some(content) => content(header, body),
+            None if !self.simple => Schema::new([Section::new("").schema([body])]),
             None => {
                 Schema::new([Center::new()
                     .max_width(Width::Medium)
                     .schema([Section::new("")
                         .extra_attributes([("class", "fi-simple-page-card")])
-                        .schema((header, body, status))])])
+                        .schema((header, body))])])
             }
         };
         Arc::new(page.content(schema))
@@ -165,10 +161,14 @@ impl<Fields: Into<Schema> + 'static> AuthPage<Fields> {
     where
         Fut: Future<Output = laravel::Result<()>> + Send + 'static,
     {
-        self.build_form(slug, subheading, fields, |form| form.submit_using(submit))
+        self.build_form(slug, subheading, fields, |form| {
+            let mut form = form.submit_using(submit);
+            form.throttles_submission = slug == LOGIN;
+            form
+        })
     }
 
-    fn build_form(
+    pub(in crate::panel) fn build_form(
         &self,
         slug: &str,
         subheading: Schema,
@@ -199,14 +199,6 @@ impl<Fields, Body> fmt::Debug for AuthPage<Fields, Body> {
     }
 }
 
-fn status_message(context: &Context) -> laravel::Result<String> {
-    Ok(context
-        .request()
-        .session()?
-        .get(&format!("filament.{}.status", context.panel.id))
-        .unwrap_or_default())
-}
-
 macro_rules! fields {
     ($name:ident { $($field:ident: $kind:ty),+ }) => {
         #[doc = concat!("The default form components passed to `form()` on `", stringify!($name), "`.")]
@@ -232,7 +224,7 @@ macro_rules! fields {
         }
     };
 }
-use fields;
+pub(in crate::panel) use fields;
 
 #[derive(Clone, Default)]
 pub(super) struct Pages {
@@ -381,14 +373,6 @@ async fn user_provider<User: Authenticatable>(
     (definition.provider)(services).await
 }
 
-fn flash_status(context: &Context, message: &str) -> laravel::Result<()> {
-    context
-        .request()
-        .session()?
-        .flash(&format!("filament.{}.status", context.panel.id), message);
-    Ok(())
-}
-
 /// A replacement schema can omit fields or transform them to a different type.
 fn credentials<T: DeserializeOwned>(values: Map<String, Value>) -> laravel::Result<T> {
     if let Some(Value::String(email)) = values.get("email") {
@@ -418,8 +402,8 @@ fn check_new_password(context: &Context, password: &Password) -> laravel::Result
 }
 
 #[laravel::input]
-pub(super) struct EmailInput {
-    pub(super) email: String,
+struct EmailInput {
+    email: String,
 }
 
 #[laravel::input]

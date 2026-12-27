@@ -48,4 +48,11 @@ func TestTeamsPreviewsTheSubmittedEmailUnlessPreparingAnotherInvitation(t *testi
 		"component": "shortcuts.tools.review", "method": "prepareSurface",
 		"arguments": map[string]any{"surface": "modal", "mount": map[string]any{"email": "ada@example.com"}},
 	}).AssertOK().AssertJSONPath("result.schema.0.props.content", "Prepared for ada@example.com")
+
+	for _, arguments := range []map[string]any{{}, {"email": nil}, {"email": 42}} {
+		client.PostJSON(page, map[string]any{
+			"component": "shortcuts.tools.review", "method": "prepareSurface",
+			"arguments": map[string]any{"surface": "modal", "mount": arguments},
+		}).AssertOK().AssertJSONPath("result.schema.0.props.content", "No recipient selected.")
+	}
 }

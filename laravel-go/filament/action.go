@@ -13,7 +13,43 @@ import (
 )
 
 // Action is the builder shared by actions.NewAction and account page links.
-type Action struct{ ActionBase[*Action] }
+type Action struct {
+	ActionBase[*Action]
+	registered bool
+	sort       Prop[int]
+	tenantPage func(*Panel) *tenantScreen
+	// lookup is the registration a placement from LookupAction comes from.
+	lookup *actionLookup
+}
+
+type actionLookup struct {
+	source ActionSource
+	name   string
+}
+
+// Retryable enables durable attempts for a registered handler with result authorization.
+func (a *Action) Retryable(enabled bool) *Action {
+	a.checkReceiptSettings()
+	a.retryable = enabled
+
+	return a
+}
+
+// IsRetryable reports whether the action opts into durable attempts.
+func (a *Action) IsRetryable() bool { return a.retryable }
+
+func (a *Action) checkReceiptSettings() {
+	if a.registered {
+		panic("filament: configure receipts before registering the action")
+	}
+}
+
+// Sort orders menu actions, with negative values before the tenant switcher.
+func (a *Action) Sort[V int | func(*Context) (int, error)](sort V) *Action {
+	a.sort = NewProp[int](sort)
+
+	return a
+}
 
 // NewAction uses its local key as the source of its default label.
 func NewAction(key string) *Action {
@@ -48,6 +84,7 @@ func (a *Action) Modal[V *Modal | func(*Modal) *Modal | func(*Modal)](modal V) *
 
 type actionComponent interface {
 	ActionGroupItem
+	pageSubject() *Subject
 	authorizer() func(*Context) error
 	validatesParent() bool
 	formToRefresh() any
@@ -77,6 +114,15 @@ type ActionBase[Self any] struct {
 	color                                           *Prop[Color]
 	handler                                         Method
 	isRegistered                                    func(*Context) bool
+	recordBinding                                   *recordBinding
+	resourceAction                                  *resourceAction
+	requiresRecordLock                              bool
+	api                                             *ActionAPI
+	requiresReadIdentifier                          bool
+	retryable                                       bool
+	receipts                                        *receiptMethods
+	approval                                        *Approval
+	approvals                                       *approvalMethods
 	submit                                          any
 	refreshForm                                     any
 	refreshOnly                                     []string
@@ -85,6 +131,7 @@ type ActionBase[Self any] struct {
 	hiddenTrigger                                   bool
 	requiresConfirmation                            *Prop[bool]
 	actionSchema                                    *Prop[*Schema]
+	create                                          *createSettings
 	fill                                            map[string]any
 	fillUsing                                       func(*Context) (any, error)
 }
@@ -265,15 +312,43 @@ func (a *ActionBase[Self]) OpenFromURL[V flagSetting](open V) Self {
 	return a.self
 }
 
+// SuccessNotification displays this notification after successful execution, replacing the success notification title.
+func (a *ActionBase[Self]) SuccessNotification[V notificationSetting](notification V) Self {
+	delete(a.options, "successNotificationTitle")
+	a.options.set("successNotification", notificationProp(notification))
+
+	return a.self
+}
+
+// FailureNotification displays this notification after failed execution, replacing the failure notification title.
+func (a *ActionBase[Self]) FailureNotification[V notificationSetting](notification V) Self {
+	delete(a.options, "failureNotificationTitle")
+	a.options.set("failureNotification", notificationProp(notification))
+
+	return a.self
+}
+
 // SuccessNotificationTitle displays a notification after successful execution.
 func (a *ActionBase[Self]) SuccessNotificationTitle[V textSetting](title V) Self {
+	delete(a.options, "successNotification")
 	a.options.set("successNotificationTitle", MapProp(NewProp[string](title), wire.TextOrNull))
+
+	return a.self
+}
+
+// WithoutSuccessNotificationTitle disables the action's success notification.
+func (a *ActionBase[Self]) WithoutSuccessNotificationTitle() Self {
+	delete(a.options, "successNotificationTitle")
+	delete(a.options, "successNotification")
+
 	return a.self
 }
 
 // FailureNotificationTitle displays a notification when execution fails.
 func (a *ActionBase[Self]) FailureNotificationTitle[V textSetting](title V) Self {
+	delete(a.options, "failureNotification")
 	a.options.set("failureNotificationTitle", MapProp(NewProp[string](title), wire.TextOrNull))
+
 	return a.self
 }
 
@@ -292,7 +367,17 @@ func (a *ActionBase[Self]) FailureRedirectURL[V textSetting](url V) Self {
 // Action replaces the operation. Use NewWriteMethod for a draft edit, NewMethod
 // for a read. A form requires a write.
 func (a *ActionBase[Self]) Action(handler Method) Self {
+	if a.isRegistered != nil {
+		// A replaced operation on a copy no longer reaches the shared handler.
+		a.retryable = false
+		a.approval = nil
+	}
 	a.isRegistered = nil
+	a.recordBinding = nil
+	a.receipts = nil
+	a.approvals = nil
+	a.resourceAction = nil
+	a.requiresRecordLock = false
 	a.handler, a.url, a.submit, a.close = handler, Prop[string]{}, nil, false
 
 	return a.self
@@ -364,6 +449,9 @@ func (a *ActionBase[Self]) ParentForm[V bool | string](target V) Self {
 // RequiresConfirmation controls whether a simple operation opens its modal.
 // It never bypasses a schema or removes presentation settings.
 func (a *ActionBase[Self]) RequiresConfirmation[V bool | func(ctx *Context) (bool, error) | Expression[bool]](required V) Self {
+	if action, ok := any(a.self).(*Action); ok && action.create != nil {
+		panic("filament: a create action always opens its form, so it cannot require confirmation")
+	}
 	condition := NewProp[bool](required)
 	a.requiresConfirmation = &condition
 
@@ -435,6 +523,9 @@ func (a *ActionBase[Self]) Node() Node { return Node{Type: "button"} }
 // Methods never exposes a direct route around validation of a required form.
 func (a *ActionBase[Self]) Methods() map[string]Method {
 	methods := map[string]Method{}
+	if a.receipts != nil {
+		methods["actionResult"] = a.receipts.result
+	}
 	if a.validateParent && a.handler.writes && a.opensModal() {
 		// The form runs validation before invoking the method, without executing the action.
 		methods["validateParentForm"] = Method{writes: true, call: func(*Context, map[string]any) (any, error) { return nil, nil }}
@@ -470,6 +561,25 @@ func (a *ActionBase[Self]) Render(ctx *Context) (Node, error) {
 		return Node{}, errors.New("filament: an icon button needs an icon")
 	}
 	props := a.options.props(ctx, a.label, a.disabled)
+	if a.resourceAction != nil && a.resourceAction.defaults != nil {
+		if err := a.resourceAction.defaults(ctx, props); err != nil {
+			return Node{}, err
+		}
+	}
+	if a.recordBinding != nil && a.recordBinding.required {
+		identifier, err := a.recordBinding.identifier(ctx)
+		if err != nil {
+			return Node{}, err
+		}
+		arguments := map[string]any{}
+		defaults, _ := props["arguments"].(map[string]any)
+		maps.Copy(arguments, defaults)
+		arguments["readIdentifier"] = identifier
+		props["arguments"] = arguments
+	}
+	if a.retryable && a.receipts != nil {
+		props["retryable"] = true
+	}
 	maps.Copy(props, triggerProps(trigger))
 	if a.icon.dynamic() || icon != "" {
 		props["icon"] = MapProp(Prop[string]{value: icon, expr: a.icon.expr, resolved: true}, wire.TextOrNull)
@@ -570,7 +680,30 @@ func (a *ActionBase[Self]) opensModal() bool {
 
 func (a *ActionBase[Self]) actionBase() *ActionBase[Self] { return a }
 
-func (a *ActionBase[Self]) authorizer() func(*Context) error { return a.authorize }
+func (a *ActionBase[Self]) pageSubject() *Subject {
+	if a.resourceAction != nil {
+		return a.resourceAction.subject
+	}
+
+	return nil
+}
+
+func (a *ActionBase[Self]) authorizer() func(*Context) error {
+	if a.resourceAction == nil {
+		return a.authorize
+	}
+
+	return func(ctx *Context) error {
+		if err := a.resourceAction.authorize(ctx); err != nil {
+			return err
+		}
+		if a.authorize != nil {
+			return a.authorize(ctx)
+		}
+
+		return nil
+	}
+}
 
 func (a *ActionBase[Self]) validatesParent() bool { return a.validateParent }
 
@@ -585,7 +718,22 @@ func (a *ActionBase[Self]) configuredModal() modalSettings {
 	return defaultModalSettings(a.newFooter)
 }
 
+func (a *ActionBase[Self]) modalWithHeading(label anyProp) modalSettings {
+	modal := a.configuredModal()
+	if modal.heading == nil {
+		modal.heading = label
+		if a.resourceAction != nil && a.resourceAction.heading != nil {
+			modal.heading = a.resourceAction.heading
+		}
+	}
+
+	return modal
+}
+
 func (a *ActionBase[Self]) configuredSurfaces() (surfaceSet, error) {
+	if a.resourceAction != nil && a.isRegistered == nil {
+		return nil, errors.New("filament: register the resource action and place it with actions.Lookup")
+	}
 	if a.key == "" {
 		return nil, errors.New("filament: an action needs a key")
 	}
@@ -622,7 +770,7 @@ func (a *ActionBase[Self]) configuredSurfaces() (surfaceSet, error) {
 		return nil, fmt.Errorf("filament: a repeater's %s action runs in the browser, so it can't open a modal", a.handler.repeaterOperation)
 	}
 
-	modal := a.configuredModal()
+	modal := a.modalWithHeading(a.label)
 	if a.actionSchema != nil {
 		if a.hasOperation() && !a.handler.writes {
 			return nil, errors.New("filament: an action form requires a writing action")
@@ -633,13 +781,25 @@ func (a *ActionBase[Self]) configuredSurfaces() (surfaceSet, error) {
 		modal.schema = *a.actionSchema
 		if a.handler.writes {
 			modal.hasActionForm = true
+			modal.persistsForm = a.handler.persistsForm
 			modal.fillUsing = a.fillUsing
 			modal.applyForm = "form"
-			modal.apply = func(ctx *Context, data *FormState, _ any) (any, error) {
-				return a.execute(ctx, data.All())
+			if a.approvals != nil && a.approvals.form != nil {
+				modal.hasActionForm = false
+				modal.lazy = new(true)
+				modal.schema = schemaSetting(a.approvals.form)
 			}
 			if len(a.fill) > 0 {
 				modal.fill = map[string]map[string]any{"form": a.fill}
+			}
+			if a.create != nil {
+				if err := a.createModal(&modal); err != nil {
+					return nil, err
+				}
+			} else {
+				modal.apply = func(ctx *Context, data *FormState, _ any) (any, error) {
+					return a.execute(ctx, data.All())
+				}
 			}
 		}
 	} else {
@@ -648,8 +808,9 @@ func (a *ActionBase[Self]) configuredSurfaces() (surfaceSet, error) {
 			return nil, errors.New("filament: configure the operation on the action or the modal form, not both")
 		}
 	}
-	if modal.heading == nil {
-		modal.heading = a.label
+	if a.approvals != nil && modal.submitActionLabel == nil {
+		submit, _ := modal.defaultLabels()
+		modal.submitActionLabel = a.approvals.submitLabel(cmp.Or(modal.defaultSubmitActionLabel, submit))
 	}
 	surfaces := surfaceSet{}
 	maps.Copy(surfaces, a.surfaces)

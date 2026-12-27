@@ -92,10 +92,10 @@ class SupportServiceProvider extends PackageServiceProvider
             ScopedComponentManager::class,
             fn () => $this->app->make(ComponentManager::class)->clone(),
         );
-        $this->app->booted(fn () => ComponentManager::resolveScoped());
+        $this->app->booted(fn (): ScopedComponentManager => ComponentManager::resolveScoped());
 
         if (class_exists(RequestReceived::class)) {
-            Event::listen(RequestReceived::class, fn () => ComponentManager::resolveScoped());
+            Event::listen(RequestReceived::class, fn (): ScopedComponentManager => ComponentManager::resolveScoped());
         }
 
         $this->app->scoped(

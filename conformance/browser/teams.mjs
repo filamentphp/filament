@@ -210,9 +210,9 @@ for (const [implementation, origin] of demos) {
         await expect(preview).toContainText(['Grace', 'Ada', 'Margaret'])
 
         await button(page, 'Save teams').click()
-        await expect(page.getByRole('main').getByRole('status')).toHaveText(
-            'Saved.',
-        )
+        await expect(
+            page.getByRole('region', { name: 'Notifications' }),
+        ).toContainText('Saved')
         await page.reload()
         await expectOrder('Grace', 'Ada', 'Margaret')
         await expect(members.locator('select option:checked')).toHaveText([

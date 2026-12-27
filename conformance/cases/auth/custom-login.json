@@ -81,6 +81,7 @@
                                                         {
                                                             "type": "button",
                                                             "key": "form.submitAction.submit",
+                                                            "grow": false,
                                                             "props": {
                                                                 "label": "Continue",
                                                                 "icon": "heroicon-arrow-right",

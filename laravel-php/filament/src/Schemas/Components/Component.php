@@ -12,6 +12,7 @@ use Filament\Forms\Submission;
 use Filament\Persistence\ModelPersistence;
 use Filament\Schema;
 use Filament\Schemas\Columns;
+use Filament\Schemas\Concerns\CanBeLazyLoaded;
 use Filament\Schemas\Concerns\HasSubject;
 use Filament\Schemas\Method;
 use Filament\Schemas\Slot;
@@ -19,13 +20,31 @@ use Filament\Schemas\Surface;
 use Filament\Subject;
 use Filament\Upload;
 use Illuminate\Contracts\Support\Htmlable;
+use Illuminate\Contracts\View\View;
 use LogicException;
 
 abstract class Component
 {
+    use CanBeLazyLoaded;
     use HasSubject;
 
     protected const bool CAN_CONTAIN_CHILDREN = true;
+
+    /** @var View | Htmlable | Closure(mixed ...): (View | Htmlable | null) | null */
+    protected View | Htmlable | Closure | null $lazyLoadingPlaceholder = null;
+
+    /** @param View | Htmlable | Closure(mixed ...): (View | Htmlable | null) | null $placeholder */
+    public function lazyLoadingPlaceholder(View | Htmlable | Closure | null $placeholder): static
+    {
+        $this->lazyLoadingPlaceholder = $placeholder;
+
+        return $this;
+    }
+
+    public function getLazyLoadingPlaceholder(Context $context): View | Htmlable | null
+    {
+        return $context->evaluate($this->lazyLoadingPlaceholder, $this);
+    }
 
     /** @var array{name: string, mapping: ModelPersistence | null} | null */
     protected ?array $relationship = null;
@@ -94,6 +113,9 @@ abstract class Component
     /** @var array<string, int | 'full'> */
     protected array $columnSpan = [];
 
+    /** @var bool | Expression<bool> | Closure(mixed ...): (bool | null) | null */
+    protected bool | Expression | Closure | null $canGrow = null;
+
     /** @var bool | Expression<bool> | Closure(mixed ...): bool */
     protected bool | Expression | Closure $isHidden = false;
 
@@ -129,6 +151,14 @@ abstract class Component
     /** @var array<string, Surface> */
     protected array $surfaces = [];
 
+    public function __clone(): void
+    {
+        foreach ($this->slots as $name => $slot) {
+            $this->slots[$name] = clone $slot;
+            $this->slots[$name]->owner = $this;
+        }
+    }
+
     /** @internal */
     public function copyForConfiguration(): static
     {
@@ -142,9 +172,8 @@ abstract class Component
             $copy->upload = clone $this->upload;
         }
 
-        foreach ($this->slots as $name => $slot) {
+        foreach ($copy->slots as $name => $slot) {
             $copy->slots[$name] = $slot->copyForConfiguration();
-            $copy->slots[$name]->owner = $copy;
         }
 
         foreach ($this->surfaces as $name => $surface) {
@@ -192,7 +221,7 @@ abstract class Component
     {
         $surfaces = $this->getSurfaces();
 
-        if ($surfaces !== [] && ($this->key === null || $this->key === '')) {
+        if ($surfaces !== [] && blank($this->getKey())) {
             throw new LogicException('A surface owner needs a key.');
         }
 
@@ -369,6 +398,17 @@ abstract class Component
         return $this->key;
     }
 
+    protected function needsKey(): bool
+    {
+        return ($this->slots !== [])
+            || ($this->methods !== [])
+            || ($this->resolveSurfaces() !== [])
+            || $this->hasLazyLoadingConfiguration()
+            || $this->hasPollingConfiguration()
+            || $this->hasRealtimeConfiguration()
+            || (($this->schema instanceof Schema) && $this->schema->hasLazyLoadingConfiguration());
+    }
+
     public function subjectKey(string | Closure | null $key): static
     {
         $this->subjectKey = $key;
@@ -484,6 +524,38 @@ abstract class Component
         return $this->columnSpan;
     }
 
+    /** @param bool | Expression<bool> | Closure | null $condition */
+    public function grow(bool | Expression | Closure | null $condition = true): static
+    {
+        $this->canGrow = $condition;
+
+        return $this;
+    }
+
+    /** @internal
+     * @return array{grow?: bool, growWhen?: array<string, mixed>}
+     */
+    public function getGrowthProps(Context $context): array
+    {
+        if ($this->canGrow === null) {
+            return [];
+        }
+
+        $condition = $this->canGrow;
+
+        if ($condition instanceof Closure) {
+            $condition = $this->evaluate($condition, $context->inside('')) ?? true;
+        }
+
+        $growth = ['grow' => $context->evaluateBoolean($condition, $this)];
+
+        if ($condition instanceof Expression) {
+            $growth['growWhen'] = $condition->toArray($context->getContainer());
+        }
+
+        return $growth;
+    }
+
     /** @param bool | Expression<bool> | Closure $condition */
     public function hidden(bool | Expression | Closure $condition = true): static
     {
@@ -592,7 +664,7 @@ abstract class Component
 
     protected function hasFixedItemSettings(): bool
     {
-        if (! $this->canMoveLocalItems() || $this->subjectBinding !== null || $this->relationship !== null || $this->slots !== [] || $this->methods !== []) {
+        if (! $this->canMoveLocalItems() || $this->hasLazyLoadingConfiguration() || $this->subjectBinding !== null || $this->relationship !== null || $this->slots !== [] || $this->methods !== []) {
             return false;
         }
 

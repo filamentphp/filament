@@ -2,7 +2,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use axum::Router;
-use axum::http::{Method, StatusCode, Uri};
+use axum::http::{HeaderMap, Method, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use filament::forms::{FileUpload, Form};
 use filament::{Page, Panel, Upload};
@@ -138,10 +138,27 @@ impl Bucket {
             aborted: Vec::new(),
         }));
         let state = Arc::clone(&bucket);
-        let router =
-            Router::new().fallback(move |method: Method, uri: Uri, body: String| async move {
+        let router = Router::new().fallback(
+            move |method: Method, uri: Uri, headers: HeaderMap, body: String| async move {
+                assert!(
+                    uri.path().starts_with("/private/staging/filament-uploads/"),
+                    "{uri}"
+                );
+                if uri.query().is_some_and(|query| query.contains("uploads")) {
+                    assert_eq!(headers["x-amz-server-side-encryption"], "aws:kms");
+                    assert_eq!(
+                        headers["x-amz-server-side-encryption-aws-kms-key-id"],
+                        "alias/uploads"
+                    );
+                    assert_eq!(
+                        headers["x-amz-server-side-encryption-bucket-key-enabled"],
+                        "true"
+                    );
+                    assert_eq!(headers["x-amz-storage-class"], "STANDARD_IA");
+                }
                 state.lock().expect("bucket").respond(&method, &uri, body)
-            });
+            },
+        );
         let listener = TcpListener::bind("127.0.0.1:0").await.expect("listen");
         let endpoint = format!("http://{}", listener.local_addr().expect("address"));
         tokio::spawn(axum::serve(listener, router).into_future());
@@ -178,6 +195,11 @@ impl Bucket {
                 S3Disk::new("private", "eu-west-2")
                     .endpoint(endpoint)
                     .path_style()
+                    .prefix("staging")
+                    .server_side_encryption("aws:kms")
+                    .kms_key_id("alias/uploads")
+                    .bucket_key_enabled()
+                    .storage_class("STANDARD_IA")
                     .credentials("example", "example"),
             );
         })
@@ -235,6 +257,18 @@ async fn start(app: &Application) -> Value {
 #[laravel::test]
 async fn multipart_tickets_authorize_only_the_declared_parts_in_the_original_scope_for_an_hour() {
     let (app, bucket) = Bucket::serve(direct("documents")).await;
+    let single = request(&app, "sign")
+        .json(json!({"component": TARGET, "size": 512}))
+        .await;
+    assert_eq!(
+        single.assert_ok().json()["headers"],
+        json!({
+            "x-amz-server-side-encryption": "aws:kms",
+            "x-amz-server-side-encryption-aws-kms-key-id": "alias/uploads",
+            "x-amz-server-side-encryption-bucket-key-enabled": "true",
+            "x-amz-storage-class": "STANDARD_IA",
+        })
+    );
     for (size, status) in [(CHUNK, 422), (SIZE + 1, 413)] {
         request(&app, "start")
             .json(json!({"component": TARGET, "size": size}))
@@ -254,7 +288,7 @@ async fn multipart_tickets_authorize_only_the_declared_parts_in_the_original_sco
     let url = signed["url"].as_str().expect("URL");
     assert!(url.starts_with("http://127.0.0.1:"));
     for required in [
-        "/private/filament-uploads/documents/",
+        "/private/staging/filament-uploads/documents/",
         "uploadId=test-id",
         "partNumber=1",
         "X-Amz-Credential=example",

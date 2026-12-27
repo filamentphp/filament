@@ -16,6 +16,8 @@ pub struct User {
     pub email_verified_at: Option<Timestamp>,
     #[default]
     pub is_admin: bool,
+    #[default]
+    pub manages_prices: bool,
     #[serde(skip)]
     pub password: PasswordHash,
     #[serde(skip)]
@@ -37,6 +39,10 @@ impl HasTenants<Organization> for User {
 
     async fn can_access_tenant(&self, tenant: &Organization) -> laravel::Result<bool> {
         Ok(tenant.user_id == self.id)
+    }
+
+    fn get_current_tenant_label(&self, _: &Organization) -> Option<String> {
+        Some("Workspace".to_owned())
     }
 }
 

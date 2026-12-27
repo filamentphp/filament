@@ -19,7 +19,7 @@ import type {
     TextContent,
 } from '../core/contract'
 import { ownValue } from '../core/object'
-import { useComponentMethod, useField } from './component-methods'
+import { useComponentTransport, useField } from './component-methods'
 import {
     FieldWrapper,
     type FieldWrapperSettings,
@@ -32,12 +32,17 @@ import { InputWrapper, inputClassName } from './input-wrapper'
 /** An option, or a group of options under a label. */
 export type SelectEntry = SelectOption | SelectOptionGroup
 
+export interface SelectOptionPage {
+    options: SelectEntry[]
+    hasMore: boolean
+}
+
 export interface SelectProps extends Partial<AffixProps> {
     /** The field's hint, slots and other wrapper settings. */
     wrapper?: FieldWrapperSettings
     /** Use a native single select unless the control needs search or multiple selection. */
     native?: boolean
-    /** Text to show instead of a skeleton as the enhanced control loads. */
+    /** Text to show instead of the chosen option or placeholder as the enhanced control loads. */
     loadingPlaceholder?: string | null
     /** Keep search text while creating and editing options. */
     managesOptions?: boolean
@@ -53,8 +58,14 @@ export interface SelectProps extends Partial<AffixProps> {
     descriptionId?: string
     /** The ID of the error, which describes the control while it shows. */
     errorId?: string
-    /** The options, some of which may be groups of options under a label. */
-    options?: SelectEntry[]
+    /** Supply a list, or load choices on open and on search. Browsing passes null and pages start at 1. */
+    options?:
+        | SelectEntry[]
+        | ((
+              search: string | null,
+              page: number,
+              signal: AbortSignal,
+          ) => Promise<SelectEntry[] | SelectOptionPage>)
     /** Resolved labels of chosen values, including those outside the current search results. */
     optionLabels?: Record<string, TextContent>
     /** The chosen value, or values with `multiple`. Pass it to control the select. */
@@ -64,14 +75,9 @@ export interface SelectProps extends Partial<AffixProps> {
     multiple?: boolean
     /** Lets the user filter the options by typing. */
     searchable?: boolean
-    /**
-     * Loads the options that match what the user types, instead of filtering
-     * `options`, which then show until the user types.
-     */
-    search?: (query: string, signal: AbortSignal) => Promise<SelectEntry[]>
-    /** How long typing must pause before `search` runs, in milliseconds, as the select mounts. Defaults to 1000. */
+    /** How long typing must pause before a search runs, in milliseconds, as the select mounts. Defaults to 1000. */
     searchDebounce?: number
-    /** The most matching options the list shows while the user can filter it. Defaults to 50. */
+    /** Maximum matches to show, per page when paginating. Defaults to 50. */
     optionsLimit?: number
     /** Whether filtering `options` matches their labels. Defaults to `true`. */
     searchLabels?: boolean
@@ -97,7 +103,7 @@ export interface SelectProps extends Partial<AffixProps> {
     noSearchResultsMessage?: string | null
     /** Shown before the user types when there are no initial options. */
     searchPrompt?: string | null
-    /** Shown while a search loads. */
+    /** Shown while browsing or searching for remote options. */
     searchingMessage?: string | null
 }
 
@@ -105,13 +111,27 @@ const EnhancedSelect = lazy(async () => ({
     default: (await import('./enhanced-select')).EnhancedSelect,
 }))
 
-export function Select(props: SelectProps) {
+export function Select({ options, ...props }: SelectProps) {
+    return typeof options === 'function' ? (
+        <SelectControl {...props} optionsPage={options} />
+    ) : (
+        <SelectControl {...props} options={options} />
+    )
+}
+
+export interface SelectControlProps extends Omit<SelectProps, 'options'> {
+    options?: SelectEntry[]
+    search?: (query: string, signal: AbortSignal) => Promise<SelectEntry[]>
+    optionsPage?: Exclude<SelectProps['options'], SelectEntry[]>
+    formValues?: Record<string, FormValue>
+}
+
+function SelectControl({ formValues, ...props }: SelectControlProps) {
     const {
         native = true,
         searchable,
         search,
         multiple,
-        loadingPlaceholder,
         value,
         defaultValue,
         onValueChange,
@@ -129,6 +149,7 @@ export function Select(props: SelectProps) {
         native &&
         !searchable &&
         !search &&
+        !props.optionsPage &&
         !multiple &&
         flattenOptions(props.options ?? []).every(
             (item) => typeof item.label === 'string',
@@ -149,20 +170,15 @@ export function Select(props: SelectProps) {
     return (
         <Suspense
             fallback={
-                <div
-                    className="fi-async-component-loading"
-                    role="status"
-                    aria-busy="true"
-                >
-                    <span className="fi-sr-only">{props.label}: </span>
-                    {loadingPlaceholder || (
-                        <span className="fi-sr-only">Loading…</span>
-                    )}
-                </div>
+                <LoadingSelect
+                    {...props}
+                    value={multiple ? toList(value) : (single ?? null)}
+                />
             }
         >
             <EnhancedSelect
                 {...props}
+                formValues={formValues}
                 value={multiple ? value : (single ?? null)}
                 onValueChange={change}
             />
@@ -170,7 +186,139 @@ export function Select(props: SelectProps) {
     )
 }
 
-function NativeSelect(props: SelectProps & { selection: string | null }) {
+/** The field as it looks closed, with a spinner for a chevron, while the enhanced control loads. */
+function LoadingSelect(props: SelectControlProps) {
+    const {
+        name,
+        label,
+        id,
+        descriptionId,
+        errorId,
+        error,
+        required,
+        disabled,
+        helperText,
+        wrapper,
+        multiple,
+        placeholder,
+        loadingPlaceholder,
+        optionLabels,
+        value,
+        defaultValue,
+    } = props
+    const { prefixActions, suffixActions } = wrapper?.slots ?? {}
+    const options = flattenOptions(props.options ?? [])
+    const chosen = (toList(value === undefined ? defaultValue : value) ?? [])
+        .map((choice) => ({
+            value: choice,
+            label: plainLabel(
+                optionLabels?.[choice] ??
+                    options.find((option) => option.value === choice)?.label ??
+                    choice,
+            ),
+        }))
+        .filter((choice) => choice.label)
+    const loading = (
+        <span role="status" className="fi-sr-only">
+            Loading…
+        </span>
+    )
+
+    return (
+        <FieldWrapper
+            {...wrapper}
+            name={name}
+            label={label}
+            helperText={helperText}
+            required={required}
+            disabled={disabled}
+            field={{ id, descriptionId, errorId, error }}
+            className="fi-fo-select"
+        >
+            <InputWrapper
+                {...props}
+                prefixActions={prefixActions}
+                suffixActions={suffixActions}
+            >
+                {multiple && !loadingPlaceholder ? (
+                    // The loaded control's badges, remove buttons and input, so the field keeps its height when it arrives.
+                    <div
+                        className={[
+                            'fi-select-input fi-select-input-ctn fi-select-input-ctn-multiple fi-select-input-value-badges-ctn fi-select-input-loading',
+                            props.wrapOptionLabels === false &&
+                                'fi-select-input-ctn-option-labels-not-wrapped',
+                        ]
+                            .filter(Boolean)
+                            .join(' ')}
+                        aria-busy="true"
+                    >
+                        {chosen.map((choice) => (
+                            <span key={choice.value} className="fi-badge">
+                                {choice.label}
+                                {!disabled && (
+                                    <span
+                                        className="fi-badge-delete-btn"
+                                        aria-hidden="true"
+                                    />
+                                )}
+                            </span>
+                        ))}
+                        <span className="fi-input">
+                            {chosen.length === 0 && (
+                                <span className="fi-select-input-placeholder">
+                                    {placeholder}
+                                </span>
+                            )}
+                        </span>
+                        {loading}
+                    </div>
+                ) : (
+                    <div className="fi-select-input fi-select-input-ctn">
+                        <div
+                            className={[
+                                inputClassName(
+                                    props,
+                                    !!prefixActions,
+                                    !!suffixActions,
+                                ),
+                                'fi-select-input-btn fi-select-input-loading',
+                            ].join(' ')}
+                            aria-busy="true"
+                        >
+                            <span className="fi-select-input-value-ctn">
+                                {loadingPlaceholder ? (
+                                    <span
+                                        role="status"
+                                        className="fi-select-input-placeholder"
+                                    >
+                                        {loadingPlaceholder}
+                                    </span>
+                                ) : (
+                                    <>
+                                        {chosen.length === 0 ? (
+                                            <span className="fi-select-input-placeholder">
+                                                {placeholder}
+                                            </span>
+                                        ) : (
+                                            <span className="fi-select-input-value-label">
+                                                {chosen[0].label}
+                                            </span>
+                                        )}
+                                        {loading}
+                                    </>
+                                )}
+                            </span>
+                        </div>
+                    </div>
+                )}
+            </InputWrapper>
+        </FieldWrapper>
+    )
+}
+
+function NativeSelect(
+    props: SelectControlProps & { selection: string | null },
+) {
     const {
         name,
         label,
@@ -407,6 +555,7 @@ export function SelectField({
     placeholder,
     helperText,
     searchesServer,
+    searchesPages,
     options,
     live,
     slots,
@@ -421,7 +570,13 @@ export function SelectField({
         extraInputAttributes: props.extraInputAttributes,
     })
     const form = useContext(FormContext)
-    const { call } = useComponentMethod(componentKey)
+    // Keep the same selection for every page of a query. If the source omits
+    // chosen records, sending newer values would shift offsets mid-list.
+    const { call } = useComponentTransport(
+        componentKey,
+        false,
+        searchesPages ? form?.values : undefined,
+    )
     const held = field.value
     // A select holds text, or a list of it when it's multiple.
     const value = Array.isArray(held)
@@ -468,8 +623,9 @@ export function SelectField({
     })
 
     return (
-        <Select
+        <SelectControl
             {...props}
+            formValues={form?.values}
             wrapper={fieldWrapperSettings(props, slots)}
             name={name}
             id={field.id}
@@ -482,9 +638,19 @@ export function SelectField({
             onValueChange={field.commit}
             disabled={props.disabled || (searchesServer && !form)}
             search={
-                searchesServer && form
+                searchesServer && !searchesPages && form
                     ? (search, signal) =>
                           call<SelectEntry[]>('search', { search }, signal)
+                    : undefined
+            }
+            optionsPage={
+                searchesPages && form
+                    ? (search, page, signal) =>
+                          call<SelectOptionPage>(
+                              'optionsPage',
+                              { search, page },
+                              signal,
+                          )
                     : undefined
             }
             error={field.error}
