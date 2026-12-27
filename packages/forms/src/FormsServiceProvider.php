@@ -77,6 +77,7 @@ class FormsServiceProvider extends PackageServiceProvider
             AlpineComponent::make('js-field', __DIR__ . '/../dist/components/js-field.js'),
             AlpineComponent::make('key-value', __DIR__ . '/../dist/components/key-value.js'),
             AlpineComponent::make('markdown-editor', __DIR__ . '/../dist/components/markdown-editor.js'),
+            AlpineComponent::make('phone-input', __DIR__ . '/../dist/components/phone-input.js'),
             AlpineComponent::make('repeater', __DIR__ . '/../dist/components/repeater.js'),
             AlpineComponent::make('rich-editor', __DIR__ . '/../dist/components/rich-editor.js'),
             AlpineComponent::make('select', __DIR__ . '/../dist/components/select.js'),

@@ -123,6 +123,7 @@ const formComponents = [
     'js-field',
     'key-value',
     'markdown-editor',
+    'phone-input',
     'repeater',
     'rich-editor',
     'select',
