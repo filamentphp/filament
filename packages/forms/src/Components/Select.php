@@ -134,6 +134,10 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
 
     protected string | Closure | null $relationshipTitleAttribute = null;
 
+    protected Builder | Closure | null $optionsQuery = null;
+
+    protected string | Closure | null $optionsQueryTitleAttribute = null;
+
     protected string | Closure | null $position = null;
 
     protected ?Closure $getOptionLabelFromRecordUsing = null;
@@ -724,6 +728,10 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
             $columns ??= [$relationshipTitleAttribute];
         }
 
+        if ($this->hasOptionsQuery() && (filled($optionsQueryTitleAttribute = $this->getOptionsQueryTitleAttribute()))) {
+            $columns ??= [$optionsQueryTitleAttribute];
+        }
+
         return $columns;
     }
 
@@ -808,6 +816,129 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
     public function isSearchable(): bool
     {
         return $this->evaluate($this->isSearchable) ?? $this->isMultiple();
+    }
+
+    /**
+     * @param  Builder<Model> | Closure  $query
+     */
+    public function optionsQuery(Builder | Closure $query, string | Closure $titleAttribute): static
+    {
+        $this->optionsQuery = $query;
+        $this->optionsQueryTitleAttribute = $titleAttribute;
+
+        $this->options(static fn (Select $component): ?array => $component->getOptionsFromOptionsQuery());
+
+        $this->getSearchResultsUsing(static fn (Select $component, ?string $search): array => $component->getSearchResultsFromOptionsQuery($search));
+
+        $this->getOptionLabelUsing(static function (Select $component, mixed $value): ?string {
+            if (blank($value)) {
+                return null;
+            }
+
+            // Look up the canonical key, so that a value the database coerces, such as `01` for `1`, is not accepted.
+            return $component->getOptionLabelsFromOptionsQuery($component->getOptionsQuery()->whereKey($value))[$value] ?? null;
+        });
+
+        $this->getOptionLabelsUsing(static fn (Select $component, array $values): array => $component->getOptionLabelsFromOptionsQuery(
+            $component->getOptionsQuery()->whereKey($values),
+        ));
+
+        return $this;
+    }
+
+    public function hasOptionsQuery(): bool
+    {
+        return $this->optionsQuery !== null;
+    }
+
+    /**
+     * @return Builder<Model>
+     */
+    public function getOptionsQuery(): Builder
+    {
+        if (! $this->hasOptionsQuery()) {
+            throw new LogicException("The [{$this->getStatePath()}] select must have an [optionsQuery()] set.");
+        }
+
+        $query = clone $this->evaluate($this->optionsQuery);
+
+        // Group the query's own constraints, so that an `orWhere()` cannot bypass the search and key constraints added after it.
+        $baseQuery = $query->getQuery();
+
+        if (filled($baseQuery->wheres)) {
+            $nestedQuery = $baseQuery->forNestedWhere();
+            $nestedQuery->wheres = $baseQuery->wheres;
+
+            $baseQuery->wheres = [['type' => 'Nested', 'query' => $nestedQuery, 'boolean' => 'and']];
+        }
+
+        return $query;
+    }
+
+    public function getOptionsQueryTitleAttribute(): ?string
+    {
+        return $this->evaluate($this->optionsQueryTitleAttribute);
+    }
+
+    /**
+     * @return array<string | int, string> | null
+     */
+    protected function getOptionsFromOptionsQuery(): ?array
+    {
+        if ($this->isSearchable() && (! $this->isPreloaded())) {
+            return null;
+        }
+
+        return $this->getSearchResultsFromOptionsQuery(null);
+    }
+
+    /**
+     * @return array<string | int, string>
+     */
+    protected function getSearchResultsFromOptionsQuery(?string $search): array
+    {
+        $query = $this->getOptionsQuery();
+
+        if (filled($search)) {
+            $this->applySearchConstraint($query, $search);
+        }
+
+        if ($this->isSearchable()) {
+            $limit = $this->getOptionsLimit();
+
+            $query->limit(min($query->getQuery()->limit ?? $limit, $limit));
+        }
+
+        if (blank(get_query_orders($query))) {
+            $titleAttribute = $this->getOptionsQueryTitleAttribute();
+
+            $query->orderBy(str_contains($titleAttribute, '->') ? $titleAttribute : $query->qualifyColumn($titleAttribute));
+        }
+
+        return $this->getOptionLabelsFromOptionsQuery($query);
+    }
+
+    /**
+     * @param  Builder<Model>  $query
+     * @return array<string | int, string>
+     */
+    protected function getOptionLabelsFromOptionsQuery(Builder $query): array
+    {
+        if ($this->hasOptionLabelFromRecordUsingCallback()) {
+            return $query
+                ->get()
+                ->mapWithKeys(fn (Model $record): array => [$record->getKey() => $this->getOptionLabelFromRecord($record)])
+                ->all();
+        }
+
+        $titleAttribute = $this->getOptionsQueryTitleAttribute();
+
+        return $query
+            ->pluck(
+                str_contains($titleAttribute, '->') ? "{$titleAttribute} as {$titleAttribute}" : $query->qualifyColumn($titleAttribute),
+                $query->getModel()->getQualifiedKeyName(),
+            )
+            ->all();
     }
 
     public function relationship(string | Closure | null $name = null, string | Closure | null $titleAttribute = null, ?Closure $modifyQueryUsing = null, bool $ignoreRecord = false): static
@@ -1715,7 +1846,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
             return true;
         }
 
-        if ($this->hasRelationship()) {
+        if ($this->hasRelationship() || $this->hasOptionsQuery()) {
             return (! $this->isSearchable()) || $this->isPreloaded();
         }
 
@@ -1737,7 +1868,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
 
     public function hasInitialNoOptionsMessage(): bool
     {
-        if ($this->hasRelationship()) {
+        if ($this->hasRelationship() || $this->hasOptionsQuery()) {
             return (! $this->isSearchable()) || $this->isPreloaded();
         }
 

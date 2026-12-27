@@ -1429,6 +1429,117 @@ describe('validation', function (): void {
     });
 });
 
+describe('`optionsQuery()` options and search', function (): void {
+    it('searches and resolves selected labels within the query, including its `orWhere()` constraints', function (): void {
+        $product = Team::factory()->create(['name' => 'Product', 'slug' => 'design']);
+        $support = Team::factory()->create(['name' => 'Support']);
+        $excluded = Team::factory()->create(['name' => 'Product Design']);
+
+        $select = Select::make('team_id')
+            ->optionsQuery(
+                Team::query()->whereKey($product->getKey())->orWhere('name', 'Support'),
+                titleAttribute: 'name',
+            )
+            ->searchable(['name', 'slug'])
+            ->container(Schema::make(Livewire::make())->statePath('data'));
+
+        expect($select->getOptions())->toBe([])
+            ->and($select->hasDynamicOptions())->toBeFalse()
+            ->and($select->getSearchResults('DESIGN'))->toBe([$product->getKey() => 'Product'])
+            ->and($select->getSearchResults('Support'))->toBe([$support->getKey() => 'Support']);
+
+        $select->state($support->getKey());
+        expect($select->getOptionLabel(withDefault: false))->toBe('Support')
+            ->and(validator(['team_id' => $select->getState()], ['team_id' => $select->getValidationRules()])->passes())->toBeTrue();
+
+        foreach ([$excluded->getKey(), "0{$support->getKey()}"] as $invalidState) {
+            $select->state($invalidState);
+
+            expect($select->getOptionLabel(withDefault: false))->toBeNull()
+                ->and(validator(['team_id' => $select->getState()], ['team_id' => $select->getValidationRules()])->fails())->toBeTrue();
+        }
+
+        $select->multiple()->state([$product->getKey(), $excluded->getKey()]);
+        expect($select->getOptionLabels(withDefaults: false))->toBe([$product->getKey() => 'Product'])
+            ->and(validator(['team_id' => $select->getState()], ['team_id.*' => [$select->getInValidationRule()]])->fails())->toBeTrue();
+    });
+
+    it('loads every option unless `searchable()`, and limits preloaded and searched options with `optionsLimit()`', function (): void {
+        $bravo = Team::factory()->create(['name' => 'Bravo']);
+        $alpha = Team::factory()->create(['name' => 'Alpha']);
+
+        $select = Select::make('team_id')
+            ->optionsQuery(Team::query(), titleAttribute: static fn (): string => 'name')
+            ->optionsLimit(1)
+            ->container(Schema::make(Livewire::make())->statePath('data'));
+
+        expect($select->getOptions())->toBe([$alpha->getKey() => 'Alpha', $bravo->getKey() => 'Bravo']);
+
+        $select->searchable()->preload();
+
+        expect($select->getOptions())->toBe([$alpha->getKey() => 'Alpha'])
+            ->and($select->getSearchResults('a'))->toBe([$alpha->getKey() => 'Alpha']);
+    });
+
+    it('can use `getOptionLabelFromRecordUsing()` for every label', function (): void {
+        $design = Team::factory()->create(['name' => 'Design', 'slug' => 'product']);
+        $support = Team::factory()->create(['name' => 'Support', 'slug' => 'help']);
+
+        $select = Select::make('team_ids')
+            ->multiple()
+            ->preload()
+            ->optionsQuery(static fn (): Builder => Team::query(), titleAttribute: 'name')
+            ->getOptionLabelFromRecordUsing(static fn (Team $record): string => "{$record->name} ({$record->slug})")
+            ->container(Schema::make(Livewire::make())->statePath('data'));
+
+        expect($select->getOptions())->toBe([$design->getKey() => 'Design (product)', $support->getKey() => 'Support (help)'])
+            ->and($select->getSearchResults('Sup'))->toBe([$support->getKey() => 'Support (help)']);
+
+        $select->state([$support->getKey()]);
+        expect($select->getOptionLabels(withDefaults: false))->toBe([$support->getKey() => 'Support (help)']);
+    });
+
+    it('can use a JSON path as the `titleAttribute`', function (): void {
+        $post = Post::factory()->create(['json' => ['title' => 'Launch notes']]);
+        Post::factory()->create(['json' => ['title' => 'Roadmap']]);
+
+        $select = Select::make('post_id')
+            ->optionsQuery(Post::query(), titleAttribute: 'json->title')
+            ->searchable()
+            ->container(Schema::make(Livewire::make())->statePath('data'));
+
+        expect($select->getSearchResults('Launch'))->toBe([$post->getKey() => 'Launch notes']);
+
+        $select->state($post->getKey());
+        expect($select->getOptionLabel(withDefault: false))->toBe('Launch notes');
+    });
+
+    it('evaluates the `optionsQuery()` function for each `Repeater` item', function (): void {
+        $alpha = Team::factory()->create(['name' => 'Alpha', 'description' => 'Shared']);
+        $bravo = Team::factory()->create(['name' => 'Bravo', 'description' => 'Shared']);
+
+        $repeater = Repeater::make('items')->schema([
+            TextInput::make('name'),
+            Select::make('team_id')
+                ->optionsQuery(static fn (Get $get): Builder => Team::query()->where('name', $get('name')), titleAttribute: 'name')
+                ->searchable(['description']),
+        ]);
+
+        Schema::make(Livewire::make())
+            ->statePath('data')
+            ->components([$repeater])
+            ->fill(['items' => [['name' => 'Alpha'], ['name' => 'Bravo']]]);
+
+        $selects = array_map(
+            static fn (Schema $item): Select => $item->getComponents()[1],
+            array_values($repeater->getItems()),
+        );
+
+        expect($selects[0]->getSearchResults('Shared'))->toBe([$alpha->getKey() => 'Alpha'])
+            ->and($selects[1]->getSearchResults('Shared'))->toBe([$bravo->getKey() => 'Bravo']);
+    });
+});
+
 describe('relationship options and search', function (): void {
     it('caches relationship options on the component to avoid duplicate queries for repeated `getOptions()` calls', function (): void {
         Team::factory()->count(3)->create();
@@ -2877,6 +2988,27 @@ describe('browser interactions', function (): void {
         'flat options' => false,
         'grouped options' => true,
     ]);
+
+    it('can search and select options configured with `optionsQuery()` in the browser', function (): void {
+        $this->actingAs(User::factory()->create());
+        Team::factory()->create(['name' => 'Cedar Team', 'slug' => 'public-cedar']);
+        Team::factory()->create(['name' => 'Private Team', 'slug' => 'private-cedar']);
+
+        $page = visit('/select-browser-test?hasOptionsQuerySelect=1');
+
+        $page
+            ->click('[data-testid="query-select"] .fi-select-input-btn')
+            ->assertDontSee('Cedar Team')
+            ->type('[data-testid="query-select"] .fi-select-input-search-ctn input', 'cedar')
+            ->assertSee('Cedar Team')
+            ->assertDontSee('Private Team')
+            ->click('Cedar Team')
+            ->assertSee('Cedar Team')
+            ->assertNoSmoke()
+            ->assertNoAccessibilityIssues();
+
+        $page->inDarkMode()->assertNoAccessibilityIssues();
+    });
 
     it('can select, search, and clear options in select dropdowns in the browser', function (): void {
         $this->actingAs(User::factory()->create());

@@ -10,6 +10,7 @@ use Filament\Pages\Page;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
+use Filament\Tests\Fixtures\Models\Team;
 use Illuminate\Support\HtmlString;
 use Livewire\Attributes\Url;
 
@@ -30,6 +31,9 @@ class SelectBrowserTest extends Page
 
     #[Url]
     public bool $hasGroupedStaleOptions = false;
+
+    #[Url]
+    public bool $hasOptionsQuerySelect = false;
 
     public bool $hasFallbackLabel = true;
 
@@ -133,6 +137,13 @@ class SelectBrowserTest extends Page
                     ])
                     ->searchable()
                     ->extraAttributes(['data-testid' => 'searchable-select']),
+
+                Select::make('team_id')
+                    ->label('Team')
+                    ->visible(fn (): bool => $this->hasOptionsQuerySelect)
+                    ->optionsQuery(Team::query()->where('slug', 'like', 'public-%'), titleAttribute: 'name')
+                    ->searchable(['name', 'slug'])
+                    ->extraAttributes(['data-testid' => 'query-select']),
 
                 Select::make('nonsearchable_multiple_status')
                     ->label('Publication channels')
