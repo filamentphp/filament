@@ -1136,6 +1136,7 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 				}
 			}
 		}
+
 		return &submissionErrors{Errors: invalid}, nil
 	}
 	if owner >= 0 {

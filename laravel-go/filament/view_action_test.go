@@ -575,6 +575,7 @@ func TestViewActionUsesTheCurrentTenantsRouteAndNeverABrowserSuppliedKey(t *test
 		if err != nil {
 			t.Fatal(err)
 		}
+
 		return projects.Pages(map[string]*filament.Page{"history": filament.NewResourcePage("/{record}").HeaderActions(button)})
 	}
 	panel := filament.NewPanel("app").CanAccessPanel[tenantMember](true).Tenant[organization]().TenantSlugAttribute("slug").Resources(resource("projects", true), resource("catalogue", false))

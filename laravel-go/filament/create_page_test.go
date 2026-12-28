@@ -200,6 +200,7 @@ func TestCreatePageKeepsMovedFilesAfterCommit(t *testing.T) {
 					return db.AfterCommit(ctx, func(context.Context) error { return filament.ErrActionFailed })
 				}
 				_, err := filament.ResolveActionReceipt(ctx, filament.ActionReceiptID(ctx), "success", "Already settled", nil)
+
 				return err
 			})
 			projects := filament.NewResource[project]().Form(filament.NewSchema(forms.NewFileUpload("name").Upload(policy).MoveFiles(true))).Actions(create).

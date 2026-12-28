@@ -198,6 +198,7 @@ func TestWizardSettlesPendingAncestorHooksBeforeValidatingNext(t *testing.T) {
 	}).AfterStateUpdated(func(ctx *filament.Context) error {
 		events = append(events, "reset")
 		ctx.Set("name", "")
+
 		return nil
 	}).NextAction(func(ctx *filament.Context, action *actions.Action) (*actions.Action, error) {
 		return action.Disabled(ctx.String("type") == "locked" && ctx.String("name") == ""), nil
@@ -265,11 +266,13 @@ func TestWizardValidatesTheAcceptedStepWhenItsBeforeHookRemovesIt(t *testing.T) 
 		ctx.Set("mode", 7)
 		ctx.Set("lines.a.reference", 8)
 		ctx.Set("expected", "Atlas")
+
 		return nil
 	}).AfterValidation(func(ctx *filament.Context) error {
 		completed++
 		observed = []any{ctx.Get("owner"), ctx.Get("notes"), ctx.Get("amount"), ctx.Get("mode"), ctx.Get("lines.a.reference"), ctx.Get("lines.a.quantity")}
 		ctx.Set("confirmed", ctx.Get("name"))
+
 		return nil
 	})
 	wizard := schemas.NewWizard(func(ctx *filament.Context) ([]*schemas.Step, error) {
@@ -279,6 +282,7 @@ func TestWizardValidatesTheAcceptedStepWhenItsBeforeHookRemovesIt(t *testing.T) 
 		}
 
 		notes := schemas.NewStep("Notes").Schema(filament.NewSchema(forms.NewTextInput("notes")))
+
 		return []*schemas.Step{project, notes, review}, nil
 	}).Skippable(func(ctx *filament.Context) (bool, error) {
 		ctx.Set("name", "Atlas")
@@ -481,6 +485,7 @@ func TestWizardCreateActionSharesDynamicStepsAndAuthorizationWithItsPage(t *test
 		if ctx.Get("name") == "Atlas" {
 			return 2, nil
 		}
+
 		return 1, nil
 	}).SkippableSteps(filament.State("name").Is("Atlas")).
 		Steps(func(ctx *filament.Context) ([]*schemas.Step, error) {

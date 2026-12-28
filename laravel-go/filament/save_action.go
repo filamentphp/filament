@@ -398,11 +398,14 @@ func (f *formSettings) submitSave(ctx *Context, source *FormState, declared []Co
 		edit.afterSave = func(bound *Context) error {
 			bound.subject.instance = saved.subjectInstance()
 			bound.subject.revision++
+
 			return action.successEffects(bound, saved, source, false, response)
 		}
+
 		return nil
 	}
 	request.saved = true
+
 	return action.successEffects(ctx, saved, source, another, response)
 }
 

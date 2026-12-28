@@ -514,7 +514,7 @@ func TestTableSelectionBindsCursorMatchesToTheTenantEvenForSharedResources(t *te
 func TestTableSelectionRechecksPermissionsEligibilityAndReadIdentifiersAfterModalValidation(t *testing.T) {
 	var denied int64
 	rename := actions.NewAction("rename").RequiresReadIdentifier(true).Handler(renameProject)
-	var bulk *actions.BulkAction = actions.NewBulkAction(rename).
+	bulk := actions.NewBulkAction(rename).
 		Schema([]filament.Component{forms.NewTextInput("name").Required(true)}).
 		Modal(func(modal *schemas.Modal) { modal.Heading("Rename projects") }).DeselectRecordsAfterCompletion(false)
 	table := tables.NewTable().Columns(tables.NewTextColumn("active")).ToolbarActions(bulk).

@@ -126,6 +126,7 @@ func (r Relationship) resolve(parent reflect.Type, key db.Field) (*relatedRead, 
 			if field.Type.Kind() != reflect.Slice {
 				break
 			}
+
 			return &relatedRead{Relationship: r, many: true, linked: true, remote: db.Field{Column: cmp.Or(options["owner_key"], r.key.Column)}}, nil
 		case "has_one", "has_many":
 			local, remote = cmp.Or(options["local_key"], key.Column), cmp.Or(options["foreign_key"], db.ColumnName(parent.Name())+"_id")

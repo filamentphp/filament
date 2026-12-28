@@ -968,6 +968,7 @@ func (p *Panel) callMethod(page *Page, afterSubmit web.Handler) web.Handler {
 						r.Session().Forget(multiFactorLoginKey)
 						r.Session().Put("url.intended", p.authURL("login"))
 					}
+
 					return submissionFailure(r, err)
 				}
 				if afterSubmit != nil {
@@ -1038,6 +1039,7 @@ func (p *Panel) callMethod(page *Page, afterSubmit web.Handler) web.Handler {
 			if afterSubmit != nil {
 				return localization.Abort(r.Context(), http.StatusNotFound)
 			}
+
 			return p.callDatabaseNotifications(p.withMemo(r, page), &body)
 		}
 
