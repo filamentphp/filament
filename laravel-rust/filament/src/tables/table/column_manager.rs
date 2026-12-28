@@ -30,20 +30,7 @@ impl ColumnManager {
         if !arguments.rendering {
             return Ok(manager);
         }
-        let mut cells = Vec::new();
-        for (index, column) in table.columns.iter().enumerate() {
-            let cell = &column.cell;
-            if list.hidden_columns.contains(cell.name.name)
-                || (cell.bound()
-                    && list
-                        .fields
-                        .as_ref()
-                        .is_some_and(|fields| !fields.contains(cell.name.name)))
-            {
-                continue;
-            }
-            cells.push((index, cell.toggleable.resolve(context).await?));
-        }
+        let mut cells = available_cells(context, table, list).await?;
         let reorderable = table.reorderable_columns.resolve(context).await?;
         let enabled = match &table.column_manager {
             Some(condition) => condition.resolve(context).await?,
@@ -142,6 +129,28 @@ impl ColumnManager {
         }
         Ok(())
     }
+}
+
+async fn available_cells<A>(
+    context: &Context,
+    table: &Table<A>,
+    list: &ResolvedList<A>,
+) -> laravel::Result<Vec<(usize, bool)>> {
+    let mut cells = Vec::new();
+    for (index, column) in table.columns.iter().enumerate() {
+        let cell = &column.cell;
+        if list.hidden_columns.contains(cell.name.name)
+            || (cell.bound()
+                && list
+                    .fields
+                    .as_ref()
+                    .is_some_and(|fields| !fields.contains(cell.name.name)))
+        {
+            continue;
+        }
+        cells.push((index, cell.toggleable.resolve(context).await?));
+    }
+    Ok(cells)
 }
 
 #[derive(Default)]

@@ -615,7 +615,9 @@ impl SelectionScope {
         if !list.keeps_destinations(&snapshot.destinations) {
             return Ok(None);
         }
-        if snapshot.values != self.values {
+        if snapshot.values == self.values {
+            snapshot.token = Some(token.to_owned());
+        } else {
             if self.clear {
                 return Ok(None);
             }
@@ -624,8 +626,6 @@ impl SelectionScope {
             snapshot.destinations.include(list, &self.values);
             snapshot.all = false;
             snapshot.excluded.clear();
-        } else {
-            snapshot.token = Some(token.to_owned());
         }
         Ok(Some(snapshot))
     }

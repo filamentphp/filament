@@ -1093,13 +1093,7 @@ impl<A> Table<A> {
             list.restrict_cursor_sorts(arguments.sort.as_deref(), |_| false)?;
         }
         let defaults = arguments.filters.is_none();
-        // Keep the applied filters for the keyed read after saving.
-        let filters = if matches!(arguments.edit, Some(ColumnEdit::Save)) {
-            arguments.filters.clone()
-        } else {
-            arguments.filters.take()
-        };
-        list.resolve_filters(access, filters.unwrap_or_default(), context, true, defaults)
+        list.resolve_filters(access, arguments.take_filters(), context, true, defaults)
             .await?;
         list.search = self
             .resolve_search(access, None, &list.hidden_columns)
@@ -1560,6 +1554,16 @@ impl Arguments {
             .iter()
             .find(|(name, _)| name == key)
             .or_abort(404)
+    }
+
+    fn take_filters(&mut self) -> Map<String, Value> {
+        // Keep the applied filters for the keyed read after saving.
+        if matches!(self.edit, Some(ColumnEdit::Save)) {
+            self.filters.clone()
+        } else {
+            self.filters.take()
+        }
+        .unwrap_or_default()
     }
 
     fn search(&self) -> laravel::Result<Option<&str>> {

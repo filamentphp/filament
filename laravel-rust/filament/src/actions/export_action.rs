@@ -664,6 +664,27 @@ impl<M: Model + Serialize, const BULK: bool> Export<M, BULK> {
         files::start(context, resolved.table, serde_json::to_value(input)?).await
     }
 
+    async fn file_destination(
+        &self,
+        context: &Context,
+        format: ExportFormat,
+    ) -> laravel::Result<(String, String)> {
+        let exporter = self.definition();
+        let disk = self
+            .disk
+            .resolve(context)
+            .await?
+            .unwrap_or_else(|| exporter.file_disk_name());
+        let base = self
+            .name
+            .resolve(context)
+            .await?
+            .unwrap_or_else(|| exporter.file_name());
+        let name = format!("{base}.{}", format.extension());
+        files::validate(&disk, &name)?;
+        Ok((disk, name))
+    }
+
     async fn process<A: Authenticatable>(
         &self,
         context: &Context,
@@ -693,19 +714,8 @@ impl<M: Model + Serialize, const BULK: bool> Export<M, BULK> {
             input.targets.as_ref(),
         )?;
         let plan = DisplayPlan::export(&context, resource, &user, &resolved.columns)?;
+        let (disk, name) = self.file_destination(&context, input.format).await?;
         let exporter = self.definition();
-        let disk = self
-            .disk
-            .resolve(&context)
-            .await?
-            .unwrap_or_else(|| exporter.file_disk_name());
-        let base = self
-            .name
-            .resolve(&context)
-            .await?
-            .unwrap_or_else(|| exporter.file_name());
-        let name = format!("{base}.{}", input.format.extension());
-        files::validate(&disk, &name)?;
         let delimiter = match &self.delimiter {
             Some(value) => value.resolve(&context).await?,
             None => exporter.csv_delimiter(),
