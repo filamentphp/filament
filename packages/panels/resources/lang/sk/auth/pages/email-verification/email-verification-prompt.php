@@ -18,7 +18,7 @@ return [
 
     'messages' => [
         'notification_not_received' => 'Nedostali ste e-mail, ktorý sme poslali?',
-        'notification_sent' => 'Na vašu e-mailovú adresu :email sme zaslali správu s pokynmi na overenie tejto adresy.',
+        'notification_sent' => 'Na Vašu e-mailovú adresu :email sme zaslali správu s pokynmi na overenie tejto adresy.',
     ],
 
     'notifications' => [

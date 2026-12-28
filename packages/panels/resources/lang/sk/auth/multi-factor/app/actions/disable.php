@@ -10,7 +10,7 @@ return [
 
         'heading' => 'Vypnúť overovaciu aplikáciu',
 
-        'description' => 'Naozaj chcete prestať používať overovaciu aplikáciu? Vypnutím odstránite ďalšiu vrstvu zabezpečenia vášho účtu.',
+        'description' => 'Naozaj chcete prestať používať overovaciu aplikáciu? Vypnutím odstránite ďalšiu vrstvu zabezpečenia Vášho účtu.',
 
         'form' => [
             'password' => [

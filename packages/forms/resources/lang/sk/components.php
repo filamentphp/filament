@@ -95,19 +95,19 @@ return [
             ],
 
             'collapse' => [
-                'label' => 'Skryť',
+                'label' => 'Zbaliť',
             ],
 
             'expand' => [
-                'label' => 'Zobraziť',
+                'label' => 'Rozbaliť',
             ],
 
             'collapse_all' => [
-                'label' => 'Skryť všetko',
+                'label' => 'Zbaliť všetko',
             ],
 
             'expand_all' => [
-                'label' => 'Zobraziť všetko',
+                'label' => 'Rozbaliť všetko',
             ],
 
         ],
@@ -490,19 +490,19 @@ return [
             ],
 
             'collapse' => [
-                'label' => 'Skryť',
+                'label' => 'Zbaliť',
             ],
 
             'expand' => [
-                'label' => 'Zobraziť',
+                'label' => 'Rozbaliť',
             ],
 
             'collapse_all' => [
-                'label' => 'Skryť všetko',
+                'label' => 'Zbaliť všetko',
             ],
 
             'expand_all' => [
-                'label' => 'Zobraziť všetko',
+                'label' => 'Rozbaliť všetko',
             ],
 
         ],

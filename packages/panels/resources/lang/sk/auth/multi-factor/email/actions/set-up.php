@@ -10,13 +10,13 @@ return [
 
         'heading' => 'Nastaviť e-mailové overovacie kódy',
 
-        'description' => 'Pri každom prihlásení alebo vykonávaní citlivých akcií budete musieť zadať 6-miestny kód, ktorý vám pošleme e-mailom. Skontrolujte svoj e-mail a zadajte 6-miestny kód na dokončenie nastavenia.',
+        'description' => 'Pri každom prihlásení alebo vykonávaní citlivých akcií budete musieť zadať 6-miestny kód, ktorý Vám pošleme e-mailom. Skontrolujte svoj e-mail a zadajte 6-miestny kód na dokončenie nastavenia.',
 
         'form' => [
 
             'code' => [
 
-                'label' => 'Zadajte 6-miestny kód, ktorý sme vám poslali e-mailom',
+                'label' => 'Zadajte 6-miestny kód, ktorý sme Vám poslali e-mailom',
 
                 'validation_attribute' => 'kód',
 
@@ -29,7 +29,7 @@ return [
                         'notifications' => [
 
                             'resent' => [
-                                'title' => 'Poslali sme vám nový kód e-mailom',
+                                'title' => 'Poslali sme Vám nový kód e-mailom',
                             ],
 
                             'throttled' => [

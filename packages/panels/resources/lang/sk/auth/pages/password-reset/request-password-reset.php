@@ -35,7 +35,7 @@ return [
     'notifications' => [
 
         'sent' => [
-            'body' => 'Ak váš účet neexistuje, e-mail nedostanete.',
+            'body' => 'Ak Váš účet neexistuje, e-mail nedostanete.',
         ],
 
         'throttled' => [
