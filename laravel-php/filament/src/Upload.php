@@ -1232,7 +1232,7 @@ class Upload
             }
 
             if ($this->acceptUsing !== null) {
-                $parameters = compact('mimeType');
+                $parameters = ['mimeType' => $mimeType];
 
                 if (array_any(new ReflectionFunction($this->acceptUsing)->getParameters(), static fn (ReflectionParameter $parameter): bool => $parameter->getName() === 'contents')) {
                     $parameters['contents'] = $this->streamContents($stream, $size);
