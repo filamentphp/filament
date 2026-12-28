@@ -42,12 +42,63 @@ class Tables extends Page
         return 'Project tables';
     }
 
+    /** @return array<string, array{name: string, status: string, team: string}> */
+    private static function projects(Request $request): array
+    {
+        $projects = self::PROJECTS;
+        $edits = $request->session()->get('project-edits', []);
+
+        foreach (is_array($edits) ? $edits : [] as $key => $changes) {
+            if (! isset($projects[$key]) || ! is_array($changes)) {
+                continue;
+            }
+
+            foreach (['name', 'status'] as $field) {
+                if (is_string($changes[$field] ?? null)) {
+                    $projects[$key][$field] = $changes[$field];
+                }
+            }
+        }
+
+        return $projects;
+    }
+
+    /**
+     * @param  array<string, mixed>  $filters
+     * @param  list<string>  $searchWords
+     * @param  array<string, list<string>>  $columnSearchWords
+     * @return LengthAwarePaginator<string, array{name: string, status: string, team: string}>
+     */
+    private static function projectRecords(Request $request, array $filters, array $searchWords, array $columnSearchWords, string $sortColumn, string $sortDirection, int $page, int $recordsPerPage): LengthAwarePaginator
+    {
+        $projects = collect(self::projects($request));
+
+        foreach ($searchWords as $word) {
+            $projects = $projects->filter(static fn (array $project): bool => stripos($project['name'], $word) !== false || stripos($project['team'], $word) !== false);
+        }
+
+        foreach ($columnSearchWords['team'] ?? [] as $word) {
+            $projects = $projects->filter(static fn (array $project): bool => stripos($project['team'], $word) !== false);
+        }
+
+        if (isset($filters['status'])) {
+            $projects = $projects->where('status', $filters['status']);
+        }
+
+        $projects = $projects->sortBy($sortColumn === 'team_then_name' ? [['team', 'asc'], ['name', 'asc']] : 'name');
+
+        if ($sortDirection === 'desc') {
+            $projects = $projects->reverse();
+        }
+
+        return new LengthAwarePaginator($projects->forPage($page, $recordsPerPage), $projects->count(), $recordsPerPage, $page);
+    }
+
     public function configureContent(Schema $schema): Schema
     {
         return $schema->components([
             Text::make(static function (Request $request): string {
-                $projects = array_replace_recursive(self::PROJECTS, $request->session()->get('project-edits', []));
-                $project = $projects[$request->string('project')->toString()] ?? null;
+                $project = self::projects($request)[$request->string('project')->toString()] ?? null;
 
                 return $project === null ? 'Select a project to edit it.' : 'Selected project: ' . $project['name'];
             }),
@@ -60,29 +111,7 @@ class Tables extends Page
                 ->defaultSort('name')
                 ->paginated([5, 10, 25])
                 ->defaultPaginationPageOption(5)
-                ->records(static function (Request $request, array $filters, array $searchWords, array $columnSearchWords, string $sortColumn, string $sortDirection, int $page, int $recordsPerPage): LengthAwarePaginator {
-                    $projects = collect(array_replace_recursive(self::PROJECTS, $request->session()->get('project-edits', [])));
-
-                    foreach ($searchWords as $word) {
-                        $projects = $projects->filter(static fn (array $project): bool => stripos($project['name'], (string) $word) !== false || stripos($project['team'], (string) $word) !== false);
-                    }
-
-                    foreach ($columnSearchWords['team'] ?? [] as $word) {
-                        $projects = $projects->filter(static fn (array $project): bool => stripos($project['team'], (string) $word) !== false);
-                    }
-
-                    if (isset($filters['status'])) {
-                        $projects = $projects->where('status', $filters['status']);
-                    }
-
-                    $projects = $projects->sortBy($sortColumn === 'team_then_name' ? [['team'], ['name']] : 'name');
-
-                    if ($sortDirection === 'desc') {
-                        $projects = $projects->reverse();
-                    }
-
-                    return new LengthAwarePaginator($projects->forPage($page, $recordsPerPage), $projects->count(), $recordsPerPage, $page);
-                })
+                ->records(self::projectRecords(...))
                 ->recordActions([
                     Action::make('edit')
                         ->icon(Heroicon::PencilSquare)
