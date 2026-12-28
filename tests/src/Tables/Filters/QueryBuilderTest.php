@@ -1734,6 +1734,39 @@ describe('complex rules', function () use ($applyQueryBuilderFilter): void {
             ->assertCanNotSeeTableRecords($nonMatchingPosts);
     });
 
+    it('removes a rule without applying or discarding pending changes to another rule', function () use ($applyQueryBuilderFilter): void {
+        $publishedPost = Post::factory()->create(['is_published' => true, 'rating' => 6]);
+        $draftPost = Post::factory()->create(['is_published' => false, 'rating' => 9]);
+        $lowRatedPost = Post::factory()->create(['is_published' => true, 'rating' => 2]);
+
+        livewire(PostsQueryBuilderTable::class)
+            ->tap($applyQueryBuilderFilter([
+                'published-rule' => [
+                    'type' => 'is_published',
+                    'data' => [
+                        'operator' => 'isTrue',
+                        'settings' => [],
+                    ],
+                ],
+                'rating-rule' => [
+                    'type' => 'rating',
+                    'data' => [
+                        'operator' => 'isMin',
+                        'settings' => ['number' => 5],
+                    ],
+                ],
+            ]))
+            ->set('tableDeferredFilters.query_builder.rules.rating-rule.data.settings.number', 8)
+            ->assertCanSeeTableRecords([$publishedPost])
+            ->assertCanNotSeeTableRecords([$draftPost, $lowRatedPost])
+            ->removeTableFilter('query_builder', 'published-rule')
+            ->assertCanSeeTableRecords([$publishedPost, $draftPost])
+            ->assertCanNotSeeTableRecords([$lowRatedPost])
+            ->call('applyTableFilters')
+            ->assertCanSeeTableRecords([$draftPost])
+            ->assertCanNotSeeTableRecords([$publishedPost, $lowRatedPost]);
+    });
+
     it('can filter records using OR block rules', function () use ($applyQueryBuilderFilter): void {
         $highRatedPosts = Post::factory()->count(3)->create([
             'title' => 'High Rated',
