@@ -72,13 +72,17 @@ func textEntriesConformancePage() *filament.Page {
 }
 
 func iconEntriesConformancePage() *filament.Page {
+	tracked := filament.State("tracking").IsFilled()
+	unused := func(*filament.Context) (string, error) { panic("empty entry callback") }
+
 	return filament.NewPage("icon-entries").Content(filament.NewSchema(
 		infolists.NewIconEntry("approved").Boolean(true).Default(true),
-		infolists.NewIconEntry("archived").Boolean(true).Placeholder("Unknown").EmptyTooltip("Not checked"),
-		infolists.NewIconEntry("published").Default(false).FalseIcon(filament.HeroiconClock).FalseColor(filament.ColorWarning),
+		infolists.NewIconEntry("archived").Boolean(true).Placeholder("Unknown").EmptyTooltip("Not checked").URL("/check").
+			Icon(unused).Tooltip(unused).
+			Color(func(*filament.Context) (filament.Color, error) { panic("empty color") }).
+			Size(func(*filament.Context) (filament.IconSize, error) { panic("empty size") }),
+		infolists.NewIconEntry("published").State([]any{nil, " "}).Default(false).FalseIcon(filament.HeroiconClock).FalseColor(filament.ColorWarning),
 		infolists.NewIconEntry("status").State(shipped).Size(filament.IconSizeExtraLarge),
-		infolists.NewIconEntry("checks").State([]any{true, nil, false}).TrueIcon(filament.HeroiconCheckBadge).TrueColor(filament.ColorInfo).
-			WithoutFalseIcon().Wrap(false).ListWithLineBreaks(true),
 		infolists.NewIconEntry("stages").State([]string{"sent", "pending"}).
 			Icon(func(ctx *filament.Context) (string, error) {
 				if ctx.EntryState() == "sent" {
@@ -107,6 +111,14 @@ func iconEntriesConformancePage() *filament.Page {
 				return strings.ToUpper(state[:1]) + state[1:], nil
 			}).
 			URL(func(ctx *filament.Context) (string, error) { return "/orders/" + ctx.EntryState().(string), nil }),
+		forms.NewForm("preview").Schema(filament.NewSchema(
+			forms.NewTextInput("tracking"),
+			infolists.NewIconEntry("tracking").TrueIcon(filament.When(tracked, filament.HeroiconTruck, filament.HeroiconClock)).
+				WithoutFalseIcon().TrueColor(filament.ColorInfo).FalseColor(filament.ColorWarning).Boolean(tracked).
+				Size(filament.When(tracked, filament.IconSizeExtraSmall, filament.IconSizeTwoExtraLarge)),
+			infolists.NewIconEntry("checks").State(filament.When(tracked, "sent", "")).Default([]any{true, nil, false}).
+				TrueIcon(filament.HeroiconCheckBadge).TrueColor(filament.ColorInfo).WithoutFalseIcon().Wrap(false).ListWithLineBreaks(true),
+		).FromState(true)),
 	).Subject(filament.NewMapSubject(map[string]any{"approved": false})))
 }
 

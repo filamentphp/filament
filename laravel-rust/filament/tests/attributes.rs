@@ -570,13 +570,9 @@ async fn icon_entries_prefer_explicit_settings_then_enum_presentation_then_boole
         "awaiting_pickup",
         "sent",
     ));
-    let page = rendered(&invoices(vec![
-        status
-            .clone()
-            .icon(Heroicon::Star)
-            .color(Color::Info)
-            .into(),
-        status.without_icon().without_color().into(),
+    let page = common::render_entries([
+        status.clone().icon(Heroicon::Star).color(Color::Info),
+        status.without_icon().without_color(),
         IconEntry::from_attribute(DeliveryAttribute::History)
             .state(json!(Delivery::VARIANTS))
             .true_icon(|context: Context| async move {
@@ -586,9 +582,8 @@ async fn icon_entries_prefer_explicit_settings_then_enum_presentation_then_boole
             .true_color(|context: Context| async move {
                 assert_eq!(context.entry_state(), "awaiting_pickup");
                 Ok(Color::Warning)
-            })
-            .into(),
-    ]))
+            }),
+    ])
     .await;
 
     assert!(page[0]["expressions"]["state"].is_null());

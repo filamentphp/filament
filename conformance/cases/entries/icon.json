@@ -1,5 +1,5 @@
 {
-    "description": "Icon entries keep false distinct from empty, apply defaults, use enum presentation, and resolve boolean overrides and status callbacks separately for each item.",
+    "description": "Icon entries distinguish false from empty, style each item, and keep both boolean branches live unless a list needs server presentation.",
     "steps": [
         {
             "request": {
@@ -33,7 +33,9 @@
                                         "$etc": true,
                                         "state": null,
                                         "placeholder": "Unknown",
-                                        "emptyTooltip": "Not checked"
+                                        "emptyTooltip": "Not checked",
+                                        "tooltip": null,
+                                        "url": "/check"
                                     }
                                 },
                                 {
@@ -54,30 +56,6 @@
                                         "icon": "heroicon-truck",
                                         "color": "success",
                                         "size": "xl"
-                                    }
-                                },
-                                {
-                                    "type": "icon-entry",
-                                    "props": {
-                                        "$etc": true,
-                                        "state": null,
-                                        "wrap": false,
-                                        "listWithLineBreaks": true,
-                                        "items": [
-                                            {
-                                                "$etc": true,
-                                                "state": true,
-                                                "boolean": true,
-                                                "trueIcon": "heroicon-check-badge",
-                                                "trueColor": "info"
-                                            },
-                                            {
-                                                "$etc": true,
-                                                "state": false,
-                                                "boolean": true,
-                                                "falseIcon": false
-                                            }
-                                        ]
                                     }
                                 },
                                 {
@@ -106,6 +84,56 @@
                                             }
                                         ]
                                     }
+                                },
+                                {
+                                    "$etc": true,
+                                    "type": "form",
+                                    "schema": [
+                                        { "$etc": true, "type": "text-input" },
+                                        {
+                                            "type": "icon-entry",
+                                            "props": {
+                                                "$etc": true,
+                                                "state": null,
+                                                "boolean": false,
+                                                "trueIcon": "heroicon-clock",
+                                                "falseIcon": false,
+                                                "trueColor": "info",
+                                                "falseColor": "warning",
+                                                "size": "2xl"
+                                            },
+                                            "expressions": {
+                                                "state": { "entryState": [{ "state": "tracking" }, { "value": null }] },
+                                                "boolean": { "filled": { "state": "tracking" } },
+                                                "trueIcon": { "if": [{ "filled": { "state": "tracking" } }, { "value": "heroicon-truck" }, { "value": "heroicon-clock" }] },
+                                                "size": { "if": [{ "filled": { "state": "tracking" } }, { "value": "xs" }, { "value": "2xl" }] }
+                                            }
+                                        },
+                                        {
+                                            "type": "icon-entry",
+                                            "props": {
+                                                "$etc": true,
+                                                "state": null,
+                                                "wrap": false,
+                                                "listWithLineBreaks": true,
+                                                "items": [
+                                                    {
+                                                        "$etc": true,
+                                                        "state": true,
+                                                        "boolean": true,
+                                                        "trueIcon": "heroicon-check-badge",
+                                                        "trueColor": "info"
+                                                    },
+                                                    {
+                                                        "$etc": true,
+                                                        "state": false,
+                                                        "boolean": true,
+                                                        "falseIcon": false
+                                                    }
+                                                ]
+                                            }
+                                        }
+                                    ]
                                 }
                             ]
                         }

@@ -25,37 +25,18 @@ func TestIconEntriesInferBooleansFromDeclaredColumnsNotValues(t *testing.T) {
 
 		return record.Status, nil
 	})
-	client := newClient(t, filament.NewPanel("admin").Pages(filament.NewPage("edit").Content(filament.NewSchema(
-		infolists.NewRepeatableEntry("members").Schema([]filament.Component{
-			infolists.NewIconEntry("is_active").State(func(ctx *filament.Context) (any, error) {
-				record, err := ctx.Subject[member]()
-				if err != nil {
-					return nil, err
-				}
-
-				return record.Active, nil
-			}).Tooltip(func(ctx *filament.Context) (string, error) {
-				team, err := ctx.ParentSubject[map[string]any]()
-				if err != nil {
-					return "", err
-				}
-				record, err := ctx.Subject[member]()
-
-				return (*team)["name"].(string) + ": " + record.Name, err
-			}),
+	client := newPage(t,
+		infolists.NewRepeatableEntry("members").State([]member{{Status: new(false)}, {}}).Schema([]filament.Component{
+			infolists.NewIconEntry("is_active").State(false),
 			status,
 			infolists.NewIconEntry("is_active").State(false).Boolean(false),
 			infolists.NewIconEntry("name").State(false),
 		}),
-		infolists.NewIconEntry("is_active"),
-	).Subject(filament.NewMapSubject(map[string]any{
-		"name": "Design", "is_active": false, "members": []member{{Name: "Ada", Status: new(false)}, {Name: "Grace"}},
-	})))))
+		infolists.NewIconEntry("is_active").Subject(filament.NewMapSubject(map[string]any{"is_active": false})),
+	)
 	const first = "page.schema.0.schema.0.schema."
 	client.Get(editPage).AssertOK().
-		AssertProp(first+"0.props.state", false).
 		AssertProp(first+"0.props.boolean", true).
-		AssertProp(first+"0.props.tooltip", "Design: Ada").
 		AssertProp(first+"1.props.label", "Payment status").
 		AssertProp(first+"1.props.state", false).
 		AssertProp(first+"1.props.boolean", true).
@@ -106,7 +87,6 @@ func TestIconEntriesResolveOnlyTheSelectedFallbacksAndKeepTheOriginalStateForCal
 				return filament.ColorInfo, nil
 			}),
 		infolists.NewIconEntry("undone").State(true).TrueIcon(unusedIcon).TrueColor(unusedColor).Boolean(false),
-		infolists.NewIconEntry("missing").State([]any{nil, " "}).Icon(unusedIcon).Color(unusedColor).Tooltip(unusedIcon),
 		infolists.NewIconEntry("suppressed").State(shipped).WithoutIcon().WithoutColor().WithoutTrueIcon().TrueColor(filament.ColorWarning),
 	)
 	client.Get(editPage).AssertOK().
@@ -120,41 +100,28 @@ func TestIconEntriesResolveOnlyTheSelectedFallbacksAndKeepTheOriginalStateForCal
 		AssertProp("page.schema.2.props.icon", filament.HeroiconTruck).
 		AssertProp("page.schema.2.props.color", "info").
 		AssertProp("page.schema.3.props.boolean", false).
-		AssertProp("page.schema.4.props.state", nil).
-		AssertProp("page.schema.5.props.trueIcon", false).
-		AssertProp("page.schema.5.props.trueColor", "warning")
+		AssertProp("page.schema.4.props.trueIcon", false).
+		AssertProp("page.schema.4.props.trueColor", "warning")
 }
 
-func TestIconEntriesKeepBothBranchesForLiveScalarsAndResolveEnumAndListDefaultsOnTheServer(t *testing.T) {
+func TestIconEntriesRestoreLiveStateForScalarDefaultsAndResolveEnumsOnTheServer(t *testing.T) {
 	approved := filament.State("approved").IsTrue()
 	client := newPage(t, forms.NewForm("form").Schema(filament.NewSchema(
 		forms.NewCheckbox("approved"),
 		infolists.NewIconEntry("approved").Default([]bool{true}).Default(false).
-			TrueIcon(filament.HeroiconCheckBadge).FalseIcon(filament.HeroiconClock).
-			TrueColor(filament.When(approved, filament.ColorInfo, filament.ColorSuccess)).
-			Size(filament.When(approved, filament.IconSizeTwoExtraLarge, filament.IconSizeExtraSmall)),
-		infolists.NewIconEntry("conditional").State(true).WithoutTrueIcon().Boolean(approved),
+			TrueColor(filament.When(approved, filament.ColorInfo, filament.ColorSuccess)),
 		infolists.NewIconEntry("status").State(filament.When(approved, "sent", "")).Default(shipped).
 			Icon(filament.When(approved, filament.HeroiconClock, "")),
-		infolists.NewIconEntry("flags").State(filament.When(approved, "sent", "")).Default([]bool{true, false}).Boolean(true),
 		infolists.NewIconEntryFromAttribute(shipmentAttribute("status")).State(filament.When(approved, "sent", "")),
 	).FromState(true)))
 	const schema = "page.schema.0.schema."
 	client.Get(editPage).AssertOK().
 		AssertProp(schema+"1.expressions.state", stateEntryRule("approved", false)).
-		AssertProp(schema+"1.props.trueIcon", filament.HeroiconCheckBadge).
-		AssertProp(schema+"1.props.falseIcon", filament.HeroiconClock).
 		AssertProp(schema+"1.expressions.trueColor.if.1.value", "info").
-		AssertProp(schema+"1.expressions.size.if.1.value", "2xl").
-		AssertProp(schema+"2.props.boolean", false).
-		AssertProp(schema+"2.props.trueIcon", false).
-		AssertProp(schema+"2.expressions.boolean.eq.0.state", "approved").
-		AssertProp(schema+"3.props.state", "Shipped").
-		AssertProp(schema+"3.expressions.icon.if.2.value", filament.HeroiconTruck).
-		AssertPropMissing(schema+"3.expressions.state").
-		AssertProp(schema+"4.props.items.1.state", false).
-		AssertPropMissing(schema + "4.expressions.state").
-		AssertPropMissing(schema + "5.expressions.state")
+		AssertProp(schema+"2.props.state", "Shipped").
+		AssertProp(schema+"2.expressions.icon.if.2.value", filament.HeroiconTruck).
+		AssertPropMissing(schema + "2.expressions.state").
+		AssertPropMissing(schema + "3.expressions.state")
 }
 
 func TestIconEntriesRestoreDefaultsForEmptyIconsAndColors(t *testing.T) {

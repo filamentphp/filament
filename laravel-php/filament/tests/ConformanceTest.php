@@ -1334,19 +1334,29 @@ class ConformanceFixture
 
     protected static function iconEntriesPage(): Page
     {
+        $tracked = Expression::state('tracking')->isFilled();
+        $unused = static fn (): never => throw new RuntimeException('Unexpected empty entry callback');
+
         return Page::make('icon-entries')->content(Schema::make()->subject(['approved' => false])->components([
             IconEntry::make('approved')->boolean()->default(true),
-            IconEntry::make('archived')->boolean()->placeholder('Unknown')->emptyTooltip('Not checked'),
-            IconEntry::make('published')->default(false)->falseIcon(Heroicon::Clock)->falseColor('warning'),
+            IconEntry::make('archived')->boolean()->placeholder('Unknown')->emptyTooltip('Not checked')->url('/check')
+                ->icon($unused)->color($unused)->size($unused)->tooltip($unused),
+            IconEntry::make('published')->state([null, ' '])->default(false)->falseIcon(Heroicon::Clock)->falseColor('warning'),
             IconEntry::make('status')->state(ShippingStatus::Shipped)->size(IconSize::ExtraLarge),
-            IconEntry::make('checks')->state([true, null, false])->trueIcon(Heroicon::CheckBadge)->trueColor('info')
-                ->falseIcon(false)->wrap(false)->listWithLineBreaks(),
             IconEntry::make('stages')->state(['sent', 'pending'])
                 ->icon(static fn (string $state): Heroicon => $state === 'sent' ? Heroicon::Truck : Heroicon::Clock)
                 ->color(static fn (string $state): string => $state === 'sent' ? 'success' : 'warning')
                 ->size(static fn (string $state): IconSize => $state === 'sent' ? IconSize::Large : IconSize::Small)
                 ->tooltip(static fn (string $state): string => ucfirst($state))
                 ->url(static fn (string $state): string => '/orders/' . $state),
+            Form::make('preview')->schema(Schema::make()->fromState()->components([
+                TextInput::make('tracking'),
+                IconEntry::make('tracking')->trueIcon(Expression::when($tracked, then: Heroicon::Truck, otherwise: Heroicon::Clock))
+                    ->falseIcon(false)->trueColor('info')->falseColor('warning')->boolean($tracked)
+                    ->size(Expression::when($tracked, then: IconSize::ExtraSmall, otherwise: IconSize::TwoExtraLarge)),
+                IconEntry::make('checks')->state(Expression::when($tracked, then: 'sent', otherwise: ''))->default([true, null, false])
+                    ->trueIcon(Heroicon::CheckBadge)->trueColor('info')->falseIcon(false)->wrap(false)->listWithLineBreaks(),
+            ])),
         ]));
     }
 

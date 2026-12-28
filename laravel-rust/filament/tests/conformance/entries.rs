@@ -241,26 +241,50 @@ pub(super) fn text() -> Page {
 }
 
 pub(super) fn icon() -> Page {
-    let schema = Schema::new([
+    let tracked = state("tracking").is_filled();
+    let preview = Schema::new((
+        TextInput::new("tracking"),
+        IconEntry::new("tracking")
+            .true_icon(when(tracked.clone(), Heroicon::Truck, Heroicon::Clock))
+            .without_false_icon()
+            .true_color(Color::Info)
+            .false_color(Color::Warning)
+            .boolean(tracked.clone())
+            .size(when(
+                tracked.clone(),
+                IconSize::ExtraSmall,
+                IconSize::TwoExtraLarge,
+            )),
+        IconEntry::new("checks")
+            .state(when(tracked, "sent", ""))
+            .default(json!([true, null, false]))
+            .true_icon(Heroicon::CheckBadge)
+            .true_color(Color::Info)
+            .without_false_icon()
+            .wrap(false)
+            .list_with_line_breaks(true),
+    ))
+    .from_state(true);
+
+    let schema = Schema::new((
         IconEntry::new("approved").boolean(true).default(true),
         IconEntry::new("archived")
             .boolean(true)
             .placeholder("Unknown")
-            .empty_tooltip("Not checked"),
+            .empty_tooltip("Not checked")
+            .url("/check")
+            .icon(|_| async { panic!("empty icon") })
+            .color(|_| async { panic!("empty color") })
+            .size(|_| async { panic!("empty size") })
+            .tooltip(|_| async { panic!("empty tooltip") }),
         IconEntry::new("published")
+            .state(json!([null, " "]))
             .default(false)
             .false_icon(Heroicon::Clock)
             .false_color(Color::Warning),
         IconEntry::from_attribute(OrderAttribute::Status)
             .state(json!(ShippingStatus::Shipped))
             .size(IconSize::ExtraLarge),
-        IconEntry::new("checks")
-            .state(json!([true, null, false]))
-            .true_icon(Heroicon::CheckBadge)
-            .true_color(Color::Info)
-            .without_false_icon()
-            .wrap(false)
-            .list_with_line_breaks(true),
         IconEntry::new("stages")
             .state(json!(["sent", "pending"]))
             .icon(|context: Context| async move {
@@ -291,7 +315,8 @@ pub(super) fn icon() -> Page {
                 let stage = context.entry_state().as_str().expect("stage");
                 Ok(format!("/orders/{stage}"))
             }),
-    ])
+        Form::new("preview").schema(preview),
+    ))
     .subject(json!({"approved": false}));
 
     Page::new("icon-entries").content(schema)

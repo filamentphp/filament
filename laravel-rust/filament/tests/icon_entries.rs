@@ -1,19 +1,16 @@
-//! Icon entry type inference, callback selection and browser expressions.
+//! Icon entry type inference, callback selection and custom components.
 
 mod common;
 
-use filament::expression::{state, when};
-use filament::forms::{Checkbox, Form};
 use filament::infolists::IconEntry;
 use filament::schemas::CustomComponent;
-use filament::{Attribute, Attributes, Color, Context, Heroicon, IconSize, Schema};
+use filament::{Attribute, Attributes, Color, Context, Heroicon, Schema};
 use laravel::Enum;
 use laravel::model::model;
-use laravel::testing::prelude::*;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::json;
 
-use common::{PAGE, render_entries as render};
+use common::render_entries as render;
 
 #[model]
 struct Order {
@@ -79,22 +76,7 @@ async fn fixed_values_skip_unused_overridden_and_disabled_callbacks() {
             .state(true)
             .icon(Heroicon::Star)
             .color(Color::Info),
-        checks
-            .clone()
-            .state(true)
-            .without_true_color()
-            .without_true_icon(),
-        checks
-            .clone()
-            .state(json!([null, " "]))
-            .default(false)
-            .without_false_icon(),
-        checks
-            .icon(|_| async { panic!("empty icon") })
-            .size(|_| async { panic!("empty size") })
-            .tooltip(|_| async { panic!("empty tooltip") })
-            .empty_tooltip("Unknown")
-            .url("/check"),
+        checks.state(true).without_true_color().without_true_icon(),
     ])
     .await;
 
@@ -104,11 +86,6 @@ async fn fixed_values_skip_unused_overridden_and_disabled_callbacks() {
     assert_eq!(schema[2]["props"]["color"], "info");
     assert_eq!(schema[3]["props"]["trueIcon"], false);
     assert!(schema[3]["props"]["trueColor"].is_null());
-    assert_eq!(schema[4]["props"]["state"], false);
-    assert_eq!(schema[4]["props"]["falseIcon"], false);
-    assert_eq!(schema[5]["props"]["url"], "/check");
-    assert_eq!(schema[5]["props"]["emptyTooltip"], "Unknown");
-    assert!(schema[5]["props"]["tooltip"].is_null());
 }
 
 #[laravel::test]
@@ -141,48 +118,4 @@ async fn custom_icons_keep_list_settings_and_resolve_boolean_callbacks_per_item(
     assert_eq!(props["items"][1]["trueIcon"], "heroicon-check-badge");
     assert_eq!(props["items"][2]["state"], u64::MAX.to_string());
     assert_eq!(props["items"][2]["boolean"], false);
-}
-
-#[laravel::test]
-async fn scalar_expressions_keep_both_boolean_branches_even_when_initially_empty() {
-    let approved = state("approved").is_true();
-    let app = common::form_app(
-        Form::new("settings").schema((
-            Checkbox::new("approved"),
-            IconEntry::new("status")
-                .state(when(approved.clone(), json!(true), Value::Null))
-                .true_icon(when(approved.clone(), Heroicon::Truck, Heroicon::Clock))
-                .without_false_icon()
-                .true_color(Color::Info)
-                .false_color(Color::Warning)
-                .boolean(approved.clone())
-                .size(when(
-                    approved.clone(),
-                    IconSize::ExtraSmall,
-                    IconSize::TwoExtraLarge,
-                )),
-            IconEntry::new("checks")
-                .state(when(approved, json!(true), Value::Null))
-                .default(json!([true, false]))
-                .boolean(true),
-        )),
-    );
-
-    app.get(PAGE)
-        .await
-        .assert_ok()
-        .assert_inertia()
-        .equals("page.schema.0.schema.1.props.state", Value::Null)
-        .equals("page.schema.0.schema.1.props.boolean", false)
-        .equals("page.schema.0.schema.1.props.trueIcon", "heroicon-clock")
-        .equals("page.schema.0.schema.1.props.falseIcon", false)
-        .equals("page.schema.0.schema.1.props.trueColor", "info")
-        .equals("page.schema.0.schema.1.props.falseColor", "warning")
-        .equals("page.schema.0.schema.1.props.size", "2xl")
-        .has("page.schema.0.schema.1.expressions.state.entryState")
-        .has("page.schema.0.schema.1.expressions.boolean")
-        .has("page.schema.0.schema.1.expressions.trueIcon")
-        .has("page.schema.0.schema.1.expressions.size")
-        .equals("page.schema.0.schema.2.props.items.1.state", false)
-        .missing("page.schema.0.schema.2.expressions.state");
 }

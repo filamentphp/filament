@@ -624,12 +624,7 @@ func (e *TextEntry) NormalizeEntryState(ctx *filament.Context, state any) (any, 
 			return nil, err
 		}
 		if separator != "" {
-			parts := strings.Split(text, separator)
-			items := make([]any, len(parts))
-			for index, part := range parts {
-				items[index] = part
-			}
-			state = items
+			state = strings.Split(text, separator)
 		}
 	}
 
