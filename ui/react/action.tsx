@@ -338,14 +338,14 @@ export function Action({
         const redirect = navigationUrl(
             success?.redirectUrl ?? successRedirectUrl,
         )
-        if (redirect && !skipRedirect) redirectWithNotifications(redirect)
+        if (redirect && !skipRedirect) void redirectWithNotifications(redirect)
     }
     const failureNotice = failureNotification ?? failureNotificationTitle
     const failed = (invalid: boolean) => {
         if (failureNotice) notifyError(failureNotice)
         const redirect = navigationUrl(failureRedirectUrl)
         // Leave the page alone, so the user can correct invalid input.
-        if (redirect && !invalid) redirectWithNotifications(redirect)
+        if (redirect && !invalid) void redirectWithNotifications(redirect)
     }
 
     const identity = JSON.stringify([

@@ -1023,7 +1023,7 @@ export function Form({
 
         const redirect = navigationUrl(response.actionSuccess.redirectUrl)
         if (redirect && !repeat && !response.replacement)
-            redirectWithNotifications(redirect)
+            void redirectWithNotifications(redirect)
     }
 
     useEffect(() => {
