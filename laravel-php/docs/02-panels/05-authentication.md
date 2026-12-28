@@ -24,7 +24,7 @@ Serve the panel over HTTPS or localhost so Inertia can encrypt its browser histo
 
 After sign-in, Filament returns the user to the requested page or redirects them to the panel's path. If you remove all panel pages, register a route at that path that returns an Inertia page or an Inertia location response for a full-page visit.
 
-If your application requires a custom sign-in flow, such as a second factor, keep using your [application's middleware](overview#protecting-a-panel) instead of enabling `login()`. The built-in login page checks an email address and password and doesn't run your application's login controller.
+You may enable [multi-factor authentication](multi-factor-authentication) with the built-in login page or your own. The built-in page doesn't run your application's login controller. Keep your [application's middleware](overview#protecting-a-panel) for any additional sign-in requirements.
 
 ## Checking panel access without a login page
 
@@ -378,6 +378,8 @@ class Login extends BaseLogin
     }
 }
 ```
+
+If the user needs a [second factor](multi-factor-authentication), `parent::authenticate()` redirects to the challenge before the next line runs. Listen for Laravel's `Login` event to run code after either sign-in flow succeeds.
 
 ### Restricting access to an account page
 

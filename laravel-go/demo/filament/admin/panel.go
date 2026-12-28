@@ -31,6 +31,7 @@ func Panel(documents *filament.Upload, projectsPage *filament.Page, projectResou
 		DatabaseNotifications(true).
 		Login[models.User]().
 		CanAccessPanel(func(user *models.User) bool { return user.IsAdmin }).
+		MultiFactorAuthentication(filament.NewAppAuthentication[models.User]().Recoverable(true)).
 		Profile().
 		EmailChangeVerification(true).
 		LoginPage(func(page *filament.LoginPage) {

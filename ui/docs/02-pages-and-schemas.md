@@ -142,6 +142,18 @@ When `page.simple` is `true`, Filament renders the schema without the topbar or 
 
 The `center` component centers its child schema in the available space and accepts an optional `maxWidth` from the `Width` scale. Use `simple-header` to display a `heading`, optional `logo` text and a child schema for the subheading.
 
+### Rendering multi-factor authentication
+
+Place `multi-factor-authentication` outside any `form`. Its `MultiFactorAuthenticationProps` specify the `mode` (`challenge`, `setup` or `profile`), the available `providers` (each with an `id` of `app` or `email` and an `enabled` flag), `recoverable`, `regenerableRecoveryCodes` and `revealablePasswords`.
+
+The challenge selects the first enabled provider and requests a code when email is first selected. Setup offers disabled providers only.
+
+The profile lets users turn off enabled providers and regenerate recovery codes when allowed. Set `canDisable: false` on a provider to hide its removal action when the panel would reject all remaining methods.
+
+The component calls `authenticate` at `page.methodsUrl`. Return validation errors under `password` or `code`, and send status messages as [notifications](notifications). Only return a setup key, QR image or recovery codes in `MultiFactorAuthenticationResult`, never in Inertia page props or form state.
+
+After verification, the component follows a same-origin `redirectUrl` or reloads the page. Return `recoveryCodes` only when issuing or regenerating them. The component shows them once and waits for the user to save them and choose **Continue**.
+
 ### Rendering a form's submit action
 
 A form renders its `header` and `footer` slots outside the body grid, inside the same form. The footer's `schemaLayout` arranges its components and the submit button together, with the submit button last.

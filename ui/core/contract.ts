@@ -332,6 +332,7 @@ export interface SchemaComponentProps {
     'inbox-item': InboxItemProps
     'collaboration-center': CollaborationCenterProps
     'simple-header': SimpleHeaderProps
+    'multi-factor-authentication': MultiFactorAuthenticationProps
     callout: CalloutProps
     'empty-state': EmptyStateProps
     /** A named child schema. Its key and state scope include the slot name. */
@@ -734,6 +735,22 @@ export interface WizardStepProps {
     icon?: string | null
     completedIcon?: string | null
     extraAttributes?: ExtraAttributes
+}
+
+export interface MultiFactorAuthenticationProps {
+    mode: 'profile' | 'setup' | 'challenge'
+    providers: { id: 'app' | 'email'; enabled: boolean; canDisable?: boolean }[]
+    recoverable: boolean
+    regenerableRecoveryCodes: boolean
+    revealablePasswords: boolean
+}
+
+/** Returned only by `authenticate`, never in page props. */
+export interface MultiFactorAuthenticationResult {
+    redirectUrl?: string
+    secret?: string
+    qrCode?: string
+    recoveryCodes?: string[]
 }
 
 /** Shared disclosure configuration for mounted, presentation-only collapsing. */

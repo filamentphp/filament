@@ -1286,6 +1286,76 @@
                     "properties": {
                         "type": {
                             "type": "string",
+                            "const": "multi-factor-authentication"
+                        },
+                        "key": {
+                            "type": "string",
+                            "description": "The absolute key that addresses the component's methods and partial renders: the keys of the keyed components around it and its own, such as `settings.billing.city`. A field's own key is its name unless it sets one."
+                        },
+                        "hidden": {
+                            "type": "boolean",
+                            "const": false
+                        },
+                        "realtime": {
+                            "$ref": "#/definitions/RealtimeSubscription"
+                        },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
+                        },
+                        "lazyLoaded": {
+                            "$ref": "#/definitions/LazyLoading"
+                        },
+                        "hiddenWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
+                        },
+                        "itemsFrom": {
+                            "type": "string",
+                            "description": "In an item template only, the absolute path of the collection being previewed."
+                        },
+                        "props": {
+                            "$ref": "#/definitions/MultiFactorAuthenticationProps"
+                        },
+                        "expressions": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/Expression"
+                            },
+                            "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
+                        },
+                        "schema": {},
+                        "surfaces": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/ModalSurfaceDefinition"
+                            }
+                        },
+                        "schemaLayout": {
+                            "$ref": "#/definitions/SchemaLayout"
+                        },
+                        "columnSpan": {
+                            "$ref": "#/definitions/ColumnSpan"
+                        },
+                        "grow": {
+                            "type": "boolean",
+                            "description": "Whether this child grows in a flex layout. Defaults to true."
+                        },
+                        "growWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "A boolean expression controlling growth in the surrounding flex layout."
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "props"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
                             "const": "callout"
                         },
                         "key": {
@@ -5059,6 +5129,62 @@
             ],
             "additionalProperties": false,
             "description": "A centered heading with optional logo text and a child schema for the subheading."
+        },
+        "MultiFactorAuthenticationProps": {
+            "type": "object",
+            "properties": {
+                "mode": {
+                    "type": "string",
+                    "enum": [
+                        "profile",
+                        "setup",
+                        "challenge"
+                    ]
+                },
+                "providers": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "id": {
+                                "type": "string",
+                                "enum": [
+                                    "app",
+                                    "email"
+                                ]
+                            },
+                            "enabled": {
+                                "type": "boolean"
+                            },
+                            "canDisable": {
+                                "type": "boolean"
+                            }
+                        },
+                        "required": [
+                            "id",
+                            "enabled"
+                        ],
+                        "additionalProperties": false
+                    }
+                },
+                "recoverable": {
+                    "type": "boolean"
+                },
+                "regenerableRecoveryCodes": {
+                    "type": "boolean"
+                },
+                "revealablePasswords": {
+                    "type": "boolean"
+                }
+            },
+            "required": [
+                "mode",
+                "providers",
+                "recoverable",
+                "regenerableRecoveryCodes",
+                "revealablePasswords"
+            ],
+            "additionalProperties": false
         },
         "CalloutProps": {
             "type": "object",
@@ -10333,6 +10459,7 @@
                             "inbox-item",
                             "collaboration-center",
                             "simple-header",
+                            "multi-factor-authentication",
                             "callout",
                             "empty-state",
                             "slot",
@@ -11324,6 +11451,9 @@
                 "simple-header": {
                     "$ref": "#/definitions/SimpleHeaderProps"
                 },
+                "multi-factor-authentication": {
+                    "$ref": "#/definitions/MultiFactorAuthenticationProps"
+                },
                 "callout": {
                     "$ref": "#/definitions/CalloutProps"
                 },
@@ -11476,6 +11606,7 @@
                 "inbox-item",
                 "collaboration-center",
                 "simple-header",
+                "multi-factor-authentication",
                 "callout",
                 "empty-state",
                 "slot",
@@ -11604,6 +11735,28 @@
                 }
             },
             "additionalProperties": false
+        },
+        "MultiFactorAuthenticationResult": {
+            "type": "object",
+            "properties": {
+                "redirectUrl": {
+                    "type": "string"
+                },
+                "secret": {
+                    "type": "string"
+                },
+                "qrCode": {
+                    "type": "string"
+                },
+                "recoveryCodes": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            },
+            "additionalProperties": false,
+            "description": "Returned only by `authenticate`, never in page props."
         },
         "DisclosureProps": {
             "type": "object",

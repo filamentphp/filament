@@ -4,6 +4,7 @@ use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Actor;
 use Filament\Alignment;
+use Filament\Auth\MultiFactor\App\AppAuthentication;
 use Filament\Auth\Pages\Login;
 use Filament\Breakpoint;
 use Filament\Collaboration\Discussion;
@@ -210,6 +211,7 @@ it('passes the shared HTTP contract', function (string $name): void {
         ]),
     ])->register();
     Panel::make('staff')->errorNotifications(false)->brandName('Staff')->login()->canAccessPanel(true)->register();
+    Panel::make('secure')->canAccessPanel(true)->multiFactorAuthentication(static fn () => AppAuthentication::make()->recoverable(), isRequired: true)->register();
     Panel::make('projects')->errorNotifications(false)->brandName('Projects')->login(ConformanceLogin::class)->canAccessPanel(true)->profile()->revealablePasswords(false)->register();
     Panel::make('plugins')->errorNotifications(false)->plugin(ConformancePlugin::make()->currency('GBP'))->pages([Page::make('overview')])->register();
     $contract = json_decode(file_get_contents(__DIR__ . '/../../../conformance/contract.schema.json'), flags: JSON_THROW_ON_ERROR);

@@ -14,6 +14,7 @@
         "inertiajs/inertia-laravel": "^3.0"
     },
     "require-dev": {
+        "laravel/fortify": "^1.45",
         "laravel/pint": "^1.27",
         "league/flysystem-aws-s3-v3": "^3.0",
         "opis/json-schema": "^2.6",

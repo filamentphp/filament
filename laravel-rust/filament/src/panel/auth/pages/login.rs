@@ -93,6 +93,13 @@ async fn authenticate<User: Authenticatable>(
             )
             .into());
     };
+    if accounts
+        .multi_factor
+        .start_challenge(&context, &user, input.remember)
+        .await?
+    {
+        return Ok(());
+    }
     auth.login(&user)
         .with_two_factor()
         .remember(input.remember)

@@ -78,10 +78,14 @@ func (a *PanelLogin[U]) authScreens(brand string) ([]authScreen, func(*routing.R
 	if pages.profile {
 		screens = append(screens, pages.buildProfilePage(brand))
 	}
-	if !pages.login {
+	if pages.HasMultiFactorAuthentication() {
+		screens = append(screens, pages.multiFactorScreens(brand)...)
+	}
+	if pages.login {
+		screens = append(screens, pages.buildLoginPage(brand))
+	} else if !pages.HasMultiFactorAuthentication() {
 		return screens, nil
 	}
-	screens = append(screens, pages.buildLoginPage(brand))
 	if pages.registration {
 		screens = append(screens, pages.buildRegistrationPage(brand))
 	}

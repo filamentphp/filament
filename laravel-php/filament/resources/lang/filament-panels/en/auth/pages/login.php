@@ -30,5 +30,20 @@ return [
     'messages' => [
         'failed' => 'These credentials do not match our records.',
     ],
+    'multi_factor' => [
+        'form' => [
+            'actions' => [
+                'authenticate' => [
+                    'label' => 'Confirm sign in',
+                ],
+            ],
+            'provider' => [
+                'label' => 'How would you like to verify?',
+            ],
+        ],
+        'heading' => 'Verify your identity',
+        'subheading' => 'To continue signing in, you need to verify your identity.',
+        'title' => 'Verify your identity',
+    ],
     'title' => 'Sign in',
 ];

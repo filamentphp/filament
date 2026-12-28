@@ -31,6 +31,7 @@ type ProfilePage struct {
 	AuthFormPage
 	Name, Email, Password, PasswordConfirmation, CurrentPassword *TextInput
 	BackAction                                                   *Action
+	MultiFactorAuthentication                                    *Section
 	redirectURL                                                  Prop[string]
 }
 
@@ -122,6 +123,22 @@ func (a *PanelLogin[U]) buildProfilePage(brand string) authScreen {
 		profile.Section = NewSection("").Schema(NewSchema(profile.Form))
 		profile.Content(NewSchema(profile.Section))
 	}
+	if a.HasMultiFactorAuthentication() {
+		profile.MultiFactorAuthentication = NewSection(translated("filament-panels::auth/pages/edit-profile.multi_factor_authentication.label")).
+			Compact(true).
+			Secondary(true).
+			Schema(NewSchema(a.multiFactorComponent("profile"))).
+			Visible(func(ctx *Context) (bool, error) {
+				methods, err := a.multiFactorMethodsFor(auth.User[U](ctx))
+
+				return len(methods.order) > 0, err
+			})
+		sections := NewSchema(profile.Section, profile.MultiFactorAuthentication)
+		if a.simpleProfilePage {
+			sections = NewSchema(NewCenter().MaxWidth(WidthMedium).Schema(sections))
+		}
+		profile.Content(sections)
+	}
 	mapping := NewModelPersistence[U]().AuthorizeUsing(func(ctx *Context, operation PersistenceOperation) error {
 		user, err := ctx.Subject[U]()
 		if err != nil {
@@ -133,7 +150,7 @@ func (a *PanelLogin[U]) buildProfilePage(brand string) authScreen {
 	profile.Form.Subject(NewSubject[U]().ResolveUsing(func(ctx *Context) (*U, error) {
 		user := auth.User[U](ctx)
 		// Do not fill credentials, even when another field maps to the password column.
-		for _, name := range []string{"Password", "RememberToken"} {
+		for _, name := range []string{"Password", "RememberToken", "TwoFactor"} {
 			if field := reflect.ValueOf(user).Elem().FieldByName(name); field.CanSet() {
 				field.SetZero()
 			}

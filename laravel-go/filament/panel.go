@@ -52,6 +52,7 @@ type Panel struct {
 	hasOpenAPI               bool
 	modifyOpenAPI            func(context.Context, map[string]any) (map[string]any, error)
 	auth                     panelAuthentication
+	multiFactor              multiFactorSettings
 	tenancy                  panelTenancy
 	login                    bool
 	profile                  bool
@@ -105,6 +106,7 @@ func NewPanel(id string) *Panel {
 		emailChangeVerification:     new(fixed(false)),
 		emailChangePrefix:           "email-change-verification",
 		emailChangeSlug:             "verify",
+		multiFactor:                 multiFactorSettings{prefix: "multi-factor-authentication", setupSlug: "set-up"},
 		revealablePasswords:         fixed(true),
 		collapsibleNavigationGroups: fixed(true),
 	}
@@ -345,7 +347,18 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 	if p.profile && p.auth == nil {
 		return location{"panel", p.id}.problem("Profile requires an explicit CanAccessPanel decision")
 	}
-	if p.login || p.profile {
+	if p.multiFactor.required && (!p.HasMultiFactorAuthentication() || p.multiFactor.withoutSetup) {
+		return location{"panel", p.id}.problem("required multi-factor authentication needs a provider and a setup page")
+	}
+	if p.HasMultiFactorAuthentication() && p.auth == nil {
+		return location{"panel", p.id}.problem("MultiFactorAuthentication requires an explicit CanAccessPanel decision")
+	}
+	if p.auth != nil {
+		if err := p.auth.registerMultiFactor(app); err != nil {
+			return err
+		}
+	}
+	if p.login || p.profile || p.HasMultiFactorAuthentication() {
 		screens, registerAuthRoutes = p.auth.authScreens(cmp.Or(p.brandName, app.Config().App.Name))
 	}
 	var profileScreen authScreen
@@ -943,8 +956,12 @@ func (p *Panel) callMethod(page *Page, afterSubmit web.Handler) web.Handler {
 					}
 				}
 				if err := page.submitForm(p.withMemo(r, page), key, input); err != nil {
+					if page.isLogin && errors.Is(err, errPanelChallenge) {
+						return web.Redirect(p.multiFactorURL("challenge"))
+					}
 					if page.isLogin && errors.Is(err, auth.ErrTwoFactorRequired) {
 						// Resume the panel's own redirect after the application's challenge.
+						r.Session().Forget(multiFactorLoginKey)
 						r.Session().Put("url.intended", p.authURL("login"))
 					}
 					return submissionFailure(r, err)
@@ -959,6 +976,11 @@ func (p *Panel) callMethod(page *Page, afterSubmit web.Handler) web.Handler {
 				}
 
 				return web.Redirect(withQuery(r, destination))
+			}
+			// Laravel's HTML validation response flashes the original arguments,
+			// which can include a second factor or password on any account page.
+			if !r.WantsJSON() {
+				return localization.Abort(r.Context(), http.StatusNotAcceptable)
 			}
 		}
 
@@ -1009,6 +1031,9 @@ func (p *Panel) callMethod(page *Page, afterSubmit web.Handler) web.Handler {
 		}
 
 		if body.Component == "filament:databaseNotifications" {
+			if afterSubmit != nil {
+				return localization.Abort(r.Context(), http.StatusNotFound)
+			}
 			return p.callDatabaseNotifications(p.withMemo(r, page), &body)
 		}
 
@@ -1059,6 +1084,10 @@ func (p *Panel) callMethod(page *Page, afterSubmit web.Handler) web.Handler {
 
 		notifications = pullNotifications(r)
 		response.Notifications = notifications
+
+		if afterSubmit != nil {
+			return web.JSON(response).WithHeader("Cache-Control", "no-store")
+		}
 
 		return web.JSON(response)
 	}

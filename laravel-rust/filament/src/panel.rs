@@ -819,7 +819,7 @@ impl Settings {
     /// location, such as `panel "admin", page "settings", form "settings", field "owner": ...`.
     /// Every page and form is checked, even a duplicate, and each line appears once, in
     /// definition order.
-    async fn problems<User>(
+    async fn problems<User: 'static>(
         &self,
         filesystems: &Filesystems,
         accounts: Option<&Accounts<User>>,
@@ -864,6 +864,9 @@ impl Settings {
         }
         if accounts.is_some_and(|accounts| !accounts.login && accounts.requires_login) {
             problems.push(format!("{panel}: built-in account pages require login()"));
+        }
+        if let Some(problem) = accounts.and_then(|accounts| accounts.multi_factor.problem()) {
+            problems.push(format!("{panel}: {problem}"));
         }
         #[cfg(feature = "database")]
         if let Some(problem) = accounts.and_then(Accounts::profile_problem) {

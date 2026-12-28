@@ -3,6 +3,7 @@
 namespace Filament\Http;
 
 use Closure;
+use Filament\Auth\Pages\AuthPage;
 use Filament\Context;
 use Filament\Forms\Components\Form;
 use Filament\Localization;
@@ -64,6 +65,8 @@ class MethodController
 
         abort_unless($request->isJson(), 415, Localization::get('filament-panels::requests.errors.json_required'));
         abort_if($request->headers->has('X-Inertia'), 400, Localization::get('filament-panels::requests.errors.inertia_method'));
+        // Laravel flashes nested credentials as old input on an HTML validation redirect.
+        abort_if($page instanceof AuthPage && ! $request->expectsJson(), 406);
 
         // Read the wire body without Laravel's optional trimming/null conversion.
         try {
@@ -175,7 +178,7 @@ class MethodController
                 $response['notifications'] = $notifications;
             }
 
-            return response()->json($response);
+            return response()->json($response, headers: $page instanceof AuthPage ? ['Cache-Control' => 'no-store, private'] : []);
         } catch (Throwable $exception) {
             $completed = $request->attributes->get('filament.savedForm') ?? $request->attributes->get('filament.appliedForm');
 

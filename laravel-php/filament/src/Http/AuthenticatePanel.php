@@ -3,6 +3,7 @@
 namespace Filament\Http;
 
 use Closure;
+use Filament\Auth\MultiFactor\Authentication;
 use Filament\Panel;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
@@ -20,6 +21,7 @@ class AuthenticatePanel
         $user = $request->user();
         $verification = $request->routeIs("filament.{$id}.auth.verify");
         $prompt = $request->routeIs("filament.{$id}.auth.verifyEmail*");
+        $setup = $request->routeIs("filament.{$id}.auth.setup*");
         $visit = ($mode !== 'api') && $request->isMethod('GET') && ! $request->expectsJson();
 
         if (! $user instanceof Authenticatable) {
@@ -29,7 +31,7 @@ class AuthenticatePanel
                 abort(401);
             }
 
-            if (! $prompt) {
+            if (! $prompt && ! $setup) {
                 $key = $verification ? 'verification' : 'intended';
                 $request->session()->put("filament.{$id}.{$key}", '/' . ltrim($request->getRequestUri(), '/\\'));
             }
@@ -47,7 +49,9 @@ class AuthenticatePanel
             if (! $verification && ! $prompt && ! $user->hasVerifiedEmail() && $panel->isEmailVerificationRequired()) {
                 abort_unless($visit, 403);
 
-                $request->session()->put("filament.{$id}.intended", '/' . ltrim($request->getRequestUri(), '/\\'));
+                if (! $setup) {
+                    $request->session()->put("filament.{$id}.intended", '/' . ltrim($request->getRequestUri(), '/\\'));
+                }
 
                 return redirect($panel->authUrl('verifyEmail'));
             }
@@ -55,6 +59,19 @@ class AuthenticatePanel
 
         if ($mode !== 'api') {
             Inertia::encryptHistory();
+
+            if (! $verification && ! $prompt) {
+                $screen = (new Authentication($panel, $request, $user))->requiredScreen();
+
+                if ($setup) {
+                    abort_unless($screen === 'setup', 403);
+                } elseif ($screen !== null) {
+                    abort_unless($visit, 403);
+                    $request->session()->put("filament.{$id}.intended", '/' . ltrim($request->getRequestUri(), '/\\'));
+
+                    return redirect($panel->authUrl($screen));
+                }
+            }
         }
 
         return $next($request);

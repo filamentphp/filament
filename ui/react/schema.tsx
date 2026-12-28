@@ -62,6 +62,7 @@ import { withAttributes } from './input-attributes'
 import { KeyValueEntry } from './infolists/key-value-entry'
 import { RepeatableEntry } from './infolists/repeatable-entry'
 import { TextEntry } from './infolists/text-entry'
+import { MultiFactorAuthentication } from './multi-factor-authentication'
 import { OperationScopeContext } from './operation-scope'
 import {
     createLazyGroups,
@@ -205,6 +206,9 @@ export const builtInRenderers: {
     ),
     'chart-plot': (props) => <ChartPlot {...props} />,
     text: (props: SchemaComponentProps['text']) => <Text {...props} />,
+    'multi-factor-authentication': (props, { key }) => (
+        <MultiFactorAuthentication {...props} component={key} />
+    ),
     timeline: (props: SchemaComponentProps['timeline'], { key }) => (
         <Timeline {...props} component={key} />
     ),

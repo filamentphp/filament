@@ -25,7 +25,7 @@ import {
     useSchemaVisibility,
 } from '@filament-hq/ui/react'
 import '@filament-hq/ui/theme.css'
-import { type ReactNode, useMemo, useState } from 'react'
+import { type ReactNode, StrictMode, useMemo, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 
 import {
@@ -242,7 +242,7 @@ registerComponents({
     ),
 })
 
-createRoot(document.getElementById('root')!).render(
+const example = (
     <Notifications>
         <MethodsUrlContext.Provider value="/">
             <main>
@@ -254,5 +254,13 @@ createRoot(document.getElementById('root')!).render(
                 />
             </main>
         </MethodsUrlContext.Provider>
-    </Notifications>,
+    </Notifications>
+)
+
+createRoot(document.getElementById('root')!).render(
+    document.body.hasAttribute('data-strict') ? (
+        <StrictMode>{example}</StrictMode>
+    ) : (
+        example
+    ),
 )

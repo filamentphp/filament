@@ -103,7 +103,7 @@ func (p *Panel) registerAPIRoutes(route *routing.Router, routes *inspectedRoutes
 	protected := func(response web.MiddlewareFunc) *routing.Router {
 		router := route.Middleware(response, web.MiddlewareFunc(p.identifyPanel)).Middleware(p.apiMiddleware...).Middleware(requireUser).Middleware(p.middleware...)
 		if p.auth != nil {
-			router = router.Middleware(p.auth.protect(""))
+			router = router.Middleware(p.auth.protect("api"))
 		}
 		// On a tenant panel, the API follows the tenant route, domain and
 		// middleware that pages do, outside page routing and its signing.

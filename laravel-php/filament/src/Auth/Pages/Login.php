@@ -3,6 +3,7 @@
 namespace Filament\Auth\Pages;
 
 use Filament\Actions\Action;
+use Filament\Auth\MultiFactor\Authentication;
 use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\TextInput;
@@ -10,6 +11,8 @@ use Filament\Localization;
 use Filament\Schema;
 use Filament\Schemas\Components\Text;
 use Illuminate\Auth\SessionGuard;
+use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\ValidationException;
 
@@ -68,7 +71,29 @@ class Login extends AuthFormPage
         /** @var SessionGuard $guard */
         $guard = Auth::guard();
 
-        if (! $guard->attemptWhen($credentials, $this->panel->allowsAccess(...), (bool) ($data['remember'] ?? false))) {
+        $remember = (bool) ($data['remember'] ?? false);
+        $check = function (Authenticatable $user) use ($guard, $credentials, $remember): bool {
+            if (! $this->panel->allowsAccess($user)) {
+                return false;
+            }
+
+            $authentication = new Authentication($this->panel, request(), $user);
+
+            if ($authentication->requiredScreen() === 'challenge') {
+                // `attemptWhen()` normally rehashes after this callback, but the challenge defers login.
+                if (config('hashing.rehash_on_login', true)) {
+                    $guard->getProvider()->rehashPasswordIfRequired($user, $credentials);
+                }
+
+                $authentication->startChallenge($remember);
+
+                throw new HttpResponseException(redirect($this->panel->authUrl('challenge')));
+            }
+
+            return true;
+        };
+
+        if (! $guard->attemptWhen($credentials, $check, $remember)) {
             throw ValidationException::withMessages(['email' => Localization::get('filament-panels::auth/pages/login.messages.failed')]);
         }
     }

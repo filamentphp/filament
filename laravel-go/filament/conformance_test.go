@@ -3663,6 +3663,10 @@ func TestEveryConformanceCasePasses(t *testing.T) {
 			}
 
 			staff := loginPanel("staff").CanAccessPanel(true).BrandName("Staff")
+			secure := filament.NewPanel("secure").Middleware(auth.Session[panelUser]{}).
+				CanAccessPanel[panelUser](true).
+				MultiFactorAuthentication(filament.NewAppAuthentication[panelUser]().Recoverable(true)).
+				RequiresMultiFactorAuthentication(true)
 			projects := loginPanel("projects").CanAccessPanel(true).Profile().BrandName("Projects").RevealablePasswords(false).LoginPage(func(page *filament.LoginPage) {
 				page.Form.Schema(filament.NewSchema(
 					page.Email.Label("Work email").HelperText("Use your company address."),
@@ -3715,7 +3719,7 @@ func TestEveryConformanceCasePasses(t *testing.T) {
 			} else {
 				updates.Observe[persistedArticle]()
 			}
-			client := newApp(t, true, panel, navigationConformancePanel(), sidebar, top, shopConformancePanel(), staff, projects, plugins, updates, changes, conformanceRoutes{}).WithoutRedirects()
+			client := newApp(t, true, panel, navigationConformancePanel(), sidebar, top, shopConformancePanel(), staff, secure, projects, plugins, updates, changes, conformanceRoutes{}).WithoutRedirects()
 			if isHistory {
 				if err := seedHistory(client.Context()); err != nil {
 					t.Fatal(err)

@@ -43,6 +43,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use filament::actions::{Action, ActionGroup};
+use filament::auth::AppAuthentication;
 use filament::collaboration::Discussion;
 use filament::expression::{all, any, case, state, switch, value, when};
 use filament::forms::{
@@ -5957,6 +5958,12 @@ async fn every_conformance_case_passes() {
                         .brand_name("Staff")
                         .login::<User>()
                         .can_access_panel(true),
+                );
+                providers.add(
+                    Panel::new("secure")
+                        .can_access_panel::<User>(true)
+                        .multi_factor_authentication(AppAuthentication::new().recoverable(true))
+                        .requires_multi_factor_authentication(true),
                 );
                 providers.add(projects());
                 providers.add(

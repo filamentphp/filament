@@ -55,6 +55,8 @@ export type {
     KeyValueRow,
     LocalItems,
     MethodResponse,
+    MultiFactorAuthenticationProps,
+    MultiFactorAuthenticationResult,
     NavigationItem,
     Page,
     Panel,

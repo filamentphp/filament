@@ -18,6 +18,7 @@ use Filament\Panel\Concerns\CanBeInspected;
 use Filament\Panel\Concerns\HasAuth;
 use Filament\Panel\Concerns\HasDataSources;
 use Filament\Panel\Concerns\HasErrorNotifications;
+use Filament\Panel\Concerns\HasMultiFactorAuthentication;
 use Filament\Panel\Concerns\HasNotifications;
 use Filament\Panel\Concerns\HasPlugins;
 use Filament\Panel\Concerns\HasProfile;
@@ -46,6 +47,7 @@ class Panel
     use HasAuth;
     use HasDataSources;
     use HasErrorNotifications;
+    use HasMultiFactorAuthentication;
     use HasNotifications;
     use HasPlugins;
     use HasProfile;
@@ -351,7 +353,7 @@ class Panel
 
         $middleware = [$this->middlewareGroup, ...($this->plugins === [] ? [] : [SetUpPanel::class]), ...$this->middleware];
 
-        if (isset($this->authPages['login'])) {
+        if ($this->authPages !== []) {
             Route::middleware($middleware)->prefix($this->path)->name('filament.' . $this->id . '.auth.')->group($this->registerAuthRoutes(...));
         }
 

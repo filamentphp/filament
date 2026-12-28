@@ -112,7 +112,7 @@ impl<Fields: Into<Schema> + 'static, Body: Into<Component> + 'static> AuthPage<F
         self
     }
 
-    fn page(
+    pub(super) fn page(
         &self,
         slug: &str,
         subheading: Schema,
@@ -145,16 +145,31 @@ impl<Fields: Into<Schema> + 'static, Body: Into<Component> + 'static> AuthPage<F
         let body = body(title);
         let schema = match &self.content {
             Some(content) => content(header, body),
-            None if !self.simple => Schema::new([Section::new("").schema([body])]),
-            None => {
-                Schema::new([Center::new()
-                    .max_width(Width::Medium)
-                    .schema([Section::new("")
-                        .extra_attributes([("class", "fi-simple-page-card")])
-                        .schema((header, body))])])
-            }
+            None => default_content(self.simple, header, body, None),
         };
         Arc::new(page.content(schema))
+    }
+}
+
+fn default_content(
+    simple: bool,
+    header: SimpleHeader,
+    body: impl Into<Component>,
+    extra: Option<Section>,
+) -> Schema {
+    let card = if simple {
+        Section::new("")
+            .extra_attributes([("class", "fi-simple-page-card")])
+            .schema((header, body))
+    } else {
+        Section::new("").schema([body])
+    };
+    let mut sections = vec![card];
+    sections.extend(extra);
+    if simple {
+        Schema::new([Center::new().max_width(Width::Medium).schema(sections)])
+    } else {
+        Schema::new(sections)
     }
 }
 
@@ -363,6 +378,7 @@ impl<User: Authenticatable> Accounts<User> {
         if let Some(profile) = &self.profile {
             pages.push((profile.page)(self, panel));
         }
+        self.multi_factor.add_pages(&mut pages, panel, self.login);
         if !self.login {
             return pages;
         }
@@ -407,7 +423,9 @@ pub(super) struct AccountRequest<User> {
     pub(super) parts: Parts,
 }
 
-fn account_request<User: Authenticatable>(context: &Context) -> (&Arc<Accounts<User>>, Parts) {
+pub(super) fn account_request<User: Authenticatable>(
+    context: &Context,
+) -> (&Arc<Accounts<User>>, Parts) {
     let request = context
         .request()
         .extension::<AccountRequest<User>>()
@@ -415,7 +433,7 @@ fn account_request<User: Authenticatable>(context: &Context) -> (&Arc<Accounts<U
     (&request.accounts, request.parts.clone())
 }
 
-async fn user_provider<User: Authenticatable>(
+pub(super) async fn user_provider<User: Authenticatable>(
     parts: &Parts,
 ) -> laravel::Result<Arc<dyn Provider<User>>> {
     let services = services(&parts.extensions)?;

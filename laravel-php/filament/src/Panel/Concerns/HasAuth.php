@@ -4,6 +4,7 @@ namespace Filament\Panel\Concerns;
 
 use Closure;
 use Filament\Actions\Action;
+use Filament\Auth\MultiFactor\Authentication;
 use Filament\Auth\Pages\AuthPage;
 use Filament\Auth\Pages\EmailVerification\EmailVerificationPrompt;
 use Filament\Auth\Pages\Login;
@@ -206,6 +207,8 @@ trait HasAuth
             'forgotPassword' => 'password-reset/request',
             'resetPassword' => 'password-reset/reset',
             'verifyEmail' => 'email-verification/prompt',
+            'setup' => $this->multiFactorAuthenticationRoutePrefix . '/' . $this->setUpRequiredMultiFactorAuthenticationRouteSlug,
+            'challenge' => $this->multiFactorAuthenticationRoutePrefix . '/challenge',
             default => $screen,
         };
     }
@@ -213,16 +216,20 @@ trait HasAuth
     /** @return array<string, bool> */
     protected function validateAuth(): array
     {
+        $this->validateMultiFactorAuthentication();
+
         if (! isset($this->authPages['login'])) {
-            if ($this->authPages !== [] || $this->modifyLogoutActionUsing !== null) {
+            if (array_diff(array_keys($this->authPages), ['setup', 'challenge']) !== [] || $this->modifyLogoutActionUsing !== null) {
                 throw new LogicException("Panel [{$this->id}] needs `login()` to use the built-in account pages.");
             }
 
-            return [];
+            if ($this->authPages === [] && $this->isMultiFactorAuthenticationRequired === false) {
+                return [];
+            }
         }
 
         if ($this->canAccessPanel === null) {
-            throw new LogicException("Panel [{$this->id}] needs an explicit `canAccessPanel()` decision when using `login()`.");
+            throw new LogicException("Panel [{$this->id}] needs an explicit `canAccessPanel()` decision when using `login()` or multi-factor authentication.");
         }
 
         $guard = Auth::getDefaultDriver();
@@ -240,17 +247,25 @@ trait HasAuth
             }
         }
 
-        $this->logoutAction = $this->makeLogoutAction();
-        Schema::validate([$this->logoutAction]);
+        $slugs = [];
 
-        if (! $this->logoutAction->isUrlAction()) {
-            throw new LogicException("Panel [{$this->id}] needs a URL action without a modal for `logoutAction()`.");
+        if (isset($this->authPages['login'])) {
+            $this->logoutAction = $this->makeLogoutAction();
+            Schema::validate([$this->logoutAction]);
+
+            if (! $this->logoutAction->isUrlAction()) {
+                throw new LogicException("Panel [{$this->id}] needs a URL action without a modal for `logoutAction()`.");
+            }
+
+            $slugs['logout'] = true;
         }
-
-        $slugs = ['logout' => true];
 
         foreach (array_keys($this->authPages) as $screen) {
             $this->resolveAuthPage($screen)->validate();
+
+            if (isset($slugs[$this->authPath($screen)])) {
+                throw new LogicException("Duplicate authentication path [{$this->authPath($screen)}].");
+            }
             $slugs[$this->authPath($screen)] = true;
         }
 
@@ -261,7 +276,7 @@ trait HasAuth
     {
         foreach (array_keys($this->authPages) as $screen) {
             $path = $this->authPath($screen);
-            $middleware = $screen === 'verifyEmail' ? [AuthenticatePanel::class] : [];
+            $middleware = in_array($screen, ['verifyEmail', 'setup'], true) ? [AuthenticatePanel::class] : [];
 
             Route::get($path, static fn (Request $request): Response | RedirectResponse => Panel::fromRequest($request)->renderAuth($request, $screen))
                 ->middleware($middleware)
@@ -274,6 +289,10 @@ trait HasAuth
                 ->defaults('filamentPanel', $this->id)
                 ->defaults('screen', $screen)
                 ->name($screen . '.submit');
+        }
+
+        if (! isset($this->authPages['login'])) {
+            return;
         }
 
         Route::post('logout', static function (Request $request): RedirectResponse {
@@ -311,7 +330,9 @@ trait HasAuth
     {
         $user = $request->user();
 
-        if ($user instanceof Authenticatable && ($screen !== 'verifyEmail' || ($user instanceof MustVerifyEmail && $user->hasVerifiedEmail()))) {
+        if ($screen === 'challenge') {
+            abort_unless(Authentication::forRequest($request)->requiredScreen() === 'challenge', 403);
+        } elseif ($screen !== 'setup' && $user instanceof Authenticatable && ($screen !== 'verifyEmail' || ($user instanceof MustVerifyEmail && $user->hasVerifiedEmail()))) {
             abort_unless($this->allowsAccess($user), 403);
 
             return $this->redirectAfterLogin($request);
@@ -320,12 +341,20 @@ trait HasAuth
         $page = $this->resolveAuthPage($screen);
         $page->getAccessAuthorizationResponse()->authorize();
 
-        return $this->renderPage($request, $page, $this->authUrl($screen), $this->getProps(null, showActions: $screen === 'verifyEmail'));
+        return $this->renderPage($request, $page, $this->authUrl($screen), $this->getProps(null, showActions: $user !== null));
     }
 
     /** @internal */
     public function submitAuth(Request $request, string $screen): HttpResponse
     {
+        if (in_array($screen, ['setup', 'challenge'], true)) {
+            abort_unless(Authentication::forRequest($request)->requiredScreen() === $screen, 403);
+            $page = $this->resolveAuthPage($screen);
+            $page->getAccessAuthorizationResponse()->authorize();
+
+            return app(MethodController::class)->handle($request, $page) ?? abort(400);
+        }
+
         abort_if($screen !== 'verifyEmail' && $request->user() !== null, 403);
 
         if ($screen === 'verifyEmail' && ($user = $request->user()) instanceof MustVerifyEmail && $user->hasVerifiedEmail()) {
@@ -351,12 +380,16 @@ trait HasAuth
     }
 
     /** @internal */
-    public function redirectAfterLogin(Request $request): RedirectResponse
+    public function redirectAfterLogin(Request $request, ?Authenticatable $user = null): RedirectResponse
     {
-        $user = $request->user();
+        $user ??= Context::currentUser();
 
-        if ($user instanceof MustVerifyEmail && ! $user->hasVerifiedEmail() && $this->isEmailVerificationRequired()) {
+        if ($user instanceof MustVerifyEmail && ! $user->hasVerifiedEmail() && $this->isEmailVerificationRequired($user)) {
             return redirect($this->authUrl('verifyEmail'));
+        }
+
+        if ($user instanceof Authenticatable && ($screen = (new Authentication($this, $request, $user))->requiredScreen())) {
+            return redirect($this->authUrl($screen));
         }
 
         $intended = $request->session()->pull("filament.{$this->id}.intended");

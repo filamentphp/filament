@@ -13,6 +13,7 @@ Follow the [installation guide](docs/01-introduction/02-installation.md) to add 
 
 - [Panels](docs/02-panels/01-overview.md), [pages](docs/02-panels/02-pages.md), [navigation](docs/02-panels/04-navigation.md) and [themes](docs/02-panels/03-themes.md)
 - [Authentication](docs/02-panels/05-authentication.md) with customizable login, registration, profile, password reset and email verification pages
+- [Multi-factor authentication](docs/02-panels/09-multi-factor-authentication.md) with authenticator apps, recovery codes and application-provided email codes
 - [Tenancy](docs/02-panels/06-tenancy.md) with membership checks and tenant-scoped model queries
 - [Plugins](docs/02-panels/07-plugins.md) that bundle a package's resources, pages and components for the panels that enable them
 - [Schemas](docs/03-schemas/01-overview.md) with [sections](docs/03-schemas/03-sections.md), [tabs](docs/03-schemas/04-tabs.md), [empty states](docs/03-schemas/07-empty-states.md), [callouts](docs/03-schemas/09-callouts.md), [text, icons, images and lists](docs/03-schemas/04-primes.md), [custom components](docs/03-schemas/05-custom-components.md) and [expressions](docs/03-schemas/06-expressions.md)
