@@ -1447,6 +1447,7 @@ test('a non-searchable options callback keeps every choice in an ordinary list',
         'aria-setsize',
         '51',
     )
+    await expect(owner).not.toBeFocused()
     await page.keyboard.press('End')
     await expect(
         page.getByRole('option', { name: 'Project 51' }),
@@ -1496,6 +1497,7 @@ for (const multiple of [false, true]) {
             })
             await choice.click()
         } else {
+            await expect(control).not.toBeFocused()
             await page.keyboard.press('End')
             await expect(choice).toBeAttached()
             await page.keyboard.press('ArrowDown')
