@@ -59,13 +59,11 @@ export function IconEntry(props: EntryComponentProps & IconEntryProps) {
         }
         if (state === null || !hasIcon(icon)) return null
 
-        const name =
-            tooltip?.trim() ||
-            (boolean
-                ? yes
-                    ? t('filament-infolists::components.entries.icon.true')
-                    : t('filament-infolists::components.entries.icon.false')
-                : String(state))
+        const name = boolean
+            ? yes
+                ? t('filament-infolists::components.entries.icon.true')
+                : t('filament-infolists::components.entries.icon.false')
+            : String(state)
         const linked = isSafeUrl(item.url) || !!slots?.action
         const graphic = (
             <SchemaIcon
@@ -75,9 +73,7 @@ export function IconEntry(props: EntryComponentProps & IconEntryProps) {
                 size={size ?? 'lg'}
                 tooltip={linked ? null : tooltip}
                 extraAttributes={
-                    linked || !tooltip?.trim()
-                        ? { 'aria-label': name }
-                        : undefined
+                    tooltip?.trim() ? undefined : { 'aria-label': name }
                 }
             />
         )
@@ -89,6 +85,7 @@ export function IconEntry(props: EntryComponentProps & IconEntryProps) {
                 url={item.url}
                 openUrlInNewTab={openUrlInNewTab}
                 tooltip={tooltip}
+                tooltipType="label"
                 action={slots?.action}
             />
         ) : (

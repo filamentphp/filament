@@ -1,5 +1,5 @@
 .fi-in-icon {
-    @apply inline-flex max-w-full items-start gap-1.5 align-middle;
+    @apply flex items-start gap-1.5;
 
     &.fi-wrapped {
         @apply flex-wrap;
@@ -9,7 +9,26 @@
         @apply flex-col;
     }
 
-    .fi-in-entry-content:is(.fi-align-justify, .fi-align-between) & {
-        @apply w-full justify-between;
+    .fi-align-center > & {
+        @apply justify-center;
+
+        &.fi-in-icon-has-line-breaks {
+            @apply items-center;
+        }
+    }
+
+    .fi-align-end > &,
+    .fi-align-right:dir(ltr) > &,
+    .fi-align-left:dir(rtl) > & {
+        @apply justify-end;
+
+        &.fi-in-icon-has-line-breaks {
+            @apply items-end;
+        }
+    }
+
+    .fi-align-justify > &,
+    .fi-align-between > & {
+        @apply justify-between;
     }
 }

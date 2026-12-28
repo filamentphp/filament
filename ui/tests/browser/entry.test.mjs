@@ -120,11 +120,66 @@ test('`IconEntry` names each status and keeps false and hidden icons distinct fr
     await expect(page.locator('button, input, [tabindex="0"]')).toHaveCount(0)
     const link = page.getByRole('link', { name: 'Awaiting payment' })
     await expect(link).toHaveAttribute('href', '/payment')
-    await expect(link.getByRole('img')).toHaveClass(/fi-color-warning/)
+    await expect(link.getByRole('img')).toHaveCount(0)
+    await expect(link.locator('.fi-sc-icon')).toHaveClass(/fi-color-warning/)
     await expect(link.locator('svg')).toHaveCSS('width', '16px')
     await page.keyboard.press('Tab')
     await expect(link).toBeFocused()
     await expect(page.getByRole('tooltip')).toHaveText('Awaiting payment')
+    await expect(link).toHaveAccessibleDescription('')
+})
+
+test('`IconEntry` aligns wrapped rows and different-sized stacked icons in both directions', async (context) => {
+    const alignments = ['start', 'center', 'end', 'left', 'right']
+    const items = ['lg', 'lg', 'sm'].map((size) => ({
+        state: true,
+        boolean: true,
+        size,
+    }))
+    const page = await renderEntries(
+        context,
+        alignments.flatMap((alignment) =>
+            [false, true].map((listWithLineBreaks) => ({
+                ...entry(alignment, null, {
+                    alignment,
+                    listWithLineBreaks,
+                    items,
+                }),
+                type: 'icon-entry',
+            })),
+        ),
+    )
+    // Only the first two icons fit on the first row.
+    await page.addStyleTag({ content: '.fi-in-entry { width: 4rem }' })
+    const groups = page.getByRole('group')
+    await expect(groups).toHaveCount(alignments.length * 2)
+    for (const direction of ['ltr', 'rtl']) {
+        await page.evaluate(
+            (dir) => (document.documentElement.dir = dir),
+            direction,
+        )
+        const start = direction === 'ltr' ? 0 : 1
+        const positions = {
+            start,
+            center: 0.5,
+            end: 1 - start,
+            left: 0,
+            right: 1,
+        }
+        for (const group of await groups.all()) {
+            const alignment = await group.getAttribute('aria-label')
+            const icons = group.getByRole('img')
+            const bounds = await group.boundingBox()
+            const first = await icons.first().boundingBox()
+            const last = await icons.last().boundingBox()
+            assert.ok(last.y > first.y)
+            assert.equal(
+                last.x - bounds.x,
+                (bounds.width - last.width) * positions[alignment],
+                `${direction} ${alignment}`,
+            )
+        }
+    }
 })
 
 test('`TextEntry` names and copies the displayed plain value, including formatted custom entries', async (context) => {
