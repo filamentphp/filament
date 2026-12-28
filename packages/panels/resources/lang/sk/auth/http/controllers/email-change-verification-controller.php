@@ -13,7 +13,7 @@ return [
 
         'unavailable' => [
             'title' => 'Táto e-mailová adresa už nie je dostupná.',
-            'body' => 'Iný účet si ju nárokoval počas platnosti vášho overovacieho odkazu.',
+            'body' => 'Iný účet si ju nárokoval počas platnosti Vášho overovacieho odkazu.',
         ],
 
         'verified' => [

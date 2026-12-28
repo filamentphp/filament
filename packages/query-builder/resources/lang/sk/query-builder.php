@@ -270,13 +270,13 @@ return [
             'is_max' => [
 
                 'label' => [
-                    'direct' => 'Je maximálny',
-                    'inverse' => 'Je väčší ako',
+                    'direct' => 'Je najviac',
+                    'inverse' => 'Je väčšie ako',
                 ],
 
                 'summary' => [
                     'direct' => ':attribute je maximálne :number',
-                    'inverse' => ':attribute je väčší ako :number',
+                    'inverse' => ':attribute je väčšie ako :number',
                 ],
 
             ],
@@ -284,7 +284,7 @@ return [
             'is_min' => [
 
                 'label' => [
-                    'direct' => 'Je minimálny',
+                    'direct' => 'Je najmenej',
                     'inverse' => 'Je menšie ako',
                 ],
 

@@ -26,7 +26,7 @@ return [
 
             'columns' => [
                 'label' => 'Stĺpce',
-                'placeholder' => 'Vybrať stĺpce',
+                'placeholder' => 'Vyberte stĺpec',
             ],
 
         ],

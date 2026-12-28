@@ -87,11 +87,11 @@ return [
             ],
 
             'move_down' => [
-                'label' => 'Presunúť dole',
+                'label' => 'Presunúť nadol',
             ],
 
             'move_up' => [
-                'label' => 'Presunúť hore',
+                'label' => 'Presunúť nahor',
             ],
 
             'collapse' => [
@@ -114,7 +114,7 @@ return [
 
         'block_picker' => [
 
-            'no_search_results_message' => 'Žiadne bloky nezodpovedajú vášmu hľadaniu.',
+            'no_search_results_message' => 'Žiadne bloky nezodpovedajú Vášmu hľadaniu.',
 
             'search_prompt' => 'Hľadať bloky',
 
@@ -129,7 +129,7 @@ return [
         'actions' => [
 
             'deselect_all' => [
-                'label' => 'Odznačiť všetko',
+                'label' => 'Zrušiť výber',
             ],
 
             'select_all' => [
@@ -193,7 +193,7 @@ return [
             ],
 
             'open' => [
-                'label' => 'Otvoriť v novej záložke',
+                'label' => 'Otvoriť na novej karte',
             ],
 
         ],
@@ -225,7 +225,7 @@ return [
                 ],
 
                 'move_down' => [
-                    'label' => 'Presunúť obrázok dole',
+                    'label' => 'Presunúť obrázok nadol',
                 ],
 
                 'move_left' => [
@@ -237,7 +237,7 @@ return [
                 ],
 
                 'move_up' => [
-                    'label' => 'Presunúť obrázok hore',
+                    'label' => 'Presunúť obrázok nahor',
                 ],
 
                 'reset' => [
@@ -316,7 +316,7 @@ return [
             'svg' => [
 
                 'messages' => [
-                    'confirmation' => "Úprava SVG obrázkov nie je odporúčaná, pretože zmena veľkosti môže znížiť kvalitu.\n Naozaj chcete pokračovať?",
+                    'confirmation' => "Úprava SVG obrázkov sa neodporúča, pretože zmena veľkosti môže znížiť kvalitu.\n Naozaj chcete pokračovať?",
                     'disabled' => 'Úprava SVG obrázkov nie je dostupná, pretože zmena veľkosti môže znížiť kvalitu.',
                 ],
 
@@ -339,11 +339,11 @@ return [
             ],
 
             'move_down' => [
-                'label' => 'Presunúť dole',
+                'label' => 'Presunúť nadol',
             ],
 
             'move_up' => [
-                'label' => 'Presunúť hore',
+                'label' => 'Presunúť nahor',
             ],
 
             'reorder' => [
@@ -482,11 +482,11 @@ return [
             ],
 
             'move_down' => [
-                'label' => 'Presunúť dole',
+                'label' => 'Presunúť nadol',
             ],
 
             'move_up' => [
-                'label' => 'Presunúť hore',
+                'label' => 'Presunúť nahor',
             ],
 
             'collapse' => [
@@ -651,7 +651,7 @@ return [
                         ],
 
                         'should_open_in_new_tab' => [
-                            'label' => 'Otvoriť v novej záložke',
+                            'label' => 'Otvoriť na novej karte',
                         ],
 
                     ],
@@ -729,7 +729,7 @@ return [
 
             ],
 
-            'no_search_results_message' => 'Žiadne bloky nezodpovedajú vášmu hľadaniu.',
+            'no_search_results_message' => 'Žiadne bloky nezodpovedajú Vášmu hľadaniu.',
 
             'search_label' => 'Hľadať bloky',
 
@@ -741,11 +741,11 @@ return [
 
         'file_attachments_max_size_message' => 'Nahrané súbory nesmú byť väčšie ako :max kilobajtov.',
 
-        'no_merge_tag_search_results_message' => 'Žiadne výsledky pre značky zlučovania.',
+        'no_merge_tag_search_results_message' => 'Nenašli sa žiadne zástupné značky.',
 
         'mentions' => [
             'no_options_message' => 'Nie sú dostupné žiadne možnosti.',
-            'no_search_results_message' => 'Žiadne výsledky nezodpovedajú vášmu hľadaniu.',
+            'no_search_results_message' => 'Žiadne výsledky nezodpovedajú Vášmu hľadaniu.',
             'search_prompt' => 'Začnite písať na vyhľadávanie...',
             'searching_message' => 'Hľadám...',
         ],
@@ -781,7 +781,7 @@ return [
             'italic' => 'Kurzíva',
             'lead' => 'Úvodný text',
             'link' => 'Odkaz',
-            'merge_tags' => 'Zlúčiť značky',
+            'merge_tags' => 'Zástupné značky',
             'ordered_list' => 'Číslovaný zoznam',
             'paragraph' => 'Odsek',
             'redo' => 'Vpred',
@@ -877,11 +877,11 @@ return [
 
         'loading_message' => 'Načítam...',
 
-        'max_items_message' => 'Maximálny počet pre výber je: :count.',
+        'max_items_message' => 'Vybrať možno najviac :count.',
 
         'no_options_message' => 'Nie sú dostupné žiadne možnosti.',
 
-        'no_search_results_message' => 'Žiadne možnosti neodpovedajú vášmu hľadaniu.',
+        'no_search_results_message' => 'Žiadne možnosti nezodpovedajú Vášmu hľadaniu.',
 
         'placeholder' => 'Vyberte možnosť',
 

@@ -23,7 +23,7 @@ return [
                     ],
 
                     'deselect_all' => [
-                        'label' => 'Zrušiť výber všetkých',
+                        'label' => 'Zrušiť výber',
                     ],
 
                 ],

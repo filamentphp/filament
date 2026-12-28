@@ -27,11 +27,11 @@ return [
             ],
 
             'move_up' => [
-                'label' => 'Presunúť :column hore',
+                'label' => 'Presunúť :column nahor',
             ],
 
             'move_down' => [
-                'label' => 'Presunúť :column dole',
+                'label' => 'Presunúť :column nadol',
             ],
 
             'reorder' => [
@@ -74,7 +74,7 @@ return [
 
             'no_options_message' => 'Nie sú dostupné žiadne možnosti.',
 
-            'no_search_results_message' => 'Žiadne možnosti nezodpovedajú vášmu vyhľadávaniu.',
+            'no_search_results_message' => 'Žiadne možnosti nezodpovedajú Vášmu vyhľadávaniu.',
 
             'placeholder' => 'Vyberte možnosť',
 
@@ -162,11 +162,11 @@ return [
         ],
 
         'move_record_up' => [
-            'label' => 'Presunúť :label hore',
+            'label' => 'Presunúť :label nahor',
         ],
 
         'move_record_down' => [
-            'label' => 'Presunúť :label dole',
+            'label' => 'Presunúť :label nadol',
         ],
 
         'filter' => [
@@ -299,7 +299,7 @@ return [
             ],
 
             'deselect_all' => [
-                'label' => 'Zrušiť označenie všetkých',
+                'label' => 'Zrušiť výber',
             ],
 
         ],

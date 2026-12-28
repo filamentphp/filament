@@ -16,7 +16,7 @@ return [
 
     'loading_message' => 'Vyhľadáva sa...',
 
-    'failure_message' => 'Vyhľadávanie sa nedokončilo. Pre nový pokus obnovte stránku.',
+    'failure_message' => 'Vyhľadávanie sa nedokončilo. Obnovte stránku a skúste to znova.',
 
     'no_results_message' => 'Nenašli sa žiadne výsledky.',
 
