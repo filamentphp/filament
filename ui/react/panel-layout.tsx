@@ -125,11 +125,7 @@ export function PanelLayout({ panel, page, children }: PanelLayoutProps) {
                 >
                     <div className="fi-topbar-start">
                         {!desktop && panel.navigation.length > 0 && (
-                            <MobileSidebar
-                                key={page.methodsUrl}
-                                panel={panel}
-                                container={layout}
-                            />
+                            <MobileSidebar panel={panel} container={layout} />
                         )}
                         {sidebar && collapsible && (
                             <button

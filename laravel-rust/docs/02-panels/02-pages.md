@@ -144,6 +144,8 @@ Page::new("settings")
     .title("Site settings")
 ```
 
+Choose a title that identifies the page even if you set a different heading. When a user navigates within a panel, Filament announces the new page's title to screen readers and focuses the main content unless the page has already set focus.
+
 ## Customizing the page URL
 
 The slug is the argument of `Page::new()`:

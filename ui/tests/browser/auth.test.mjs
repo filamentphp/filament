@@ -843,7 +843,7 @@ test('direct submit actions reject method arguments and apply `resetFormAfterSub
     await name.fill('Ada')
     await code.fill(password)
     await page.getByRole('button', { name: 'Unsupported' }).click()
-    await expect(page.getByRole('alert')).toContainText(
+    await expect(page.getByRole('main').getByRole('alert')).toContainText(
         'do not support action arguments',
     )
     expect(requests).toEqual([])
@@ -1203,6 +1203,7 @@ test('login posts a boolean `remember`, displays validation errors and never rem
     await expect(
         page.getByRole('navigation').getByRole('button', { name: 'Sign out' }),
     ).toBeVisible()
+    await expect(page.getByRole('main')).toBeFocused()
     await visit(
         page,
         'button',
@@ -1212,6 +1213,8 @@ test('login posts a boolean `remember`, displays validation errors and never rem
         {},
     )
     await expect(page.getByRole('heading')).toHaveText('Sign in')
+    await expect(address).toBeFocused()
+    await expect(page.locator('[aria-live="polite"]')).toHaveText('Sign in')
     await expect(secret).toHaveValue('')
 
     await page.route('https://filament.test/admin', (route) =>
@@ -1361,7 +1364,9 @@ test('a password reset posts the supplied email and token and shows token errors
             password_confirmation: password,
         },
     )
-    await expect(page.getByRole('alert')).toHaveText('This link expired.')
+    await expect(page.getByRole('main').getByRole('alert')).toHaveText(
+        'This link expired.',
+    )
     await expect(page.getByLabel('Password', { exact: true })).toHaveValue('')
     await expect(page.getByLabel('Confirm password')).toHaveValue('')
     await assertAccessible(page)
@@ -1932,7 +1937,7 @@ test('account errors reveal collapsed fields without resetting other disclosures
     )
     await expect(address).toHaveAccessibleDescription('Check your address.')
     await expect(page.getByText('Check your contact details.')).toBeVisible()
-    await expect(page.getByRole('alert')).toBeEmpty()
+    await expect(page.getByRole('main').getByRole('alert')).toBeEmpty()
     await expect(address).toBeFocused()
     await expect(page.getByText('Additional instructions')).toBeVisible()
     await expect(secret).toHaveValue('')
@@ -1971,7 +1976,7 @@ test('a group error reveals its collapsed parent without an invalid control', as
     )
     await expect(page.getByText('Check your contact details.')).toBeVisible()
     await expect(accountToggle).toHaveAttribute('aria-expanded', 'true')
-    await expect(page.getByRole('alert')).toBeEmpty()
+    await expect(page.getByRole('main').getByRole('alert')).toBeEmpty()
     await expect(page.locator('[aria-invalid="true"]')).toHaveCount(0)
 })
 
@@ -2058,7 +2063,7 @@ test('the account error summary includes deduplicated registration errors for ex
         }),
         { email },
     )
-    const summary = page.getByRole('alert')
+    const summary = page.getByRole('main').getByRole('alert')
     await expect(summary).toHaveText('Enter a code.')
     await expect(summary.locator('em')).toHaveText('code')
     await page.getByLabel('Email address').clear()

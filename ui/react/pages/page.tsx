@@ -16,6 +16,7 @@ import {
 import { sendNotification } from '../notification-queue'
 import { createLazyGroups, LazyGroupsContext } from '../lazy-content'
 import { Notifications } from '../notifications'
+import { usePageNavigation } from '../page-navigation'
 import { PageHeader, PanelLayout } from '../panel-layout'
 import { PresenceScope } from '../presence'
 import { Schema } from '../schema'
@@ -44,6 +45,8 @@ export default function Page({ panel, page, localization }: PageProps) {
             else root.dir = dir
         }
     }, [localization.locale, localization.direction])
+
+    usePageNavigation(page)
 
     const scope = panel.databaseNotifications?.scope
     // Inertia skips the flash event when restoring a page from history.

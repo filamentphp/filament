@@ -142,7 +142,9 @@ test('tenant search filters only tenants, preserves tab order and returns focus 
     await expect(page.getByRole('dialog')).toBeInViewport({ ratio: 1 })
     await assertAccessible(page)
     await search.fill('missing')
-    await expect(page.getByRole('status')).toHaveText('No tenants found.')
+    await expect(page.getByRole('dialog').getByRole('status')).toHaveText(
+        'No tenants found.',
+    )
     await expect(page.getByRole('link', { name: 'Settings' })).toBeVisible()
     await search.fill('CAFEbl')
     await expect(page.locator('.fi-tenant-menu-item')).toHaveCount(1)

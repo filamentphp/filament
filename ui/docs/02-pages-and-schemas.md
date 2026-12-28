@@ -14,6 +14,8 @@ Every panel page renders the Inertia page `filament/Page` with these props:
 - `page`: the page's `title`, `heading`, optional `subheading`, `schema`, optional `schemaLayout` and `methodsUrl`.
 - `localization`: the request's `locale`, `direction` (`ltr` or `rtl`) and `translations` for browser controls. When a plural line comes from a fallback language, `pluralLocales` maps its key to that language.
 
+When you navigate to another page within a panel, including with Back and Forward, Filament announces `page.title` to screen readers and focuses the main content unless the page has already set focus. Partial reloads don't automatically focus the main content or announce the title.
+
 Components [call methods](custom-components#calling-methods-on-the-server) at `methodsUrl` and forms [sync changes](custom-fields#sending-changes-to-the-server) with the server by default.
 
 Filament renders `panel.actions` in the topbar or below a simple page. Panel actions only support URLs, not server methods, form submissions or modals. With `postToUrl: true`, a panel action such as Sign out posts to its same-origin `url` through Inertia in the current tab.

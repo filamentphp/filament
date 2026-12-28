@@ -7,6 +7,10 @@
 
 .fi-simple-main {
     @apply flex min-w-0 flex-col wrap-anywhere;
+
+    &:focus {
+        outline: none;
+    }
 }
 
 .fi-simple-page-actions {
