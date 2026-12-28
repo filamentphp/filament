@@ -160,7 +160,7 @@ func (a *TestAction) matches(component *node, name string, current *form) bool {
 		return false
 	}
 	// A server-hidden toolbar button retains its key but not its bulk flag.
-	if a.bulk != (component.Props["bulk"] == true) && !(component.Hidden && len(component.Props) == 0) {
+	if a.bulk != (component.Props["bulk"] == true) && (!component.Hidden || len(component.Props) != 0) {
 		return false
 	}
 	if current == nil {
