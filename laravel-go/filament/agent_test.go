@@ -888,7 +888,7 @@ func TestAgentRechecksPageAccessBeforeReadsAndDistinguishesPolicyFailuresFromDen
 }
 
 func TestAgentSeparatesPrivateHistoryFromSharedAnswersAndRechecksTheFixedAudience(t *testing.T) {
-	var app *agentApp = newAgentApp(t, func(projects *filament.Resource[project]) {
+	app := newAgentApp(t, func(projects *filament.Resource[project]) {
 		projects.Agent(agents.NewAgent(projectAssistant).
 			AuthorizeUsing(func(_ *filament.Context, participant *panelUser) error {
 				return auth.Allow(participant.Name != "Revoked")
