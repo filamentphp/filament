@@ -25,10 +25,10 @@ class IconEntry extends Entry
     /** @var bool | Expression<bool> | Closure(mixed ...): bool | null */
     protected bool | Expression | Closure | null $isBoolean = null;
 
-    /** @var string | BackedEnum | Expression<string | BackedEnum | null> | Closure | false | null */
+    /** @var string | BackedEnum | Expression<string | BackedEnum | false | null> | Closure | false | null */
     protected string | BackedEnum | Expression | Closure | false | null $trueIcon = null;
 
-    /** @var string | BackedEnum | Expression<string | BackedEnum | null> | Closure | false | null */
+    /** @var string | BackedEnum | Expression<string | BackedEnum | false | null> | Closure | false | null */
     protected string | BackedEnum | Expression | Closure | false | null $falseIcon = null;
 
     /** @var string | BackedEnum | Expression<string | BackedEnum | null> | Closure | null */
@@ -51,7 +51,7 @@ class IconEntry extends Entry
     }
 
     /**
-     * @param  string | BackedEnum | Expression<string | BackedEnum | null> | Closure | false | null  $icon
+     * @param  string | BackedEnum | Expression<string | BackedEnum | false | null> | Closure | false | null  $icon
      * @param  string | BackedEnum | Expression<string | BackedEnum | null> | Closure | null  $color
      */
     public function true(string | BackedEnum | Expression | Closure | false | null $icon = null, string | BackedEnum | Expression | Closure | null $color = null): static
@@ -60,7 +60,7 @@ class IconEntry extends Entry
     }
 
     /**
-     * @param  string | BackedEnum | Expression<string | BackedEnum | null> | Closure | false | null  $icon
+     * @param  string | BackedEnum | Expression<string | BackedEnum | false | null> | Closure | false | null  $icon
      * @param  string | BackedEnum | Expression<string | BackedEnum | null> | Closure | null  $color
      */
     public function false(string | BackedEnum | Expression | Closure | false | null $icon = null, string | BackedEnum | Expression | Closure | null $color = null): static
@@ -68,7 +68,7 @@ class IconEntry extends Entry
         return $this->falseIcon($icon)->falseColor($color);
     }
 
-    /** @param string | BackedEnum | Expression<string | BackedEnum | null> | Closure | false | null $icon */
+    /** @param string | BackedEnum | Expression<string | BackedEnum | false | null> | Closure | false | null $icon */
     public function trueIcon(string | BackedEnum | Expression | Closure | false | null $icon): static
     {
         $this->trueIcon = $icon;
@@ -76,7 +76,7 @@ class IconEntry extends Entry
         return $this->boolean();
     }
 
-    /** @param string | BackedEnum | Expression<string | BackedEnum | null> | Closure | false | null $icon */
+    /** @param string | BackedEnum | Expression<string | BackedEnum | false | null> | Closure | false | null $icon */
     public function falseIcon(string | BackedEnum | Expression | Closure | false | null $icon): static
     {
         $this->falseIcon = $icon;
@@ -167,13 +167,17 @@ class IconEntry extends Entry
         $parameters = ['state' => $state];
         $props = [
             'state' => $case === null ? static::browserState($state) : EnumPresentation::label($case),
-            'boolean' => $this->evaluateBoolean($boolean, $context, 'boolean', $parameters),
             'url' => $this->evaluateText($this->url, $context, 'url', $parameters),
             'tooltip' => null,
         ];
         $live = isset($context->getExpressions()['state']);
+        $empty = $state === null && ! $live;
 
-        if ($state === null && ! $live) {
+        if (! $empty || ! $boolean instanceof Closure) {
+            $props['boolean'] = $this->evaluateBoolean($boolean, $context, 'boolean', $parameters);
+        }
+
+        if ($empty) {
             return $props;
         }
 
@@ -196,8 +200,7 @@ class IconEntry extends Entry
             }
 
             if ($props['color'] === null || $this->color instanceof Expression) {
-                $color = $context->prop($branch . 'Color', $value ? $this->trueColor : $this->falseColor, $this, $parameters);
-                $props[$branch . 'Color'] = EnumPresentation::color($color, null, 'icon entry');
+                $props[$branch . 'Color'] = $this->resolveEntryColor($context, $branch . 'Color', $value ? $this->trueColor : $this->falseColor, $state);
             }
         }
 

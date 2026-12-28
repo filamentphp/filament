@@ -269,7 +269,7 @@ pub(super) fn icon() -> Page {
     let schema = Schema::new((
         IconEntry::new("approved").boolean(true).default(true),
         IconEntry::new("archived")
-            .boolean(true)
+            .boolean(|_| async { panic!("empty boolean") })
             .placeholder("Unknown")
             .empty_tooltip("Not checked")
             .url("/check")

@@ -78,6 +78,27 @@ it('replaces both boolean settings together and evaluates only the selected fall
     expect($entry->getProps($context))->toMatchArray(['icon' => 'heroicon-star', 'color' => 'primary']);
 });
 
+it('normalizes `false` in icon entry expressions without hiding the boolean fallback', function (): void {
+    $context = new Context(Request::create('/'));
+    $active = Expression::state('active')->is(true);
+    IconEntry::make('paid')->state(false)
+        ->icon(Expression::when($active, then: false, otherwise: 'heroicon-star'))
+        ->color(Expression::when($active, then: false, otherwise: 'info'))
+        ->falseIcon(Expression::when($active, then: false, otherwise: 'heroicon-clock'))
+        ->getProps($context);
+
+    $expressions = $context->getExpressions();
+    expect($expressions['icon']['if'][1])->toBe(['value' => null])
+        ->and($expressions['color']['if'][1])->toBe(['value' => null])
+        ->and($expressions['falseIcon']['if'][1])->toBe(['value' => false]);
+});
+
+it('rejects invalid icon entry colors in inactive expression branches', function (string $setting): void {
+    IconEntry::make('paid')->state($setting !== 'falseColor')
+        ->{$setting}(Expression::when(Expression::all(), then: 'info', otherwise: 'not valid'))
+        ->getProps(new Context(Request::create('/')));
+})->with(['color', 'trueColor', 'falseColor'])->throws(LogicException::class, 'Unsupported icon entry color');
+
 it('resolves the value and its default once and injects the result into isolated presentation callbacks', function (): void {
     $context = new Context(Request::create('/'), new FormState(['currency' => 'USD']));
     $values = $defaults = 0;

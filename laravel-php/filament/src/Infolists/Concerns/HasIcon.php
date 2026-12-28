@@ -11,10 +11,10 @@ use UnitEnum;
 
 trait HasIcon
 {
-    /** @var string | BackedEnum | Expression<string | BackedEnum | null> | Closure(mixed ...): (string | BackedEnum | false | null) | false | null */
+    /** @var string | BackedEnum | Expression<string | BackedEnum | false | null> | Closure(mixed ...): (string | BackedEnum | false | null) | false | null */
     protected string | BackedEnum | Expression | Closure | false | null $icon = null;
 
-    /** @param string | BackedEnum | Expression<string | BackedEnum | null> | Closure | false | null $icon */
+    /** @param string | BackedEnum | Expression<string | BackedEnum | false | null> | Closure | false | null $icon */
     public function icon(string | BackedEnum | Expression | Closure | false | null $icon): static
     {
         $this->icon = $icon;
@@ -26,8 +26,9 @@ trait HasIcon
     {
         $icon = $this->icon;
 
-        if ($case !== null && $icon instanceof Expression) {
+        if ($icon instanceof Expression) {
             $icon = $icon->mapResults(static fn (mixed $value): ?string => EnumPresentation::icon($value, $case));
+            $case = null;
         }
 
         return EnumPresentation::icon($context->prop('icon', $icon, $this, ['state' => $state]), $case);

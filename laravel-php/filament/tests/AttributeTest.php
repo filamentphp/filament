@@ -227,6 +227,9 @@ it('lets each component override or suppress enum defaults without changing call
     expect($icon->getProps($context))->toMatchArray(['state' => 'Settled', 'icon' => 'heroicon-check', 'color' => 'info']);
     expect($icon->icon(false)->color(false)->getProps($context))->toMatchArray(['icon' => null, 'color' => null, 'trueIcon' => 'heroicon-star', 'trueColor' => 'warning']);
 
+    $suppressed = Expression::when(Expression::all(), then: false, otherwise: null);
+    expect($icon->icon($suppressed)->color($suppressed)->getProps($context))->toMatchArray(['icon' => null, 'color' => null]);
+
     $column = TextColumn::fromAttribute(OrderAttribute::Status)
         ->formatStateUsing(static fn (AttributeStatus $state): string => strtoupper($state->value))
         ->color(static fn (AttributeStatus $state): ?string => $state === AttributeStatus::Paid ? 'warning' : null)

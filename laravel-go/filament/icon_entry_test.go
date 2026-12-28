@@ -170,6 +170,8 @@ func TestIconEntriesPreserveNativeListItemsAndRejectInvalidStateAndSizes(t *test
 		infolists.NewIconEntry("invalid").State([]any{map[string]any{"private": true}}),
 		infolists.NewIconEntry("invalid").State([]any{[]bool{true}}),
 		infolists.NewIconEntry("invalid").State(true).TrueColor(filament.Color("not valid")),
+		infolists.NewIconEntry("invalid").State(true).Color(filament.When(filament.State("active").IsTrue(), "not valid", filament.ColorInfo)),
+		infolists.NewIconEntry("invalid").State(false).FalseColor(filament.When(filament.State("active").IsTrue(), "not valid", filament.ColorInfo)),
 		infolists.NewIconEntry("invalid").State(true).Size(filament.When(filament.State("large").IsTrue(), filament.IconSize("3xl"), filament.IconSizeSmall)),
 	} {
 		newPage(t, entry).Get(editPage).AssertInternalServerError()

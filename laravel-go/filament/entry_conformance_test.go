@@ -77,8 +77,9 @@ func iconEntriesConformancePage() *filament.Page {
 
 	return filament.NewPage("icon-entries").Content(filament.NewSchema(
 		infolists.NewIconEntry("approved").Boolean(true).Default(true),
-		infolists.NewIconEntry("archived").Boolean(true).Placeholder("Unknown").EmptyTooltip("Not checked").URL("/check").
+		infolists.NewIconEntry("archived").Placeholder("Unknown").EmptyTooltip("Not checked").URL("/check").
 			Icon(unused).Tooltip(unused).
+			Boolean(func(*filament.Context) (bool, error) { panic("empty boolean") }).
 			Color(func(*filament.Context) (filament.Color, error) { panic("empty color") }).
 			Size(func(*filament.Context) (filament.IconSize, error) { panic("empty size") }),
 		infolists.NewIconEntry("published").State([]any{nil, " "}).Default(false).FalseIcon(filament.HeroiconClock).FalseColor(filament.ColorWarning),

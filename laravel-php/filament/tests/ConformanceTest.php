@@ -1373,7 +1373,7 @@ class ConformanceFixture
 
         return Page::make('icon-entries')->content(Schema::make()->subject(['approved' => false])->components([
             IconEntry::make('approved')->boolean()->default(true),
-            IconEntry::make('archived')->boolean()->placeholder('Unknown')->emptyTooltip('Not checked')->url('/check')
+            IconEntry::make('archived')->boolean($unused)->placeholder('Unknown')->emptyTooltip('Not checked')->url('/check')
                 ->icon($unused)->color($unused)->size($unused)->tooltip($unused),
             IconEntry::make('published')->state([null, ' '])->default(false)->falseIcon(Heroicon::Clock)->falseColor('warning'),
             IconEntry::make('status')->state(ShippingStatus::Shipped)->size(IconSize::ExtraLarge),

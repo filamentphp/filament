@@ -202,16 +202,18 @@ impl IconSettings {
         entry: &Settings,
     ) -> laravel::Result<Props> {
         let state = context.entry_state();
-        let boolean = self.boolean.resolve(context).await?;
         let mut props = props
-            .resolved("boolean", boolean, &self.boolean, context)
             .prop_map("url", &entry.url, context, non_empty)
             .await?;
         let live = props.expressions.contains_key("state");
         if state.is_null() && !live {
+            if self.boolean.is_local() {
+                props = props.prop("boolean", &self.boolean, context).await?;
+            }
             return Ok(props.insert("tooltip", Value::Null));
         }
 
+        let boolean = self.boolean.resolve(context).await?;
         let option = option_for(entry.enum_options(), state);
         if let Some(option) = option {
             props = props.insert("state", option.label());
@@ -226,6 +228,7 @@ impl IconSettings {
                 .is_none_or(|name| name.trim().is_empty());
         let fallback_color = color.is_expression() || resolved_color.is_none();
         props = props
+            .resolved("boolean", boolean, &self.boolean, context)
             .resolved("icon", resolved_icon, &icon, context)
             .resolved("color", resolved_color, &color, context);
         if let Some(size) = &self.size {

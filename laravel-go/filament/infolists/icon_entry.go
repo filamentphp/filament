@@ -214,18 +214,21 @@ func (e *IconEntry) itemProps(ctx *filament.Context, props map[string]any, state
 	if label != "" {
 		props["state"] = label
 	}
-	enabled, err := boolean.Resolve(ctx)
-	if err != nil {
-		return err
-	}
-	props["boolean"] = filament.ResolvedProp(enabled, boolean)
 	_, live := props["state"].(filament.Prop[any])
 	if state == nil && !live {
+		if !filament.HasCallbacks(boolean) {
+			props["boolean"] = boolean
+		}
 		props["tooltip"] = nil
 
 		return nil
 	}
 
+	enabled, err := boolean.Resolve(ctx)
+	if err != nil {
+		return err
+	}
+	props["boolean"] = filament.ResolvedProp(enabled, boolean)
 	color, icon, err := e.styleProps(ctx, props, value, "icon entry")
 	if err != nil {
 		return err
@@ -250,14 +253,14 @@ func (e *IconEntry) itemProps(ctx *filament.Context, props map[string]any, state
 		if strings.TrimSpace(icon) == "" || fields.PropExpression(e.style.Icon) != nil {
 			if branch.settings.withoutIcon {
 				props[branch.name+"Icon"] = false
-			} else if setting, err := styleFallback(branch.settings.icon, nil); err != nil {
+			} else if setting, err := styleFallback(ctx, branch.settings.icon, nil, "icon entry"); err != nil {
 				return err
 			} else if _, err := optional(ctx, props, branch.name+"Icon", setting, ""); err != nil {
 				return err
 			}
 		}
 		if color == "" || fields.PropExpression(e.style.Color) != nil {
-			setting, err := styleFallback(branch.settings.color, nil)
+			setting, err := styleFallback(ctx, branch.settings.color, nil, "icon entry")
 			if err != nil {
 				return err
 			}

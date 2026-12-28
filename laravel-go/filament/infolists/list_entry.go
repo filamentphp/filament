@@ -85,10 +85,10 @@ func (e *listEntry[Self]) styleProps(ctx *filament.Context, props map[string]any
 
 	style := e.style
 	var err error
-	if style.Color, err = styleFallback(style.Color, defaultColor); err != nil {
+	if style.Color, err = styleFallback(ctx, style.Color, defaultColor, component); err != nil {
 		return "", "", err
 	}
-	if style.Icon, err = styleFallback(style.Icon, defaultIcon); err != nil {
+	if style.Icon, err = styleFallback(ctx, style.Icon, defaultIcon, component); err != nil {
 		return "", "", err
 	}
 	color, icon, err := style.Resolve(ctx, value, component)
@@ -102,7 +102,7 @@ func (e *listEntry[Self]) styleProps(ctx *filament.Context, props map[string]any
 }
 
 // The browser applies its defaults to null, not to an empty expression result.
-func styleFallback[T ~string](setting filament.Prop[T], fallback func() T) (filament.Prop[T], error) {
+func styleFallback[T ~string](ctx *filament.Context, setting filament.Prop[T], fallback func() T, component string) (filament.Prop[T], error) {
 	expression, ok := fields.PropExpression(setting).(filament.Expression[T])
 	if !ok {
 		return setting, nil
@@ -111,6 +111,11 @@ func styleFallback[T ~string](setting filament.Prop[T], fallback func() T) (fila
 		value := result.(T)
 		if value == "" && fallback != nil {
 			value = fallback()
+		}
+		if color, ok := any(value).(filament.Color); ok {
+			if err := validateColor(ctx, color, component); err != nil {
+				return nil, err
+			}
 		}
 
 		return wire.TextOrNull(string(value)), nil
