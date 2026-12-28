@@ -47,11 +47,11 @@ export function IconEntry(props: EntryComponentProps & IconEntryProps) {
             const fallback = yes ? item.trueIcon : item.falseIcon
             if (!icon?.trim()) {
                 if (fallback === false) return null
-                icon =
-                    fallback ??
-                    (yes
-                        ? 'infolists::components.icon-entry.true'
-                        : 'infolists::components.icon-entry.false')
+                icon = fallback?.trim()
+                    ? fallback
+                    : yes
+                      ? 'infolists::components.icon-entry.true'
+                      : 'infolists::components.icon-entry.false'
             }
             color ??= yes
                 ? (item.trueColor ?? 'success')

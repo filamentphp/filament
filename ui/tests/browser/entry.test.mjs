@@ -80,6 +80,7 @@ test('`IconEntry` names each status and keeps false and hidden icons distinct fr
                 { state: 'Scheduled', icon: 'heroicon-clock' },
             ],
         }),
+        icon('Blank fallback', true, { boolean: true, trueIcon: ' ' }),
         icon('Paid', false, {
             boolean: true,
             falseColor: 'warning',
@@ -109,6 +110,12 @@ test('`IconEntry` names each status and keeps false and hidden icons distinct fr
     await expect(checks.getByRole('img', { name: 'Scheduled' })).toHaveClass(
         /fi-color-gray/,
     )
+    await expect(
+        page
+            .getByRole('group', { name: 'Blank fallback' })
+            .getByRole('img', { name: 'Yes' })
+            .locator('path'),
+    ).toHaveAttribute('d', heroiconPath('24/outline/check-circle'))
     await expect(checks.locator('.fi-in-icon')).toHaveCSS(
         'flex-direction',
         'column',
