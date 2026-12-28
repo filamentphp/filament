@@ -12,6 +12,7 @@ use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
+use Filament\Infolists\Components\IconEntry;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Page;
 use Filament\Panel;
@@ -37,6 +38,8 @@ class Project extends Model
     public $timestamps = false;
 
     protected $hidden = ['internal'];
+
+    protected $casts = ['archived' => 'boolean'];
 
     public function parent(): BelongsTo
     {
@@ -71,7 +74,7 @@ enum ProjectAttribute: string implements HasAttribute
 
 beforeEach(function (): void {
     $this->case = json_decode(file_get_contents(__DIR__ . '/../../../conformance/view-action.json'), true, flags: JSON_THROW_ON_ERROR);
-    DB::statement("create table projects (id integer primary key, name text, notes text, cost text, internal text default 'internal value')");
+    DB::statement("create table projects (id integer primary key, name text, notes text, cost text, internal text default 'internal value', archived integer default 0)");
     DB::table('projects')->insert($this->case['project']);
     $this->actingAs(new GenericUser(['id' => 1]));
     $this->projects = Resource::make(Project::class)->recordTitleAttribute('name')->actions([ViewAction::make()])
@@ -172,6 +175,16 @@ it('prefers entries and offers the registered edit action', function (): void {
     $this->projects->authorizeEditUsing(static fn (): bool => false);
     $this->postJson('/app/details', $this->open)->assertOk()->assertJsonPath('result.schema.4.schema.0.hidden', true);
     $this->postJson('/app/details', $openEdit)->assertNotFound();
+});
+
+it('detects a boolean cast for an icon entry in the modal', function (): void {
+    $this->projects->infolist(Schema::make()->components([IconEntry::make('archived')]));
+    $view = $this->projects->getAction('view')->subject(Project::findOrFail(1));
+    Panel::make('app')->resources([$this->projects])->pages([Page::make('details')->content([$view])])->register();
+    $this->postJson('/app/details', $this->open)->assertOk()
+        ->assertJsonPath('result.schema.0.type', 'icon-entry')
+        ->assertJsonPath('result.schema.0.props.boolean', true)
+        ->assertJsonPath('result.schema.0.props.state', false);
 });
 
 it('keeps the record available to callbacks and filters related values after mutation', function (): void {
