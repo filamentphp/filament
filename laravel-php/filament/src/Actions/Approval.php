@@ -529,7 +529,7 @@ class Approval
     private function authorize(?Closure $callback, ?Model $record, int | string | null $key, array $data): void
     {
         $user = Context::currentUser() ?? throw new AuthenticationException;
-        $response = app()->call($callback ?? throw new AuthorizationException, compact('user', 'record', 'key', 'data'));
+        $response = app()->call($callback ?? throw new AuthorizationException, ['user' => $user, 'record' => $record, 'key' => $key, 'data' => $data]);
 
         if ($response instanceof Response) {
             $response->authorize();
