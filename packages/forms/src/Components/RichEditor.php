@@ -1709,8 +1709,7 @@ class RichEditor extends Field implements Contracts\CanBeLengthConstrained, HasE
                     return;
                 }
 
-                $textLength = Str::length(app(RichEditorDocumentNormalizer::class)->setEditorContent($this->getTipTapEditor(), $value)
-                    ->getText());
+                $textLength = $this->getTextLength($value);
 
                 if ($textLength > $maxLength) {
                     $fail('validation.max.string')->translate([
@@ -1726,8 +1725,7 @@ class RichEditor extends Field implements Contracts\CanBeLengthConstrained, HasE
                     return;
                 }
 
-                $textLength = Str::length(app(RichEditorDocumentNormalizer::class)->setEditorContent($this->getTipTapEditor(), $value)
-                    ->getText());
+                $textLength = $this->getTextLength($value);
 
                 if ($textLength < $minLength) {
                     $fail('validation.min.string')->translate([
@@ -1743,8 +1741,7 @@ class RichEditor extends Field implements Contracts\CanBeLengthConstrained, HasE
                     return;
                 }
 
-                $textLength = Str::length(app(RichEditorDocumentNormalizer::class)->setEditorContent($this->getTipTapEditor(), $value)
-                    ->getText());
+                $textLength = $this->getTextLength($value);
 
                 if ($textLength !== $length) {
                     $fail('validation.size.string')->translate([
@@ -1755,6 +1752,33 @@ class RichEditor extends Field implements Contracts\CanBeLengthConstrained, HasE
         }
 
         return $rules;
+    }
+
+    protected function getTextLength(mixed $value): int
+    {
+        $length = 0;
+
+        // Only the text is counted, without separators between blocks. Line breaks,
+        // mentions and merge tags count as a single character.
+        app(RichEditorDocumentNormalizer::class)
+            ->setEditorContent($this->getTipTapEditor(), $value)
+            ->descendants(static function (object $node) use (&$length): void {
+                // A merge tag parsed from HTML can contain its label as text.
+                if ($node->type === 'mergeTag') {
+                    return;
+                }
+
+                // `descendants()` does not visit text nodes, so they are counted from their parent.
+                foreach ($node->content ?? [] as $child) {
+                    $length += match ($child->type) {
+                        'text' => Str::length($child->text ?? ''),
+                        'hardBreak', 'mention', 'mergeTag' => 1,
+                        default => 0,
+                    };
+                }
+            });
+
+        return $length;
     }
 
     public function getRequiredValidationRule(): string | Closure

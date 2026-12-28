@@ -1274,6 +1274,57 @@ describe('configuration and state', function (): void {
     });
 });
 
+describe('length validation', function (): void {
+    $getErrors = static function (RichEditor $field, string | array $content): array {
+        try {
+            Schema::make(Livewire::make())
+                ->statePath('data')
+                ->components([$field])
+                ->fill(['content' => $content])
+                ->validate();
+        } catch (ValidationException $exception) {
+            return $exception->validator->errors()->get($field->getStatePath());
+        }
+
+        return [];
+    };
+
+    it('counts the characters of the text', function (string | array $content, int $length) use ($getErrors): void {
+        expect($getErrors(RichEditor::make('content')->length($length), $content))->toBeEmpty()
+            ->and($getErrors(RichEditor::make('content')->maxLength($length), $content))->toBeEmpty()
+            ->and($getErrors(RichEditor::make('content')->maxLength($length - 1), $content))->toHaveCount(1)
+            ->and($getErrors(RichEditor::make('content')->minLength($length), $content))->toBeEmpty()
+            ->and($getErrors(RichEditor::make('content')->minLength($length + 1), $content))->toHaveCount(1);
+    })->with([
+        'plain text' => ['<p>Hello world!</p>', 12],
+        'bold text' => ['<p>Hello <strong>world</strong>!</p>', 12],
+        'link' => ['<p>Read <a href="https://example.com">docs</a></p>', 9],
+        'special characters' => ['<p>A &amp; "B"</p>', 7],
+        'multibyte characters' => ['<p>Été</p>', 3],
+        'line break' => ['<p>a<br>b</p>', 3],
+        'paragraphs' => ['<p>ab</p><p></p><p>cd</p>', 4],
+        'nested list' => ['<ul><li><p>ab</p><ul><li><p>cd</p></li></ul></li></ul>', 4],
+        'merge tag' => ['<p>Hi <span data-type="mergeTag" data-id="name"></span>!</p>', 5],
+        'merge tag with a label' => ['<p>Hi <span data-type="mergeTag" data-id="name">name</span>!</p>', 5],
+        'mention' => [
+            [
+                'type' => 'doc',
+                'content' => [
+                    [
+                        'type' => 'paragraph',
+                        'content' => [
+                            ['type' => 'text', 'text' => 'Hi '],
+                            ['type' => 'mention', 'attrs' => ['id' => '1', 'label' => 'Jane', 'char' => '@']],
+                            ['type' => 'text', 'text' => '!'],
+                        ],
+                    ],
+                ],
+            ],
+            5,
+        ],
+    ]);
+});
+
 describe('rendering', function (): void {
     it('can render', function (): void {
         livewire(RenderRichEditor::class)
