@@ -10,6 +10,7 @@ use Filament\Forms\Components\TextInput;
 use Filament\Localization;
 use Filament\Schema;
 use Filament\Schemas\Components\Text;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\SessionGuard;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Http\Exceptions\HttpResponseException;
@@ -79,7 +80,13 @@ class Login extends AuthFormPage
 
             $authentication = new Authentication($this->panel, request(), $user);
 
-            if ($authentication->requiredScreen() === 'challenge') {
+            try {
+                $screen = $authentication->requiredScreen();
+            } catch (AuthorizationException) {
+                return false;
+            }
+
+            if ($screen === 'challenge') {
                 // `attemptWhen()` normally rehashes after this callback, but the challenge defers login.
                 if (config('hashing.rehash_on_login', true)) {
                     $guard->getProvider()->rehashPasswordIfRequired($user, $credentials);

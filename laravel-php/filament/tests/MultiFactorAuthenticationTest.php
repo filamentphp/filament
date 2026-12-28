@@ -94,6 +94,24 @@ it('checks email verification before pairing and expires unconfirmed setup', fun
     expect($this->user->refresh()->hasEnabledTwoFactorAuthentication())->toBeFalse();
 });
 
+it('returns the usual login error when the user cannot satisfy panel MFA', function (bool $enrolled): void {
+    $panel = Panel::make('account')->login()->canAccessPanel(true)->pages([Page::make('reports')]);
+
+    if ($enrolled) {
+        $this->user->enroll();
+    } else {
+        $panel->multiFactorAuthentication(static fn (): array => [], isRequired: true);
+    }
+
+    $panel->register();
+    $errors = $this->postJson('/account/login', [...$this->credentials, 'password' => 'wrong'])->assertJsonValidationErrors('email')->json('errors');
+    $this->postJson('/account/login', [...$this->credentials, 'remember' => true])
+        ->assertUnprocessable()->assertJsonPath('errors', $errors)->assertCookieMissing(Auth::guard()->getRecallerName());
+    $this->assertGuest();
+
+    $this->actingAs($this->user)->get('/account/reports')->assertForbidden();
+})->with(['no accepted enrolled method' => true, 'required setup unavailable' => false]);
+
 it('delays login and remember until a single-use recovery code is accepted', function (): void {
     $code = $this->user->enroll();
     $this->user->forceFill(['password' => Hash::make('a password', ['rounds' => 5])])->save();

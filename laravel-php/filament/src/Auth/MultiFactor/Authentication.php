@@ -8,6 +8,7 @@ use Filament\Auth\MultiFactor\Email\EmailAuthentication;
 use Filament\Localization;
 use Filament\Notifications\Notification;
 use Filament\Panel;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\SessionGuard;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
@@ -79,12 +80,16 @@ class Authentication
                 return null;
             }
 
-            abort_if($this->providers === [] || $this->panel->getSetUpRequiredMultiFactorAuthenticationUrl($this->user) === null, 403);
+            if ($this->providers === [] || $this->panel->getSetUpRequiredMultiFactorAuthenticationUrl($this->user) === null) {
+                throw new AuthorizationException;
+            }
 
             return 'setup';
         }
 
-        abort_unless($this->accepts('app') || $this->accepts('email'), 403);
+        if (! $this->accepts('app') && ! $this->accepts('email')) {
+            throw new AuthorizationException;
+        }
 
         /** @var array{fingerprint: string, method: string}|null $proof */
         $proof = $this->request->session()->get('filament.multiFactorProof');

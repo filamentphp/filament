@@ -48,6 +48,8 @@ Panel::make('admin')
     ->register();
 ```
 
+Filament doesn't redirect users to Fortify's challenge page. If a panel uses `canAccessPanel()` without `multiFactorAuthentication()`, users with MFA enabled can't access it, even if they're already signed in.
+
 Users confirm their current password, scan a QR code or enter the setup key, then enter a code from their app. They pair the app once for all panels. Fortify uses your application's name in the authenticator app.
 
 ## Requiring multi-factor authentication
