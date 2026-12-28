@@ -32,7 +32,7 @@ class ListSearch
         public array $individual,
         public bool $enabled,
         private readonly bool $split,
-        private array $splitIndividual = [],
+        private readonly array $splitIndividual = [],
         private readonly ?Closure $using = null,
     ) {}
 

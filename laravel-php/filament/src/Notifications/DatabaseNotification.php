@@ -12,7 +12,7 @@ class DatabaseNotification extends BaseNotification implements ShouldQueue
 
     /** @param array<string, mixed> $data */
     public function __construct(
-        private array $data,
+        private readonly array $data,
     ) {}
 
     /** @return list<string> */

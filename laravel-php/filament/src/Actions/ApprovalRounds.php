@@ -32,9 +32,9 @@ class ApprovalRounds
 
     /** @param list<string> $sharedPanels */
     public function __construct(
-        private string $name,
-        private ?Resource $resource = null,
-        private array $sharedPanels = [],
+        private readonly string $name,
+        private readonly ?Resource $resource = null,
+        private readonly array $sharedPanels = [],
     ) {}
 
     private function scope(): string

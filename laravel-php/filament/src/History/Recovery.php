@@ -52,8 +52,8 @@ class Recovery
         private readonly Model $record,
         private readonly int | string $key,
         private readonly Action $action,
-        private array $fields,
-        private array $current,
+        private readonly array $fields,
+        private readonly array $current,
         private readonly ?string $identifier,
     ) {}
 

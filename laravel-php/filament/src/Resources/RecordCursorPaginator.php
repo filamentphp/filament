@@ -21,7 +21,7 @@ class RecordCursorPaginator extends CursorPaginator
         array $items,
         private readonly ListSelection $selection,
         ?Cursor $cursor,
-        private array $positions,
+        private readonly array $positions,
     ) {
         parent::__construct($items, $selection->perPage, $cursor);
     }
