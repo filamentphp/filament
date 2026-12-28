@@ -877,6 +877,16 @@ return [
 
     'color_picker' => [
         'panel_label' => 'أداة اختيار اللون',
+
+        'actions' => [
+            'eye_dropper' => [
+                'label' => 'اختيار لون من الشاشة',
+            ],
+        ],
+
+        'preset_colors' => [
+            'label' => 'الألوان المحددة مسبقًا',
+        ],
     ],
 
     'date_time_picker' => [
