@@ -3,7 +3,7 @@
 mod common;
 
 use filament::expression::{state, when};
-use filament::forms::{Form, KeyValue, Radio, Repeater, Select, TextInput};
+use filament::forms::{Form, KeyValue, Radio, Repeater, RichEditor, Select, TextColor, TextInput};
 use filament::schemas::{Step, Wizard};
 use filament::{Page, Panel, Schema};
 use laravel::http::{Next, Request, Response, middleware};
@@ -126,6 +126,54 @@ async fn shared_schemas_resolve_default_text_in_each_request_and_keep_explicit_v
         english.json()["props"]["page"]["schema"][0]["props"]["submitActionLabel"],
         "Save"
     );
+}
+
+#[laravel::test]
+async fn shared_editors_translate_defaults_per_request_without_relabeling_application_colors() {
+    let mut colors = TextColor::defaults();
+    colors.retain(|(name, _)| name == "blue");
+    colors.push(("red".to_owned(), TextColor::new("Red", "#f00")));
+    let form = Form::new("settings").schema([RichEditor::new("body")
+        .loading_placeholder(when(state("body").is_blank(), "", "Writing"))
+        .text_colors(colors)]);
+    let app = common::app([Panel::new("admin")
+        .middleware(locale)
+        .pages([Page::new("settings").content([form])])]);
+
+    for (language, loading, heading, blue) in [
+        ("ar", "جارٍ التحميل…", "لون النص", "أزرق"),
+        ("en", "Loading…", "Text color", "Blue"),
+    ] {
+        app.get(common::PAGE)
+            .header("x-locale", language)
+            .await
+            .assert_ok()
+            .assert_inertia()
+            .equals("page.schema.0.schema.0.props.loadingPlaceholder", loading)
+            .equals(
+                "page.schema.0.schema.0.surfaces.textColor.props.heading",
+                heading,
+            );
+
+        app.post(common::METHODS)
+            .header("x-locale", language)
+            .json(common::call(
+                "settings.body",
+                "prepareSurface",
+                json!({"surface": "textColor", "mount": {"color": "blue"}}),
+                json!({"body": null}),
+            ))
+            .await
+            .assert_ok()
+            .assert_json_path("result.schema.0.props.state.color", "blue")
+            .assert_json_path(
+                "result.schema.0.schema.0.props.options",
+                json!([
+                    {"value": "blue", "label": blue},
+                    {"value": "red", "label": "Red"},
+                ]),
+            );
+    }
 }
 
 #[laravel::test]

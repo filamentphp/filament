@@ -18,6 +18,63 @@ const formatting = {
     textColors: {},
 }
 
+test('an RTL editor uses translated tool and details labels without changing the field label', async (context) => {
+    const form = {
+        type: 'form',
+        key: 'post',
+        props: { state: { body: null } },
+        schema: [
+            {
+                type: 'rich-editor',
+                key: 'post.body',
+                props: {
+                    ...formatting,
+                    name: 'body',
+                    label: 'Body',
+                    toolbarButtons: [['bulletList', 'details']],
+                    linkProtocols: [],
+                },
+            },
+        ],
+    }
+    const page = await schemaPage(context, [
+        {
+            type: 'embedded',
+            key: 'arabic',
+            props: {
+                url: '/',
+                nodes: [form],
+                localization: {
+                    locale: 'ar',
+                    direction: 'rtl',
+                    translations: {
+                        'filament-forms::components.rich_editor.toolbar.label':
+                            'التنسيق',
+                        'filament-forms::components.rich_editor.tools.bullet_list':
+                            'قائمة نقطية',
+                        'filament-forms::components.rich_editor.tools.details':
+                            'التفاصيل',
+                        'filament-forms::components.rich_editor.details.expand':
+                            'عرض التفاصيل',
+                        'filament-forms::components.rich_editor.details.collapse':
+                            'إخفاء التفاصيل',
+                    },
+                },
+            },
+        },
+    ])
+    const toolbar = page.getByRole('toolbar', { name: 'التنسيق' })
+    await expect(
+        toolbar.getByRole('button', { name: 'قائمة نقطية' }),
+    ).toBeVisible()
+    await toolbar.getByRole('button', { name: 'التفاصيل' }).click()
+    const body = page.getByRole('textbox', { name: 'Body' })
+    await body.getByRole('button', { name: 'عرض التفاصيل' }).click()
+    await expect(
+        body.getByRole('button', { name: 'إخفاء التفاصيل' }),
+    ).toHaveAttribute('aria-expanded', 'true')
+})
+
 test('the rich editor preserves selections across link actions and submits the formatted document', async (context) => {
     const url = {
         type: 'text-input',

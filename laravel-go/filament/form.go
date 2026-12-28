@@ -1637,7 +1637,7 @@ func (f *formSettings) browserTree(ctx context.Context, key string, state *FormS
 			continue
 		}
 		if current, ok := getPath(state, entry.path); ok && reflect.DeepEqual(current, value) {
-			if err := entry.field.ValidateBrowserState(entry.path, value); err != nil {
+			if err := entry.field.ValidateBrowserState(ctx, entry.path, value); err != nil {
 				return nil, err
 			}
 		}

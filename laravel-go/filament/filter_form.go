@@ -32,7 +32,7 @@ func (f *Filter) validateForm(ctx context.Context, form *formSettings, value any
 	input, _ = normalized.(map[string]any)
 	// A missing editable field must not reapply its initial default on removal.
 	bound, state, resolved, err := form.requestTree(filterContext(ctx), key, input, func(field *formField, path string) (any, bool, error) {
-		return input[path], true, field.ValidateBrowserState(path, input[path])
+		return input[path], true, field.ValidateBrowserState(ctx, path, input[path])
 	})
 	if err != nil {
 		return nil, err

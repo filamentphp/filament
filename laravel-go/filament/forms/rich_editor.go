@@ -8,8 +8,8 @@ import (
 
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/internal/fields"
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
-	"github.com/filamentphp/filament-laravel-go/schemas"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
 )
@@ -45,7 +45,7 @@ func NewRichEditor(name string) *RichEditor {
 	field.defaultActions = map[string]filament.Surface{
 		"grid":      gridAction(),
 		"textColor": field.textColorAction(),
-		"link": schemas.NewModal().Heading("Link").Width(filament.WidthLarge).SubmitActionLabel("Apply").Lazy(true).
+		"link": richEditorModal("link").
 			Schema(field.linkSchema).
 			ApplyUsing("link", func(_ *filament.Context, data map[string]any, _ any) (map[string]any, error) {
 				return data, nil
@@ -210,13 +210,13 @@ func (r *RichEditor) BrowserState(ctx *filament.Context, value any) (any, error)
 func (r *RichEditor) BrowserStateFormat() string { return "tiptap" }
 
 // ValidateBrowserState accepts only compact documents or null, never stored HTML.
-func (r *RichEditor) ValidateBrowserState(path string, value any) error {
+func (r *RichEditor) ValidateBrowserState(ctx context.Context, path string, value any) error {
 	if value == nil {
 		return nil
 	}
 	state, _ := value.(map[string]any)
 	if decodeRichDocument(state) == nil {
-		return wire.InvalidArguments(path, "The editor value must be a document.")
+		return wire.InvalidArguments(path, localization.Get(ctx, "filament-forms::validation.rich_editor.document"))
 	}
 
 	return nil
@@ -281,7 +281,7 @@ func (r *RichEditor) Props(ctx *filament.Context, _ filament.ResolvedField) (any
 
 	props := map[string]any{
 		"placeholder":        filament.MapProp(r.placeholder, wire.TextOrNull),
-		"loadingPlaceholder": filament.OrIfBlank(r.loadingPlaceholder, "Loading…"),
+		"loadingPlaceholder": filament.OrIfBlank(r.loadingPlaceholder, localization.Get(ctx, "filament::loading.label")),
 		"linkProtocols":      slices.Clone(content.protocols),
 		"minHeight":          filament.MapProp(r.minHeight, wire.TextOrNull),
 		"maxHeight":          filament.MapProp(r.maxHeight, wire.TextOrNull),
@@ -345,15 +345,15 @@ func (r *RichEditor) linkSchema(ctx *filament.Context) ([]filament.Component, er
 			return map[string]any{"url": url, "shouldOpenInNewTab": arguments["shouldOpenInNewTab"] == true}, nil
 		}).
 		Schema([]filament.Component{
-			NewTextInput("url").Label("URL").InputMode("url").Autofocus(true).Trim(true).
-				Rule(rule.Func(func(_ context.Context, field validation.Field) error {
+			NewTextInput("url").Label(localization.Get(ctx, richEditorActions+"link.modal.form.url.label")).InputMode("url").Autofocus(true).Trim(true).
+				Rule(rule.Func(func(ctx context.Context, field validation.Field) error {
 					url, ok := field.Value.(string)
 					if !ok || !content.AllowsLink(url) {
-						return field.Fail("Enter a valid link.")
+						return field.Fail(localization.Get(ctx, "filament-forms::validation.rich_editor.link"))
 					}
 
 					return nil
 				})),
-			NewCheckbox("shouldOpenInNewTab").Label("Open in a new tab"),
+			NewCheckbox("shouldOpenInNewTab").Label(localization.Get(ctx, richEditorActions+"link.modal.form.should_open_in_new_tab.label")),
 		})}, nil
 }

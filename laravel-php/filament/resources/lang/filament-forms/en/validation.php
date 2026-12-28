@@ -43,6 +43,10 @@ return [
     'related_item' => 'The related item must be an object.',
     'relationship_list' => 'The relationship must be a list.',
     'relationship_object' => 'The relationship must be an object or null.',
+    'rich_editor' => [
+        'document' => 'The editor value must be a document.',
+        'link' => 'Enter a valid link.',
+    ],
     'schema_key' => 'The schema key must be a string of at most 1024 bytes.',
     'select' => [
         'invalid_option' => 'The selected option is invalid.',

@@ -15,6 +15,7 @@ use Filament\Forms\Components\RichEditor\RichContent;
 use Filament\Forms\Components\RichEditor\RichEditorTool;
 use Filament\Forms\Components\RichEditor\TextColor;
 use Filament\Forms\Components\RichEditor\ToolbarButtonGroup;
+use Filament\Localization;
 use Filament\Schemas\Components\Modal;
 use Filament\Schemas\Contracts\HasDefaultActions;
 use Filament\Width;
@@ -288,10 +289,11 @@ class RichEditor extends Field implements HasDefaultActions
 
     public function getLoadingPlaceholder(Context $context): string
     {
+        $default = Localization::get('filament::loading.label');
         $placeholder = $this->loadingPlaceholder;
-        $text = $this->evaluateText($placeholder instanceof Expression ? $placeholder->orIfBlank('Loading…') : $placeholder, $context, 'loadingPlaceholder');
+        $text = $this->evaluateText($placeholder instanceof Expression ? $placeholder->orIfBlank($default) : $placeholder, $context, 'loadingPlaceholder');
 
-        return blank($text) ? 'Loading…' : $text;
+        return blank($text) ? $default : $text;
     }
 
     public function getBrowserStateFormat(): string
@@ -313,7 +315,7 @@ class RichEditor extends Field implements HasDefaultActions
             }
         }
 
-        throw ValidationException::withMessages([$path => 'The editor value must be a document.']);
+        throw ValidationException::withMessages([$path => Localization::get('filament-forms::validation.rich_editor.document')]);
     }
 
     public function toBrowser(Context $context, mixed $value): mixed
@@ -422,7 +424,11 @@ class RichEditor extends Field implements HasDefaultActions
         $actions = [
             'grid' => GridAction::make(),
             'textColor' => TextColorAction::make(),
-            'link' => Modal::make()->heading('Link')->width(Width::Large)->submitActionLabel('Apply')->lazy()
+            'link' => Modal::make()
+                ->heading(static fn (): string => Localization::get('filament-forms::components.rich_editor.actions.link.modal.heading'))
+                ->width(Width::Large)
+                ->submitActionLabel(static fn (): string => Localization::get('filament-forms::components.rich_editor.actions.apply.label'))
+                ->lazy()
                 ->schema(function (Context $context): array {
                     $content = $this->getRichContent($context);
 
@@ -432,13 +438,13 @@ class RichEditor extends Field implements HasDefaultActions
                             'shouldOpenInNewTab' => ($arguments['shouldOpenInNewTab'] ?? false) === true,
                         ])
                         ->schema([
-                            TextInput::make('url')->label('URL')->inputMode('url')->autofocus()->trim()
+                            TextInput::make('url')->label(Localization::get('filament-forms::components.rich_editor.actions.link.modal.form.url.label'))->inputMode('url')->autofocus()->trim()
                                 ->rule(static fn (): Closure => static function (string $attribute, mixed $value, Closure $fail) use ($content): void {
                                     if (! is_string($value) || ! $content->allowsLink($value)) {
-                                        $fail('Enter a valid link.');
+                                        $fail(Localization::get('filament-forms::validation.rich_editor.link'));
                                     }
                                 }),
-                            Checkbox::make('shouldOpenInNewTab')->label('Open in a new tab'),
+                            Checkbox::make('shouldOpenInNewTab')->label(Localization::get('filament-forms::components.rich_editor.actions.link.modal.form.should_open_in_new_tab.label')),
                         ])];
                 })
                 ->applyUsing('link', static fn (array $data): array => $data),

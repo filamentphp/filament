@@ -27,6 +27,7 @@ import { findTable, TableMap } from '@tiptap/pm/tables'
 import { AttrStep } from '@tiptap/pm/transform'
 
 import { safeColor } from './rich-content'
+import type { Translate } from './translations'
 
 interface GridOptions {
     columns?: number[]
@@ -635,7 +636,10 @@ const table = Table.extend({
     },
 }).configure({ resizable: true })
 
-export function formattingExtensions(colors: TextColors): Extensions {
+export function formattingExtensions(
+    colors: TextColors,
+    t: Translate,
+): Extensions {
     return [
         Details.configure({
             renderToggleButton({ element, isOpen }) {
@@ -643,9 +647,11 @@ export function formattingExtensions(colors: TextColors): Extensions {
                 element.setAttribute('aria-expanded', String(isOpen))
                 element.setAttribute(
                     'aria-label',
-                    isOpen
-                        ? 'Collapse details content'
-                        : 'Expand details content',
+                    t(
+                        isOpen
+                            ? 'filament-forms::components.rich_editor.details.collapse'
+                            : 'filament-forms::components.rich_editor.details.expand',
+                    ),
                 )
                 // Let the button handle activation before the editor's keymap sees it.
                 element.onkeydown = (event) => {

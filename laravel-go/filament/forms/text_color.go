@@ -45,6 +45,17 @@ func DefaultTextColors() []TextColor {
 	}
 }
 
+// Palettes can mix DefaultTextColors with application presets. Match the
+// entire value so reusing a name or replacing a label doesn't translate it.
+var defaultTextColor = func() map[TextColor]bool {
+	defaults := map[TextColor]bool{}
+	for _, preset := range DefaultTextColors() {
+		defaults[preset] = true
+	}
+
+	return defaults
+}()
+
 var (
 	richColor     = regexp.MustCompile(`^(?:#(?:[a-fA-F0-9]{3,4}|[a-fA-F0-9]{6}|[a-fA-F0-9]{8})|[a-zA-Z]+|(?i:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\([a-zA-Z0-9.,% +/-]+\))$`)
 	richColorName = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,128}$`)

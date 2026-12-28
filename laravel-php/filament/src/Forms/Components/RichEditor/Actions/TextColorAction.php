@@ -8,6 +8,7 @@ use Filament\Forms\Components\Form;
 use Filament\Forms\Components\RichEditor;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
+use Filament\Localization;
 use Filament\Schemas\Components\Modal;
 use Filament\Width;
 
@@ -15,7 +16,11 @@ class TextColorAction
 {
     public static function make(): Modal
     {
-        return Modal::make()->heading('Text color')->width(Width::Large)->submitActionLabel('Apply')->lazy()
+        return Modal::make()
+            ->heading(static fn (): string => Localization::get('filament-forms::components.rich_editor.actions.text_color.modal.heading'))
+            ->width(Width::Large)
+            ->submitActionLabel(static fn (): string => Localization::get('filament-forms::components.rich_editor.actions.apply.label'))
+            ->lazy()
             ->schema(static function (Context $context, RichEditor $component): array {
                 $options = [];
 
@@ -40,8 +45,10 @@ class TextColorAction
                         return $custom ? ['customColor' => $color] : [];
                     })
                     ->schema([
-                        Select::make('color')->options($options)->native(false)->visible($options !== []),
-                        TextInput::make('customColor')->placeholder('#0ea5e9')->trim()->hexColor()
+                        Select::make('color')->label(Localization::get('filament-forms::components.rich_editor.actions.text_color.modal.form.color.label'))
+                            ->options($options)->native(false)->visible($options !== []),
+                        TextInput::make('customColor')->label(Localization::get('filament-forms::components.rich_editor.actions.text_color.modal.form.custom_color.label'))
+                            ->placeholder('#0ea5e9')->trim()->hexColor()
                             ->visible($custom ? Expression::state('color')->isBlank() : false),
                     ])];
             })

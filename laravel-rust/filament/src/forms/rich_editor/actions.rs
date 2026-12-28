@@ -5,34 +5,52 @@ use serde_json::{Value, json};
 use super::{RichContent, TextColor};
 use crate::expression::state;
 use crate::forms::{Form, Select, TextInput, Toggle};
+use crate::localization;
 use crate::props::Prop;
 use crate::schemas::Modal;
 use crate::{Context, Width};
 
-pub(super) fn grid() -> Modal {
+pub(super) fn modal(action: &str) -> Modal {
     Modal::new()
-        .heading("Grid")
+        .heading(Prop::translated(format!(
+            "filament-forms::components.rich_editor.actions.{action}.modal.heading"
+        )))
         .width(Width::Large)
-        .submit_action_label("Apply")
+        .submit_action_label(Prop::translated(
+            "filament-forms::components.rich_editor.actions.apply.label",
+        ))
         .lazy(true)
+}
+
+pub(super) fn form_text(action: &str, key: &str) -> String {
+    localization::get(&format!(
+        "filament-forms::components.rich_editor.actions.{action}.modal.form.{key}"
+    ))
+}
+
+pub(super) fn grid() -> Modal {
+    modal("grid")
         .schema(|_: Context| async {
             let two_columns = state("columns").is(2);
             let asymmetric = two_columns.clone().and(state("isAsymmetric").is_true());
             let preset = Select::new("preset")
-                .label("Preset")
-                .placeholder("None")
+                .label(form_text("grid", "preset.label"))
+                .placeholder(form_text("grid", "preset.placeholder"))
                 .submitted(false)
                 .live(true)
-                .options([
-                    ("two", "Two"),
-                    ("three", "Three"),
-                    ("four", "Four"),
-                    ("five", "Five"),
-                    ("two_start_third", "Two (Start Third)"),
-                    ("two_end_third", "Two (End Third)"),
-                    ("two_start_fourth", "Two (Start Fourth)"),
-                    ("two_end_fourth", "Two (End Fourth)"),
-                ])
+                .options(
+                    [
+                        "two",
+                        "three",
+                        "four",
+                        "five",
+                        "two_start_third",
+                        "two_end_third",
+                        "two_start_fourth",
+                        "two_end_fourth",
+                    ]
+                    .map(|value| (value, form_text("grid", &format!("preset.options.{value}")))),
+                )
                 .after_state_updated(|context: Context| async move {
                     let (columns, start, end) = match context.get_string("preset").as_deref() {
                         Some("two") => (2, None, None),
@@ -54,32 +72,33 @@ pub(super) fn grid() -> Modal {
             let fields = (
                 preset,
                 Select::new("fromBreakpoint")
-                    .label("From breakpoint")
+                    .label(form_text("grid", "from_breakpoint.label"))
                     .default("lg")
-                    .options([
-                        ("default", "All"),
-                        ("sm", "Small"),
-                        ("md", "Medium"),
-                        ("lg", "Large"),
-                        ("xl", "Extra large"),
-                        ("2xl", "Two extra large"),
-                    ]),
+                    .options(["default", "sm", "md", "lg", "xl", "2xl"].map(|value| {
+                        (
+                            value,
+                            form_text("grid", &format!("from_breakpoint.options.{value}")),
+                        )
+                    })),
                 Toggle::new("isAsymmetric")
-                    .label("Two asymmetric columns")
+                    .label(form_text("grid", "is_asymmetric.label"))
                     .column_span_full()
                     .visible(two_columns),
                 TextInput::new("columns")
+                    .label(form_text("grid", "columns.label"))
                     .integer()
                     .min_value(2)
                     .max_value(12)
                     .default("2")
                     .hidden(asymmetric.clone()),
                 TextInput::new("startSpan")
+                    .label(form_text("grid", "start_span.label"))
                     .integer()
                     .min_value(1)
                     .max_value(12)
                     .visible(asymmetric.clone()),
                 TextInput::new("endSpan")
+                    .label(form_text("grid", "end_span.label"))
                     .integer()
                     .min_value(1)
                     .max_value(12)
@@ -115,11 +134,7 @@ pub(super) fn text_color(
     colors: Option<Prop<Vec<(String, TextColor)>>>,
     custom: Option<Prop<bool>>,
 ) -> Modal {
-    Modal::new()
-        .heading("Text color")
-        .width(Width::Large)
-        .submit_action_label("Apply")
-        .lazy(true)
+    modal("text_color")
         .schema(move |context: Context| {
             let content = content.clone();
             let colors = colors.clone();
@@ -135,7 +150,7 @@ pub(super) fn text_color(
                 };
                 let options: Vec<_> = colors
                     .into_iter()
-                    .map(|(name, color)| (name, color.label))
+                    .map(|(name, color)| (name, color.into_label()))
                     .collect();
                 let mut fill = json!({});
                 if let Some(color) = context
@@ -160,10 +175,12 @@ pub(super) fn text_color(
                     .fill_using(move |_| ready(Ok(fill.clone())))
                     .schema((
                         Select::new("color")
+                            .label(form_text("text_color", "color.label"))
                             .visible(!options.is_empty())
                             .options(options)
                             .native(false),
                         TextInput::new("customColor")
+                            .label(form_text("text_color", "custom_color.label"))
                             .placeholder("#0ea5e9")
                             .trim(true)
                             .hex_color()

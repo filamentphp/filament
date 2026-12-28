@@ -1,6 +1,7 @@
 package filament_test
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"github.com/filamentphp/filament-laravel-go/forms"
 	"github.com/filamentphp/filament-laravel-go/infolists"
 	"github.com/filamentphp/filament-laravel-go/schemas"
+	"go.laravel.com/lang"
 )
 
 func richEditorFormattingPage() *filament.Page {
@@ -492,6 +494,47 @@ func TestRichEditorTreatsNilProtocolListsAsRelativeLinksOnly(t *testing.T) {
 	const want = `<p>Site <a href="/hours">Hours</a></p>`
 	assertSubmitted(t, submit(client, map[string]any{"body": richEditorState(t, html), "summary": richEditorState(t, html)}))
 	assertJSONEqual(t, received, map[string]any{"body": want, "summary": want})
+}
+
+func TestRichEditorLocalizesSharedDialogsAndBrowserStateErrorsPerRequest(t *testing.T) {
+	colors := forms.DefaultTextColors()[:2]
+	colors[1].Label = "Graphite"
+	colors = append(colors, forms.TextColor{Name: "red", Label: "Red", Color: "#f00"})
+	english := newPage(t, forms.NewForm("form").Schema(filament.NewSchema(
+		forms.NewRichEditor("body").TextColors(colors).LoadingPlaceholder(" ").AfterStateUpdated(func(*filament.Context) error { return nil }),
+	)))
+	arabic := english.WithContext(func(ctx context.Context) context.Context { return lang.WithLocale(ctx, "ar") })
+	const editor = "page.schema.0.schema.0."
+	arabic.Get(editPage).AssertOK().AssertProp(editor+"props.loadingPlaceholder", "جارٍ التحميل…").
+		AssertProp(editor+"surfaces.link.props.heading", "رابط").
+		AssertProp(editor+"surfaces.grid.props.submitActionLabel", "تطبيق")
+	english.Get(editPage).AssertOK().AssertProp(editor+"props.loadingPlaceholder", "Loading…").
+		AssertProp(editor+"surfaces.link.props.heading", "Link")
+
+	state := map[string]any{"body": nil}
+	prepare := call("form.body", "prepareSurface", map[string]any{"surface": "textColor", "mount": map[string]any{"color": "slate"}}, state)
+	const options = "result.schema.0.schema.0.props.options."
+	arabic.PostJSON(methodsURL, prepare).AssertOK().AssertJSONPath("result.schema.0.props.state.color", "slate").
+		AssertJSONPath(options+"0.label", "إردوازي").AssertJSONPath(options+"0.value", "slate").
+		AssertJSONPath(options+"1.label", "Graphite").AssertJSONPath(options+"2.label", "Red")
+	english.PostJSON(methodsURL, prepare).AssertOK().AssertJSONPath(options+"0.label", "Slate")
+	arabic.PostJSON(methodsURL, call("form.body", "prepareSurface", map[string]any{"surface": "grid"}, state)).AssertOK().
+		AssertJSONPath(options+"0.label", "عمودان").AssertJSONPath(options+"0.value", "two").
+		AssertJSONPath("result.schema.0.props.state.fromBreakpoint", "lg")
+
+	arguments := map[string]any{
+		"surface": "link", "key": "link",
+		"request": call("link", "submit", map[string]any{}, map[string]any{"url": "invalid link"}),
+	}
+	arabic.PostJSON(methodsURL, call("form.body", "applySurface", arguments, state)).AssertOK().
+		AssertJSONPath("result.errors.url", "أدخل رابطًا صالحًا.")
+	invalid := map[string]any{"body": "not a document"}
+	old := update("body", state)
+	old["old"] = invalid
+	for _, request := range []map[string]any{update("body", invalid), old} {
+		arabic.PostJSON(methodsURL, request).AssertUnprocessable().AssertJSONPath("errors.body.0", "يجب أن تكون قيمة المحرر مستندًا.")
+		english.PostJSON(methodsURL, request).AssertUnprocessable().AssertJSONPath("errors.body.0", "The editor value must be a document.")
+	}
 }
 
 func TestRichEditorLinkDialogUsesTheOwnerProtocolCallback(t *testing.T) {

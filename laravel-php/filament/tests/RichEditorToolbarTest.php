@@ -16,6 +16,7 @@ use Filament\Forms\Get;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Schemas\Components\Modal;
+use Illuminate\Support\Facades\Lang;
 use Illuminate\Support\Facades\Validator;
 
 class CitationToolbarPlugin implements HasToolbarButtons, RichContentPlugin
@@ -69,6 +70,73 @@ function toolbarActionRequest(string $name, array $state, ?string $form = null):
         ]],
     ];
 }
+
+it('translates editor controls, dialogs and validation in the request locale', function (): void {
+    registerToolbarEditor(RichEditor::make('body')
+        ->loadingPlaceholder(Expression::when(Expression::state('format')->is('essay'), then: '', otherwise: 'Please wait'))
+        ->customTextColors());
+    app()->setLocale('ar');
+
+    $page = $this->get('/admin/dashboard', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.schema.1.props.loadingPlaceholder', 'جارٍ التحميل…')
+        ->assertJsonPath('props.page.schema.0.schema.1.surfaces.grid.props.heading', 'شبكة')
+        ->assertJsonPath('props.page.schema.0.schema.1.surfaces.link.props.heading', 'رابط')
+        ->assertJsonPath('props.page.schema.0.schema.1.surfaces.textColor.props.heading', 'لون النص')
+        ->assertJsonPath('props.page.schema.0.schema.1.surfaces.textColor.props.submitActionLabel', 'تطبيق');
+    expect($page->json('props.localization.translations'))->toMatchArray([
+        'filament-forms::components.rich_editor.tools.bold' => 'عريض',
+        'filament-forms::components.rich_editor.tools.grid_add_column_before' => 'إضافة عمود قبل',
+        'filament-forms::components.rich_editor.details.collapse' => 'طي محتوى التفاصيل',
+    ])->not->toHaveKey('filament-forms::components.rich_editor.actions.link.modal.heading');
+
+    $prepare = fn (string $surface) => $this->postJson('/admin/dashboard', [
+        'component' => 'post.body', 'method' => 'prepareSurface', 'state' => ['body' => null], 'arguments' => ['surface' => $surface],
+    ])->assertOk();
+
+    $prepare('grid')->assertJsonPath('result.schema.0.schema.0.props.placeholder', 'بدون')
+        ->assertJsonPath('result.schema.0.schema.0.props.options.0.value', 'two')
+        ->assertJsonPath('result.schema.0.schema.0.props.options.0.label', 'عمودان')
+        ->assertJsonPath('result.schema.0.schema.1.props.optionLabels.lg', 'كبير')
+        ->assertJsonPath('result.schema.0.schema.3.props.label', 'الأعمدة')
+        ->assertJsonPath('result.schema.0.schema.4.props.label', 'امتداد البداية')
+        ->assertJsonPath('result.schema.0.schema.5.props.label', 'امتداد النهاية');
+    $prepare('link')->assertJsonPath('result.schema.0.schema.0.props.label', 'الرابط')
+        ->assertJsonPath('result.schema.0.schema.1.props.label', 'فتح في تبويب جديد');
+    $prepare('textColor')->assertJsonPath('result.schema.0.schema.0.props.label', 'اللون')
+        ->assertJsonPath('result.schema.0.schema.1.props.label', 'لون مخصص');
+
+    $this->postJson('/admin/dashboard', toolbarActionRequest('link', ['url' => 'not a link']))
+        ->assertOk()->assertJsonPath('result.errors.url', 'أدخل رابطًا صالحًا.');
+    $this->postJson('/admin/dashboard', [
+        'component' => 'post.body', 'method' => 'prepareSurface', 'state' => ['body' => 'invalid'], 'arguments' => ['surface' => 'link'],
+    ])->assertUnprocessable()->assertJsonPath('errors.body.0', 'يجب أن تكون قيمة المحرر مستندًا.');
+
+    app()->setLocale('en');
+    $this->get('/admin/dashboard', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.schema.1.props.loadingPlaceholder', 'Loading…')
+        ->assertJsonPath('props.page.schema.0.schema.1.surfaces.link.props.heading', 'Link');
+    $prepare('link')->assertJsonPath('result.schema.0.schema.1.props.label', 'Open in a new tab');
+});
+
+it('resolves preconfigured default color labels per request without translating application colors', function (): void {
+    $colors = TextColor::getDefaults();
+    registerToolbarEditor(RichEditor::make('body')->textColors(['red' => $colors['red'], 'blue' => 'Brand']));
+    $request = [
+        'component' => 'post.body', 'method' => 'prepareSurface', 'state' => ['body' => null], 'arguments' => ['surface' => 'textColor'],
+    ];
+
+    app()->setLocale('ar');
+    $this->postJson('/admin/dashboard', $request)->assertOk()
+        ->assertJsonPath('result.schema.0.schema.0.props.options.0.value', 'red')
+        ->assertJsonPath('result.schema.0.schema.0.props.options.0.label', 'أحمر')
+        ->assertJsonPath('result.schema.0.schema.0.props.options.1.label', 'Brand');
+
+    Lang::addLines(['components.rich_editor.actions.text_color.modal.form.color.options.red' => 'قرمزي'], 'ar', 'filament-forms');
+    $this->postJson('/admin/dashboard', $request)->assertOk()->assertJsonPath('result.schema.0.schema.0.props.options.0.label', 'قرمزي');
+
+    app()->setLocale('en');
+    $this->postJson('/admin/dashboard', $request)->assertOk()->assertJsonPath('result.schema.0.schema.0.props.options.0.label', 'Red');
+});
 
 it('applies plugin changes before ordered editor changes without mutating shared dropdowns', function (): void {
     $context = app(Context::class);

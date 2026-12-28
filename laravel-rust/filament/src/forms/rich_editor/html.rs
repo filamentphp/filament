@@ -106,7 +106,8 @@ fn children(
                 .as_str()
                 .is_some_and(|classes| classes.split_ascii_whitespace().any(|value| value == name))
         };
-        let tag = match element.name.local.as_ref() {
+        let local: &str = &element.name.local;
+        let tag = match local {
             "script" | "style" | "template" | "noscript" | "svg" | "math" => continue,
             "br" => {
                 nodes.push(inline(json!({"type":"hardBreak"}), marks, bytes));
@@ -132,7 +133,7 @@ fn children(
         };
 
         let plugin = extensions.iter().find_map(|extension| {
-            if element.name.local.as_ref() != extension.tag {
+            if local != extension.tag {
                 return None;
             }
             let mut node = json!({"type":extension.name});

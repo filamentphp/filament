@@ -661,7 +661,7 @@ func (f *formSettings) submittedSource(ctx context.Context, input map[string]any
 		value, ok := input[path]
 		// A hook may reveal a field whose browser edit is read only on a later pass.
 		if browser && ok {
-			if err := field.ValidateBrowserState(path, value); err != nil {
+			if err := field.ValidateBrowserState(ctx, path, value); err != nil {
 				return nil, false, err
 			}
 		}

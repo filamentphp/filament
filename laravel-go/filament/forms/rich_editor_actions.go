@@ -5,11 +5,21 @@ import (
 	"strings"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"github.com/filamentphp/filament-laravel-go/schemas"
 )
 
+const richEditorActions = "filament-forms::components.rich_editor.actions."
+
+func richEditorModal(action string) *schemas.Modal {
+	return schemas.NewModal().Heading(translated(richEditorActions + action + ".modal.heading")).
+		Width(filament.WidthLarge).SubmitActionLabel(translated(richEditorActions + "apply.label")).Lazy(true)
+}
+
 func (r *RichEditor) textColorAction() filament.Surface {
-	return schemas.NewModal().Heading("Text color").Width(filament.WidthLarge).SubmitActionLabel("Apply").Lazy(true).
+	const formKey = richEditorActions + "text_color.modal.form."
+
+	return richEditorModal("text_color").
 		Schema(func(ctx *filament.Context) ([]filament.Component, error) {
 			content, err := r.settings(ctx)
 			if err != nil {
@@ -17,9 +27,13 @@ func (r *RichEditor) textColorAction() filament.Surface {
 			}
 			options := make([][2]string, len(content.colors))
 			for index, preset := range content.colors {
-				options[index] = [2]string{preset.Name, cmp.Or(preset.Label, preset.Name)}
+				label := cmp.Or(preset.Label, preset.Name)
+				if defaultTextColor[preset] {
+					label = localization.Get(ctx, formKey+"color.options."+preset.Name)
+				}
+				options[index] = [2]string{preset.Name, label}
 			}
-			custom := NewTextInput("customColor").Placeholder("#0ea5e9").Trim(true).HexColor().Visible(false)
+			custom := NewTextInput("customColor").Label(localization.Get(ctx, formKey+"custom_color.label")).Placeholder("#0ea5e9").Trim(true).HexColor().Visible(false)
 			if content.customColors {
 				custom.Visible(filament.State("color").IsBlank())
 			}
@@ -40,7 +54,7 @@ func (r *RichEditor) textColorAction() filament.Surface {
 
 					return map[string]any{}, nil
 				}).Schema([]filament.Component{
-				NewSelect("color").Options(options).Native(false).Visible(len(options) > 0), custom,
+				NewSelect("color").Label(localization.Get(ctx, formKey+"color.label")).Options(options).Native(false).Visible(len(options) > 0), custom,
 			})}, nil
 		}).ApplyUsing("textColor", func(_ *filament.Context, data map[string]any, _ any) (map[string]any, error) {
 		color := data["color"]
@@ -53,26 +67,33 @@ func (r *RichEditor) textColorAction() filament.Surface {
 }
 
 var gridPresets = []struct {
-	name, label         string
+	name                string
 	columns, start, end int
 }{
-	{"two", "Two", 2, 0, 0}, {"three", "Three", 3, 0, 0}, {"four", "Four", 4, 0, 0}, {"five", "Five", 5, 0, 0},
-	{"two_start_third", "Two (Start Third)", 2, 1, 2}, {"two_end_third", "Two (End Third)", 2, 2, 1},
-	{"two_start_fourth", "Two (Start Fourth)", 2, 1, 3}, {"two_end_fourth", "Two (End Fourth)", 2, 3, 1},
+	{"two", 2, 0, 0}, {"three", 3, 0, 0}, {"four", 4, 0, 0}, {"five", 5, 0, 0},
+	{"two_start_third", 2, 1, 2}, {"two_end_third", 2, 2, 1},
+	{"two_start_fourth", 2, 1, 3}, {"two_end_fourth", 2, 3, 1},
 }
 
 func gridAction() filament.Surface {
-	return schemas.NewModal().Heading("Grid").Width(filament.WidthLarge).SubmitActionLabel("Apply").Lazy(true).
-		Schema(func(*filament.Context) ([]filament.Component, error) {
+	const formKey = richEditorActions + "grid.modal.form."
+
+	return richEditorModal("grid").
+		Schema(func(ctx *filament.Context) ([]filament.Component, error) {
 			twoColumns := filament.State("columns").Is(2)
 			asymmetric := twoColumns.And(filament.State("isAsymmetric").IsTrue())
 			options := make([][2]string, len(gridPresets))
 			for index, preset := range gridPresets {
-				options[index] = [2]string{preset.name, preset.label}
+				options[index] = [2]string{preset.name, localization.Get(ctx, formKey+"preset.options."+preset.name)}
+			}
+			breakpoints := make([][2]string, len(gridBreakpoints))
+			for index, breakpoint := range gridBreakpoints {
+				breakpoints[index] = [2]string{breakpoint, localization.Get(ctx, formKey+"from_breakpoint.options."+breakpoint)}
 			}
 
 			return []filament.Component{NewForm("grid").SubmitActionLabel("").Columns(2).Schema([]filament.Component{
-				NewSelect("preset").Label("Preset").Placeholder("None").Submitted(false).Live(true).Options(options).
+				NewSelect("preset").Label(localization.Get(ctx, formKey+"preset.label")).Placeholder(localization.Get(ctx, formKey+"preset.placeholder")).
+					Submitted(false).Live(true).Options(options).
 					AfterStateUpdated(func(ctx *filament.Context) error {
 						for _, preset := range gridPresets {
 							if ctx.String("preset") != preset.name {
@@ -91,13 +112,11 @@ func gridAction() filament.Surface {
 						}
 						return nil
 					}),
-				NewSelect("fromBreakpoint").Label("From breakpoint").Default("lg").Options([][2]string{
-					{"default", "All"}, {"sm", "Small"}, {"md", "Medium"}, {"lg", "Large"}, {"xl", "Extra large"}, {"2xl", "Two extra large"},
-				}),
-				NewToggle("isAsymmetric").Label("Two asymmetric columns").ColumnSpanFull().Visible(twoColumns),
-				NewTextInput("columns").Integer().MinValue(2).MaxValue(12).Default("2").Hidden(asymmetric),
-				NewTextInput("startSpan").Integer().MinValue(1).MaxValue(12).Visible(asymmetric),
-				NewTextInput("endSpan").Integer().MinValue(1).MaxValue(12).Visible(asymmetric),
+				NewSelect("fromBreakpoint").Label(localization.Get(ctx, formKey+"from_breakpoint.label")).Default("lg").Options(breakpoints),
+				NewToggle("isAsymmetric").Label(localization.Get(ctx, formKey+"is_asymmetric.label")).ColumnSpanFull().Visible(twoColumns),
+				NewTextInput("columns").Label(localization.Get(ctx, formKey+"columns.label")).Integer().MinValue(2).MaxValue(12).Default("2").Hidden(asymmetric),
+				NewTextInput("startSpan").Label(localization.Get(ctx, formKey+"start_span.label")).Integer().MinValue(1).MaxValue(12).Visible(asymmetric),
+				NewTextInput("endSpan").Label(localization.Get(ctx, formKey+"end_span.label")).Integer().MinValue(1).MaxValue(12).Visible(asymmetric),
 			})}, nil
 		}).ApplyUsing("grid", func(_ *filament.Context, data map[string]any, _ any) (map[string]any, error) {
 		breakpoint, _ := data["fromBreakpoint"].(string)

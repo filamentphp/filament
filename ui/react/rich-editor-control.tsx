@@ -21,6 +21,7 @@ import type { useField } from './component-methods'
 import { formattingExtensions, paletteStyle } from './rich-editor-extensions'
 import { Formatting, type OpenTool } from './rich-editor-toolbar'
 import { richEditorExtensions } from './rich-editor-tools'
+import { useTranslations } from './translations'
 import { useSurface } from './use-surface'
 
 function content(value: FormValue, schema: Schema): JSONContent {
@@ -139,6 +140,7 @@ interface EditorProps extends RichEditorFieldProps {
 
 export function RichEditorControl(props: EditorProps) {
     const { field, disabled, linkProtocols } = props
+    const t = useTranslations()
     const editable = !disabled && !field.modalPending
     const surface = useSurface(props.componentKey)
     const focusToolbar = useRef<(() => boolean) | null>(null)
@@ -181,7 +183,7 @@ export function RichEditorControl(props: EditorProps) {
             ...flattenExtensions([starter]).filter(
                 (extension) => extension !== starter,
             ),
-            ...formattingExtensions(colors),
+            ...formattingExtensions(colors, t),
             ...(props.extensions ?? []).map((name) => {
                 const extension = richEditorExtensions.get(name)
                 if (!extension)

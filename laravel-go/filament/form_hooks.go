@@ -56,7 +56,7 @@ func (f *formSettings) runHooks(ctx *Context, key string, updated []string, requ
 				// select.
 				// The old value's numbers convert as a filled value's do.
 				if value := request.Old[path]; value != nil {
-					if err := field.ValidateBrowserState(path, value); err != nil {
+					if err := field.ValidateBrowserState(ctx, path, value); err != nil {
 						return err
 					}
 					if value, err = normalize(value); err != nil {

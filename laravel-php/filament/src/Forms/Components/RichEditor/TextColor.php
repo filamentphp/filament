@@ -2,8 +2,12 @@
 
 namespace Filament\Forms\Components\RichEditor;
 
+use Filament\Localization;
+
 class TextColor
 {
+    private ?string $labelKey = null;
+
     public function __construct(
         protected ?string $label = null,
         protected ?string $color = null,
@@ -17,7 +21,7 @@ class TextColor
 
     public function getLabel(): ?string
     {
-        return $this->label;
+        return $this->labelKey === null ? $this->label : Localization::get($this->labelKey);
     }
 
     public function getColor(): ?string
@@ -64,7 +68,8 @@ class TextColor
             'pink' => ['oklch(0.592 0.249 0.584)', 'oklch(0.718 0.202 349.761)'],
             'rose' => ['oklch(0.586 0.253 17.585)', 'oklch(0.712 0.194 13.428)'],
         ] as $name => [$color, $darkColor]) {
-            $colors[$name] = static::make(ucfirst($name), $color, $darkColor);
+            $colors[$name] = static::make(color: $color, darkColor: $darkColor);
+            $colors[$name]->labelKey = "filament-forms::components.rich_editor.actions.text_color.modal.form.color.options.{$name}";
         }
 
         return $colors;

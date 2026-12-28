@@ -14,16 +14,16 @@ use serde_json::{Value, json};
 
 use super::text_lengths::TextLengths;
 use super::{BoxFuture, Checkbox, Field, FieldBase, FieldName, Form, ResolvedField, TextInput};
+use crate::localization;
 use crate::props::{Prop, Props, non_empty};
-use crate::schemas::Modal;
-use crate::{Attributes, Context, Width};
+use crate::{Attributes, Context};
 pub use color::TextColor;
 pub use plugin::{RichContentPlugin, RichContentPlugins, TipTapExtension};
 pub use renderer::RichContentRenderer;
 use toolbar::{Change, Toolbar};
 pub use toolbar::{RichEditorTool, ToolbarButton, ToolbarButtonGroup};
 
-const LOADING_PLACEHOLDER: &str = "Loading…";
+const LOADING_PLACEHOLDER: &str = "filament::loading.label";
 
 /// A formatted text field that submits HTML or a `TipTap` document.
 #[derive(Clone, Debug)]
@@ -63,7 +63,7 @@ impl RichEditor {
             max_height: Prop::fixed(None),
             sticky: false.into(),
             placeholder: "".into(),
-            loading_placeholder: LOADING_PLACEHOLDER.into(),
+            loading_placeholder: Prop::translated(LOADING_PLACEHOLDER),
             lengths: TextLengths::default(),
         }
     }
@@ -125,7 +125,9 @@ impl RichEditor {
     /// Sets the message shown while the editor loads.
     #[must_use]
     pub fn loading_placeholder(mut self, placeholder: impl Into<Prop<String>>) -> Self {
-        self.loading_placeholder = placeholder.into().or_if_blank(LOADING_PLACEHOLDER);
+        self.loading_placeholder = placeholder
+            .into()
+            .or_translated_if_blank(LOADING_PLACEHOLDER);
         self
     }
 
@@ -342,11 +344,7 @@ impl Field for RichEditor {
     fn configure(&mut self) {
         let content = self.content.clone();
         let protocols = self.protocols.clone();
-        let modal = Modal::new()
-            .heading("Link")
-            .width(Width::Large)
-            .submit_action_label("Apply")
-            .lazy(true)
+        let modal = actions::modal("link")
             .schema(move |context: Context| {
                 let protocols = protocols.clone();
                 let content = content.clone();
@@ -452,7 +450,10 @@ impl Field for RichEditor {
             return Ok(());
         }
         Err(InvalidInput::new()
-            .with(path, "The editor value must be a document.")
+            .with(
+                path,
+                localization::get("filament-forms::validation.rich_editor.document"),
+            )
             .into())
     }
 
@@ -516,12 +517,13 @@ fn link_form(content: RichContent) -> Form {
         })
         .schema((
             TextInput::new("url")
-                .label("URL")
+                .label(actions::form_text("link", "url.label"))
                 .input_mode("url")
                 .autofocus(true)
                 .trim(true)
                 .rule(Rule::custom(ValidLink(content))),
-            Checkbox::new("shouldOpenInNewTab").label("Open in a new tab"),
+            Checkbox::new("shouldOpenInNewTab")
+                .label(actions::form_text("link", "should_open_in_new_tab.label")),
         ))
 }
 
@@ -530,7 +532,9 @@ struct ValidLink(RichContent);
 impl ValidationRule for ValidLink {
     fn validate(&self, field: &RuleField<'_>) -> impl Future<Output = Result<(), RuleError>> {
         ready(match field.value.and_then(|value| value.as_str()) {
-            Some(url) if !self.0.allows_link(url) => Err(field.reject("Enter a valid link.")),
+            Some(url) if !self.0.allows_link(url) => Err(field.reject(localization::get(
+                "filament-forms::validation.rich_editor.link",
+            ))),
             _ => Ok(()),
         })
     }

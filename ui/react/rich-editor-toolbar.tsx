@@ -28,6 +28,7 @@ import { Icon, isIconAlias } from './icon'
 import { withAttributes } from './input-attributes'
 import { richEditorTools } from './rich-editor-tools'
 import { withTooltip } from './tooltip'
+import { type Translate, useTranslations } from './translations'
 
 export type OpenTool = (
     name: string,
@@ -54,6 +55,7 @@ interface Tool extends RichEditorTool {
 function resolveTool(
     { editor, settings, canOpen, open, editMark }: FormattingProps,
     name: string,
+    t: Translate,
 ): Tool | undefined {
     const custom = settings.tools?.find((tool) => tool.name === name)
     if (custom) {
@@ -85,39 +87,43 @@ function resolveTool(
         }
     }
 
+    const key = name.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`)
+    const label = t(`filament-forms::components.rich_editor.tools.${key}`)
     const chain = () => editor.chain().focus()
-    const button = (
-        label: string,
-        run: Tool['run'],
-        disabled = false,
-    ): Tool => ({ name, label, run, disabled })
+    const button = (run: Tool['run'], disabled = false): Tool => ({
+        name,
+        label,
+        run,
+        disabled,
+    })
     const toggle = (
-        label: string,
         run: Tool['run'],
         active = editor.isActive(name),
-    ): Tool => ({ name, label, run, active, toggle: true })
+    ): Tool => ({
+        name,
+        label,
+        run,
+        active,
+        toggle: true,
+    })
     const inTable = () => editor.isActive('table')
     switch (name) {
         case 'bold':
-            return toggle('Bold', () => chain().toggleBold().run())
+            return toggle(() => chain().toggleBold().run())
         case 'italic':
-            return toggle('Italic', () => chain().toggleItalic().run())
+            return toggle(() => chain().toggleItalic().run())
         case 'underline':
-            return toggle('Underline', () => chain().toggleUnderline().run())
+            return toggle(() => chain().toggleUnderline().run())
         case 'strike':
-            return toggle('Strikethrough', () => chain().toggleStrike().run())
+            return toggle(() => chain().toggleStrike().run())
         case 'subscript':
-            return toggle('Subscript', () => chain().toggleSubscript().run())
+            return toggle(() => chain().toggleSubscript().run())
         case 'superscript':
-            return toggle('Superscript', () =>
-                chain().toggleSuperscript().run(),
-            )
+            return toggle(() => chain().toggleSuperscript().run())
         case 'link':
         case 'textColor':
             return {
-                ...toggle(name === 'link' ? 'Link' : 'Text color', (trigger) =>
-                    editMark(name, trigger),
-                ),
+                ...toggle((trigger) => editMark(name, trigger)),
                 action: name,
                 disabled: !canOpen(name),
             }
@@ -129,128 +135,96 @@ function resolveTool(
         case 'h6': {
             const level = Number(name[1]) as 1 | 2 | 3 | 4 | 5 | 6
             return toggle(
-                `Heading ${level}`,
                 () => chain().toggleHeading({ level }).run(),
                 editor.isActive('heading', { level }),
             )
         }
         case 'paragraph':
-            return toggle('Paragraph', () => chain().setParagraph().run())
+            return toggle(() => chain().setParagraph().run())
         case 'alignStart':
         case 'alignCenter':
         case 'alignEnd':
         case 'alignJustify': {
             const textAlign = name.slice(5).toLowerCase()
             return toggle(
-                textAlign === 'justify' ? 'Justify' : `Align ${textAlign}`,
                 () => chain().setTextAlign(textAlign).run(),
                 editor.isActive({ textAlign }),
             )
         }
         case 'blockquote':
-            return toggle('Blockquote', () => chain().toggleBlockquote().run())
+            return toggle(() => chain().toggleBlockquote().run())
         case 'bulletList':
-            return toggle('Bullet list', () => chain().toggleBulletList().run())
+            return toggle(() => chain().toggleBulletList().run())
         case 'orderedList':
-            return toggle('Numbered list', () =>
-                chain().toggleOrderedList().run(),
-            )
+            return toggle(() => chain().toggleOrderedList().run())
         case 'codeBlock':
-            return toggle('Code block', () => chain().toggleCodeBlock().run())
+            return toggle(() => chain().toggleCodeBlock().run())
         case 'code':
-            return toggle('Inline code', () => chain().toggleCode().run())
+            return toggle(() => chain().toggleCode().run())
         case 'horizontalRule':
-            return button('Horizontal rule', () =>
-                chain().setHorizontalRule().run(),
-            )
+            return button(() => chain().setHorizontalRule().run())
         case 'highlight':
-            return toggle('Highlight', () => chain().toggleHighlight().run())
+            return toggle(() => chain().toggleHighlight().run())
         case 'small':
-            return toggle('Small text', () => chain().toggleSmall().run())
+            return toggle(() => chain().toggleSmall().run())
         case 'lead':
-            return toggle('Lead', () => chain().toggleLead().run())
+            return toggle(() => chain().toggleLead().run())
         case 'details':
-            return toggle('Details', () =>
+            return toggle(() =>
                 editor.isActive('details')
                     ? chain().unsetDetails().run()
                     : chain().setDetails().run(),
             )
         case 'table':
-            return button('Insert table', () =>
+            return button(() =>
                 chain()
                     .insertTable({ rows: 2, cols: 3, withHeaderRow: true })
                     .run(),
             )
         case 'tableAddColumnBefore':
             return button(
-                'Add column before',
                 () => chain().addColumnBefore().run(),
                 !editor.can().addColumnBefore(),
             )
         case 'tableAddColumnAfter':
             return button(
-                'Add column after',
                 () => chain().addColumnAfter().run(),
                 !editor.can().addColumnAfter(),
             )
         case 'tableDeleteColumn':
-            return button(
-                'Delete column',
-                () => chain().deleteColumn().run(),
-                !inTable(),
-            )
+            return button(() => chain().deleteColumn().run(), !inTable())
         case 'tableAddRowBefore':
             return button(
-                'Add row before',
                 () => chain().addRowBefore().run(),
                 !editor.can().addRowBefore(),
             )
         case 'tableAddRowAfter':
             return button(
-                'Add row after',
                 () => chain().addRowAfter().run(),
                 !editor.can().addRowAfter(),
             )
         case 'tableDeleteRow':
-            return button(
-                'Delete row',
-                () => chain().deleteRow().run(),
-                !inTable(),
-            )
+            return button(() => chain().deleteRow().run(), !inTable())
         case 'tableMergeCells':
             return button(
-                'Merge cells',
                 () => chain().mergeCells().run(),
                 !editor.can().mergeCells(),
             )
         case 'tableSplitCell':
             return button(
-                'Split cell',
                 () => chain().splitCell().run(),
                 !editor.can().splitCell(),
             )
         case 'tableToggleHeaderRow':
-            return button(
-                'Toggle header row',
-                () => chain().toggleHeaderRow().run(),
-                !inTable(),
-            )
+            return button(() => chain().toggleHeaderRow().run(), !inTable())
         case 'tableToggleHeaderCell':
-            return button(
-                'Toggle header cell',
-                () => chain().toggleHeaderCell().run(),
-                !inTable(),
-            )
+            return button(() => chain().toggleHeaderCell().run(), !inTable())
         case 'tableDelete':
-            return button(
-                'Delete table',
-                () => chain().deleteTable().run(),
-                !inTable(),
-            )
+            return button(() => chain().deleteTable().run(), !inTable())
         case 'grid':
             return {
                 name,
-                label: 'Insert grid',
+                label,
                 action: name,
                 disabled: !canOpen(name),
                 run: (trigger) =>
@@ -276,44 +250,30 @@ function resolveTool(
             }
         case 'gridAddColumnBefore':
             return button(
-                'Add column before',
                 () => chain().addGridColumnBefore().run(),
                 !editor.can().addGridColumnBefore(),
             )
         case 'gridAddColumnAfter':
             return button(
-                'Add column after',
                 () => chain().addGridColumnAfter().run(),
                 !editor.can().addGridColumnAfter(),
             )
         case 'gridDeleteColumn':
             return button(
-                'Delete column',
                 () => chain().deleteGridColumn().run(),
                 !editor.can().deleteGridColumn(),
             )
         case 'gridDelete':
             return button(
-                'Delete grid',
                 () => chain().deleteGrid().run(),
                 !editor.can().deleteGrid(),
             )
         case 'clearFormatting':
-            return button('Clear formatting', () =>
-                chain().clearNodes().unsetAllMarks().run(),
-            )
+            return button(() => chain().clearNodes().unsetAllMarks().run())
         case 'undo':
-            return button(
-                'Undo',
-                () => chain().undo().run(),
-                !editor.can().undo(),
-            )
+            return button(() => chain().undo().run(), !editor.can().undo())
         case 'redo':
-            return button(
-                'Redo',
-                () => chain().redo().run(),
-                !editor.can().redo(),
-            )
+            return button(() => chain().redo().run(), !editor.can().redo())
     }
 }
 
@@ -495,7 +455,8 @@ function eligible(editor: Editor, name: string, paragraph: boolean) {
     if (
         paragraph &&
         !selection.empty &&
-        (selection instanceof TextSelection || selection instanceof AllSelection) &&
+        (selection instanceof TextSelection ||
+            selection instanceof AllSelection) &&
         editor.isActive('paragraph')
     )
         return name === 'paragraph'
@@ -550,7 +511,9 @@ function FloatingToolbar({
         () => ({
             placement: name === 'grid' ? 'top-end' : 'bottom',
             offset: ({ elements }) =>
-                name === 'table' || elements.reference instanceof Range ? 6 : 15,
+                name === 'table' || elements.reference instanceof Range
+                    ? 6
+                    : 15,
             flip:
                 name === 'table' && scroller
                     ? { boundary: scroller, crossAxis: false, padding: 6 }
@@ -627,6 +590,7 @@ function FloatingToolbar({
 
 export function Formatting(props: FormattingProps) {
     const { editor, settings, focusToolbar } = props
+    const t = useTranslations()
     const { toolbarButtons, floatingToolbars, stickyToolbar } = settings
     const toolbars = useRef(new Map<string, HTMLDivElement>())
     useEditorState({
@@ -636,7 +600,7 @@ export function Formatting(props: FormattingProps) {
 
     const tools = new Map<string, Tool | undefined>()
     function tool(name: string) {
-        if (!tools.has(name)) tools.set(name, resolveTool(props, name))
+        if (!tools.has(name)) tools.set(name, resolveTool(props, name, t))
         return tools.get(name)
     }
     const floating = floatingToolbars.flatMap(({ node, buttons }) => {
@@ -725,7 +689,11 @@ export function Formatting(props: FormattingProps) {
                     if (element) toolbars.current.set(name, element)
                     else toolbars.current.delete(name)
                 }}
-                aria-label={name ? 'Contextual formatting' : 'Formatting'}
+                aria-label={t(
+                    name
+                        ? 'filament-forms::components.rich_editor.toolbar.contextual_label'
+                        : 'filament-forms::components.rich_editor.toolbar.label',
+                )}
                 className={
                     name
                         ? 'fi-fo-rich-editor-floating-toolbar'

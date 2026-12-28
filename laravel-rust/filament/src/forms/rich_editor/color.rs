@@ -2,7 +2,8 @@ use std::sync::LazyLock;
 
 use serde_json::{Map, Value, json};
 
-use crate::props::{Prop, default_label};
+use super::actions;
+use crate::props::Prop;
 
 // Tailwind's 600 and 400 shades also work outside a panel.
 pub(super) static DEFAULTS: LazyLock<Vec<(String, TextColor)>> = LazyLock::new(|| {
@@ -38,17 +39,26 @@ pub(super) static DEFAULTS: LazyLock<Vec<(String, TextColor)>> = LazyLock::new(|
     .map(|(name, light, dark)| {
         (
             name.to_owned(),
-            TextColor::new(default_label(name), format!("oklch({light})"))
-                .dark_color(format!("oklch({dark})")),
+            TextColor {
+                label: Label::Preset(name),
+                color: Some(format!("oklch({light})")),
+                dark_color: Some(format!("oklch({dark})")),
+            },
         )
     })
     .collect()
 });
 
+#[derive(Clone, Debug)]
+enum Label {
+    Preset(&'static str),
+    Custom(String),
+}
+
 /// A named palette option with separate light and dark shades.
 #[derive(Clone, Debug)]
 pub struct TextColor {
-    pub(super) label: String,
+    label: Label,
     color: Option<String>,
     dark_color: Option<String>,
 }
@@ -58,7 +68,7 @@ impl TextColor {
     #[must_use]
     pub fn new(label: impl Into<String>, color: impl Into<String>) -> Self {
         Self {
-            label: label.into(),
+            label: Label::Custom(label.into()),
             color: Some(color.into()),
             dark_color: None,
         }
@@ -77,6 +87,15 @@ impl TextColor {
         DEFAULTS.clone()
     }
 
+    pub(super) fn into_label(self) -> String {
+        match self.label {
+            Label::Preset(name) => {
+                actions::form_text("text_color", &format!("color.options.{name}"))
+            }
+            Label::Custom(label) => label,
+        }
+    }
+
     pub(super) fn shades<'a>(&'a self, name: &'a str) -> (&'a str, &'a str) {
         let color = self.color.as_deref().unwrap_or(name);
         (color, self.dark_color.as_deref().unwrap_or(color))
@@ -86,7 +105,7 @@ impl TextColor {
 impl<T: Into<String>> From<T> for TextColor {
     fn from(label: T) -> Self {
         Self {
-            label: label.into(),
+            label: Label::Custom(label.into()),
             color: None,
             dark_color: None,
         }
