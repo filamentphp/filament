@@ -65,10 +65,15 @@ trait HasFilters
     protected function handleTableFilterUpdates(): void
     {
         if ($this->getTable()->persistsFiltersInSession()) {
-            if (($this->tableFilters !== null) && $this->hasInvalidTableFilterEncoding($this->tableFilters)) {
+            $hasDeferredFilters = $this->getTable()->hasDeferredFilters();
+
+            if (
+                $this->hasInvalidTableFilterEncoding($this->tableFilters ?? []) ||
+                ($hasDeferredFilters && $this->hasInvalidTableFilterEncoding($this->tableDeferredFilters ?? []))
+            ) {
                 $this->tableFilters = null;
 
-                if ($this->getTable()->hasDeferredFilters()) {
+                if ($hasDeferredFilters) {
                     $this->tableDeferredFilters = null;
                 }
             }
