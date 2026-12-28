@@ -112,7 +112,7 @@ export function ProjectViews({ projects, countries }: ProjectViewsProps) {
             const created = record.attributes.created_at;
 
             setNewest([
-                entry('Project', String(record.attributes.name ?? '')),
+                entry('Project', typeof record.attributes.name === 'string' ? record.attributes.name : null),
                 entry('Created', typeof created === 'string' ? new Date(created).toLocaleDateString() : null),
                 entry('Brief', typeof record.attributes['brief.summary'] === 'string' ? record.attributes['brief.summary'] : null),
             ]);

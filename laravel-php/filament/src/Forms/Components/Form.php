@@ -6,6 +6,7 @@ use ArrayObject;
 use Closure;
 use Filament\Actions\Action;
 use Filament\Actions\ActionInterrupted;
+use Filament\Actions\ActionReceipt;
 use Filament\Actions\ActionResult;
 use Filament\Context;
 use Filament\Expression;
@@ -300,7 +301,7 @@ class Form extends Component
     /**
      * @internal
      *
-     * @param  Closure(Context, FormState, Tree, array<string, true>): mixed  $callback
+     * @param  Closure(Context, FormState, Tree, array<string, true>, ?ActionReceipt): mixed  $callback
      */
     public function submitActionUsing(Closure $callback, ?Closure $formHook = null): static
     {
