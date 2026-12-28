@@ -26,7 +26,7 @@ trait HasTabs
 
     protected function loadDefaultActiveTab(): void
     {
-        // The page mounted by `InteractsWithPageTable` may read a stale tab from the Referer header.
+        // A widget using `InteractsWithPageTable` mounts its own copy of the page during its request, which would read a stale tab from the Referer header and save it.
         if ((! $this->persistsActiveTabInSession()) || (Livewire::current() !== $this)) {
             if (blank($this->activeTab)) {
                 $this->activeTab = $this->getDefaultActiveTab();
