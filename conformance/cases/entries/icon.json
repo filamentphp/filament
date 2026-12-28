@@ -103,10 +103,43 @@
                                                 "size": "2xl"
                                             },
                                             "expressions": {
-                                                "state": { "entryState": [{ "state": "tracking" }, { "value": null }] },
-                                                "boolean": { "filled": { "state": "tracking" } },
-                                                "trueIcon": { "if": [{ "filled": { "state": "tracking" } }, { "value": "heroicon-truck" }, { "value": "heroicon-clock" }] },
-                                                "size": { "if": [{ "filled": { "state": "tracking" } }, { "value": "xs" }, { "value": "2xl" }] }
+                                                "state": {
+                                                    "entryState": [
+                                                        { "state": "tracking" },
+                                                        { "value": null }
+                                                    ]
+                                                },
+                                                "boolean": {
+                                                    "filled": {
+                                                        "state": "tracking"
+                                                    }
+                                                },
+                                                "trueIcon": {
+                                                    "if": [
+                                                        {
+                                                            "filled": {
+                                                                "state": "tracking"
+                                                            }
+                                                        },
+                                                        {
+                                                            "value": "heroicon-truck"
+                                                        },
+                                                        {
+                                                            "value": "heroicon-clock"
+                                                        }
+                                                    ]
+                                                },
+                                                "size": {
+                                                    "if": [
+                                                        {
+                                                            "filled": {
+                                                                "state": "tracking"
+                                                            }
+                                                        },
+                                                        { "value": "xs" },
+                                                        { "value": "2xl" }
+                                                    ]
+                                                }
                                             }
                                         },
                                         {
