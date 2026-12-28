@@ -97,12 +97,14 @@ func (m *multiFactorAuthentication[U]) authenticate(ctx *Context, input multiFac
 	setupKey := m.panel.sessionKey("multiFactor.setup")
 	setup, exists := r.Session().Value[pendingMultiFactorSetup](setupKey)
 	pending := exists && setup.Provider == input.Provider && setup.Expires > date.Now(r).Unix() && setup.Fingerprint == state.fingerprint()
-	if input.Operation == "send" || input.Operation == "resend" {
-		if input.Provider != "email" || state.emailAuthentication == nil || !state.enabled["email"] && !(pending && input.Operation == "resend") {
+	resend := input.Operation == "resend"
+	if input.Operation == "send" || resend {
+		canSend := state.enabled["email"] || pending && resend
+		if input.Provider != "email" || state.emailAuthentication == nil || !canSend {
 			return nil, state.forbidden()
 		}
 
-		return map[string]any{}, state.sendEmailCode(input.Operation == "resend")
+		return map[string]any{}, state.sendEmailCode(resend)
 	}
 	if m.mode == "challenge" {
 		if input.Operation != "challenge" {
