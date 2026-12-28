@@ -535,7 +535,7 @@ The form opens in a modal, where the user can fill it with data. Upon form submi
 
 #### Customizing new option creation
 
-You can customize the creation process of the new option defined in the form using the `createOptionUsing()` method, which should return the primary key of the newly created record, or its owner key if the relationship uses a custom one:
+You can customize the creation process of the new option defined in the form using the `createOptionUsing()` method, which should return the key of the newly created record. This is usually its primary key, but if the relationship references a different column, such as a custom owner key on a `BelongsTo` relationship, return the value of that column instead:
 
 ```php
 use Filament\Forms\Components\Select;

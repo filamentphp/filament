@@ -18,6 +18,7 @@ use Filament\Tests\Fixtures\Livewire\Livewire;
 use Filament\Tests\Fixtures\Models\Company;
 use Filament\Tests\Fixtures\Models\Post;
 use Filament\Tests\Fixtures\Models\Team;
+use Filament\Tests\Fixtures\Models\Ticket;
 use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\Fixtures\Models\UserWithEnumTeam;
 use Filament\Tests\Fixtures\Models\UserWithNativeQueryBuilder;
@@ -1962,6 +1963,25 @@ describe('relationship state', function (): void {
         expect($post->fresh())
             ->rating->toBe(200)
             ->activeAuthorByScore->email->toBe('created@example.com');
+    });
+
+    it('selects a created option by the related key of a `BelongsToMany` relationship', function (): void {
+        $ticket = Ticket::factory()->create();
+
+        livewire(SelectWithCreateOptionFormAndCustomRelatedKey::class, ['record' => $ticket])
+            ->callAction(TestAction::make('createOption')->schemaComponent('usersByScore'), data: [
+                'name' => 'Created user',
+                'email' => 'created@example.com',
+                'password' => 'password',
+                'score' => 200,
+            ])
+            ->assertHasNoFormErrors()
+            ->assertSchemaStateSet(['usersByScore' => ['200']])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        expect($ticket->fresh()->usersByScore->pluck('email')->all())
+            ->toBe(['created@example.com']);
     });
 
     it('keeps records excluded by a query returned from `modifyQueryUsing` related when saving', function (): void {
@@ -5092,6 +5112,50 @@ class SelectWithCreateOptionFormAndCustomOwnerKey extends Component implements H
     public function save(): void
     {
         $this->record->update($this->form->getState());
+    }
+
+    public function render(): View
+    {
+        return view('livewire.form');
+    }
+}
+
+class SelectWithCreateOptionFormAndCustomRelatedKey extends Component implements HasActions, HasSchemas
+{
+    use InteractsWithActions;
+    use InteractsWithSchemas;
+
+    public $data = [];
+
+    public Ticket $record;
+
+    public function mount(): void
+    {
+        $this->form->fill([]);
+    }
+
+    public function form(Schema $form): Schema
+    {
+        return $form
+            ->schema([
+                Select::make('usersByScore')
+                    ->relationship('usersByScore', 'name')
+                    ->multiple()
+                    ->createOptionForm([
+                        TextInput::make('name'),
+                        TextInput::make('email'),
+                        TextInput::make('password'),
+                        TextInput::make('score'),
+                    ]),
+            ])
+            ->model($this->record)
+            ->statePath('data');
+    }
+
+    public function save(): void
+    {
+        $this->form->getState();
+        $this->form->saveRelationships();
     }
 
     public function render(): View
