@@ -1212,6 +1212,22 @@ describe('inline content in `toText()`', function (): void {
         'no label' => [['id' => '3', 'char' => '@'], 'Hello @3!'],
     ]);
 
+    it('renders mentions inline without mention providers', function (): void {
+        $renderer = RichContentRenderer::make([
+            'type' => 'doc',
+            'content' => [
+                ['type' => 'paragraph', 'content' => [
+                    ['type' => 'mention', 'attrs' => ['id' => '1', 'label' => 'Jane Doe', 'char' => '@']],
+                    ['type' => 'text', 'text' => ' and '],
+                    ['type' => 'mention', 'attrs' => ['id' => '2', 'char' => '@']],
+                    ['type' => 'text', 'text' => '!'],
+                ]],
+            ],
+        ]);
+
+        expect($renderer->toText())->toBe('@Jane Doe and !');
+    });
+
     it('does not resolve mention URLs', function (): void {
         $renderer = RichContentRenderer::make([
             'type' => 'doc',

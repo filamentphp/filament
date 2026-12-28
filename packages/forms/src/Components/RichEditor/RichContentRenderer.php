@@ -308,13 +308,13 @@ class RichContentRenderer implements Htmlable
 
     protected function convertInlineNodesToText(Editor $editor): void
     {
-        $editor->descendants(static function (object &$node): void {
+        $mentionExtension = app(MentionExtension::class);
+
+        $editor->descendants(static function (object &$node) use ($mentionExtension): void {
             $text = match ($node->type) {
                 'hardBreak' => "\n",
                 'image' => '',
-                'mention' => filled($node->attrs->label ?? null)
-                    ? ($node->attrs->char ?? '@') . $node->attrs->label
-                    : '',
+                'mention' => $mentionExtension->renderText($node),
                 default => null,
             };
 
