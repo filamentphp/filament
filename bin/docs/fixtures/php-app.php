@@ -54,12 +54,6 @@ namespace App\Models {
     class Product extends Model {}
 }
 
-namespace App\Filament\Resources\Orders {
-    use Filament\Resources\Resource;
-
-    class OrderResource extends Resource {}
-}
-
 namespace App\Ai\Agents {
     use Laravel\Ai\Concerns\RemembersConversations;
     use Laravel\Ai\Contracts\Agent;
