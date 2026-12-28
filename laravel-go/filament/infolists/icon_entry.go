@@ -250,12 +250,18 @@ func (e *IconEntry) itemProps(ctx *filament.Context, props map[string]any, state
 		if strings.TrimSpace(icon) == "" || fields.PropExpression(e.style.Icon) != nil {
 			if branch.settings.withoutIcon {
 				props[branch.name+"Icon"] = false
-			} else if _, err := optional(ctx, props, branch.name+"Icon", branch.settings.icon, ""); err != nil {
+			} else if setting, err := styleFallback(branch.settings.icon, nil); err != nil {
+				return err
+			} else if _, err := optional(ctx, props, branch.name+"Icon", setting, ""); err != nil {
 				return err
 			}
 		}
 		if color == "" || fields.PropExpression(e.style.Color) != nil {
-			if err := optionalColor(ctx, props, branch.name+"Color", branch.settings.color, "icon entry"); err != nil {
+			setting, err := styleFallback(branch.settings.color, nil)
+			if err != nil {
+				return err
+			}
+			if err := optionalColor(ctx, props, branch.name+"Color", setting, "icon entry"); err != nil {
 				return err
 			}
 		}

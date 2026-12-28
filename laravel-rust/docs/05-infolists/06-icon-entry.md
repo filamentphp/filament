@@ -79,24 +79,37 @@ An empty value uses the [default or placeholder](overview#setting-defaults-and-p
 
 <DynamicSetting language="rust" methods="boolean()" expressions="browser" />
 
-### Customizing the boolean icons and colors
+### Customizing the boolean icons
 
-Setting a true or false icon or color enables boolean mode. The entry uses these settings when neither the entry nor its enum supplies an icon or color:
+Use `true_icon()` and `false_icon()` to change the icons for each state. These methods enable boolean mode and apply when neither `icon()` nor the enum supplies an icon:
 
 ```rust
+use filament::Heroicon;
 use filament::infolists::IconEntry;
-use filament::{Color, Heroicon};
 
 IconEntry::new("is_paid")
     .true_icon(Heroicon::CheckBadge)
-    .true_color(Color::Success)
     .false_icon(Heroicon::Clock)
-    .false_color(Color::Warning)
 ```
 
 Use `without_true_icon()` or `without_false_icon()` to hide that icon.
 
-<DynamicSetting language="rust" methods="true_icon() false_icon() true_color() false_color()" expressions="browser" />
+<DynamicSetting language="rust" methods="true_icon() false_icon()" expressions="browser" />
+
+### Customizing the boolean colors
+
+Use `true_color()` and `false_color()` to change the default `Color::Success` and `Color::Danger` colors. These methods enable boolean mode and apply when neither `color()` nor the enum supplies a color:
+
+```rust
+use filament::Color;
+use filament::infolists::IconEntry;
+
+IconEntry::new("is_paid")
+    .true_color(Color::Info)
+    .false_color(Color::Warning)
+```
+
+<DynamicSetting language="rust" methods="true_color() false_color()" expressions="browser" />
 
 ## Listing multiple values
 

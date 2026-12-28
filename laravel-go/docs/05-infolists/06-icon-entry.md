@@ -88,9 +88,9 @@ An empty value uses the [default or placeholder](overview#setting-defaults-and-p
 
 <DynamicSetting language="go" methods="Boolean()" expressions="browser" />
 
-### Customizing the boolean icons and colors
+### Customizing the boolean icons
 
-Setting a true or false icon or color enables boolean mode. The entry uses these settings when neither the entry nor its enum supplies an icon or color:
+Use `TrueIcon()` and `FalseIcon()` to change the icons for each state. These methods enable boolean mode and apply when neither `Icon()` nor the enum supplies an icon:
 
 ```go
 import (
@@ -100,14 +100,31 @@ import (
 
 infolists.NewIconEntry("is_paid").
 	TrueIcon(filament.HeroiconCheckBadge).
-	TrueColor(filament.ColorSuccess).
-	FalseIcon(filament.HeroiconClock).
+	FalseIcon(filament.HeroiconClock)
+```
+
+An empty string restores the default icon. Use `WithoutTrueIcon()` or `WithoutFalseIcon()` to hide it.
+
+<DynamicSetting language="go" methods="TrueIcon() FalseIcon()" expressions="browser" />
+
+### Customizing the boolean colors
+
+Use `TrueColor()` and `FalseColor()` to change the default `filament.ColorSuccess` and `filament.ColorDanger` colors. These methods enable boolean mode and apply when neither `Color()` nor the enum supplies a color:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/infolists"
+)
+
+infolists.NewIconEntry("is_paid").
+	TrueColor(filament.ColorInfo).
 	FalseColor(filament.ColorWarning)
 ```
 
-Use `WithoutTrueIcon()` or `WithoutFalseIcon()` to hide that icon.
+An empty string restores the default color.
 
-<DynamicSetting language="go" methods="TrueIcon() FalseIcon() TrueColor() FalseColor()" expressions="browser" />
+<DynamicSetting language="go" methods="TrueColor() FalseColor()" expressions="browser" />
 
 ## Listing multiple values
 

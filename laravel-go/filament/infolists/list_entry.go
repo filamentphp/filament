@@ -6,6 +6,7 @@ import (
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/internal/enums"
 	"github.com/filamentphp/filament-laravel-go/internal/fields"
+	"github.com/filamentphp/filament-laravel-go/internal/wire"
 )
 
 // Text and icon entries accept a scalar or a list of independently styled values.
@@ -73,17 +74,22 @@ func (e *listEntry[Self]) displayOptions(ctx *filament.Context) []filament.Selec
 }
 
 func (e *listEntry[Self]) styleProps(ctx *filament.Context, props map[string]any, value any, component string) (filament.Color, string, error) {
+	var defaultColor func() filament.Color
+	if source, ok := value.(filament.HasColor); ok {
+		defaultColor = source.Color
+	}
+	var defaultIcon func() string
+	if source, ok := value.(filament.HasIcon); ok {
+		defaultIcon = source.Icon
+	}
+
 	style := e.style
 	var err error
-	if source, ok := value.(filament.HasColor); ok {
-		if style.Color, err = enumFallback(style.Color, source.Color); err != nil {
-			return "", "", err
-		}
+	if style.Color, err = styleFallback(style.Color, defaultColor); err != nil {
+		return "", "", err
 	}
-	if source, ok := value.(filament.HasIcon); ok {
-		if style.Icon, err = enumFallback(style.Icon, source.Icon); err != nil {
-			return "", "", err
-		}
+	if style.Icon, err = styleFallback(style.Icon, defaultIcon); err != nil {
+		return "", "", err
 	}
 	color, icon, err := style.Resolve(ctx, value, component)
 	if err != nil {
@@ -95,17 +101,19 @@ func (e *listEntry[Self]) styleProps(ctx *filament.Context, props map[string]any
 	return color, icon, nil
 }
 
-func enumFallback[T ~string](setting filament.Prop[T], fallback func() T) (filament.Prop[T], error) {
+// The browser applies its defaults to null, not to an empty expression result.
+func styleFallback[T ~string](setting filament.Prop[T], fallback func() T) (filament.Prop[T], error) {
 	expression, ok := fields.PropExpression(setting).(filament.Expression[T])
 	if !ok {
 		return setting, nil
 	}
 	err := fields.MapExpressionResults(&expression, func(result any) (any, error) {
-		if result.(T) == "" {
-			return fallback(), nil
+		value := result.(T)
+		if value == "" && fallback != nil {
+			value = fallback()
 		}
 
-		return result, nil
+		return wire.TextOrNull(string(value)), nil
 	})
 
 	return filament.NewProp[T](expression), err

@@ -157,6 +157,35 @@ func TestIconEntriesKeepBothBranchesForLiveScalarsAndResolveEnumAndListDefaultsO
 		AssertPropMissing(schema + "5.expressions.state")
 }
 
+func TestIconEntriesRestoreDefaultsForEmptyIconsAndColors(t *testing.T) {
+	approved := filament.State("approved").IsTrue()
+	client := newPage(t, forms.NewForm("form").Schema(filament.NewSchema(
+		forms.NewCheckbox("approved"),
+		infolists.NewIconEntry("paid").State(true).TrueIcon("").TrueColor(filament.Color("")),
+		infolists.NewIconEntry("shipped").State(true).
+			TrueIcon(func(*filament.Context) (string, error) { return "", nil }).
+			TrueColor(func(*filament.Context) (filament.Color, error) { return "", nil }),
+		infolists.NewIconEntry("delivered").State(false).
+			Icon(filament.When(approved, filament.HeroiconStar, "")).
+			Color(filament.When(approved, filament.ColorInfo, "")).
+			FalseIcon(filament.When(approved, filament.HeroiconClock, "")).
+			FalseColor(filament.When(approved, "", filament.ColorWarning)),
+	)))
+	const schema = "page.schema.0.schema."
+	client.Get(editPage).AssertOK().
+		AssertPropMissing(schema+"1.props.trueIcon").
+		AssertPropMissing(schema+"1.props.trueColor").
+		AssertPropMissing(schema+"2.props.trueIcon").
+		AssertPropMissing(schema+"2.props.trueColor").
+		AssertPropMissing(schema+"3.props.falseIcon").
+		AssertProp(schema+"3.props.falseColor", "warning").
+		AssertProp(schema+"3.expressions.icon.if.2.value", nil).
+		AssertProp(schema+"3.expressions.color.if.2.value", nil).
+		AssertProp(schema+"3.expressions.falseIcon.if.2.value", nil).
+		AssertProp(schema+"3.expressions.falseColor.if.1.value", nil).
+		AssertProp(schema+"3.expressions.falseIcon.if.1.value", filament.HeroiconClock)
+}
+
 func TestIconEntriesPreserveNativeListItemsAndRejectInvalidStateAndSizes(t *testing.T) {
 	client := newPage(t, infolists.NewIconEntry("codes").State([]any{entryCustomerID(9007199254740993), entryStatus("ready")}).
 		Boolean(func(ctx *filament.Context) (bool, error) {

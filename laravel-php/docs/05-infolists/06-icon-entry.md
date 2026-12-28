@@ -72,9 +72,9 @@ An empty value uses the [default or placeholder](overview#setting-defaults-and-p
 
 <DynamicSetting language="php" methods="boolean()" expressions="browser" />
 
-### Customizing the boolean icons and colors
+### Customizing the boolean icons
 
-Setting a true or false icon or color enables boolean mode. The entry uses these settings when neither the entry nor its enum supplies an icon or color:
+Use `trueIcon()` and `falseIcon()` to change the icons for each state. These methods enable boolean mode and apply when neither `icon()` nor the enum supplies an icon:
 
 ```php
 use Filament\Heroicon;
@@ -82,23 +82,37 @@ use Filament\Infolists\Components\IconEntry;
 
 IconEntry::make('is_paid')
     ->trueIcon(Heroicon::CheckBadge)
-    ->trueColor('success')
-    ->falseIcon(Heroicon::Clock)
+    ->falseIcon(Heroicon::Clock);
+```
+
+Pass `false` to `trueIcon()` or `falseIcon()` to hide that icon.
+
+<DynamicSetting language="php" methods="trueIcon() falseIcon()" expressions="browser" />
+
+### Customizing the boolean colors
+
+Use `trueColor()` and `falseColor()` to change the default `success` and `danger` colors. These methods enable boolean mode and apply when neither `color()` nor the enum supplies a color:
+
+```php
+use Filament\Infolists\Components\IconEntry;
+
+IconEntry::make('is_paid')
+    ->trueColor('info')
     ->falseColor('warning');
 ```
 
-You may set both together with `true()` and `false()`. Each call resets any omitted setting to its default. Pass `false` to `trueIcon()` or `falseIcon()` to hide that icon.
+<DynamicSetting language="php" methods="trueColor() falseColor()" expressions="browser" />
+
+You may set the icon and color together with `true()` and `false()`. Each call resets any omitted setting to its default:
 
 ```php
 use Filament\Heroicon;
 use Filament\Infolists\Components\IconEntry;
 
 IconEntry::make('is_paid')
-    ->true(Heroicon::CheckBadge, 'success')
+    ->true(Heroicon::CheckBadge, 'info')
     ->false(Heroicon::Clock, 'warning');
 ```
-
-<DynamicSetting language="php" methods="trueIcon() falseIcon() trueColor() falseColor()" expressions="browser" />
 
 ## Listing multiple values
 
