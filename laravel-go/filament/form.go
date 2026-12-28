@@ -845,7 +845,7 @@ func (f *formSettings) render(ctx context.Context, key string, fill map[string]a
 
 // A direct POST validates and submits without draft updates or a reload.
 func (f *formSettings) submitOnce(ctx context.Context, key string, input map[string]any) error {
-	bound, state, _, err := f.requestTree(ctx, key, f.submittedSource(ctx, input, true))
+	bound, state, _, err := f.requestTree(ctx, key, input, f.submittedSource(ctx, input, true))
 	if err != nil {
 		return err
 	}
@@ -1600,7 +1600,7 @@ func (s submittedLists) field(path string) (string, bool) {
 	return field, true
 }
 
-func (f *formSettings) requestTree(ctx context.Context, key string, input fieldSource) (*Context, *FormState, *tree, error) {
+func (f *formSettings) requestTree(ctx context.Context, key string, input map[string]any, source fieldSource) (*Context, *FormState, *tree, error) {
 	bound, err := f.bound(ctx, key)
 	if err != nil {
 		return nil, nil, nil, err
@@ -1608,7 +1608,7 @@ func (f *formSettings) requestTree(ctx context.Context, key string, input fieldS
 	if f.persistence != nil {
 		bound.Context = context.WithValue(bound.Context, editFillKey{}, map[relatedKey]any{})
 	}
-	state, err := f.restoreState(bound, key, true, input)
+	state, err := f.restoreState(bound, key, true, source)
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -1618,9 +1618,32 @@ func (f *formSettings) requestTree(ctx context.Context, key string, input fieldS
 	if memo := memoOf(bound); memo != nil && memo.owner == nil {
 		memo.filling[key] = func() (*FormState, error) { return f.filled(bound, key) }
 	}
-	resolved, err := f.tree(bound, key, state)
+	resolved, err := f.browserTree(bound, key, state, input)
 
 	return bound, state, resolved, err
+}
+
+// Siblings and hooks can replace the field at a path that was already filled.
+// Check each resolved field while it still holds the value the browser sent.
+func (f *formSettings) browserTree(ctx context.Context, key string, state *FormState, input map[string]any) (*tree, error) {
+	resolved, err := f.tree(ctx, key, state)
+	if err != nil {
+		return nil, err
+	}
+	for _, index := range resolved.fields() {
+		entry := &resolved.entries[index]
+		value := input[entry.path]
+		if value == nil {
+			continue
+		}
+		if current, ok := getPath(state, entry.path); ok && reflect.DeepEqual(current, value) {
+			if err := entry.field.ValidateBrowserState(entry.path, value); err != nil {
+				return nil, err
+			}
+		}
+	}
+
+	return resolved, nil
 }
 
 // call runs a method of the form, whose absolute key is key, or of a
@@ -1697,7 +1720,7 @@ func (f *formSettings) call(ctx context.Context, key string, request *methodRequ
 	}
 
 	input := f.submittedSource(ctx, request.State, true)
-	bound, state, resolved, err := f.requestTree(ctx, key, input)
+	bound, state, resolved, err := f.requestTree(ctx, key, request.State, input)
 	if err != nil {
 		return response, true, err
 	}
@@ -1876,7 +1899,7 @@ func (f *formSettings) applyChanges(ctx *Context, key string, request *methodReq
 	}
 	settle := func(convertUnchanged bool, draft *methodRequest, scope *submissionScope) (*FormState, error) {
 		written := called.State.written
-		settled, err := f.stateAfterChanges(ctx, key, input, resolved, called.State, convertUnchanged, scope)
+		settled, err := f.stateAfterChanges(ctx, key, input, request.State, resolved, called.State, convertUnchanged, scope)
 		if err != nil || !manual {
 			return settled, err
 		}
@@ -1923,7 +1946,7 @@ func (f *formSettings) applyChanges(ctx *Context, key string, request *methodReq
 	}
 
 	direct := map[hookIdentity]bool{}
-	if err := f.runHooks(called, key, updated, request.Old, direct); err != nil {
+	if err := f.runHooks(called, key, updated, request, direct); err != nil {
 		return applied{}, true, err
 	}
 
@@ -1974,7 +1997,7 @@ func (f *formSettings) applyChanges(ctx *Context, key string, request *methodReq
 			// Record shared ancestors now, but don't trigger the writer's own
 			// hooks until it writes. `runMethod()` resolves it again afterwards.
 			bubbling = append(bubbling, change{components: []*entry{write.pendingMethod}, pendingMethod: true})
-			if err := f.runBubbled(called, key, bubbling, direct, &formHookRan); err != nil {
+			if err := f.runBubbled(called, key, request.State, bubbling, direct, &formHookRan); err != nil {
 				return applied{}, true, err
 			}
 			methodChange = bubbling[len(updated)]
@@ -2047,7 +2070,7 @@ func (f *formSettings) applyChanges(ctx *Context, key string, request *methodReq
 		render.add(nil)
 	}
 
-	if err := f.runBubbled(called, key, bubbling, direct, &formHookRan); err != nil {
+	if err := f.runBubbled(called, key, request.State, bubbling, direct, &formHookRan); err != nil {
 		return applied{}, true, err
 	}
 
@@ -2062,7 +2085,7 @@ func (f *formSettings) applyChanges(ctx *Context, key string, request *methodReq
 	return applied{state: called.State, render: render, result: result}, true, nil
 }
 
-func (f *formSettings) stateAfterChanges(ctx context.Context, key string, input fieldSource, before *tree, after *FormState, convertUnchanged bool, scope *submissionScope) (*FormState, error) {
+func (f *formSettings) stateAfterChanges(ctx context.Context, key string, input fieldSource, browser map[string]any, before *tree, after *FormState, convertUnchanged bool, scope *submissionScope) (*FormState, error) {
 	written := after.written
 	after.written = nil
 	manual := f.persistence == nil && written != nil
@@ -2210,7 +2233,7 @@ func (f *formSettings) stateAfterChanges(ctx context.Context, key string, input 
 			return nil, err
 		}
 
-		resolved, err := f.tree(ctx, key, restored)
+		resolved, err := f.browserTree(ctx, key, restored, browser)
 		if err != nil {
 			return nil, err
 		}
@@ -2376,7 +2399,7 @@ func (f *formSettings) lookup(ctx *Context, key string, request *methodRequest, 
 func (f *formSettings) runMethod(ctx *Context, key string, request *methodRequest, write *formWrite, render *rendering) (result any, changed []*entry, ok bool, err error) {
 	// The hooks may have changed the components, so the method's is found
 	// again.
-	after, err := f.tree(ctx, key, ctx.State)
+	after, err := f.browserTree(ctx, key, ctx.State, request.State)
 	if err != nil {
 		return nil, nil, true, err
 	}

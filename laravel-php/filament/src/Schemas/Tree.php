@@ -296,6 +296,12 @@ class Tree
             $this->children[$parent->location ?? ''][] = $entry;
 
             if ($component instanceof Field) {
+                $first = $this->byPath[$path][0]->component ?? null;
+
+                if ($first instanceof Field && $first->getBrowserStateFormat() !== $component->getBrowserStateFormat()) {
+                    throw new LogicException("The fields at [{$path}] use different browser state formats. Give them separate state paths.");
+                }
+
                 $this->byPath[$path][] = $entry;
 
                 // Different types of field can share a path, where callbacks read the stored items.

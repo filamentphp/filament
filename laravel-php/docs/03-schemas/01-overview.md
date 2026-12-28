@@ -163,7 +163,7 @@ Explicit keys and state paths are independent and take fixed values. A section's
 
 ### Sharing a state path between fields
 
-Two fields may share a state path when their keys differ, such as variants of a field shown one at a time:
+Two fields may share a state path when their keys differ and they use the same browser state format, such as variants of a field shown one at a time:
 
 ```php
 use Filament\Expression;

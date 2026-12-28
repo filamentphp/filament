@@ -45,6 +45,7 @@ Filament provides these fields:
 
 - [Text input](text-input)
 - [Textarea](textarea)
+- [Rich editor](rich-editor)
 - [Checkbox](checkbox)
 - [Toggle](toggle)
 - [Radio](radio)
@@ -543,7 +544,7 @@ Form::new("settings")
 
 After the handler runs, the form shows the values that `fill_using()` loads.
 
-An empty text input, textarea or single select submits `null`, and an empty [multiple select](select#multi-select) submits an empty list. Decode them into an `Option` and a `Vec`, and use `#[serde(default)]` or an `Option` for a field that can be hidden or disabled; values that don't fit your type fail the request with a `500`.
+An empty text input, textarea, rich editor or single select submits `null`, and an empty [multiple select](select#multi-select) submits an empty list. Decode them into an `Option` and a `Vec`, and use `#[serde(default)]` or an `Option` for a field that can be hidden or disabled; values that don't fit your type fail the request with a `500`.
 
 You may read the [submit action's arguments](../actions/modals#customizing-the-footer), which come from the browser, with `context.arguments()`.
 

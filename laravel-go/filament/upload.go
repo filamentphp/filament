@@ -809,7 +809,7 @@ func (p *Page) handleUpload(ctx context.Context, operations []string) *web.Respo
 			return localization.Abort(ctx, http.StatusNotFound)
 		}
 		outer := at(ctx, where{disabled: disabled, locked: disabled}, nil)
-		ctx, _, resolved, err = form.requestTree(outer, entry.key, form.submittedSource(outer, input.State, true))
+		ctx, _, resolved, err = form.requestTree(outer, entry.key, input.State, form.submittedSource(outer, input.State, true))
 		if err != nil {
 			return uploadFailure(request, err)
 		}

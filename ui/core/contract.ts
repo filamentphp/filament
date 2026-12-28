@@ -529,6 +529,7 @@ export interface SchemaComponentProps {
     'date-time-picker': DateTimePickerFieldProps
     'date-range-picker': DateRangePickerFieldProps
     textarea: TextareaFieldProps
+    'rich-editor': RichEditorFieldProps
     hidden: FieldProps
     checkbox: CheckboxFieldProps
     toggle: ToggleFieldProps
@@ -2054,6 +2055,13 @@ export type DateTimePickerFieldProps =
           step: number | string | null
       })
     | (CustomPickerProps & { displayValue: string | null })
+
+/** The `props` of a `rich-editor` component. */
+export interface RichEditorFieldProps extends FieldProps {
+    placeholder: string | null
+    loadingPlaceholder: string
+    linkProtocols: string[]
+}
 
 /** The `props` of a `textarea` component. */
 export interface TextareaFieldProps extends FieldProps {

@@ -4,7 +4,7 @@ use std::sync::Arc;
 use laravel::validation::InvalidInput;
 use serde_json::{Map, Value};
 
-use super::values::RESOLVE_LIMIT;
+use super::values::{RESOLVE_LIMIT, validate_browser_values};
 use super::{Form, MAX_HOOKED_CHANGES};
 use crate::Context;
 use crate::tree::{Entry, Tree};
@@ -21,6 +21,7 @@ impl Form {
         context: &Context,
         key: &str,
         updated: &[String],
+        input: &Map<String, Value>,
         old: &Map<String, Value>,
     ) -> laravel::Result<HashMap<String, HashSet<String>>> {
         let mut ran = HashMap::new();
@@ -57,6 +58,7 @@ impl Form {
                     let here = tree.at(context, index);
                     let old = match old.get(path).filter(|old| !old.is_null()) {
                         Some(old) => {
+                            field.validate_browser_state(path, old)?;
                             field
                                 .to_browser(&here, context.state(), old.clone())
                                 .await?
@@ -65,7 +67,14 @@ impl Form {
                     };
                     let mut here = here.with_old(old);
                     here.later_updates = later.clone();
+                    let before = context.state().version();
                     hook.run(here).await?;
+                    if before != context.state().version()
+                        && tree.entries.iter().any(|entry| entry.dynamic)
+                    {
+                        let resolved = self.tree(context, key, context.state()).await?;
+                        validate_browser_values(&resolved, &resolved.values, input)?;
+                    }
                     ran.entry(path.clone())
                         .or_insert_with(HashSet::new)
                         .insert(entry.key.clone().expect("a field has a key"));

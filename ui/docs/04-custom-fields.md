@@ -78,6 +78,8 @@ const components = { rating }
 `useField()` returns:
 
 - `value`, the field's value at its state path, or `null`.
+- `disabled`, whether the field or its enclosing fieldset is disabled, and `modalPending`, whether the enclosing modal is busy. Use both to lock controls that a disabled fieldset doesn't affect, such as editable content.
+- `hasMethods`, whether a methods URL or transport is available for component requests.
 - `error`, its validation message, if any, or a list of messages for a field that shows every failing rule's message. `FieldWrapper` renders either.
 - `id`, `descriptionId` and `errorId`, unique IDs for the control, its helper text and its error.
 - `setValue()`, `commit()` and `blurred()`, which [send changes to the server](#sending-changes-to-the-server).
@@ -185,6 +187,14 @@ export const reportingPeriod = builtInRenderers['date-range-picker']
 Use `null` for an empty field. A date uses `2026-10-14`, a time uses `09:30` or `09:30:00`, and a date-time joins them with `T`. If a stored date-time falls in the second occurrence of a repeated hour, append its offset, as in `2026-11-01T01:30-05:00`. A range uses `{ start: '2026-10-26', end: '2026-11-03' }`.
 
 For the JavaScript picker, send the current value as `displayValue` and its formatted label as `displayText`. Provide a `format` method that takes `{ value }` and returns the new label after an edit. Validate the value on submission, including both endpoints and any disabled days between them.
+
+## Reusing the rich editor
+
+Render `builtInRenderers['rich-editor']` with `RichEditorFieldProps` and the renderer's context. Pass `null` or `{ document: JSON.stringify(content) }` as the field value, where `content` is a TipTap document normalized by the backend's renderer. The form submits HTML or a decoded document according to the field's storage setting.
+
+To enable **Link**, register a `link` modal on the field and provide a methods URL or transport. The modal receives `url` and `shouldOpenInNewTab` and returns `{ url: string | null, shouldOpenInNewTab: boolean }` to [the `succeeded` callback](actions-and-modals#opening-a-modal-from-a-custom-component) after validation. A `null` URL removes the link.
+
+Use the backend's renderer for stored content. [Rendering formatted content](custom-components#rendering-formatted-content) describes the separate HTML and plain text values used by schema components.
 
 ## Reusing a select
 

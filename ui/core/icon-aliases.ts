@@ -66,6 +66,24 @@ export const iconAliases = {
     'forms::components.repeater.actions.move-down': 'heroicon-m-arrow-down',
     'forms::components.repeater.actions.move-up': 'heroicon-m-arrow-up',
     'forms::components.repeater.actions.reorder': 'heroicon-m-arrows-up-down',
+    'forms::components.rich-editor.toolbar.bold': 'heroicon-m-bold',
+    'forms::components.rich-editor.toolbar.italic': 'heroicon-m-italic',
+    'forms::components.rich-editor.toolbar.underline': 'heroicon-m-underline',
+    'forms::components.rich-editor.toolbar.strike': 'heroicon-m-strikethrough',
+    'forms::components.rich-editor.toolbar.link': 'heroicon-m-link',
+    'forms::components.rich-editor.toolbar.h2': 'heroicon-m-h2',
+    'forms::components.rich-editor.toolbar.h3': 'heroicon-m-h3',
+    'forms::components.rich-editor.toolbar.blockquote':
+        'heroicon-m-chat-bubble-bottom-center-text',
+    'forms::components.rich-editor.toolbar.code-block':
+        'heroicon-m-code-bracket-square',
+    'forms::components.rich-editor.toolbar.bullet-list':
+        'heroicon-m-list-bullet',
+    'forms::components.rich-editor.toolbar.ordered-list':
+        'heroicon-m-numbered-list',
+    'forms::components.rich-editor.toolbar.undo': 'heroicon-m-arrow-uturn-left',
+    'forms::components.rich-editor.toolbar.redo':
+        'heroicon-m-arrow-uturn-right',
     'forms::components.select.actions.clear': 'heroicon-c-x-mark',
     'forms::components.select.actions.create-option': 'heroicon-m-plus',
     'forms::components.select.actions.edit-option': 'heroicon-m-pencil-square',

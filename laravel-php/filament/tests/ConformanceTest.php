@@ -33,6 +33,8 @@ use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\KeyValue;
 use Filament\Forms\Components\Radio;
 use Filament\Forms\Components\Repeater;
+use Filament\Forms\Components\RichEditor;
+use Filament\Forms\Components\RichEditor\RichContent;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
@@ -1187,6 +1189,13 @@ class ConformanceFixture
                         Textarea::make('body')->trim()->maxLength(3),
                     ]),
                 ]),
+            ]),
+            Page::make('rich-editor')->content([
+                static::recordingForm('post', [
+                    RichEditor::make('body')->richContent(RichContent::make()->json())->json(false)->required()->maxLength(12)->placeholder('Write a post…')
+                        ->afterStateUpdated(static fn (Context $context) => $context->set('summary', $context->old())),
+                    RichEditor::make('summary')->default('<p>Draft</p>')->richContent(RichContent::make()->json()->linkProtocols(['https']))->minLength(2),
+                ], []),
             ]),
             static::repeaterOperationsPage(),
             static::schemaLayoutPage(),

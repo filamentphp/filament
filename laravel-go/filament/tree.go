@@ -359,7 +359,13 @@ func resolveTree(schema *Schema, keys []string, mode resolveMode) (*tree, error)
 			return nil, fmt.Errorf("filament: more than one component has the key %q", repeated[0])
 		}
 
-		for path := range resolved.byPath {
+		for path, indexes := range resolved.byPath {
+			for _, index := range indexes[1:] {
+				if resolved.entries[index].field.BrowserStateFormat() != resolved.entries[indexes[0]].field.BrowserStateFormat() {
+					return nil, fmt.Errorf("filament: the fields at %q use different browser state formats; give them separate state paths", path)
+				}
+			}
+
 			for parent := path; strings.Contains(parent, "."); {
 				parent = parent[:strings.LastIndex(parent, ".")]
 				owners := resolved.byPath[parent]

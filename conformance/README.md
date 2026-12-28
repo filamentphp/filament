@@ -98,6 +98,8 @@ The [edit page cases](edit-page.json) open a project by its tenant and record ke
 
 The [view page case](view-page.json) opens a record from its resource table, displays only readable values, runs an action and reloads the saved details. The infolist has no form state. The fallback form is disabled and rejects submission. Revoking view permission blocks the page and later component calls.
 
+The [rich editor import cases](rich-editor.json) check how each `RichContentRenderer` converts stored HTML to safe HTML. Browser requests use the compact document format in the [editor HTTP cases](cases/rich-editor).
+
 Shared HTTP cases keep Filament's implementations aligned with each other and with the props `ui/core/contract.ts` describes. Laravel PHP, Laravel Rust and Laravel Go discover and run every case. Native database tests in each implementation exercise actual persistence writes, authorization, ownership and rollback separately from the shared custom-save protocol fixture.
 
 - Laravel PHP runs them in `laravel-php/filament/tests/ConformanceTest.php` (`composer --working-dir=laravel-php/filament test -- --filter=ConformanceTest`).

@@ -1,0 +1,32 @@
+.fi-prose :where(.fi-in-text-html, .tiptap) {
+    & :is(h1, h2, h3, h4, h5, h6, p, ul, ol, pre, blockquote) {
+        @apply m-0;
+    }
+
+    & :is(p, h1, h2, h3, h4, h5, h6) {
+        unicode-bidi: plaintext;
+    }
+
+    & :is(h1, h2, h3, h4, h5, h6) {
+        @apply font-semibold;
+    }
+
+    & ul {
+        @apply list-disc ps-5;
+    }
+
+    & ol {
+        @apply list-decimal ps-5;
+    }
+
+    & pre {
+        @apply text-left;
+
+        direction: ltr;
+        unicode-bidi: isolate;
+    }
+
+    & code {
+        @apply font-mono;
+    }
+}

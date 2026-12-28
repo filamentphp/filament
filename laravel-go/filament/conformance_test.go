@@ -1068,6 +1068,17 @@ func conformanceFixture() *filament.Panel {
 		fieldBasesConformancePage(),
 		fieldWrapperConformancePage(),
 		entryWrapperConformancePage(),
+		filament.NewPage("rich-editor").Content([]filament.Component{
+			recordingConformanceFormWithFill("post", map[string]any{},
+				forms.NewRichEditor("body").RichContent(forms.NewRichContent().JSON(true)).JSON(false).Required(true).MaxLength(12).Placeholder("Write a post…").
+					AfterStateUpdated(func(ctx *filament.Context) error {
+						ctx.Set("summary", ctx.Old)
+
+						return nil
+					}),
+				forms.NewRichEditor("summary").Default("<p>Draft</p>").RichContent(forms.NewRichContent().JSON(true).LinkProtocols([]string{"https"})).MinLength(2),
+			),
+		}),
 		repeaterOperationsConformancePage(),
 		repeaterSimpleConformancePage(),
 		filament.NewPage("item-defaults").Content([]filament.Component{
@@ -2121,7 +2132,12 @@ func flattenReceived(path string, value any, lines []string) []string {
 		}
 	}
 
-	return append(lines, path+": "+encode(value))
+	var encoded strings.Builder
+	encoder := json.NewEncoder(&encoded)
+	encoder.SetEscapeHTML(false)
+	_ = encoder.Encode(value)
+
+	return append(lines, path+": "+strings.TrimSuffix(encoded.String(), "\n"))
 }
 
 // conformanceTool is a custom component with a reading method, peek, which

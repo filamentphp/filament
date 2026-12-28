@@ -82,6 +82,7 @@ import { denied, subscribeToSubject } from './realtime'
 import { RepeatableItem } from './repeatable-table'
 import { KeyValueField, KeyValueInputField } from './key-value'
 import { RepeaterField, RepeaterItem } from './repeater'
+import { RichEditorField } from './rich-editor'
 import { RuleBuilder } from './rule-builder'
 import { SchemaIcon } from './schema-icon'
 import { SchemaTabs } from './schema-tabs'
@@ -381,6 +382,14 @@ export const builtInRenderers: {
     textarea: ((props, { slots }) => (
         <TextareaField {...props} slots={slots} />
     )) satisfies ComponentRenderer<SchemaComponentProps['textarea']>,
+    'rich-editor': ((props, { key, slots, surfaces }) => (
+        <RichEditorField
+            {...props}
+            componentKey={key}
+            slots={slots}
+            hasLink={!!surfaces?.link}
+        />
+    )) satisfies ComponentRenderer<SchemaComponentProps['rich-editor']>,
     hidden: (props) => <HiddenField {...props} />,
     checkbox: ((props, { slots }) => (
         <CheckboxField {...props} slots={slots} />

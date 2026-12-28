@@ -681,6 +681,14 @@ abstract class Field extends Component implements RendersDisabledState
         return $value;
     }
 
+    public function getBrowserStateFormat(): ?string
+    {
+        return null;
+    }
+
+    /** Reject malformed wire values before conversion or update hooks. */
+    public function validateBrowserState(string $path, mixed $value): void {}
+
     /** @param bool | Expression<bool> | Closure $condition */
     public function rule(mixed $rule, bool | Expression | Closure $condition = true): static
     {

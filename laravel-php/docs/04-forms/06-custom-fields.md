@@ -96,6 +96,10 @@ A setting resolved with `evaluate()` alone, rather than `prop()`, follows the fo
 
 ### Validating the value
 
+If your field uses a distinct browser state format, return its name from `getBrowserStateFormat(): ?string`. Fields sharing a state path must return the same format. The default is `null`.
+
+If a field must reject malformed browser input before conversion, override `validateBrowserState(string $path, mixed $value): void` and throw `ValidationException::withMessages()` at `$path`. This also checks the previous value before passing it to an update hook.
+
 Return the rules for the browser's value from `getTypeRules()`, as in the [first example](#building-a-custom-field). Check the type as well as the range, since the browser can send anything. Applications can replace their messages with [`validationMessages()`](validation#validation-messages).
 
 To also validate submitted server-protected values, such as a file reference, return rules from `getSubmissionRules(Context $context, mixed $wireValue): array`. Validate the rule's value, not `$wireValue`, which is `null` unless the browser input is unchanged.

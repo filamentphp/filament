@@ -1,0 +1,104 @@
+.fi-fo-rich-editor {
+    @apply text-fi-body text-fi-text;
+
+    & > .fi-input-wrp-content-ctn {
+        @apply flex-col;
+    }
+
+    & .fi-async-component-loading {
+        @apply text-fi-muted px-fi-control-inline py-fi-control-block;
+
+        min-height: calc(10rem + var(--fi-control-min-height));
+    }
+}
+
+.fi-fo-rich-editor-toolbar {
+    @apply flex flex-wrap items-center gap-x-3 gap-y-1 p-1.5;
+
+    border-bottom: var(--fi-border-width) solid var(--fi-divider-color);
+}
+
+.fi-fo-rich-editor-toolbar-group {
+    @apply flex flex-wrap gap-0.5;
+}
+
+.fi-fo-rich-editor-tool {
+    @apply inline-flex cursor-pointer items-center justify-center border-0 bg-transparent p-0;
+
+    width: var(--fi-inset-button-size);
+    height: var(--fi-inset-button-size);
+    border-radius: var(--fi-inset-button-radius);
+    color: inherit;
+    transition: background-color var(--fi-motion-duration)
+        var(--fi-motion-easing);
+
+    &:hover:not([data-disabled], :disabled) {
+        @apply bg-fi-hover;
+    }
+
+    &[aria-pressed='true'] {
+        background-color: var(--fi-selected-fill);
+        color: var(--fi-selected-indicator-color);
+    }
+
+    &:focus-visible {
+        outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+        outline-offset: calc(-1 * var(--fi-focus-width));
+    }
+
+    &:is([data-disabled], :disabled) {
+        @apply cursor-default opacity-40;
+    }
+
+    &:dir(rtl):is(
+            [data-rich-editor-tool='undo'],
+            [data-rich-editor-tool='redo'],
+            [data-rich-editor-tool='bullet-list']
+        )
+        .fi-icon {
+        @apply -scale-x-100;
+    }
+}
+
+.fi-fo-rich-editor-content {
+    @apply relative;
+
+    &[data-placeholder]::before {
+        @apply text-fi-muted pointer-events-none absolute;
+
+        inset-inline-start: var(--fi-control-padding-inline);
+        top: var(--fi-control-padding-inline);
+        content: attr(data-placeholder);
+    }
+
+    & .tiptap {
+        @apply min-h-40 outline-none;
+
+        padding: var(--fi-control-padding-inline);
+        overflow-wrap: anywhere;
+        white-space: break-spaces;
+
+        & > * + * {
+            @apply mt-3;
+        }
+
+        & a {
+            @apply underline underline-offset-4;
+
+            color: var(--fi-selected-indicator-color);
+        }
+
+        & blockquote {
+            @apply ps-3 italic;
+
+            border-inline-start: calc(var(--fi-border-width) * 3) solid
+                var(--fi-divider-color);
+        }
+
+        & pre {
+            @apply rounded-fi overflow-auto p-3;
+
+            background-color: var(--fi-track-fill);
+        }
+    }
+}

@@ -1,0 +1,26 @@
+[
+    {
+        "html": "<ul><li>a<li>b</ul><div><p>c</div><table><tr><td>d</table><p><b><i>e</b></i></p>",
+        "expected": "<ul><li><p>a</p></li><li><p>b</p></li></ul><p>c</p><p>d</p><p><strong><em>e</em></strong></p>"
+    },
+    {
+        "html": "<b>bo<p>pa</b>rest</p>",
+        "expected": "<p><strong>bo</strong></p><p><strong>pa</strong>rest</p>"
+    },
+    {
+        "html": "<i><b>x</i>y</b><p>A<section>B</section>C</p>",
+        "expected": "<p><strong><em>x</em></strong><strong>y</strong></p><p>A</p><p>BC</p><p></p>"
+    },
+    {
+        "html": "<pre>\n\nA</pre><pre><code>\nB</code></pre><svg><p>x</p></svg><pre><script>x</script><template>y</template></pre>",
+        "expected": "<pre><code>\nA</code></pre><pre><code>\nB</code></pre><p>x</p><pre><code>xy</code></pre>"
+    },
+    {
+        "html": "<p><b id=1><b id=2><b id=3><b id=4><b id=5><b id=6><b id=7><b id=8><b id=9><b id=10><b id=11><b id=12><b id=13><b id=14><b id=15><b id=16><b id=17><b id=18><b id=19><b id=20><b id=21><b id=22><b id=23><b id=24><b id=25><b id=26><b id=27><b id=28><b id=29><b id=30><b id=31><b id=32><b id=33><b id=34><b id=35><p>x<p>x<p>x<p>x<p>x<p>x<p>x<p>x<p>x<p>x<p>x<p>x<p>x<p>x<p>x<p>x<p>x<p>x<p>x<p>x<p>x<p>x<p>x<p>x<p>x<p>x<p>x<p>x<p>x<p>x<p>x<p>x<p>x<p>x<p>x<p>x<p>x<p>x<p>x<p>x<p>x<p>x<p>x<p>x<p>x",
+        "expected": ""
+    },
+    {
+        "html": "<p><a href='//evil'>A</a><a href='/\\evil'>B</a><a href='JAVASCRIPT:x'>C</a><a href='java&#9;script:x'>D</a><a href='data:x'>E</a><a href='mailto:a@example.com' target='_blank' rel='opener'>F</a><a href='tel:123'>G</a></p>",
+        "expected": "<p>ABCDE<a href=\"mailto:a@example.com\" target=\"_blank\" rel=\"noopener noreferrer\">F</a><a href=\"tel:123\">G</a></p>"
+    }
+]

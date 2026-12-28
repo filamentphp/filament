@@ -2172,7 +2172,7 @@ impl Form {
                 context,
                 key,
                 &mut tree,
-                (&updated, &old),
+                (&updated, &input, &old),
                 write,
                 manual.as_mut(),
             )
@@ -2447,7 +2447,7 @@ impl Form {
         context: &Context,
         key: &str,
         tree: &mut Arc<Tree>,
-        (updated, old): (&[String], &Map<String, Value>),
+        (updated, input, old): (&[String], &Map<String, Value>, &Map<String, Value>),
         write: Option<Write<'_>>,
         mut manual: Option<&mut ManualInput>,
     ) -> laravel::Result<Option<Changes>> {
@@ -2455,7 +2455,7 @@ impl Form {
         // A field changed more than once counts in the place of its last change.
         let form_hooked = self.after_state_updated.is_some();
         let updated = last_changes(tree, updated, form_hooked)?;
-        let direct = self.run_hooks(&called, key, &updated, old).await?;
+        let direct = self.run_hooks(&called, key, &updated, input, old).await?;
         let mut bubbling: Vec<Changed> = updated.iter().cloned().map(Changed::Path).collect();
         let mut render = Render::after(tree, &updated, &called, form_hooked).await?;
         let mut ran_form = false;

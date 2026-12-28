@@ -2752,20 +2752,6 @@ pub(crate) async fn resolve<'a>(
         }
     }
 
-    if matches!(mode, Mode::Live { .. }) {
-        for path in by_path.keys() {
-            let mut parent = path.as_str();
-            while let Some((prefix, _)) = parent.rsplit_once('.') {
-                parent = prefix;
-                if by_path.contains_key(parent) && !items.contains_key(parent) {
-                    return Err(laravel::Error::msg(format!(
-                        "the field paths [{parent}] and [{path}] overlap"
-                    )));
-                }
-            }
-        }
-    }
-
     let (paths, hidden_by_closure) = match mode {
         Mode::Live { context, state, .. } => {
             if let Some(form) = &context.converts_for {
@@ -2817,6 +2803,29 @@ async fn browser_paths(
     // `hidden()` closures don't run for it.
     if by_path.is_empty() {
         return Ok(Default::default());
+    }
+
+    for (path, indexes) in by_path {
+        let mut formats = indexes
+            .iter()
+            .map(|&index| entries[index].field().and_then(Field::browser_state_format));
+        if let Some(first) = formats.next()
+            && formats.any(|format| format != first)
+        {
+            return Err(laravel::Error::msg(format!(
+                "the fields at [{path}] use different browser state formats; give them separate state paths"
+            )));
+        }
+
+        let mut parent = path.as_str();
+        while let Some((prefix, _)) = parent.rsplit_once('.') {
+            parent = prefix;
+            if by_path.contains_key(parent) && !items.contains_key(parent) {
+                return Err(laravel::Error::msg(format!(
+                    "the field paths [{parent}] and [{path}] overlap"
+                )));
+            }
+        }
     }
 
     let items = Arc::new(items.clone());

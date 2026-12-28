@@ -50,8 +50,8 @@ use filament::forms::builder::Block;
 use filament::forms::{
     BoxFuture, Builder, Checkbox, DatePicker, DateRangePicker, DateRangePreset, DateTimePicker,
     Field, FieldBase, FileUpload, FileUploadPanelLayout, Form, Hidden, InputType, KeyValue, Radio,
-    Repeater, ResolvedField, Select, SelectOption, SelectOptionPage, SelectOptions, TextInput,
-    Textarea, TimePicker, Toggle,
+    Repeater, ResolvedField, RichContent, RichEditor, Select, SelectOption, SelectOptionPage,
+    SelectOptions, TextInput, Textarea, TimePicker, Toggle,
 };
 use filament::infolists::{RepeatableEntry, TextEntry};
 use filament::navigation::{NavigationGroup, NavigationItem};
@@ -514,6 +514,27 @@ fn fixture() -> Panel {
         repeater_counts(),
         option_predicates(),
         text_inputs(),
+        Page::new("rich-editor").content([recording(
+            "post",
+            vec![
+                RichEditor::new("body")
+                    .rich_content(RichContent::new().json(true))
+                    .json(false)
+                    .required(true)
+                    .max_length(12)
+                    .placeholder("Write a post…")
+                    .after_state_updated(|context: Context| async move {
+                        context.set("summary", context.old().clone());
+                        Ok(())
+                    })
+                    .into(),
+                RichEditor::new("summary")
+                    .default("<p>Draft</p>")
+                    .rich_content(RichContent::new().json(true).link_protocols(["https"]))
+                    .min_length(2)
+                    .into(),
+            ],
+        )]),
         field_bases(),
         field_slots(),
         field_wrapper(),

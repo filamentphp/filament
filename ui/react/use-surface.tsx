@@ -99,6 +99,7 @@ interface Invocation extends OpeningAction {
     succeeded?: (
         skipRedirect: boolean,
         success?: SurfaceResponse['actionSuccess'],
+        result?: SurfaceResponse['result'],
     ) => void
     failed?: () => void
     /** What a reported failure without its own message shows. */
@@ -720,6 +721,7 @@ function MountedSurface({
                     invocation.succeeded?.(
                         repeat || !!response.replacement,
                         response.actionSuccess,
+                        response.result,
                     )
                     if (
                         repeat ||
@@ -901,6 +903,7 @@ function MountedSurface({
                                             invocation.succeeded?.(
                                                 repeat || !!applied.replacement,
                                                 applied.actionSuccess,
+                                                applied.result,
                                             )
                                             if (
                                                 !repeat &&

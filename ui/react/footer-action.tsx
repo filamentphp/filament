@@ -27,7 +27,7 @@ interface FooterTargets {
     busy: boolean
 }
 
-const FooterContext = createContext<FooterTargets | null>(null)
+export const FooterContext = createContext<FooterTargets | null>(null)
 
 export function FooterTargets({
     children,

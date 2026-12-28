@@ -23,6 +23,14 @@
 macro_rules! field_builders {
     ($field:ty) => {
         $crate::field_builders!($field, own_default);
+        $crate::field_builders!(@default $field);
+    };
+    // A field can use `json()` for its storage format instead of the text validation shortcut.
+    ($field:ty, own_json) => {
+        $crate::field_builders!(@common $field);
+        $crate::field_builders!(@default $field);
+    };
+    (@default $field:ty) => {
         impl $field {
             /// Sets the value the field starts with when the form has none: a value, or a
             /// closure that works it out from the [`Context`]($crate::Context), such as from the
@@ -36,6 +44,13 @@ macro_rules! field_builders {
     };
     // For a field with its own typed `default()`, such as a text input's.
     ($field:ty, own_default $(, $binding:ident)?) => {
+        $crate::field_builders!(@common $field $(, $binding)?);
+        $crate::__rule_shortcut_builders!(@fixed $field;
+            /// Requires text that holds valid JSON, with Laravel's `json` rule.
+            json,
+        );
+    };
+    (@common $field:ty $(, $binding:ident)?) => {
         $crate::__persistence_field_builders!($field $(, $binding)?);
         $crate::__rule_shortcut_builders!($field);
         impl $field {
@@ -833,6 +848,7 @@ mod limit;
 mod option_disabling;
 mod radio;
 mod repeater;
+mod rich_editor;
 mod rule_shortcut;
 mod select;
 mod state;
@@ -879,6 +895,7 @@ pub use limit::Limit;
 pub use option_disabling::DisableOptionWhen;
 pub use radio::Radio;
 pub use repeater::{IntoRepeaterLabel, Repeater};
+pub use rich_editor::{RichContent, RichContentRenderer, RichEditor};
 pub use rule_shortcut::DateComparison;
 #[doc(hidden)]
 pub use rule_shortcut::RuleShortcut;

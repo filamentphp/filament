@@ -12,7 +12,8 @@
         "illuminate/support": "^13.0",
         "illuminate/validation": "^13.0",
         "inertiajs/inertia-laravel": "^3.0",
-        "openspout/openspout": "^5.18.1"
+        "openspout/openspout": "^5.18.1",
+        "ueberdosis/tiptap-php": "^2.2.1"
     },
     "require-dev": {
         "laravel/ai": "^1.7",

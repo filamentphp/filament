@@ -5,7 +5,10 @@ namespace App\Filament;
 use App\Models\Post;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Repeater;
+use Filament\Forms\Components\RichEditor;
+use Filament\Forms\Components\RichEditor\RichContentRenderer;
 use Filament\Forms\Components\TextInput;
+use Filament\Infolists\Components\TextEntry;
 use Filament\Page;
 use Filament\Persistence\ModelPersistence;
 use Filament\Schema;
@@ -39,12 +42,17 @@ class Posts extends Page
                         ->submitActionLabel('Save post')
                         ->schema([
                             TextInput::make('headline')->attribute('title')->required()->maxLength(255),
-                            TextInput::make('body'),
+                            RichEditor::make('body')->placeholder('Write your post…'),
                             Text::make(static fn (?Post $subject): string => $subject === null ? 'No post has been created yet.' : 'Editing post ' . $subject->id),
                             Repeater::make('notes')
                                 ->relationship()
                                 ->orderColumn('position')
                                 ->schema([TextInput::make('body')->label('Note')->required()]),
+                            TextEntry::make('savedBody')
+                                ->label('Saved post')
+                                ->state(static fn (?Post $subject): string => RichContentRenderer::make($subject?->body)->toHtml())
+                                ->html()
+                                ->prose(),
                         ]),
                 ];
             }),

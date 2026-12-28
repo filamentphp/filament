@@ -876,13 +876,18 @@ class Form extends Component
     /**
      * The components resolved for the state's values, with their fields by path. Resolving runs schema callbacks, so this resolves again only once the values change.
      *
+     * @param  array<string, mixed>  $input
      * @param  array{array<array-key, mixed>, Tree, array<string, list<ResolvedComponent>>} | null  $memo
      * @return array{array<array-key, mixed>, Tree, array<string, list<ResolvedComponent>>}
      */
-    protected function resolved(Context $context, FormState $state, string $key, ?array &$memo, ?Tree $tree = null): array
+    protected function resolved(Context $context, FormState $state, string $key, array $input, ?array &$memo, ?Tree $tree = null): array
     {
         if ($memo === null || $memo[0] !== $state->all()) {
-            $tree ??= $this->tree($context, $state, $key);
+            if ($tree === null) {
+                $tree = $this->tree($context, $state, $key);
+                $this->validateBrowserState($tree, $state, $input);
+            }
+
             $fields = [];
 
             foreach ($tree->fields() as $field) {
@@ -1001,6 +1006,10 @@ class Form extends Component
                         }
                     }
 
+                    if (isset($values[$path])) {
+                        $field?->validateBrowserState($path, $values[$path]);
+                    }
+
                     return [array_key_exists($path, $values), $values[$path] ?? null];
                 }
 
@@ -1042,6 +1051,10 @@ class Form extends Component
             $paths = $this->lockedPaths($tree, $context, $state);
 
             if ($paths === $previousPaths && ! $converted) {
+                if (is_array($input)) {
+                    $this->validateBrowserState($tree, $state, $input);
+                }
+
                 return $state;
             }
 
@@ -1155,6 +1168,17 @@ class Form extends Component
         }
 
         throw new LogicException("The protected fields of form [{$key}] kept changing.");
+    }
+
+    /** @param array<string, mixed> $input */
+    private function validateBrowserState(Tree $tree, FormState $state, array $input): void
+    {
+        // Siblings and hooks can change the field at a path that already holds a browser value.
+        foreach ($tree->fields() as $entry) {
+            if ($entry->component instanceof Field && isset($input[$entry->path]) && $state->get($entry->path) === $input[$entry->path]) {
+                $entry->component->validateBrowserState($entry->path, $input[$entry->path]);
+            }
+        }
     }
 
     /** @return array{bool, mixed} */
@@ -1370,7 +1394,7 @@ class Form extends Component
         $updated = array_values(array_unique(array_reverse($request['updated'])));
         $updated = array_reverse($updated);
         $memo = null;
-        [, , $fields] = $this->resolved($context, $state, $key, $memo, $tree);
+        [, , $fields] = $this->resolved($context, $state, $key, $input, $memo, $tree);
         $updated = array_values(array_filter($updated, static fn (string $path): bool => isset($fields[$path])));
         $hooked = 0;
         $collectionUpdated = false;
@@ -1406,7 +1430,7 @@ class Form extends Component
             unset($laterUpdates[$path]);
 
             // Resolve again only after a hook changed the values, as a hook may attach hooks to later paths.
-            foreach ($this->resolved($context, $state, $key, $memo)[2][$path] ?? [] as $field) {
+            foreach ($this->resolved($context, $state, $key, $input, $memo)[2][$path] ?? [] as $field) {
                 // A collection and its children can change together. Run its hook once during bubbling.
                 if ($field->isCollectionField() || $field->isHidden($context, $state) || $field->isDisabled($context, $state)) {
                     continue;
@@ -1415,7 +1439,13 @@ class Form extends Component
                 if ($field->component->getAfterStateUpdated() !== []) {
                     /** @var Field $component */
                     $component = $field->component;
-                    $old = isset($request['old'][$path]) ? $component->toBrowser($field->context($context, $state), $request['old'][$path]) : null;
+                    $old = $request['old'][$path] ?? null;
+
+                    if ($old !== null) {
+                        $component->validateBrowserState($path, $old);
+                        $old = $component->toBrowser($field->context($context, $state), $old);
+                    }
+
                     $here = $field->context($context, $state, true, $old);
                     $here->laterUpdates = $laterUpdates;
                     $component->callAfterStateUpdated($here);
@@ -1437,20 +1467,20 @@ class Form extends Component
 
             if (($validating || $settlesUpdates) && $hooked > 0) {
                 // A container hook can change both the values to validate and the action's availability.
-                $this->bubble($context, $state, $key, $updated, null, $memo, $bubbled, $request['component']);
+                $this->bubble($context, $state, $key, $input, $updated, null, $memo, $bubbled, $request['component']);
                 $pendingUpdates = [];
 
                 try {
-                    $settled = $this->settleWrites($context, $key, $state, $before, $initial, $restoreManual);
+                    $settled = $this->settleWrites($context, $key, $state, $before, $initial, $restoreManual, $input);
                 } catch (EditConflict) {
                     return ['result' => null, 'conflict' => ['fields' => [], 'reason' => 'structure']];
                 }
                 [$draft, $tree] = $settled;
-                [, , $fields] = $this->resolved($context, $draft, $key, $memo, $tree);
+                [, , $fields] = $this->resolved($context, $draft, $key, $input, $memo, $tree);
                 $state = $state instanceof HookState ? new HookState($draft->all(), $fields, $request['state']) : clone $draft;
             }
 
-            [, $methodTree] = $this->resolved($context, $state, $key, $memo);
+            [, $methodTree] = $this->resolved($context, $state, $key, $input, $memo);
             $entry = $this->methodOwner($methodTree, $context, $state, $key, $request['component']);
             $method = $entry?->component->getMethods()[$request['method']] ?? null;
 
@@ -1483,7 +1513,7 @@ class Form extends Component
                 $itemInput = $request['state'];
                 $validatedPaths = null;
                 $scopedFailure = null;
-                $settleValidation = function (string $scope) use ($context, $state, $key, $methodTree, $beforeMethod, &$initial, $restoreManual): void {
+                $settleValidation = function (string $scope) use ($context, $state, $key, $methodTree, $beforeMethod, &$initial, $restoreManual, $itemInput): void {
                     if ($state->all() === $beforeMethod->all()) {
                         return;
                     }
@@ -1494,7 +1524,7 @@ class Form extends Component
                         return;
                     }
 
-                    [$draft] = $this->settleWrites($context, $key, $state, $beforeMethod, $initial, $restoreManual, $scope, $methodTree);
+                    [$draft] = $this->settleWrites($context, $key, $state, $beforeMethod, $initial, $restoreManual, $itemInput, $scope, $methodTree);
                     $state->replaceWith($draft);
                 };
                 $componentMoves = null;
@@ -1611,7 +1641,7 @@ class Form extends Component
         }
 
         if ($pendingUpdates !== [] || $changedComponent !== null) {
-            $this->bubble($context, $state, $key, $pendingUpdates, $changedComponent, $memo, $bubbled);
+            $this->bubble($context, $state, $key, $input, $pendingUpdates, $changedComponent, $memo, $bubbled);
         }
 
         if (isset($componentSave['savedPaths']) && $context->request->attributes->get('filament.savedForm') === $key) {
@@ -1657,7 +1687,7 @@ class Form extends Component
             $convertUnchanged = $draftChanged && ($result instanceof Submission || ($entry?->component instanceof Action && $request['method'] === 'action'));
 
             try {
-                $settled = $this->settleWrites($context, $key, $state, $convertUnchanged ? null : $before, $initial, $restoreManual);
+                $settled = $this->settleWrites($context, $key, $state, $convertUnchanged ? null : $before, $initial, $restoreManual, $input);
             } catch (EditConflict) {
                 return ['result' => null, 'conflict' => ['fields' => [], 'reason' => 'structure']];
             }
@@ -1875,9 +1905,10 @@ class Form extends Component
 
     /**
      * @param  (Closure(FormState, HookState): FormState)|null  $restoreManual
+     * @param  array<string, mixed>  $input
      * @return array{FormState, Tree, array<string, true>, array<string, true>}
      */
-    private function settleWrites(Context $context, string $key, FormState $written, ?FormState $before, ?FormState &$initial, ?Closure $restoreManual, ?string $scope = null, ?Tree $methodTree = null): array
+    private function settleWrites(Context $context, string $key, FormState $written, ?FormState $before, ?FormState &$initial, ?Closure $restoreManual, array $input, ?string $scope = null, ?Tree $methodTree = null): array
     {
         // Keep writes separate from defaults: conversion can reveal fields or protect values that defaults read.
         $originals = [];
@@ -1891,6 +1922,7 @@ class Form extends Component
             }
 
             $tree = $this->tree($context, $state, $key);
+            $this->validateBrowserState($tree, $state, $input);
             $locked = array_fill_keys($this->lockedPaths($tree, $context, $state), true);
             $converted = false;
             $seen = [];
@@ -1968,17 +2000,18 @@ class Form extends Component
     }
 
     /**
+     * @param  array<string, mixed>  $input
      * @param  list<string>  $updated
      * @param  array{array<array-key, mixed>, Tree, array<string, list<ResolvedComponent>>} | null  $memo
      * @param  array<string, true>  $ran
      */
-    protected function bubble(Context $context, FormState $state, string $key, array $updated, ?ResolvedComponent $changedComponent, ?array &$memo, array &$ran, ?string $pendingMethod = null): void
+    protected function bubble(Context $context, FormState $state, string $key, array $input, array $updated, ?ResolvedComponent $changedComponent, ?array &$memo, array &$ran, ?string $pendingMethod = null): void
     {
         $limit = null;
         $changed = false;
 
         for ($runs = 0; ; $runs++) {
-            [, $tree, $fields] = $this->resolved($context, $state, $key, $memo);
+            [, $tree, $fields] = $this->resolved($context, $state, $key, $input, $memo);
             $chains = [];
 
             foreach ($updated as $path) {

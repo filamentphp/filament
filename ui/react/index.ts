@@ -108,6 +108,7 @@ export type {
     TextEntryProps,
     TextInputFieldProps,
     TextareaFieldProps,
+    RichEditorFieldProps,
     CheckboxColumnProps,
     CheckboxFieldProps,
     ToggleFieldProps,

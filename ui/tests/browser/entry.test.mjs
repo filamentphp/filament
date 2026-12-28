@@ -1260,6 +1260,7 @@ test('entries show hints, helper text and an empty tooltip, and an action runs f
     await expect(summaryButton.locator('h2, ul')).toHaveCount(0)
     await expect(summary.getByRole('heading', { name: 'Launch' })).toBeVisible()
     await expect(summary.getByRole('listitem')).toHaveText(['Ship', 'Review'])
+    await expect(summary.getByRole('list')).toHaveCSS('list-style-type', 'disc')
     await summaryButton.focus()
     await expect(summaryButton).toHaveAccessibleDescription('Edit the summary')
     const summaryRun = page.waitForRequest(

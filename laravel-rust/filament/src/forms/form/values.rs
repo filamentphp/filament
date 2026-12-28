@@ -364,6 +364,12 @@ impl Form {
                 }
             }
 
+            // Defaults and visibility callbacks can render a sibling's raw value. Check
+            // the placed sources before any of them run, including the settled pass.
+            if let Some(Input::Flat(sent) | Input::State { sent, .. }) = input {
+                validate_browser_values(&tree, values, sent)?;
+            }
+
             if missing.is_empty() {
                 check_shared_items(&tree, context, key, total, form_max, browser).await?;
                 return Ok(tree);
@@ -1000,6 +1006,22 @@ impl Form {
 
         Ok(flat)
     }
+}
+
+/// A sibling's value or hook can replace the field at a path that still holds browser input.
+pub(super) fn validate_browser_values(
+    tree: &Tree,
+    values: &Map<String, Value>,
+    sent: &Map<String, Value>,
+) -> laravel::Result<()> {
+    for (_, field, path) in tree.fields() {
+        if let Some(value) = sent.get(path)
+            && get_path(values, path) == Some(value)
+        {
+            field.validate_browser_state(path, value)?;
+        }
+    }
+    Ok(())
 }
 
 async fn fill_value(

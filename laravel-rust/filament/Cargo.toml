@@ -50,7 +50,9 @@ pedantic = { level = "warn", priority = -1 }
 [dependencies]
 bigdecimal = "0.4"
 csv = { version = "1.4", optional = true }
+ego-tree = "0.11"
 fixed_decimal = "0.7"
+html5ever = "0.40.1"
 html5gum = "0.9"
 icu_casemap = "2.4"
 # The date name provider API can change between ICU4X minor releases.
@@ -71,7 +73,7 @@ laravel-http = { version = "=0.7.0", package = "laravel-rust-http", default-feat
 percent-encoding = "2"
 rust_xlsxwriter = { version = "0.107", features = ["constant_memory"], optional = true }
 serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["preserve_order"] }
+serde_json = { version = "1", features = ["preserve_order", "unbounded_depth"] }
 sha2 = "0.11"
 tempfile = { version = "3", optional = true }
 tokio = { version = "1", features = ["fs", "rt"], optional = true }

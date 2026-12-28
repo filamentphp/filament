@@ -215,6 +215,19 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
         self.browser_state(context, value)
     }
 
+    /// Fields sharing a state path must use the same browser format, even when hidden.
+    /// `None` is the ordinary format.
+    fn browser_state_format(&self) -> Option<&'static str> {
+        None
+    }
+
+    /// Rejects malformed browser input, including a hook's `old` value, before conversion.
+    /// Filled values and writes from application code need not use the browser format.
+    fn validate_browser_state(&self, path: &str, value: &Value) -> laravel::Result<()> {
+        let _ = (path, value);
+        Ok(())
+    }
+
     /// A value written by a hook or method, or a hook's `old` value, converted to the type the field's
     /// React component sends back, such as a number to the text a text input holds. Unchanged
     /// by default.

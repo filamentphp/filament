@@ -69,6 +69,12 @@ type Field interface {
 	// BrowserState converts edits and hooks' old values to the type the
 	// field's React component sends back. Unchanged by default.
 	BrowserState(ctx *Context, value any) (any, error)
+	// BrowserStateFormat identifies a specialized browser representation.
+	// Fields sharing a state path must use the same format, even when hidden.
+	BrowserStateFormat() string
+	// ValidateBrowserState rejects malformed browser input before conversion
+	// or update hooks. Server fills and writes aren't browser input.
+	ValidateBrowserState(path string, value any) error
 	// SubmittedState converts the cleaned value to the one additional
 	// validation rules receive. Unchanged by default. Handle unvalidated
 	// values too: Distinct also converts siblings when validating one item.
@@ -966,6 +972,12 @@ func (f *FieldBase[Self]) FilledState(ctx *Context, value any) (any, error) {
 
 // BrowserState returns value unchanged, as fields do by default.
 func (f *FieldBase[Self]) BrowserState(_ *Context, value any) (any, error) { return value, nil }
+
+// BrowserStateFormat returns an empty string for the default format.
+func (f *FieldBase[Self]) BrowserStateFormat() string { return "" }
+
+// ValidateBrowserState accepts all browser values by default.
+func (f *FieldBase[Self]) ValidateBrowserState(string, any) error { return nil }
 
 // SubmittedState returns value unchanged, as fields do by default.
 func (f *FieldBase[Self]) SubmittedState(_ *Context, value any) (any, error) { return value, nil }

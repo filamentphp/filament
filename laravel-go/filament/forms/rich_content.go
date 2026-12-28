@@ -1,0 +1,69 @@
+package forms
+
+import (
+	"slices"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+)
+
+var richLinkProtocols = []string{"http", "https", "mailto", "tel"}
+
+// RichContent shares storage and link settings between editors and renderers.
+type RichContent struct {
+	json      bool
+	protocols []string
+}
+
+// NewRichContent defaults to HTML and the supported link protocols.
+func NewRichContent() *RichContent {
+	return &RichContent{protocols: richLinkProtocols}
+}
+
+// JSON submits a TipTap document instead of HTML.
+func (c *RichContent) JSON(condition bool) *RichContent {
+	c.json = condition
+
+	return c
+}
+
+// IsJSON reports whether editors inherit JSON storage.
+func (c *RichContent) IsJSON() bool { return c.json }
+
+// LinkProtocols restricts links to a subset of http, https, mailto and tel.
+// Relative links remain available even with an empty list.
+func (c *RichContent) LinkProtocols(protocols []string) *RichContent {
+	c.protocols = []string{}
+	for _, protocol := range richLinkProtocols {
+		if slices.Contains(protocols, protocol) {
+			c.protocols = append(c.protocols, protocol)
+		}
+	}
+
+	return c
+}
+
+// AllowsLink reports whether a URL can be used in this content.
+func (c *RichContent) AllowsLink(url string) bool {
+	if url == "" || !utf8.ValidString(url) || strings.HasPrefix(url, "//") || strings.ContainsAny(url, " \\") || strings.IndexFunc(url, unicode.IsControl) >= 0 {
+		return false
+	}
+
+	end := strings.IndexAny(url, ":/?#")
+	if end < 0 || url[end] != ':' {
+		return true
+	}
+	protocol := url[:end]
+	for _, letter := range protocol {
+		if letter > unicode.MaxASCII {
+			return false
+		}
+	}
+
+	return slices.Contains(c.protocols, strings.ToLower(protocol))
+}
+
+// Renderer reads HTML or a decoded TipTap document using this configuration.
+func (c *RichContent) Renderer(value any) *RichContentRenderer {
+	return &RichContentRenderer{value: value, configuration: c}
+}

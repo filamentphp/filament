@@ -32,7 +32,7 @@ import { withTooltip } from './tooltip'
 import { useLocalization } from './translations'
 
 export const modalFieldSelector =
-    ':is(input:not([type="hidden"]), textarea, select, [role="combobox"], [role="radio"][tabindex="0"]):not(:disabled, [aria-disabled="true"], [aria-hidden="true"], [hidden] *)'
+    ':is(input:not([type="hidden"]), textarea, select, [role="combobox"], [role="radio"][tabindex="0"], [role="textbox"][contenteditable="true"], [data-fi-loading-control]):not(:disabled, [aria-disabled="true"], [aria-hidden="true"], [hidden] *)'
 
 /** Marks whether content sits above or below a slide-over's visible area, so its header and footer show a divider only while content scrolls beneath them. */
 function trackScrolledContent(element: HTMLElement | null) {
