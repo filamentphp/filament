@@ -4,11 +4,13 @@ use Filament\Actions\Action;
 use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
+use Filament\Schemas\Components\Utilities\Get;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Enums\FiltersResetActionPosition;
 use Filament\Tables\Filters\BaseFilter;
 use Filament\Tables\Filters\Concerns\HasSchema;
 use Filament\Tables\Filters\Filter;
+use Filament\Tables\Table;
 use Filament\Tests\Fixtures\Livewire\PostsTable;
 use Filament\Tests\Fixtures\Livewire\PostsTableWithCustomFiltersApplyAction;
 use Filament\Tests\Fixtures\Livewire\PostsTableWithCustomFiltersRemoveAllAction;
@@ -157,6 +159,49 @@ describe('filtering and resetting records', function (): void {
             ->assertCanNotSeeTableRecords($unpublishedPosts)
             ->removeTableFilter('is_published')
             ->assertCanSeeTableRecords($posts);
+    });
+
+    it('removes a filter without applying or discarding pending changes to another filter', function (): void {
+        $publishedPost = Post::factory()->create(['is_published' => true]);
+        $draftPost = Post::factory()->create(['author_id' => $publishedPost->author_id, 'is_published' => false]);
+        $otherAuthorPost = Post::factory()->create(['is_published' => false]);
+
+        livewire(PostsTable::class)
+            ->filterTable('author', $publishedPost->author_id)
+            ->filterTable('is_published')
+            ->set('tableDeferredFilters.author.value', $otherAuthorPost->author_id)
+            ->assertCanSeeTableRecords([$publishedPost])
+            ->assertCanNotSeeTableRecords([$draftPost, $otherAuthorPost])
+            ->removeTableFilter('is_published')
+            ->assertCanSeeTableRecords([$publishedPost, $draftPost])
+            ->assertCanNotSeeTableRecords([$otherAuthorPost])
+            ->call('applyTableFilters')
+            ->assertCanSeeTableRecords([$otherAuthorPost])
+            ->assertCanNotSeeTableRecords([$publishedPost, $draftPost]);
+    });
+
+    it('removes only the indicated field when a pending change hides it', function (): void {
+        livewire(new class extends PostsTable
+        {
+            public function table(Table $table): Table
+            {
+                return $table->query(Post::query())->filters([
+                    Filter::make('published_at')
+                        ->form([
+                            Checkbox::make('all_years')->live(),
+                            TextInput::make('year')->hidden(static fn (Get $get): bool => $get('all_years')),
+                        ])
+                        ->indicateUsing(static fn (array $data): array => filled($data['year'] ?? null) ? ['year' => "Year: {$data['year']}"] : []),
+                ]);
+            }
+        })
+            ->filterTable('published_at', ['all_years' => false, 'year' => '2025'])
+            ->set('tableDeferredFilters.published_at.all_years', true)
+            ->assertSee('Year: 2025')
+            ->removeTableFilter('published_at', 'year')
+            ->assertDontSee('Year: 2025')
+            ->assertSet('tableFilters.published_at', ['all_years' => false, 'year' => null])
+            ->assertSet('tableDeferredFilters.published_at', ['all_years' => true, 'year' => null]);
     });
 
     it('can remove all table filters', function (): void {
