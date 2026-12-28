@@ -283,15 +283,13 @@ async fn records_respect_denied_named_sorts_and_the_inherited_allowlist() {
         )
         .lists([("limited", RecordList::new().sorts([]))]);
     let records = |_, options: ListOptions| async move {
-        let value = format!(
+        // Expose the applied order even when the caller cannot see the budget column.
+        let order = format!(
             "{}:{:?}",
             options.sort.as_deref().unwrap_or("key"),
             options.direction
         );
-        Ok(vec![Record::new(
-            "1".to_owned(),
-            [("budget", value.into())],
-        )])
+        Ok(vec![Record::new(order, [("budget", json!(30))])])
     };
     let page = Page::new("settings").content([
         projects.get_table().without_query().records(records),
@@ -326,11 +324,17 @@ async fn records_respect_denied_named_sorts_and_the_inherited_allowlist() {
                 json!({}),
             ))
         };
-        read(json!({}))
-            .await
+        let response = read(json!({})).await;
+        response
             .assert_ok()
-            .assert_json_path("result.columns.0.sortable", sortable)
-            .assert_json_path("result.records.0.cells.0.props.state", order);
+            .assert_json_path("result.records.0.key", order);
+        if id == 2 {
+            response
+                .assert_json_path("result.columns", json!([]))
+                .assert_json_path("result.records.0.cells", json!([]));
+        } else {
+            response.assert_json_path("result.columns.0.sortable", sortable);
+        }
         read(json!({"sort":"budget"}))
             .await
             .assert_status(if sortable { 200 } else { 422 });

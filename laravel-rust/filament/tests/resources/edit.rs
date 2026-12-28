@@ -10,6 +10,7 @@ use filament::tables::{Table, TextColumn};
 use filament::{Attributes, Context, Page, Panel, Subject};
 use laravel::Enum;
 use laravel::auth::Access;
+use laravel::db::{self, values};
 use laravel::testing::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -50,14 +51,18 @@ fn app(resource: Resource<Project, User>, edit: &EditAction<Project>) -> Applica
     table_app(Panel::new("studio").resources([resource.pages([("view", page)])]))
 }
 
-async fn project(name: &str) -> laravel::Result<Project> {
-    Project::create()
-        .name(name)
-        .status("draft")
-        .organization_id(7)
-        .active(true)
-        .budget(20)
-        .await
+async fn project(id: u64, name: &str) -> laravel::Result<Project> {
+    db::table("projects")
+        .insert(values! {
+            id: id,
+            name: name,
+            status: "draft",
+            organization_id: 7,
+            active: true,
+            budget: 20,
+        })
+        .await?;
+    Project::find_or_fail(id).await
 }
 
 fn open() -> Value {
@@ -152,7 +157,7 @@ async fn record_actions_check_the_resource_before_filling_a_query_row_modal() {
             .pages([Page::new("settings").content([table])]),
     );
     app.scope(async || {
-        let mut record = project("Atlas").await?;
+        let mut record = project(1, "Atlas").await?;
         let requests = ["edit", "view"].map(|action| {
             let mut request = open();
             request["component"] = json!(common::record_action_component("table", "1", action));
@@ -203,7 +208,7 @@ async fn editing_the_page_record_rechecks_access_and_confirms_only_committed_sav
     let user = editor();
     app.scope(async || {
         let mut stored = &fixture["initial"];
-        project(stored.as_str().unwrap()).await?;
+        project(1, stored.as_str().unwrap()).await?;
         let page = app
             .get(PAGE)
             .acting_as(&user)
@@ -298,7 +303,7 @@ async fn a_page_form_refills_only_attributes_still_visible_after_saving() {
     let page = Page::route("/{record}").content([edit.get_form(&projects).unwrap()]);
     let app = table_app(Panel::new("studio").resources([projects.pages([("view", page)])]));
     app.scope(async || {
-        project("Private").await?;
+        project(1, "Private").await?;
         let page = app
             .get(PAGE)
             .acting_as(&editor())
@@ -334,7 +339,7 @@ async fn a_committed_edit_can_leave_the_record_read_only() {
         &edit,
     );
     app.scope(async || {
-        project("Atlas").await?;
+        project(1, "Atlas").await?;
         let request = save(&prepare(&app, PAGE).await, json!({"name":"Locked"}));
         let body = app
             .post(PAGE)
@@ -381,8 +386,8 @@ async fn a_bound_subject_supplies_only_the_key_and_the_owner_heading_is_fresh_on
     let page = Page::route("/{record}").content([button]);
     let app = table_app(Panel::new("studio").resources([projects.pages([("view", page)])]));
     app.scope(async || {
-        project("Page").await?;
-        let mut other = project("Atlas").await?;
+        project(1, "Page").await?;
+        let mut other = project(2, "Atlas").await?;
         let content = prepare(&app, PAGE).await;
         assert_eq!(content["heading"], "Rename Atlas");
         assert_eq!(content["schema"][0]["props"]["state"]["name"], "Atlas");
@@ -418,7 +423,7 @@ async fn preparing_does_not_replace_fixed_or_browser_headings() {
     ] {
         let app = app(projects(), &EditAction::new().modal(modal));
         app.scope(async || {
-            project("Atlas").await?;
+            project(1, "Atlas").await?;
             assert!(prepare(&app, PAGE).await.get("heading").is_none());
             Ok::<_, laravel::Error>(())
         })
@@ -476,7 +481,7 @@ async fn fill_gets_mapped_data_and_custom_feedback_gets_the_saved_record() {
         });
     let app = app(projects(), &edit);
     app.scope(async || {
-        project("Atlas").await?;
+        project(1, "Atlas").await?;
         let content = prepare(&app, PAGE).await;
         assert_eq!(
             content["schema"][0]["props"]["state"]["name"],
@@ -520,7 +525,7 @@ async fn the_schema_can_read_beyond_the_table_but_not_hidden_or_restricted_colum
         }
         let app = app(resource, &edit);
         app.scope(async || {
-            let mut atlas = project("Atlas").await?;
+            let mut atlas = project(1, "Atlas").await?;
             let content = prepare(&app, PAGE).await;
             let state = &content["schema"][0]["props"]["state"];
             assert_eq!(state["status"], "draft");
@@ -570,7 +575,7 @@ async fn a_registered_edit_wizard_fills_steps_and_protects_against_conflicts() {
         .start_on_step(2);
     let app = app(projects(), &edit);
     app.scope(async || {
-        let mut atlas = project("Atlas").await?;
+        let mut atlas = project(1, "Atlas").await?;
         let content = prepare(&app, PAGE).await;
         let form = &content["schema"][0];
         assert_eq!(form["schema"][0]["props"]["startStep"], 2);
@@ -595,8 +600,8 @@ async fn a_registered_edit_wizard_fills_steps_and_protects_against_conflicts() {
 async fn only_a_matching_baseline_and_an_explicit_resolution_allow_overwriting_a_change() {
     let app = app(projects(), &EditAction::new());
     app.scope(async || {
-        let mut atlas = project("Atlas").await?;
-        project("Beacon").await?;
+        let mut atlas = project(1, "Atlas").await?;
+        project(2, "Beacon").await?;
         let content = prepare(&app, PAGE).await;
         let mut request = save(&content, json!({"name":"Draft"}));
         let mut missing = request.clone();
@@ -650,7 +655,7 @@ async fn overriding_the_fill_keeps_conflict_protection_and_cancel_does_not_save(
         .before(|context| async move { Err(context.cancel()) });
     let app = app(projects(), &edit);
     app.scope(async || {
-        project("Atlas").await?;
+        project(1, "Atlas").await?;
         let content = prepare(&app, PAGE).await;
         assert_eq!(content["schema"][0]["props"]["state"]["name"], "Suggestion");
         let request = save(&content, json!({"name":"Unsaved"}));
@@ -686,7 +691,7 @@ async fn direct_edits_require_registration_and_validate_only_the_schema_on_a_loc
             .pages([Page::new("update").content([direct])]),
     );
     app.scope(async || {
-        project("Atlas").await?;
+        project(1, "Atlas").await?;
         let send = |name: &str| {
             common::call(
                 "direct",

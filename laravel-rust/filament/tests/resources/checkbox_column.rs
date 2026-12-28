@@ -108,11 +108,12 @@ async fn edits_recheck_the_resource_and_attribute_and_refresh_actions_on_the_sav
                 .await
         })
         .await?;
+    let key = project.id.to_string();
     let edit = |user: &User, input: bool| {
         app.post(common::PAGE).acting_as(user).json(common::call(
             "projects",
             "updateTableColumnState",
-            json!({"key":"1", "column":"active", "input":input}),
+            json!({"key":key, "column":"active", "input":input}),
             json!({}),
         ))
     };
@@ -165,7 +166,7 @@ async fn edits_recheck_the_resource_and_attribute_and_refresh_actions_on_the_sav
             true
         );
         assert_eq!(*events.lock().unwrap(), [(false, true), (true, true)]);
-        assert!(Project::find_or_fail(1).await?.active);
+        assert!(Project::find_or_fail(project.id).await?.active);
         Ok(())
     })
     .await
