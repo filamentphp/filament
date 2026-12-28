@@ -67,6 +67,7 @@ beforeEach(function (): void {
         ->actions([EditAction::make()]);
 });
 
+/** @return array{component: string, method: string, arguments: array{surface: string}} */
 function openProject(): array
 {
     return ['component' => 'edit', 'method' => 'prepareSurface', 'arguments' => ['surface' => 'modal']];

@@ -184,6 +184,7 @@ it('shares the resource form with a page and a dialog without serializing the sa
     expect(Project::pluck('status', 'name')->all())->toBe(['Dialog' => 'secret', 'Page' => 'secret']);
 });
 
+/** @return array<string, mixed> */
 function submitProject(string $name, bool $another = false): array
 {
     return [

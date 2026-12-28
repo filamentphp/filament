@@ -70,6 +70,7 @@ enum CountryAttribute: string implements HasAttribute
     }
 }
 
+/** @return array<string, mixed> */
 function fixture(): array
 {
     return json_decode(file_get_contents(__DIR__ . '/../../../conformance/data-requests.json'), true, flags: JSON_THROW_ON_ERROR);
