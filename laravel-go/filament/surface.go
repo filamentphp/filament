@@ -145,6 +145,11 @@ func (m *modalSettings) resolve(schema *Schema, owner *Context, mode resolveMode
 			form = button.saveForm("form", owner, &m.schema)
 		} else {
 			form = NewForm("form").Schema(schema).FillUsing(fillUsing)
+			if m.actionSubject != nil && owner != nil {
+				subject := *m.actionSubject
+				subject.resolve = func(*Context) (any, error) { return owner.subjectInstance(), nil }
+				form.Subject(&subject)
+			}
 		}
 		body = NewSchema(form.SubmitAction(false))
 	}

@@ -1,3 +1,5 @@
+mod record_select;
+
 use std::any::{Any, TypeId};
 use std::collections::HashSet;
 use std::fmt;
@@ -19,6 +21,7 @@ use super::{
 use crate::persistence::{ModelPersistence, model::ActionForm};
 use crate::props::default_label;
 use crate::resources::{AttributeName, attribute_value};
+pub(crate) use record_select::RecordSelect;
 
 impl From<&str> for Prop<AttributeName<String>> {
     fn from(name: &str) -> Self {
@@ -73,6 +76,7 @@ type Manage = fn(
 #[derive(Clone, Default)]
 pub(super) struct Settings {
     binding: Option<Binding>,
+    change: Option<record_select::Change>,
     authorize: Option<Callback>,
     label: Option<Callback>,
     modify: Option<Callback>,
@@ -315,7 +319,9 @@ impl Select {
                 Arc::new(move |context, values| source.fetch(&context, Request::Selected(values)))
             });
         }
-        self.field.association = Some(association);
+        if self.relationship.change.is_none() {
+            self.field.association = Some(association);
+        }
     }
 }
 
@@ -459,6 +465,9 @@ impl Association {
         }
         if !(binding.check)(&options.settings) {
             problems.push("relationship callbacks must use the related model".to_owned());
+        }
+        if options.settings.change.is_some() {
+            return problems;
         }
         if binding.foreign.is_none() && binding.sync.is_none()
             || options
@@ -674,6 +683,17 @@ fn within_choices<N: Model>(query: Builder<N>) -> Builder<N> {
         .filter(key.expr().is_in(choices))
 }
 
+fn selected_keys<N: Model>(values: Vec<String>) -> Vec<N::Key> {
+    values
+        .into_iter()
+        .filter_map(|text| {
+            serde_json::from_value(Value::String(text.clone()))
+                .or_else(|_| serde_json::from_str(&text))
+                .ok()
+        })
+        .collect()
+}
+
 async fn fetch<M: Model, N: Model, R>(
     association: Association,
     context: Context,
@@ -687,6 +707,11 @@ where
     let settings = &options.settings;
     if let Some(problem) = association.problems().first() {
         return Err(laravel::Error::msg(problem.clone()));
+    }
+    if let Some(change) = &settings.change {
+        return change
+            .options(&association, &context, relation.__relation(), request)
+            .await;
     }
     if context.subject_type() != Some(TypeId::of::<M>())
         || options.multiple.resolve(&context).await? != options.binding.sync.is_some()
@@ -745,14 +770,7 @@ where
     let linked = matches!(request, Request::Linked);
     match request {
         Request::Selected(values) => {
-            let keys: Vec<N::Key> = values
-                .into_iter()
-                .filter_map(|text| {
-                    serde_json::from_value(Value::String(text.clone()))
-                        .or_else(|_| serde_json::from_str(&text))
-                        .ok()
-                })
-                .collect();
+            let keys = selected_keys::<N>(values);
             if keys.is_empty() {
                 return Ok(Vec::new());
             }

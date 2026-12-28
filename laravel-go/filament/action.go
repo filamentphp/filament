@@ -846,6 +846,9 @@ func (a *ActionBase[Self]) configuredSurfaces() (surfaceSet, error) {
 					return nil, err
 				}
 			} else {
+				if a.resourceAction != nil && a.resourceAction.picker != nil {
+					a.resourceAction.configureRelationshipModal(&modal, a.color)
+				}
 				modal.apply = func(ctx *Context, data *FormState, _ any) (any, error) {
 					return a.execute(ctx, data.All())
 				}

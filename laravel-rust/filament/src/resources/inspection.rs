@@ -422,6 +422,9 @@ impl<M: Model, A: 'static> Resource<M, A> {
             ResourceAbility::Edit => {
                 decided("authorize_edit_using() callback", self.edit.is_some(), None).await
             }
+            ResourceAbility::Relationship => {
+                unknown("The parent view policy and authorize_option_using() check each selection.")
+            }
             ResourceAbility::Delete => {
                 decided(
                     "authorize_delete_using() callback",

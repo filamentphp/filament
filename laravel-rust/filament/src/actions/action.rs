@@ -523,6 +523,7 @@ pub(crate) enum ResourceAbility {
     Edit,
     View,
     Delete,
+    Relationship,
 }
 
 #[derive(Clone, Default)]
@@ -2034,6 +2035,16 @@ impl Action {
             let form = {
                 let mut form = form;
                 form.action_persistence = self.form_persistence.take();
+                if let Some(defaults) = &self.prebuilt {
+                    if let Some(subject) = &defaults.form_subject {
+                        form = form.subject(subject.clone());
+                    }
+                    if defaults.primary_submit_for_gray_trigger
+                        && self.color.as_ref().and_then(Prop::value) == Some(&Color::Gray)
+                    {
+                        modal.default_submit_color = Some(Color::Primary);
+                    }
+                }
                 form
             };
             let form = form.submit_action(false);

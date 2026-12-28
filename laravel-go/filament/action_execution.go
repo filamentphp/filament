@@ -413,6 +413,9 @@ func (a *ActionBase[Self]) process(ctx *Context, handler Method, arguments map[s
 			return nil, err
 		}
 	}
+	if check, ok := result.(checkRelationshipOwnership); ok {
+		return nil, check()
+	}
 
 	return result, nil
 }

@@ -66,6 +66,8 @@ class Modal extends Surface
 
     protected ?string $defaultSubmitActionLabel = null;
 
+    protected ?string $defaultSubmitActionColor = null;
+
     /** @var string | Expression<string> | Closure(mixed ...): string | null */
     protected string | Expression | Closure | null $cancelActionLabel = null;
 
@@ -205,11 +207,14 @@ class Modal extends Surface
     /** @internal */
     public function withDefaultExtraFooterAction(Action $action): static
     {
-        $modal = clone $this;
+        return $this->extraFooterActions === [] ? $this->withExtraFooterAction($action) : clone $this;
+    }
 
-        if ($modal->extraFooterActions === []) {
-            $modal->extraFooterActions[] = $action;
-        }
+    /** @internal */
+    public function withExtraFooterAction(Action $action): static
+    {
+        $modal = clone $this;
+        $modal->extraFooterActions[] = $action;
 
         return $modal;
     }
@@ -238,7 +243,7 @@ class Modal extends Surface
 
         $cancel = Action::make('cancel')->close()->modalLabel('cancel', $this->defaultCancelLabel())->configureFooterAction($this->cancelAction);
         $submit = $this->hasOperation || $this->applyForm !== null
-            ? Action::make('submit')->submit()->modalLabel('submit', $this->defaultSubmitLabel())->configureFooterAction($this->submitAction)
+            ? Action::make('submit')->submit()->modalLabel('submit', $this->defaultSubmitLabel())->color($this->defaultSubmitActionColor)->configureFooterAction($this->submitAction)
             : null;
 
         return Schema::make()->components([
@@ -267,6 +272,15 @@ class Modal extends Surface
     {
         $modal = clone $this;
         $modal->heading ??= $heading;
+
+        return $modal;
+    }
+
+    /** @internal */
+    public function withDefaultSubmitActionColor(string $color): static
+    {
+        $modal = clone $this;
+        $modal->defaultSubmitActionColor = $color;
 
         return $modal;
     }
@@ -336,14 +350,9 @@ class Modal extends Surface
             throw new LogicException('Configure the form on the action or the modal, not both.');
         }
 
-        $modal = clone $this;
+        $modal = $another === null ? clone $this : $this->withExtraFooterAction($another);
         $modal->isLazy ??= true;
         $modal->submitActionLabel ??= $label;
-
-        if ($another !== null) {
-            $modal->extraFooterActions[] = $another;
-        }
-
         $modal->submitForm = $form;
         $modal->fillAction($fill);
 
@@ -398,7 +407,7 @@ class Modal extends Surface
         $form = $this->submitForm === null ? Form::make('form')->schema($schema)->submitAction(false) : clone $this->submitForm;
         $fill = $this->fillActionForm;
 
-        if ($this->submitForm !== null && $context !== null && $owner instanceof ResourceAction && $owner->requiresExistingRecord()) {
+        if ($context !== null && $owner instanceof ResourceAction && $owner->requiresExistingRecord()) {
             $form->subject($context->getSubject() ?? abort(404));
         }
 

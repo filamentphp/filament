@@ -90,6 +90,8 @@ The [view action case](view-action.json) opens a stale project, checks the curre
 
 The [delete action cases](delete-action.json) check the confirmation dialog, the current tenant's list URL and the remaining projects after each deletion.
 
+The [relationship action cases](relationship-actions.json) page through eligible members, reject a visible member who cannot be linked, and check that an invalid selection leaves the whole batch unchanged. Unlinking a stale selection reports that the record is no longer related.
+
 The [background action cases](accepted-actions.json) distinguish acceptance from the result reported by a native queue worker. Check the pending receipt before running the job, then check the outcome and permitted data without repeating the action. Revoking access must prevent later reads.
 
 The [bulk action cases](bulk-actions.json) select open projects across two-row pages by key or by exclusion. For the mixed run, project 3 leaves the filter and 9 enters it after selection. The handler denies 4, writes then reports a confirmed failure for 5 and loses an external response for 7. Continue after failure but stop on uncertainty. Check the committed writes as well as each result.

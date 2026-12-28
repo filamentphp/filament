@@ -119,7 +119,7 @@ abstract class ResourceAction extends Action
         }, $this)->resolve($context, $address);
     }
 
-    protected function recordTitle(Context $context): string
+    protected function getRecordTitle(Context $context): string
     {
         $resource = $this->resource();
         $record = $context->getSubject();

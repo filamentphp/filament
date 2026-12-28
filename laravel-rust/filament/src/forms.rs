@@ -896,6 +896,8 @@ pub use rule_shortcut::RuleShortcut;
 pub use rule_shortcut::{DatabaseRuleSettings, ModifyQuery, ModifyRule};
 #[cfg(feature = "database")]
 pub use select::Association;
+#[cfg(feature = "database")]
+pub(crate) use select::RecordSelect;
 pub use select::{
     Select, SelectActionCustomizer, SelectDefault, SelectOption, SelectOptionLabel,
     SelectOptionPage, SelectOptions, SelectSearch,

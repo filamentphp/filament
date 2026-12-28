@@ -1311,6 +1311,13 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 	request.saved = err == nil && saving && editing(ctx) == nil
 	if err == nil && surface != nil && surface.applying {
 		surface.owner.actionFields = declared
+		if surface.modal.actionSubject != nil {
+			surface.owner.State = values
+			mount := make(map[string]any, len(surface.owner.mount)+1)
+			maps.Copy(mount, surface.owner.mount)
+			mount["another"] = request.Arguments["another"]
+			surface.owner.mount = mount
+		}
 		result, err = surface.modal.apply(surface.owner, values, result)
 		if err != nil {
 			if request.saved {

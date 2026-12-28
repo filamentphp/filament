@@ -5,10 +5,10 @@ use laravel::OrAbort;
 use laravel::auth::{Access, Authenticatable};
 use laravel::model::Model;
 
-use super::Action;
 use super::approval::ApprovalBinding;
 use super::handle::RecordBinding;
 use super::view_action::ViewForm;
+use super::{Action, HandlerKind, ResourceAbility};
 use crate::context::ActionStop;
 use crate::forms::BoxFuture;
 use crate::props::Prop;
@@ -25,8 +25,10 @@ pub(super) struct Prebuilt {
     subject: Option<Subject>,
     refresh_subject: bool,
     pub(super) view: Option<ViewForm>,
+    pub(super) form_subject: Option<Subject>,
     pub(super) modal: Option<Modal>,
     pub(super) heading: Option<Prop<String>>,
+    pub(super) primary_submit_for_gray_trigger: bool,
     pub(super) redirect: Option<Prop<Option<String>>>,
     failure: &'static str,
 }
@@ -97,7 +99,15 @@ impl Prebuilt {
         let method = method.into();
         let locked = definition.requires_record_lock;
         let existing = locked || method.is_none();
-        let refresh_subject = method.is_none() || definition.is_edit();
+        let refresh_subject = method.is_none()
+            || definition.is_edit()
+            || matches!(
+                definition.handler_kind,
+                Some(
+                    HandlerKind::BuiltIn(_, ResourceAbility::Relationship)
+                        | HandlerKind::Using(ResourceAbility::Relationship)
+                )
+            );
         let mut action = match method {
             Some(method) => definition.bind(method, |_| true),
             None => definition.registered_placement(),
@@ -166,8 +176,10 @@ impl Prebuilt {
             subject,
             refresh_subject,
             view: None,
+            form_subject: None,
             modal: None,
             heading: None,
+            primary_submit_for_gray_trigger: false,
             redirect: None,
             failure,
         };

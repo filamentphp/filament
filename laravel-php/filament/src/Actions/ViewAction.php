@@ -75,7 +75,7 @@ class ViewAction extends ResourceAction
 
         $resource = $this->resource();
         $modal = $this->configuredModal()
-            ->withDefaultHeading(fn (Context $context): string => Localization::get('filament-actions::view.single.modal.heading', ['label' => $this->recordTitle($context)]))
+            ->withDefaultHeading(fn (Context $context): string => Localization::get('filament-actions::view.single.modal.heading', ['label' => $this->getRecordTitle($context)]))
             ->withActionSchema($this->details(...), null, null)
             ->lazy();
 

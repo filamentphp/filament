@@ -5,9 +5,13 @@ use std::fmt;
 use std::sync::Weak;
 use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 
+#[cfg(feature = "database")]
+use laravel::auth::Authenticatable;
 use laravel::http::Request;
 #[cfg(feature = "database")]
 use laravel_core::context::{Context as LaravelContext, Internals, RequestState};
+#[cfg(feature = "database")]
+use laravel_http::auth::{AuthCache, RequestUser};
 use serde_json::{Map, Value, json};
 
 use crate::Panel;
@@ -16,6 +20,8 @@ use crate::actions::Pending;
 use crate::forms::{CallbackFuture, FormState, WritingForm, get_path, item_keys, relative};
 use crate::infolists::EntryScope;
 use crate::panel::Settings;
+#[cfg(feature = "database")]
+use crate::panel::tenancy::Verified;
 use crate::persistence::edit::EditSnapshot;
 use crate::schemas::Trigger;
 use crate::subject::{Replacement, Scope};
@@ -319,6 +325,29 @@ impl Context {
         )]
         let request = Request::from_http(Default::default());
         Self::detached(Arc::new(request), Arc::clone(&DEFAULT_PANEL))
+    }
+
+    #[cfg(feature = "database")]
+    pub(crate) async fn for_caller<A: Authenticatable>(access: &A) -> laravel::Result<Self> {
+        // Keep the verified tenant, but never inherit another caller's cached identity.
+        #[expect(
+            clippy::default_trait_access,
+            reason = "Laravel doesn't re-export the underlying HTTP request type"
+        )]
+        let mut request = Request::from_http(Default::default());
+        request.extensions_mut().insert(AuthCache::default());
+        RequestUser::insert(request.extensions_mut(), access.clone());
+        let panel = if let Some(tenant) = Verified::current() {
+            if !(tenant.allows)(access, &*tenant.model).await? {
+                return Err(laravel::abort(403));
+            }
+            let panel = Arc::clone(&tenant.panel);
+            request.extensions_mut().insert(tenant);
+            panel
+        } else {
+            Self::current().panel
+        };
+        Ok(Self::detached(Arc::new(request), panel))
     }
 
     fn detached(request: Arc<Request>, panel: Arc<Settings>) -> Self {

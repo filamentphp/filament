@@ -24,6 +24,7 @@ import (
 
 type relationshipOptions struct {
 	association     *filament.Association
+	picker          *fields.RecordSelect
 	bindOption      func(*filament.Action, string)
 	canEdit         func(*filament.Context, string) (bool, error)
 	customLabels    bool
@@ -40,13 +41,14 @@ type relationshipOptions struct {
 }
 
 type optionLookup struct {
-	search *string
-	skip   int
-	limit  int
-	values []string
-	linked bool
-	lock   bool
-	record any
+	search   *string
+	skip     int
+	limit    int
+	values   []string
+	linked   bool
+	lock     bool
+	record   any
+	selected func(any, any, bool)
 }
 
 // Relationship uses the parent's belongs_to or belongs_to_many relationship
@@ -58,7 +60,7 @@ func (s *Select) Relationship[Parent, Related any, V string | func(*filament.Con
 	r := &s.relationship
 	r.title = filament.NewProp[string](title)
 	r.modify, r.ignoreRecord = nil, false
-	metadata, setupError := describeRelationship[Parent, Related](name)
+	metadata, setupError := describeRelationship[Parent, Related](name, r.picker)
 	if !s.hasMultiple {
 		s.multiple = filament.NewProp[bool](setupError == nil && metadata.foreignKey == "")
 	}
@@ -77,7 +79,7 @@ func (s *Select) Relationship[Parent, Related any, V string | func(*filament.Con
 				return errors.New("filament: the relationship modifier must use the related model")
 			}
 		}
-		if multiple, fixed := s.multiple.Value(); fixed && multiple != (metadata.foreignKey == "") {
+		if multiple, fixed := s.multiple.Value(); r.picker == nil && fixed && multiple != (metadata.foreignKey == "") {
 			return errors.New("filament: Multiple must match the relationship kind")
 		}
 
@@ -87,18 +89,25 @@ func (s *Select) Relationship[Parent, Related any, V string | func(*filament.Con
 		if err := r.validate(); err != nil {
 			return nil, err
 		}
-		multiple, err := s.multiple.Resolve(ctx)
-		if err != nil {
-			return nil, err
-		}
-		if multiple != (metadata.foreignKey == "") || ctx.SubjectType() != reflect.TypeFor[Parent]() {
-			return nil, errors.New("filament: the select's subject and Multiple setting must match the relationship")
+		if r.picker == nil {
+			multiple, err := s.multiple.Resolve(ctx)
+			if err != nil {
+				return nil, err
+			}
+			if multiple != (metadata.foreignKey == "") || ctx.SubjectType() != reflect.TypeFor[Parent]() {
+				return nil, errors.New("filament: the select's subject and Multiple setting must match the relationship")
+			}
 		}
 
 		return relationshipChoices[Parent, Related](ctx, r, metadata, lookup)
 	}
 	labels := func(ctx *filament.Context, values []string) ([]SelectOption, error) {
 		return load(ctx, optionLookup{values: values})
+	}
+	s.optionLabels, r.customLabels = labels, false
+	if r.picker != nil {
+		bindRecordSelect[Parent, Related](s, metadata, load)
+		return s.relationshipPages(load)
 	}
 	eligible := func(ctx *filament.Context, value string, lock bool) (*Related, error) {
 		var record Related
@@ -184,8 +193,11 @@ func (s *Select) Relationship[Parent, Related any, V string | func(*filament.Con
 			return pivot, err
 		},
 	}
-	s.optionLabels, r.customLabels = labels, false
 
+	return s.relationshipPages(load)
+}
+
+func (s *Select) relationshipPages(load func(*filament.Context, optionLookup) ([]SelectOption, error)) *Select {
 	return s.Options(func(ctx *filament.Context, search *string, page, perPage int) (SelectOptionPage, error) {
 		if search != nil && *search == "" {
 			search = nil
@@ -195,7 +207,7 @@ func (s *Select) Relationship[Parent, Related any, V string | func(*filament.Con
 			if err != nil {
 				return SelectOptionPage{}, err
 			}
-			preload, err := r.preload.Resolve(ctx)
+			preload, err := s.relationship.preload.Resolve(ctx)
 			if err != nil || searchable && !preload {
 				return SelectOptionPage{Options: []SelectOption{}}, err
 			}
@@ -406,12 +418,14 @@ var pivotColumn = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*$`)
 
 type optionRelationship struct {
 	name, foreignKey, parentColumn, relatedColumn, scope string
+	table                                                string
+	columns                                              []string
 	primaryKey                                           string
 	key                                                  db.Field
 	keyType                                              reflect.Type
 }
 
-func describeRelationship[Parent, Related any](name string) (optionRelationship, error) {
+func describeRelationship[Parent, Related any](name string, picker *fields.RecordSelect) (optionRelationship, error) {
 	parent, related := reflect.TypeFor[Parent](), reflect.TypeFor[Related]()
 	for _, field := range reflect.VisibleFields(parent) {
 		if db.ColumnName(field.Name) != name {
@@ -424,9 +438,20 @@ func describeRelationship[Parent, Related any](name string) (optionRelationship,
 			options[key] = value
 		}
 		metadata := optionRelationship{name: name, scope: options["scope"]}
+		if picker != nil {
+			expected := "has_many"
+			if picker.Verb == "attach" || picker.Verb == "detach" {
+				expected = "belongs_to_many"
+			}
+			if kind != expected {
+				return metadata, fmt.Errorf("filament: %s.%s must be a %s relationship", parent, name, expected)
+			}
+		}
 		switch {
 		case kind == "belongs_to" && field.Type == reflect.PointerTo(related):
 			metadata.foreignKey = cmp.Or(options["foreign_key"], name+"_id")
+		case picker != nil && kind == "has_many" && field.Type == reflect.SliceOf(related):
+			metadata.foreignKey = cmp.Or(options["foreign_key"], db.ColumnName(parent.Name())+"_id")
 		case kind == "belongs_to_many" && field.Type.Kind() == reflect.Slice:
 			element := field.Type.Elem()
 			if element != related {
@@ -440,6 +465,12 @@ func describeRelationship[Parent, Related any](name string) (optionRelationship,
 			}
 			metadata.parentColumn = cmp.Or(options["parent_column"], db.ColumnName(parent.Name())+"_id")
 			metadata.relatedColumn = cmp.Or(options["related_column"], db.ColumnName(related.Name())+"_id")
+			metadata.table = options["table"]
+			if metadata.table == "" {
+				names := []string{db.ColumnName(parent.Name()), db.ColumnName(related.Name())}
+				slices.Sort(names)
+				metadata.table = strings.Join(names, "_")
+			}
 		default:
 			return metadata, fmt.Errorf("filament: %s.%s must be a belongs_to or belongs_to_many relationship of %s", parent, name, related)
 		}
@@ -448,6 +479,7 @@ func describeRelationship[Parent, Related any](name string) (optionRelationship,
 			return metadata, err
 		}
 		for _, column := range db.Fields(related) {
+			metadata.columns = append(metadata.columns, column.Column)
 			if slices.Equal(column.Index, key.Index) {
 				metadata.primaryKey = column.Column
 			}
@@ -501,8 +533,43 @@ func relationshipChoices[Parent, Related any](ctx *filament.Context, settings *r
 	key := metadata.key.Column
 	// MySQL rejects LIMIT directly inside an IN subquery.
 	optionKeys := func(query *model.Builder[Related]) *db.Query {
+		// Keep the model's qualified projection: PostgreSQL requires DISTINCT to
+		// select every column the modifier or the picker orders by.
 		// tenantquery:allow db.TableSub: These keys only narrow the tenant-scoped query.
-		return db.TableSub(query.Select(key), "relationship_options").Select(key)
+		return db.TableSub(query.Select(metadata.columns...), "relationship_options").Select(key)
+	}
+	var pivots *model.Builder[Related]
+	if settings.picker != nil {
+		if parent == nil {
+			return nil, errors.New("filament: relationship actions require a saved parent")
+		}
+		duplicates, err := settings.picker.Duplicates.(filament.Prop[bool]).Resolve(ctx)
+		if err != nil {
+			return nil, err
+		}
+		linked, err := relationshipLinks[Related](ctx, parent, metadata)
+		if err != nil {
+			return nil, err
+		}
+		if lookup.lock {
+			linked = linked.LockForUpdate()
+		}
+		switch settings.picker.Verb {
+		case "detach", "dissociate":
+			metadata.scope = "" // The native query already includes any join-row restrictions.
+			if duplicates {
+				if lookup.values != nil {
+					ids := optionRelationship{keyType: reflect.TypeFor[int64]()}
+					linked = linked.WhereIn(metadata.table+".id", ids.selectors(lookup.values))
+				}
+				pivots = linked
+			}
+			base = base.WhereIn(key, optionKeys(linked))
+		default:
+			if !duplicates {
+				base = base.WhereNotIn(key, optionKeys(linked))
+			}
+		}
 	}
 	if metadata.scope != "" {
 		method := reflect.ValueOf(new(Related)).MethodByName(metadata.scope)
@@ -513,7 +580,15 @@ func relationshipChoices[Parent, Related any](ctx *filament.Context, settings *r
 		if !ok {
 			return nil, fmt.Errorf("filament: invalid relationship scope %s", metadata.scope)
 		}
-		base = base.WhereIn(key, optionKeys(base.Scope(scope)))
+		candidates := base
+		if settings.picker != nil && settings.picker.Verb == "attach" {
+			// A candidate has no join row yet. Evaluate the entire scope with NULL join
+			// columns, never with values borrowed from another link to the same record.
+			candidates = candidates.LeftJoinOn(metadata.table, func(join *db.Query) *db.Query {
+				return join.WhereRaw("1 = 0")
+			})
+		}
+		base = base.WhereIn(key, optionKeys(candidates.Scope(scope)))
 	}
 	if settings.ignoreRecord && parent != nil && reflect.TypeFor[Parent]() == reflect.TypeFor[Related]() {
 		base = base.WhereNe(key, metadata.key.Value(reflect.ValueOf(parent).Elem()).Interface())
@@ -569,7 +644,9 @@ func relationshipChoices[Parent, Related any](ctx *filament.Context, settings *r
 			// tenantquery:allow model.Related: Intersect this parent's native links with the tenant-scoped query above.
 			query = query.WhereIn(key, optionKeys(model.Related[Related](parent, metadata.name))).OrderBy(key)
 		} else {
-			query = query.WhereIn(key, metadata.selectors(lookup.values))
+			if pivots == nil {
+				query = query.WhereIn(key, metadata.selectors(lookup.values))
+			}
 			if lookup.lock {
 				query = query.LockForUpdate()
 			}
@@ -577,6 +654,12 @@ func relationshipChoices[Parent, Related any](ctx *filament.Context, settings *r
 	} else {
 		if searching {
 			columns := settings.columns
+			if settings.picker != nil && len(columns) == 0 {
+				columns, err = settings.picker.Columns.(filament.Prop[[]string]).Resolve(ctx)
+				if err != nil {
+					return nil, err
+				}
+			}
 			if len(columns) == 0 {
 				columns = []string{title}
 			}
@@ -622,17 +705,27 @@ func relationshipChoices[Parent, Related any](ctx *filament.Context, settings *r
 			if err != nil {
 				return nil, err
 			}
-			visible := map[any]bool{}
-			for _, value := range relationshipKeys(metadata, allowed) {
-				visible[value] = true
+			visible := map[any]Related{}
+			for _, record := range allowed {
+				visible[metadata.key.Value(reflect.ValueOf(record)).Interface()] = record
 			}
 			filtered := records[:0]
 			for _, record := range records {
-				if visible[metadata.key.Value(reflect.ValueOf(record)).Interface()] {
+				if actual, ok := visible[metadata.key.Value(reflect.ValueOf(record)).Interface()]; ok {
+					if settings.picker != nil {
+						record = actual
+					}
 					filtered = append(filtered, record)
 				}
 			}
 			records = filtered
+		}
+		var ids map[string][]int64
+		if pivots != nil {
+			ids, err = pivotIDs(ctx, pivots, metadata, records)
+			if err != nil {
+				return nil, err
+			}
 		}
 		for _, record := range records {
 			value := metadata.key.Value(reflect.ValueOf(record))
@@ -654,8 +747,12 @@ func relationshipChoices[Parent, Related any](ctx *filament.Context, settings *r
 
 				return nil, err
 			}
-			if lookup.skip > 0 {
-				lookup.skip--
+			count := 1
+			if pivots != nil {
+				count = len(ids[text])
+			}
+			if lookup.skip >= count {
+				lookup.skip -= count
 				continue
 			}
 			var option SelectOption
@@ -669,10 +766,23 @@ func relationshipChoices[Parent, Related any](ctx *filament.Context, settings *r
 					option.Label = fmt.Sprint(attribute.Interface())
 				}
 			}
-			fields.SetOptionKey(&option, text, value.Interface())
-			options = append(options, option)
-			if len(options) == lookup.limit {
-				return options, nil
+			start := lookup.skip
+			lookup.skip = 0
+			for index := start; index < count; index++ {
+				choice := option
+				if pivots != nil {
+					id := ids[text][index]
+					choice = NewSelectOption(id, option.Label+" #"+strconv.FormatInt(id, 10))
+				} else {
+					fields.SetOptionKey(&choice, text, value.Interface())
+				}
+				if lookup.selected != nil {
+					lookup.selected(choice.Key(), &record, pivots != nil)
+				}
+				options = append(options, choice)
+				if len(options) == lookup.limit {
+					return options, nil
+				}
 			}
 		}
 	}

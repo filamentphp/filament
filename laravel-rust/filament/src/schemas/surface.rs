@@ -161,11 +161,18 @@ impl Surfaces {
                     if key.is_some_and(|key| key != surface.key.as_deref().unwrap_or(name)) {
                         return Err(laravel::abort(404));
                     }
-                    let mount = match arguments.remove("mount") {
+                    let mut mount = match arguments.remove("mount") {
                         None => Map::new(),
                         Some(Value::Object(mount)) => mount,
                         _ => return Err(invalid_arguments()),
                     };
+                    if surface.submit_another
+                        && arguments
+                            .get("request")
+                            .is_some_and(|request| request["arguments"]["another"] == true)
+                    {
+                        mount.insert("another".to_owned(), true.into());
+                    }
                     let owner = context.with_arguments(mount);
                     if prepare {
                         let mut content =
@@ -213,6 +220,7 @@ pub(crate) struct Surface {
     pub(crate) lazy: Option<bool>,
     pub(crate) close: bool,
     pub(crate) discard: bool,
+    pub(crate) submit_another: bool,
     pub(crate) apply: Option<(String, Method)>,
     pub(crate) fill: BTreeMap<String, BTreeMap<String, Operand>>,
 }
@@ -460,6 +468,7 @@ impl Default for Surface {
             lazy: None,
             close: true,
             discard: false,
+            submit_another: false,
             apply: None,
             fill: BTreeMap::new(),
         }

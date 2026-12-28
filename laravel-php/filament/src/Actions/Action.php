@@ -714,7 +714,14 @@ class Action extends ActionTrigger
         }
 
         try {
-            $map = static fn (Action $action, Model $record): mixed => $api->validateInput($context, $action, $record, $action->actionSchema, $input);
+            $map = static function (Action $action, Model $record) use ($api, $context, $input): mixed {
+                // Input validation can disclose the record's relationships.
+                if ($action instanceof ResourceAction) {
+                    $action->authorizeRun($record);
+                }
+
+                return $api->validateInput($context, $action, $record, $action->actionSchema, $input);
+            };
             $run = static function (Action $action, mixed $data) use ($key, $receipt, &$started): mixed {
                 $started = true;
 

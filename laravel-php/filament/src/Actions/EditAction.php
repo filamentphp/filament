@@ -108,7 +108,7 @@ class EditAction extends ResourceAction
     protected function resolveSurfaces(): array
     {
         $form = $this->makeForm('form')->submitAction(false);
-        $modal = $this->configuredModal()->withDefaultHeading(fn (Context $context): string => Localization::get('filament-actions::edit.single.modal.heading', ['label' => $this->recordTitle($context)]));
+        $modal = $this->configuredModal()->withDefaultHeading(fn (Context $context): string => Localization::get('filament-actions::edit.single.modal.heading', ['label' => $this->getRecordTitle($context)]));
 
         $bindings = is_array($this->fillForm) ? array_filter($this->fillForm, static fn (mixed $value): bool => $value instanceof Operand) : null;
 

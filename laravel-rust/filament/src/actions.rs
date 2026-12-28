@@ -22,6 +22,8 @@ mod handle;
 #[cfg(feature = "database")]
 mod receipts;
 #[cfg(feature = "database")]
+mod relationship_action;
+#[cfg(feature = "database")]
 mod resource_action;
 #[cfg(feature = "database")]
 mod reviewer;
@@ -69,6 +71,11 @@ pub(crate) use receipts::Pending;
 pub(crate) use receipts::REQUEST_ID_PATTERN;
 #[cfg(feature = "database")]
 pub use receipts::{ActionReceipt, ActionReceiptIdentity, ActionReceipts, ResultContext};
+#[cfg(feature = "database")]
+pub use relationship_action::{
+    AssociateAction, AttachAction, DetachAction, DissociateAction, RecordSelectSearchColumns,
+    RecordTitle,
+};
 #[cfg(feature = "database")]
 pub(crate) use save_record::ActionForm;
 #[cfg(feature = "database")]

@@ -31,6 +31,8 @@ use actions::OptionActions;
 pub use actions::SelectActionCustomizer;
 #[cfg(feature = "database")]
 pub use relationship::Association;
+#[cfg(feature = "database")]
+pub(crate) use relationship::RecordSelect;
 
 /// A search flag, callback, expression, or list of relationship columns.
 #[derive(Debug)]

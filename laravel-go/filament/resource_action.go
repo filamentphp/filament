@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"reflect"
 
+	"github.com/filamentphp/filament-laravel-go/internal/fields"
 	"github.com/filamentphp/filament-laravel-go/internal/keys"
 	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"go.laravel.com/auth"
@@ -25,6 +26,7 @@ type resourceAction struct {
 	viewModal  func(*Action, *modalSettings) error
 	heading    anyProp
 	failure    string
+	picker     *fields.RecordSelect
 	// builtIn names the constructor of the built-in operation, for inspection.
 	builtIn string
 	// ability is the resource authorization the built-in operation checks.
@@ -39,6 +41,7 @@ const (
 	abilityEdit
 	abilityDelete
 	abilityView
+	abilityRelationship
 )
 
 // Using replaces a built-in operation without replacing its policy or hooks.
@@ -221,7 +224,7 @@ func runResourceAction(ctx context.Context, registered registeredAction, key any
 }
 
 func (a *Action) registerResourceAction(source ActionSource) registeredAction {
-	if a.api != nil {
+	if a.api != nil && a.resourceAction.ability != abilityRelationship {
 		panic("filament: API requires a shared record handler")
 	}
 	template := a.snapshot()
@@ -261,7 +264,7 @@ func (r *Resource[T]) bindResourceAction(template *Action, policy func(context.C
 			if auth.ID(ctx) == "" {
 				return nil, nil
 			}
-			if action.ability == abilityEdit || template.isView() {
+			if action.ability == abilityEdit || action.ability == abilityRelationship || template.isView() {
 				if template.isView() && (memoOf(ctx).panel.resources[r.slug] != r || !registered.isRegistered(ctx)) {
 					return nil, nil
 				}

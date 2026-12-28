@@ -7,9 +7,12 @@ use Filament\Actions\Action;
 use Filament\Actions\ActionFailed;
 use Filament\Actions\Approval;
 use Filament\Actions\Approvals;
+use Filament\Actions\AttachAction;
 use Filament\Actions\BulkAction;
 use Filament\Actions\CreateAction;
 use Filament\Actions\DeleteAction;
+use Filament\Actions\DetachAction;
+use Filament\Actions\DissociateAction;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
 use Filament\Context;
@@ -67,6 +70,7 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
 use LogicException;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 
@@ -77,6 +81,11 @@ class Organization extends Model
     public function projects(): HasMany
     {
         return $this->hasMany(Project::class);
+    }
+
+    public function collaborations(): BelongsToMany
+    {
+        return $this->belongsToMany(Project::class);
     }
 }
 
@@ -1009,6 +1018,71 @@ it('scopes relationship select queries, search and submissions to the current te
         }
         expect($observed)->not->toBeEmpty()->each->toBe($visit['modifierMatches']);
     }
+});
+
+it('scopes the relationship action query and every write, including replacement queries', function (): void {
+    DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer)');
+    DB::statement('create table organization_project (organization_id integer, project_id integer)');
+    DB::table('projects')->insert($this->tenancy['projects']);
+    $observed = [];
+    $organizations = Resource::make(Organization::class)->scopeToTenant(false)->actions([
+        AttachAction::make()->relationship('collaborations', 'id')->authorizeOptionUsing(static fn (): bool => true)
+            ->recordSelectOptionsQuery(static function (Builder $query) use (&$observed): Builder {
+                $observed = $query->whereKey(11)->orWhere('id', 12)->orderBy('id')->pluck('id')->all();
+
+                return Project::query();
+            }),
+        DetachAction::make()->relationship('collaborations', 'id')->authorizeOptionUsing(static fn (): bool => true),
+    ]);
+    $page = Page::make('projects')->content([
+        Action::make('link')->action(static function () use ($organizations): void {
+            try {
+                $organizations->getAction('attach')->run(1, ['recordId' => '12']);
+            } catch (ValidationException) {
+                return;
+            }
+        }),
+        Action::make('unlink')->action(static function () use ($organizations): void {
+            try {
+                $organizations->getAction('detach')->run(1, ['recordId' => '12']);
+            } catch (ValidationException) {
+                return;
+            }
+        }),
+    ]);
+    Panel::make('app')->tenant(Organization::class, 'slug')->scopeModelToTenant(Project::class, 'organization')->resources([$organizations])->pages([$page])->register();
+    Panel::make('shared')->tenant(Organization::class)->resources([$organizations])->pages([$page])->register();
+
+    foreach (['/app/north/projects' => [11], '/app/south/projects' => [12], '/shared/1/projects' => [11, 12]] as $path => $expected) {
+        $url = $this->get($path, ['X-Inertia' => 'true'])->assertOk()->json('props.page.methodsUrl');
+        $observed = [];
+        $this->postJson($url, ['component' => 'link', 'method' => 'action'])->assertOk();
+        $allowed = in_array(12, $expected, true);
+        expect($observed)->toBe($expected)->and(DB::table('organization_project')->exists())->toBe($allowed);
+
+        if (! $allowed) {
+            DB::table('organization_project')->insert(['organization_id' => 1, 'project_id' => 12]);
+        }
+        $this->postJson($url, ['component' => 'unlink', 'method' => 'action'])->assertOk();
+        expect(DB::table('organization_project')->exists())->toBe(! $allowed);
+        DB::table('organization_project')->delete();
+    }
+});
+
+it('rejects dissociating a project from its current tenant', function (): void {
+    DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer)');
+    DB::table('projects')->insert($this->tenancy['projects']);
+    $organizations = Resource::make(Organization::class)->actions([
+        DissociateAction::make()->relationship('projects', 'id')->authorizeOptionUsing(static fn (): bool => true),
+    ]);
+    Panel::make('app')->tenant(Organization::class, 'slug')->scopeModelToTenant(Project::class, 'organization')->resources([$organizations])
+        ->pages([Page::make('projects')->content([
+            Action::make('unlink')->action(static fn () => $organizations->getAction('dissociate')->run(1, ['recordId' => '11'])),
+        ])])->register();
+
+    $url = $this->get('/app/north/projects', ['X-Inertia' => 'true'])->assertOk()->json('props.page.methodsUrl');
+    $this->postJson($url, ['component' => 'unlink', 'method' => 'action'])->assertNotFound();
+    expect(DB::table('projects')->where('id', 11)->value('organization_id'))->toBe(1);
 });
 
 it('scopes eager-loaded projects to the current sponsor without restricting shared models', function (): void {
