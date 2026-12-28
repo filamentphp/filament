@@ -10,9 +10,8 @@ use std::sync::{Arc, Mutex};
 use std::task::Poll;
 
 use filament::actions::{
-    Action, ActionFailed, ActionReceipt, ActionReceipts, Approval, ApprovalContext, ApprovalRounds,
-    Approvals, BulkAction, CreateAction, DeleteAction, EditAction, ResultContext, StaleRecord,
-    ViewAction,
+    Action, ActionFailed, ActionReceipt, ActionReceipts, Approval, ApprovalContext, Approvals,
+    BulkAction, CreateAction, DeleteAction, EditAction, ResultContext, StaleRecord, ViewAction,
 };
 use filament::forms::{FileUpload, Form, Repeater, Select, TextInput};
 use filament::history::Tracking;
@@ -45,6 +44,7 @@ use tokio::sync::Notify;
 use common::Submission;
 
 db::migrations!(fn migrations = "tests/fixtures/tenancy");
+db::migrations!(fn approval_rounds = "tests/fixtures/approval_rounds");
 db::migrations!(fn history_migrations = "tests/fixtures/history");
 
 #[model]
@@ -413,18 +413,13 @@ async fn approval_requests_stay_in_the_tenant_that_made_them_even_for_a_shared_r
             providers.add(workspace);
         })
         .with_migrations(migrations())
+        .with_migrations(approval_rounds())
         .create();
     let member = Member {
         id: 7,
         ..Member::default()
     };
-    app.scope(async || {
-        seed_projects().await?;
-        db::default_connection()?
-            .transaction(ApprovalRounds::migrate)
-            .await
-    })
-    .await?;
+    app.scope(seed_projects).await?;
     let call = async |tenant: &str, component: &str, method: &str, arguments: Value| {
         let page = app
             .get(format!("/app/{tenant}/review"))
@@ -636,6 +631,13 @@ fn tenant_pages() -> Panel<User, Organization> {
     let register_team = RegisterTenant::new(Organization::slug)
         .label("Add team")
         .form(|_| [tenant_slug()])
+        .persistence(|persistence| {
+            persistence.create_using(|_, create| async move {
+                // Match the fixture memberships even when rolled-back inserts consume IDs.
+                let id = Organization::query().count().await? + 1;
+                create.set(Organization::id, id).await
+            })
+        })
         .authorize_using(|_| async { Ok(Access::allow()) });
     let edit_team = EditTenantProfile::new(Organization::slug)
         .label("Team profile")
