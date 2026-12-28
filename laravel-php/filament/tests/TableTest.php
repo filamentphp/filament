@@ -278,7 +278,7 @@ it('passes only validated provider cursors to custom `records()`', function (): 
 
 it('passes the effective named order to `records()` without executing the query', function (): void {
     $table = Table::make()
-        ->columns([TextColumn::make('name')->sortable(query: static fn () => throw new LogicException)])
+        ->columns([TextColumn::make('name')->sortable(query: static fn (): never => throw new LogicException)])
         ->sort('urgent')->defaultSort('urgent', 'desc')
         ->records(static fn (string $sortColumn, string $sortDirection): array => [1 => ['name' => "{$sortColumn}:{$sortDirection}"]]);
     Panel::make('admin')->pages([Page::make('overview')->content([$table])])->register();

@@ -540,7 +540,7 @@ it('summarizes only loaded orders and leaves the Eloquent subject untouched', fu
 
             return $subject->getRelation('orders');
         }, static fn (): string => 'total')->money('EUR', locale: 'de-DE'),
-        TextEntry::make('all_orders')->counts(static fn () => throw new RuntimeException('Replaced source'))
+        TextEntry::make('all_orders')->counts(static fn (): never => throw new RuntimeException('Replaced source'))
             ->state(static fn (Model $subject): int => $subject->orders_count),
     ]);
     $nodes = Schema::render($schema, new Context(Request::create('/')));
@@ -560,7 +560,7 @@ it('rejects incomplete relationship summaries instead of silently dropping rows'
 })->with([[[]], [['total' => 'invalid']], [['total' => false]]])->throws(LogicException::class, 'summary column');
 
 it('rejects deferred relationship rows without iterating them', function (): void {
-    TextEntry::make('count')->counts(static fn () => LazyCollection::make(static fn () => throw new RuntimeException('Query executed')))
+    TextEntry::make('count')->counts(static fn () => LazyCollection::make(static fn (): never => throw new RuntimeException('Query executed')))
         ->getState(new Context(Request::create('/')));
 })->throws(LogicException::class, 'eager collection');
 

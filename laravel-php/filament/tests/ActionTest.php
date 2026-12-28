@@ -562,7 +562,7 @@ it('does not turn a completed write into a validation rejection when a later for
                     $action->success();
                 }
             }),
-        ])->afterStateUpdated(static fn () => throw ValidationException::withMessages(['email' => 'Invalid recipient.'])),
+        ])->afterStateUpdated(static fn (): never => throw ValidationException::withMessages(['email' => 'Invalid recipient.'])),
     ])])->register();
 
     $this->postJson('/admin/dashboard', [

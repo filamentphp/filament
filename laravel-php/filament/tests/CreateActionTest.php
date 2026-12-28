@@ -229,7 +229,7 @@ it('rejects a disabled repeat and lets a normal create finish without a notifica
 });
 
 it('does not invite a retry when a success callback throws a validation error', function (): void {
-    $this->projects->actions([CreateAction::make()->successRedirectUrl(static fn () => throw ValidationException::withMessages(['name' => 'Already saved.']))]);
+    $this->projects->actions([CreateAction::make()->successRedirectUrl(static fn (): never => throw ValidationException::withMessages(['name' => 'Already saved.']))]);
     $create = $this->projects->getAction('create');
     Panel::make('studio')->resources([$this->projects])->pages([
         Page::make('projects')->content([$create]),

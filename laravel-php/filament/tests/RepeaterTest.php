@@ -824,7 +824,7 @@ it('fills descendants only from transformed item sources including collections i
 
 it('rejects singular `relationship()` conditions on collections without evaluating callbacks', function (string $configuration): void {
     $condition = match ($configuration) {
-        'callback' => static fn (): bool => throw new LogicException('A collection evaluated its condition.'),
+        'callback' => static fn (): never => throw new LogicException('A collection evaluated its condition.'),
         'expression' => Expression::state('keep')->isFilled(),
         default => false,
     };

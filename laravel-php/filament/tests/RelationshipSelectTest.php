@@ -259,7 +259,7 @@ it('rolls back automatic writes that leave the option outside the allowed query'
 it('honors a gate denial even with a custom option creator', function (): void {
     Gate::before(static fn (?object $user, string $ability): ?bool => $ability === 'create' ? false : null);
     registerPostForm([$this->author->createOptionForm([TextInput::make('name')])
-        ->createOptionUsing(static fn () => throw new LogicException('Denied creator ran.'))]);
+        ->createOptionUsing(static fn (): never => throw new LogicException('Denied creator ran.'))]);
 
     optionForm(null, 'Denied')->assertNotFound();
 });
@@ -402,7 +402,7 @@ it('loads all selected labels in one query without exposing denied names', funct
 });
 
 it('rejects relationship settings without a relationship before resolving callbacks', function (): void {
-    $field = Select::make('author_id')->preload(static fn () => throw new LogicException('Unexpected callback'));
+    $field = Select::make('author_id')->preload(static fn (): never => throw new LogicException('Unexpected callback'));
     expect(fn () => $field->validate())->toThrow(LogicException::class, 'require relationship()');
     $field->preload(false)->forceSearchCaseInsensitive(false)->validate();
     $field->relationship('author')->authorizeOptionUsing(static fn (): bool => true);

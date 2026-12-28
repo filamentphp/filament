@@ -60,7 +60,7 @@ class ArchiveProject
         $project->saveOrFail();
 
         if ($project->id === 9) {
-            DB::afterCommit(static fn () => throw new ActionFailed);
+            DB::afterCommit(static fn (): never => throw new ActionFailed);
         }
 
         if ($project->id === 5) {
