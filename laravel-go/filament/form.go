@@ -1185,8 +1185,10 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 			return nil, nil
 		}
 		markActionUncertain(claiming)
-		claiming.Context = context.WithValue(claiming.Context, receiptIDKey{}, attempt.id)
-		ctx = claiming
+		// The database driver may still read the context used to claim the receipt.
+		claimed := *claiming
+		claimed.Context = context.WithValue(claiming.Context, receiptIDKey{}, attempt.id)
+		ctx = &claimed
 	}
 
 	var declared []Component
