@@ -50,8 +50,8 @@ use filament::forms::builder::Block;
 use filament::forms::{
     BoxFuture, Builder, Checkbox, DatePicker, DateRangePicker, DateRangePreset, DateTimePicker,
     Field, FieldBase, FileUpload, FileUploadPanelLayout, Form, Hidden, InputType, KeyValue, Radio,
-    Repeater, ResolvedField, RichContent, RichEditor, Select, SelectOption, SelectOptionPage,
-    SelectOptions, TextInput, Textarea, TimePicker, Toggle,
+    Repeater, ResolvedField, RichContent, RichEditor, RichEditorTool, Select, SelectOption,
+    SelectOptionPage, SelectOptions, TextColor, TextInput, Textarea, TimePicker, Toggle, ToolbarButtonGroup,
 };
 use filament::infolists::{RepeatableEntry, TextEntry};
 use filament::navigation::{NavigationGroup, NavigationItem};
@@ -535,6 +535,7 @@ fn fixture() -> Panel {
                     .into(),
             ],
         )]),
+        rich_editor_formatting(),
         field_bases(),
         field_slots(),
         field_wrapper(),
@@ -2305,6 +2306,40 @@ fn textarea_form() -> Form {
                 .into(),
         ],
     )
+}
+
+fn rich_editor_formatting() -> Page {
+    let content = RichContent::new()
+        .text_colors([(
+            "brand",
+            TextColor::new("Brand", "#123456").dark_color("#abcdef"),
+        )])
+        .custom_text_colors(true);
+    let editor = RichEditor::new("body")
+        .rich_content(&content)
+        .toolbar_buttons(|_| async {
+            let style = ToolbarButtonGroup::new("Style")
+                .buttons(["paragraph", "h2", "h3"])
+                .textual_buttons(true);
+            Ok(vec![[style].into(), ["bold", "textColor", "grid"].into()])
+        })
+        .disable_toolbar_buttons(["h3", "bold"])
+        .enable_toolbar_buttons(["citation"])
+        .tools([RichEditorTool::new("citation")
+            .label("Cite")
+            .toggle(true)
+            .active_key("blockquote")])
+        .floating_toolbars([("paragraph", ["bold", "link"])])
+        .min_height("12rem")
+        .max_height("28rem")
+        .sticky_toolbar(true);
+    let preview = r#"<p style="text-align: end"><span class="color" data-color="brand" style="display:none">News</span></p>"#;
+    Page::new("rich-editor-formatting").content((
+        Form::new("post").schema([editor]),
+        TextEntry::new("preview")
+            .rich_content(content)
+            .state(preview),
+    ))
 }
 
 /// The page for the `text-input` and `textarea` cases. The models' datalist follows the

@@ -70,13 +70,62 @@ export const iconAliases = {
     'forms::components.rich-editor.toolbar.italic': 'heroicon-m-italic',
     'forms::components.rich-editor.toolbar.underline': 'heroicon-m-underline',
     'forms::components.rich-editor.toolbar.strike': 'heroicon-m-strikethrough',
+    'forms::components.rich-editor.toolbar.subscript': 'fi-o-subscript',
+    'forms::components.rich-editor.toolbar.superscript': 'fi-o-superscript',
     'forms::components.rich-editor.toolbar.link': 'heroicon-m-link',
-    'forms::components.rich-editor.toolbar.h2': 'heroicon-m-h2',
-    'forms::components.rich-editor.toolbar.h3': 'heroicon-m-h3',
+    'forms::components.rich-editor.toolbar.h1': 'fi-o-h1',
+    'forms::components.rich-editor.toolbar.h2': 'fi-o-h2',
+    'forms::components.rich-editor.toolbar.h3': 'fi-o-h3',
+    'forms::components.rich-editor.toolbar.h4': 'fi-o-h4',
+    'forms::components.rich-editor.toolbar.h5': 'fi-o-h5',
+    'forms::components.rich-editor.toolbar.h6': 'fi-o-h6',
+    'forms::components.rich-editor.toolbar.paragraph': 'fi-o-paragraph',
+    'forms::components.rich-editor.toolbar.align-start': 'fi-o-align-start',
+    'forms::components.rich-editor.toolbar.align-center': 'fi-o-align-center',
+    'forms::components.rich-editor.toolbar.align-end': 'fi-o-align-end',
+    'forms::components.rich-editor.toolbar.align-justify': 'fi-o-align-justify',
+    'forms::components.rich-editor.toolbar.code': 'fi-o-code',
+    'forms::components.rich-editor.toolbar.highlight': 'fi-o-highlight',
+    'forms::components.rich-editor.toolbar.horizontal-rule': 'heroicon-m-minus',
+    'forms::components.rich-editor.toolbar.small': 'fi-o-small',
+    'forms::components.rich-editor.toolbar.lead': 'fi-o-lead',
+    'forms::components.rich-editor.toolbar.details': 'fi-o-details',
+    'forms::components.rich-editor.toolbar.text-color': 'heroicon-m-swatch',
+    'forms::components.rich-editor.toolbar.clear-formatting':
+        'fi-o-clear-formatting',
+    'forms::components.rich-editor.toolbar.grid': 'fi-o-columns',
+    'forms::components.rich-editor.toolbar.grid-add-column-before':
+        'fi-o-table-add-column-before',
+    'forms::components.rich-editor.toolbar.grid-add-column-after':
+        'fi-o-table-add-column-after',
+    'forms::components.rich-editor.toolbar.grid-delete-column':
+        'fi-o-table-delete-column',
+    'forms::components.rich-editor.toolbar.grid-delete': 'fi-o-columns-delete',
+    'forms::components.rich-editor.toolbar.table': 'fi-o-table',
+    'forms::components.rich-editor.toolbar.table-add-column-before':
+        'fi-o-table-add-column-before',
+    'forms::components.rich-editor.toolbar.table-add-column-after':
+        'fi-o-table-add-column-after',
+    'forms::components.rich-editor.toolbar.table-delete-column':
+        'fi-o-table-delete-column',
+    'forms::components.rich-editor.toolbar.table-add-row-before':
+        'fi-o-table-add-row-before',
+    'forms::components.rich-editor.toolbar.table-add-row-after':
+        'fi-o-table-add-row-after',
+    'forms::components.rich-editor.toolbar.table-delete-row':
+        'fi-o-table-delete-row',
+    'forms::components.rich-editor.toolbar.table-merge-cells':
+        'fi-o-table-merge-cells',
+    'forms::components.rich-editor.toolbar.table-split-cell':
+        'fi-o-table-split-cell',
+    'forms::components.rich-editor.toolbar.table-toggle-header-row':
+        'fi-o-table-toggle-header-row',
+    'forms::components.rich-editor.toolbar.table-toggle-header-cell':
+        'fi-o-table-toggle-header-cell',
+    'forms::components.rich-editor.toolbar.table-delete': 'fi-o-table-delete',
     'forms::components.rich-editor.toolbar.blockquote':
         'heroicon-m-chat-bubble-bottom-center-text',
-    'forms::components.rich-editor.toolbar.code-block':
-        'heroicon-m-code-bracket-square',
+    'forms::components.rich-editor.toolbar.code-block': 'fi-o-code-block',
     'forms::components.rich-editor.toolbar.bullet-list':
         'heroicon-m-list-bullet',
     'forms::components.rich-editor.toolbar.ordered-list':

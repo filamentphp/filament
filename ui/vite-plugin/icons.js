@@ -120,7 +120,11 @@ function readIconify(collection) {
     return icons
 }
 
-// Each generated Heroicon pack line holds one name and its artwork: `    'trash': '<path ... />',`.
+// Each generated pack line holds one name and its artwork: `    'trash': '<path ... />',`.
+function readPack(source) {
+    return source.matchAll(/^ {4}'([a-z0-9-]+)': '([^']*)',$/gm)
+}
+
 function readHeroicons(directory) {
     const artwork = new Map()
     const withoutMicro = new Set()
@@ -130,9 +134,7 @@ function readHeroicons(directory) {
         const pack = /^([cmso])-\d+\.ts$/.exec(file)
         const source = readFileSync(path.join(directory, file), 'utf8')
         if (pack) {
-            for (const [, key, body] of source.matchAll(
-                /^ {4}'([a-z0-9-]+)': '([^']*)',$/gm,
-            )) {
+            for (const [, key, body] of readPack(source)) {
                 artwork.set(`${pack[1]}-${key}`, body)
             }
         } else if (file === 'index.ts') {
@@ -160,7 +162,7 @@ function readAliasTable(file) {
 
 /**
  * Index trusted sources at build time. Runtime keys never become import paths.
- * `ui` is Filament's UI directory, whose alias table and Heroicon packs decide
+ * `ui` is Filament's UI directory, whose alias table and icon packs decide
  * the icons in the initial bundle: each alias's icon, which is its replacement
  * in `aliases` or else its default, plus `panelAliases` and `bundled`. Packages add
  * aliases and their defaults with `filamentIconAliases`.
@@ -176,6 +178,14 @@ export function iconModules(
     const packs = []
     const prefixes = new Set(['heroicon'])
     const registered = new Map()
+
+    // A registered `fi` set takes precedence for matching names only.
+    const filament = path.join(ui, 'react/filament-icons.ts')
+    if (existsSync(filament)) {
+        for (const [, name, svg] of readPack(readFileSync(filament, 'utf8'))) {
+            registered.set(name, svg)
+        }
+    }
 
     function register(prefix, source) {
         if (!/^[a-z][a-z0-9]*$/.test(prefix) || prefixes.has(prefix)) {

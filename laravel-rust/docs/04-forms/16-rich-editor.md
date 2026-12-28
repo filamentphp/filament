@@ -15,20 +15,6 @@ RichEditor::new("body")
 
 <DynamicSetting language="rust" methods="placeholder()" expressions="browser" />
 
-You may fill the editor with HTML or a TipTap document. The browser sends only `null` or an object with a single `document` key containing the document as a JSON string. Filament rejects raw HTML in browser requests.
-
-Two rich editors with different keys may [share a state path](../schemas/overview#sharing-a-state-path-between-fields). Give plain and rich text fields separate paths, even when a live field switches between them.
-
-Filament rejects plain text sent to an editor before update hooks run. If the hook itself switches the field type, it can set a TipTap document at the same time.
-
-Before importing external HTML, limit its size and check that the editor supports its formatting. Deep nesting or unclosed formatting tags can exhaust memory or leave the field empty. Saving removes unsupported nodes and content nested more than 100 levels deep.
-
-When reading the field before submission, pass its raw state to `RichContentRenderer::new(context.get("body"))`. Use `to_array()` to read the document or `to_text()` to read the text.
-
-## Using the toolbar with a keyboard
-
-Use Ctrl+B or Command+B to toggle bold. Press Alt+F10 to focus the toolbar, use the arrow keys to move between tools and press Escape to return to the editor. Tab and Shift+Tab move past the toolbar in one step.
-
 ## Storing content as JSON
 
 Use `json(true)` to submit a [TipTap](https://tiptap.dev) document instead of HTML. Decode the submission into `Option<serde_json::Value>` instead of `Option<String>`:
@@ -42,27 +28,225 @@ RichEditor::new("body")
 
 <DynamicSetting language="rust" methods="json()" expressions="server" />
 
+## Filling the editor
+
+You may fill the editor with HTML or a [TipTap](https://tiptap.dev) document. Limit the size of imported HTML and check that the editor supports its formatting: deep nesting or unclosed formatting tags can exhaust memory or leave the field empty.
+
+Saving removes unsupported nodes and content nested more than 100 levels deep.
+
+Two rich editors with different keys may [share a state path](../schemas/overview#sharing-a-state-path-between-fields). Give plain and rich text fields separate paths, even when a live field switches between them.
+
+## Customizing the toolbar buttons
+
+Use `toolbar_buttons()` to choose the buttons and their order. Each nested array groups related buttons. These are the defaults:
+
+```rust
+use filament::forms::RichEditor;
+
+RichEditor::new("body")
+    .toolbar_buttons(vec![
+        ["bold", "italic", "underline", "strike", "subscript", "superscript", "link"].into(),
+        ["h2", "h3"].into(),
+        ["alignStart", "alignCenter", "alignEnd"].into(),
+        ["blockquote", "codeBlock", "bulletList", "orderedList"].into(),
+        ["table"].into(),
+        ["undo", "redo"].into(),
+    ])
+```
+
+You may also use `paragraph`, `h1`, `h4`, `h5`, `h6`, `alignJustify`, `code`, `highlight`, `small`, `lead`, `textColor`, `horizontalRule`, `details`, `grid` and `clearFormatting`.
+
+Grids support up to 12 columns; tables support up to 100 columns and 10,000 cells after expanding row and column spans. Importing a larger grid or table keeps its text as a plain paragraph instead of preserving the layout.
+
+To change only a few buttons, use `enable_toolbar_buttons()` and `disable_toolbar_buttons()`. Filament applies these changes in order, after resolving the toolbar and any plugin changes:
+
+```rust
+use filament::Context;
+use filament::forms::RichEditor;
+
+RichEditor::new("body")
+    .toolbar_buttons(|context: Context| async move {
+        let mut buttons = vec!["bold".into(), "italic".into()];
+        if context.get("is_summary") != true {
+            buttons.push("table".into());
+        }
+        Ok(buttons)
+    })
+    .disable_toolbar_buttons(["italic"])
+    .enable_toolbar_buttons(["link"])
+```
+
+`disable_all_toolbar_buttons(true)` clears the toolbar. Calling `without_toolbar_buttons()` restores the default layout and clears earlier changes. Hiding a button doesn't restrict pasted content or keyboard shortcuts.
+
+<DynamicSetting language="rust" methods="toolbar_buttons() enable_toolbar_buttons() disable_toolbar_buttons() disable_all_toolbar_buttons()" expressions="none" />
+
+### Using the toolbar with a keyboard
+
+Use Ctrl+B or Command+B to toggle bold. Press Alt+F10 to cycle through the available toolbars, use the arrow keys to move between tools and press Escape to return to the editor.
+
+Opening a dialog preserves the selection or cursor position. When the dialog closes, focus returns to the button or dropdown that opened it on the main toolbar, or to the editor for a floating toolbar.
+
+### Customizing floating toolbars
+
+Use `floating_toolbars()` to pair node names with buttons in keyboard navigation order. By default, only grids and tables have floating toolbars. This example adds a toolbar for selected paragraph text:
+
+```rust
+use filament::forms::RichEditor;
+
+RichEditor::new("body")
+    .floating_toolbars([
+        ("paragraph", vec!["bold", "italic", "link"]),
+        ("grid", vec!["gridAddColumnBefore", "gridAddColumnAfter", "gridDeleteColumn", "gridDelete"]),
+        ("table", vec![
+            "tableAddColumnBefore", "tableAddColumnAfter", "tableDeleteColumn",
+            "tableAddRowBefore", "tableAddRowAfter", "tableDeleteRow",
+            "tableMergeCells", "tableSplitCell", "tableToggleHeaderRow", "tableToggleHeaderCell", "tableDelete",
+        ]),
+    ])
+```
+
+Pass `Vec::new()` to remove floating toolbars or use `without_floating_toolbars()` to restore the defaults.
+
+<DynamicSetting language="rust" methods="floating_toolbars()" expressions="none" />
+
+### Grouping toolbar buttons into dropdowns
+
+Use `ToolbarButtonGroup` to put several buttons in a dropdown. Use `icon()` to give the dropdown a fixed icon instead of the active tool's icon:
+
+```rust
+use filament::forms::{RichEditor, ToolbarButtonGroup};
+
+RichEditor::new("body")
+    .toolbar_buttons(vec![
+        ToolbarButtonGroup::new("Style")
+            .buttons(["paragraph", "h2", "h3"])
+            .into(),
+        ["bold", "italic", "link"].into(),
+    ])
+```
+
+<DynamicSetting language="rust" methods="buttons() icon()" expressions="server" />
+
+### Using textual dropdown toolbar buttons
+
+Use `textual_buttons(true)` on a `ToolbarButtonGroup` to show text labels beside the icons in its dropdown:
+
+```rust
+use filament::forms::{RichEditor, ToolbarButtonGroup};
+
+RichEditor::new("body")
+    .toolbar_buttons(vec![
+        ToolbarButtonGroup::new("Style")
+            .buttons(["paragraph", "h2", "h3"])
+            .textual_buttons(true)
+            .into(),
+        ["bold", "italic", "link"].into(),
+    ])
+```
+
+<DynamicSetting language="rust" methods="textual_buttons()" expressions="server" />
+
+## Setting the height
+
+The editor starts at `10rem` and grows with the content. Set a maximum height to scroll longer content inside the editor:
+
+```rust
+use filament::forms::RichEditor;
+
+RichEditor::new("body")
+    .min_height("12rem")
+    .max_height("28rem")
+```
+
+<DynamicSetting language="rust" methods="min_height() max_height()" expressions="browser" />
+
+## Keeping the toolbar visible
+
+Use `sticky_toolbar(true)` to keep the toolbar visible while scrolling the page:
+
+```rust
+use filament::forms::RichEditor;
+
+RichEditor::new("body")
+    .sticky_toolbar(true)
+```
+
+<DynamicSetting language="rust" methods="sticky_toolbar()" expressions="browser" />
+
+## Customizing text colors
+
+Enable `textColor` to offer the default palette. Use `text_colors()` to replace it. A `TextColor` can have a separate dark mode color. Add `custom_text_colors(true)` to let users enter a hex color:
+
+```rust
+use filament::forms::{RichContent, RichEditor, TextColor};
+use filament::infolists::TextEntry;
+
+let content = RichContent::new()
+    .text_colors([
+        ("brand", TextColor::new("Brand", "#123456")
+            .dark_color("#abcdef")),
+        ("#0369a1", "Ocean".into()),
+    ])
+    .custom_text_colors(true);
+
+let editor = RichEditor::new("body")
+    .rich_content(&content)
+    .enable_toolbar_buttons(["textColor"]);
+
+TextEntry::new("body")
+    .rich_content(content)
+```
+
+Set `text_colors()` on an individual field or renderer to override the shared palette. Use `without_text_colors()` to inherit it again. Only the field accepts callbacks:
+
+<DynamicSetting language="rust" methods="text_colors()" expressions="none" />
+<DynamicSetting language="rust" methods="custom_text_colors()" expressions="server" />
+
+## Reading the field before submission
+
+Pass the field's raw state to `RichContentRenderer::new(context.get("body"))`. Use `to_array()` to read the document or `to_text()` to read the text.
+
+For custom frontend fields, see [Reusing the rich editor](../../../ui/docs/04-custom-fields.md#reusing-the-rich-editor) for the field's value format.
+
 ## Rendering rich content
 
 Treat stored HTML and JSON as untrusted. `RichContentRenderer` keeps supported formatting, removes unsafe links and escapes text before rendering HTML:
 
 ```rust
-use filament::forms::RichContentRenderer;
+use filament::forms::RichContent;
 use filament::infolists::TextEntry;
 
-let renderer = RichContentRenderer::new("<h2>Studio hours</h2><p>Open <strong>Saturday</strong>.</p>");
+let content = RichContent::new();
+let body = "<h2>Studio hours</h2><p>Open <strong>Saturday</strong>.</p>";
+let renderer = content.renderer(body);
 
 TextEntry::new("body")
-    .state(renderer.to_html())
-    .html(true)
-    .prose(true)
+    .state(body)
+    .rich_content(content)
 ```
 
-Use [TextEntry](../infolists/text-entry#rendering-html) for headings, paragraphs and lists. For inline formatting with a plain text fallback, use [Text](../schemas/primes) with `Text::new(renderer)`.
+Use [TextEntry](../infolists/text-entry#rendering-html) with `rich_content()` for whole documents, including colors, alignment, grids and tables. For inline formatting with a plain text fallback, use [Text](../schemas/primes) with `Text::new(renderer)`.
 
-Both components keep only relative and HTTP(S) links and open them in the same tab. The HTML returned by `to_html()` preserves the renderer's allowed links and new-tab settings.
+Both components keep only relative and HTTP(S) links. `rich_content()` preserves new-tab links. The HTML returned by `to_html()` preserves the renderer's allowed links and new-tab settings.
 
 Use `to_html()` for an HTML string, `to_text()` for plain text or `to_array()` for the document. Use `content()` to replace the HTML or document, or `without_content()` to clear it without changing the renderer's settings.
+
+### Modifying nodes when rendering HTML
+
+Use `process_nodes_using()` to change nodes for HTML output only. For example, you can lower headings by one level without changing the stored document, `to_array()` or `to_text()`:
+
+```rust
+use filament::forms::RichContentRenderer;
+
+let html = RichContentRenderer::new("<h2>Studio hours</h2>")
+    .process_nodes_using(|node| {
+        if node["type"] == "heading" {
+            let level = node["attrs"]["level"].as_u64().unwrap_or(1);
+            node["attrs"]["level"] = (level + 1).min(6).into();
+        }
+    })
+    .to_html();
+```
 
 ## Sharing the content settings
 
@@ -76,7 +260,7 @@ let content = RichContent::new()
     .link_protocols(["https", "mailto"]);
 
 let editor = RichEditor::new("body")
-    .rich_content(content);
+    .rich_content(&content);
 
 let body = r#"<p>Read the <a href="/schedule">schedule</a>.</p>"#;
 let html = content.renderer(body).to_html();
@@ -90,7 +274,9 @@ You can also set `link_protocols()` on the field or renderer. Use `without_link_
 
 ## Validating the content
 
-`required(true)` rejects empty paragraphs. `min_length()`, `max_length()` and `length()` count the text, including line breaks, without counting formatting or the markup used to encode characters.
+`required(true)` rejects a document containing only empty paragraphs. Tables, grids, details, horizontal rules and plugin nodes count as content even without text.
+
+`min_length()`, `max_length()` and `length()` count the text, including line breaks, without counting formatting or the markup used to encode characters.
 
 ```rust
 use filament::forms::RichEditor;
@@ -128,3 +314,101 @@ let body = RichContentRenderer::new(
 )
 .to_array();
 ```
+
+## Extending the rich editor
+
+Use `tools()` to define a button and `enable_toolbar_buttons()` to show it. [Register the handler](../../../ui/docs/04-custom-fields.md#registering-rich-editor-tools) under the same name in your frontend. Use `toggle(true)` for a button that indicates whether formatting is active:
+
+```rust
+use filament::forms::{RichEditor, RichEditorTool};
+
+RichEditor::new("body")
+    .tools([
+        RichEditorTool::new("title")
+            .label("Title")
+            .active_key("heading")
+            .active_options([("level", 2)])
+            .toggle(true),
+    ])
+    .enable_toolbar_buttons(["title"])
+```
+
+Use `disabled_when_not_active(true)` to make a tool available only when its formatting is active. Use `active_styling(false)` to turn off the visual highlight. Set `icon()` and `hidden_label(false)` to show both an icon and a label.
+
+<DynamicSetting language="rust" methods="tools()" expressions="none" />
+<DynamicSetting language="rust" methods="label() active_key() active_options() toggle() disabled_when_not_active() active_styling() hidden_label() icon()" expressions="server" />
+
+### Opening a dialog from a tool
+
+Use `action()` to open a [modal](../actions/modals) by name. Return the validated values from `apply_using()` to the registered handler:
+
+```rust
+use filament::forms::{Form, RichEditor, RichEditorTool, TextInput};
+use filament::schemas::Modal;
+use serde_json::Value;
+
+RichEditor::new("body")
+    .tools([
+        RichEditorTool::new("citation")
+            .action("citation"),
+    ])
+    .enable_toolbar_buttons(["citation"])
+    .surface("citation", Modal::new()
+        .heading("Citation")
+        .schema([
+            Form::new("source")
+                .schema([
+                    TextInput::new("author")
+                        .required(true)
+                        .max_length(100),
+                ]),
+        ])
+        .apply_using("source", |_, data: Value| async move { Ok(data) }))
+```
+
+<DynamicSetting language="rust" methods="action()" expressions="server" />
+
+### Registering a plugin
+
+Use `RichContentPlugin` to share TipTap extensions, tools and dialogs. Register the plugin on `RichContent` so the editor and renderer both recognize the new formatting. This example pairs a Rust mark with a [registered JavaScript extension](../../../ui/docs/04-custom-fields.md#registering-rich-editor-extensions) for keyboard shortcuts:
+
+```rust
+use filament::forms::{RichContent, RichContentPlugin, RichEditor, RichEditorTool, TipTapExtension};
+
+#[derive(Debug)]
+struct KeyboardPlugin;
+
+impl RichContentPlugin for KeyboardPlugin {
+    fn tiptap_rust_extensions(&self) -> Vec<TipTapExtension> {
+        vec![TipTapExtension::mark("keyboard", "kbd")]
+    }
+
+    fn tiptap_js_extensions(&self) -> Vec<String> {
+        vec!["keyboard".to_owned()]
+    }
+
+    fn editor_tools(&self) -> Vec<RichEditorTool> {
+        vec![
+            RichEditorTool::new("keyboard")
+                .toggle(true),
+        ]
+    }
+}
+
+let content = RichContent::new()
+    .plugins([KeyboardPlugin]);
+
+let editor = RichEditor::new("body")
+    .rich_content(&content)
+    .enable_toolbar_buttons(["keyboard"]);
+
+let html = content.renderer("<p>Press <kbd>Enter</kbd>.</p>").to_html();
+```
+
+`editor_actions()` returns modals keyed by action name. To change the toolbar from a plugin, return the buttons from `enabled_toolbar_buttons()` and `disabled_toolbar_buttons()`.
+
+You may also call `plugins()` on an individual field or renderer to add plugins after the shared ones. Only the field accepts a callback:
+
+<DynamicSetting language="rust" methods="plugins()" expressions="none" />
+
+Filament filters plugin output before displaying it. Treat document attributes as untrusted and validate them in your extensions. Never put executable JavaScript or extension URLs in the field settings.

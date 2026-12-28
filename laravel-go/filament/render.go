@@ -368,7 +368,13 @@ func (t *tree) render(ctx context.Context, index int, state *FormState, read *ta
 		node.SchemaLayout.Columns = itemColumns
 	}
 
-	if node.Surfaces, err = entry.surfaces.render(here); err != nil {
+	surfaces := entry.surfaces
+	if provider, ok := entry.component.(HasDefaultActions); ok {
+		if surfaces, err = fieldSurfaces(here, provider); err != nil {
+			return wireNode{}, err
+		}
+	}
+	if node.Surfaces, err = surfaces.render(here); err != nil {
 		return wireNode{}, err
 	}
 	indexes := entry.children

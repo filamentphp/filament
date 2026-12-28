@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 
 use super::Entry;
 use super::entry::{Settings, item_context};
-use crate::forms::{CallbackFuture, SelectOption};
+use crate::forms::{CallbackFuture, RichContent, SelectOption};
 use crate::has_label::{TextStyle, option_for};
 use crate::props::{Prop, Props, non_empty};
 use crate::resources::AttributeName;
@@ -466,6 +466,20 @@ impl TextEntry {
         self
     }
 
+    /// Renders HTML or a document with the editor's formatting and safety settings.
+    #[must_use]
+    pub fn rich_content(mut self, content: impl Into<RichContent>) -> Self {
+        self.text().rich_content = Some(content.into());
+        self
+    }
+
+    /// Returns to ordinary text entry formatting.
+    #[must_use]
+    pub fn without_rich_content(mut self) -> Self {
+        self.text().rich_content = None;
+        self
+    }
+
     /// Sets whether the browser converts the text from Markdown and renders it as sanitized HTML.
     #[must_use]
     pub fn markdown(mut self, markdown: impl Into<Prop<bool>>) -> Self {
@@ -722,6 +736,7 @@ pub(super) struct TextSettings {
     prefix: Option<Prop<String>>,
     suffix: Option<Prop<String>>,
     html: Prop<bool>,
+    rich_content: Option<RichContent>,
     markdown: Prop<bool>,
     prose: Prop<bool>,
     style: TextStyle,
@@ -746,7 +761,8 @@ pub(super) struct TextSettings {
 impl TextSettings {
     /// Whether the browser can display the state itself, so it can follow a state expression.
     pub(super) fn can_display_state_in_browser(&self) -> bool {
-        self.format.is_none()
+        self.rich_content.is_none()
+            && self.format.is_none()
             && self.separator.is_none()
             && self.limit.is_none()
             && self.words.is_none()
@@ -865,6 +881,9 @@ impl TextSettings {
     }
 
     pub(super) async fn split(&self, state: Value, context: &Context) -> laravel::Result<Value> {
+        if let Some(content) = &self.rich_content {
+            return Ok(non_empty(content.renderer(state).to_html()).into());
+        }
         if let (Some(separator), Value::String(text)) = (&self.separator, &state)
             && let separator = separator.resolve(context).await?
             && !separator.is_empty()
@@ -888,8 +907,11 @@ impl TextSettings {
         let is_list = state.is_array();
         let options = entry.enum_options();
         let option = option_for(options, state);
-        let markdown = self.markdown.resolve(context).await?;
-        let html = self.html.resolve(context).await? || markdown;
+        let markdown = self.rich_content.is_none() && self.markdown.resolve(context).await?;
+        let html = self.rich_content.is_some() || self.html.resolve(context).await? || markdown;
+        if self.rich_content.is_some() {
+            props = props.insert("richContent", true);
+        }
         let list_limit = if is_list {
             self.limit_list.resolve(context).await?
         } else {
@@ -1245,6 +1267,7 @@ impl Default for TextSettings {
             prefix: None,
             suffix: None,
             html: false.into(),
+            rich_content: None,
             markdown: false.into(),
             prose: false.into(),
             style: TextStyle::default(),

@@ -4,6 +4,20 @@ import { expect } from 'playwright/test'
 import { modalButton, surfaceContent } from './fixtures/repeater.mjs'
 import { checkAccessibility, schemaPage } from './schema-page.mjs'
 
+const formatting = {
+    toolbarButtons: [
+        ['bold', 'italic', 'link'],
+        ['codeBlock', 'table'],
+    ],
+    floatingToolbars: [
+        { node: 'table', buttons: ['tableAddRowAfter', 'tableDelete'] },
+    ],
+    minHeight: '10rem',
+    maxHeight: null,
+    stickyToolbar: false,
+    textColors: {},
+}
+
 test('the rich editor preserves selections across link actions and submits the formatted document', async (context) => {
     const url = {
         type: 'text-input',
@@ -14,6 +28,7 @@ test('the rich editor preserves selections across link actions and submits the f
         type: 'rich-editor',
         key: 'post.body',
         props: {
+            ...formatting,
             name: 'body',
             label: 'Body',
             helperText: 'Public',
@@ -116,6 +131,8 @@ test('the rich editor preserves selections across link actions and submits the f
     await link.click()
     await page.getByRole('textbox', { name: 'URL' }).fill('/hours')
     await page.getByRole('button', { name: 'Apply' }).click()
+    await expect(link).toBeFocused()
+    await page.keyboard.press('Escape')
     await expect(body).toBeFocused()
     await expect(body.getByRole('link', { name: 'schedule' })).toHaveAttribute(
         'href',
@@ -126,6 +143,8 @@ test('the rich editor preserves selections across link actions and submits the f
     await expect(page.getByRole('textbox', { name: 'URL' })).toHaveValue(
         '/hours',
     )
+    await page.keyboard.press('Escape')
+    await expect(link).toBeFocused()
     await page.keyboard.press('Escape')
     await expect(body).toBeFocused()
     await expect.poll(selection).toBe('schedule')
@@ -162,6 +181,8 @@ test('the rich editor preserves selections across link actions and submits the f
     await link.click()
     await page.getByRole('textbox', { name: 'URL' }).fill('/today')
     await page.getByRole('button', { name: 'Apply' }).click()
+    await expect(link).toBeFocused()
+    await page.keyboard.press('Escape')
     await expect(body).toBeFocused()
     await page.keyboard.type('Today')
     await expect(body.getByRole('link', { name: 'Today' })).toHaveAttribute(
@@ -206,11 +227,15 @@ test('the rich editor preserves selections across link actions and submits the f
         '/one',
     )
     await expect(body).toHaveText('OneTwo')
+    await expect(link).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(body).toBeFocused()
     await body.press('Control+End')
     await body.press('Enter')
     await body.pressSequentially('```js ')
     await page.keyboard.type('example()')
     await body.press('ArrowLeft')
+    await page.waitForFunction(() => getSelection().anchorOffset === 8)
     await body.evaluate((element) => {
         const clipboardData = new DataTransfer()
         clipboardData.setData('text/plain', '\ud83d')
@@ -232,11 +257,351 @@ test('the rich editor preserves selections across link actions and submits the f
     await link.click()
     await address.fill('/both')
     await page.getByRole('button', { name: 'Apply' }).click()
+    await expect(link).toBeFocused()
+    await page.keyboard.press('Escape')
     await expect(body.getByRole('link', { name: 'OneTwo' })).toHaveAttribute(
         'href',
         '/both',
     )
     await expect.poll(selection).toBe('OneTwo')
+})
+
+test('formatting menus and contextual toolbars work from the keyboard', async (context) => {
+    const page = await schemaPage(context, [
+        {
+            type: 'form',
+            key: 'post',
+            props: { state: { body: null }, submitActionLabel: 'Save' },
+            schema: [
+                {
+                    type: 'rich-editor',
+                    key: 'post.body',
+                    props: {
+                        ...formatting,
+                        name: 'body',
+                        label: 'Body',
+                        linkProtocols: ['https'],
+                        toolbarButtons: [
+                            [
+                                {
+                                    label: 'Style',
+                                    buttons: ['paragraph', 'h2'],
+                                    textualButtons: true,
+                                },
+                                'table',
+                            ],
+                        ],
+                        floatingToolbars: [
+                            ...formatting.floatingToolbars,
+                            {
+                                node: 'paragraph',
+                                buttons: ['highlight', 'italic'],
+                            },
+                        ],
+                    },
+                },
+            ],
+        },
+    ])
+    const body = page.getByRole('textbox', { name: 'Body' })
+    const button = (name) => page.getByRole('button', { name, exact: true })
+    await body.pressSequentially('Opening hours')
+    await body.press('Shift+Home')
+    await body.press('Alt+F10')
+    await expect(button('Highlight')).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(body.locator('mark')).toHaveText('Opening hours')
+    await expect(body).toBeFocused()
+    await body.press('Tab')
+    await expect(button('Save')).toBeFocused()
+    await expect(button('Highlight')).toHaveCount(0)
+    await page.keyboard.press('Shift+Tab')
+    await expect(body).toBeFocused()
+    await body.press('End')
+    await body.press('Alt+F10')
+    await expect(button('Style')).toBeFocused()
+    await page.keyboard.press('Enter')
+    await page.keyboard.press('End')
+    await page.keyboard.press('Enter')
+    await expect(body.getByRole('heading', { level: 2 })).toHaveText(
+        'Opening hours',
+    )
+    await expect(body).toBeFocused()
+    await body.press('Enter')
+    await button('Insert table').click()
+    await expect(body.getByRole('row')).toHaveCount(2)
+    await body.press('Alt+F10')
+    await expect(button('Add row after')).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(body.getByRole('row')).toHaveCount(3)
+    await expect(body).toBeFocused()
+    await body.press('Alt+F10')
+    await page.keyboard.press('Alt+F10')
+    await expect(
+        page
+            .getByRole('toolbar', { name: 'Formatting', exact: true })
+            .locator(':focus'),
+    ).toHaveCount(1)
+    await page.keyboard.press('Escape')
+    await expect(body).toBeFocused()
+})
+
+test('registered tools use extension shortcuts and apply dialog results to the selection', async (context) => {
+    const author = {
+        type: 'text-input',
+        key: 'editor.author',
+        props: { name: 'author', label: 'Author', type: 'text' },
+    }
+    const page = await schemaPage(
+        context,
+        [
+            {
+                type: 'form',
+                key: 'post',
+                props: { state: { body: null } },
+                schema: [
+                    {
+                        type: 'rich-editor',
+                        key: 'post.body',
+                        props: {
+                            ...formatting,
+                            name: 'body',
+                            label: 'Body',
+                            linkProtocols: ['https'],
+                            toolbarButtons: [
+                                [
+                                    {
+                                        label: 'Insert',
+                                        buttons: ['bold', 'italic'],
+                                    },
+                                    {
+                                        label: 'Insert',
+                                        buttons: ['keyboard', 'citation'],
+                                    },
+                                ],
+                            ],
+                            extensions: ['keyboard'],
+                            tools: [
+                                {
+                                    name: 'keyboard',
+                                    label: 'Keyboard',
+                                    toggle: true,
+                                    extraAttributes: {
+                                        'data-shortcut': 'Ctrl+Shift+K',
+                                    },
+                                },
+                                {
+                                    name: 'citation',
+                                    label: 'Citation',
+                                    action: 'source',
+                                },
+                            ],
+                        },
+                        surfaces: {
+                            source: {
+                                ...modalButton('source', { label: 'Source' })
+                                    .surfaces.modal,
+                                key: 'source',
+                            },
+                        },
+                    },
+                ],
+            },
+        ],
+        (request) => {
+            if (request.method === 'prepareSurface')
+                return {
+                    result: surfaceContent(request.arguments.mount, [author]),
+                }
+            const state = request.arguments.request.state
+            return {
+                result: {
+                    result: { author: state.author.trim() },
+                    submitted: { state, schema: [author] },
+                    completion: { close: state.author === 'Kim' },
+                },
+            }
+        },
+    )
+    const body = page.getByRole('textbox', { name: 'Body' })
+    await body.pressSequentially('Press Control')
+    await body.press('Control+Shift+ArrowLeft')
+    await body.press('Control+Shift+k')
+    await expect(body.locator('kbd')).toHaveText('Control')
+    const trigger = page
+        .getByRole('button', { name: 'Insert', exact: true })
+        .last()
+    await trigger.press('Enter')
+    const keyboard = page.getByRole('menuitemcheckbox', { name: 'Keyboard' })
+    await expect(keyboard).toBeChecked()
+    await expect(keyboard).toHaveAttribute('data-shortcut', 'Ctrl+Shift+K')
+    await keyboard.click()
+    await expect(body.locator('kbd')).toHaveCount(0)
+    await expect(body).toBeFocused()
+    await trigger.press('Enter')
+    await expect(keyboard).toHaveAttribute('data-highlighted', '')
+    await page.keyboard.press('ArrowRight')
+    await page.keyboard.press('Enter')
+    const input = page.getByRole('textbox', { name: 'Author' })
+    await expect(input).toHaveValue('Control')
+    await input.fill('  <Lee>  ')
+    await page.getByRole('button', { name: 'Apply' }).click()
+    await expect(body).toHaveText('Press (<Lee>)')
+    await input.fill('Kim')
+    await page.getByRole('button', { name: 'Apply' }).click()
+    await expect(trigger).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(body).toBeFocused()
+    await page.keyboard.type('.')
+    await expect(body).toHaveText('Press (<Lee>)(Kim).')
+})
+
+test('editors sharing a draft keep the text when a mark is unavailable', async (context) => {
+    const page = await schemaPage(context, [
+        {
+            type: 'form',
+            key: 'post',
+            props: {
+                state: {
+                    body: {
+                        document: JSON.stringify({
+                            type: 'doc',
+                            content: [
+                                {
+                                    type: 'paragraph',
+                                    content: [
+                                        {
+                                            type: 'text',
+                                            text: 'Control',
+                                            marks: [{ type: 'keyboard' }],
+                                        },
+                                    ],
+                                },
+                            ],
+                        }),
+                    },
+                },
+            },
+            schema: ['Full', 'Simple'].map((label) => ({
+                type: 'rich-editor',
+                key: `post.${label}`,
+                props: {
+                    ...formatting,
+                    label,
+                    name: 'body',
+                    linkProtocols: ['https'],
+                    extensions: label === 'Full' ? ['keyboard'] : [],
+                },
+            })),
+        },
+    ])
+    const full = page.getByRole('textbox', { name: 'Full' })
+    const simple = page.getByRole('textbox', { name: 'Simple' })
+    await expect(simple).toHaveText('Control')
+    await full.press('End')
+    await page.keyboard.type(' key')
+    await expect(full.locator('kbd')).toHaveText('Control key')
+    await expect(simple).toHaveText('Control key')
+    await simple.press('End')
+    await page.keyboard.type('.')
+    await expect(full).toHaveText('Control key.')
+})
+
+test('a live change updates colors and removes unavailable dropdown tools without losing edits', async (context) => {
+    const palette = {
+        type: 'text-input',
+        key: 'post.brand',
+        props: {
+            name: 'brand',
+            type: 'text',
+            label: 'Brand',
+            live: { debounce: 0, onBlur: false },
+        },
+    }
+    const field = (color, tools = []) => ({
+        type: 'rich-editor',
+        key: 'post.body',
+        props: {
+            ...formatting,
+            name: 'body',
+            label: 'Body',
+            linkProtocols: ['https'],
+            textColors: { brand: { color, darkColor: '#abcdef' } },
+            tools,
+            toolbarButtons: [
+                [{ label: 'Insert', buttons: ['bold', 'citation'] }],
+            ],
+            floatingToolbars: [
+                {
+                    node: 'paragraph',
+                    buttons: [{ label: 'Source', buttons: ['citation'] }],
+                },
+            ],
+        },
+    })
+    const body = {
+        document: JSON.stringify({
+            type: 'doc',
+            content: [
+                {
+                    type: 'paragraph',
+                    content: [
+                        {
+                            type: 'text',
+                            text: 'Studio',
+                            marks: [
+                                {
+                                    type: 'textColor',
+                                    attrs: { 'data-color': 'brand' },
+                                },
+                            ],
+                        },
+                    ],
+                },
+            ],
+        }),
+    }
+    const page = await schemaPage(
+        context,
+        [
+            {
+                type: 'form',
+                key: 'post',
+                props: { state: { body, brand: '' } },
+                schema: [
+                    palette,
+                    field('#123456', [{ name: 'citation', label: 'Citation' }]),
+                ],
+            },
+        ],
+        () => ({ result: null, schema: [palette, field('#0369a1')] }),
+    )
+    const editor = page.getByRole('textbox', { name: 'Body' })
+    const title = editor.locator('span.color')
+    await expect(title).toHaveCSS('color', 'rgb(18, 52, 86)')
+    await editor.press('Control+a')
+    await expect(page.getByRole('button', { name: 'Source' })).toBeVisible()
+    await editor.press('End')
+    await page.keyboard.type(' hours')
+    await page.getByRole('textbox', { name: 'Brand' }).fill('Ocean')
+    await expect(title).toHaveCSS('color', 'rgb(3, 105, 161)')
+    await editor.press('Control+z')
+    await expect(editor).toHaveText('Studio')
+    await editor.press('Control+a')
+    await editor.press('Alt+F10')
+    await expect(
+        page.getByRole('button', { name: 'Insert', exact: true }),
+    ).toBeFocused()
+    await expect(page.getByRole('button', { name: 'Source' })).toHaveCount(0)
+    await page.keyboard.press('Enter')
+    await expect(
+        page.getByRole('menuitemcheckbox', { name: 'Bold' }),
+    ).toBeVisible()
+    await expect(page.getByRole('menuitem', { name: 'Citation' })).toHaveCount(
+        0,
+    )
+    await page.evaluate(() => document.documentElement.classList.add('dark'))
+    await expect(title).toHaveCSS('color', 'rgb(171, 205, 239)')
 })
 
 test('automatic links respect the allowed protocols when pasting URLs', async (context) => {
@@ -250,6 +615,7 @@ test('automatic links respect the allowed protocols when pasting URLs', async (c
                     type: 'rich-editor',
                     key: 'post.body',
                     props: {
+                        ...formatting,
                         name: 'body',
                         label: 'Body',
                         linkProtocols: ['https'],
@@ -285,12 +651,56 @@ test('automatic links respect the allowed protocols when pasting URLs', async (c
     )
 })
 
+test('the sticky toolbar stays below the slide-over heading while scrolling', async (context) => {
+    const edit = modalButton('edit')
+    edit.surfaces.modal.props.slideOver = true
+    const document = JSON.stringify({
+        type: 'doc',
+        content: Array.from({ length: 60 }, (_, index) => ({
+            type: 'paragraph',
+            content: [{ type: 'text', text: `Paragraph ${index}` }],
+        })),
+    })
+    const page = await schemaPage(context, [edit], () => ({
+        result: surfaceContent({ body: { document } }, [
+            {
+                type: 'rich-editor',
+                key: 'editor.body',
+                props: {
+                    ...formatting,
+                    stickyToolbar: true,
+                    name: 'body',
+                    label: 'Body',
+                    linkProtocols: ['https'],
+                },
+            },
+        ]),
+    }))
+    await page.getByRole('button', { name: 'Edit' }).click()
+    const dialog = page.getByRole('dialog')
+    const bold = dialog.getByRole('button', { name: 'Bold' })
+    await expect(dialog.getByRole('textbox')).toBeFocused()
+    await dialog.evaluate((element) => (element.scrollTop = 600))
+    await expect
+        .poll(() =>
+            bold.evaluate((button) => {
+                const { x, y, width, height } = button.getBoundingClientRect()
+                return button.contains(
+                    document.elementFromPoint(x + width / 2, y + height / 2),
+                )
+            }),
+        )
+        .toBe(true)
+    await expect(dialog).toHaveJSProperty('scrollTop', 600)
+})
+
 test('a dialog focuses its first rich editor and locks it while applying the draft', async (context) => {
     const fields = [
         {
             type: 'rich-editor',
             key: 'editor.body',
             props: {
+                ...formatting,
                 name: 'body',
                 label: 'Body',
                 disabled: false,

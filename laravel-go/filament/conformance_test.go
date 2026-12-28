@@ -1079,6 +1079,7 @@ func conformanceFixture() *filament.Panel {
 				forms.NewRichEditor("summary").Default("<p>Draft</p>").RichContent(forms.NewRichContent().JSON(true).LinkProtocols([]string{"https"})).MinLength(2),
 			),
 		}),
+		richEditorFormattingPage(),
 		repeaterOperationsConformancePage(),
 		repeaterSimpleConformancePage(),
 		filament.NewPage("item-defaults").Content([]filament.Component{

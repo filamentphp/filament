@@ -40,18 +40,21 @@ func TestCreatingAPostReplacesItsSubjectAndReauthorizesItOnTheNextRequest(t *tes
 	created.AssertJSONPath("submitted.schema.2.props.content", fmt.Sprintf("Editing post %d", post.ID))
 	browser.Get("/app/posts").AssertOK().AssertProp("page.schema.0.schema.0.schema.2.props.content", fmt.Sprintf("Editing post %d", post.ID)).AssertProp("page.schema.0.schema.0.props.state.headline", "First post")
 
+	body := map[string]any{"document": `{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"A note","marks":[{"type":"highlight"}]}]}]}`}
+	const saved = "<p><mark>A note</mark></p>"
 	browser.PostJSON("/app/posts", map[string]any{
 		"component": "post", "method": "submit", "state": map[string]any{
-			"headline": "Updated post", "body": "A note",
+			"headline": "Updated post", "body": body,
 			"notes": []string{"new", "retained"}, "notes.retained._record": note.ID,
 			"notes.retained.body": "Reviewed", "notes.new.body": "Publish tomorrow",
 		},
 	}).AssertOK().AssertJSONPath("submitted.state.headline", "Updated post").
+		AssertJSONPath("submitted.schema.4.props.items.0.text", saved).
 		AssertJSONFragment(map[string]any{"notes.0.body": "Publish tomorrow", "notes.1._record": note.ID})
-	client.AssertDatabaseCount("posts", 1).AssertDatabaseHas("posts", db.Values{"title": "Updated post", "body": "A note"})
+	client.AssertDatabaseCount("posts", 1).AssertDatabaseHas("posts", db.Values{"title": "Updated post", "body": saved})
 	client.AssertDatabaseCount("post_notes", 2).AssertDatabaseHas("post_notes", db.Values{"id": note.ID, "body": "Reviewed"})
 	browser.PostJSON("/app/posts", map[string]any{
-		"component": "post", "method": "submit", "state": map[string]any{"headline": "Updated post", "body": "A note", "notes": []string{}},
+		"component": "post", "method": "submit", "state": map[string]any{"headline": "Updated post", "body": body, "notes": []string{}},
 	}).AssertOK().AssertJSONMissingPath("errors")
 	client.AssertDatabaseCount("post_notes", 0)
 

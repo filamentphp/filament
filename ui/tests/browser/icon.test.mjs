@@ -200,13 +200,20 @@ test('`Icon` draws the build’s alias replacements, defaults and bundled icons 
     const { index, modules } = iconModules(
         root,
         [],
-        { brand: root },
+        {
+            brand: root,
+            fi: { icons: { 'o-lead': { body: '<path d="M4 8h8" />' } } },
+        },
         {
             ui: resolve('ui'),
-            aliases: { 'modal.close-button': 'heroicon-o-x-circle' },
+            aliases: {
+                'modal.close-button': 'heroicon-o-x-circle',
+                'forms::components.rich-editor.toolbar.h4': 'heroicon-m-h1',
+            },
             bundled: ['brand-chevron-up'],
         },
     )
+    assert.doesNotMatch(index, /"fi-o-h4":/)
     const bundle = await build({
         stdin: {
             resolveDir: resolve('ui'),
@@ -218,6 +225,9 @@ test('`Icon` draws the build’s alias replacements, defaults and bundled icons 
                     <Icon alias="section.collapse-button" />
                     <Icon name="section.collapse-button" />
                     <Icon name="brand-chevron-up" />
+                    <Icon alias="forms::components.rich-editor.toolbar.h4" />
+                    <Icon alias="forms::components.rich-editor.toolbar.lead" />
+                    <Icon alias="forms::components.rich-editor.toolbar.paragraph" />
                 </>)`,
         },
         plugins: [
@@ -269,7 +279,7 @@ test('`Icon` draws the build’s alias replacements, defaults and bundled icons 
     })
     await page.goto('http://filament.test/')
     const icons = page.locator('main > svg')
-    await expect(icons).toHaveCount(4)
+    await expect(icons).toHaveCount(7)
 
     assert.deepEqual(
         await icons.evaluateAll((elements) =>
@@ -282,6 +292,9 @@ test('`Icon` draws the build’s alias replacements, defaults and bundled icons 
             heroiconPath('20/solid/chevron-down'),
             heroiconPath('20/solid/chevron-down'),
             'M2 10l6-6 6 6',
+            heroiconPath('20/solid/h1'),
+            'M4 8h8',
+            'M13 4v16',
         ],
     )
     assert.deepEqual(packs, [])

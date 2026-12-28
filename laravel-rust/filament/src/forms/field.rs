@@ -223,6 +223,10 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
 
     /// Rejects malformed browser input, including a hook's `old` value, before conversion.
     /// Filled values and writes from application code need not use the browser format.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error at `path` if the value does not match the browser format.
     fn validate_browser_state(&self, path: &str, value: &Value) -> laravel::Result<()> {
         let _ = (path, value);
         Ok(())
@@ -456,6 +460,7 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
 impl<F: Field> From<F> for Component {
     fn from(mut field: F) -> Self {
         field.configure();
+        field.base_mut().surfaces.apply_fixed_defaults();
         Component(Arc::new(Inner::Field(Arc::new(field))))
     }
 }
@@ -763,6 +768,12 @@ impl FieldBase {
     #[doc(hidden)]
     pub fn surface(&mut self, name: String, modal: Option<Modal>) {
         self.surfaces.set(name, modal);
+    }
+
+    /// Replaces the field's default modals. Explicit `surface()` declarations take precedence.
+    /// A callback receives the field's context at render time and on each surface request.
+    pub fn default_actions(&mut self, defaults: impl Into<Prop<BTreeMap<String, Modal>>>) {
+        self.surfaces.defaults(defaults.into());
     }
 
     /// Replaces the content slot `name`, such as `aboveLabel`, keeping its place among the

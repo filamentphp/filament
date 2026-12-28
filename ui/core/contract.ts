@@ -1371,6 +1371,8 @@ export interface TextEntryProps extends EntryProps {
     wrap?: boolean
     /** Sanitizes the text and renders it as HTML. */
     html?: boolean
+    /** Preserves supported editor formatting in server-rendered content. */
+    richContent?: boolean
     /** Converts the text from Markdown before sanitizing it. Comes with `html`. */
     markdown?: boolean
     prose?: boolean
@@ -2056,11 +2058,45 @@ export type DateTimePickerFieldProps =
       })
     | (CustomPickerProps & { displayValue: string | null })
 
+export interface ToolbarButtonGroup {
+    label: string
+    buttons: string[]
+    icon?: string
+    textualButtons?: boolean
+    extraAttributes?: ExtraAttributes
+}
+
+export interface RichEditorTool {
+    name: string
+    label: string
+    icon?: string
+    iconAlias?: string
+    action?: string
+    activeKey?: string
+    activeOptions?: Record<string, unknown>
+    toggle?: boolean
+    disabledWhenNotActive?: boolean
+    activeStyling?: boolean
+    hiddenLabel?: boolean
+    extraAttributes?: ExtraAttributes
+}
+
 /** The `props` of a `rich-editor` component. */
 export interface RichEditorFieldProps extends FieldProps {
     placeholder: string | null
     loadingPlaceholder: string
     linkProtocols: string[]
+    minHeight: string | null
+    maxHeight: string | null
+    stickyToolbar: boolean
+    toolbarButtons: (string | ToolbarButtonGroup)[][]
+    floatingToolbars: {
+        node: string
+        buttons: (string | ToolbarButtonGroup)[]
+    }[]
+    textColors: Record<string, { color: string; darkColor: string }>
+    tools?: RichEditorTool[]
+    extensions?: string[]
 }
 
 /** The `props` of a `textarea` component. */

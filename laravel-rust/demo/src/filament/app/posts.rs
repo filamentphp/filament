@@ -1,9 +1,11 @@
-use filament::forms::{Form, Repeater, TextInput};
+use filament::forms::{Form, Repeater, RichContent, RichEditor, TextInput, ToolbarButtonGroup};
+use filament::infolists::TextEntry;
 use filament::persistence::ModelPersistence;
 use filament::schemas::{Section, Text};
 use filament::{Context, Page, Subject};
 use laravel::OrAbort;
 use laravel::auth::Authorizable;
+use serde_json::json;
 
 use crate::models::{Post, PostNote, PostPolicy, User};
 
@@ -51,6 +53,11 @@ pub fn page() -> Page {
                     });
                 }
 
+                let content = RichContent::new().custom_text_colors(true);
+                let style = ToolbarButtonGroup::new("Paragraph style")
+                    .buttons(["paragraph", "h2", "h3", "h4"])
+                    .textual_buttons(true);
+
                 Ok(vec![
                     Form::new("post")
                         .subject(subject)
@@ -61,7 +68,18 @@ pub fn page() -> Page {
                                 .attribute(Post::title)
                                 .required(true)
                                 .max_length(255),
-                            TextInput::new(Post::body),
+                            RichEditor::new(Post::body)
+                                .rich_content(&content)
+                                .placeholder("Write your post…")
+                                .sticky_toolbar(true)
+                                .toolbar_buttons(vec![
+                                    [style].into(),
+                                    ["bold", "italic", "underline", "textColor", "link"].into(),
+                                    ["alignStart", "alignCenter", "alignEnd"].into(),
+                                    ["blockquote", "bulletList", "orderedList"].into(),
+                                    ["details", "grid", "table"].into(),
+                                    ["undo", "redo"].into(),
+                                ]),
                             Text::new(|context: Context| async move {
                                 Ok(context.subject::<Post>()?.map_or_else(
                                     || "No post has been created yet.".to_owned(),
@@ -74,6 +92,13 @@ pub fn page() -> Page {
                                 .schema([TextInput::new(PostNote::body)
                                     .label("Note")
                                     .required(true)]),
+                            TextEntry::new("savedBody")
+                                .label("Saved post")
+                                .state(|context: Context| async move {
+                                    let post = context.subject::<Post>()?;
+                                    Ok(json!(post.as_ref().and_then(|post| post.body.as_deref())))
+                                })
+                                .rich_content(content),
                         )),
                 ])
             }),

@@ -57,12 +57,40 @@ func surfacesOf(component Component) (surfaceSet, error) {
 	case formComponent:
 		return owner.formBase().surfaces, nil
 	case Field:
+		if provider, ok := owner.(HasDefaultActions); ok {
+			return fieldSurfaces(nil, provider)
+		}
 		return owner.base().surfaces, nil
 	case baseComponent:
 		return withProvidedSurfaces(component, owner.componentBase().surfaces)
 	}
 
 	return nil, nil
+}
+
+// HasDefaultActions supplies default modals based on the current form state.
+// A nil context requests only fixed definitions for startup checks.
+type HasDefaultActions interface {
+	Field
+	DefaultActions(*Context) (map[string]Surface, error)
+}
+
+func fieldSurfaces(ctx *Context, field HasDefaultActions) (surfaceSet, error) {
+	if ctx != nil {
+		ctx = ctx.Clone()
+	}
+	provided, err := field.DefaultActions(ctx)
+	if err != nil || len(provided) == 0 {
+		return field.base().surfaces, err
+	}
+	merged := maps.Clone(field.base().surfaces)
+	for name, modal := range provided {
+		if merged[name] == nil {
+			merged.set(name, modal)
+		}
+	}
+
+	return merged, nil
 }
 
 // A component such as a timeline may add surfaces its parts provide, under names of their own.
@@ -385,6 +413,10 @@ func (s surfaceSet) method(method string) (Method, bool) {
 	if len(s) == 0 {
 		return Method{}, false
 	}
+	return surfaceMethod(method, func(*Context) (surfaceSet, error) { return s, nil })
+}
+
+func surfaceMethod(method string, resolve func(*Context) (surfaceSet, error)) (Method, bool) {
 	switch method {
 	case "prepareSurface", "readSurface", "surface", "applySurface":
 	default:
@@ -392,8 +424,12 @@ func (s surfaceSet) method(method string) (Method, bool) {
 	}
 
 	return Method{writes: method == "applySurface", isolated: method == "surface", call: func(ctx *Context, arguments map[string]any) (any, error) {
+		surfaces, err := resolve(ctx)
+		if err != nil {
+			return nil, err
+		}
 		name, _ := arguments["surface"].(string)
-		modal := s[name]
+		modal := surfaces[name]
 		if modal == nil {
 			return nil, web.Errorf(http.StatusNotFound, "%s", localization.Get(ctx, "filament::errors.http.404"))
 		}

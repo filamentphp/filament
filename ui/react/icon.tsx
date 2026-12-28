@@ -39,6 +39,10 @@ const heroicons = new Map(
     names.map((name, index) => [name, Math.floor(index / packSize)]),
 )
 const custom = new Map<string, IconLoader>()
+const loadFilamentIcons = () => import('./filament-icons')
+for (const name of Object.values(iconAliases)) {
+    if (name.startsWith('fi-')) custom.set(name, loadFilamentIcons)
+}
 for (const [keys, load] of customIcons) {
     for (const key of keys.split(' ')) custom.set(key, load)
 }

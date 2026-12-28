@@ -94,6 +94,12 @@ class Rating extends Field
 
 A setting resolved with `evaluate()` alone, rather than `prop()`, follows the form only when the form renders again.
 
+### Providing default modals
+
+Implement `Filament\Schemas\Contracts\HasDefaultActions` and return [modals](../actions/modals) by name from `getDefaultActions(?Context $context = null): array`. An explicit `->surface('help', $modal)` on the field takes precedence over a default named `help`.
+
+Return only fixed definitions when `$context` is `null` during configuration. Filament resolves the modals again with the current form state when rendering the field and handling a modal request.
+
 ### Validating the value
 
 If your field uses a distinct browser state format, return its name from `getBrowserStateFormat(): ?string`. Fields sharing a state path must return the same format. The default is `null`.

@@ -12,6 +12,7 @@ use Filament\EnumPresentation;
 use Filament\Expression;
 use Filament\FontFamily;
 use Filament\FontWeight;
+use Filament\Forms\Components\RichEditor\RichContent;
 use Filament\Html;
 use Filament\IconPosition;
 use Filament\Infolists\Concerns\CanAggregateRelatedModels;
@@ -61,6 +62,8 @@ class TextEntry extends Entry
     protected string | Closure | null $suffix = null;
 
     protected bool | Closure $isHtml = false;
+
+    protected ?RichContent $richContent = null;
 
     protected bool | Closure $isMarkdown = false;
 
@@ -237,6 +240,13 @@ class TextEntry extends Entry
         return $this;
     }
 
+    public function richContent(?RichContent $content): static
+    {
+        $this->richContent = $content;
+
+        return $this;
+    }
+
     public function markdown(bool | Closure $condition = true): static
     {
         $this->isMarkdown = $condition;
@@ -386,6 +396,12 @@ class TextEntry extends Entry
 
     protected function normalizeResolvedState(mixed $state, Context $context): mixed
     {
+        if ($this->richContent !== null) {
+            return is_string($state) || is_array($state)
+                ? static::normalizeState($this->richContent->getRenderer($state)->toHtml())
+                : null;
+        }
+
         if (is_string($state) && ($this->separator !== null)) {
             $separator = $this->evaluateString($this->separator, $context, []);
 
@@ -408,7 +424,8 @@ class TextEntry extends Entry
 
     protected function canDisplayStateInBrowser(): bool
     {
-        return ! $this->default instanceof UnitEnum && ($this->formatStateUsing === null) && ($this->separator === null)
+        return ! $this->default instanceof UnitEnum && ($this->richContent === null)
+            && ($this->formatStateUsing === null) && ($this->separator === null)
             && ($this->characterLimit === null) && ($this->wordLimit === null)
             && ($this->prefix === null) && ($this->suffix === null) && ($this->copyableState === null);
     }
@@ -426,8 +443,8 @@ class TextEntry extends Entry
         $isBadge = $this->evaluateBoolean($this->isBadge, $context, 'badge', $parameters);
         $isListWithLineBreaks = $this->evaluateBoolean($this->isListWithLineBreaks, $context, 'listWithLineBreaks', $parameters);
         $isBulleted = $this->evaluateBoolean($this->isBulleted, $context, 'bulleted', $parameters);
-        $isHtml = (bool) $this->evaluate($this->isHtml, $context->inside(''), $parameters);
-        $isMarkdown = (bool) $this->evaluate($this->isMarkdown, $context->inside(''), $parameters);
+        $isHtml = ($this->richContent !== null) || $this->evaluate($this->isHtml, $context->inside(''), $parameters);
+        $isMarkdown = ($this->richContent === null) && $this->evaluate($this->isMarkdown, $context->inside(''), $parameters);
         $listLimit = $isList ? $this->evaluate($this->listLimit, $context->inside(''), $parameters) : null;
 
         if (($listLimit !== null) && ((! is_int($listLimit)) || ($listLimit < 1))) {
@@ -465,6 +482,7 @@ class TextEntry extends Entry
             'lineClamp' => $this->resolvePositiveInteger($this->lineClamp, $context, $parameters, 'line clamp'),
             'wrap' => $this->evaluateBoolean($this->canWrap, $context, 'wrap', $parameters),
             'html' => $isHtml || $isMarkdown,
+            ...($this->richContent !== null ? ['richContent' => true] : []),
             'markdown' => $isMarkdown,
             'prose' => $this->evaluateBoolean($this->isProse, $context, 'prose', $parameters),
             'copyable' => $isCopyable,

@@ -256,7 +256,13 @@ export function OrderNotes({ content }: { content: TextContent }) {
 
 The browser filters HTML with DOMPurify. For Markdown sources, `markdown: true` converts Markdown to HTML with `marked` first. `inline: true` keeps `a`, `b`, `br`, `code`, `em`, `i` and `strong`. Block content also allows `blockquote`, `del`, `div`, `h1` through `h6`, `hr`, `li`, `ol`, `p`, `pre`, `s`, `span`, `sub`, `sup`, `table`, `tbody`, `td`, `tfoot`, `th`, `thead`, `tr`, `u` and `ul`.
 
-Only links keep an attribute, `href`, for HTTP, HTTPS or relative URLs. Use `links: false` inside another control to keep link text without adding a second interactive element. Your app must authorize the content, escape interpolated data and decide which destinations to allow.
+By default, only links keep an attribute, `href`, for HTTP, HTTPS or relative URLs. Use `links: false` inside another control to keep link text without adding a second interactive element.
+
+For HTML from the backend's [rich editor](custom-fields#reusing-the-rich-editor) renderer, use `sanitizeRichContent(source, { richContent: true })` to preserve supported colors, alignment, grids, table spans and new-tab links. This option has no effect with `inline: true` or `markdown: true`.
+
+For plugin output, the rich editor also supports `details`, `summary`, `aside`, `section`, `article`, `figure`, `figcaption`, `mark`, `small`, `ins`, `kbd`, `abbr`, `time`, `cite` and `q`. Style these elements directly. The browser removes custom classes, styles and `data-*` attributes, even when the server keeps them for editing.
+
+Your app must authorize the content, escape interpolated data and decide which destinations to allow.
 
 Use `content.plain` for a copy button's label and clipboard value. `sanitizeRichContent()` also returns `plain` for sources such as Markdown, joining blocks and line breaks with spaces and collapsing whitespace. Without browser DOM support, the function returns two empty strings, so you can fall back to `content.plain`.
 

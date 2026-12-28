@@ -9,15 +9,18 @@ import (
 
 var richLinkProtocols = []string{"http", "https", "mailto", "tel"}
 
-// RichContent shares storage and link settings between editors and renderers.
+// RichContent shares storage, links, colors and extensions between editors and renderers.
 type RichContent struct {
-	json      bool
-	protocols []string
+	json         bool
+	protocols    []string
+	colors       []TextColor
+	customColors bool
+	plugins      []RichContentPlugin
 }
 
 // NewRichContent defaults to HTML and the supported link protocols.
 func NewRichContent() *RichContent {
-	return &RichContent{protocols: richLinkProtocols}
+	return &RichContent{protocols: richLinkProtocols, colors: DefaultTextColors()}
 }
 
 // JSON submits a TipTap document instead of HTML.

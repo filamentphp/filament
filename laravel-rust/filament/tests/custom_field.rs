@@ -13,7 +13,7 @@ use filament::forms::{
 };
 use filament::infolists::TextEntry;
 use filament::props::{Prop, Props};
-use filament::schemas::{Component, CustomComponent, Method, Text};
+use filament::schemas::{Component, CustomComponent, Method, Modal, Text};
 use filament::{Attribute, Attributes, Context, Page, Panel, Schema};
 use laravel::Enum;
 use laravel::testing::prelude::*;
@@ -168,6 +168,59 @@ fn state(values: Value) -> Value {
         json!({ "scale": "5", "score": null, "summary": "", "bonus": null }),
         values,
     )
+}
+
+#[laravel::test]
+async fn a_custom_field_can_supply_fixed_and_contextual_default_actions() {
+    let mut fixed = Rating::new("quality").surface("help", Modal::new().heading("Quality scale"));
+    fixed
+        .base_mut()
+        .default_actions(|_| async { Err(laravel::Error::msg("replaced defaults ran")) });
+    fixed.base_mut().default_actions([
+        ("help", Modal::new().heading("Scale")),
+        ("notes", Modal::new().heading("Notes")),
+    ]);
+    let mut dynamic = Rating::new("price");
+    dynamic
+        .base_mut()
+        .default_actions([("removed", Modal::new())]);
+    dynamic
+        .base_mut()
+        .default_actions(|context: Context| async move {
+            let scale = context.get("scale");
+            Ok(BTreeMap::from([
+                ("help".to_owned(), Modal::new().heading("Scale")),
+                (
+                    "notes".to_owned(),
+                    Modal::new().heading(format!("Out of {scale}")),
+                ),
+            ]))
+        });
+    let app = common::form_app(Form::new("settings").schema((
+        fixed,
+        dynamic.surface("help", Modal::new().heading("Price scale")),
+        TextInput::new("scale").integer().default("5"),
+    )));
+    app.get(PAGE)
+        .await
+        .assert_inertia()
+        .equals(
+            "page.schema.0.schema.0.surfaces.help.props.heading",
+            "Quality scale",
+        )
+        .equals(
+            "page.schema.0.schema.0.surfaces.notes.props.heading",
+            "Notes",
+        )
+        .equals(
+            "page.schema.0.schema.1.surfaces.help.props.heading",
+            "Price scale",
+        )
+        .equals(
+            "page.schema.0.schema.1.surfaces.notes.props.heading",
+            "Out of 5",
+        )
+        .missing("page.schema.0.schema.1.surfaces.removed");
 }
 
 #[laravel::test]

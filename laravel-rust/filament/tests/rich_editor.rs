@@ -2,10 +2,15 @@
 
 mod common;
 
+use std::collections::BTreeMap;
+
 use filament::Context;
 use filament::expression::{state, when};
-use filament::forms::{RichContent, RichContentRenderer, RichEditor, TextInput, Textarea};
-use filament::schemas::{Component, Section, Text};
+use filament::forms::{
+    Form, RichContent, RichContentPlugin, RichContentRenderer, RichEditor, RichEditorTool,
+    TextColor, TextInput, Textarea, TipTapExtension, ToolbarButton, ToolbarButtonGroup,
+};
+use filament::schemas::{Component, Modal, Section, Text};
 #[cfg(feature = "database")]
 use laravel::model::model;
 use laravel::testing::prelude::*;
@@ -24,14 +29,429 @@ fn raw(html: &str) -> Value {
     json!({"document":RichContentRenderer::new(html).to_array().to_string()})
 }
 
+#[derive(Debug)]
+struct CitationPlugin;
+
+impl RichContentPlugin for CitationPlugin {
+    fn tiptap_js_extensions(&self) -> Vec<String> {
+        vec!["citation".to_owned()]
+    }
+
+    fn tiptap_rust_extensions(&self) -> Vec<TipTapExtension> {
+        vec![
+            TipTapExtension::highlight(),
+            TipTapExtension::mark("bold", "strong").attributes(["data-weight", "onclick"]),
+            TipTapExtension::mark("link", "a").attributes(["href", "data-extra"]),
+            TipTapExtension::mark("textColor", "span").attributes(["data-color", "data-extra"]),
+            TipTapExtension::mark("keyboard", "kbd").render_html_using(|_, content| {
+                format!("<kbd onclick='attack()'>{content}</kbd>")
+            }),
+            TipTapExtension::node("note", "aside")
+                .attributes(["data-kind", "onclick", "style", "title"])
+                .parse_html_using(|attributes| {
+                    attributes.contains_key("data-kind").then(|| attributes.clone())
+                }),
+            TipTapExtension::node("raw", "section").render_html_using(|_, _| {
+                "<script>attack()</script><a href='javascript:alert(1)'>Keep</a><img src=x onerror='attack()'>".to_owned()
+            }),
+        ]
+    }
+
+    fn editor_tools(&self) -> Vec<RichEditorTool> {
+        vec![RichEditorTool::new("insertCitation").action("citation")]
+    }
+
+    fn editor_actions(&self) -> BTreeMap<String, Modal> {
+        let citation = Modal::new()
+            .heading("Citation")
+            .schema([Form::new("source").schema([TextInput::new("author").required(true)])])
+            .apply_using("source", |_, data: Value| async move { Ok(data) });
+        BTreeMap::from([("citation".to_owned(), citation)])
+    }
+
+    fn enabled_toolbar_buttons(&self) -> Vec<ToolbarButton> {
+        vec![["insertCitation", "h1", "h3"].into()]
+    }
+
+    fn disabled_toolbar_buttons(&self) -> Vec<String> {
+        vec!["bold".to_owned()]
+    }
+}
+
+#[test]
+fn plugin_nodes_marks_and_postprocessing_preserve_only_declared_safe_attributes() {
+    let content = RichContent::new().plugins([CitationPlugin]);
+    let inline = r#"<aside data-kind="tip"><strong>New</strong> <em>York</em></aside>"#;
+    let renderer = content.renderer(inline);
+    assert_eq!(renderer.to_text(), "New York");
+    assert_eq!(content.renderer(renderer.to_array()).to_html(), inline);
+    let renderer = content.renderer(
+        r#"<aside data-kind="tip"><p><strong data-weight="heavy" onclick="bad">New</strong></p><p>York</p></aside>"#,
+    );
+    assert_eq!(renderer.to_text(), "New\nYork");
+    assert_eq!(
+        content.renderer(renderer.to_array()).to_html(),
+        r#"<aside data-kind="tip"><p><strong data-weight="heavy">New</strong></p><p>York</p></aside>"#
+    );
+    let renderer = content.renderer(
+        "<p><a href='javascript:bad' data-extra='bad'>A</a><span class='color' data-color='url(bad)' data-extra='bad'>B</span></p>",
+    );
+    assert_eq!(renderer.to_html(), "<p>AB</p>");
+    let renderer = content.renderer(
+        r##"<aside data-kind="tip" onclick="attack()" style="position:fixed"><p><kbd>Esc</kbd><mark data-color="#abc">Next</mark></p></aside>"##,
+    );
+    let expected = r##"<aside data-kind="tip"><p><kbd>Esc</kbd><mark data-color="#abc" style="background-color: #abc;">Next</mark></p></aside>"##;
+    let mut document = renderer.to_array();
+    assert_eq!(document["content"][0]["attrs"], json!({"data-kind":"tip"}));
+    assert_eq!(renderer.to_html(), expected);
+    assert_eq!(content.renderer(expected).to_array(), document);
+    document["content"][0]["attrs"]["title"] = json!(["script", "bad"]);
+    document["content"][0]["attrs"]["unknown"] = "unsafe".into();
+    document["content"][0]["attrs"]["onclick"] = "attack()".into();
+    document["content"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"type":"raw"}));
+    let renderer = RichContentRenderer::new(document)
+        .plugins([CitationPlugin])
+        .process_nodes_using(|node| {
+            if node["type"] == "note" {
+                node["attrs"]["data-kind"] = "info".into();
+                node["attrs"]["onclick"] = "attack()".into();
+            }
+        });
+    assert_eq!(renderer.to_html(), expected.replace("tip", "info") + "Keep");
+    assert_eq!(
+        renderer.to_array()["content"][0]["attrs"],
+        json!({"data-kind":"tip"})
+    );
+}
+
+#[laravel::test]
+async fn required_accepts_nested_non_text_nodes_but_length_still_measures_text() {
+    let content = RichContent::new().plugins([CitationPlugin]);
+    let submitted = Submitted::default();
+    let editor = RichEditor::new("body")
+        .rich_content(&content)
+        .required(true);
+    let app = common::form_app(submitted.form().schema([editor.clone()]));
+    for block in [
+        "<hr>",
+        "<details></details>",
+        "<table><tr><td></td></tr></table>",
+        "<div class='grid-layout'><div class='grid-layout-col'></div></div>",
+        "<aside data-kind='tip'></aside>",
+    ] {
+        let renderer = content.renderer(format!("<blockquote>{block}</blockquote>"));
+        let body = json!({"document": renderer.to_array().to_string()});
+        app.post(METHODS)
+            .json(common::submit(json!({"body":body})))
+            .await
+            .assert_submitted();
+        assert_eq!(submitted.get().unwrap()["body"], renderer.to_html());
+    }
+    let app = common::form_app(submitted.form().schema([editor.min_length(1)]));
+    app.post(METHODS)
+        .json(common::submit(json!({"body":raw("<hr>")})))
+        .await
+        .assert_invalid(&["body"]);
+}
+
+#[test]
+fn expanded_tables_and_grids_fall_back_to_their_text() {
+    for html in [
+        "<table><tr><td colspan='100' rowspan='2'>A<tr><td>B</table>".to_owned(),
+        format!(
+            "<table><tr><td colspan=100>A{}</table>",
+            "<tr><td>B".repeat(100)
+        ),
+        format!(
+            "<div class='grid-layout'>{}</div>",
+            "<div class='grid-layout-col'>A</div>".repeat(13)
+        ),
+    ] {
+        let renderer = RichContentRenderer::new(html);
+        assert_eq!(renderer.to_array()["content"][0]["type"], "paragraph");
+        assert!(renderer.to_text().starts_with('A'));
+        assert_eq!(
+            RichContentRenderer::new(renderer.to_array()).to_html(),
+            renderer.to_html()
+        );
+    }
+    let renderer = RichContentRenderer::new(
+        "<table><tr><th colspan=2 colwidth='0,10000'>A<td colwidth=10001>B</table>",
+    );
+    let document = renderer.to_array();
+    let cells = &document["content"][0]["content"][0]["content"];
+    assert_eq!(cells[0]["attrs"], json!({"colspan":2,"colwidth":[0,10000]}));
+    assert!(cells[1].get("attrs").is_none());
+}
+
+fn apply(name: &str, form: &str, values: &Value) -> Value {
+    json!({
+        "component": "settings.body", "method": "applySurface", "state": {"format":"essay", "body":null},
+        "arguments": {
+            "surface": name, "key": name,
+            "request": {"component": form, "method": "submit", "arguments": {}, "state": values}
+        }
+    })
+}
+
+#[laravel::test]
+async fn plugin_actions_are_rechecked_and_toolbar_changes_apply_in_declaration_order() {
+    let headings = ToolbarButtonGroup::new("Heading")
+        .buttons(|context: Context| async move {
+            assert_eq!(context.get("format"), "essay");
+            Ok(vec!["h1".to_owned(), "h2".to_owned()])
+        })
+        .textual_buttons(true);
+    let editor = RichEditor::new("body")
+        .plugins(|context: Context| async move {
+            Ok(if context.get("format") == "essay" {
+                vec![CitationPlugin]
+            } else {
+                vec![]
+            })
+        })
+        .tools([RichEditorTool::new("insertCitation").label("Replaced")])
+        .tools(|_| async {
+            Ok(vec![
+                RichEditorTool::new("quote")
+                    .icon("quote")
+                    .icon_alias("quote-alias")
+                    .toggle(true)
+                    .hidden_label(false)
+                    .active_styling(false)
+                    .disabled_when_not_active(true)
+                    .active_options(|context: Context| async move {
+                        Ok(BTreeMap::from([(
+                            "format".to_owned(),
+                            context.get("format"),
+                        )]))
+                    })
+                    .extra_attributes([("class", "quote")])
+                    .merge_extra_attributes([("class", "custom")]),
+            ])
+        })
+        .disable_all_toolbar_buttons(true)
+        .toolbar_buttons(vec![
+            "bold".into(),
+            "italic".into(),
+            "link".into(),
+            [headings.clone()].into(),
+            ["underline"].into(),
+        ])
+        .floating_toolbars([("heading", [headings])])
+        .disable_toolbar_buttons(|_| async {
+            Ok(vec!["h2".into(), "h3".into(), "underline".into()])
+        })
+        .enable_toolbar_buttons(vec![
+            "bold".into(),
+            ["h1", "bold", "strike", "strike"].into(),
+        ]);
+    let app = common::form_app(
+        Submitted::default()
+            .form()
+            .schema((TextInput::new("format").default("essay"), editor)),
+    );
+    let response = app.get(PAGE).header("x-inertia", "true").await;
+    let props = &response.assert_ok().json()["props"]["page"]["schema"][0]["schema"][1]["props"];
+    assert_eq!(
+        props["toolbarButtons"],
+        json!([
+            ["italic", "link"],
+            [{"label":"Heading", "buttons":["h1"], "textualButtons":true}],
+            ["insertCitation"], ["bold"], ["strike"]
+        ])
+    );
+    assert_eq!(
+        props["floatingToolbars"][0]["buttons"][0]["buttons"],
+        json!(["h1", "h2"])
+    );
+    assert_eq!(props["extensions"], json!(["citation"]));
+    assert_eq!(
+        props["tools"],
+        json!([
+            {"name":"insertCitation","label":"Insert citation","action":"citation"},
+            {
+                "name":"quote", "label":"Quote", "icon":"quote", "iconAlias":"quote-alias",
+                "toggle":true, "hiddenLabel":false, "disabledWhenNotActive":true, "activeStyling":false,
+                "activeOptions":{"format":"essay"}, "extraAttributes":{"class":"quote custom"}
+            }
+        ])
+    );
+    let mut request = apply(
+        "citation",
+        "source",
+        &json!({"author":"Ada","extra":"Ignored"}),
+    );
+    app.post(METHODS)
+        .json(request.clone())
+        .await
+        .assert_ok()
+        .assert_json_path("result.result", json!({"author":"Ada"}));
+    request["state"]["format"] = "note".into();
+    app.post(METHODS).json(request).await.assert_status(404);
+}
+
+#[laravel::test]
+async fn explicit_surfaces_override_both_fixed_and_contextual_plugin_actions() {
+    for editor in [
+        RichEditor::new("body").plugins([CitationPlugin]),
+        RichEditor::new("body").plugins(|_| async { Ok(vec![CitationPlugin]) }),
+    ] {
+        let replacement = Modal::new()
+            .heading("Choose a source")
+            .schema([Form::new("source").schema([TextInput::new("title").required(true)])])
+            .apply_using("source", |_, data: Value| async move { Ok(data) });
+        let app = common::form_app(
+            Submitted::default()
+                .form()
+                .schema([editor.surface("citation", replacement)]),
+        );
+        app.get(PAGE).await.assert_inertia().equals(
+            "page.schema.0.schema.0.surfaces.citation.props.heading",
+            "Choose a source",
+        );
+        app.post(METHODS)
+            .json(apply(
+                "citation",
+                "source",
+                &json!({"title":"Notes", "author":"Ada"}),
+            ))
+            .await
+            .assert_ok()
+            .assert_json_path("result.result", json!({"title":"Notes"}));
+    }
+}
+
+#[laravel::test]
+async fn toolbar_queries_skip_removed_dropdowns_and_floating_toolbars_keep_their_order() {
+    let removed = ToolbarButtonGroup::new("Removed")
+        .buttons(["h2"])
+        .icon(|_| async { Err(laravel::Error::msg("removed dropdown icon ran")) });
+    let editor = RichEditor::new("body")
+        .toolbar_buttons([removed, ToolbarButtonGroup::new("Style").buttons(["h1"])])
+        .disable_toolbar_buttons(["h2"])
+        .floating_toolbars([("table", ["link"]), ("paragraph", ["bold"])]);
+    assert!(editor.has_custom_toolbar_buttons());
+    assert!(
+        !editor
+            .clone()
+            .without_toolbar_buttons()
+            .has_custom_toolbar_buttons()
+    );
+    let app = common::form_app(Form::new("settings").schema([
+        editor.clone().helper_text(move |context: Context| {
+            let editor = editor.clone();
+            async move {
+                assert!(editor.has_toolbar_button(["h2", "h1"], &context).await?);
+                assert!(!editor.has_toolbar_button("h2", &context).await?);
+                Ok("Choose a style".to_owned())
+            }
+        }),
+        RichEditor::new("summary").floating_toolbars(|_| async {
+            Ok(vec![
+                ("table".to_owned(), vec!["link".into()]),
+                ("paragraph".to_owned(), vec!["bold".into()]),
+            ])
+        }),
+        RichEditor::new("footer"),
+    ]));
+    let response = app.get(PAGE).header("x-inertia", "true").await;
+    let fields = &response.assert_ok().json()["props"]["page"]["schema"][0]["schema"];
+    for index in [0, 1] {
+        assert_eq!(
+            fields[index]["props"]["floatingToolbars"],
+            json!([
+                {"node":"table", "buttons":["link"]},
+                {"node":"paragraph", "buttons":["bold"]}
+            ])
+        );
+    }
+    assert_eq!(fields[2]["props"]["floatingToolbars"][0]["node"], "grid");
+    assert_eq!(fields[2]["props"]["floatingToolbars"][1]["node"], "table");
+}
+
+#[laravel::test]
+async fn color_mounts_and_grid_presets_are_validated_in_their_own_forms() {
+    let content = RichContent::new().text_colors([("brand", TextColor::new("Brand", "#123456"))]);
+    let editor = RichEditor::new("body")
+        .rich_content(content)
+        .custom_text_colors(|context: Context| async move { Ok(context.get("format") == "essay") });
+    let app = common::form_app(
+        Submitted::default()
+            .form()
+            .schema((TextInput::new("format"), editor)),
+    );
+    for (color, key) in [("brand", "color"), ("#abc", "customColor")] {
+        let response = app
+            .post(METHODS)
+            .json(json!({
+                "component":"settings.body", "method":"prepareSurface",
+                "state":{"format":"essay", "body":null},
+                "arguments":{"surface":"textColor", "mount":{"color":color}}
+            }))
+            .await;
+        let draft = &response.assert_ok().json()["result"]["schema"][0]["props"]["state"];
+        assert_eq!(draft[key], color);
+        app.post(METHODS)
+            .json(apply("textColor", "textColor", draft))
+            .await
+            .assert_ok()
+            .assert_json_path("result.result.color", color);
+    }
+    let mut denied = apply("textColor", "textColor", &json!({"customColor":"#abc"}));
+    denied["state"]["format"] = "note".into();
+    app.post(METHODS)
+        .json(denied)
+        .await
+        .assert_ok()
+        .assert_json_path("result.result.color", Value::Null);
+    let response = app
+        .post(METHODS)
+        .json(json!({
+            "component":"settings.body", "method":"prepareSurface",
+            "state":{"body":null}, "arguments":{"surface":"grid"}
+        }))
+        .await;
+    let old = &response.assert_ok().json()["result"]["schema"][0]["props"]["state"];
+    assert_eq!(old["columns"], 2);
+    let mut preset = apply("grid", "grid", old);
+    preset["method"] = "surface".into();
+    let draft = &mut preset["arguments"]["request"];
+    draft["state"]["preset"] = "two_end_fourth".into();
+    draft["method"] = "afterStateUpdated".into();
+    draft["old"] = old.clone();
+    draft["updated"] = json!(["preset"]);
+    let response = app.post(METHODS).json(preset).await;
+    let mut draft = response.assert_ok().json()["result"]["state"].clone();
+    assert_eq!(draft["startSpan"], 3);
+    draft["endSpan"] = 2.into();
+    app.post(METHODS)
+        .json(apply("grid", "grid", &draft))
+        .await
+        .assert_ok()
+        .assert_json_path("result.result.columns", json!([3, 2]));
+    draft["startSpan"] = 13.into();
+    let response = app.post(METHODS).json(apply("grid", "grid", &draft)).await;
+    assert!(response.assert_ok().json()["result"]["errors"]["startSpan"].is_string());
+}
+
 #[test]
 fn stored_html_uses_browser_recovery_and_safe_links() {
     let examples: Vec<Value> =
         serde_json::from_str(include_str!("../../../conformance/rich-editor.json"))
             .expect("rich editor examples");
     for example in examples {
+        let renderer = RichContentRenderer::new(example["html"].clone());
+        assert_eq!(renderer.to_html(), example["expected"]);
         assert_eq!(
-            RichContentRenderer::new(example["html"].clone()).to_html(),
+            RichContentRenderer::new(renderer.to_array()).to_html(),
+            example["expected"]
+        );
+        assert_eq!(
+            RichContentRenderer::new(example["expected"].clone()).to_html(),
             example["expected"]
         );
     }
@@ -367,7 +787,7 @@ fn text_directly_inside_a_table_moves_before_its_cells() {
     let markup = "<table>before<tr><td>cell</td></tr>after</table>";
     assert_eq!(
         RichContentRenderer::new(markup).to_html(),
-        "<p>beforeaftercell</p>"
+        "<p>beforeafter</p><table><tbody><tr><td><p>cell</p></td></tr></tbody></table>"
     );
 }
 
@@ -404,7 +824,7 @@ fn renderer_overrides_survive_replacing_the_content_and_can_be_removed() {
     let content = RichContent::new().link_protocols(["https"]);
     let renderer = RichContentRenderer::default()
         .link_protocols(["tel", "javascript"])
-        .rich_content(content)
+        .rich_content(&content)
         .content("<a href='tel:123'>Call</a><a href='HTTPS://example.org'>Read</a>");
     assert_eq!(
         renderer.to_html(),
@@ -503,16 +923,16 @@ async fn one_field_can_override_shared_storage_without_changing_its_siblings() {
     let submitted = Submitted::default();
     let app = common::form_app(
         submitted.form().schema([
-            RichEditor::new("html").json(false).rich_content(content),
+            RichEditor::new("html").json(false).rich_content(&content),
             RichEditor::new("html").key("alternate").hidden(true),
             RichEditor::new("document")
-                .rich_content(content)
+                .rich_content(&content)
                 .json(false)
                 .without_json()
                 .link_protocols(["http"])
                 .without_link_protocols(),
             RichEditor::new("plain")
-                .rich_content(content)
+                .rich_content(&content)
                 .without_rich_content(),
         ]),
     );

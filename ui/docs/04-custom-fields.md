@@ -190,11 +190,73 @@ For the JavaScript picker, send the current value as `displayValue` and its form
 
 ## Reusing the rich editor
 
-Render `builtInRenderers['rich-editor']` with `RichEditorFieldProps` and the renderer's context. Pass `null` or `{ document: JSON.stringify(content) }` as the field value, where `content` is a TipTap document normalized by the backend's renderer. The form submits HTML or a decoded document according to the field's storage setting.
+Render `builtInRenderers['rich-editor']` with `RichEditorFieldProps` and the renderer's context. In addition to `FieldProps`, supply:
+
+- `placeholder` and `loadingPlaceholder` for the empty editor and its loading message. Use `null` for no placeholder.
+- `linkProtocols`, the allowed URL schemes, such as `['https', 'mailto']`.
+- `minHeight` and `maxHeight` as CSS lengths or `null`, and `stickyToolbar` as a boolean.
+- `toolbarButtons`, an array of button groups, such as `[['bold', 'italic'], ['undo', 'redo']]`.
+- `floatingToolbars`, an ordered array of `{ node, buttons }` objects, such as `[{ node: 'paragraph', buttons: ['bold', 'link'] }]`. Use `[]` for no floating toolbars.
+- `textColors`, a map of preset names to `{ color, darkColor }` pairs.
+
+Pass `null` or `{ document: JSON.stringify(content) }` as the field value, where `content` is a TipTap document normalized by the backend's renderer. The form submits HTML or a decoded document according to the field's storage setting.
 
 To enable **Link**, register a `link` modal on the field and provide a methods URL or transport. The modal receives `url` and `shouldOpenInNewTab` and returns `{ url: string | null, shouldOpenInNewTab: boolean }` to [the `succeeded` callback](actions-and-modals#opening-a-modal-from-a-custom-component) after validation. A `null` URL removes the link.
 
-Use the backend's renderer for stored content. [Rendering formatted content](custom-components#rendering-formatted-content) describes the separate HTML and plain text values used by schema components.
+The `grid` modal returns `{ columns: number[], fromBreakpoint: string }`, where each number is a column span. The `textColor` modal receives and returns `{ color: string | null }`, where `null` removes the color.
+
+To display stored content in a custom component, use the backend's renderer and [sanitize the resulting HTML](custom-components#rendering-formatted-content) with `richContent: true`.
+
+### Registering rich editor tools
+
+Register tools in your app's entry point before rendering the first editor. Use the same name as the backend tool. `run()` receives the TipTap editor and, for a tool with an action, the validated dialog result:
+
+```ts
+import { registerRichEditorTools } from '@filament-hq/ui/react'
+
+registerRichEditorTools({
+    title: {
+        run: (editor) => editor.chain().focus().toggleHeading({ level: 2 }).run(),
+    },
+    citation: {
+        run(editor, result) {
+            if (result && typeof result === 'object' && 'author' in result && typeof result.author === 'string') {
+                editor.chain().focus().insertContent({ type: 'text', text: `(${result.author})` }).run()
+            }
+        },
+    },
+})
+```
+
+Use `arguments(editor)` to supply initial dialog values, `isActive(editor)` to indicate the current formatting and `isDisabled(editor)` to prevent a command. The field restores the selection before calling `run()`. Pass user input as text instead of an HTML string.
+
+### Registering rich editor extensions
+
+Use `registerRichEditorExtensions()` to make a TipTap extension available to plugins. Each field loads the registered names in its `extensions` prop. Register a matching server extension to import and render the same content:
+
+```ts
+import { registerRichEditorExtensions, registerRichEditorTools } from '@filament-hq/ui/react'
+import { Mark } from '@tiptap/core'
+
+registerRichEditorExtensions({
+    keyboard: Mark.create({
+        name: 'keyboard',
+        parseHTML: () => [{ tag: 'kbd' }],
+        renderHTML: () => ['kbd', 0],
+        addKeyboardShortcuts() {
+            return { 'Mod-Shift-k': () => this.editor.commands.toggleMark('keyboard') }
+        },
+    }),
+})
+
+registerRichEditorTools({
+    keyboard: {
+        run: (editor) => editor.chain().focus().toggleMark('keyboard').run(),
+    },
+})
+```
+
+Use the [same TipTap packages](overview#installing-the-frontend) as the editor. Validate stored attributes before writing them to the DOM. Send only registration names in field settings, never executable code.
 
 ## Reusing a select
 

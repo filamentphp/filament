@@ -382,13 +382,8 @@ export const builtInRenderers: {
     textarea: ((props, { slots }) => (
         <TextareaField {...props} slots={slots} />
     )) satisfies ComponentRenderer<SchemaComponentProps['textarea']>,
-    'rich-editor': ((props, { key, slots, surfaces }) => (
-        <RichEditorField
-            {...props}
-            componentKey={key}
-            slots={slots}
-            hasLink={!!surfaces?.link}
-        />
+    'rich-editor': ((props, { key, slots }) => (
+        <RichEditorField {...props} componentKey={key} slots={slots} />
     )) satisfies ComponentRenderer<SchemaComponentProps['rich-editor']>,
     hidden: (props) => <HiddenField {...props} />,
     checkbox: ((props, { slots }) => (

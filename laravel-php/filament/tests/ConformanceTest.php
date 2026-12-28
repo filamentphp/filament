@@ -35,6 +35,9 @@ use Filament\Forms\Components\Radio;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\RichEditor;
 use Filament\Forms\Components\RichEditor\RichContent;
+use Filament\Forms\Components\RichEditor\RichEditorTool;
+use Filament\Forms\Components\RichEditor\TextColor;
+use Filament\Forms\Components\RichEditor\ToolbarButtonGroup;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
@@ -1197,6 +1200,7 @@ class ConformanceFixture
                     RichEditor::make('summary')->default('<p>Draft</p>')->richContent(RichContent::make()->json()->linkProtocols(['https']))->minLength(2),
                 ], []),
             ]),
+            static::richEditorFormattingPage(),
             static::repeaterOperationsPage(),
             static::schemaLayoutPage(),
             static::gridPage(),
@@ -1369,6 +1373,26 @@ class ConformanceFixture
                         }),
                 ])
                 ->records(static fn (): array => $reports->getArrayCopy()),
+        ]);
+    }
+
+    protected static function richEditorFormattingPage(): Page
+    {
+        $content = RichContent::make()->textColors(['brand' => TextColor::make('Brand', '#123456', '#abcdef')])->customTextColors();
+
+        return Page::make('rich-editor-formatting')->content([
+            Form::make('post')->schema([
+                RichEditor::make('body')->richContent($content)
+                    ->toolbarButtons(static fn (): array => [
+                        [ToolbarButtonGroup::make('Style', ['paragraph', 'h2', 'h3'])->textualButtons()],
+                        ['bold', 'textColor', 'grid'],
+                    ])->disableToolbarButtons(['h3', 'bold'])->enableToolbarButtons(['citation'])
+                    ->tools([RichEditorTool::make('citation')->label('Cite')->toggle()->activeKey('blockquote')])
+                    ->floatingToolbars(['paragraph' => ['bold', 'link']])
+                    ->minHeight('12rem')->maxHeight('28rem')->stickyToolbar(),
+            ]),
+            TextEntry::make('preview')->richContent($content)
+                ->state('<p style="text-align: end"><span class="color" data-color="brand" style="display:none">News</span></p>'),
         ]);
     }
 

@@ -1,34 +1,58 @@
 import {
-    type Editor,
     Extension,
+    flattenExtensions,
     getMarkRange,
     type JSONContent,
 } from '@tiptap/core'
+import type { Schema } from '@tiptap/pm/model'
 import { EditorState, Plugin } from '@tiptap/pm/state'
 import { EditorContent, useEditor, useEditorState } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
-import { Toolbar, ToolbarButton, ToolbarGroup } from '@ui-sdk/react/toolbar'
 import {
-    Fragment,
     type ReactNode,
     useLayoutEffect,
+    useMemo,
     useRef,
     useState,
 } from 'react'
 
 import type { FormValue, RichEditorFieldProps } from '../core/contract'
 import type { useField } from './component-methods'
-import { Icon } from './icon'
-import { withTooltip } from './tooltip'
+import { formattingExtensions, paletteStyle } from './rich-editor-extensions'
+import { Formatting, type OpenTool } from './rich-editor-toolbar'
+import { richEditorExtensions } from './rich-editor-tools'
 import { useSurface } from './use-surface'
 
-function content(value: FormValue): JSONContent {
-    return value &&
+function content(value: FormValue, schema: Schema): JSONContent {
+    const doc: JSONContent =
+        value &&
         typeof value === 'object' &&
         'document' in value &&
         typeof value.document === 'string'
-        ? JSON.parse(value.document)
-        : { type: 'doc', content: [{ type: 'paragraph' }] }
+            ? JSON.parse(value.document)
+            : { type: 'doc', content: [{ type: 'paragraph' }] }
+
+    // A live schema change or a second editor on this path can remove an extension.
+    // TipTap otherwise replaces the entire draft when it encounters one unknown mark.
+    function supported(node: JSONContent): JSONContent[] {
+        if (node.marks)
+            node.marks = node.marks.filter(({ type }) =>
+                Object.hasOwn(schema.marks, type),
+            )
+        if (node.content) node.content = node.content.flatMap(supported)
+        if (node.type && Object.hasOwn(schema.nodes, node.type)) return [node]
+        return node.content ?? []
+    }
+    const blocks: JSONContent[] = []
+    for (const node of doc.content?.flatMap(supported) ?? []) {
+        if (schema.nodes[node.type!].isInline) {
+            blocks.push({ type: 'paragraph', content: [node] })
+        } else blocks.push(node)
+    }
+    return {
+        type: 'doc',
+        content: blocks.length ? blocks : [{ type: 'paragraph' }],
+    }
 }
 
 function allowsLink(url: string, protocols: string[]) {
@@ -111,16 +135,19 @@ interface EditorProps extends RichEditorFieldProps {
     field: ReturnType<typeof useField>
     loading: ReactNode
     loadingFocused: React.RefObject<boolean>
-    hasLink: boolean
 }
 
 export function RichEditorControl(props: EditorProps) {
     const { field, disabled, linkProtocols } = props
     const editable = !disabled && !field.modalPending
     const surface = useSurface(props.componentKey)
-    const toolbar = useRef<HTMLDivElement>(null)
+    const focusToolbar = useRef<(() => boolean) | null>(null)
+    const colors = useRef(props.textColors)
+    const palette = useMemo(
+        () => paletteStyle(props.textColors),
+        [props.textColors],
+    )
     const sent = useRef<FormValue>(field.value)
-    const [initial] = useState(() => content(field.value))
     const restore = useRef<(() => void) | null>(null)
     const protocols = useRef(linkProtocols)
     const describedBy = [
@@ -138,28 +165,50 @@ export function RichEditorControl(props: EditorProps) {
             attributes[name] = String(value)
     }
 
-    const editor = useEditor({
-        immediatelyRender: false,
-        injectCSS: false,
-        editable,
-        extensions: [
-            StarterKit.configure({
-                trailingNode: false,
-                link: {
-                    openOnClick: false,
-                    HTMLAttributes: {
-                        target: null,
-                        rel: 'noopener noreferrer',
-                    },
-                    isAllowedUri: (url) => allowsLink(url, protocols.current),
+    const [extensions] = useState(() => {
+        const starter = StarterKit.configure({
+            trailingNode: false,
+            link: {
+                openOnClick: false,
+                HTMLAttributes: {
+                    target: null,
+                    rel: 'noopener noreferrer',
                 },
+                isAllowedUri: (url) => allowsLink(url, protocols.current),
+            },
+        })
+        const configured = [
+            ...flattenExtensions([starter]).filter(
+                (extension) => extension !== starter,
+            ),
+            ...formattingExtensions(colors),
+            ...(props.extensions ?? []).map((name) => {
+                const extension = richEditorExtensions.get(name)
+                if (!extension)
+                    throw new Error(
+                        `Register the rich editor extension "${name}" with registerRichEditorExtensions().`,
+                    )
+                return extension
             }),
             Extension.create({
                 name: 'richContent',
                 addProseMirrorPlugins: () => [contentPolicy(protocols)],
             }),
-        ],
-        content: initial,
+        ]
+        return [
+            ...new Map(
+                configured.map((extension) => [extension.name, extension]),
+            ).values(),
+        ]
+    })
+    const editor = useEditor({
+        immediatelyRender: false,
+        injectCSS: false,
+        editable,
+        extensions,
+        onBeforeCreate: ({ editor }) => {
+            editor.options.content = content(field.value, editor.schema)
+        },
         editorProps: {
             attributes: {
                 ...attributes,
@@ -167,7 +216,7 @@ export function RichEditorControl(props: EditorProps) {
                 role: 'textbox',
                 'aria-label': props.label,
                 'aria-multiline': 'true',
-                'aria-required': String(props.required),
+                'aria-required': String(!!props.required),
                 'aria-disabled': String(!editable),
                 'aria-invalid': String(!!field.error),
                 'aria-describedby': describedBy,
@@ -175,14 +224,15 @@ export function RichEditorControl(props: EditorProps) {
                 tabindex: editable ? '0' : '-1',
             },
             handleKeyDown: (_, event) => {
-                if (editable && event.altKey && event.key === 'F10') {
-                    toolbar.current
-                        ?.querySelector<HTMLElement>(
-                            'button[tabindex="0"], button:not(:disabled)',
-                        )
-                        ?.focus()
-                    return true
-                }
+                if (
+                    editable &&
+                    event.altKey &&
+                    event.key === 'F10' &&
+                    !event.shiftKey &&
+                    !event.ctrlKey &&
+                    !event.metaKey
+                )
+                    return focusToolbar.current?.() ?? false
                 return false
             },
         },
@@ -209,11 +259,14 @@ export function RichEditorControl(props: EditorProps) {
 
     useLayoutEffect(() => {
         protocols.current = linkProtocols
+        colors.current = props.textColors
         if (!editor) return
         if (editor.isEditable !== editable) editor.setEditable(editable, false)
         if (sent.current === field.value) return
         sent.current = field.value
-        const document = editor.schema.nodeFromJSON(content(field.value))
+        const document = editor.schema.nodeFromJSON(
+            content(field.value, editor.schema),
+        )
         if (editor.state.doc.eq(document)) return
 
         // A replacement from the form starts a fresh undo history.
@@ -224,7 +277,7 @@ export function RichEditorControl(props: EditorProps) {
             }),
         )
         editor.view.dispatch(editor.state.tr)
-    }, [editor, field.value, linkProtocols, editable])
+    }, [editor, field.value, linkProtocols, editable, props.textColors])
 
     const empty = useEditorState({
         editor,
@@ -232,63 +285,33 @@ export function RichEditorControl(props: EditorProps) {
     })
     if (!editor) return props.loading
 
-    const link = () => {
+    const open: OpenTool = (name, parameters, apply, trigger) => {
         const { doc: document, selection } = editor.state
-        const linkType = editor.schema.marks.link
-        const range = selection.empty && getMarkRange(selection.$from, linkType)
-        const mark = range
-            ? linkType.isInSet(document.nodeAt(range.from)?.marks ?? [])?.attrs
-            : editor.getAttributes('link')
         let expected = document
+        let bookmark = selection.getBookmark()
         let storedMarks = editor.state.storedMarks
-        const opened = surface.open(
-            'link',
-            {
-                url: mark?.href ?? '',
-                shouldOpenInNewTab: mark?.target === '_blank',
+        const opened = surface.open(name, parameters, {
+            trigger: trigger?.closest('.fi-fo-rich-editor-toolbar')
+                ? trigger
+                : editor.view.dom,
+            succeeded: (_, __, result) => {
+                if (
+                    editor.isDestroyed ||
+                    !editor.isEditable ||
+                    editor.state.doc !== expected
+                )
+                    return
+                editor.view.dispatch(
+                    editor.state.tr
+                        .setSelection(bookmark.resolve(expected))
+                        .setStoredMarks(storedMarks),
+                )
+                apply(result)
+                expected = editor.state.doc
+                bookmark = editor.state.selection.getBookmark()
+                storedMarks = editor.state.storedMarks
             },
-            {
-                trigger: editor.view.dom,
-                succeeded: (_, __, result) => {
-                    if (
-                        editor.isDestroyed ||
-                        !editor.isEditable ||
-                        editor.state.doc !== document ||
-                        !result ||
-                        typeof result !== 'object' ||
-                        !('url' in result)
-                    )
-                        return
-                    const chain = editor.chain()
-                    if (range) chain.setTextSelection(range)
-                    else
-                        chain.command(({ tr: transaction }) => {
-                            transaction
-                                .setSelection(selection)
-                                .setStoredMarks(storedMarks)
-                            return true
-                        })
-                    if (!result.url) chain.unsetLink().run()
-                    else if (
-                        typeof result.url === 'string' &&
-                        allowsLink(result.url, protocols.current)
-                    ) {
-                        chain
-                            .setLink({
-                                href: result.url,
-                                target:
-                                    'shouldOpenInNewTab' in result &&
-                                    result.shouldOpenInNewTab === true
-                                        ? '_blank'
-                                        : null,
-                            })
-                            .run()
-                    }
-                    expected = editor.state.doc
-                    storedMarks = editor.state.storedMarks
-                },
-            },
-        )
+        })
         if (opened)
             restore.current = () => {
                 if (
@@ -300,10 +323,58 @@ export function RichEditorControl(props: EditorProps) {
                     return
                 editor.view.dispatch(
                     editor.state.tr
-                        .setSelection(selection.getBookmark().resolve(expected))
+                        .setSelection(bookmark.resolve(expected))
                         .setStoredMarks(storedMarks),
                 )
             }
+    }
+
+    const editMark = (
+        name: 'link' | 'textColor',
+        trigger: HTMLElement | null,
+    ) => {
+        const { doc: document, selection } = editor.state
+        const type = editor.schema.marks[name]
+        const range = selection.empty && getMarkRange(selection.$from, type)
+        const mark = range
+            ? type.isInSet(document.nodeAt(range.from)?.marks ?? [])?.attrs
+            : editor.getAttributes(name)
+        open(
+            name,
+            name === 'link'
+                ? {
+                      url: mark?.href ?? '',
+                      shouldOpenInNewTab: mark?.target === '_blank',
+                  }
+                : { color: mark?.['data-color'] ?? null },
+            (result) => {
+                if (!result || typeof result !== 'object') return
+                const chain = editor.chain()
+                if (range) chain.setTextSelection(range)
+                if (name === 'textColor' && 'color' in result) {
+                    if (!result.color) chain.unsetTextColor()
+                    else if (typeof result.color === 'string')
+                        chain.setTextColor({ color: result.color })
+                } else if (name === 'link' && 'url' in result) {
+                    if (!result.url) chain.unsetLink()
+                    else if (
+                        typeof result.url === 'string' &&
+                        allowsLink(result.url, protocols.current)
+                    )
+                        chain.setLink({
+                            href: result.url,
+                            target:
+                                'shouldOpenInNewTab' in result &&
+                                result.shouldOpenInNewTab === true
+                                    ? '_blank'
+                                    : null,
+                        })
+                }
+                if (range) chain.setTextSelection(selection.from)
+                chain.run()
+            },
+            trigger,
+        )
     }
 
     return (
@@ -311,14 +382,39 @@ export function RichEditorControl(props: EditorProps) {
             {!disabled && (
                 <Formatting
                     editor={editor}
-                    toolbar={toolbar}
-                    link={field.hasMethods && props.hasLink ? link : undefined}
+                    settings={props}
+                    focusToolbar={focusToolbar}
+                    canOpen={(name) =>
+                        field.hasMethods && surface.canOpen(name)
+                    }
+                    open={open}
+                    editMark={editMark}
                 />
             )}
-            <div className="fi-fo-rich-editor-main">
+            <div className="fi-fo-rich-editor-main" style={palette}>
                 <EditorContent
                     editor={editor}
+                    onKeyDown={(event) => {
+                        // Let TipTap handle Tab in tables and lists before leaving the field.
+                        if (event.key !== 'Tab' || event.defaultPrevented)
+                            return
+                        for (const { node: name } of props.floatingToolbars)
+                            editor.view.dispatch(
+                                editor.state.tr.setMeta(
+                                    `floatingToolbar::${name}`,
+                                    'hide',
+                                ),
+                            )
+                    }}
+                    {...(disabled && props.maxHeight
+                        ? {
+                              role: 'region',
+                              'aria-label': props.label,
+                              tabIndex: 0,
+                          }
+                        : {})}
                     className="fi-fo-rich-editor-content fi-prose"
+                    data-max-height={props.maxHeight || undefined}
                     data-placeholder={
                         (empty ?? editor.isEmpty)
                             ? props.placeholder
@@ -327,176 +423,5 @@ export function RichEditorControl(props: EditorProps) {
                 />
             </div>
         </>
-    )
-}
-
-function Formatting({
-    editor,
-    toolbar,
-    link,
-}: {
-    editor: Editor
-    toolbar: React.RefObject<HTMLDivElement | null>
-    link?: () => void
-}) {
-    useEditorState({
-        editor,
-        selector: ({ transactionNumber }) => transactionNumber,
-    })
-    const groups = [
-        [
-            'Text',
-            [
-                [
-                    'bold',
-                    'Bold',
-                    editor.isActive('bold'),
-                    () => editor.chain().focus().toggleBold().run(),
-                ],
-                [
-                    'italic',
-                    'Italic',
-                    editor.isActive('italic'),
-                    () => editor.chain().focus().toggleItalic().run(),
-                ],
-                [
-                    'underline',
-                    'Underline',
-                    editor.isActive('underline'),
-                    () => editor.chain().focus().toggleUnderline().run(),
-                ],
-                [
-                    'strike',
-                    'Strikethrough',
-                    editor.isActive('strike'),
-                    () => editor.chain().focus().toggleStrike().run(),
-                ],
-                ['link', 'Link', editor.isActive('link'), link],
-            ],
-        ],
-        [
-            'Headings',
-            [
-                [
-                    'h2',
-                    'Heading 2',
-                    editor.isActive('heading', { level: 2 }),
-                    () =>
-                        editor
-                            .chain()
-                            .focus()
-                            .toggleHeading({ level: 2 })
-                            .run(),
-                ],
-                [
-                    'h3',
-                    'Heading 3',
-                    editor.isActive('heading', { level: 3 }),
-                    () =>
-                        editor
-                            .chain()
-                            .focus()
-                            .toggleHeading({ level: 3 })
-                            .run(),
-                ],
-            ],
-        ],
-        [
-            'Blocks',
-            [
-                [
-                    'blockquote',
-                    'Blockquote',
-                    editor.isActive('blockquote'),
-                    () => editor.chain().focus().toggleBlockquote().run(),
-                ],
-                [
-                    'code-block',
-                    'Code block',
-                    editor.isActive('codeBlock'),
-                    () => editor.chain().focus().toggleCodeBlock().run(),
-                ],
-                [
-                    'bullet-list',
-                    'Bullet list',
-                    editor.isActive('bulletList'),
-                    () => editor.chain().focus().toggleBulletList().run(),
-                ],
-                [
-                    'ordered-list',
-                    'Numbered list',
-                    editor.isActive('orderedList'),
-                    () => editor.chain().focus().toggleOrderedList().run(),
-                ],
-            ],
-        ],
-        [
-            'History',
-            [
-                [
-                    'undo',
-                    'Undo',
-                    undefined,
-                    editor.can().undo()
-                        ? () => editor.chain().focus().undo().run()
-                        : undefined,
-                ],
-                [
-                    'redo',
-                    'Redo',
-                    undefined,
-                    editor.can().redo()
-                        ? () => editor.chain().focus().redo().run()
-                        : undefined,
-                ],
-            ],
-        ],
-    ] as const
-
-    return (
-        <Toolbar
-            ref={toolbar}
-            aria-label="Formatting"
-            className="fi-fo-rich-editor-toolbar"
-            onKeyDown={(event) => {
-                if (event.key !== 'Escape') return
-                event.stopPropagation()
-                editor.commands.focus()
-            }}
-        >
-            {groups.map(([name, tools]) => (
-                <ToolbarGroup
-                    key={name}
-                    aria-label={name}
-                    className="fi-fo-rich-editor-toolbar-group"
-                >
-                    {tools.map(([icon, label, active, run]) => (
-                        <Fragment key={icon}>
-                            {/* Grouped Toggle controls add a tab stop per tool in UI SDK. */}
-                            {withTooltip(
-                                <ToolbarButton
-                                    type="button"
-                                    data-rich-editor-tool={icon}
-                                    aria-label={label}
-                                    aria-pressed={active}
-                                    disabled={!run}
-                                    className="fi-fo-rich-editor-tool"
-                                    onMouseDown={(event) =>
-                                        event.preventDefault()
-                                    }
-                                    onClick={run}
-                                >
-                                    <Icon
-                                        alias={`forms::components.rich-editor.toolbar.${icon}`}
-                                        size="sm"
-                                    />
-                                </ToolbarButton>,
-                                label,
-                            )}
-                        </Fragment>
-                    ))}
-                </ToolbarGroup>
-            ))}
-        </Toolbar>
     )
 }

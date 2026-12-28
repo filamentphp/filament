@@ -8,8 +8,30 @@ import (
 
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/infolists"
 	"github.com/filamentphp/filament-laravel-go/schemas"
 )
+
+func richEditorFormattingPage() *filament.Page {
+	content := forms.NewRichContent().TextColors([]forms.TextColor{{Name: "brand", Label: "Brand", Color: "#123456", DarkColor: "#abcdef"}}).CustomTextColors(true)
+
+	return filament.NewPage("rich-editor-formatting").Content([]filament.Component{
+		forms.NewForm("post").Schema([]filament.Component{
+			forms.NewRichEditor("body").RichContent(content).
+				ToolbarButtons(func(*filament.Context) (forms.ToolbarButtons, error) {
+					return forms.ToolbarButtons{
+						forms.ToolbarButtons{forms.NewToolbarButtonGroup("Style").Buttons([]string{"paragraph", "h2", "h3"}).TextualButtons(true)},
+						forms.Buttons("bold", "textColor", "grid"),
+					}, nil
+				}).DisableToolbarButtons([]string{"h3", "bold"}).EnableToolbarButtons([]string{"citation"}).
+				Tools([]*forms.RichEditorTool{forms.NewRichEditorTool("citation").Label("Cite").Toggle(true).ActiveKey("blockquote")}).
+				FloatingToolbars([]forms.FloatingToolbar{{Node: "paragraph", Buttons: forms.Buttons("bold", "link")}}).
+				MinHeight("12rem").MaxHeight("28rem").StickyToolbar(true),
+		}),
+		infolists.NewTextEntry("preview").RichContent(content).
+			State(`<p style="text-align: end"><span class="color" data-color="brand" style="display:none">News</span></p>`),
+	})
+}
 
 func TestRichContentImportsStoredHTMLWithBrowserRecoveryAndSafeLinks(t *testing.T) {
 	data, err := os.ReadFile("../../conformance/rich-editor.json")
@@ -21,8 +43,11 @@ func TestRichContentImportsStoredHTMLWithBrowserRecoveryAndSafeLinks(t *testing.
 		t.Fatal(err)
 	}
 	for _, test := range cases {
-		if got := string(forms.NewRichContentRenderer(test.HTML).ToHTML()); got != test.Expected {
-			t.Errorf("for %q got %q, want %q", test.HTML, got, test.Expected)
+		renderer := forms.NewRichContentRenderer(test.HTML)
+		for _, value := range []any{test.HTML, renderer.ToArray(), test.Expected} {
+			if got := string(renderer.Content(value).ToHTML()); got != test.Expected {
+				t.Errorf("for %v got %q, want %q", value, got, test.Expected)
+			}
 		}
 	}
 }

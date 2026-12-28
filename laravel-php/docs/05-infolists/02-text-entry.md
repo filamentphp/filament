@@ -286,7 +286,7 @@ TextEntry::make('reference')
 
 Escape values you insert into the markup. Filament sanitizes any `Htmlable` result, including an `HtmlString` or a Laravel view, without parsing it as Markdown.
 
-For rich editor content, render the document to HTML in your application first. Filament removes images and inline styles.
+For [rich editor content](../forms/rich-editor#rendering-rich-content), pass the editor's `RichContent` configuration to `richContent()` to display HTML or a TipTap document with its colors, alignment, grids and tables. Ordinary `html()` removes inline styles.
 
 Links inside the content become plain text when the entry has a URL, an action or copying enabled.
 

@@ -3,21 +3,202 @@
 use Filament\Context;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\RichEditor;
+use Filament\Forms\Components\RichEditor\Plugins\Contracts\RichContentPlugin;
 use Filament\Forms\Components\RichEditor\RichContent;
 use Filament\Forms\Components\RichEditor\RichContentRenderer;
+use Filament\Forms\Components\RichEditor\TextColor;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Html;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Schemas\Components\Section;
+use Tiptap\Core\Mark;
+use Tiptap\Core\Node;
+use Tiptap\Marks\Bold;
+use Tiptap\Marks\Highlight;
 
-it('imports stored HTML with browser-style recovery and safe links', function (): void {
+it('round trips stored HTML and documents with browser-style recovery', function (): void {
     $cases = json_decode(file_get_contents(__DIR__ . '/../../../conformance/rich-editor.json'), flags: JSON_THROW_ON_ERROR);
 
     foreach ($cases as $case) {
-        expect(RichContentRenderer::make($case->html)->toHtml())->toBe($case->expected);
+        $renderer = RichContentRenderer::make($case->html);
+        expect($renderer->toHtml())->toBe($case->expected)
+            ->and(RichContentRenderer::make($renderer->toArray())->toHtml())->toBe($case->expected)
+            ->and(RichContentRenderer::make($case->expected)->toHtml())->toBe($case->expected);
     }
+});
+
+it('uses the configured palette for both modes and can restore the shared colors', function (): void {
+    $brand = TextColor::make('Brand', '#123456', darkColor: '#abcdef');
+    $content = RichContent::make()->textColors(['brand' => $brand, '#fff' => 'White'])->customTextColors();
+    $renderer = $content->getRenderer('<span class="color" data-color="brand" style="position:fixed">Logo</span>');
+
+    expect($content->getTextColors()['brand'])->toBe($brand)
+        ->and($content->getTextColors()['#fff']->getLabel())->toBe('White')
+        ->and($content->getTextColors()['#fff']->getDarkColor())->toBe('#fff')
+        ->and($content->hasCustomTextColors())->toBeTrue()
+        ->and($content->customTextColors(false)->hasCustomTextColors())->toBeFalse()
+        ->and($renderer->textColors(['brand' => TextColor::make('New', '#fee')])->toHtml())->toContain('--color: #fee; --dark-color: #fee')
+        ->and($renderer->textColors(null)->toHtml())->toBe('<p><span data-color="brand" class="color" style="--color: #123456; --dark-color: #abcdef">Logo</span></p>')
+        ->and($renderer->toArray()['content'][0]['content'][0]['marks'])->toBe([['type' => 'textColor', 'attrs' => ['data-color' => 'brand']]])
+        ->and($content->textColors(null)->getTextColors()['red']->getColor())->toBe('oklch(0.577 0.245 27.325)');
+});
+
+it('only emits an explicit non-default `textAlign` style', function (string $alignment): void {
+    $renderer = RichContentRenderer::make("<p style=\"text-align: {$alignment}\">Title</p>");
+
+    expect($renderer->toArray()['content'][0]['attrs']['textAlign'])->toBe($alignment)
+        ->and($renderer->toHtml())->toBe($alignment === 'start' ? '<p>Title</p>' : "<p style=\"text-align: {$alignment};\">Title</p>");
+})->with(['start', 'center', 'end', 'justify', 'left', 'right']);
+
+it('normalizes grid attributes and rejects injected CSS before the document reaches the editor', function (): void {
+    $renderer = RichContentRenderer::make(['type' => 'doc', 'content' => [[
+        'type' => 'grid', 'attrs' => ['data-cols' => '2); position:fixed', 'data-from-breakpoint' => 'bad'],
+        'content' => [[
+            'type' => 'gridColumn', 'attrs' => ['data-col-span' => ['bad'], 'style' => 'position:fixed'],
+            'content' => [[
+                'type' => 'paragraph', 'attrs' => ['textAlign' => 'left; position:fixed'],
+                'content' => [['type' => 'text', 'text' => 'Kept', 'marks' => [['type' => 'textColor', 'attrs' => ['data-color' => 'rgb(1 2 3); position:fixed']]]]],
+            ]],
+        ]],
+    ]]]);
+    $grid = $renderer->toArray()['content'][0];
+
+    expect($grid['attrs'])->toBe(['data-cols' => 2, 'data-from-breakpoint' => 'md'])
+        ->and($grid['content'][0]['attrs'])->toBe(['data-col-span' => 1])
+        ->and(json_encode($grid))->not->toContain('fixed', 'bad')
+        ->and($renderer->toHtml())->toContain('<p>Kept</p>')->not->toContain('fixed', 'bad');
+});
+
+it('bounds resized cell widths and the expanded table without losing the text', function (): void {
+    $renderer = RichContentRenderer::make('<table><tr><th colspan="2" colwidth="0,10000">A<td colwidth="10001">B</table>');
+    $cells = $renderer->toArray()['content'][0]['content'][0]['content'];
+
+    expect($cells[0]['attrs'])->toBe(['colspan' => 2, 'colwidth' => [0, 10_000]])
+        ->and($cells[1])->not->toHaveKey('attrs');
+
+    $cells[0]['attrs'] = ['colwidth' => [['bad']], 'rowspan' => 1_000_000, 'colspan' => 1_000_000];
+    $renderer->content(['type' => 'doc', 'content' => [['type' => 'table', 'content' => [['type' => 'tableRow', 'content' => $cells]]]]]);
+    expect($renderer->toHtml())->toBe('<table><tbody><tr><th><p>A</p></th><td><p>B</p></td></tr></tbody></table>');
+
+    foreach ([
+        '<table><tr><td colspan="100" rowspan="2">A<tr><td>B</table>',
+        '<table><tr><td colspan="100">A' . str_repeat('<tr><td>B', 100) . '</table>',
+    ] as $html) {
+        expect($renderer->content($html)->toArray()['content'][0]['type'])->toBe('paragraph')
+            ->and($renderer->toText())->toBe(strip_tags($html));
+    }
+});
+
+it('imports and renders plugin marks and nodes through TipTap without trusting their attributes or HTML', function (): void {
+    $plugin = new class implements RichContentPlugin
+    {
+        public function getTipTapPhpExtensions(): array
+        {
+            return [
+                app(Highlight::class, ['options' => ['multicolor' => true]]),
+                new class extends Bold
+                {
+                    public function addAttributes(): array
+                    {
+                        return ['data-kind' => []];
+                    }
+                },
+                new class extends Mark
+                {
+                    public static $name = 'keyboard';
+
+                    public function parseHTML(): array
+                    {
+                        return [['tag' => 'kbd', 'getAttrs' => static fn (DOMElement $element): array | false => trim($element->textContent) === '' ? false : []]];
+                    }
+
+                    public function renderHTML($mark): array
+                    {
+                        return ['kbd', ['onclick' => 'attack()', 'style' => 'display:none'], 0];
+                    }
+                },
+                new class extends Node
+                {
+                    public static $name = 'note';
+
+                    public function parseHTML(): array
+                    {
+                        return [['tag' => 'aside[data-kind]']];
+                    }
+
+                    public function addAttributes(): array
+                    {
+                        return ['data-kind' => [], 'onclick' => [], 'style' => [], 'title' => []];
+                    }
+
+                    public function renderHTML($node, $HTMLAttributes = []): array
+                    {
+                        return ['aside', $HTMLAttributes, 0];
+                    }
+                },
+                new class extends Node
+                {
+                    public static $name = 'raw';
+
+                    public function renderHTML($node): array
+                    {
+                        return ['content' => '<script>attack()</script><a href="javascript:attack()">Keep</a><img src=x onerror=attack()>'];
+                    }
+                },
+            ];
+        }
+
+        public function getTipTapJsExtensions(): array
+        {
+            return [];
+        }
+
+        public function getEditorTools(): array
+        {
+            return [];
+        }
+
+        public function getEditorActions(): array
+        {
+            return [];
+        }
+    };
+    $shared = RichContent::make()->plugins([$plugin]);
+    $inline = '<aside data-kind="tip"><strong data-kind="city">New</strong> <em>York</em></aside>';
+    $inlineRenderer = $shared->getRenderer($inline);
+    $editor = RichEditor::make('body')->richContent($shared);
+    $node = ['type' => 'doc', 'content' => [['type' => 'raw']]];
+    expect($inlineRenderer->toText())->toBe('New York')
+        ->and($shared->getRenderer($inlineRenderer->toArray())->toHtml())->toBe($inline)
+        ->and($editor->toSubmitted(app(Context::class), $node))->toBe('Keep')
+        ->and($editor->json()->toSubmitted(app(Context::class), $node))->toBe($node);
+
+    $renderer = $shared->getRenderer('<aside data-kind="tip" onclick="attack()" style="position:fixed"><p><kbd>Esc</kbd><mark data-color="#abc">Next</mark></p></aside>');
+    $document = $renderer->toArray();
+    $expected = '<aside data-kind="tip"><p><kbd>Esc</kbd><mark data-color="#abc" style="background-color: #abc;">Next</mark></p></aside>';
+
+    expect($renderer->getPlugins())->toBe([$plugin])
+        ->and($document['content'][0]['type'])->toBe('note')
+        ->and($document['content'][0]['attrs'])->toBe(['data-kind' => 'tip'])
+        ->and($document['content'][0]['content'][0]['content'][0]['marks'])->toBe([['type' => 'keyboard']])
+        ->and($renderer->toHtml())->toBe($expected)
+        ->and($shared->getRenderer($expected)->toArray())->toBe($document);
+
+    $document['content'][0]['attrs'] += ['onclick' => 'attack()', 'title' => ['script', 'bad'], 'other' => 'undeclared'];
+    $document['content'][] = ['type' => 'raw'];
+    $renderer = RichContentRenderer::make($document)->plugins([$plugin]);
+    expect($renderer->toHtml())->toBe($expected . 'Keep')
+        ->and($renderer->toArray()['content'][0]['attrs'])->toBe(['data-kind' => 'tip']);
+
+    $renderer->processNodesUsing(static function (object $node): void {
+        if ($node->type === 'note') {
+            $node->attrs->{'data-kind'} = 'info';
+            $node->attrs->onclick = 'attack()';
+        }
+    });
+    expect($renderer->toHtml())->toBe(str_replace('"tip"', '"info"', $expected) . 'Keep');
 });
 
 it('requires separate state paths for plain and rich text even when one field is hidden', function (bool $editorFirst): void {

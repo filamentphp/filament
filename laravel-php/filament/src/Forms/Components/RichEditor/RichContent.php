@@ -2,6 +2,8 @@
 
 namespace Filament\Forms\Components\RichEditor;
 
+use Filament\Forms\Components\RichEditor\Plugins\Contracts\RichContentPlugin;
+
 class RichContent
 {
     private const array LINK_PROTOCOLS = ['http', 'https', 'mailto', 'tel'];
@@ -10,6 +12,14 @@ class RichContent
 
     /** @var list<string> */
     protected array $linkProtocols = self::LINK_PROTOCOLS;
+
+    /** @var array<string, string | TextColor> | null */
+    protected ?array $textColors = null;
+
+    protected bool $hasCustomTextColors = false;
+
+    /** @var list<RichContentPlugin> */
+    protected array $plugins = [];
 
     public static function make(): static
     {
@@ -26,6 +36,52 @@ class RichContent
     public function isJson(): bool
     {
         return $this->isJson;
+    }
+
+    /** @param array<string, string | TextColor> | null $colors */
+    public function textColors(?array $colors): static
+    {
+        $this->textColors = $colors;
+
+        return $this;
+    }
+
+    /** @return array<string, TextColor> */
+    public function getTextColors(): array
+    {
+        $colors = [];
+
+        foreach ($this->textColors ?? TextColor::getDefaults() as $name => $color) {
+            $colors[$name] = $color instanceof TextColor ? $color : TextColor::make($color, $name);
+        }
+
+        return $colors;
+    }
+
+    public function customTextColors(bool $condition = true): static
+    {
+        $this->hasCustomTextColors = $condition;
+
+        return $this;
+    }
+
+    public function hasCustomTextColors(): bool
+    {
+        return $this->hasCustomTextColors;
+    }
+
+    /** @param array<RichContentPlugin> $plugins */
+    public function plugins(array $plugins): static
+    {
+        $this->plugins = [...$this->plugins, ...array_values($plugins)];
+
+        return $this;
+    }
+
+    /** @return list<RichContentPlugin> */
+    public function getPlugins(): array
+    {
+        return $this->plugins;
     }
 
     /** @param list<string> $protocols */

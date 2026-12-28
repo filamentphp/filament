@@ -23,10 +23,143 @@ const blockTags = [
     'u',
 ]
 
+const editorBlocks =
+    'details, summary, aside, section, article, figure, figcaption'
+const editorTags = [
+    ...blockTags,
+    ...editorBlocks.split(', '),
+    'mark',
+    'small',
+    'ins',
+    'kbd',
+    'abbr',
+    'time',
+    'cite',
+    'q',
+]
+const editorAttributes = [
+    'href',
+    'target',
+    'class',
+    'style',
+    'data-color',
+    'data-cols',
+    'data-col-span',
+    'data-from-breakpoint',
+    'data-type',
+    'rowspan',
+    'colspan',
+    'data-colwidth',
+    'start',
+]
+
+export function safeColor(value: unknown) {
+    return (
+        typeof value === 'string' &&
+        value.length <= 128 &&
+        /^(?:#(?:[a-f\d]{3,4}|[a-f\d]{6}|[a-f\d]{8})|[a-z]+|(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\([a-z\d.,%+ /-]+\))$/i.test(
+            value,
+        )
+    )
+}
+
+// Rebuild only the editor's formatting on the detached, sanitized tree.
+function formatEditorElement(element: HTMLElement) {
+    if (!element.attributes.length) return
+    const tag = element.localName
+    const attributes = Object.fromEntries(
+        Array.from(element.attributes, ({ name, value }) => [name, value]),
+    )
+    const color = element.style.getPropertyValue('--color').trim()
+    const darkColor = element.style.getPropertyValue('--dark-color').trim()
+    const alignment = element.style.textAlign
+    const highlight = element.style.backgroundColor
+    for (const name of Object.keys(attributes)) element.removeAttribute(name)
+
+    if (tag === 'a' && attributes.href) {
+        element.setAttribute('href', attributes.href)
+        if (attributes.target === '_blank') {
+            element.setAttribute('target', '_blank')
+            element.setAttribute('rel', 'noopener noreferrer')
+        }
+    } else if (
+        /^(p|h[1-6])$/.test(tag) &&
+        /^(start|center|end|justify|left|right)$/.test(alignment)
+    ) {
+        element.style.textAlign = alignment
+    } else if (tag === 'mark' && safeColor(highlight)) {
+        element.style.backgroundColor = highlight
+    } else if (
+        tag === 'span' &&
+        attributes.class === 'color' &&
+        attributes['data-color']
+    ) {
+        if (safeColor(color) && safeColor(darkColor)) {
+            element.className = 'color'
+            element.dataset.color = attributes['data-color']
+            element.style.setProperty('--color', color)
+            element.style.setProperty('--dark-color', darkColor)
+        }
+    } else if (tag === 'div') {
+        const columns = Number(attributes['data-cols'])
+        const span = Number(attributes['data-col-span'])
+        const breakpoint = attributes['data-from-breakpoint']
+        if (
+            attributes.class === 'grid-layout' &&
+            Number.isInteger(columns) &&
+            columns > 0 &&
+            columns <= 24 &&
+            ['default', 'sm', 'md', 'lg', 'xl', '2xl'].includes(breakpoint)
+        ) {
+            element.className = 'grid-layout'
+            element.dataset.fromBreakpoint = breakpoint
+            element.style.setProperty(
+                '--cols',
+                `repeat(${columns}, minmax(0, 1fr))`,
+            )
+        } else if (
+            attributes.class === 'grid-layout-col' &&
+            Number.isInteger(span) &&
+            span > 0 &&
+            span <= 12
+        ) {
+            element.className = 'grid-layout-col'
+            element.style.setProperty(
+                '--col-span',
+                `span ${span} / span ${span}`,
+            )
+        } else if (attributes.class === 'lead') element.className = 'lead'
+        else if (attributes['data-type'] === 'detailsContent')
+            element.dataset.type = 'detailsContent'
+    } else if (tag === 'td' || tag === 'th') {
+        for (const name of ['rowspan', 'colspan']) {
+            const span = Number(attributes[name])
+            if (Number.isInteger(span) && span > 1 && span <= 100)
+                element.setAttribute(name, String(span))
+        }
+        const widths = attributes['data-colwidth']?.split(',', 101).map(Number)
+        if (
+            widths?.length === Number(element.getAttribute('colspan') ?? 1) &&
+            widths.every(
+                (width) =>
+                    Number.isInteger(width) && width > 0 && width <= 10000,
+            )
+        ) {
+            element.style.width = `${widths.reduce((sum, width) => sum + width, 0)}px`
+        }
+    } else if (tag === 'ol' && /^-?\d{1,10}$/.test(attributes.start))
+        element.setAttribute('start', attributes.start)
+}
+
 /** Converts Markdown first, then filters the result before rendering it or reading its text. */
 export function sanitizeRichContent(
     source: string,
-    { markdown = false, inline = false, links = true } = {},
+    {
+        markdown = false,
+        inline = false,
+        links = true,
+        richContent = false,
+    } = {},
 ) {
     if (!DOMPurify.isSupported) {
         return { html: '', plain: '', blocks: false }
@@ -34,10 +167,11 @@ export function sanitizeRichContent(
 
     const parse = inline ? marked.parseInline : marked.parse
     const markup = markdown ? parse(source, { async: false }) : source
+    const editor = richContent && !inline && !markdown
     const body = DOMPurify.sanitize(markup, {
         RETURN_DOM: true,
-        ALLOWED_TAGS: blockTags,
-        ALLOWED_ATTR: ['href'],
+        ALLOWED_TAGS: editor ? editorTags : blockTags,
+        ALLOWED_ATTR: editor ? editorAttributes : ['href'],
         ALLOW_DATA_ATTR: false,
         ALLOW_ARIA_ATTR: false,
     })
@@ -46,7 +180,8 @@ export function sanitizeRichContent(
         return { html: '', plain: '', blocks: false }
     }
 
-    for (const element of body.querySelectorAll('*')) {
+    for (const element of body.querySelectorAll<HTMLElement>('*')) {
+        if (editor) formatEditorElement(element)
         const tag = element.localName
         if (
             (inline && !inlineTags.includes(tag)) ||
@@ -70,15 +205,16 @@ export function sanitizeRichContent(
     }
 
     const html = body.innerHTML
+    const blockSelector = editor ? `${breaks}, ${editorBlocks}` : breaks
     // A link or button must cover blocks, such as paragraphs and lists, instead of wrapping them.
     const blocks = !!body.querySelector(
-        breaks
+        blockSelector
             .split(', ')
             .filter((tag) => tag !== 'br')
             .join(', '),
     )
     // Detached DOM trees don't insert line breaks between paragraphs in `innerText`.
-    for (const block of body.querySelectorAll(breaks)) {
+    for (const block of body.querySelectorAll(blockSelector)) {
         block.before(' ')
         block.after(' ')
     }

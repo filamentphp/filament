@@ -66,6 +66,22 @@ function trackScrolledContent(element: HTMLElement | null) {
     }
 }
 
+function trackHeaderHeight(header: HTMLDivElement | null) {
+    const modal = header?.parentElement
+    if (!header || !modal) return
+    const observer = new ResizeObserver(([entry]) => {
+        modal.style.setProperty(
+            '--fi-modal-header-height',
+            `${entry.borderBoxSize[0].blockSize}px`,
+        )
+    })
+    observer.observe(header, { box: 'border-box' })
+    return () => {
+        observer.disconnect()
+        modal.style.removeProperty('--fi-modal-header-height')
+    }
+}
+
 function AlertRoot({
     closeOnOutsidePress,
     ...props
@@ -205,7 +221,12 @@ export function Modal({
                                     : t('filament::components/modal.details')
                             }
                         >
-                            <div className="fi-modal-header">
+                            <div
+                                className="fi-modal-header"
+                                ref={
+                                    stickyHeader ? trackHeaderHeight : undefined
+                                }
+                            >
                                 <div className="fi-modal-header-content">
                                     {closeButton && (
                                         <Close

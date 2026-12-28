@@ -16,6 +16,7 @@ import (
 	"go.laravel.com/str"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
 	"github.com/filamentphp/filament-laravel-go/internal/dates"
 	"github.com/filamentphp/filament-laravel-go/internal/enums"
 	"github.com/filamentphp/filament-laravel-go/internal/localization"
@@ -44,6 +45,7 @@ type TextEntry struct {
 	prefix                filament.Prop[string]
 	suffix                filament.Prop[string]
 	html                  filament.Prop[bool]
+	richContent           *forms.RichContent
 	markdown              filament.Prop[bool]
 	prose                 filament.Prop[bool]
 	iconColor             filament.Prop[filament.Color]
@@ -444,6 +446,16 @@ func (e *TextEntry) HTML[V bool | func(ctx *filament.Context) (bool, error)](htm
 	return e
 }
 
+// RichContent renders HTML or a TipTap document with the shared editor settings.
+func (e *TextEntry) RichContent(content *forms.RichContent) *TextEntry {
+	e.richContent = content
+
+	return e
+}
+
+// WithoutRichContent restores ordinary text formatting.
+func (e *TextEntry) WithoutRichContent() *TextEntry { return e.RichContent(nil) }
+
 // Markdown converts each value from Markdown in the browser, then renders it as sanitized HTML.
 func (e *TextEntry) Markdown[V bool | func(ctx *filament.Context) (bool, error)](markdown V) *TextEntry {
 	e.markdown = filament.NewProp[bool](markdown)
@@ -578,13 +590,16 @@ func (e *TextEntry) LocalItemSupport() filament.LocalItemSupport {
 // DisplaysStateInBrowser reports whether the entry sends its state without
 // formatting it on the server.
 func (e *TextEntry) DisplaysStateInBrowser() bool {
-	return e.formatState == nil && !isSet(e.separator) && !isPositive(e.characterLimit) && !isPositive(e.wordLimit) &&
+	return e.richContent == nil && e.formatState == nil && !isSet(e.separator) && !isPositive(e.characterLimit) && !isPositive(e.wordLimit) &&
 		!isSet(e.prefix) && !isSet(e.suffix) && !isSet(e.copyableState)
 }
 
 // NormalizeEntryState splits text with the separator and accepts a list of
 // scalars or times, leaving out blank items.
 func (e *TextEntry) NormalizeEntryState(ctx *filament.Context, state any) (any, error) {
+	if e.richContent != nil {
+		return e.normalizeItem(string(e.richContent.Renderer(state).ToHTML()))
+	}
 	if text, ok := state.(string); ok && isSet(e.separator) {
 		separator, err := e.separator.Resolve(ctx)
 		if err != nil {
@@ -640,13 +655,18 @@ func (e *TextEntry) addValueProps(ctx *filament.Context, state any, props map[st
 		props["state"] = nil
 	}
 	value, label := enums.Resolve(ctx, state, options)
-	html, err := e.html.Resolve(ctx)
-	if err != nil {
-		return err
-	}
-	markdown, err := e.markdown.Resolve(ctx)
-	if err != nil {
-		return err
+	var html, markdown bool
+	var err error
+	if e.richContent != nil {
+		html = true
+		props["richContent"] = true
+	} else {
+		if html, err = e.html.Resolve(ctx); err != nil {
+			return err
+		}
+		if markdown, err = e.markdown.Resolve(ctx); err != nil {
+			return err
+		}
 	}
 
 	if isList {

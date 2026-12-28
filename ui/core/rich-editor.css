@@ -1,6 +1,9 @@
 .fi-fo-rich-editor {
     @apply text-fi-body text-fi-text;
 
+    --min-height: 3rem;
+    --max-height: none;
+
     & > .fi-input-wrp-content-ctn {
         @apply flex-col;
     }
@@ -8,7 +11,7 @@
     & .fi-async-component-loading {
         @apply text-fi-muted px-fi-control-inline py-fi-control-block;
 
-        min-height: calc(10rem + var(--fi-control-min-height));
+        min-height: calc(var(--min-height) + var(--fi-control-min-height));
     }
 }
 
@@ -16,27 +19,70 @@
     @apply flex flex-wrap items-center gap-x-3 gap-y-1 p-1.5;
 
     border-bottom: var(--fi-border-width) solid var(--fi-divider-color);
+
+    &.fi-fo-rich-editor-sticky-toolbar {
+        @apply bg-fi-surface rounded-t-fi sticky z-5;
+
+        top: var(--fi-modal-header-height, 0px);
+    }
+}
+
+.fi-fo-rich-editor-main {
+    @apply relative;
+}
+
+.fi-fo-rich-editor-bubble {
+    @apply z-10 w-max max-w-full;
+}
+
+.fi-fo-rich-editor-floating-toolbar,
+.fi-fo-rich-editor-dropdown-tool-panel {
+    @apply rounded-fi-overlay bg-fi-surface text-fi-text p-fi-option-list m-0 border-0;
+
+    outline: var(--fi-border-width) solid var(--fi-surface-ring-color);
+    box-shadow: var(--fi-overlay-shadow);
+}
+
+.fi-fo-rich-editor-dropdown-tool-panel {
+    @apply overflow-y-auto;
+
+    max-width: min(24rem, var(--available-width));
+    max-height: var(--available-height);
+}
+
+.fi-fo-rich-editor-dropdown-tool-menu {
+    @apply flex flex-wrap gap-0.5;
+
+    .fi-fo-rich-editor-dropdown-tool-textual & {
+        @apply min-w-36 flex-col;
+    }
 }
 
 .fi-fo-rich-editor-toolbar-group {
     @apply flex flex-wrap gap-0.5;
 }
 
-.fi-fo-rich-editor-tool {
+.fi-fo-rich-editor-tool,
+.fi-fo-rich-editor-dropdown-tool-trigger,
+.fi-fo-rich-editor-dropdown-tool-option {
     @apply inline-flex cursor-pointer items-center justify-center border-0 bg-transparent p-0;
 
     width: var(--fi-inset-button-size);
     height: var(--fi-inset-button-size);
     border-radius: var(--fi-inset-button-radius);
     color: inherit;
+    font: inherit;
     transition: background-color var(--fi-motion-duration)
         var(--fi-motion-easing);
 
-    &:hover:not([data-disabled], :disabled) {
+    &:is(:hover, [data-highlighted], [aria-expanded='true']):not(
+            [data-disabled],
+            :disabled
+        ) {
         @apply bg-fi-hover;
     }
 
-    &[aria-pressed='true'] {
+    &.fi-active {
         background-color: var(--fi-selected-fill);
         color: var(--fi-selected-indicator-color);
     }
@@ -53,15 +99,42 @@
     &:dir(rtl):is(
             [data-rich-editor-tool='undo'],
             [data-rich-editor-tool='redo'],
-            [data-rich-editor-tool='bullet-list']
+            [data-rich-editor-tool='bulletList'],
+            [data-rich-editor-tool='alignStart'],
+            [data-rich-editor-tool='alignEnd'],
+            [data-rich-editor-tool*='AddColumn']
         )
         .fi-icon {
         @apply -scale-x-100;
     }
 }
 
+.fi-fo-rich-editor-tool-with-label,
+.fi-fo-rich-editor-dropdown-tool-trigger {
+    @apply w-auto gap-1 px-1.5;
+}
+
+.fi-fo-rich-editor-dropdown-tool-textual
+    .fi-fo-rich-editor-dropdown-tool-option {
+    @apply p-fi-item rounded-fi-option h-auto w-full justify-start gap-2;
+}
+
 .fi-fo-rich-editor-content {
     @apply relative;
+
+    min-height: var(--min-height);
+
+    &[data-max-height] {
+        @apply overflow-y-auto;
+
+        max-height: var(--max-height);
+        scrollbar-gutter: stable;
+    }
+
+    &[role='region']:focus-visible {
+        outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+        outline-offset: calc(-1 * var(--fi-focus-width));
+    }
 
     &[data-placeholder]::before {
         @apply text-fi-muted pointer-events-none absolute;
@@ -72,33 +145,19 @@
     }
 
     & .tiptap {
-        @apply min-h-40 outline-none;
+        @apply outline-none;
 
+        min-height: var(--min-height);
         padding: var(--fi-control-padding-inline);
         overflow-wrap: anywhere;
         white-space: break-spaces;
 
+        &[contenteditable='true'] .tableWrapper {
+            padding-bottom: var(--table-toolbar-height, 0px);
+        }
+
         & > * + * {
             @apply mt-3;
-        }
-
-        & a {
-            @apply underline underline-offset-4;
-
-            color: var(--fi-selected-indicator-color);
-        }
-
-        & blockquote {
-            @apply ps-3 italic;
-
-            border-inline-start: calc(var(--fi-border-width) * 3) solid
-                var(--fi-divider-color);
-        }
-
-        & pre {
-            @apply rounded-fi overflow-auto p-3;
-
-            background-color: var(--fi-track-fill);
         }
     }
 }

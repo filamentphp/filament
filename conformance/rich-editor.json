@@ -1,7 +1,31 @@
 [
     {
         "html": "<ul><li>a<li>b</ul><div><p>c</div><table><tr><td>d</table><p><b><i>e</b></i></p>",
-        "expected": "<ul><li><p>a</p></li><li><p>b</p></li></ul><p>c</p><p>d</p><p><strong><em>e</em></strong></p>"
+        "expected": "<ul><li><p>a</p></li><li><p>b</p></li></ul><p>c</p><table><tbody><tr><td><p>d</p></td></tr></tbody></table><p><strong><em>e</em></strong></p>"
+    },
+    {
+        "html": "<div class='lead'><h2 style='text-align: center; position: fixed'>Intro</h2><p style='text-align:end'>H<sub>2</sub>O<sup>3</sup> <small>Note</small> <mark>New</mark></p></div>",
+        "expected": "<div class=\"lead\"><h2 style=\"text-align: center;\">Intro</h2><p style=\"text-align: end;\">H<sub>2</sub>O<sup>3</sup> <small>Note</small> <mark>New</mark></p></div>"
+    },
+    {
+        "html": "<details open><summary><strong>When?</strong></summary><p>Tomorrow</p></details>",
+        "expected": "<details><summary><strong>When?</strong></summary><div data-type=\"detailsContent\"><p>Tomorrow</p></div></details>"
+    },
+    {
+        "html": "<table><thead><tr><th colspan=2 colwidth='120,80'>Both</th></tr></thead><tbody><tr><td rowspan=2 data-colwidth='120'>Left<td>Right<tr><td></table>",
+        "expected": "<table><tbody><tr><th colspan=\"2\" data-colwidth=\"120,80\"><p>Both</p></th></tr><tr><td rowspan=\"2\" data-colwidth=\"120\"><p>Left</p></td><td><p>Right</p></td></tr><tr><td><p></p></td></tr></tbody></table>"
+    },
+    {
+        "html": "<table><tr><td colspan=10000000 rowspan=-2 data-colwidth='10000000'>A<td colwidth='1,2'>B</table>",
+        "expected": "<table><tbody><tr><td><p>A</p></td><td><p>B</p></td></tr></tbody></table>"
+    },
+    {
+        "html": "<div class='grid-layout' data-cols='3' data-from-breakpoint='md' style='position:fixed'><div class='grid-layout-col' data-col-span='2'>Left</div><div class='grid-layout-col'>Right</div></div>",
+        "expected": "<div class=\"grid-layout\" data-cols=\"3\" style=\"--cols: repeat(3, minmax(0, 1fr));\" data-from-breakpoint=\"md\"><div class=\"grid-layout-col\" data-col-span=\"2\" style=\"--col-span: span 2 / span 2;\"><p>Left</p></div><div class=\"grid-layout-col\" data-col-span=\"1\" style=\"--col-span: span 1 / span 1;\"><p>Right</p></div></div>"
+    },
+    {
+        "html": "<p style='text-align:url(x)'><span class='color' data-color='#00ff00' style='background:url(x)'>Green</span><span class='color' data-color='red;position:fixed'>Red</span><span class='color' data-color='url(x)'>Blue</span></p>",
+        "expected": "<p><span data-color=\"#00ff00\" class=\"color\" style=\"--color: #00ff00; --dark-color: #00ff00\">Green</span>RedBlue</p>"
     },
     {
         "html": "<b>bo<p>pa</b>rest</p>",

@@ -1,25 +1,32 @@
-use std::fmt::Write as _;
+use std::fmt::{self, Write as _};
+use std::sync::Arc;
 
 use laravel_core::html::escape_into;
 use serde::Deserialize;
 use serde_json::{Deserializer, Value, json};
 
-use super::{RichContent, html};
+use super::plugin::Plugins;
+use super::{RichContent, RichContentPlugin, TextColor, TipTapExtension, color, html, plugin};
 use crate::HtmlString;
 use crate::props::Prop;
 
 pub(super) const MAX_DEPTH: usize = 100;
 pub(super) const TRIM_CHARACTERS: [char; 6] = [' ', '\t', '\r', '\n', '\x0b', '\0'];
 
-pub(super) const MARKS: [(&str, &str); 6] = [
+pub(super) const MARKS: [(&str, &str); 11] = [
     ("link", "a"),
     ("bold", "strong"),
     ("italic", "em"),
     ("underline", "u"),
     ("strike", "s"),
     ("code", "code"),
+    ("subscript", "sub"),
+    ("superscript", "sup"),
+    ("small", "small"),
+    ("highlight", "mark"),
+    ("textColor", "span.color"),
 ];
-pub(super) const BLOCKS: [(&str, &str); 7] = [
+pub(super) const BLOCKS: [(&str, &str); 17] = [
     ("paragraph", "p"),
     ("blockquote", "blockquote"),
     ("bulletList", "ul"),
@@ -27,14 +34,29 @@ pub(super) const BLOCKS: [(&str, &str); 7] = [
     ("listItem", "li"),
     ("codeBlock", "pre"),
     ("horizontalRule", "hr"),
+    ("lead", "div.lead"),
+    ("grid", "div.grid-layout"),
+    ("gridColumn", "div.grid-layout-col"),
+    ("details", "details"),
+    ("detailsSummary", "summary"),
+    ("detailsContent", "div.detailsContent"),
+    ("table", "table"),
+    ("tableRow", "tr"),
+    ("tableCell", "td"),
+    ("tableHeader", "th"),
 ];
 
+type Processor = Arc<dyn Fn(&mut Value) + Send + Sync>;
+
 /// Renders only supported nodes, marks and attributes from untrusted HTML or a `TipTap` document.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Default)]
 pub struct RichContentRenderer {
     value: Value,
     configuration: RichContent,
     protocols: Option<RichContent>,
+    colors: Option<Vec<(String, TextColor)>>,
+    plugins: Plugins,
+    processors: Vec<Processor>,
 }
 
 impl RichContentRenderer {
@@ -59,8 +81,8 @@ impl RichContentRenderer {
 
     /// Shares settings with an editor.
     #[must_use]
-    pub fn rich_content(mut self, content: RichContent) -> Self {
-        self.configuration = content;
+    pub fn rich_content(mut self, content: impl Into<RichContent>) -> Self {
+        self.configuration = content.into();
         self
     }
 
@@ -78,22 +100,94 @@ impl RichContentRenderer {
         self
     }
 
+    /// Overrides the shared palette.
+    #[must_use]
+    pub fn text_colors(
+        mut self,
+        colors: impl IntoIterator<Item = (impl Into<String>, impl Into<TextColor>)>,
+    ) -> Self {
+        self.colors = Some(
+            colors
+                .into_iter()
+                .map(|(name, color)| (name.into(), color.into()))
+                .collect(),
+        );
+        self
+    }
+
+    /// Inherits the shared palette again.
+    #[must_use]
+    pub fn without_text_colors(mut self) -> Self {
+        self.colors = None;
+        self
+    }
+
+    /// Adds plugins after those on the shared content.
+    #[must_use]
+    pub fn plugins(mut self, plugins: impl IntoIterator<Item = impl RichContentPlugin>) -> Self {
+        self.plugins.extend(plugin::collect(plugins));
+        self
+    }
+
+    /// Modifies each node before rendering HTML, without changing stored content.
+    #[must_use]
+    pub fn process_nodes_using(
+        mut self,
+        process: impl Fn(&mut Value) + Send + Sync + 'static,
+    ) -> Self {
+        self.processors.push(Arc::new(process));
+        self
+    }
+
     /// Returns a sanitized `TipTap` document, including an empty `content` list when blank.
     #[must_use]
     pub fn to_array(&self) -> Value {
-        document(&self.value, self.protocols.unwrap_or(self.configuration))
+        Format::new(self).document(&self.value)
     }
 
     /// Returns HTML with escaped text and link attributes.
     #[must_use]
     pub fn to_html(&self) -> String {
-        render(&self.to_array(), true)
+        let format = Format::new(self);
+        let mut document = format.document(&self.value);
+        for processor in &self.processors {
+            process(&mut document, processor, 0);
+            document = format.document(&document);
+        }
+        format.html(&document)
     }
 
     /// Returns plain text with line breaks between blocks.
     #[must_use]
     pub fn to_text(&self) -> String {
-        render(&self.to_array(), false)
+        text(&self.to_array())
+    }
+
+    pub(super) fn validation_text(&self) -> Option<String> {
+        let format = Format::new(self);
+        let document = format.document(&self.value);
+        format.has_content(&document).then(|| text(&document))
+    }
+
+    pub(super) fn submitted(self) -> Value {
+        let format = Format::new(&self);
+        let document = format.document(&self.value);
+        if !format.has_content(&document) {
+            Value::Null
+        } else if self.configuration.is_json() {
+            document
+        } else {
+            Value::String(format.html(&document))
+        }
+    }
+}
+
+impl fmt::Debug for RichContentRenderer {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("RichContentRenderer")
+            .field("configuration", &self.configuration)
+            .finish_non_exhaustive()
     }
 }
 
@@ -101,24 +195,6 @@ impl From<RichContentRenderer> for Prop<HtmlString> {
     fn from(renderer: RichContentRenderer) -> Self {
         HtmlString::new(renderer.to_html()).into()
     }
-}
-
-pub(super) fn document(value: &Value, configuration: RichContent) -> Value {
-    let parsed;
-    let source = if let Some(markup) = value.as_str() {
-        parsed = html::parse(markup).unwrap_or_default();
-        &parsed
-    } else if let Some(document) = browser_document(value) {
-        parsed = document;
-        &parsed
-    } else {
-        value
-    };
-    let mut document = json!({"type": "doc", "content": []});
-    if source["type"] == "doc" {
-        document["content"] = Value::Array(children(source, configuration, 0));
-    }
-    document
 }
 
 pub(super) fn browser_document(value: &Value) -> Option<Value> {
@@ -156,210 +232,591 @@ pub(super) fn browser_document(value: &Value) -> Option<Value> {
     (value["type"] == "doc" && value["content"].is_array()).then_some(value)
 }
 
-fn inline(kind: &str) -> bool {
-    matches!(kind, "paragraph" | "heading" | "codeBlock")
+struct Format<'a> {
+    links: &'a RichContent,
+    colors: &'a [(String, TextColor)],
+    extensions: Vec<TipTapExtension>,
 }
 
-// Both storage formats pass through the same schema. Never pass through a node's attributes.
-fn children(parent: &Value, configuration: RichContent, depth: usize) -> Vec<Value> {
-    let mut nodes = Vec::new();
-    let kind = parent["type"].as_str().unwrap_or_default();
-    let list = matches!(kind, "bulletList" | "orderedList");
-    let mut paragraph = Vec::new();
-    if depth >= MAX_DEPTH {
-        return nodes;
+impl<'a> Format<'a> {
+    fn new(renderer: &'a RichContentRenderer) -> Self {
+        let mut plugins = renderer.configuration.plugins.clone();
+        plugins.extend_from_slice(&renderer.plugins);
+        Self {
+            links: renderer
+                .protocols
+                .as_ref()
+                .unwrap_or(&renderer.configuration),
+            colors: renderer
+                .colors
+                .as_deref()
+                .unwrap_or_else(|| renderer.configuration.palette()),
+            extensions: plugin::extensions(&plugins),
+        }
     }
-    for child in parent["content"].as_array().into_iter().flatten() {
-        let Some(name) = child["type"].as_str() else {
-            continue;
+
+    fn document(&self, value: &Value) -> Value {
+        let parsed;
+        let source = if let Some(markup) = value.as_str() {
+            parsed = html::parse(markup, &self.extensions).unwrap_or_default();
+            &parsed
+        } else if let Some(document) = browser_document(value) {
+            parsed = document;
+            &parsed
+        } else {
+            value
         };
-        if matches!(name, "text" | "hardBreak") {
-            if list || (kind == "codeBlock" && name != "text") {
+        let mut document = json!({"type": "doc", "content": []});
+        if source["type"] == "doc" {
+            document["content"] = Value::Array(self.children("doc", contents(source), 0));
+        }
+        document
+    }
+
+    // Non-text blocks are meaningful even when every paragraph in them is empty.
+    fn has_content(&self, node: &Value) -> bool {
+        match node["type"].as_str() {
+            Some("text") => node["text"]
+                .as_str()
+                .is_some_and(|text| !text.trim().is_empty()),
+            Some("table" | "grid" | "horizontalRule" | "details") => true,
+            Some(name) if self.extension(name, false).is_some() => true,
+            _ => contents(node).iter().any(|child| self.has_content(child)),
+        }
+    }
+
+    // Both storage formats pass through the same schema. Never pass through a node's attributes.
+    fn children(&self, kind: &str, source: &[Value], depth: usize) -> Vec<Value> {
+        let mut nodes = Vec::new();
+        if depth >= MAX_DEPTH {
+            return nodes;
+        }
+        let allowed: &[&str] = match kind {
+            "bulletList" | "orderedList" => &["listItem"],
+            "grid" => &["gridColumn"],
+            "table" => &["tableRow"],
+            "tableRow" => &["tableCell", "tableHeader"],
+            _ => &[],
+        };
+        let mut paragraph = Vec::new();
+        let mut summary = false;
+        let accepts_inline = inline(kind) || self.extension(kind, false).is_some();
+        for child in source {
+            let Some(mut name) = child["type"].as_str() else {
                 continue;
-            }
-            let mut node = json!({"type": name});
-            if name == "text" {
-                let Some(text) = child["text"].as_str() else {
-                    continue;
-                };
-                if text.is_empty()
-                    || (!inline(kind)
-                        && paragraph.is_empty()
-                        && text.trim_matches(TRIM_CHARACTERS).is_empty())
+            };
+            if !allowed.is_empty() && !allowed.contains(&name) {
+                if name == "text"
+                    && child["text"]
+                        .as_str()
+                        .is_none_or(|value| value.trim_matches(TRIM_CHARACTERS).is_empty())
                 {
                     continue;
                 }
-                node["text"] = text.into();
+                if let Some(wrapper) =
+                    self.block(allowed[0], &Value::Null, std::slice::from_ref(child), depth)
+                {
+                    nodes.push(wrapper);
+                }
+                continue;
             }
-            if kind != "codeBlock" {
-                let marks = marks(&child["marks"], configuration);
-                if !marks.is_empty() {
-                    node["marks"] = Value::Array(marks);
+            if name == "detailsSummary" {
+                if kind != "details" || summary {
+                    name = "paragraph";
+                }
+                summary = true;
+            }
+            if matches!(name, "text" | "hardBreak") {
+                if kind == "codeBlock" && name != "text" {
+                    continue;
+                }
+                let mut node = json!({"type":name});
+                if name == "text" {
+                    let Some(text) = child["text"].as_str() else {
+                        continue;
+                    };
+                    if text.is_empty()
+                        || (!accepts_inline
+                            && paragraph.is_empty()
+                            && text.trim_matches(TRIM_CHARACTERS).is_empty())
+                    {
+                        continue;
+                    }
+                    node["text"] = text.into();
+                }
+                if kind != "codeBlock" {
+                    let marks = self.marks(&child["marks"]);
+                    if !marks.is_empty() {
+                        node["marks"] = Value::Array(marks);
+                    }
+                }
+                if accepts_inline {
+                    nodes.push(node);
+                } else {
+                    paragraph.push(node);
+                }
+                continue;
+            }
+            flush(&mut paragraph, &mut nodes);
+            if (allowed.is_empty()
+                && matches!(
+                    name,
+                    "listItem" | "tableRow" | "tableHeader" | "tableCell" | "gridColumn"
+                ))
+                || (kind != "details" && name == "detailsContent")
+                || (self.extension(name, false).is_none()
+                    && (inline(kind)
+                        || (name != "heading" && !BLOCKS.iter().any(|&(block, _)| name == block))))
+            {
+                if !matches!(
+                    name,
+                    "script" | "style" | "template" | "noscript" | "svg" | "math"
+                ) {
+                    nodes.extend(self.children(kind, contents(child), depth + 1));
+                }
+            } else if let Some(node) = self.block(name, &child["attrs"], contents(child), depth) {
+                nodes.push(node);
+            }
+        }
+        flush(&mut paragraph, &mut nodes);
+        nodes
+    }
+
+    fn block(&self, name: &str, attrs: &Value, source: &[Value], depth: usize) -> Option<Value> {
+        let mut node = json!({"type":name});
+        match name {
+            "heading" => {
+                node["attrs"]["level"] = attrs["level"]
+                    .as_u64()
+                    .filter(|level| (1..=6).contains(level))
+                    .unwrap_or(1)
+                    .into();
+            }
+            "orderedList" => {
+                node["attrs"]["start"] = attrs["start"]
+                    .as_i64()
+                    .filter(|start| start.unsigned_abs() <= 2_147_483_647)
+                    .unwrap_or(1)
+                    .into();
+            }
+            "grid" => {
+                node["attrs"]["data-cols"] = attrs["data-cols"]
+                    .as_u64()
+                    .filter(|cols| (1..=24).contains(cols))
+                    .unwrap_or(2)
+                    .into();
+                node["attrs"]["data-from-breakpoint"] = attrs["data-from-breakpoint"]
+                    .as_str()
+                    .filter(|value| matches!(*value, "default" | "sm" | "md" | "lg" | "xl" | "2xl"))
+                    .unwrap_or("md")
+                    .into();
+            }
+            "gridColumn" => {
+                node["attrs"]["data-col-span"] = attrs["data-col-span"]
+                    .as_u64()
+                    .filter(|span| (1..=12).contains(span))
+                    .unwrap_or(1)
+                    .into();
+            }
+            "tableCell" | "tableHeader" => {
+                for key in ["rowspan", "colspan"] {
+                    if let Some(span @ 2..=100) = attrs[key].as_u64() {
+                        node["attrs"][key] = span.into();
+                    }
+                }
+                if let Some(widths) = attrs["colwidth"].as_array()
+                    && widths.len() as u64 == node["attrs"]["colspan"].as_u64().unwrap_or(1)
+                    && widths
+                        .iter()
+                        .all(|width| matches!(width.as_u64(), Some(0..=10000)))
+                {
+                    node["attrs"]["colwidth"] = Value::Array(widths.clone());
                 }
             }
-            if inline(kind) {
-                nodes.push(node);
-            } else {
-                paragraph.push(node);
+            "horizontalRule" => return Some(node),
+            _ => {
+                if let Some(extension) = self.extension(name, false) {
+                    extension.copy_attributes(attrs, &mut node);
+                }
             }
-            continue;
         }
-        if inline(kind)
-            || list != (name == "listItem")
-            || (name != "heading" && !BLOCKS.iter().any(|&(block, _)| name == block))
+        if matches!(name, "paragraph" | "heading")
+            && matches!(
+                attrs["textAlign"].as_str(),
+                Some("start" | "center" | "end" | "justify" | "left" | "right")
+            )
         {
-            continue;
+            node["attrs"]["textAlign"] = attrs["textAlign"].clone();
         }
-        if !paragraph.is_empty() {
-            nodes.push(json!({"type": "paragraph", "content": paragraph}));
-            paragraph.clear();
+        let mut nested = self.children(name, source, depth + 1);
+        if nested.is_empty()
+            && matches!(
+                name,
+                "bulletList" | "orderedList" | "blockquote" | "table" | "grid"
+            )
+        {
+            return None;
         }
-        let mut node = json!({"type": name});
-        if name == "heading" {
-            let level = child["attrs"]["level"]
-                .as_u64()
-                .filter(|level| (1..=6).contains(level))
-                .unwrap_or(1);
-            node["attrs"] = json!({"level": level});
-        } else if name == "orderedList" {
-            let start = child["attrs"]["start"]
-                .as_i64()
-                .filter(|start| start.unsigned_abs() <= 2_147_483_647)
-                .unwrap_or(1);
-            node["attrs"] = json!({"start": start});
+        if (name == "table" && !table_fits(&nested)) || (name == "grid" && nested.len() > 12) {
+            node["content"] = Value::Array(nested);
+            let text = text(&node);
+            return (!text.is_empty())
+                .then(|| json!({"type":"paragraph","content":[{"type":"text","text":text}]}));
         }
-        if name != "horizontalRule" {
-            let mut nested = children(child, configuration, depth + 1);
-            if nested.is_empty() && matches!(name, "bulletList" | "orderedList" | "blockquote") {
-                continue;
-            }
-            if name == "listItem"
+        if name == "details" {
+            nested = details(nested);
+        }
+        if (nested.is_empty()
+            && matches!(
+                name,
+                "tableCell" | "tableHeader" | "gridColumn" | "detailsContent" | "lead"
+            ))
+            || (name == "listItem"
                 && nested
                     .first()
-                    .is_none_or(|first| first["type"] != "paragraph")
-            {
-                nested.insert(0, json!({"type": "paragraph"}));
-            }
-            if !nested.is_empty() {
-                node["content"] = Value::Array(nested);
-            }
+                    .is_none_or(|child| child["type"] != "paragraph"))
+        {
+            nested.insert(0, json!({"type":"paragraph"}));
         }
-        nodes.push(node);
+        if !nested.is_empty() {
+            node["content"] = Value::Array(nested);
+        }
+        Some(node)
     }
-    if !paragraph.is_empty() {
-        nodes.push(json!({"type": "paragraph", "content": paragraph}));
-    }
-    nodes
-}
 
-fn marks(source: &Value, configuration: RichContent) -> Vec<Value> {
-    let mut ordered = [const { None }; MARKS.len()];
-    for mark in source.as_array().into_iter().flatten() {
-        let Some(index) = MARKS.iter().position(|&(name, _)| mark["type"] == name) else {
-            continue;
+    fn extension(&self, name: &str, mark: bool) -> Option<&TipTapExtension> {
+        self.extensions
+            .iter()
+            .find(|extension| extension.name == name && extension.mark == mark)
+    }
+
+    fn marks(&self, source: &Value) -> Vec<Value> {
+        let Some(marks) = source.as_array() else {
+            return Vec::new();
         };
-        let name = MARKS[index].0;
-        if name == "code" {
-            return vec![json!({"type": "code"})];
-        }
-        let mut node = json!({"type": name});
-        if name == "link" {
-            let Some(url) = mark["attrs"]["href"].as_str() else {
+        let mut ordered = vec![None; MARKS.len() + self.extensions.len()];
+        for mark in marks {
+            let Some(name) = mark["type"].as_str() else {
                 continue;
             };
-            if !configuration.allows_link(url) {
-                continue;
+            if name == "code" {
+                return vec![json!({"type":"code"})];
             }
-            let target = (mark["attrs"]["target"] == "_blank").then_some("_blank");
-            node["attrs"] = json!({"href": url, "target": target});
+            let Some(index) = MARKS
+                .iter()
+                .map(|&(kind, _)| kind)
+                .chain(
+                    self.extensions
+                        .iter()
+                        .filter(|extension| extension.mark)
+                        .map(|extension| extension.name.as_str()),
+                )
+                .position(|kind| kind == name)
+            else {
+                continue;
+            };
+            let mut node = json!({"type":name});
+            if name == "link" {
+                let Some(url) = mark["attrs"]["href"]
+                    .as_str()
+                    .filter(|url| self.links.allows_link(url))
+                else {
+                    continue;
+                };
+                let target = (mark["attrs"]["target"] == "_blank").then_some("_blank");
+                node["attrs"] = json!({"href":url,"target":target});
+            } else if name == "textColor" {
+                let Some(value) = mark["attrs"]["data-color"].as_str() else {
+                    continue;
+                };
+                if !(color::valid(value)
+                    || (!value.is_empty()
+                        && value.len() <= 128
+                        && value.bytes().all(|byte| {
+                            byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_')
+                        })
+                        && self.colors.iter().any(|(key, _)| key == value)))
+                {
+                    continue;
+                }
+                node["attrs"]["data-color"] = value.into();
+            } else if let Some(extension) = self.extension(name, true) {
+                extension.copy_attributes(&mark["attrs"], &mut node);
+            }
+            ordered[index] = Some(node);
         }
-        ordered[index] = Some(node);
+        ordered.into_iter().flatten().collect()
     }
-    ordered.into_iter().flatten().collect()
+
+    fn html(&self, document: &Value) -> String {
+        let mut output = String::new();
+        self.render(document, &mut output);
+        if self.extensions.is_empty() {
+            output
+        } else {
+            html::sanitize(&output, self.links)
+        }
+    }
+
+    fn render(&self, node: &Value, output: &mut String) {
+        let kind = node["type"].as_str().unwrap_or_default();
+        if matches!(kind, "text" | "hardBreak") {
+            let mut content = String::new();
+            if let Some(text) = node["text"].as_str() {
+                escape_into(text, &mut content);
+            } else {
+                content.push_str("<br>");
+            }
+            for mark in node["marks"].as_array().into_iter().flatten().rev() {
+                let name = mark["type"].as_str().unwrap_or_default();
+                if let Some(extension) = self.extension(name, true) {
+                    content = render_extension(extension, mark, &content);
+                } else if let Some(&(_, tag)) = MARKS.iter().find(|&&(kind, _)| kind == name) {
+                    let tag = tag.split('.').next().unwrap_or_default();
+                    let mut wrapped = format!("<{tag}");
+                    if let Some(url) = mark["attrs"]["href"].as_str() {
+                        wrapped.push_str(" href=\"");
+                        escape_into(url, &mut wrapped);
+                        wrapped.push('"');
+                        if mark["attrs"]["target"] == "_blank" {
+                            wrapped.push_str(" target=\"_blank\" rel=\"noopener noreferrer\"");
+                        }
+                    } else if let Some(value) = mark["attrs"]["data-color"].as_str() {
+                        let (color, dark) = self
+                            .colors
+                            .iter()
+                            .rev()
+                            .find(|(key, _)| key == value)
+                            .map_or((value, value), |(_, color)| color.shades(value));
+                        if color::valid(color) && color::valid(dark) {
+                            let _ = write!(
+                                wrapped,
+                                r#" data-color="{value}" class="color" style="--color: {color}; --dark-color: {dark}""#
+                            );
+                        }
+                    }
+                    let _ = write!(wrapped, ">{content}</{tag}>");
+                    content = wrapped;
+                }
+            }
+            output.push_str(&content);
+            return;
+        }
+        if let Some(extension) = self.extension(kind, false) {
+            let mut content = String::new();
+            for child in contents(node) {
+                self.render(child, &mut content);
+            }
+            output.push_str(&render_extension(extension, node, &content));
+            return;
+        }
+        let attrs = &node["attrs"];
+        let tag = if kind == "heading" {
+            match attrs["level"].as_u64() {
+                Some(2) => "h2",
+                Some(3) => "h3",
+                Some(4) => "h4",
+                Some(5) => "h5",
+                Some(6) => "h6",
+                _ => "h1",
+            }
+        } else {
+            BLOCKS
+                .iter()
+                .find(|&&(name, _)| kind == name)
+                .and_then(|&(_, tag)| tag.split('.').next())
+                .unwrap_or_default()
+        };
+        if tag == "hr" {
+            output.push_str("<hr>");
+            return;
+        }
+        if !tag.is_empty() {
+            let _ = write!(output, "<{tag}");
+            render_attributes(kind, attrs, output);
+            output.push('>');
+        }
+        if tag == "pre" {
+            output.push_str("<code>");
+        }
+        if tag == "table" {
+            output.push_str("<tbody>");
+        }
+        for child in contents(node) {
+            self.render(child, output);
+        }
+        if tag == "table" {
+            output.push_str("</tbody>");
+        }
+        if tag == "pre" {
+            output.push_str("</code>");
+        }
+        if !tag.is_empty() {
+            let _ = write!(output, "</{tag}>");
+        }
+    }
 }
 
-pub(super) fn render(document: &Value, html: bool) -> String {
-    let mut output = String::new();
-    render_node(document, html, &mut output);
+fn render_attributes(kind: &str, attrs: &Value, output: &mut String) {
+    match kind {
+        "paragraph" | "heading" => {
+            if let Some(alignment) = attrs["textAlign"]
+                .as_str()
+                .filter(|value| *value != "start")
+            {
+                let _ = write!(output, r#" style="text-align: {alignment};""#);
+            }
+        }
+        "lead" => output.push_str(" class=\"lead\""),
+        "detailsContent" => output.push_str(" data-type=\"detailsContent\""),
+        "orderedList" if attrs["start"] != 1 => {
+            let _ = write!(output, " start=\"{}\"", attrs["start"]);
+        }
+        "grid" => {
+            let cols = &attrs["data-cols"];
+            let _ = write!(
+                output,
+                r#" class="grid-layout" data-cols="{cols}" style="--cols: repeat({cols}, minmax(0, 1fr));" data-from-breakpoint={}"#,
+                attrs["data-from-breakpoint"]
+            );
+        }
+        "gridColumn" => {
+            let span = &attrs["data-col-span"];
+            let _ = write!(
+                output,
+                r#" class="grid-layout-col" data-col-span="{span}" style="--col-span: span {span} / span {span};""#
+            );
+        }
+        "tableCell" | "tableHeader" => {
+            for key in ["colspan", "rowspan"] {
+                if let Some(value) = attrs[key].as_u64() {
+                    let _ = write!(output, " {key}=\"{value}\"");
+                }
+            }
+            if let Some(widths) = attrs["colwidth"].as_array() {
+                let widths = widths
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>()
+                    .join(",");
+                let _ = write!(output, " data-colwidth=\"{widths}\"");
+            }
+        }
+        _ => {}
+    }
+}
+
+fn render_extension(extension: &TipTapExtension, node: &Value, content: &str) -> String {
+    if let Some(render) = &extension.render {
+        return render(node, content);
+    }
+    let tag = &extension.tag;
+    let mut output = format!("<{tag}");
+    for (name, value) in node["attrs"].as_object().into_iter().flatten() {
+        let _ = write!(
+            output,
+            " {name}=\"{}\"",
+            value
+                .as_str()
+                .map_or_else(|| value.to_string(), str::to_owned)
+        );
+    }
+    let _ = write!(output, ">{content}</{tag}>");
     output
 }
 
-fn render_node(node: &Value, html: bool, output: &mut String) {
-    let kind = node["type"].as_str().unwrap_or_default();
-    if matches!(kind, "text" | "hardBreak") {
-        if !html {
-            output.push_str(node["text"].as_str().unwrap_or("\n"));
-            return;
-        }
-        let marks = node["marks"].as_array().into_iter().flatten();
-        let tag = |mark: &Value| {
-            MARKS
-                .iter()
-                .find(|&&(name, _)| mark["type"] == name)
-                .map(|&(_, tag)| tag)
-        };
-        for mark in marks.clone() {
-            if let Some(tag) = tag(mark) {
-                let _ = write!(output, "<{tag}");
-                if let Some(url) = mark["attrs"]["href"].as_str() {
-                    output.push_str(" href=\"");
-                    escape_into(url, output);
-                    output.push('"');
-                    if mark["attrs"]["target"] == "_blank" {
-                        output.push_str(" target=\"_blank\" rel=\"noopener noreferrer\"");
-                    }
+fn contents(node: &Value) -> &[Value] {
+    node["content"].as_array().map_or(&[], Vec::as_slice)
+}
+
+fn flush(paragraph: &mut Vec<Value>, nodes: &mut Vec<Value>) {
+    if !paragraph.is_empty() {
+        let mut node = json!({"type":"paragraph"});
+        node["content"] = Value::Array(std::mem::take(paragraph));
+        nodes.push(node);
+    }
+}
+
+fn details(children: Vec<Value>) -> Vec<Value> {
+    let mut summary = json!({"type":"detailsSummary"});
+    let mut blocks = Vec::new();
+    for mut child in children {
+        match child["type"].as_str() {
+            Some("detailsSummary") => summary = child,
+            Some("detailsContent") => {
+                if let Some(content) = child["content"].as_array_mut() {
+                    blocks.append(content);
                 }
-                output.push('>');
             }
+            _ => blocks.push(child),
         }
-        if let Some(text) = node["text"].as_str() {
-            escape_into(text, output);
-        } else {
-            output.push_str("<br>");
+    }
+    if blocks.is_empty() {
+        blocks.push(json!({"type":"paragraph"}));
+    }
+    let mut body = json!({"type":"detailsContent"});
+    body["content"] = Value::Array(blocks);
+    vec![summary, body]
+}
+
+// Limit the expanded table, including holes and cells spanning later rows.
+fn table_fits(rows: &[Value]) -> bool {
+    let mut expires = [0u64; 101];
+    let mut carried = 0;
+    let mut width = 0;
+    let mut height = rows.len() as u64;
+    for (index, row) in rows.iter().enumerate() {
+        carried -= expires[index % 101];
+        expires[index % 101] = 0;
+        for cell in contents(row) {
+            let span = cell["attrs"]["colspan"].as_u64().unwrap_or(1);
+            let end = index as u64 + cell["attrs"]["rowspan"].as_u64().unwrap_or(1);
+            height = height.max(end);
+            expires[(end % 101) as usize] += span;
+            carried += span;
         }
-        for tag in marks.rev().filter_map(tag) {
-            let _ = write!(output, "</{tag}>");
+        width = width.max(carried);
+        if width > 100 || width * height > 10_000 {
+            return false;
         }
+    }
+    width > 0
+}
+
+fn process(node: &mut Value, processor: &Processor, depth: usize) {
+    if depth >= MAX_DEPTH {
         return;
     }
-    let tag = if html && kind == "heading" {
-        match node["attrs"]["level"].as_u64() {
-            Some(2) => "h2",
-            Some(3) => "h3",
-            Some(4) => "h4",
-            Some(5) => "h5",
-            Some(6) => "h6",
-            _ => "h1",
-        }
-    } else if html {
-        BLOCKS
-            .iter()
-            .find(|&&(name, _)| name == kind)
-            .map_or("", |&(_, tag)| tag)
-    } else {
-        ""
-    };
-    match tag {
-        "" => {}
-        "hr" => return output.push_str("<hr>"),
-        "pre" => output.push_str("<pre><code>"),
-        "ol" if node["attrs"]["start"] != 1 => {
-            let _ = write!(output, "<ol start=\"{}\">", node["attrs"]["start"]);
-        }
-        _ => {
-            let _ = write!(output, "<{tag}>");
+    if let Some(children) = node.get_mut("content").and_then(Value::as_array_mut) {
+        for child in children {
+            processor(child);
+            process(child, processor, depth + 1);
         }
     }
-    for (index, child) in node["content"].as_array().into_iter().flatten().enumerate() {
-        if index > 0 && !html && !inline(kind) {
+}
+
+fn inline(kind: &str) -> bool {
+    matches!(
+        kind,
+        "paragraph" | "heading" | "codeBlock" | "detailsSummary"
+    )
+}
+
+fn text(node: &Value) -> String {
+    let kind = node["type"].as_str().unwrap_or_default();
+    if matches!(kind, "text" | "hardBreak") {
+        return node["text"].as_str().unwrap_or("\n").to_owned();
+    }
+    let separate_blocks = !inline(kind) && !matches!(kind, "table" | "tableRow");
+    let mut output = String::new();
+    let mut previous_inline = false;
+    for (index, child) in contents(node).iter().enumerate() {
+        let is_inline = matches!(child["type"].as_str(), Some("text" | "hardBreak"));
+        if index > 0 && separate_blocks && !(previous_inline && is_inline) {
             output.push('\n');
         }
-        render_node(child, html, output);
+        output.push_str(&text(child));
+        previous_inline = is_inline;
     }
-    if tag == "pre" {
-        output.push_str("</code>");
-    }
-    if !tag.is_empty() {
-        let _ = write!(output, "</{tag}>");
-    }
+    output
 }

@@ -9473,6 +9473,10 @@
                     "type": "boolean",
                     "description": "Sanitizes the text and renders it as HTML."
                 },
+                "richContent": {
+                    "type": "boolean",
+                    "description": "Preserves supported editor formatting in server-rendered content."
+                },
                 "markdown": {
                     "type": "boolean",
                     "description": "Converts the text from Markdown before sanitizing it. Comes with `html`."
@@ -14172,21 +14176,193 @@
                     "items": {
                         "type": "string"
                     }
+                },
+                "minHeight": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "maxHeight": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "stickyToolbar": {
+                    "type": "boolean"
+                },
+                "toolbarButtons": {
+                    "type": "array",
+                    "items": {
+                        "type": "array",
+                        "items": {
+                            "anyOf": [
+                                {
+                                    "type": "string"
+                                },
+                                {
+                                    "$ref": "#/definitions/ToolbarButtonGroup"
+                                }
+                            ]
+                        }
+                    }
+                },
+                "floatingToolbars": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "node": {
+                                "type": "string"
+                            },
+                            "buttons": {
+                                "type": "array",
+                                "items": {
+                                    "anyOf": [
+                                        {
+                                            "type": "string"
+                                        },
+                                        {
+                                            "$ref": "#/definitions/ToolbarButtonGroup"
+                                        }
+                                    ]
+                                }
+                            }
+                        },
+                        "required": [
+                            "node",
+                            "buttons"
+                        ],
+                        "additionalProperties": false
+                    }
+                },
+                "textColors": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "object",
+                        "properties": {
+                            "color": {
+                                "type": "string"
+                            },
+                            "darkColor": {
+                                "type": "string"
+                            }
+                        },
+                        "required": [
+                            "color",
+                            "darkColor"
+                        ],
+                        "additionalProperties": false
+                    }
+                },
+                "tools": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/RichEditorTool"
+                    }
+                },
+                "extensions": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 }
             },
             "required": [
                 "disabled",
+                "floatingToolbars",
                 "helperText",
                 "label",
                 "linkProtocols",
                 "live",
                 "loadingPlaceholder",
+                "maxHeight",
+                "minHeight",
                 "name",
                 "placeholder",
-                "required"
+                "required",
+                "stickyToolbar",
+                "textColors",
+                "toolbarButtons"
             ],
             "additionalProperties": false,
             "description": "The `props` of a `rich-editor` component."
+        },
+        "ToolbarButtonGroup": {
+            "type": "object",
+            "properties": {
+                "label": {
+                    "type": "string"
+                },
+                "buttons": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "icon": {
+                    "type": "string"
+                },
+                "textualButtons": {
+                    "type": "boolean"
+                },
+                "extraAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes"
+                }
+            },
+            "required": [
+                "label",
+                "buttons"
+            ],
+            "additionalProperties": false
+        },
+        "RichEditorTool": {
+            "type": "object",
+            "properties": {
+                "name": {
+                    "type": "string"
+                },
+                "label": {
+                    "type": "string"
+                },
+                "icon": {
+                    "type": "string"
+                },
+                "iconAlias": {
+                    "type": "string"
+                },
+                "action": {
+                    "type": "string"
+                },
+                "activeKey": {
+                    "type": "string"
+                },
+                "activeOptions": {
+                    "type": "object",
+                    "additionalProperties": {}
+                },
+                "toggle": {
+                    "type": "boolean"
+                },
+                "disabledWhenNotActive": {
+                    "type": "boolean"
+                },
+                "activeStyling": {
+                    "type": "boolean"
+                },
+                "hiddenLabel": {
+                    "type": "boolean"
+                },
+                "extraAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes"
+                }
+            },
+            "required": [
+                "name",
+                "label"
+            ],
+            "additionalProperties": false
         },
         "FieldProps": {
             "type": "object",

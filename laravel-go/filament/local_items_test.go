@@ -255,6 +255,7 @@ func TestLocalItemsDoNotProbeUnsafeSchemasOrExposeProtectedDefaults(t *testing.T
 		"nested limit":  forms.NewRepeater("rows").DefaultItems(0).Simple(forms.NewRepeater("teams").DefaultItems(0).MaxItemsForProcessing(func(*filament.Context) (int, error) { panic("limit") })),
 		"modified":      forms.NewRepeater("rows").DefaultItems(0).DeleteAction(func(*actions.Action) *actions.Action { panic("button") }),
 		"surface":       forms.NewRepeater("rows").DefaultItems(0).Simple(forms.NewTextInput("name").Surface("edit", schemas.NewModal().Heading(func(*filament.Context) (string, error) { panic("surface") }))),
+		"rich editor":   forms.NewRepeater("rows").DefaultItems(2).Schema([]filament.Component{forms.NewRichEditor("body")}),
 	} {
 		t.Run(name, func(t *testing.T) {
 			client := newPage(t, forms.NewForm("form").Schema([]filament.Component{repeater}))

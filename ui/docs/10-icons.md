@@ -116,6 +116,8 @@ filament({
 
 Use `lucide-calendar` or `brand-logo` for `resources/brand/logo.svg`. Providing an `app` entry replaces the default `resources/svg` directory. Check the licenses of any icon sets you distribute.
 
+Filament includes `fi-` icons for the rich editor. If you register a set with the `fi` prefix, its icons replace only the built-in icons with matching names.
+
 ### Shipping icons in a package
 
 In a [Filament package](custom-components#shipping-components-in-a-package), include the icon directory in `files` and map its prefix to that directory in `filamentIcons` in `ui/package.json`:
@@ -132,7 +134,7 @@ When the app lists your package in the plugin's `packages` option, `icons/star.s
 
 ## Replacing the default icons
 
-Each icon that Filament draws by default has an alias, such as `modal.close-button`. Pass `iconAliases` to `filament()` to replace one with a Heroicon or an icon from a [registered set](#registering-icon-sets):
+Each icon that Filament draws by default has an alias, such as `modal.close-button`. Pass `iconAliases` to `filament()` to replace one with a built-in icon or an icon from a [registered set](#registering-icon-sets):
 
 ```js
 import filament from '@filament-hq/ui-vite-plugin'
@@ -254,6 +256,55 @@ The build fails if an alias is already defined. Components in your app pass icon
 | `forms::components.repeater.actions.delete` | `heroicon-m-trash` | Button to delete a repeater item |
 | `forms::components.repeater.actions.move-down` | `heroicon-m-arrow-down` | Button to move a repeater item down |
 | `forms::components.repeater.actions.move-up` | `heroicon-m-arrow-up` | Button to move a repeater item up |
+| `forms::components.rich-editor.toolbar.align-center` | `fi-o-align-center` | Rich editor `alignCenter` tool |
+| `forms::components.rich-editor.toolbar.align-end` | `fi-o-align-end` | Rich editor `alignEnd` tool |
+| `forms::components.rich-editor.toolbar.align-justify` | `fi-o-align-justify` | Rich editor `alignJustify` tool |
+| `forms::components.rich-editor.toolbar.align-start` | `fi-o-align-start` | Rich editor `alignStart` tool |
+| `forms::components.rich-editor.toolbar.blockquote` | `heroicon-m-chat-bubble-bottom-center-text` | Rich editor `blockquote` tool |
+| `forms::components.rich-editor.toolbar.bold` | `heroicon-m-bold` | Rich editor `bold` tool |
+| `forms::components.rich-editor.toolbar.bullet-list` | `heroicon-m-list-bullet` | Rich editor `bulletList` tool |
+| `forms::components.rich-editor.toolbar.clear-formatting` | `fi-o-clear-formatting` | Rich editor `clearFormatting` tool |
+| `forms::components.rich-editor.toolbar.code` | `fi-o-code` | Rich editor `code` tool |
+| `forms::components.rich-editor.toolbar.code-block` | `fi-o-code-block` | Rich editor `codeBlock` tool |
+| `forms::components.rich-editor.toolbar.details` | `fi-o-details` | Rich editor `details` tool |
+| `forms::components.rich-editor.toolbar.grid` | `fi-o-columns` | Rich editor `grid` tool |
+| `forms::components.rich-editor.toolbar.grid-add-column-after` | `fi-o-table-add-column-after` | Rich editor `gridAddColumnAfter` tool |
+| `forms::components.rich-editor.toolbar.grid-add-column-before` | `fi-o-table-add-column-before` | Rich editor `gridAddColumnBefore` tool |
+| `forms::components.rich-editor.toolbar.grid-delete` | `fi-o-columns-delete` | Rich editor `gridDelete` tool |
+| `forms::components.rich-editor.toolbar.grid-delete-column` | `fi-o-table-delete-column` | Rich editor `gridDeleteColumn` tool |
+| `forms::components.rich-editor.toolbar.h1` | `fi-o-h1` | Rich editor `h1` tool |
+| `forms::components.rich-editor.toolbar.h2` | `fi-o-h2` | Rich editor `h2` tool |
+| `forms::components.rich-editor.toolbar.h3` | `fi-o-h3` | Rich editor `h3` tool |
+| `forms::components.rich-editor.toolbar.h4` | `fi-o-h4` | Rich editor `h4` tool |
+| `forms::components.rich-editor.toolbar.h5` | `fi-o-h5` | Rich editor `h5` tool |
+| `forms::components.rich-editor.toolbar.h6` | `fi-o-h6` | Rich editor `h6` tool |
+| `forms::components.rich-editor.toolbar.highlight` | `fi-o-highlight` | Rich editor `highlight` tool |
+| `forms::components.rich-editor.toolbar.horizontal-rule` | `heroicon-m-minus` | Rich editor `horizontalRule` tool |
+| `forms::components.rich-editor.toolbar.italic` | `heroicon-m-italic` | Rich editor `italic` tool |
+| `forms::components.rich-editor.toolbar.lead` | `fi-o-lead` | Rich editor `lead` tool |
+| `forms::components.rich-editor.toolbar.link` | `heroicon-m-link` | Rich editor `link` tool |
+| `forms::components.rich-editor.toolbar.ordered-list` | `heroicon-m-numbered-list` | Rich editor `orderedList` tool |
+| `forms::components.rich-editor.toolbar.paragraph` | `fi-o-paragraph` | Rich editor `paragraph` tool |
+| `forms::components.rich-editor.toolbar.redo` | `heroicon-m-arrow-uturn-right` | Rich editor `redo` tool |
+| `forms::components.rich-editor.toolbar.small` | `fi-o-small` | Rich editor `small` tool |
+| `forms::components.rich-editor.toolbar.strike` | `heroicon-m-strikethrough` | Rich editor `strike` tool |
+| `forms::components.rich-editor.toolbar.subscript` | `fi-o-subscript` | Rich editor `subscript` tool |
+| `forms::components.rich-editor.toolbar.superscript` | `fi-o-superscript` | Rich editor `superscript` tool |
+| `forms::components.rich-editor.toolbar.table` | `fi-o-table` | Rich editor `table` tool |
+| `forms::components.rich-editor.toolbar.table-add-column-after` | `fi-o-table-add-column-after` | Rich editor `tableAddColumnAfter` tool |
+| `forms::components.rich-editor.toolbar.table-add-column-before` | `fi-o-table-add-column-before` | Rich editor `tableAddColumnBefore` tool |
+| `forms::components.rich-editor.toolbar.table-add-row-after` | `fi-o-table-add-row-after` | Rich editor `tableAddRowAfter` tool |
+| `forms::components.rich-editor.toolbar.table-add-row-before` | `fi-o-table-add-row-before` | Rich editor `tableAddRowBefore` tool |
+| `forms::components.rich-editor.toolbar.table-delete` | `fi-o-table-delete` | Rich editor `tableDelete` tool |
+| `forms::components.rich-editor.toolbar.table-delete-column` | `fi-o-table-delete-column` | Rich editor `tableDeleteColumn` tool |
+| `forms::components.rich-editor.toolbar.table-delete-row` | `fi-o-table-delete-row` | Rich editor `tableDeleteRow` tool |
+| `forms::components.rich-editor.toolbar.table-merge-cells` | `fi-o-table-merge-cells` | Rich editor `tableMergeCells` tool |
+| `forms::components.rich-editor.toolbar.table-split-cell` | `fi-o-table-split-cell` | Rich editor `tableSplitCell` tool |
+| `forms::components.rich-editor.toolbar.table-toggle-header-cell` | `fi-o-table-toggle-header-cell` | Rich editor `tableToggleHeaderCell` tool |
+| `forms::components.rich-editor.toolbar.table-toggle-header-row` | `fi-o-table-toggle-header-row` | Rich editor `tableToggleHeaderRow` tool |
+| `forms::components.rich-editor.toolbar.text-color` | `heroicon-m-swatch` | Rich editor `textColor` tool |
+| `forms::components.rich-editor.toolbar.underline` | `heroicon-m-underline` | Rich editor `underline` tool |
+| `forms::components.rich-editor.toolbar.undo` | `heroicon-m-arrow-uturn-left` | Rich editor `undo` tool |
 | `forms::components.select.actions.clear` | `heroicon-c-x-mark` | Button to clear a select |
 | `forms::components.select.actions.create-option` | `heroicon-m-plus` | Button to create an option |
 | `forms::components.select.actions.edit-option` | `heroicon-m-pencil-square` | Button to edit the selected option |
@@ -315,4 +366,4 @@ filament({
 })
 ```
 
-Each must be a Heroicon or an icon from a registered set, or the build fails. A Heroicon name without a variant, such as `heroicon-home`, bundles its micro, mini and 24px solid artwork, which `Icon` chooses between by size.
+Each must be a built-in icon or an icon from a registered set, or the build fails. A Heroicon name without a variant, such as `heroicon-home`, bundles its micro, mini and 24px solid artwork, which `Icon` chooses between by size.

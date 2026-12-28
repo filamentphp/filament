@@ -7,17 +7,26 @@ use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Components\Concerns\CanBeLengthConstrained;
 use Filament\Forms\Components\Concerns\HasPlaceholder;
+use Filament\Forms\Components\RichEditor\Actions\GridAction;
+use Filament\Forms\Components\RichEditor\Actions\TextColorAction;
+use Filament\Forms\Components\RichEditor\Concerns\InteractsWithToolbarButtons;
+use Filament\Forms\Components\RichEditor\Plugins\Contracts\RichContentPlugin;
 use Filament\Forms\Components\RichEditor\RichContent;
-use Filament\Forms\Components\RichEditor\RichContentRenderer;
+use Filament\Forms\Components\RichEditor\RichEditorTool;
+use Filament\Forms\Components\RichEditor\TextColor;
+use Filament\Forms\Components\RichEditor\ToolbarButtonGroup;
 use Filament\Schemas\Components\Modal;
+use Filament\Schemas\Contracts\HasDefaultActions;
 use Filament\Width;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 
-class RichEditor extends Field
+class RichEditor extends Field implements HasDefaultActions
 {
     use CanBeLengthConstrained;
     use HasPlaceholder;
+    use InteractsWithToolbarButtons;
 
     protected const bool CAN_CONTAIN_CHILDREN = false;
 
@@ -31,6 +40,27 @@ class RichEditor extends Field
 
     /** @var string | Expression<string> | Closure | null */
     protected string | Expression | Closure | null $loadingPlaceholder = null;
+
+    /** @var string | Expression<string | null> | Closure(mixed ...): ?string | null */
+    protected string | Expression | Closure | null $minHeight = '10rem';
+
+    /** @var string | Expression<string | null> | Closure(mixed ...): ?string | null */
+    protected string | Expression | Closure | null $maxHeight = null;
+
+    /** @var bool | Expression<bool> | Closure(mixed ...): bool */
+    protected bool | Expression | Closure $hasStickyToolbar = false;
+
+    /** @var array<string, string | TextColor> | Closure(mixed ...): (array<string, string | TextColor> | null) | null */
+    protected array | Closure | null $textColors = null;
+
+    /** @var bool | Expression<bool> | Closure(mixed ...): ?bool | null */
+    protected bool | Expression | Closure | null $hasCustomTextColors = null;
+
+    /** @var list<RichContentPlugin | Closure(mixed ...): (RichContentPlugin | list<RichContentPlugin> | null)> */
+    protected array $plugins = [];
+
+    /** @var list<RichEditorTool | Closure(mixed ...): (RichEditorTool | list<RichEditorTool> | null)> */
+    protected array $tools = [];
 
     public function getType(): string
     {
@@ -71,16 +101,181 @@ class RichEditor extends Field
 
     public function getRichContent(Context $context): RichContent
     {
-        $content = $this->richContent ?? RichContent::make();
+        $content = $this->richContent === null ? RichContent::make() : clone $this->richContent;
         $protocols = $this->evaluate($this->linkProtocols, $context->inside(''));
+        $colors = $this->evaluate($this->textColors, $context->inside(''));
 
-        return $protocols === null ? $content : (clone $content)->linkProtocols($protocols);
+        if ($protocols !== null) {
+            $content->linkProtocols($protocols);
+        }
+
+        if ($colors !== null) {
+            $content->textColors($colors);
+        }
+
+        return $content
+            ->json($this->isJson($context))
+            ->plugins($this->getLocalPlugins($context))
+            ->customTextColors($this->hasCustomTextColors($context));
     }
 
     /** @return list<string> */
     public function getLinkProtocols(Context $context): array
     {
         return $this->getRichContent($context)->getLinkProtocols();
+    }
+
+    /** @param array<string, string | TextColor> | Closure | null $colors */
+    public function textColors(array | Closure | null $colors): static
+    {
+        $this->textColors = $colors;
+
+        return $this;
+    }
+
+    /** @return array<string, TextColor> */
+    public function getTextColors(Context $context): array
+    {
+        return $this->getRichContent($context)->getTextColors();
+    }
+
+    /** @return array<string, array{color: string, darkColor: string}> */
+    public function getTextColorsForJs(Context $context): array
+    {
+        return array_map(static fn (TextColor $color): array => [
+            'color' => (string) $color->getColor(),
+            'darkColor' => (string) $color->getDarkColor(),
+        ], $this->getTextColors($context));
+    }
+
+    /** @param bool | Expression<bool> | Closure | null $condition */
+    public function customTextColors(bool | Expression | Closure | null $condition = true): static
+    {
+        $this->hasCustomTextColors = $condition;
+
+        return $this;
+    }
+
+    public function hasCustomTextColors(Context $context): bool
+    {
+        if ($this->hasCustomTextColors instanceof Expression) {
+            return $this->evaluateBoolean($this->hasCustomTextColors, $context);
+        }
+
+        return $this->evaluate($this->hasCustomTextColors, $context->inside('')) ?? $this->richContent?->hasCustomTextColors() ?? false;
+    }
+
+    /** @param array<RichContentPlugin | Closure> | Closure $extensions */
+    public function plugins(array | Closure $extensions): static
+    {
+        $this->plugins = [...$this->plugins, ...array_values(Arr::wrap($extensions))];
+
+        return $this;
+    }
+
+    /** @return list<RichContentPlugin> */
+    protected function getLocalPlugins(?Context $context): array
+    {
+        $plugins = [];
+
+        foreach ($this->plugins as $plugin) {
+            if ($plugin instanceof Closure) {
+                if ($context !== null) {
+                    array_push($plugins, ...Arr::wrap($this->evaluate($plugin, $context->inside(''))));
+                }
+            } else {
+                $plugins[] = $plugin;
+            }
+        }
+
+        return $plugins;
+    }
+
+    /** @return list<RichContentPlugin> */
+    public function getPlugins(?Context $context = null): array
+    {
+        return [...$this->richContent?->getPlugins() ?? [], ...$this->getLocalPlugins($context)];
+    }
+
+    /** @return list<string> */
+    public function getTipTapJsExtensions(Context $context): array
+    {
+        $extensions = [];
+
+        foreach ($this->getPlugins($context) as $plugin) {
+            array_push($extensions, ...$plugin->getTipTapJsExtensions());
+        }
+
+        return $extensions;
+    }
+
+    /** @param array<RichEditorTool | Closure> | Closure $tools */
+    public function tools(array | Closure $tools): static
+    {
+        $this->tools = [...$this->tools, ...array_values(Arr::wrap($tools))];
+
+        return $this;
+    }
+
+    /** @return array<string, RichEditorTool> */
+    public function getTools(Context $context): array
+    {
+        $tools = [];
+
+        foreach ($this->tools as $tool) {
+            array_push($tools, ...Arr::wrap($this->evaluate($tool, $context->inside(''))));
+        }
+
+        foreach ($this->getPlugins($context) as $plugin) {
+            array_push($tools, ...$plugin->getEditorTools());
+        }
+
+        $resolved = [];
+
+        foreach ($tools as $tool) {
+            $resolved[$tool->getName()] = (clone $tool)->editor($this);
+        }
+
+        return $resolved;
+    }
+
+    /** @param string | Expression<string | null> | Closure | null $height */
+    public function minHeight(string | Expression | Closure | null $height): static
+    {
+        $this->minHeight = $height;
+
+        return $this;
+    }
+
+    public function getMinHeight(Context $context): ?string
+    {
+        return $context->prop('minHeight', $this->minHeight, $this);
+    }
+
+    /** @param string | Expression<string | null> | Closure | null $height */
+    public function maxHeight(string | Expression | Closure | null $height): static
+    {
+        $this->maxHeight = $height;
+
+        return $this;
+    }
+
+    public function getMaxHeight(Context $context): ?string
+    {
+        return $context->prop('maxHeight', $this->maxHeight, $this);
+    }
+
+    /** @param bool | Expression<bool> | Closure $condition */
+    public function stickyToolbar(bool | Expression | Closure $condition = true): static
+    {
+        $this->hasStickyToolbar = $condition;
+
+        return $this;
+    }
+
+    public function hasStickyToolbar(Context $context): bool
+    {
+        return $this->evaluateBoolean($this->hasStickyToolbar, $context, 'stickyToolbar');
     }
 
     /** @param string | Expression<string> | Closure | null $loadingPlaceholder */
@@ -131,13 +326,27 @@ class RichEditor extends Field
 
     public function toSubmitted(Context $context, mixed $value): mixed
     {
-        $renderer = $this->getRichContent($context)->getRenderer(is_array($value) || is_string($value) ? $value : null);
+        $content = $this->getRichContent($context);
+        $renderer = $content->getRenderer(is_array($value) || is_string($value) ? $value : null);
+        $document = $renderer->toArray();
 
-        if (! preg_match('/\S/u', $renderer->toText())) {
+        if (! $this->hasContent($document)) {
             return null;
         }
 
-        return $this->isJson($context) ? $renderer->toArray() : $renderer->toHtml();
+        return $content->isJson() ? $document : $renderer->toHtml();
+    }
+
+    /** @param array<mixed> $node */
+    private function hasContent(array $node): bool
+    {
+        return match ($node['type'] ?? null) {
+            'text' => is_string($node['text'] ?? null) && (bool) preg_match('/\S/u', $node['text']),
+            'hardBreak' => false,
+            'doc', 'paragraph', 'heading', 'codeBlock', 'lead', 'blockquote', 'bulletList', 'orderedList', 'listItem' => is_array($node['content'] ?? null) && array_any($node['content'], fn (mixed $child): bool => is_array($child) && $this->hasContent($child)),
+            // Layouts and registered nodes may render entirely from attributes.
+            default => true,
+        };
     }
 
     protected function getTypeRules(Context $context): array
@@ -149,8 +358,9 @@ class RichEditor extends Field
         }
 
         return [function (string $attribute, mixed $value, Closure $fail) use ($context, $rules): void {
-            $text = RichContentRenderer::make(is_array($value) || is_string($value) ? $value : null)->toText();
-            $validator = Validator::make(['text' => $text], ['text' => $rules], $this->getValidationMessages($context), ['text' => $this->getValidationAttribute($context)]);
+            $text = $this->getRichContent($context)->getRenderer(is_array($value) || is_string($value) ? $value : null)->toText();
+            // Laravel skips length rules on blank strings. A layout can be present with no text.
+            $validator = Validator::make(['text' => str($text)], ['text' => $rules], $this->getValidationMessages($context), ['text' => $this->getValidationAttribute($context)]);
 
             foreach ($validator->errors()->all() as $message) {
                 $fail($message);
@@ -160,17 +370,58 @@ class RichEditor extends Field
 
     public function getProps(Context $context): array
     {
+        $editor = $this->withResolvedPlugins($context);
+        $tools = $editor->getTools($context);
+        $extensions = $editor->getTipTapJsExtensions($context);
+        $serialize = static fn (array $buttons): array => array_map(
+            static fn (mixed $button): mixed => $button instanceof ToolbarButtonGroup ? $button->getProps($context) : $button,
+            $buttons,
+        );
+        $floatingToolbars = [];
+
+        foreach ($editor->getFloatingToolbars($context) as $node => $buttons) {
+            $floatingToolbars[] = ['node' => $node, 'buttons' => $serialize($buttons)];
+        }
+
         return [
             ...parent::getProps($context),
             'placeholder' => $this->getPlaceholder($context),
             'loadingPlaceholder' => $this->getLoadingPlaceholder($context),
-            'linkProtocols' => $this->getLinkProtocols($context),
+            'linkProtocols' => $editor->getLinkProtocols($context),
+            'minHeight' => $this->getMinHeight($context),
+            'maxHeight' => $this->getMaxHeight($context),
+            'stickyToolbar' => $this->hasStickyToolbar($context),
+            'toolbarButtons' => array_map($serialize, $editor->getToolbarButtons($context)),
+            'floatingToolbars' => $floatingToolbars,
+            'textColors' => (object) $editor->getTextColorsForJs($context),
+            ...($tools === [] ? [] : ['tools' => array_map(static fn (RichEditorTool $tool): array => $tool->getProps($context), array_values($tools))]),
+            ...($extensions === [] ? [] : ['extensions' => $extensions]),
         ];
     }
 
-    protected function resolveSurfaces(): array
+    protected function hasDynamicPlugins(): bool
     {
-        return parent::resolveSurfaces() + [
+        return array_any($this->plugins, static fn (RichContentPlugin | Closure $plugin): bool => $plugin instanceof Closure);
+    }
+
+    protected function withResolvedPlugins(Context $context): static
+    {
+        if (! $this->hasDynamicPlugins()) {
+            return $this;
+        }
+
+        $editor = clone $this;
+        $editor->plugins = $this->getLocalPlugins($context);
+
+        return $editor;
+    }
+
+    /** @return array<string, Modal> */
+    public function getDefaultActions(?Context $context = null): array
+    {
+        $actions = [
+            'grid' => GridAction::make(),
+            'textColor' => TextColorAction::make(),
             'link' => Modal::make()->heading('Link')->width(Width::Large)->submitActionLabel('Apply')->lazy()
                 ->schema(function (Context $context): array {
                     $content = $this->getRichContent($context);
@@ -192,5 +443,11 @@ class RichEditor extends Field
                 })
                 ->applyUsing('link', static fn (array $data): array => $data),
         ];
+
+        foreach ($this->getPlugins($context) as $plugin) {
+            $actions = [...$actions, ...$plugin->getEditorActions()];
+        }
+
+        return $actions;
     }
 }

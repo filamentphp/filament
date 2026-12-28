@@ -35,6 +35,7 @@ use Filament\Schemas\Components\Tabs;
 use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\UnorderedList;
+use Filament\Schemas\Contracts\HasDefaultActions;
 use Filament\Schemas\Contracts\HasDisplayItems;
 use Filament\Schemas\DisplayItems;
 use Filament\Schemas\HeadingLevel;
@@ -1872,6 +1873,40 @@ it('mounts and applies a named surface on a generic custom component', function 
         ['record' => 'Selected', 'source' => 'Card'],
     ])
         ->assertJsonPath('result.completion.close', true);
+});
+
+it('resolves a custom field’s default actions from current state unless explicitly overridden', function (): void {
+    $rating = new class('quality') extends TextInput implements HasDefaultActions
+    {
+        public function getDefaultActions(?Context $context = null): array
+        {
+            if ($context?->get('scale') !== '5') {
+                return [];
+            }
+
+            return ['help' => Modal::make()->heading('Rating scale')->schema([Text::make('Out of five')])];
+        }
+    };
+
+    Panel::make('admin')->pages([Page::make('dashboard')->content([
+        Form::make('settings')->schema([
+            TextInput::make('scale')->default('5'),
+            $rating,
+            $rating::make('price')->surface('help', Modal::make()->heading('Price scale')),
+        ]),
+    ])])->register();
+
+    $this->get('/admin/dashboard', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.schema.1.surfaces.help.props.heading', 'Rating scale')
+        ->assertJsonPath('props.page.schema.0.schema.2.surfaces.help.props.heading', 'Price scale');
+
+    $request = [
+        'component' => 'settings.quality', 'method' => 'prepareSurface',
+        'state' => ['scale' => '5', 'quality' => null, 'price' => null], 'arguments' => ['surface' => 'help'],
+    ];
+    $this->postJson('/admin/dashboard', $request)->assertOk()->assertJsonPath('result.schema.0.props.content', 'Out of five');
+    $request['state']['scale'] = '10';
+    $this->postJson('/admin/dashboard', $request)->assertNotFound();
 });
 
 it('renders and applies surfaces owned directly by an initialized form', function (): void {

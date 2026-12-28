@@ -1,4 +1,10 @@
-import { lazy, type ReactNode, Suspense, useRef } from 'react'
+import {
+    type CSSProperties,
+    lazy,
+    type ReactNode,
+    Suspense,
+    useRef,
+} from 'react'
 
 import type { RichEditorFieldProps } from '../core/contract'
 import { useField } from './component-methods'
@@ -13,7 +19,6 @@ const Editor = lazy(async () => ({
 export function RichEditorField(
     props: RichEditorFieldProps & {
         componentKey: string
-        hasLink: boolean
         slots: Record<string, ReactNode>
     },
 ) {
@@ -53,7 +58,13 @@ export function RichEditorField(
                 className="fi-fo-rich-editor"
                 render={(wrapper) => (
                     <div
-                        {...withInputAttributes(props.extraAttributes, wrapper)}
+                        {...withInputAttributes(props.extraAttributes, {
+                            ...wrapper,
+                            style: {
+                                '--min-height': props.minHeight ?? undefined,
+                                '--max-height': props.maxHeight ?? undefined,
+                            } as CSSProperties,
+                        })}
                     />
                 )}
             >
@@ -66,6 +77,7 @@ export function RichEditorField(
                 <Suspense fallback={loading}>
                     <Editor
                         {...props}
+                        key={JSON.stringify(props.extensions)}
                         disabled={disabled}
                         field={field}
                         loading={loading}

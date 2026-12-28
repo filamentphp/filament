@@ -187,7 +187,11 @@ func (e *entry) methods() map[string]Method {
 }
 
 func (e *entry) method(name string) (Method, bool) {
-	if method, ok := e.surfaces.method(name); ok {
+	if provider, ok := e.component.(HasDefaultActions); ok {
+		if method, found := surfaceMethod(name, func(ctx *Context) (surfaceSet, error) { return fieldSurfaces(ctx, provider) }); found {
+			return method, true
+		}
+	} else if method, ok := e.surfaces.method(name); ok {
 		return method, true
 	}
 	method, ok := e.methods()[name]

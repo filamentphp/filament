@@ -1,10 +1,12 @@
 package forms
 
 import (
+	"cmp"
 	"encoding/json"
 	"io"
 	"iter"
 	"math"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -19,6 +21,9 @@ type RichContentRenderer struct {
 	value         any
 	configuration *RichContent
 	protocols     []string
+	colors        *[]TextColor
+	plugins       []RichContentPlugin
+	processors    []func(map[string]any)
 }
 
 // NewRichContentRenderer reads HTML, a decoded TipTap document or raw editor state.
@@ -26,7 +31,7 @@ func NewRichContentRenderer(value any) *RichContentRenderer {
 	return NewRichContent().Renderer(value)
 }
 
-// RichContent replaces the configuration used to filter links.
+// RichContent replaces the shared configuration.
 func (r *RichContentRenderer) RichContent(content *RichContent) *RichContentRenderer {
 	if content == nil {
 		content = NewRichContent()
@@ -62,12 +67,75 @@ func (r *RichContentRenderer) WithoutLinkProtocols() *RichContentRenderer {
 
 // ToArray returns a clean TipTap document suitable for editing or storage.
 func (r *RichContentRenderer) ToArray() map[string]any {
-	parser := richParser{configuration: *r.configuration}
+	return r.parser().document(r.value)
+}
+
+// ToHTML returns HTML for display, never the original markup.
+func (r *RichContentRenderer) ToHTML() filament.HTMLString {
+	parser := r.parser()
+	document := parser.document(r.value)
+	for _, process := range r.processors {
+		var visit func(map[string]any, int)
+		visit = func(node map[string]any, depth int) {
+			if depth >= maxRichDepth {
+				return
+			}
+			for child := range richObjects(node["content"]) {
+				process(child)
+				visit(child, depth+1)
+			}
+		}
+		visit(document, 0)
+		document = parser.document(document)
+	}
+
+	return filament.HTMLString(parser.render(document, true))
+}
+
+// ToText returns visible text, separating blocks with line breaks.
+func (r *RichContentRenderer) ToText() string {
+	parser := r.parser()
+	return parser.render(parser.document(r.value), false)
+}
+
+func (r *RichContentRenderer) parser() *richParser {
+	parser := &richParser{configuration: *r.configuration, markOrder: richMarks}
 	if r.protocols != nil {
 		parser.configuration.protocols = r.protocols
 	}
+	if r.colors != nil {
+		parser.configuration.colors = *r.colors
+	}
+	for _, plugin := range slices.Concat(r.configuration.plugins, r.plugins) {
+		for _, extension := range plugin.TipTapGoExtensions() {
+			name := extension.Name
+			// Links and colors must always use the configured protocols and palette.
+			switch name {
+			case "", "doc", "text", "hardBreak", "heading", "link", "textColor":
+				continue
+			}
+			if unsafeRichTag(name) || richTags[name] != "" && !(extension.Mark && slices.Contains(richMarks, name)) {
+				continue
+			}
+			if parser.extensions == nil {
+				parser.extensions = make(map[string]TipTapExtension)
+			}
+			if _, exists := parser.extensions[name]; !exists {
+				parser.extensionOrder = append(parser.extensionOrder, name)
+			}
+			parser.extensions[name] = extension
+		}
+	}
+	for _, name := range parser.extensionOrder {
+		if parser.extensions[name].Mark && !slices.Contains(richMarks, name) {
+			parser.markOrder = append(parser.markOrder, name)
+		}
+	}
 
-	source := r.value
+	return parser
+}
+
+func (p *richParser) document(source any) map[string]any {
 	switch value := source.(type) {
 	case *string:
 		if value != nil {
@@ -90,24 +158,34 @@ func (r *RichContentRenderer) ToArray() map[string]any {
 	case string:
 		if value != "" {
 			// HTML copies one href onto every marked child. JSON already contains each copy.
-			parser.remainingLinkBytes = max(1_000_000, 10*len(value))
+			p.remainingLinkBytes = max(1_000_000, 10*len(value))
 			if body := parseRichBody(value); body != nil {
-				children = parser.parseHTML(body, richHTMLMarks{}, 0)
+				children = p.parseHTML(body, make([]map[string]any, len(p.markOrder)), 0)
 			}
 		}
 	}
 
-	return map[string]any{"type": "doc", "content": parser.children("doc", children, 0)}
+	return map[string]any{"type": "doc", "content": p.children("doc", children, 0)}
 }
 
-// ToHTML returns HTML for display, never the original markup.
-func (r *RichContentRenderer) ToHTML() filament.HTMLString {
-	return filament.HTMLString(renderRichContent(r.ToArray(), true))
-}
+func (p *richParser) empty(node map[string]any) bool {
+	kind := node["type"].(string)
+	switch kind {
+	case "text":
+		return strings.TrimSpace(node["text"].(string)) == ""
+	case "table", "grid", "horizontalRule", "details":
+		return false
+	}
+	if extension, ok := p.extensions[kind]; ok && !extension.Mark {
+		return false
+	}
+	for child := range richObjects(node["content"]) {
+		if !p.empty(child) {
+			return false
+		}
+	}
 
-// ToText returns visible text, separating blocks with line breaks.
-func (r *RichContentRenderer) ToText() string {
-	return renderRichContent(r.ToArray(), false)
+	return true
 }
 
 const (
@@ -165,19 +243,36 @@ func decodeRichDocument(state map[string]any) []any {
 type richParser struct {
 	configuration      RichContent
 	remainingLinkBytes int
+	colors             map[string]colorPair
+	markOrder          []string
+	extensionOrder     []string
+	extensions         map[string]TipTapExtension
 }
 
 var (
-	richMarks = [...]string{"link", "bold", "italic", "underline", "strike", "code"}
-	richTags  = map[string]string{
+	richMarks       = []string{"link", "bold", "italic", "underline", "strike", "code", "subscript", "superscript", "small", "highlight", "textColor"}
+	richAlignments  = []string{"start", "center", "end", "justify", "left", "right"}
+	richListStart   = regexp.MustCompile(`^-?[0-9]{1,10}$`)
+	richGridStyle   = regexp.MustCompile(`^(?:--cols: repeat\((?:[1-9]|1[0-9]|2[0-4]), minmax\(0, 1fr\)\)|--col-span: span ([1-9]|1[0-2]) / span ([1-9]|1[0-2]));$`)
+	gridBreakpoints = []string{"default", "sm", "md", "lg", "xl", "2xl"}
+	richChildren    = map[string][]string{
+		"bulletList": {"listItem"}, "orderedList": {"listItem"}, "grid": {"gridColumn"},
+		"table": {"tableRow"}, "tableRow": {"tableCell", "tableHeader"},
+	}
+	richTags = map[string]string{
 		"link": "a", "bold": "strong", "italic": "em", "underline": "u", "strike": "s", "code": "code",
+		"subscript": "sub", "superscript": "sup", "small": "small", "highlight": "mark", "textColor": "span",
 		"paragraph": "p", "blockquote": "blockquote", "bulletList": "ul", "orderedList": "ol", "listItem": "li",
 		"codeBlock": "pre", "horizontalRule": "hr",
+		"lead": "div", "grid": "div", "gridColumn": "div", "detailsContent": "div", "details": "details", "detailsSummary": "summary",
+		"table": "table", "tableRow": "tr", "tableHeader": "th", "tableCell": "td",
 	}
 	richTypes = func() map[string]string {
 		types := map[string]string{"b": "bold", "i": "italic", "del": "strike", "strike": "strike", "div": "paragraph"}
 		for kind, tag := range richTags {
-			types[tag] = kind
+			if tag != "div" && tag != "span" {
+				types[tag] = kind
+			}
 		}
 
 		return types
@@ -185,8 +280,6 @@ var (
 	richWhitespace = strings.NewReplacer("\t", " ", "\n", " ", "\r", " ")
 	richEscape     = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", `"`, "&quot;", "'", "&#039;")
 )
-
-type richHTMLMarks [len(richMarks)]map[string]any
 
 // ParseFragment limits nesting, but can reopen unclosed marks in every paragraph.
 // Check progressively larger prefixes to catch expansion before parsing a long post.
@@ -232,7 +325,7 @@ func parseRichBody(markup string) *html.Node {
 	}
 }
 
-func (p *richParser) parseHTML(parent *html.Node, marks richHTMLMarks, depth int) []any {
+func (p *richParser) parseHTML(parent *html.Node, marks []map[string]any, depth int) []any {
 	if depth >= maxRichDepth {
 		return nil
 	}
@@ -250,8 +343,8 @@ func (p *richParser) parseHTML(parent *html.Node, marks richHTMLMarks, depth int
 				if mark == nil {
 					continue
 				}
-				if attributes, ok := mark["attrs"].(map[string]any); ok {
-					size := len(attributes["href"].(string))
+				if mark["type"] == "link" {
+					size := len(mark["attrs"].(map[string]any)["href"].(string))
 					if size > p.remainingLinkBytes {
 						continue
 					}
@@ -264,42 +357,22 @@ func (p *richParser) parseHTML(parent *html.Node, marks richHTMLMarks, depth int
 
 			continue
 		}
-		if child.Type != html.ElementNode {
-			continue
-		}
-		switch child.DataAtom {
-		case atom.Script, atom.Style, atom.Template, atom.Noscript, atom.Svg, atom.Math:
+		if child.Type != html.ElementNode || unsafeRichTag(child.Data) {
 			continue
 		}
 
-		kind := richTypes[child.Data]
-		node := map[string]any{}
-		switch child.DataAtom {
-		case atom.Div:
-			// A wrapper around blocks isn't itself a paragraph.
-			for descendant := range child.Descendants() {
-				if descendant.Type == html.ElementNode && isRichBlock(descendant.DataAtom) {
-					kind = ""
-
-					break
-				}
-			}
-		case atom.H1, atom.H2, atom.H3, atom.H4, atom.H5, atom.H6:
-			kind = "heading"
-			node["attrs"] = map[string]any{"level": int(child.Data[1] - '0')}
-		case atom.Ol:
-			start, err := strconv.ParseInt(strings.Trim(htmlAttribute(child, "start"), richTrimCharacters), 10, 64)
-			if err != nil {
-				start = 1
-			}
-			node["attrs"] = map[string]any{"start": start}
-		case atom.A:
-			node["attrs"] = map[string]any{"href": htmlAttribute(child, "href"), "target": htmlAttribute(child, "target")}
+		kind, attributes := p.parseExtension(child)
+		if kind == "" {
+			kind, attributes = richElement(child)
 		}
-		node["type"] = kind
-		if index := slices.Index(richMarks[:], kind); kind == "" || index >= 0 {
+		node := map[string]any{"type": kind}
+		if len(attributes) > 0 {
+			node["attrs"] = attributes
+		}
+		if index := slices.Index(p.markOrder, kind); kind == "" || index >= 0 {
 			nested := marks
 			if index >= 0 {
+				nested = slices.Clone(marks)
 				nested[index] = node
 			}
 			nodes = append(nodes, p.parseHTML(child, nested, depth+1)...)
@@ -326,7 +399,7 @@ func (p *richParser) parseHTML(parent *html.Node, marks richHTMLMarks, depth int
 
 func isRichBlock(tag atom.Atom) bool {
 	switch tag {
-	case atom.P, atom.Div, atom.Blockquote, atom.Ul, atom.Ol, atom.Pre, atom.Hr, atom.H1, atom.H2, atom.H3, atom.H4, atom.H5, atom.H6:
+	case atom.P, atom.Div, atom.Blockquote, atom.Ul, atom.Ol, atom.Pre, atom.Hr, atom.H1, atom.H2, atom.H3, atom.H4, atom.H5, atom.H6, atom.Details, atom.Table:
 		return true
 	}
 
@@ -344,7 +417,7 @@ func htmlAttribute(node *html.Node, name string) string {
 }
 
 func richInline(kind string) bool {
-	return kind == "paragraph" || kind == "heading" || kind == "codeBlock"
+	return kind == "paragraph" || kind == "heading" || kind == "codeBlock" || kind == "detailsSummary"
 }
 
 // HTML and JSON share this schema. Only rebuilt nodes reach the browser or the renderer.
@@ -355,18 +428,36 @@ func (p *richParser) children(parent string, content any, depth int) []any {
 	}
 
 	inline := richInline(parent)
-	list := parent == "bulletList" || parent == "orderedList"
+	allowed := richChildren[parent]
+	_, pluginParent := p.extensions[parent]
+	hasSummary := false
 	var paragraph map[string]any
 	for child := range richObjects(content) {
-		kind, _ := child["type"].(string)
+		kind, ok := child["type"].(string)
+		if !ok {
+			continue
+		}
+		if len(allowed) > 0 && !slices.Contains(allowed, kind) {
+			if text, _ := child["text"].(string); kind == "text" && strings.Trim(text, richTrimCharacters) == "" {
+				continue
+			}
+			kind = allowed[0]
+			child = map[string]any{"type": kind, "content": []any{child}}
+		}
+		if kind == "detailsSummary" {
+			if parent != "details" || hasSummary {
+				kind = "paragraph"
+			}
+			hasSummary = true
+		}
 		node := map[string]any{"type": kind}
 		if kind == "text" || kind == "hardBreak" {
-			if list || parent == "codeBlock" && kind != "text" {
+			if parent == "codeBlock" && kind != "text" {
 				continue
 			}
 			if kind == "text" {
 				text, _ := child["text"].(string)
-				if text == "" || !inline && paragraph == nil && strings.Trim(text, richTrimCharacters) == "" {
+				if text == "" || !inline && !pluginParent && paragraph == nil && strings.Trim(text, richTrimCharacters) == "" {
 					continue
 				}
 				node["text"] = text
@@ -376,7 +467,7 @@ func (p *richParser) children(parent string, content any, depth int) []any {
 					node["marks"] = marks
 				}
 			}
-			if inline {
+			if inline || pluginParent {
 				nodes = append(nodes, node)
 			} else {
 				if paragraph == nil {
@@ -388,22 +479,38 @@ func (p *richParser) children(parent string, content any, depth int) []any {
 
 			continue
 		}
-		if inline || list != (kind == "listItem") || kind != "heading" && (richTags[kind] == "" || slices.Contains(richMarks[:], kind)) {
+		paragraph = nil
+		extension, plugin := p.extensions[kind]
+		orphan := len(allowed) == 0 && (kind == "listItem" || kind == "tableRow" || kind == "tableHeader" || kind == "tableCell" || kind == "gridColumn")
+		if orphan || kind == "detailsContent" && parent != "details" || (!plugin || extension.Mark) && (inline || kind != "heading" && (richTags[kind] == "" || slices.Contains(richMarks, kind))) {
+			// A removed extension shouldn't discard its contents.
+			if !unsafeRichTag(kind) {
+				nodes = append(nodes, p.children(parent, child["content"], depth+1)...)
+			}
 			continue
 		}
 
-		paragraph = nil
 		attributes, _ := child["attrs"].(map[string]any)
-		switch kind {
-		case "heading":
-			node["attrs"] = map[string]any{"level": richInteger(attributes["level"], 1, 6)}
-		case "orderedList":
-			node["attrs"] = map[string]any{"start": richInteger(attributes["start"], -math.MaxInt32, math.MaxInt32)}
+		if clean := p.blockAttributes(kind, attributes); len(clean) != 0 {
+			node["attrs"] = clean
 		}
 		if kind != "horizontalRule" {
 			children := p.children(kind, child["content"], depth+1)
-			if len(children) == 0 && (kind == "bulletList" || kind == "orderedList" || kind == "blockquote") {
+			if len(children) == 0 && (kind == "bulletList" || kind == "orderedList" || kind == "blockquote" || kind == "table" || kind == "grid") {
 				continue
+			}
+			if kind == "table" && !richTableFits(children) || kind == "grid" && len(children) > 12 {
+				node["content"] = children
+				if text := p.render(node, false); text != "" {
+					nodes = append(nodes, map[string]any{"type": "paragraph", "content": []any{map[string]any{"type": "text", "text": text}}})
+				}
+				continue
+			}
+			if kind == "details" {
+				children = richDetails(children)
+			}
+			if len(children) == 0 && (kind == "tableCell" || kind == "tableHeader" || kind == "gridColumn" || kind == "detailsContent" || kind == "lead") {
+				children = []any{map[string]any{"type": "paragraph"}}
 			}
 			if kind == "listItem" && (len(children) == 0 || children[0].(map[string]any)["type"] != "paragraph") {
 				children = append([]any{map[string]any{"type": "paragraph"}}, children...)
@@ -437,7 +544,7 @@ func richObjects(value any) iter.Seq[map[string]any] {
 	}
 }
 
-func richInteger(value any, minimum, maximum int) int {
+func richNumber(value any, minimum, maximum, fallback int) int {
 	var number int64
 	switch value := value.(type) {
 	case int:
@@ -447,37 +554,44 @@ func richInteger(value any, minimum, maximum int) int {
 	case json.Number:
 		var err error
 		if number, err = value.Int64(); err != nil {
-			return 1
+			return fallback
 		}
 	case float64:
 		if math.Trunc(value) != value {
-			return 1
+			return fallback
 		}
 		number = int64(value)
 	default:
-		return 1
+		return fallback
 	}
 	if number < int64(minimum) || number > int64(maximum) {
-		return 1
+		return fallback
 	}
 
 	return int(number)
 }
 
 func (p *richParser) marks(value any) []any {
-	var selected [len(richMarks)]map[string]any
+	var selected []map[string]any
 	for mark := range richObjects(value) {
 		kind, _ := mark["type"].(string)
-		index := slices.Index(richMarks[:], kind)
+		index := slices.Index(p.markOrder, kind)
 		if index < 0 {
 			continue
 		}
 		node := map[string]any{"type": kind}
+		attributes, _ := mark["attrs"].(map[string]any)
 		switch kind {
-		case "code":
-			return []any{node}
+		case "textColor":
+			if p.colors == nil {
+				p.colors = p.configuration.palette()
+			}
+			color, _ := attributes["data-color"].(string)
+			if _, exists := p.colors[color]; !safeColor(color) && !(exists && richColorName.MatchString(color)) {
+				continue
+			}
+			node["attrs"] = map[string]any{"data-color": color}
 		case "link":
-			attributes, _ := mark["attrs"].(map[string]any)
 			url, _ := attributes["href"].(string)
 			if !p.configuration.AllowsLink(url) {
 				continue
@@ -487,6 +601,18 @@ func (p *richParser) marks(value any) []any {
 				target = "_blank"
 			}
 			node["attrs"] = map[string]any{"href": url, "target": target}
+		default:
+			if extension, ok := p.extensions[kind]; ok {
+				if clean := extension.attributes(attributes); len(clean) > 0 {
+					node["attrs"] = clean
+				}
+			}
+			if kind == "code" {
+				return []any{node}
+			}
+		}
+		if selected == nil {
+			selected = make([]map[string]any, len(p.markOrder))
 		}
 		selected[index] = node
 	}
@@ -501,10 +627,10 @@ func (p *richParser) marks(value any) []any {
 	return marks
 }
 
-func renderRichContent(document map[string]any, markup bool) string {
+func (p *richParser) render(document map[string]any, markup bool) string {
 	var output strings.Builder
-	var render func(map[string]any)
-	render = func(node map[string]any) {
+	var render func(*strings.Builder, map[string]any)
+	render = func(output *strings.Builder, node map[string]any) {
 		kind := node["type"].(string)
 		if kind == "text" || kind == "hardBreak" {
 			text, _ := node["text"].(string)
@@ -516,34 +642,53 @@ func renderRichContent(document map[string]any, markup bool) string {
 
 				return
 			}
+			text = richEscape.Replace(text)
+			if kind == "hardBreak" {
+				text = "<br>"
+			}
 			marks, _ := node["marks"].([]any)
-			for _, value := range marks {
+			for _, value := range slices.Backward(marks) {
 				mark := value.(map[string]any)
-				output.WriteString("<" + richTags[mark["type"].(string)])
-				if attributes, ok := mark["attrs"].(map[string]any); ok {
-					output.WriteString(` href="` + richEscape.Replace(attributes["href"].(string)) + `"`)
+				name := mark["type"].(string)
+				if extension, ok := p.extensions[name]; ok {
+					text = extension.render(mark, text)
+					continue
+				}
+				attributes, _ := mark["attrs"].(map[string]any)
+				tag, extra := richTags[name], ""
+				switch name {
+				case "link":
+					extra = ` href="` + richEscape.Replace(attributes["href"].(string)) + `"`
 					if attributes["target"] == "_blank" {
-						output.WriteString(` target="_blank" rel="noopener noreferrer"`)
+						extra += ` target="_blank" rel="noopener noreferrer"`
+					}
+				case "textColor":
+					key := attributes["data-color"].(string)
+					pair := p.colors[key]
+					color, dark := cmp.Or(pair.Color, key), cmp.Or(pair.DarkColor, key)
+					if safeColor(color) && safeColor(dark) {
+						extra = ` data-color="` + key + `" class="color" style="--color: ` + color + `; --dark-color: ` + dark + `"`
 					}
 				}
-				output.WriteByte('>')
+				text = "<" + tag + extra + ">" + text + "</" + tag + ">"
 			}
-			if kind == "hardBreak" {
-				output.WriteString("<br>")
-			} else {
-				output.WriteString(richEscape.Replace(text))
-			}
-			for _, value := range slices.Backward(marks) {
-				output.WriteString("</" + richTags[value.(map[string]any)["type"].(string)] + ">")
-			}
+			output.WriteString(text)
 
 			return
 		}
 
+		children, _ := node["content"].([]any)
 		tag := richTags[kind]
 		if markup && kind != "doc" {
+			if extension, ok := p.extensions[kind]; ok {
+				var content strings.Builder
+				for _, child := range children {
+					render(&content, child.(map[string]any))
+				}
+				output.WriteString(extension.render(node, content.String()))
+				return
+			}
 			attributes, _ := node["attrs"].(map[string]any)
-			htmlAttributes := ""
 			switch kind {
 			case "heading":
 				tag = "h" + strconv.Itoa(attributes["level"].(int))
@@ -551,31 +696,37 @@ func renderRichContent(document map[string]any, markup bool) string {
 				output.WriteString("<hr>")
 
 				return
-			case "orderedList":
-				if start := attributes["start"].(int); start != 1 {
-					htmlAttributes = ` start="` + strconv.Itoa(start) + `"`
-				}
 			}
-			output.WriteString("<" + tag + htmlAttributes + ">")
+			output.WriteString("<" + tag + richBlockHTML(kind, attributes) + ">")
 			if kind == "codeBlock" {
 				output.WriteString("<code>")
+			} else if kind == "table" {
+				output.WriteString("<tbody>")
 			}
 		}
-		children, _ := node["content"].([]any)
+		previousInline := false
 		for index, value := range children {
-			if !markup && index > 0 && !richInline(kind) {
+			child := value.(map[string]any)
+			inline := child["type"] == "text" || child["type"] == "hardBreak"
+			if !markup && index > 0 && !richInline(kind) && kind != "table" && kind != "tableRow" && !(previousInline && inline) {
 				output.WriteByte('\n')
 			}
-			render(value.(map[string]any))
+			render(output, child)
+			previousInline = inline
 		}
 		if markup && kind != "doc" {
 			if kind == "codeBlock" {
 				output.WriteString("</code>")
+			} else if kind == "table" {
+				output.WriteString("</tbody>")
 			}
 			output.WriteString("</" + tag + ">")
 		}
 	}
-	render(document)
+	render(&output, document)
+	if markup && len(p.extensions) != 0 {
+		return p.sanitize(output.String())
+	}
 
 	return output.String()
 }

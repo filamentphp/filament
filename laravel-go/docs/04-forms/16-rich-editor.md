@@ -15,20 +15,6 @@ forms.NewRichEditor("body").
 
 <DynamicSetting language="go" methods="Placeholder()" expressions="browser" />
 
-You may fill the editor with HTML or a TipTap document. The browser sends only `null` or an object with a single `document` key containing the document as a JSON string. Filament rejects raw HTML in browser requests.
-
-Two rich editors with different keys may [share a state path](../schemas/overview#sharing-a-state-path-between-fields). Give plain and rich text fields separate paths, even when a live field switches between them.
-
-Filament rejects plain text sent to an editor before update hooks run. If the hook itself switches the field type, it can set a TipTap document at the same time.
-
-Before importing external HTML, limit its size and check that the editor supports its formatting. Deep nesting or unclosed formatting tags can exhaust memory or leave the field empty. Saving removes unsupported nodes and content nested more than 100 levels deep.
-
-When reading the field before submission, pass its raw state to `forms.NewRichContentRenderer(ctx.Get("body"))`. Use `ToArray()` to read the document or `ToText()` to read the text.
-
-## Using the toolbar with a keyboard
-
-Use Ctrl+B or Command+B to toggle bold. Press Alt+F10 to focus the toolbar, use the arrow keys to move between tools and press Escape to return to the editor. Tab and Shift+Tab move past the toolbar in one step.
-
 ## Storing content as JSON
 
 Use `JSON(true)` to submit a [TipTap](https://tiptap.dev) document instead of HTML. Decode the document into a `map[string]any`, or a `*map[string]any` for an optional field:
@@ -42,6 +28,188 @@ forms.NewRichEditor("body").
 
 <DynamicSetting language="go" methods="JSON()" expressions="server" />
 
+## Filling the editor
+
+You may fill the editor with HTML or a [TipTap](https://tiptap.dev) document. Limit the size of imported HTML and check that the editor supports its formatting: deep nesting or unclosed formatting tags can exhaust memory or leave the field empty.
+
+Saving removes unsupported nodes and content nested more than 100 levels deep.
+
+Two rich editors with different keys may [share a state path](../schemas/overview#sharing-a-state-path-between-fields). Give plain and rich text fields separate paths, even when a live field switches between them.
+
+## Customizing the toolbar buttons
+
+Use `ToolbarButtons()` to choose the buttons and their order. Each nested slice groups related buttons. These are the defaults:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/forms"
+
+forms.NewRichEditor("body").
+	ToolbarButtons([][]string{
+		{"bold", "italic", "underline", "strike", "subscript", "superscript", "link"},
+		{"h2", "h3"},
+		{"alignStart", "alignCenter", "alignEnd"},
+		{"blockquote", "codeBlock", "bulletList", "orderedList"},
+		{"table"},
+		{"undo", "redo"},
+	})
+```
+
+You may also use `paragraph`, `h1`, `h4`, `h5`, `h6`, `alignJustify`, `code`, `highlight`, `small`, `lead`, `textColor`, `horizontalRule`, `details`, `grid` and `clearFormatting`.
+
+Grids support up to 12 columns; tables support up to 100 columns and 10,000 cells after expanding row and column spans. Importing a larger grid or table keeps its text as a plain paragraph instead of preserving the layout.
+
+To change only a few buttons, use `EnableToolbarButtons()` and `DisableToolbarButtons()`. Filament applies these changes in order, after resolving the toolbar and any plugin changes:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
+
+forms.NewRichEditor("body").
+	ToolbarButtons(func(ctx *filament.Context) ([]string, error) {
+		if ctx.Get("is_summary") == true {
+			return []string{"bold", "italic"}, nil
+		}
+
+		return []string{"bold", "italic", "table"}, nil
+	}).
+	DisableToolbarButtons([]string{"italic"}).
+	EnableToolbarButtons([]string{"link"})
+```
+
+`DisableAllToolbarButtons(true)` clears the toolbar. Calling `WithoutToolbarButtons()` restores the default layout and clears earlier changes. Hiding a button doesn't restrict pasted content or keyboard shortcuts.
+
+<DynamicSetting language="go" methods="ToolbarButtons() EnableToolbarButtons() DisableToolbarButtons() DisableAllToolbarButtons()" expressions="none" />
+
+### Using the toolbar with a keyboard
+
+Use Ctrl+B or Command+B to toggle bold. Press Alt+F10 to cycle through the available toolbars, use the arrow keys to move between tools and press Escape to return to the editor.
+
+Opening a dialog preserves the selection or cursor position. When the dialog closes, focus returns to the button or dropdown that opened it on the main toolbar, or to the editor for a floating toolbar.
+
+### Customizing floating toolbars
+
+`FloatingToolbars()` sets the buttons for each node in the order Alt+F10 visits the toolbars. By default, only grids and tables have floating toolbars. The `paragraph` toolbar appears when users select paragraph text:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/forms"
+
+forms.NewRichEditor("body").
+	FloatingToolbars([]forms.FloatingToolbar{
+		{Node: "paragraph", Buttons: forms.Buttons("bold", "italic", "link")},
+		{Node: "grid", Buttons: forms.Buttons("gridAddColumnBefore", "gridAddColumnAfter", "gridDeleteColumn", "gridDelete")},
+		{Node: "table", Buttons: forms.Buttons(
+			"tableAddColumnBefore", "tableAddColumnAfter", "tableDeleteColumn",
+			"tableAddRowBefore", "tableAddRowAfter", "tableDeleteRow",
+			"tableMergeCells", "tableSplitCell", "tableToggleHeaderRow", "tableToggleHeaderCell", "tableDelete",
+		)},
+	})
+```
+
+Pass `[]forms.FloatingToolbar{}` to remove floating toolbars or use `WithoutFloatingToolbars()` to restore the defaults.
+
+<DynamicSetting language="go" methods="FloatingToolbars()" expressions="none" />
+
+### Grouping toolbar buttons into dropdowns
+
+Use `ToolbarButtonGroup` to put several buttons in a dropdown. Use `Icon()` to give the dropdown a fixed icon instead of the active tool's icon:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/forms"
+
+forms.NewRichEditor("body").
+	ToolbarButtons(forms.ToolbarButtons{
+		forms.NewToolbarButtonGroup("Style").
+			Buttons([]string{"paragraph", "h2", "h3"}),
+		forms.Buttons("bold", "italic", "link"),
+	})
+```
+
+<DynamicSetting language="go" methods="Buttons()" expressions="none" />
+<DynamicSetting language="go" methods="Icon()" expressions="server" />
+
+### Using textual dropdown toolbar buttons
+
+Use `TextualButtons(true)` on a `ToolbarButtonGroup` to show text labels beside the icons in its dropdown:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/forms"
+
+forms.NewRichEditor("body").
+	ToolbarButtons(forms.ToolbarButtons{
+		forms.NewToolbarButtonGroup("Style").
+			Buttons([]string{"paragraph", "h2", "h3"}).
+			TextualButtons(true),
+		forms.Buttons("bold", "italic", "link"),
+	})
+```
+
+<DynamicSetting language="go" methods="TextualButtons()" expressions="none" />
+
+## Setting the height
+
+The editor starts at `10rem` and grows with the content. Set a maximum height to scroll longer content inside the editor:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/forms"
+
+forms.NewRichEditor("body").
+	MinHeight("12rem").
+	MaxHeight("28rem")
+```
+
+<DynamicSetting language="go" methods="MinHeight() MaxHeight()" expressions="browser" />
+
+## Keeping the toolbar visible
+
+Use `StickyToolbar(true)` to keep the toolbar visible while scrolling the page:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/forms"
+
+forms.NewRichEditor("body").
+	StickyToolbar(true)
+```
+
+<DynamicSetting language="go" methods="StickyToolbar()" expressions="browser" />
+
+## Customizing text colors
+
+Enable `textColor` to offer the default palette. Use `TextColors()` to replace it. A `TextColor` can have a separate dark mode color. Add `CustomTextColors(true)` to let users enter a hex color:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/infolists"
+)
+
+var content = forms.NewRichContent().
+	TextColors([]forms.TextColor{
+		{Name: "brand", Label: "Brand", Color: "#123456", DarkColor: "#abcdef"},
+		{Name: "#0369a1", Label: "Ocean"},
+	}).
+	CustomTextColors(true)
+
+forms.NewRichEditor("body").
+	RichContent(content).
+	EnableToolbarButtons([]string{"textColor"})
+
+infolists.NewTextEntry("body").
+	RichContent(content)
+```
+
+Set `TextColors()` on an individual field or renderer to override the shared palette. Use `WithoutTextColors()` to inherit it again. Only the field accepts callbacks:
+
+<DynamicSetting language="go" methods="TextColors()" expressions="none" />
+<DynamicSetting language="go" methods="CustomTextColors()" expressions="server" />
+
+## Reading the field before submission
+
+Pass the field's raw state to `forms.NewRichContentRenderer(ctx.Get("body"))`. Use `ToArray()` to read the document or `ToText()` to read the text.
+
+For custom frontend fields, see [Reusing the rich editor](../../../ui/docs/04-custom-fields.md#reusing-the-rich-editor) for the field's value format.
+
 ## Rendering rich content
 
 Treat stored HTML and JSON as untrusted. `RichContentRenderer` keeps supported formatting, removes unsafe links and escapes text before rendering HTML:
@@ -52,19 +220,37 @@ import (
 	"github.com/filamentphp/filament-laravel-go/infolists"
 )
 
-var renderer = forms.NewRichContentRenderer("<h2>Studio hours</h2><p>Open <strong>Saturday</strong>.</p>")
+var content = forms.NewRichContent()
+var body = "<h2>Studio hours</h2><p>Open <strong>Saturday</strong>.</p>"
+var renderer = content.Renderer(body)
 
 infolists.NewTextEntry("body").
-	State(string(renderer.ToHTML())).
-	HTML(true).
-	Prose(true)
+	State(body).
+	RichContent(content)
 ```
 
-Use [TextEntry](../infolists/text-entry#rendering-html) for headings, paragraphs and lists. For inline formatting with a plain text fallback, use [Text](../schemas/primes#rendering-html) with `schemas.NewText(renderer.ToHTML())`.
+Use [TextEntry](../infolists/text-entry#rendering-html) with `RichContent()` for whole documents, including colors, alignment, grids and tables. For inline formatting with a plain text fallback, use [Text](../schemas/primes#rendering-html) with `schemas.NewText(renderer.ToHTML())`.
 
-Both components keep only relative and HTTP(S) links and open them in the same tab. The `filament.HTMLString` returned by `ToHTML()` preserves the renderer's allowed links and new-tab settings.
+Both components keep only relative and HTTP(S) links. `RichContent()` preserves new-tab links. The `filament.HTMLString` returned by `ToHTML()` preserves the renderer's allowed links and new-tab settings.
 
 Use `ToText()` for plain text or `ToArray()` for the document. Use `Content()` to replace the HTML or document, or `WithoutContent()` to clear it without changing the renderer's settings.
+
+### Modifying nodes when rendering HTML
+
+Use `ProcessNodesUsing()` to change nodes for HTML output only. For example, you can lower headings by one level without changing the stored document, `ToArray()` or `ToText()`:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/forms"
+
+var html = forms.NewRichContentRenderer("<h2>Studio hours</h2>").
+	ProcessNodesUsing(func(node map[string]any) {
+		if node["type"] == "heading" {
+			attributes := node["attrs"].(map[string]any)
+			attributes["level"] = min(6, attributes["level"].(int)+1)
+		}
+	}).
+	ToHTML()
+```
 
 ## Sharing the content settings
 
@@ -92,7 +278,9 @@ You can also set `LinkProtocols()` on the editor or renderer. Use `WithoutLinkPr
 
 ## Validating the content
 
-`Required(true)` rejects empty paragraphs. `MinLength()`, `MaxLength()` and `Length()` count the text, including line breaks, without counting formatting or the markup used to encode characters.
+`Required(true)` rejects a document containing only empty paragraphs. Tables, grids, details, horizontal rules and plugin nodes count as content even without text.
+
+`MinLength()`, `MaxLength()` and `Length()` count the text, including line breaks, without counting formatting or the markup used to encode characters.
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/forms"
@@ -129,3 +317,111 @@ var body = forms.NewRichContentRenderer(
 	"<h2>Studio hours</h2><p>We open at <strong>8 am</strong> on weekdays.</p><ul><li>Saturday: 10 am</li><li>Sunday: closed</li></ul>",
 ).ToArray()
 ```
+
+## Extending the rich editor
+
+Use `Tools()` to define a button and `EnableToolbarButtons()` to show it. [Register the handler](../../../ui/docs/04-custom-fields.md#registering-rich-editor-tools) under the same name in your frontend. Use `Toggle(true)` for a button that indicates whether formatting is active:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/forms"
+
+forms.NewRichEditor("body").
+	Tools([]*forms.RichEditorTool{
+		forms.NewRichEditorTool("title").
+			Label("Title").
+			ActiveKey("heading").
+			ActiveOptions(map[string]any{"level": 2}).
+			Toggle(true),
+	}).
+	EnableToolbarButtons([]string{"title"})
+```
+
+Use `DisabledWhenNotActive(true)` to make a tool available only when its formatting is active. Use `ActiveStyling(false)` to turn off the visual highlight. Set `Icon()` and `HiddenLabel(false)` to show both an icon and a label.
+
+<DynamicSetting language="go" methods="Tools() Label() ActiveKey() ActiveOptions() Toggle() DisabledWhenNotActive() ActiveStyling() HiddenLabel()" expressions="none" />
+<DynamicSetting language="go" methods="Icon()" expressions="server" />
+
+### Opening a dialog from a tool
+
+Use `Action()` to open a [modal](../actions/modals) by name. Return the validated values from `ApplyUsing()` to the registered handler:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+forms.NewRichEditor("body").
+	Tools([]*forms.RichEditorTool{
+		forms.NewRichEditorTool("citation").
+			Action("citation"),
+	}).
+	EnableToolbarButtons([]string{"citation"}).
+	Surface("citation", schemas.NewModal().
+		Heading("Citation").
+		Schema(filament.NewSchema(
+			forms.NewForm("source").
+				Schema(filament.NewSchema(
+					forms.NewTextInput("author").
+						Required(true).
+						MaxLength(100),
+				)),
+		)).
+		ApplyUsing("source", func(ctx *filament.Context, data map[string]any, _ any) (map[string]any, error) {
+			return data, nil
+		}))
+```
+
+<DynamicSetting language="go" methods="Action()" expressions="none" />
+
+### Registering a plugin
+
+Use `RichContentPlugin` to share TipTap extensions, tools and dialogs. Register the plugin on `RichContent` so the editor and renderer both recognize the new formatting. This example pairs a Go mark with a [registered JavaScript extension](../../../ui/docs/04-custom-fields.md#registering-rich-editor-extensions) for keyboard shortcuts:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
+
+type KeyboardPlugin struct{}
+
+var _ forms.RichContentPlugin = KeyboardPlugin{}
+
+func (KeyboardPlugin) TipTapGoExtensions() []forms.TipTapExtension {
+	return []forms.TipTapExtension{{Name: "keyboard", Tag: "kbd", Mark: true}}
+}
+
+func (KeyboardPlugin) TipTapJSExtensions() []string {
+	return []string{"keyboard"}
+}
+
+func (KeyboardPlugin) EditorTools() []*forms.RichEditorTool {
+	return []*forms.RichEditorTool{
+		forms.NewRichEditorTool("keyboard").
+			Toggle(true),
+	}
+}
+
+func (KeyboardPlugin) EditorActions() map[string]filament.Surface {
+	return nil
+}
+
+var content = forms.NewRichContent().
+	Plugins([]forms.RichContentPlugin{KeyboardPlugin{}})
+
+forms.NewRichEditor("body").
+	RichContent(content).
+	EnableToolbarButtons([]string{"keyboard"})
+
+var html = content.Renderer("<p>Press <kbd>Enter</kbd>.</p>").ToHTML()
+```
+
+`EditorActions()` returns modals keyed by action name. To change the toolbar from a plugin, implement `forms.HasToolbarButtons` and return the buttons from `EnabledToolbarButtons()` and `DisabledToolbarButtons()`.
+
+You may also call `Plugins()` on an individual field or renderer to add plugins after the shared ones. Only the field accepts a callback:
+
+<DynamicSetting language="go" methods="Plugins()" expressions="none" />
+
+Filament filters plugin output before displaying it. Treat document attributes as untrusted and validate them in your extensions. Never put executable JavaScript or extension URLs in the field settings.

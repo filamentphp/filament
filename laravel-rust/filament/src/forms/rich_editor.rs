@@ -1,7 +1,13 @@
+mod actions;
+mod color;
 mod html;
+mod plugin;
 mod renderer;
+mod toolbar;
 
+use std::collections::BTreeMap;
 use std::future::ready;
+use std::sync::Arc;
 
 use laravel::validation::{Field as RuleField, InvalidInput, Rule, RuleError, ValidationRule};
 use serde_json::{Value, json};
@@ -11,7 +17,11 @@ use super::{BoxFuture, Checkbox, Field, FieldBase, FieldName, Form, ResolvedFiel
 use crate::props::{Prop, Props, non_empty};
 use crate::schemas::Modal;
 use crate::{Attributes, Context, Width};
+pub use color::TextColor;
+pub use plugin::{RichContentPlugin, RichContentPlugins, TipTapExtension};
 pub use renderer::RichContentRenderer;
+use toolbar::{Change, Toolbar};
+pub use toolbar::{RichEditorTool, ToolbarButton, ToolbarButtonGroup};
 
 const LOADING_PLACEHOLDER: &str = "Loading…";
 
@@ -22,6 +32,13 @@ pub struct RichEditor {
     content: RichContent,
     json: Option<Prop<bool>>,
     protocols: Option<Prop<Vec<String>>>,
+    colors: Option<Prop<Vec<(String, TextColor)>>>,
+    custom_colors: Option<Prop<bool>>,
+    plugins: Vec<RichContentPlugins>,
+    toolbar: Toolbar,
+    min_height: Prop<Option<String>>,
+    max_height: Prop<Option<String>>,
+    sticky: Prop<bool>,
     placeholder: Prop<String>,
     loading_placeholder: Prop<String>,
     lengths: TextLengths,
@@ -38,6 +55,13 @@ impl RichEditor {
             content: RichContent::new(),
             json: None,
             protocols: None,
+            colors: None,
+            custom_colors: None,
+            plugins: Vec::new(),
+            toolbar: Toolbar::default(),
+            min_height: "10rem".into(),
+            max_height: Prop::fixed(None),
+            sticky: false.into(),
             placeholder: "".into(),
             loading_placeholder: LOADING_PLACEHOLDER.into(),
             lengths: TextLengths::default(),
@@ -52,8 +76,8 @@ impl RichEditor {
 
     /// Shares settings with other editors and renderers. Field overrides take precedence.
     #[must_use]
-    pub fn rich_content(mut self, content: RichContent) -> Self {
-        self.content = content;
+    pub fn rich_content(mut self, content: impl Into<RichContent>) -> Self {
+        self.content = content.into();
         self
     }
 
@@ -132,8 +156,177 @@ impl RichEditor {
         self
     }
 
+    /// Sets the minimum height of the editing area.
+    #[must_use]
+    pub fn min_height(mut self, height: impl Into<Prop<String>>) -> Self {
+        self.min_height = height.into().optional();
+        self
+    }
+
+    /// Removes the minimum height, including the default of `10rem`.
+    #[must_use]
+    pub fn without_min_height(mut self) -> Self {
+        self.min_height = Prop::fixed(None);
+        self
+    }
+
+    /// Sets the maximum height before the editing area scrolls.
+    #[must_use]
+    pub fn max_height(mut self, height: impl Into<Prop<String>>) -> Self {
+        self.max_height = height.into().optional();
+        self
+    }
+
+    /// Removes the maximum height.
+    #[must_use]
+    pub fn without_max_height(mut self) -> Self {
+        self.max_height = Prop::fixed(None);
+        self
+    }
+
+    /// Keeps the toolbar visible while scrolling.
+    #[must_use]
+    pub fn sticky_toolbar(mut self, condition: impl Into<Prop<bool>>) -> Self {
+        self.sticky = condition.into();
+        self
+    }
+
+    /// Replaces the toolbar and clears previous changes.
+    #[must_use]
+    pub fn toolbar_buttons(mut self, buttons: impl Into<Prop<Vec<ToolbarButton>>>) -> Self {
+        self.toolbar.buttons = Some(buttons.into());
+        self.toolbar.changes.clear();
+        self
+    }
+
+    /// Restores the default toolbar and clears previous changes.
+    #[must_use]
+    pub fn without_toolbar_buttons(mut self) -> Self {
+        self.toolbar.buttons = None;
+        self.toolbar.changes.clear();
+        self
+    }
+
+    /// Whether an explicit toolbar replaces the default layout.
+    #[must_use]
+    pub fn has_custom_toolbar_buttons(&self) -> bool {
+        self.toolbar.buttons.is_some()
+    }
+
+    /// Checks for any of the named buttons, including those inside dropdowns.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the toolbar or plugins cannot be resolved.
+    pub async fn has_toolbar_button(
+        &self,
+        buttons: impl Into<Prop<Vec<String>>>,
+        context: &Context,
+    ) -> laravel::Result<bool> {
+        let buttons = buttons.into().resolve(context).await?;
+        let plugins = self.resolve_plugins(context).await?;
+        self.toolbar.contains(&buttons, context, &plugins).await
+    }
+
+    /// Appends buttons not already on the toolbar.
+    #[must_use]
+    pub fn enable_toolbar_buttons(mut self, buttons: impl Into<Prop<Vec<ToolbarButton>>>) -> Self {
+        self.toolbar.changes.push(Change::Enable(buttons.into()));
+        self
+    }
+
+    /// Removes named tools from the toolbar and its dropdowns.
+    #[must_use]
+    pub fn disable_toolbar_buttons(mut self, buttons: impl Into<Prop<Vec<ToolbarButton>>>) -> Self {
+        self.toolbar.changes.push(Change::Disable(buttons.into()));
+        self
+    }
+
+    /// Removes all buttons enabled so far when the condition holds.
+    #[must_use]
+    pub fn disable_all_toolbar_buttons(mut self, condition: impl Into<Prop<bool>>) -> Self {
+        self.toolbar.changes.push(Change::Clear(condition.into()));
+        self
+    }
+
+    /// Replaces the floating toolbars in keyboard navigation order.
+    #[must_use]
+    pub fn floating_toolbars(
+        mut self,
+        toolbars: impl Into<Prop<Vec<(String, Vec<ToolbarButton>)>>>,
+    ) -> Self {
+        self.toolbar.floating = Some(toolbars.into());
+        self
+    }
+
+    /// Restores the default table and grid toolbars.
+    #[must_use]
+    pub fn without_floating_toolbars(mut self) -> Self {
+        self.toolbar.floating = None;
+        self
+    }
+
+    /// Overrides the shared palette.
+    #[must_use]
+    pub fn text_colors(mut self, colors: impl Into<Prop<Vec<(String, TextColor)>>>) -> Self {
+        self.colors = Some(colors.into());
+        self
+    }
+
+    /// Inherits the shared palette again.
+    #[must_use]
+    pub fn without_text_colors(mut self) -> Self {
+        self.colors = None;
+        self
+    }
+
+    /// Allows a custom hex color in the text color dialog.
+    #[must_use]
+    pub fn custom_text_colors(mut self, condition: impl Into<Prop<bool>>) -> Self {
+        self.custom_colors = Some(condition.into());
+        self
+    }
+
+    /// Inherits custom color support again.
+    #[must_use]
+    pub fn without_custom_text_colors(mut self) -> Self {
+        self.custom_colors = None;
+        self
+    }
+
+    /// Registers additional tools by name.
+    #[must_use]
+    pub fn tools(mut self, tools: impl Into<Prop<Vec<RichEditorTool>>>) -> Self {
+        self.toolbar.tools.push(tools.into());
+        self
+    }
+
+    /// Adds plugins after the shared content's plugins.
+    #[must_use]
+    pub fn plugins(mut self, plugins: impl Into<RichContentPlugins>) -> Self {
+        self.plugins.push(plugins.into());
+        self
+    }
+
+    async fn resolve_plugins(&self, context: &Context) -> laravel::Result<plugin::Plugins> {
+        let mut plugins = self.content.plugins.clone();
+        for registration in &self.plugins {
+            plugins.extend(registration.0.resolve(context).await?);
+        }
+        Ok(plugins)
+    }
+
     async fn configuration(&self, context: &Context) -> laravel::Result<RichContent> {
-        self.content.resolve(context, self.protocols.as_ref()).await
+        let mut settings = self
+            .content
+            .clone()
+            .resolve(context, self.protocols.as_ref())
+            .await?;
+        if let Some(colors) = &self.colors {
+            settings.colors = Some(colors.resolve(context).await?.into());
+        }
+        settings.plugins = self.resolve_plugins(context).await?;
+        Ok(settings)
     }
 }
 
@@ -147,10 +340,7 @@ impl Field for RichEditor {
     }
 
     fn configure(&mut self) {
-        if self.field.surfaces.contains("link") {
-            return;
-        }
-        let content = self.content;
+        let content = self.content.clone();
         let protocols = self.protocols.clone();
         let modal = Modal::new()
             .heading("Link")
@@ -159,13 +349,57 @@ impl Field for RichEditor {
             .lazy(true)
             .schema(move |context: Context| {
                 let protocols = protocols.clone();
+                let content = content.clone();
                 async move {
                     let content = content.resolve(&context, protocols.as_ref()).await?;
                     Ok([link_form(content)])
                 }
             })
             .apply_using("link", |_, data: Value| async move { Ok(data) });
-        self.field.surface("link".to_owned(), Some(modal));
+        let mut defaults = BTreeMap::from([
+            ("link".to_owned(), modal),
+            ("grid".to_owned(), actions::grid()),
+            (
+                "textColor".to_owned(),
+                actions::text_color(
+                    self.content.clone(),
+                    self.colors.clone(),
+                    self.custom_colors.clone(),
+                ),
+            ),
+        ]);
+        for plugin in &self.content.plugins {
+            defaults.extend(plugin.editor_actions());
+        }
+        if self
+            .plugins
+            .iter()
+            .any(|plugins| plugins.0.value().is_none())
+        {
+            let registrations = self.plugins.clone();
+            self.field.default_actions(move |context: Context| {
+                let mut defaults = defaults.clone();
+                let registrations = registrations.clone();
+                async move {
+                    for registration in registrations {
+                        for plugin in registration.0.resolve(&context).await? {
+                            defaults.extend(plugin.editor_actions());
+                        }
+                    }
+                    Ok(defaults)
+                }
+            });
+        } else {
+            for plugin in self
+                .plugins
+                .iter()
+                .filter_map(|plugins| plugins.0.value())
+                .flatten()
+            {
+                defaults.extend(plugin.editor_actions());
+            }
+            self.field.default_actions(defaults);
+        }
     }
 
     fn validate(&self) -> Result<(), Vec<String>> {
@@ -174,13 +408,33 @@ impl Field for RichEditor {
                 "link_protocols() takes a fixed value or a closure, not an expression".to_owned(),
             ]);
         }
+        if self
+            .toolbar
+            .changes
+            .iter()
+            .any(|change| matches!(change,Change::Clear(condition) if condition.is_expression()))
+        {
+            return Err(vec![
+                "disable_all_toolbar_buttons() takes a bool or a closure, not an expression"
+                    .to_owned(),
+            ]);
+        }
         Ok(())
     }
 
     fn props<'a>(&'a self, context: &'a Context, _: &'a ResolvedField) -> BoxFuture<'a, Props> {
         Box::pin(async move {
             let settings = self.configuration(context).await?;
-            Props::new()
+            self.toolbar
+                .props(context, &settings.plugins)
+                .await?
+                .insert("textColors", color::props(settings.palette()))
+                .prop("minHeight", &self.min_height, context)
+                .await?
+                .prop("maxHeight", &self.max_height, context)
+                .await?
+                .prop("stickyToolbar", &self.sticky, context)
+                .await?
                 .insert("linkProtocols", settings.protocols().collect::<Vec<_>>())
                 .prop_map("placeholder", &self.placeholder, context, non_empty)
                 .await?
@@ -220,20 +474,11 @@ impl Field for RichEditor {
 
     fn submitted_state<'a>(&'a self, context: &'a Context, value: Value) -> BoxFuture<'a, Value> {
         Box::pin(async move {
-            let settings = self.configuration(context).await?;
-            let document = settings.renderer(value).to_array();
-            if renderer::render(&document, false).trim().is_empty() {
-                return Ok(Value::Null);
+            let mut settings = self.configuration(context).await?;
+            if let Some(json) = &self.json {
+                settings.json = json.resolve(context).await?;
             }
-            let json = match &self.json {
-                Some(condition) => condition.resolve(context).await?,
-                None => settings.is_json(),
-            };
-            Ok(if json {
-                document
-            } else {
-                Value::String(renderer::render(&document, true))
-            })
+            Ok(settings.renderer(value).submitted())
         })
     }
 
@@ -244,10 +489,14 @@ impl Field for RichEditor {
         field: &'a ResolvedField,
     ) -> BoxFuture<'a, Option<String>> {
         Box::pin(async move {
-            let text = renderer::render(&renderer::document(value, RichContent::new()), false);
-            if text.trim().is_empty() {
+            let Some(text) = self
+                .configuration(context)
+                .await?
+                .renderer(value.clone())
+                .validation_text()
+            else {
                 return Ok(field.required_error(&Value::Null));
-            }
+            };
             self.lengths
                 .error(context, field, Some(text.chars().count()), false)
                 .await
@@ -289,11 +538,14 @@ impl ValidationRule for ValidLink {
 
 const PROTOCOLS: [&str; 4] = ["http", "https", "mailto", "tel"];
 
-/// Storage and link settings shared by editors and renderers.
-#[derive(Clone, Copy, Debug)]
+/// Storage, formatting and plugin settings shared by editors and renderers.
+#[derive(Clone, Debug)]
 pub struct RichContent {
     json: bool,
     allowed: [bool; PROTOCOLS.len()],
+    colors: Option<Arc<[(String, TextColor)]>>,
+    custom_colors: bool,
+    plugins: plugin::Plugins,
 }
 
 impl RichContent {
@@ -303,6 +555,9 @@ impl RichContent {
         Self {
             json: false,
             allowed: [true; PROTOCOLS.len()],
+            colors: None,
+            custom_colors: false,
+            plugins: Vec::new(),
         }
     }
 
@@ -315,8 +570,48 @@ impl RichContent {
 
     /// Whether editors submit a document by default.
     #[must_use]
-    pub fn is_json(self) -> bool {
+    pub fn is_json(&self) -> bool {
         self.json
+    }
+
+    /// Sets the shared palette by stored name or CSS color.
+    #[must_use]
+    pub fn text_colors(
+        mut self,
+        colors: impl IntoIterator<Item = (impl Into<String>, impl Into<TextColor>)>,
+    ) -> Self {
+        self.colors = Some(
+            colors
+                .into_iter()
+                .map(|(name, color)| (name.into(), color.into()))
+                .collect(),
+        );
+        self
+    }
+
+    /// Restores the default palette.
+    #[must_use]
+    pub fn without_text_colors(mut self) -> Self {
+        self.colors = None;
+        self
+    }
+
+    /// Allows custom hex colors in the text color dialog.
+    #[must_use]
+    pub fn custom_text_colors(mut self, condition: bool) -> Self {
+        self.custom_colors = condition;
+        self
+    }
+
+    /// Adds plugins for editing and rendering.
+    #[must_use]
+    pub fn plugins(mut self, plugins: impl IntoIterator<Item = impl RichContentPlugin>) -> Self {
+        self.plugins.extend(plugin::collect(plugins));
+        self
+    }
+
+    fn palette(&self) -> &[(String, TextColor)] {
+        self.colors.as_deref().unwrap_or(&color::DEFAULTS)
     }
 
     /// Restricts links to a subset of `http`, `https`, `mailto` and `tel`, plus relative URLs.
@@ -333,7 +628,7 @@ impl RichContent {
 
     /// Whether a URL can be used in this content.
     #[must_use]
-    pub fn allows_link(self, url: &str) -> bool {
+    pub fn allows_link(&self, url: &str) -> bool {
         if url.is_empty()
             || url.starts_with("//")
             || url.contains([' ', '\\'])
@@ -350,11 +645,11 @@ impl RichContent {
 
     /// Renders stored HTML, a decoded `TipTap` document or the editor's raw field state.
     #[must_use]
-    pub fn renderer(self, value: impl Into<Value>) -> RichContentRenderer {
+    pub fn renderer(&self, value: impl Into<Value>) -> RichContentRenderer {
         RichContentRenderer::new(value).rich_content(self)
     }
 
-    fn protocols(self) -> impl Iterator<Item = &'static str> {
+    fn protocols(&self) -> impl Iterator<Item = &'static str> {
         PROTOCOLS
             .into_iter()
             .zip(self.allowed)
@@ -376,5 +671,11 @@ impl RichContent {
 impl Default for RichContent {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+impl From<&RichContent> for RichContent {
+    fn from(content: &RichContent) -> Self {
+        content.clone()
     }
 }

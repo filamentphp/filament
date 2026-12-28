@@ -11,6 +11,7 @@ import (
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/forms"
 	"github.com/filamentphp/filament-laravel-go/infolists"
+	"github.com/filamentphp/filament-laravel-go/schemas"
 )
 
 // rating is a custom field built only from the package's public API, as an
@@ -159,6 +160,27 @@ func TestACustomFieldRendersWithEveryFieldsPropsAndItsOwn(t *testing.T) {
 	// Its own props follow the form's state, as Filament's fields' do.
 	response := client.PostJSON(methodsURL, update("scale", map[string]any{"scale": "10", "score": nil, "summary": "", "bonus": nil})).AssertOK()
 	assertJSONEqual(t, response.JSON[map[string]any]()["schema"].([]any)[1].(map[string]any)["props"].(map[string]any)["stars"], 10)
+}
+
+type ratingWithHelp struct{ *rating }
+
+var _ filament.HasDefaultActions = (*ratingWithHelp)(nil)
+
+func (*ratingWithHelp) DefaultActions(ctx *filament.Context) (map[string]filament.Surface, error) {
+	if ctx == nil || ctx.String("scale") != "5" {
+		return nil, nil
+	}
+	ctx.Set("scale", "10")
+
+	return map[string]filament.Surface{"help": schemas.NewModal().Heading("Out of five")}, nil
+}
+
+func TestACustomFieldsDefaultModalsCannotChangeTheFormState(t *testing.T) {
+	client := newPage(t, forms.NewForm("form").Schema(filament.NewSchema(
+		forms.NewTextInput("scale").Default("5"), &ratingWithHelp{newRating("score")},
+	)))
+	client.Get(editPage).AssertOK().AssertProp("page.schema.0.schema.1.surfaces.help.props.heading", "Out of five").
+		AssertProp("page.schema.0.props.state.scale", "5")
 }
 
 func TestACustomFieldBuiltFromAnAttributeKeepsTheCaseAndGetsItsLabel(t *testing.T) {

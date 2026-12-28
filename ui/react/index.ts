@@ -109,6 +109,8 @@ export type {
     TextInputFieldProps,
     TextareaFieldProps,
     RichEditorFieldProps,
+    RichEditorTool,
+    ToolbarButtonGroup,
     CheckboxColumnProps,
     CheckboxFieldProps,
     ToggleFieldProps,
@@ -149,6 +151,11 @@ export {
     type SelectProps,
 } from './select'
 export { useComponentMethod, useField } from './component-methods'
+export {
+    registerRichEditorTools,
+    registerRichEditorExtensions,
+    type RichEditorToolHandler,
+} from './rich-editor-tools'
 export { withInputAttributes } from './input-attributes'
 export type { ItemEdit } from './local-items'
 export { useClipboard } from './clipboard'

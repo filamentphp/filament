@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
-	"strings"
 	"unicode/utf8"
 
 	"github.com/filamentphp/filament-laravel-go"
@@ -19,26 +18,41 @@ import (
 type RichEditor struct {
 	filament.FieldBase[*RichEditor]
 
-	content            *RichContent
-	json               *filament.Prop[bool]
-	protocols          *filament.Prop[[]string]
-	placeholder        filament.Prop[string]
-	loadingPlaceholder filament.Prop[string]
-	lengths            fields.TextLengths[filament.Context, filament.Prop[int]]
+	content              *RichContent
+	json                 *filament.Prop[bool]
+	protocols            *filament.Prop[[]string]
+	colors               *filament.Prop[[]TextColor]
+	customColors         *filament.Prop[bool]
+	minHeight, maxHeight filament.Prop[string]
+	stickyToolbar        filament.Prop[bool]
+	toolbar              filament.Prop[ToolbarButtons]
+	modifications        []toolbarModification
+	floating             filament.Prop[[]FloatingToolbar]
+	tools                []filament.Prop[[]*RichEditorTool]
+	plugins              []filament.Prop[[]RichContentPlugin]
+	defaultActions       map[string]filament.Surface
+	placeholder          filament.Prop[string]
+	loadingPlaceholder   filament.Prop[string]
+	lengths              fields.TextLengths[filament.Context, filament.Prop[int]]
 }
 
-var _ filament.Field = (*RichEditor)(nil)
+var _ filament.HasDefaultActions = (*RichEditor)(nil)
 
 // NewRichEditor returns a rich editor for the form value name.
 func NewRichEditor(name string) *RichEditor {
 	field := &RichEditor{content: NewRichContent()}
 	field.FieldBase = filament.NewFieldBase(field, "rich-editor", name)
+	field.defaultActions = map[string]filament.Surface{
+		"grid":      gridAction(),
+		"textColor": field.textColorAction(),
+		"link": schemas.NewModal().Heading("Link").Width(filament.WidthLarge).SubmitActionLabel("Apply").Lazy(true).
+			Schema(field.linkSchema).
+			ApplyUsing("link", func(_ *filament.Context, data map[string]any, _ any) (map[string]any, error) {
+				return data, nil
+			}),
+	}
 
-	return field.Surface("link", schemas.NewModal().Heading("Link").Width(filament.WidthLarge).SubmitActionLabel("Apply").Lazy(true).
-		Schema(field.linkSchema).
-		ApplyUsing("link", func(_ *filament.Context, data map[string]any, _ any) (map[string]any, error) {
-			return data, nil
-		}))
+	return field.MinHeight("10rem")
 }
 
 // NewRichEditorFromAttribute uses the attribute's name, label and rules.
@@ -58,7 +72,7 @@ func (r *RichEditor) Default[V string | map[string]any | func(*filament.Context)
 	return r.FieldBase.Default(value)
 }
 
-// RichContent shares storage and link settings with other editors and renderers.
+// RichContent shares settings with other editors and renderers.
 func (r *RichEditor) RichContent(content *RichContent) *RichEditor {
 	if content == nil {
 		content = NewRichContent()
@@ -125,6 +139,30 @@ func (r *RichEditor) LoadingPlaceholder[V string | func(ctx *filament.Context) (
 // WithoutLoadingPlaceholder restores the default loading placeholder.
 func (r *RichEditor) WithoutLoadingPlaceholder() *RichEditor { return r.LoadingPlaceholder("") }
 
+// MinHeight sets the editor's minimum CSS height. It defaults to 10rem.
+func (r *RichEditor) MinHeight[V string | func(*filament.Context) (string, error) | filament.Expression[string]](height V) *RichEditor {
+	r.minHeight = filament.NewProp[string](height)
+	return r
+}
+
+// WithoutMinHeight removes the minimum height.
+func (r *RichEditor) WithoutMinHeight() *RichEditor { return r.MinHeight("") }
+
+// MaxHeight limits the editor's height, scrolling longer content inside it.
+func (r *RichEditor) MaxHeight[V string | func(*filament.Context) (string, error) | filament.Expression[string]](height V) *RichEditor {
+	r.maxHeight = filament.NewProp[string](height)
+	return r
+}
+
+// WithoutMaxHeight lets the editor grow with its content.
+func (r *RichEditor) WithoutMaxHeight() *RichEditor { return r.MaxHeight("") }
+
+// StickyToolbar keeps the toolbar visible while scrolling the page.
+func (r *RichEditor) StickyToolbar[V bool | func(*filament.Context) (bool, error) | filament.Expression[bool]](condition V) *RichEditor {
+	r.stickyToolbar = filament.NewProp[bool](condition)
+	return r
+}
+
 // Length requires exactly this many visible characters, setting both limits.
 func (r *RichEditor) Length[V int | func(ctx *filament.Context) (int, error) | filament.Expression[int]](length V) *RichEditor {
 	r.lengths.Exact = filament.NewProp[int](length)
@@ -184,14 +222,15 @@ func (r *RichEditor) ValidateBrowserState(path string, value any) error {
 	return nil
 }
 
-// SubmittedState converts the browser document to safe HTML or JSON, or nil for blank text.
+// SubmittedState converts the browser document to safe HTML or JSON, or nil for an empty document.
 func (r *RichEditor) SubmittedState(ctx *filament.Context, value any) (any, error) {
 	content, err := r.settings(ctx)
 	if err != nil {
 		return nil, err
 	}
-	document := content.Renderer(value).ToArray()
-	if strings.TrimSpace(renderRichContent(document, false)) == "" {
+	parser := content.Renderer(value).parser()
+	document := parser.document(value)
+	if parser.empty(document) {
 		return nil, nil
 	}
 	asJSON, err := r.IsJSON(ctx)
@@ -202,44 +241,94 @@ func (r *RichEditor) SubmittedState(ctx *filament.Context, value any) (any, erro
 		return document, nil
 	}
 
-	return renderRichContent(document, true), nil
+	return parser.render(document, true), nil
 }
 
 // ValidateState checks visible text, not formatting or encoded entities.
 func (r *RichEditor) ValidateState(ctx *filament.Context, value any, field filament.ResolvedField) (string, error) {
-	text := NewRichContentRenderer(value).ToText()
-	if strings.TrimSpace(text) == "" {
+	content, err := r.settings(ctx)
+	if err != nil {
+		return "", err
+	}
+	parser := content.Renderer(value).parser()
+	document := parser.document(value)
+	if parser.empty(document) {
 		return field.RequiredError(nil), nil
 	}
 
+	text := parser.render(document, false)
 	return r.lengths.Validate(ctx, field.ValidationMessage, utf8.RuneCountInString(text), true, false)
 }
 
-// Props returns the placeholders and the protocols the editor may insert.
+// Props resolves the toolbar and browser extension registrations for this field.
 func (r *RichEditor) Props(ctx *filament.Context, _ filament.ResolvedField) (any, error) {
 	content, err := r.settings(ctx)
 	if err != nil {
 		return nil, err
 	}
-
-	return map[string]any{
-		"placeholder":        filament.MapProp(r.placeholder, wire.TextOrNull),
-		"loadingPlaceholder": filament.OrIfBlank(r.loadingPlaceholder, "Loading…"),
-		"linkProtocols":      slices.Clone(content.protocols),
-	}, nil
-}
-
-func (r *RichEditor) settings(ctx *filament.Context) (*RichContent, error) {
-	if r.protocols == nil {
-		return r.content, nil
-	}
-	protocols, err := r.protocols.Resolve(ctx)
+	buttons, err := r.resolveToolbar(ctx, content.plugins)
 	if err != nil {
 		return nil, err
 	}
-	content := *r.content
+	toolbar, err := buttons.props(ctx)
+	if err != nil {
+		return nil, err
+	}
+	floating, err := r.floatingProps(ctx)
+	if err != nil {
+		return nil, err
+	}
 
-	return content.LinkProtocols(protocols), nil
+	props := map[string]any{
+		"placeholder":        filament.MapProp(r.placeholder, wire.TextOrNull),
+		"loadingPlaceholder": filament.OrIfBlank(r.loadingPlaceholder, "Loading…"),
+		"linkProtocols":      slices.Clone(content.protocols),
+		"minHeight":          filament.MapProp(r.minHeight, wire.TextOrNull),
+		"maxHeight":          filament.MapProp(r.maxHeight, wire.TextOrNull),
+		"stickyToolbar":      r.stickyToolbar,
+		"toolbarButtons":     toolbar,
+		"floatingToolbars":   floating,
+		"textColors":         content.palette(),
+	}
+	if err := r.addTools(ctx, props, content.plugins); err != nil {
+		return nil, err
+	}
+
+	return props, nil
+}
+
+func (r *RichEditor) settings(ctx *filament.Context) (*RichContent, error) {
+	content := *r.content
+	if r.protocols != nil {
+		protocols, err := r.protocols.Resolve(ctx)
+		if err != nil {
+			return nil, err
+		}
+		content.LinkProtocols(protocols)
+	}
+	if r.colors != nil {
+		colors, err := r.colors.Resolve(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if colors != nil {
+			content.colors = colors
+		}
+	}
+	if r.customColors != nil {
+		custom, err := r.customColors.Resolve(ctx)
+		if err != nil {
+			return nil, err
+		}
+		content.customColors = custom
+	}
+	plugins, err := r.resolvePlugins(ctx)
+	if err != nil {
+		return nil, err
+	}
+	content.plugins = plugins
+
+	return &content, nil
 }
 
 func (r *RichEditor) linkSchema(ctx *filament.Context) ([]filament.Component, error) {

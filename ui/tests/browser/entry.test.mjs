@@ -189,6 +189,61 @@ test('`IconEntry` aligns wrapped rows and different-sized stacked icons in both 
     }
 })
 
+test('`TextEntry` only keeps editor formatting for rich content and discards unrelated styles', async (context) => {
+    const markup = `
+        <div class="grid-layout" data-cols="3" data-from-breakpoint="default" style="position:fixed">
+            <div class="grid-layout-col" data-col-span="2"><p style="text-align: center; opacity: 0">
+                <span class="color" data-color="ocean" style="--color:#0369a1;--dark-color:#7dd3fc;display:none">News</span>
+                <span class="color" data-color="fake" style="--color:var(--secret);--dark-color:red">Today</span>
+            </p></div>
+            <div class="grid-layout-col" data-col-span="1"><details><summary>More</summary><p><mark>Extra</mark></p></details></div>
+        </div>
+        <aside class="notice" data-kind="tip">Press <kbd>Enter</kbd></aside>
+        <table><tr><td colspan="2" data-colwidth="120,80">Total</td></tr></table>
+        <a href="/schedule" target="_blank">Schedule</a><a href="javascript:alert(1)">Unsafe</a>`
+    const page = await renderEntries(context, [
+        entry('Divider', '<hr>', { richContent: true }),
+        entry('Post', markup, { richContent: true }),
+        entry(
+            'Topics',
+            '<span class="color" data-color="ocean" style="--color:#0369a1;--dark-color:#7dd3fc">Travel</span>',
+            { richContent: true, bulleted: true },
+        ),
+        entry('Caption', markup, { html: true, prose: true }),
+    ])
+    await expect(page.getByRole('separator')).toBeVisible()
+    await expect(page.getByRole('listitem').getByText('Travel')).toHaveCSS(
+        'color',
+        'rgb(3, 105, 161)',
+    )
+    const post = page
+        .locator('.fi-in-text-html')
+        .filter({ has: page.locator('aside') })
+    const caption = page.locator('.fi-in-text-html').last()
+    await expect(post.locator('aside kbd')).toHaveText('Enter')
+    await expect(post.locator('aside')).not.toHaveAttribute('data-kind')
+    await expect(post.locator('aside')).not.toHaveAttribute('class')
+    await expect(post.locator('.grid-layout')).toHaveCSS('display', 'grid')
+    await expect(post.locator('p').first()).toHaveCSS('text-align', 'center')
+    await expect(post.getByText('News')).toHaveCSS('color', 'rgb(3, 105, 161)')
+    await expect(post.getByText('Today')).not.toHaveAttribute('style')
+    await expect(
+        post.locator('[style*=opacity], [style*=position], [style*=display]'),
+    ).toHaveCount(0)
+    await expect(post.getByRole('link')).toHaveAttribute(
+        'rel',
+        'noopener noreferrer',
+    )
+    await expect(post.locator('td')).toHaveAttribute('colspan', '2')
+    await expect(post.locator('td')).toHaveAttribute('style', /width: 200px/)
+    await post.locator('summary').click()
+    await expect(post.locator('mark')).toBeVisible()
+    await expect(
+        caption.locator('[class], [style], [target], [colspan], details, mark'),
+    ).toHaveCount(0)
+    await expect(caption).toContainText('Extra')
+})
+
 test('`TextEntry` names and copies the displayed plain value, including formatted custom entries', async (context) => {
     const page = await renderEntries(
         context,

@@ -100,6 +100,12 @@ For a fallback, use `self.note.clone().or_if_blank("No note")`, which applies it
 
 When `props()` already worked out a value from a setting, such as options it loaded, add it with `Props::resolved(name, value, &setting, context)`. The browser then still follows the setting's expression.
 
+### Providing default modals
+
+In `Field::configure()`, call `self.field.default_actions([("help", Modal::new().heading("Rating scale"))])` to offer a [modal](../actions/modals) by name. An explicit `surface("help", modal)` on the field takes precedence.
+
+For modals that depend on form state, pass a callback that takes `Context` and returns a `BTreeMap<String, Modal>`. Filament resolves it when rendering the field and on each modal request.
+
 ### Building the field from an attribute
 
 To build the field from a [record attribute](../resources/attributes), add a `from_attribute()` constructor that passes your `new()` to `filament::forms::from_attribute()`. The field gets the attribute's label and rules, and `base().attribute_case()` returns the attribute:
