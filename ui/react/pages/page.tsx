@@ -1,7 +1,12 @@
 import { router } from '@inertiajs/react'
 import { useLayoutEffect, useMemo } from 'react'
 
-import type { Notification, Page as PageData, Panel } from '../../core/contract'
+import type {
+    Localization,
+    Notification,
+    Page as PageData,
+    Panel,
+} from '../../core/contract'
 import { MethodsUrlContext } from '../call-method'
 import { DisclosureScope } from '../disclosure'
 import {
@@ -15,14 +20,31 @@ import { PageHeader, PanelLayout } from '../panel-layout'
 import { PresenceScope } from '../presence'
 import { Schema } from '../schema'
 import { SimpleLayout } from '../simple-layout'
+import { TranslationProvider } from '../translations'
 
 export interface PageProps {
     panel: Panel
     page: PageData
+    localization: Localization
 }
 
 /** Every panel page: the panel's layout around the page's schema. */
-export default function Page({ panel, page }: PageProps) {
+export default function Page({ panel, page, localization }: PageProps) {
+    useLayoutEffect(() => {
+        const root = document.documentElement
+        const lang = root.getAttribute('lang')
+        const dir = root.getAttribute('dir')
+        root.lang = localization.locale.replaceAll('_', '-')
+        root.dir = localization.direction
+
+        return () => {
+            if (lang === null) root.removeAttribute('lang')
+            else root.lang = lang
+            if (dir === null) root.removeAttribute('dir')
+            else root.dir = dir
+        }
+    }, [localization.locale, localization.direction])
+
     const scope = panel.databaseNotifications?.scope
     // Inertia skips the flash event when restoring a page from history.
     useLayoutEffect(
@@ -71,33 +93,35 @@ export default function Page({ panel, page }: PageProps) {
     )
 
     return (
-        <Notifications {...panel.notifications} scope={scope}>
-            <ErrorNotificationsContext.Provider value={errorNotifications}>
-                <Layout panel={panel} page={page}>
-                    <MethodsUrlContext.Provider
-                        key={page.methodsUrl}
-                        value={page.methodsUrl}
-                    >
-                        <DisclosureScope
-                            panelId={panel.id}
-                            pageUrl={page.methodsUrl}
+        <TranslationProvider {...localization}>
+            <Notifications {...panel.notifications} scope={scope}>
+                <ErrorNotificationsContext.Provider value={errorNotifications}>
+                    <Layout panel={panel} page={page}>
+                        <MethodsUrlContext.Provider
+                            key={page.methodsUrl}
+                            value={page.methodsUrl}
                         >
-                            <LazyGroupsContext.Provider value={lazyGroups}>
-                                {page.simple ? (
-                                    content
-                                ) : (
-                                    <PresenceScope>
-                                        <PageHeader page={page} />
-                                        <div className="fi-page-content">
-                                            {content}
-                                        </div>
-                                    </PresenceScope>
-                                )}
-                            </LazyGroupsContext.Provider>
-                        </DisclosureScope>
-                    </MethodsUrlContext.Provider>
-                </Layout>
-            </ErrorNotificationsContext.Provider>
-        </Notifications>
+                            <DisclosureScope
+                                panelId={panel.id}
+                                pageUrl={page.methodsUrl}
+                            >
+                                <LazyGroupsContext.Provider value={lazyGroups}>
+                                    {page.simple ? (
+                                        content
+                                    ) : (
+                                        <PresenceScope>
+                                            <PageHeader page={page} />
+                                            <div className="fi-page-content">
+                                                {content}
+                                            </div>
+                                        </PresenceScope>
+                                    )}
+                                </LazyGroupsContext.Provider>
+                            </DisclosureScope>
+                        </MethodsUrlContext.Provider>
+                    </Layout>
+                </ErrorNotificationsContext.Provider>
+            </Notifications>
+        </TranslationProvider>
     )
 }

@@ -31,7 +31,9 @@ pub struct StaleRecord;
 
 impl fmt::Display for StaleRecord {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("Refresh the record and review your changes before continuing.")
+        formatter.write_str(&crate::localization::get(
+            "filament-actions::action.errors.stale_record",
+        ))
     }
 }
 
@@ -247,7 +249,12 @@ impl<I, R> ActionApi<I, R> {
         for (name, value) in input {
             let Some(field) = fields.get(&name) else {
                 return Err(InvalidInput::new()
-                    .with("", "Unexpected action input.")
+                    .with(
+                        "",
+                        crate::localization::get(
+                            "filament-actions::action.validation.unexpected_input",
+                        ),
+                    )
                     .into());
             };
             mapped.insert(field.clone(), value);
@@ -256,8 +263,14 @@ impl<I, R> ActionApi<I, R> {
             Some(form) => form.action_input(&context, &mapped).await?,
             None => Value::Object(mapped),
         };
-        serde_json::from_value(data)
-            .map_err(|_| InvalidInput::new().with("", "Invalid action input.").into())
+        serde_json::from_value(data).map_err(|_| {
+            InvalidInput::new()
+                .with(
+                    "",
+                    crate::localization::get("filament-actions::action.validation.invalid_input"),
+                )
+                .into()
+        })
     }
 
     fn respond(&self, result: laravel::Result<Value>) -> laravel::Result<Response> {
@@ -826,6 +839,6 @@ fn unknown(error: laravel::Error) -> Response {
     laravel::report(error);
     response(
         500,
-        json!({"meta":{"outcome":"unknown"},"errors":[{"status":"500","title":"Check the result before continuing."}]}),
+        json!({"meta":{"outcome":"unknown"},"errors":[{"status":"500","title":crate::localization::get("filament-actions::action.errors.unknown")}]}),
     )
 }

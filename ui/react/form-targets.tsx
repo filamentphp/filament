@@ -20,6 +20,7 @@ export interface Submitter extends Pick<
     'arguments' | 'resetFormAfterSubmit'
 > {
     trigger?: HTMLElement | null
+    setSubmitting: (submitting: boolean) => void
     retry?: {
         label: string
         target: () => HTMLElement | null

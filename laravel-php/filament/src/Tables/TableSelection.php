@@ -3,6 +3,7 @@
 namespace Filament\Tables;
 
 use Filament\Context;
+use Filament\Localization;
 use Filament\Resources\ListSelection;
 use Filament\Resources\Record;
 use Filament\Resources\Resource;
@@ -106,17 +107,17 @@ class TableSelection
     public function change(mixed $keys, bool $select, array $available): void
     {
         if (! is_array($keys) || ! array_is_list($keys) || ! $keys) {
-            throw ValidationException::withMessages(['arguments.selection' => 'Choose records by key.']);
+            throw ValidationException::withMessages(['arguments.selection' => Localization::get('filament-tables::validation.choose_by_key')]);
         }
 
         foreach ($keys as $key) {
             if (! is_string($key)) {
-                throw ValidationException::withMessages(['arguments.selection' => 'Choose records by key.']);
+                throw ValidationException::withMessages(['arguments.selection' => Localization::get('filament-tables::validation.choose_by_key')]);
             }
 
             if ($select) {
                 if (! array_key_exists($key, $available)) {
-                    throw ValidationException::withMessages(['arguments.selection' => 'Choose selectable records on this page.']);
+                    throw ValidationException::withMessages(['arguments.selection' => Localization::get('filament-tables::validation.choose_selectable')]);
                 }
 
                 $this->targets += [$key => $available[$key]];
@@ -143,7 +144,7 @@ class TableSelection
     public function checkLimit(?int $maximum): void
     {
         if ($maximum !== null && count($this->targets) > $maximum) {
-            throw ValidationException::withMessages(['arguments.selection' => "Select at most {$maximum} records."]);
+            throw ValidationException::withMessages(['arguments.selection' => Localization::get('filament-tables::validation.max_selectable_records', ['max' => $maximum])]);
         }
     }
 

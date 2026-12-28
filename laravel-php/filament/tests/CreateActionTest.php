@@ -5,6 +5,7 @@ namespace Creation;
 use Filament\Actions\ActionFailed;
 use Filament\Actions\CreateAction;
 use Filament\Expression;
+use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Repeater;
@@ -13,13 +14,21 @@ use Filament\Forms\Get;
 use Filament\Notifications\Notification;
 use Filament\Page;
 use Filament\Panel;
+use Filament\Resources\Pages\CreateRecord;
+use Filament\Resources\Pages\ListRecords;
 use Filament\Resources\Resource;
 use Filament\Schema;
+use Filament\Upload;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\GenericUser;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
+use RuntimeException;
+
+use function Filament\Testing\page;
 
 class Project extends Model
 {
@@ -87,6 +96,71 @@ it('runs mutation, replacement write and after hook once and rolls back a reject
     expect(fn () => $create->run(data: ['name' => 'Reject']))->toThrow(ActionFailed::class);
     expect($seen)->toBe(['First!', 'Reject!'])->and(Project::pluck('name')->all())->toBe(['First!']);
 });
+
+it('uses the registered action on a custom list and create page', function (): void {
+    (require __DIR__ . '/../database/migrations/2026_12_21_000000_create_filament_action_receipts_table.php')->up();
+    $list = new class extends ListRecords
+    {
+        public function getHeaderActions(): array
+        {
+            return [$this->getResource()->getAction('create')];
+        }
+    };
+    $this->projects->actions([CreateAction::make()
+        ->using(static fn (array $data): Project => Project::forceCreate([...$data, 'status' => 'pending']))
+        ->successNotification(null)
+        ->successRedirectUrl(null)
+        ->createAnother(false)])
+        ->pages(['index' => $list->content(['Projects']), 'create' => CreateRecord::route('/new')]);
+    Panel::make('studio')->resources([$this->projects])->register();
+
+    $url = $this->get('/studio/projects', ['X-Inertia' => 'true'])->assertOk()->json('props.page.headerActions.0.props.url');
+    expect($url)->toBe(url('/studio/projects/new'));
+    $page = page($this, $url);
+    $page->response->assertDontSee('Create & create another', false);
+    $page->fillForm(['name' => 'Atlas'])->submitForm()->assertHasNoFormErrors()->response
+        ->assertJsonMissingPath('notifications')->assertJsonMissingPath('actionSuccess.redirectUrl');
+    expect(Project::sole()->status)->toBe('pending');
+
+    $this->actingAsGuest()->getJson($url)->assertUnauthorized();
+});
+
+it('rejects `submitDirectly()` on the create page form', function (): void {
+    $page = new class extends CreateRecord
+    {
+        public function configureContent(Schema $schema): Schema
+        {
+            return $schema->components([$this->getFormContentComponent()->submitDirectly()]);
+        }
+    };
+    $this->projects->pages(['create' => $page]);
+    expect(fn () => Panel::make('studio')->resources([$this->projects])->register())->toThrow(\LogicException::class, 'submitDirectly()');
+});
+
+it('keeps the moved file if the create page fails after commit', function (string $failure): void {
+    (require __DIR__ . '/../database/migrations/2026_12_21_000000_create_filament_action_receipts_table.php')->up();
+    $disk = Storage::fake('local');
+    $upload = Upload::make('documents')->scopeUsing(static fn (): string => 'member')->acceptedFileTypes(['text/plain'])->directory('uploads');
+    $create = CreateAction::make()->schema([FileUpload::make('name')->upload($upload)->moveFiles()]);
+    $fail = static fn (): never => throw new RuntimeException('Post-commit failure.');
+
+    if ($failure === 'callback') {
+        $create->after(static fn () => DB::afterCommit($fail));
+    } else {
+        $create->resultDataUsing($fail);
+    }
+    $this->projects->actions([$create])
+        ->pages(['create' => CreateRecord::route('/new')]);
+    Panel::make('studio')->resources([$this->projects])->register();
+
+    $reference = $this->post('/studio/projects/new', [
+        'component' => 'create.name', 'file' => UploadedFile::fake()->createWithContent('notes.txt', 'Meeting notes'),
+    ], ['Accept' => 'application/json', 'Content-Type' => 'multipart/form-data; boundary=files', 'X-Filament-Upload' => 'upload'])->assertCreated()->json('reference');
+    $this->postJson('/studio/projects/new', [
+        'component' => 'create', 'method' => 'submit', 'state' => ['name' => $reference], 'arguments' => ['requestId' => 'upload'],
+    ])->assertOk()->assertJsonPath('savedWithoutReload', true);
+    expect($disk->get(Project::sole()->name))->toBe('Meeting notes');
+})->with(['callback', 'receipt']);
 
 it('shares the resource form with a page and a dialog without serializing the saved model', function (): void {
     $this->projects->actions([CreateAction::make()
@@ -234,7 +308,8 @@ it('recovers a retryable create without writing the project twice', function ():
     $request = submitProject('Atlas');
     $request['arguments']['mount'] = ['requestId' => 'create-project-1'];
     $this->postJson('/studio/projects', $request)->assertOk()->assertJsonPath('notifications.0.title', 'Created');
-    $this->postJson('/studio/projects', $request)->assertOk()->assertJsonMissingPath('result.actionSuccess')->assertJsonMissingPath('notifications');
+    $this->postJson('/studio/projects', $request)->assertOk()->assertJsonStructure(['result' => ['submitted']])
+        ->assertJsonMissingPath('result.savedWithoutReload')->assertJsonMissingPath('result.actionSuccess')->assertJsonMissingPath('notifications');
     $this->postJson('/studio/projects', ['component' => 'create', 'method' => 'actionResult', 'arguments' => $request['arguments']['mount']])
         ->assertOk()->assertJsonPath('result.outcome', 'success');
     expect(Project::count())->toBe(1);

@@ -464,9 +464,9 @@ impl Select {
             let mut modal = Modal::new()
                 .heading(match &self.actions.create_heading {
                     Some(heading) => heading.resolve(context).await?,
-                    None => "Create".to_owned(),
+                    None => crate::localization::get("filament-forms::components.select.actions.create_option.modal.heading"),
                 })
-                .submit_action_label("Create");
+                .submit_action_label(Prop::translated("filament-forms::components.select.actions.create_option.modal.actions.create.label"));
             if multiple {
                 let count = selected
                     .as_array()
@@ -482,13 +482,15 @@ impl Select {
                     return Ok(Schema::default());
                 }
                 modal = modal.extra_footer_actions([Action::new("createAnother")
-                    .label("Create & create another")
+                    .label(Prop::translated("filament-forms::components.select.actions.create_option.modal.actions.create_another.label"))
                     .submit()
                     .reset_form_after_submit([])]);
             }
             let select = Arc::clone(self);
             let action = Action::new("createOption")
-                .label("Create")
+                .label(Prop::translated(
+                    "filament-forms::components.select.actions.create_option.label",
+                ))
                 .color(Color::Gray)
                 .icon("forms::components.select.actions.create-option")
                 .modal(modal)
@@ -512,16 +514,16 @@ impl Select {
                 return Ok(Schema::new(actions));
             }
             let mut action = Action::new("editOption")
-                .label("Edit")
+                .label(Prop::translated("filament-forms::components.select.actions.edit_option.label"))
                 .color(Color::Gray)
                 .icon("forms::components.select.actions.edit-option")
                 .modal(
                     Modal::new()
                         .heading(match &self.actions.edit_heading {
                             Some(heading) => heading.resolve(context).await?,
-                            None => "Edit".to_owned(),
+                            None => crate::localization::get("filament-forms::components.select.actions.edit_option.modal.heading"),
                         })
-                        .submit_action_label("Save"),
+                        .submit_action_label(Prop::translated("filament-forms::components.select.actions.edit_option.modal.actions.save.label")),
                 )
                 .form_schema(form.as_ref().clone())
                 .action(match &self.actions.update {

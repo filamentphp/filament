@@ -16,6 +16,7 @@ import (
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/internal/audience"
 	"github.com/filamentphp/filament-laravel-go/internal/collaboration"
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"github.com/filamentphp/filament-laravel-go/internal/subjects"
 )
 
@@ -56,7 +57,7 @@ func (c *conversation[U]) page(ctx *filament.Context, cursor, focus *string) (*f
 			}
 			names[identity] = nil
 			if user != nil {
-				names[identity] = new(audience.DisplayName(user))
+				names[identity] = new(audience.DisplayName(ctx, user))
 			}
 		}
 		mentions := []string{}
@@ -90,7 +91,7 @@ func (c *conversation[U]) searchMentions(ctx *filament.Context, arguments map[st
 		return nil, err
 	}
 	if resolved || c.readOnly {
-		return nil, auth.Deny("Mentions are unavailable.")
+		return nil, auth.Deny(localization.Get(ctx, "filament-schemas::components.discussion.errors.mentions_unavailable"))
 	}
 
 	return c.candidates(ctx, arguments["search"])
@@ -98,11 +99,11 @@ func (c *conversation[U]) searchMentions(ctx *filament.Context, arguments map[st
 
 func (c *conversation[U]) candidates(ctx *filament.Context, input any) ([]candidate, error) {
 	if c.discussion.search == nil {
-		return nil, auth.Deny("Mentions are unavailable.")
+		return nil, auth.Deny(localization.Get(ctx, "filament-schemas::components.discussion.errors.mentions_unavailable"))
 	}
 	search, ok := input.(string)
 	if !ok || utf8.RuneCountInString(search) > 100 {
-		return nil, web.Errorf(http.StatusUnprocessableEntity, "Invalid mention search.")
+		return nil, web.Errorf(http.StatusUnprocessableEntity, "%s", localization.Get(ctx, "filament-schemas::components.discussion.validation.mention_search"))
 	}
 	users, err := c.discussion.search(ctx.Clone(), c.participant, search)
 	if err != nil {
@@ -127,7 +128,7 @@ func (c *conversation[U]) candidates(ctx *filament.Context, input any) ([]candid
 		if err != nil {
 			return nil, err
 		}
-		options = append(options, candidate{Key: key, Name: audience.DisplayName(participant), identity: identity})
+		options = append(options, candidate{Key: key, Name: audience.DisplayName(ctx, participant), identity: identity})
 		if len(options) == 20 {
 			break
 		}
@@ -138,19 +139,19 @@ func (c *conversation[U]) candidates(ctx *filament.Context, input any) ([]candid
 
 func (c *conversation[U]) post(ctx *filament.Context, arguments map[string]any) (any, error) {
 	if c.readOnly {
-		return nil, auth.Deny("This discussion is read-only.")
+		return nil, auth.Deny(localization.Get(ctx, "filament-schemas::components.discussion.errors.read_only"))
 	}
 	body, ok := arguments["body"].(string)
 	if !ok || strings.TrimSpace(body) == "" || utf8.RuneCountInString(body) > 5000 {
-		return nil, web.Errorf(http.StatusUnprocessableEntity, "Invalid message.")
+		return nil, web.Errorf(http.StatusUnprocessableEntity, "%s", localization.Get(ctx, "filament-schemas::components.discussion.validation.message"))
 	}
 	replyTo := arguments["replyTo"]
 	if replyTo != nil {
 		if !c.replyable {
-			return nil, auth.Deny("Replies are unavailable.")
+			return nil, auth.Deny(localization.Get(ctx, "filament-schemas::components.discussion.errors.replies_unavailable"))
 		}
 		if id, ok := replyTo.(string); !ok || !validID(id) {
-			return nil, web.Errorf(http.StatusNotFound, "Message not found.")
+			return nil, web.Errorf(http.StatusNotFound, "%s", localization.Get(ctx, "filament-schemas::components.discussion.errors.message_not_found"))
 		}
 	}
 	mentions := []string{}
@@ -213,7 +214,7 @@ func (c *conversation[U]) notify(ctx *filament.Context, id string, mentions []st
 }
 
 func (c *conversation[U]) mentions(ctx *filament.Context, selected any) ([]string, error) {
-	invalid := web.Errorf(http.StatusUnprocessableEntity, "Invalid mentions.")
+	invalid := web.Errorf(http.StatusUnprocessableEntity, "%s", localization.Get(ctx, "filament-schemas::components.discussion.validation.mentions"))
 	items, ok := selected.([]any)
 	if !ok || len(items) > 10 {
 		return nil, invalid
@@ -248,7 +249,7 @@ func (c *conversation[U]) mentions(ctx *filament.Context, selected any) ([]strin
 func (c *conversation[U]) follow(ctx *filament.Context, arguments map[string]any) (any, error) {
 	following, ok := arguments["following"].(bool)
 	if !ok {
-		return nil, web.Errorf(http.StatusUnprocessableEntity, "Invalid follow state.")
+		return nil, web.Errorf(http.StatusUnprocessableEntity, "%s", localization.Get(ctx, "filament-schemas::components.discussion.validation.follow"))
 	}
 	if !following {
 		_, err := c.store.following().Delete(ctx)
@@ -265,11 +266,11 @@ func (c *conversation[U]) follow(ctx *filament.Context, arguments map[string]any
 
 func (c *conversation[U]) resolve(ctx *filament.Context, arguments map[string]any) (any, error) {
 	if !c.resolvable {
-		return nil, auth.Deny("Resolution is unavailable.")
+		return nil, auth.Deny(localization.Get(ctx, "filament-schemas::components.discussion.errors.resolution_unavailable"))
 	}
 	resolved, ok := arguments["resolved"].(bool)
 	if !ok {
-		return nil, web.Errorf(http.StatusUnprocessableEntity, "Invalid resolution state.")
+		return nil, web.Errorf(http.StatusUnprocessableEntity, "%s", localization.Get(ctx, "filament-schemas::components.discussion.validation.resolution"))
 	}
 	_, err := c.store.discussion().Upsert(ctx, []db.Values{
 		{"scope": c.store.key, "resolved": resolved},
@@ -281,13 +282,13 @@ func (c *conversation[U]) resolve(ctx *filament.Context, arguments map[string]an
 func (c *conversation[U]) markRead(ctx *filament.Context, arguments map[string]any) (any, error) {
 	items, ok := arguments["ids"].([]any)
 	if !ok || len(items) > 100 {
-		return nil, web.Errorf(http.StatusUnprocessableEntity, "Invalid message IDs.")
+		return nil, web.Errorf(http.StatusUnprocessableEntity, "%s", localization.Get(ctx, "filament-schemas::components.discussion.validation.message_ids"))
 	}
 	ids := make([]string, len(items))
 	for index, item := range items {
 		id, ok := item.(string)
 		if !ok || !validID(id) {
-			return nil, web.Errorf(http.StatusUnprocessableEntity, "Invalid message ID.")
+			return nil, web.Errorf(http.StatusUnprocessableEntity, "%s", localization.Get(ctx, "filament-schemas::components.discussion.validation.message_id"))
 		}
 		ids[index] = id
 	}

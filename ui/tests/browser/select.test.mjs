@@ -567,6 +567,13 @@ test('a multiple `Select` at its `maxItems` disables the other options and says 
     ])
 })
 
+test('a server-supplied `maxItemsMessage` uses the fallback language of its translation', async (context) => {
+    const page = await renderSelect(context, undefined, '/max-fallback')
+    await page.getByRole('combobox', { name: 'Labels', exact: true }).click()
+    await page.getByRole('option', { name: 'Design' }).click()
+    await expect(page.getByText('At most 2 choices.')).toBeVisible()
+})
+
 test('selected options that become disabled retain labels and can be cleared or removed', async (context) => {
     const page = await renderSelect(context, undefined, '/local')
     const single = page.getByRole('combobox', {

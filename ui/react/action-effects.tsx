@@ -8,6 +8,7 @@ import type {
 import { recovered } from './action-receipt'
 import { blocksResubmission, outcomeMessage } from './form-updates'
 import { sendNotification } from './notification-queue'
+import { translate, type Translate } from './translations'
 
 export function notifyError(message: string | Notification) {
     sendNotification({
@@ -23,8 +24,9 @@ export function notifyError(message: string | Notification) {
 export function notifyOutcome(
     response: MethodResponse,
     failure?: string | Notification | null,
+    t: Translate = translate,
 ): boolean {
-    const message = outcomeMessage(response)
+    const message = outcomeMessage(response, t)
     if (!message) return false
 
     if (recovered in response && response[recovered] === true)
@@ -58,11 +60,12 @@ export function navigate(
         openUrlInNewTab,
     }: Pick<ActionProps, 'postToUrl' | 'openUrlInNewTab'>,
     inertia = false,
+    t: Translate = translate,
 ) {
     if (postToUrl) {
         const destination = new URL(url, document.baseURI)
         if (destination.origin !== location.origin)
-            throw new Error('POST navigation requires a same-origin URL.')
+            throw new Error(t('filament-actions::feedback.cross_origin_post'))
         if (inertia && !openUrlInNewTab) {
             return new Promise<void>((resolve) => {
                 let started = false

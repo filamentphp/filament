@@ -14,6 +14,7 @@ use Filament\Context;
 use Filament\Forms\Components\TextInput;
 use Filament\Http\AuthenticatePanel;
 use Filament\Http\MethodController;
+use Filament\Localization;
 use Filament\Panel;
 use Filament\Schema;
 use Filament\Subject\SubjectScope;
@@ -56,7 +57,7 @@ trait HasAuth
     protected function makeLogoutAction(): Action
     {
         $action = Action::make('logout')
-            ->label('Sign out')
+            ->label(static fn (): string => Localization::get('filament-panels::layout.actions.logout.label'))
             ->color('gray')
             ->url($this->authUrl('logout'))
             ->postToUrl();

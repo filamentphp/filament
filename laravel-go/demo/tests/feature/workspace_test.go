@@ -1,6 +1,7 @@
 package feature_test
 
 import (
+	"fmt"
 	"net/url"
 	"testing"
 
@@ -65,7 +66,9 @@ func TestWorkspaceRegistrationOpensTheProjectListAndRenamingKeepsTheURL(t *testi
 		AssertProp("panel.tenantMenu.groups.0.1.key", "register").
 		AssertPropMissing("panel.tenantMenu.groups.0.2")
 	member.PostJSON(profile.Prop[string]("page.methodsUrl"), map[string]any{"name": "Port", "slug": "forged"}).AssertRedirect(path + "/profile")
-	member.Get(path+"/projects/list").AssertOK().AssertProp("panel.tenantMenu.current.name", "Port")
+	member.Get(path+"/projects/list").AssertOK().AssertProp("panel.tenantMenu.current.name", "Port").
+		AssertProp("page.headerActions.0.hidden", true).AssertPropMissing("page.headerActions.0.props.url")
+	member.Get(path + "/projects/create").AssertForbidden()
 }
 
 func TestWorkspaceSharesTemplatesButKeepsProjectsAndBriefsPrivate(t *testing.T) {
@@ -87,41 +90,43 @@ func TestWorkspaceSharesTemplatesButKeepsProjectsAndBriefsPrivate(t *testing.T) 
 	client.PostJSON(north, projectSubmission(map[string]any{"name": "Harbour", "brief.summary": "Pier", "owner": "forged"})).AssertOK().AssertJSONMissingPath("errors")
 	client.PostJSON(south, projectSubmission(map[string]any{"name": "Station", "brief.summary": "Platform"})).AssertOK().AssertJSONMissingPath("errors")
 	client.PostJSON(north, projectSubmission(map[string]any{"name": "Harbour", "brief.summary": "Jetty"})).AssertOK().AssertJSONMissingPath("errors")
-	client.AssertDatabaseCount("projects", 2).AssertDatabaseCount("project_briefs", 2)
-	for slug, summary := range map[string]string{"north": "Jetty", "south": "Platform"} {
+	client.AssertDatabaseCount("projects", 8).AssertDatabaseCount("project_briefs", 4)
+	for slug, test := range map[string]struct {
+		name, summary string
+		total         int
+	}{
+		"north": {"Harbour", "Jetty", 6},
+		"south": {"Station", "Platform", 2},
+	} {
 		organization, err := model.Query[models.Organization]().WhereEq("slug", slug).Sole(client.Context())
 		if err != nil {
 			t.Fatal(err)
 		}
-		project, err := model.Query[models.Project]().WhereBelongsTo(&organization, "organization").Sole(client.Context())
+		project, err := model.Query[models.Project]().WhereBelongsTo(&organization, "organization").WhereEq("name", test.name).Sole(client.Context())
 		if err != nil {
 			t.Fatal(err)
 		}
-		client.AssertDatabaseHas("project_briefs", db.Values{"project_id": project.ID, "summary": summary})
+		client.AssertDatabaseHas("project_briefs", db.Values{"project_id": project.ID, "summary": test.summary})
 		client.Get("/workspace/"+slug+"/projects").AssertOK().AssertProp("page.schema.0.schema.0.props.state.name", project.Name)
 		path := "/workspace/" + slug + "/projects/list"
-		methods := client.Get(path).AssertOK().
-			AssertProp("page.schema.0.props.total", 1).
+		link := client.Get(path).AssertOK().
+			AssertProp("page.schema.0.props.total", test.total).
 			AssertProp("page.schema.0.props.records.0.cells.0.props.state", project.Name).
 			AssertProp("page.headerActions.0.key", "headerActions.create").
 			AssertProp("page.headerActions.1.key", "headerActions.openEditor").
-			Prop[string]("page.methodsUrl")
-
-		client.PostJSON(methods, map[string]any{
-			"component": "headerActions.create", "method": "prepareSurface",
-			"arguments": map[string]any{"surface": "modal"},
-		}).AssertOK().AssertJSONPath("result.schema.0.key", "form")
-		client.PostJSON(methods, map[string]any{
-			"component": "headerActions.create", "method": "applySurface",
-			"arguments": map[string]any{"surface": "modal", "key": "modal", "request": map[string]any{
-				"component": "form", "method": "submit", "arguments": map[string]any{},
-				"state": map[string]any{"name": "New " + slug, "brief.summary": "New brief", "owner": "forged", "organization_id": 99},
-			}},
-		}).AssertOK().AssertJSONPath("result.actionSuccess.redirectUrl", path)
+			Prop[string]("page.headerActions.0.props.url")
+		page := client.Get(link).AssertOK()
+		response := client.PostJSON(page.Prop[string]("page.methodsUrl"), map[string]any{
+			"component": "create", "method": "submit", "arguments": map[string]any{"requestId": "new-project"},
+			"state": map[string]any{"name": "New " + slug, "brief.summary": "New brief", "owner": "forged", "organization_id": 99},
+		}).AssertOK().AssertJSONPath("notifications.0.title", "Created")
 		created, err := model.Query[models.Project]().WhereBelongsTo(&organization, "organization").WhereEq("name", "New "+slug).Sole(client.Context())
 		if err != nil || created.Owner != project.Owner {
 			t.Fatalf("got %+v, %v, want a new project owned by %s", created, err, project.Owner)
 		}
+		editor := fmt.Sprintf("/workspace/%s/projects?project=%d", slug, created.ID)
+		response.AssertJSONPath("actionSuccess.redirectUrl", editor)
+		client.Get(editor).AssertOK().AssertProp("page.schema.0.schema.0.props.state.name", created.Name)
 		client.AssertDatabaseHas("project_briefs", db.Values{"project_id": created.ID, "summary": "New brief"})
 	}
 	other := client.Create(factories.Organization)

@@ -17,6 +17,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/filamentphp/filament-laravel-go/internal/keys"
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"go.laravel.com/web"
 )
 
@@ -60,7 +61,7 @@ func serveData(r *web.Request, read func(dataRequest) (any, error)) *web.Respons
 		return web.JSON(struct {
 			Message   string `json:"message"`
 			Parameter string `json:"parameter"`
-		}{"Invalid data request.", string(field)}).WithStatus(http.StatusUnprocessableEntity)
+		}{localization.Get(r.Context(), "filament-panels::resources/validation.invalid_data_request"), string(field)}).WithStatus(http.StatusUnprocessableEntity)
 	}
 	if err != nil {
 		return web.Fail(err)

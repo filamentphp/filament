@@ -70,11 +70,16 @@ async fn project_form(context: Context) -> laravel::Result<Vec<Component>> {
         .authorize_using(move |context: Context, _| {
             let owner = owner.clone();
             async move {
-                if context
-                    .subject::<Project>()?
-                    .is_some_and(|project| project.owner != owner)
-                {
-                    return Err(laravel::abort(403));
+                if let Some(project) = context.subject::<Project>()? {
+                    if project.owner != owner {
+                        return Err(laravel::abort(403));
+                    }
+                } else {
+                    let user = context.request().user::<User>().await?.or_abort(401)?;
+                    context
+                        .resource::<Project, User>("projects")?
+                        .authorize_create(&user)
+                        .await?;
                 }
                 Ok(())
             }

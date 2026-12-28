@@ -78,7 +78,9 @@ Show `message` as plain text for `failure`, `partialSuccess` and `unknown`, with
 
 For a `retryable` action, the built-in button sends a unique `requestId` and checks `actionResult` once if the outcome is unknown. In a custom renderer, generate the ID before the write and use `write('action', { requestId })`. For `applySurface`, put the ID in `mount.requestId` instead.
 
-To check the result, call `call('actionResult', { requestId }, signal)` from the same `useComponentMethod(key)` and check that the returned `id` matches. The receipt confirms the application outcome, but can't restore lost form updates or redirects.
+To check a retryable action's result, call `call('actionResult', { requestId }, signal)` from the same `useComponentMethod(key)` and check that the returned `id` matches. The receipt confirms the application outcome, but can't restore lost form updates or redirects.
+
+When a form has `requiresRequestId`, send `requestId` in the `submit` arguments alongside any button arguments. Reuse it only for the same submission. **Create & create another** starts a new draft, so its next submission needs a new ID.
 
 The form displays `errors` beside fields with matching state paths and below wrapped `layoutOnly` components with matching form-relative keys. It also lists the messages in the summary.
 

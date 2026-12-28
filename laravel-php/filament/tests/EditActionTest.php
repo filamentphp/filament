@@ -19,6 +19,8 @@ use Filament\Resources\Resource;
 use Filament\Schema;
 use Filament\Schemas\Components\Modal;
 use Filament\Schemas\Components\Section;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Table;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\GenericUser;
 use Illuminate\Database\Eloquent\Builder;
@@ -27,6 +29,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Lang;
 use Illuminate\Validation\ValidationException;
 use LogicException;
 
@@ -78,6 +81,35 @@ function saveProject(string $baseline, string $name, array $extra = []): array
         ]],
     ];
 }
+
+it('opens and saves the registered edit action for the selected table row', function (): void {
+    $other = Project::forceCreate(['name' => 'Oak']);
+    $this->projects->table(Table::make()->columns([TextColumn::make('name')])
+        ->recordActions([$this->projects->getAction('edit')->subject($other)])->recordAction('edit'));
+    Panel::make('studio')->resources([$this->projects])->pages([
+        Page::make('overview')->content([$this->projects->getTable()]),
+    ])->register();
+    $read = ['component' => 'projects', 'method' => 'getRecords'];
+    $row = $this->postJson('/studio/overview', $read)->assertOk()->json('result.records.0');
+    $target = ['component' => $row['recordAction'], 'table' => ['component' => 'projects', 'key' => $row['key']]];
+    $baseline = $this->postJson('/studio/overview', [...openProject(), ...$target])->assertOk()
+        ->assertJsonPath('result.schema.0.props.state.name', 'Atlas')->json('result.schema.0.props.editBaseline');
+    $this->postJson('/studio/overview', [...saveProject($baseline, 'Revised'), ...$target])->assertOk()
+        ->assertJsonPath('result.completion.close', true)->assertJsonPath('notifications.0.title', 'Saved');
+    $this->postJson('/studio/overview', $read)->assertOk()->assertJsonPath('result.records.0.cells.0.props.state', 'Revised');
+    expect($other->refresh()->name)->toBe('Oak');
+});
+
+it('checks the edit resource scope before filling a query table row modal', function (): void {
+    $this->projects->modifyQueryUsing(static fn (Builder $query) => $query->where('owner', 'South'));
+    Panel::make('studio')->resources([$this->projects])->pages([
+        Page::make('overview')->content([Table::make()->query(Project::query())->columns([TextColumn::make('name')])
+            ->recordActions([$this->projects->getAction('edit')])]),
+    ])->register();
+    $this->postJson('/studio/overview', [
+        ...openProject(), 'component' => 'table.recordActions-31.edit', 'table' => ['component' => 'table', 'key' => '1'],
+    ])->assertNotFound();
+});
 
 it('loads a fresh scoped record and only confirms a committed update', function (): void {
     $fixture = json_decode(file_get_contents(__DIR__ . '/../../../conformance/edit-action.json'), true, flags: JSON_THROW_ON_ERROR);
@@ -133,6 +165,36 @@ it('loads a fresh scoped record and only confirms a committed update', function 
     $this->postJson('/studio/projects', saveProject($baseline, 'Deleted'))->assertStatus($fixture['deleted']);
     $this->postJson('/studio/projects', openProject())->assertStatus($fixture['deleted']);
     expect(Project::count())->toBe(0);
+});
+
+it('resolves edit labels and save feedback in the request locale after registration', function (): void {
+    $edit = $this->projects->getAction('edit')->subject($this->project)
+        ->using(static fn (Project $record, array $data): bool => $data['name'] !== 'Rejected' && $record->forceFill($data)->save())
+        ->successNotification(static fn (Notification $notification): Notification => $notification);
+    Panel::make('studio')->resources([$this->projects])->pages([
+        Page::make('projects')->content([$edit]),
+    ])->register();
+
+    Lang::addLines([
+        'edit.single.label' => 'Modifier',
+        'edit.single.modal.heading' => 'Modifier :label',
+        'edit.single.modal.actions.save.label' => 'Enregistrer',
+        'edit.single.notifications.saved.title' => 'Enregistré',
+        'edit.single.notifications.failed.title' => 'Enregistrement impossible.',
+    ], 'fr', 'filament-actions');
+    app()->setLocale('fr');
+    $this->get('/studio/projects', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.props.label', 'Modifier')
+        ->assertJsonPath('props.page.schema.0.surfaces.modal.props.submitActionLabel', 'Enregistrer');
+    $baseline = $this->postJson('/studio/projects', openProject())->assertOk()
+        ->assertJsonPath('result.heading', 'Modifier Atlas')->json('result.schema.0.props.editBaseline');
+    $this->postJson('/studio/projects', saveProject($baseline, 'Rejected'))->assertOk()
+        ->assertJsonPath('result.message', 'Enregistrement impossible.');
+    $this->postJson('/studio/projects', saveProject($baseline, 'Horizon'))->assertOk()
+        ->assertJsonPath('notifications.0.title', 'Enregistré');
+
+    app()->setLocale('en');
+    $this->postJson('/studio/projects', openProject())->assertOk()->assertJsonPath('result.heading', 'Edit Horizon');
 });
 
 it('rejects a required approval rather than saving outside its approval round', function (): void {

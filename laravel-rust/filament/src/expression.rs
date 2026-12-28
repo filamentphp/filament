@@ -307,6 +307,7 @@ pub fn switch<T: Serialize>(
 pub(crate) enum Node {
     State(String),
     Value(Value),
+    Translation(&'static str),
     Eq(Box<Node>, Box<Node>),
     In(Box<Node>, Box<Node>),
     Gt(Box<Node>, Box<Node>),
@@ -325,11 +326,11 @@ pub(crate) enum Node {
 
 impl Node {
     /// `node`, or `fallback` when its value is blank, as [`Operand::is_filled`] reads it.
-    pub(crate) fn or_if_blank(node: Self, fallback: Value) -> Self {
+    pub(crate) fn or_if_blank(node: Self, fallback: Self) -> Self {
         Self::If(
             Box::new(Self::Filled(Box::new(node.clone()))),
             Box::new(node),
-            Box::new(Self::Value(fallback)),
+            Box::new(fallback),
         )
     }
 
@@ -341,6 +342,7 @@ impl Node {
         match self {
             Self::State(path) => json!({ "state": path }),
             Self::Value(value) => json!({ "value": value }),
+            Self::Translation(key) => json!({ "value": crate::localization::get(key) }),
             Self::Eq(left, right) => json!({ "eq": list(&[left, right]) }),
             Self::In(left, right) => json!({ "in": list(&[left, right]) }),
             Self::Gt(left, right) => json!({ "gt": list(&[left, right]) }),
@@ -378,7 +380,7 @@ impl Node {
 
         match self {
             Self::State(path) => Self::State(map(path)),
-            Self::Value(value) => Self::Value(value.clone()),
+            Self::Value(_) | Self::Translation(_) => self.clone(),
             Self::Eq(left, right) => Self::Eq(absolute(left), absolute(right)),
             Self::In(left, right) => Self::In(absolute(left), absolute(right)),
             Self::Gt(left, right) => Self::Gt(absolute(left), absolute(right)),
@@ -417,6 +419,7 @@ impl Node {
         match self {
             Self::State(path) => read(path),
             Self::Value(value) => value.clone(),
+            Self::Translation(key) => Value::String(crate::localization::get(key)),
             Self::Eq(left, right) => Value::Bool(same(&evaluate(left), &evaluate(right))),
             Self::In(value, options) => {
                 let value = evaluate(value);

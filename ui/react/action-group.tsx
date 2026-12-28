@@ -7,6 +7,7 @@ import {
 import { type ReactNode, useContext } from 'react'
 
 import type { ActionGroupProps } from '../core/contract'
+import { ButtonScopeContext } from './action'
 import {
     actionAttributes,
     actionTrigger,
@@ -18,6 +19,7 @@ import { Dropdown, position, useActionGroup } from './dropdown'
 import { hasIcon, Icon } from './icon'
 import { OperationScopeContext } from './operation-scope'
 import { withTooltip } from './tooltip'
+import { useTranslations } from './translations'
 
 /** Arranges actions inline, as a section of the parent menu, or in a menu with nested submenus. */
 export function ActionGroup({
@@ -36,7 +38,16 @@ export function ActionGroup({
     children,
     ...look
 }: ActionGroupProps & { children: ReactNode }) {
+    const t = useTranslations()
     const parent = useActionGroup()
+    const { labelSuffix, dropdownPlacement: defaultPlacement } =
+        useContext(ButtonScopeContext)
+    const name = [
+        label.trim() || t('filament-actions::group.trigger.label'),
+        labelSuffix,
+    ]
+        .filter(Boolean)
+        .join(' ')
     const operation = useContext(OperationScopeContext)
 
     if (!children) return null
@@ -59,7 +70,7 @@ export function ActionGroup({
                         : 'fi-action-group'
                 }
                 role="group"
-                aria-label={label}
+                aria-label={name}
             >
                 {content}
             </div>
@@ -68,7 +79,7 @@ export function ActionGroup({
 
     if (parent && !dropdown) {
         return (
-            <MenuGroup className="fi-action-group-section" aria-label={label}>
+            <MenuGroup className="fi-action-group-section" aria-label={name}>
                 {content}
             </MenuGroup>
         )
@@ -120,7 +131,7 @@ export function ActionGroup({
                             .filter(Boolean)
                             .join(' ')}
                         disabled={unavailable}
-                        aria-label={withBadge(label, look.badge)}
+                        aria-label={withBadge(name, look.badge)}
                         render={
                             <Button color={buttonColor} variant="outlined" />
                         }
@@ -142,7 +153,7 @@ export function ActionGroup({
         disabled: unavailable,
         color: buttonColor,
         size: look.size,
-        'aria-label': withBadge(label.trim() || 'Actions', look.badge),
+        'aria-label': withBadge(name, look.badge),
     }
     const button =
         kind !== 'iconButton' &&
@@ -164,7 +175,7 @@ export function ActionGroup({
     return (
         <Dropdown
             {...menuProps}
-            placement={dropdownPlacement}
+            placement={dropdownPlacement ?? defaultPlacement}
             tooltip={tooltip}
             trigger={
                 button ? (

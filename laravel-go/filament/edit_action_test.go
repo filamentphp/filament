@@ -101,7 +101,11 @@ func TestEditActionChecksAccessAndOnlyConfirmsCommittedChanges(t *testing.T) {
 	for _, test := range example.Cases {
 		baseline := editActionBaseline(t, client.PostJSON(methodsURL, open).AssertOK().
 			AssertJSONPath("result.heading", "Edit "+stored).AssertJSONPath("result.schema.0.props.state.name", stored).
-			AssertJSONMissingPath("result.schema.0.props.state.status").AssertJSONCount("result.schema.1.schema", 2))
+			AssertJSONMissingPath("result.schema.0.props.state.status").AssertJSONCount("result.schema.1.schema", 2).
+			AssertJSONPath("result.schema.1.schema.0.key", "footer.submit").
+			AssertJSONPath("result.schema.1.schema.0.props.submit", true).
+			AssertJSONPath("result.schema.1.schema.0.props.modalLabel", "submit").
+			AssertJSONPath("result.schema.1.schema.1.key", "footer.cancel"))
 		if test.Concurrent != "" {
 			if _, err := db.Table("projects").WhereEq("id", 1).Update(client.Context(), db.Values{"name": test.Concurrent}); err != nil {
 				t.Fatal(err)

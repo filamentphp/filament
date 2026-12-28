@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
@@ -39,7 +40,9 @@ var _ ListFilter = (*QueryBuilder)(nil)
 
 // NewQueryBuilder infers text constraints for readable model strings without options.
 func NewQueryBuilder() *QueryBuilder {
-	return (&QueryBuilder{filter: *NewFilter("queryBuilder")}).Label("Query builder").WithoutMaxRules().WithoutMaxNestingDepth()
+	return (&QueryBuilder{filter: *NewFilter("queryBuilder")}).Label(func(ctx context.Context) (string, error) {
+		return localization.Get(ctx, "filament-query-builder::query-builder.label"), nil
+	}).WithoutMaxRules().WithoutMaxNestingDepth()
 }
 
 // Name is the key callers pass in ListOptions.Filters.
@@ -285,11 +288,11 @@ func (q *QueryBuilder) validateGroup(ctx context.Context, group map[string]any, 
 			var message string
 			switch {
 			case text == "":
-				message = "Enter search text."
+				message = localization.Get(ctx, "filament-query-builder::validation.text.required")
 			case strings.ContainsRune(text, 0):
-				message = "Enter search text without null bytes."
+				message = localization.Get(ctx, "filament-query-builder::validation.text.null_bytes")
 			case len(operator.textPattern(text)) > 50_000:
-				message = "The search pattern must not exceed 50,000 bytes."
+				message = localization.Get(ctx, "filament-query-builder::validation.text.pattern_too_long")
 			}
 			if message != "" {
 				if !q.table {
@@ -350,7 +353,12 @@ func (q *QueryBuilder) summary(ctx context.Context, group map[string]any) (strin
 		parts = append(parts, summary)
 	}
 
-	return strings.Join(parts, " "+group["boolean"].(string)+" "), nil
+	separator := "filament-query-builder::query-builder.form.rules.item.and"
+	if group["boolean"] == "or" {
+		separator = "filament-query-builder::query-builder.form.or_groups.block.or"
+	}
+
+	return strings.Join(parts, " "+localization.Get(ctx, separator)+" "), nil
 }
 
 func (q *QueryBuilder) applyGroup[T any](ctx context.Context, query *db.Query, source *model.Builder[T], key string, group map[string]any, mode PaginationMode) (*db.Query, error) {

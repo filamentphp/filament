@@ -58,7 +58,10 @@ pub(crate) fn selection_limit(limit: usize) -> laravel::Error {
     InvalidInput::new()
         .with(
             "arguments.selection",
-            format!("Select at most {limit} records."),
+            crate::localization::replace(
+                "filament-tables::validation.max_selectable_records",
+                &[("max", limit.to_string())],
+            ),
         )
         .into()
 }

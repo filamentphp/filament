@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strings"
 
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
 	"go.laravel.com/web"
@@ -51,7 +52,7 @@ func AssociateWithTenant[T any](ctx context.Context, record *T) error {
 		return fmt.Errorf("filament: AssociateWithTenant requires a belongs_to or morph_to relationship on %s, got %q", reflect.TypeFor[T](), ownership.name)
 	}
 
-	return ownership.associate(record)
+	return ownership.associate(ctx, record)
 }
 
 func scopedRelated[T, Parent any](ctx context.Context, parent *Parent, relationship string) (*model.Builder[T], bool, error) {
@@ -175,10 +176,10 @@ func (o *tenantOwnership[T]) ownsColumn(column string) bool {
 	return false
 }
 
-func (o *tenantOwnership[T]) associate(record *T) error {
+func (o *tenantOwnership[T]) associate(ctx context.Context, record *T) error {
 	switch o.kind {
 	case "":
-		return web.Errorf(http.StatusNotFound, "Not Found")
+		return web.Errorf(http.StatusNotFound, "%s", localization.Get(ctx, "filament::errors.http.404"))
 	case "belongs_to", "morph_to":
 		model.Associate(record, o.tenant.record, o.name)
 	}

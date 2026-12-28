@@ -13,6 +13,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/aws/smithy-go"
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"go.laravel.com/config"
 	"go.laravel.com/date"
 	"go.laravel.com/storage"
@@ -21,7 +22,7 @@ import (
 
 func (u *Upload) startMultipart(ctx *Context, scope string, size int64) (*web.Response, error) {
 	if size <= u.chunkBytes() {
-		return web.Abort(http.StatusUnprocessableEntity), nil
+		return localization.Abort(ctx, http.StatusUnprocessableEntity), nil
 	}
 	client, disk, err := u.multipartClient(ctx)
 	if err != nil {
@@ -71,11 +72,11 @@ func (u *Upload) multipart(ctx *Context) (*web.Response, error) {
 		PartNumber int32  `json:"partNumber"`
 	}]()
 	if err != nil || strings.TrimSpace(body.Ticket) == "" {
-		return invalidUploadBody(err), nil
+		return invalidUploadBody(ctx, err), nil
 	}
 	ticket, ok := u.open(ctx, scope, "stage:", body.Ticket)
 	if !ok || ticket.UploadID == "" || ticket.ChunkBytes != u.chunkBytes() {
-		return web.Abort(http.StatusNotFound), nil
+		return localization.Abort(ctx, http.StatusNotFound), nil
 	}
 	client, disk, err := u.multipartClient(ctx)
 	if err != nil {
@@ -86,11 +87,11 @@ func (u *Upload) multipart(ctx *Context) (*web.Response, error) {
 	switch ctx.Request().Header.Get("X-Filament-Upload") {
 	case "sign-part":
 		if body.PartNumber < 1 || int(body.PartNumber) > ticket.partCount() {
-			return web.Abort(http.StatusUnprocessableEntity), nil
+			return localization.Abort(ctx, http.StatusUnprocessableEntity), nil
 		}
 		remaining := time.Duration(ticket.Expires-date.Now(ctx).Unix()) * time.Second
 		if remaining <= 0 {
-			return web.Abort(http.StatusNotFound), nil
+			return localization.Abort(ctx, http.StatusNotFound), nil
 		}
 		signed, err := s3.NewPresignClient(client).PresignUploadPart(ctx, &s3.UploadPartInput{
 			Bucket: bucket, Key: &ticket.Key, UploadId: &ticket.UploadID,
@@ -107,7 +108,7 @@ func (u *Upload) multipart(ctx *Context) (*web.Response, error) {
 		})
 		if err != nil {
 			if multipartErrorCode(err) == "NoSuchUpload" {
-				return web.Abort(http.StatusNotFound), nil
+				return localization.Abort(ctx, http.StatusNotFound), nil
 			}
 
 			return nil, err
@@ -143,13 +144,13 @@ func (t uploadToken) complete(ctx *Context, client *s3.Client, bucket *string) e
 		return err
 	}
 	if aws.ToBool(listed.IsTruncated) || len(listed.Parts) != t.partCount() {
-		return web.Errorf(http.StatusUnprocessableEntity, "Unexpected number of parts.")
+		return web.Errorf(http.StatusUnprocessableEntity, "%s", localization.Get(ctx, "filament-forms::uploads.errors.part_count"))
 	}
 	parts := make([]types.CompletedPart, len(listed.Parts))
 	for index, part := range listed.Parts {
 		number := int32(index + 1)
 		if aws.ToInt32(part.PartNumber) != number || aws.ToInt64(part.Size) != t.partSize(number) || strings.TrimSpace(aws.ToString(part.ETag)) == "" {
-			return web.Errorf(http.StatusUnprocessableEntity, "Invalid upload part.")
+			return web.Errorf(http.StatusUnprocessableEntity, "%s", localization.Get(ctx, "filament-forms::uploads.errors.invalid_part"))
 		}
 		parts[index] = types.CompletedPart{PartNumber: part.PartNumber, ETag: part.ETag}
 	}

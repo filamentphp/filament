@@ -6,6 +6,7 @@
 #![allow(dead_code, reason = "each test file uses some of these helpers")]
 
 use std::env;
+use std::fmt::Write as _;
 use std::sync::{Arc, Mutex};
 
 use filament::forms::{Form, SelectOption};
@@ -182,6 +183,14 @@ pub fn update(name: &str, state: &Value) -> Value {
 )]
 pub fn call(component: &str, method: &str, arguments: Value, state: Value) -> Value {
     json!({ "component": component, "method": method, "arguments": arguments, "state": state })
+}
+
+pub fn record_action_component(table: &str, key: &str, action: &str) -> String {
+    let mut component = format!("{table}.recordActions-");
+    for byte in key.bytes() {
+        write!(component, "{byte:02x}").unwrap();
+    }
+    format!("{component}.{action}")
 }
 
 /// Assertions on the response of a form's `submit` method.

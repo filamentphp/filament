@@ -18,6 +18,7 @@ import {
     timelineRenderers,
     type TimelineEntryProps,
 } from './timeline-source'
+import { useTranslations } from './translations'
 
 interface Target {
     source: string
@@ -77,6 +78,7 @@ export function Timeline({
     disabled = false,
     sources,
 }: TimelineProps & { component: string }) {
+    const t = useTranslations()
     const method = useComponentMethod(component)
     const owner = useRef<TimelineSourcePage[] | null>(null)
     const pending = useRef<AbortController | null>(null)
@@ -248,14 +250,20 @@ export function Timeline({
             })}
             {error && (
                 <p role="alert">
-                    Could not load activity.{' '}
+                    {t('filament-schemas::components.timeline.load_error')}{' '}
                     <Button color="gray" onClick={() => load(error)}>
-                        Retry
+                        {t(
+                            'filament-schemas::components.timeline.actions.retry.label',
+                        )}
                     </Button>
                 </p>
             )}
             {entries.length ? (
-                <Activity aria-label="Activity">
+                <Activity
+                    aria-label={t(
+                        'filament-schemas::components.timeline.label',
+                    )}
+                >
                     {entries.map(({ entry, key, Entry, context }) => {
                         const focused =
                             current?.focus?.source === context.sourceKey &&
@@ -285,7 +293,9 @@ export function Timeline({
                     })}
                 </Activity>
             ) : (
-                <p className="fi-sc-timeline-empty">No activity yet</p>
+                <p className="fi-sc-timeline-empty">
+                    {t('filament-schemas::components.timeline.empty')}
+                </p>
             )}
             {pages.some((page) => page.nextCursor !== null) && (
                 <Button
@@ -293,7 +303,9 @@ export function Timeline({
                     disabled={loading}
                     onClick={() => load({ older: true })}
                 >
-                    Show older activity
+                    {t(
+                        'filament-schemas::components.timeline.actions.show_older.label',
+                    )}
                 </Button>
             )}
         </div>

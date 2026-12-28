@@ -7,6 +7,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
 )
@@ -29,6 +30,7 @@ type Operator struct {
 	query, baseQuery any
 	castToString     func(context.Context) (bool, error)
 	textPattern      func(string) string
+	translationKey   string
 }
 
 // NewOperator starts a named comparison with no fields or database callback.
@@ -42,27 +44,30 @@ func NewOperator(name string) *Operator {
 
 // NewContainsOperator matches literal text anywhere in the value.
 func NewContainsOperator() *Operator {
-	return textOperator("contains", "Contains", "Does not contain", "%", "%")
+	return textOperator("contains", "contains", "%", "%")
 }
 
 // NewStartsWithOperator matches a literal prefix.
 func NewStartsWithOperator() *Operator {
-	return textOperator("startsWith", "Starts with", "Does not start with", "", "%")
+	return textOperator("startsWith", "starts_with", "", "%")
 }
 
 // NewEndsWithOperator matches a literal suffix.
 func NewEndsWithOperator() *Operator {
-	return textOperator("endsWith", "Ends with", "Does not end with", "%", "")
+	return textOperator("endsWith", "ends_with", "%", "")
 }
 
 // NewEqualsOperator matches the entire text.
 func NewEqualsOperator() *Operator {
-	return textOperator("equals", "Equals", "Does not equal", "", "")
+	return textOperator("equals", "equals", "", "")
 }
 
 // NewIsFilledOperator treats null and empty strings as blank.
 func NewIsFilledOperator() *Operator {
-	operator := NewOperator("isFilled").Label(operatorLabels("Is filled", "Is blank"))
+	operator := NewOperator("isFilled")
+	key := "filament-query-builder::query-builder.operators.is_filled"
+	operator.Label(operatorLabels(key))
+	operator.translationKey = key
 	operator.castToString = resourceSetting[bool](false)
 
 	return operator
@@ -74,6 +79,7 @@ func (o *Operator) Name() string { return o.name }
 // Label sets the choice shown for this operator and its inverse.
 func (o *Operator) Label[V string | func(context.Context) (string, error) | func(context.Context, Rule) (string, error)](label V) *Operator {
 	o.label = operatorSetting[string](label)
+	o.translationKey = ""
 	return o
 }
 
@@ -169,20 +175,23 @@ func operatorSetting[T any](value any) func(context.Context, Rule) (T, error) {
 	return func(ctx context.Context, _ Rule) (T, error) { return setting(ctx) }
 }
 
-func operatorLabels(label, inverse string) func(context.Context, Rule) (string, error) {
-	return func(_ context.Context, rule Rule) (string, error) {
+func operatorLabels(key string) func(context.Context, Rule) (string, error) {
+	return func(ctx context.Context, rule Rule) (string, error) {
 		if rule.IsInverse {
-			return inverse, nil
+			return localization.Get(ctx, key+".label.inverse"), nil
 		}
 
-		return label, nil
+		return localization.Get(ctx, key+".label.direct"), nil
 	}
 }
 
 var escapePattern = strings.NewReplacer("!", "!!", "%", "!%", "_", "!_", "[", "![")
 
-func textOperator(name, label, inverse, prefix, suffix string) *Operator {
-	operator := NewOperator(name).Label(operatorLabels(label, inverse)).Form([]Component{NewTextInput("text").Required(true).Trim(true)})
+func textOperator(name, key, prefix, suffix string) *Operator {
+	operator := NewOperator(name)
+	key = "filament-query-builder::query-builder.operators.text." + key
+	operator.Label(operatorLabels(key)).Form([]Component{NewTextInput("text").Label(translated("filament-query-builder::query-builder.operators.text.form.text.label")).Required(true).Trim(true)})
+	operator.translationKey = key
 	operator.textPattern = func(text string) string { return prefix + escapePattern.Replace(text) + suffix }
 
 	return operator
@@ -222,6 +231,14 @@ func (o *Operator) describe(ctx context.Context, rule Rule, constraint *Constrai
 	}
 	if err != nil {
 		return "", err
+	}
+	if o.translationKey != "" {
+		direction := ".summary.direct"
+		if rule.IsInverse {
+			direction = ".summary.inverse"
+		}
+
+		return localization.Get(ctx, o.translationKey+direction, "attribute", attribute, "text", rule.Settings["text"]), nil
 	}
 	label, err := o.label(ctx, rule)
 	if err != nil {

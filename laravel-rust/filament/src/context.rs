@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
 #[cfg(feature = "database")]
@@ -18,9 +19,10 @@ use crate::panel::Settings;
 use crate::persistence::edit::EditSnapshot;
 use crate::schemas::Trigger;
 use crate::subject::{Replacement, Scope};
+use crate::tables::RecordActionRequest;
 #[cfg(feature = "database")]
 use crate::tables::TableRequest;
-use crate::tree::{Memo, lock};
+use crate::tree::{Inherited, Memo, lock};
 use crate::upload::UploadTarget;
 
 #[cfg(feature = "database")]
@@ -52,8 +54,7 @@ pub(crate) struct ActionState {
     pub(crate) serialization_error: Option<serde_json::Error>,
 }
 
-pub(crate) const UNCOMMITTED: &str =
-    "The transaction has not committed yet. Check the result before continuing.";
+pub(crate) const UNCOMMITTED: &str = "filament-actions::action.errors.uncommitted";
 
 #[derive(Clone, Debug)]
 pub(crate) enum ActionStop {
@@ -74,17 +75,17 @@ impl ActionStop {
         !matches!(self, Self::Halt(_) | Self::Cancel | Self::Failure(_))
     }
 
-    pub(crate) fn feedback(&self) -> (&'static str, &str) {
+    pub(crate) fn feedback(&self) -> (&'static str, Cow<'_, str>) {
         match self {
             #[cfg(feature = "database")]
-            Self::Accepted(_) => ("accepted", ""),
+            Self::Accepted(_) => ("accepted", Cow::Borrowed("")),
             #[cfg(feature = "database")]
-            Self::Uncommitted(_) => ("unknown", UNCOMMITTED),
-            Self::Halt(message) => ("halt", message),
-            Self::Cancel => ("cancel", ""),
-            Self::Failure(message) => ("failure", message),
-            Self::PartialSuccess(message) => ("partialSuccess", message),
-            Self::Unknown(message) => ("unknown", message),
+            Self::Uncommitted(_) => ("unknown", Cow::Owned(crate::localization::get(UNCOMMITTED))),
+            Self::Halt(message) => ("halt", Cow::Borrowed(message)),
+            Self::Cancel => ("cancel", Cow::Borrowed("")),
+            Self::Failure(message) => ("failure", Cow::Borrowed(message)),
+            Self::PartialSuccess(message) => ("partialSuccess", Cow::Borrowed(message)),
+            Self::Unknown(message) => ("unknown", Cow::Borrowed(message)),
         }
     }
 
@@ -96,7 +97,7 @@ impl ActionStop {
             response["requestId"] = Value::from(id.clone());
         }
         if !message.is_empty() {
-            response["message"] = Value::from(message);
+            response["message"] = Value::from(message.into_owned());
         }
     }
 }
@@ -232,6 +233,8 @@ pub struct Context {
     pub(crate) component_key: Option<Arc<str>>,
     #[cfg(feature = "database")]
     pub(crate) table: Option<Arc<TableRequest>>,
+    pub(crate) record_action: Option<Arc<RecordActionRequest>>,
+    pub(crate) record_action_parent: Option<Arc<Inherited>>,
     pub(crate) form_key: Option<Arc<str>>,
     pub(crate) upload_target: Option<Arc<UploadTarget>>,
     pub(crate) form_uploads: Option<Arc<HashMap<String, Context>>>,
@@ -341,6 +344,8 @@ impl Context {
             component_key: None,
             #[cfg(feature = "database")]
             table: None,
+            record_action: None,
+            record_action_parent: None,
             form_key: None,
             upload_target: None,
             form_uploads: None,

@@ -22,7 +22,7 @@ impl Action {
                     .as_ref()
                     .and_then(|tenancy| tenancy.pages.profile.as_ref())
                     .or_abort(404)?;
-                Ok(profile.label.clone())
+                profile.label.resolve(&context).await
             })
             .icon(Heroicon::Cog6Tooth)
             .url(|context: Context| async move { context.tenant_profile_url() })
@@ -42,7 +42,7 @@ impl Action {
                     .as_ref()
                     .and_then(|tenancy| tenancy.pages.registration.as_ref())
                     .or_abort(404)?;
-                Ok(registration.label.clone())
+                registration.label.resolve(&context).await
             })
             .icon(Heroicon::Plus)
             .url(|context: Context| async move {

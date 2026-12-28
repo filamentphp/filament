@@ -25,6 +25,7 @@ impl Subject {
         Self(Arc::new(Configuration {
             subject_type: Some(TypeId::of::<M>()),
             resolver_type: None,
+            resource: None,
             dynamic: false,
             resolve: None,
         }))
@@ -37,6 +38,7 @@ impl Subject {
         Self(Arc::new(Configuration {
             subject_type: None,
             resolver_type: None,
+            resource: None,
             dynamic: false,
             resolve: None,
         }))
@@ -98,6 +100,16 @@ impl Subject {
         self
     }
 
+    #[cfg(feature = "database")]
+    pub(crate) fn for_resource(mut self, identity: &Arc<()>) -> Self {
+        Arc::make_mut(&mut self.0).resource = Some(Arc::clone(identity));
+        self
+    }
+
+    pub(crate) fn already_scoped(&self, scope: &Scope) -> bool {
+        matches!((&self.0.resource, &scope.resource), (Some(resource), Some(source)) if Arc::ptr_eq(resource, source))
+    }
+
     pub(crate) async fn context(
         &self,
         context: &Context,
@@ -156,6 +168,7 @@ impl Subject {
         let scope = scope.unwrap_or_else(|| {
             Arc::new(Scope {
                 subject_type,
+                resource: self.0.resource.clone(),
                 instance: Mutex::default(),
                 parent: context.subject.clone(),
             })
@@ -182,20 +195,25 @@ impl Subject {
 
         Ok(context.with_subject(Some(scope)))
     }
-}
 
-impl From<Value> for Subject {
-    fn from(value: Value) -> Self {
+    pub(crate) fn instance<M: Send + Sync + 'static>(value: M) -> Self {
         let instance: Instance = Arc::new(value);
         Self(Arc::new(Configuration {
-            subject_type: Some(TypeId::of::<Value>()),
-            resolver_type: Some(TypeId::of::<Value>()),
+            subject_type: Some(TypeId::of::<M>()),
+            resolver_type: Some(TypeId::of::<M>()),
+            resource: None,
             dynamic: false,
             resolve: Some(Arc::new(move |_| {
                 let instance = Arc::clone(&instance);
                 Box::pin(async move { Ok(Some(instance)) })
             })),
         }))
+    }
+}
+
+impl From<Value> for Subject {
+    fn from(value: Value) -> Self {
+        Self::instance(value)
     }
 }
 
@@ -212,12 +230,14 @@ impl fmt::Debug for Subject {
 struct Configuration {
     subject_type: Option<TypeId>,
     resolver_type: Option<TypeId>,
+    resource: Option<Arc<()>>,
     dynamic: bool,
     resolve: Option<Resolver>,
 }
 
 pub(crate) struct Scope {
     subject_type: TypeId,
+    resource: Option<Arc<()>>,
     instance: Mutex<InstanceState>,
     parent: Option<Arc<Scope>>,
 }
@@ -277,6 +297,7 @@ impl Context {
     pub(crate) fn with_fresh_record<M: Send + Sync + 'static>(mut self, model: M) -> Self {
         self.subject = Some(Arc::new(Scope {
             subject_type: TypeId::of::<M>(),
+            resource: None,
             instance: Mutex::new(InstanceState {
                 value: Some(Arc::new(model)),
                 ..InstanceState::default()
@@ -289,6 +310,7 @@ impl Context {
     pub(crate) fn for_instance(&self, subject_type: TypeId, value: Option<Instance>) -> Self {
         self.with_subject(Some(Arc::new(Scope {
             subject_type,
+            resource: None,
             instance: Mutex::new(InstanceState {
                 value,
                 ..InstanceState::default()

@@ -34,6 +34,7 @@ pub async fn migrate(connection: &Connection) -> laravel::Result<()> {
             table.foreign_id("post_id").references("posts");
             table.foreign_id("tag_id").references("tags");
             table.string("role");
+            table.timestamp("updated_at").nullable();
         })
         .await
 }

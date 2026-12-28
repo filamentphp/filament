@@ -61,14 +61,14 @@ export function EmptyState({
                             id={headingId}
                             className="fi-empty-state-heading"
                         >
-                            {title.label}
+                            <bdi>{title.label}</bdi>
                         </Heading>
                         {message.plain.trim() && (
                             <p
                                 id={descriptionId}
                                 className="fi-empty-state-description"
                             >
-                                {message.label}
+                                <bdi>{message.label}</bdi>
                             </p>
                         )}
                         {slots?.footer && (

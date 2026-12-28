@@ -221,14 +221,14 @@
 .fi-modal-footer
     > .fi-sc
     > .fi-sc-item
-    > .fi-sc:not([data-columns], [data-gap]),
+    > .fi-sc:not([data-columns], [data-gap], [data-alignment]),
 .fi-sc-actions {
     .fi-modal & {
-        justify-content: end;
+        justify-content: start;
     }
 
-    .fi-modal[data-fi-alignment='start'] & {
-        justify-content: start;
+    .fi-modal[data-fi-alignment='end'] & {
+        justify-content: end;
     }
 
     .fi-modal[data-fi-alignment='center'] & {
@@ -241,6 +241,14 @@
 
     .fi-modal[data-fi-alignment='right'] & {
         justify-content: right;
+    }
+
+    .fi-modal[data-fi-alignment='end'] &:is(.fi-ac, .fi-modal-footer),
+    .fi-modal[data-fi-alignment='right']
+        &:is(.fi-ac, .fi-modal-footer):dir(ltr),
+    .fi-modal[data-fi-alignment='left']
+        &:is(.fi-ac, .fi-modal-footer):dir(rtl) {
+        @apply flex-row-reverse;
     }
 
     .fi-modal:is([data-fi-alignment='justify'], [data-fi-alignment='between'])

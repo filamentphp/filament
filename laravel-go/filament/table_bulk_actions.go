@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"reflect"
 
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 	laravel "go.laravel.com"
 	"go.laravel.com/model"
@@ -157,17 +158,21 @@ func (t *Table) DeselectAllRecordsWhenFiltered[V bool | func(*Context) (bool, er
 
 type tableRecords interface {
 	resourceModel() reflect.Type
-	collectTargets(context.Context, []Record, bool, int) (map[string]string, error)
+	collectTargets(context.Context, *selectedTablePage, bool, int) (map[string]string, error)
 }
 
 type tableSource[T any] struct {
 	*Resource[T]
 	filtered   *model.Builder[T]
 	selectable func(context.Context, T) (bool, error)
+	visible    map[string]T
 }
 
 func newTableSource[T any](ctx *Context, table *Table, resource *Resource[T], list *resolvedList, filtered *model.Builder[T]) *tableSource[T] {
 	source := &tableSource[T]{Resource: resource, filtered: filtered}
+	if list.actionSubjects != nil {
+		source.visible = make(map[string]T)
+	}
 	if check := table.selectable; check != nil {
 		source.selectable = func(transaction context.Context, record T) (bool, error) {
 			projected, err := projectModel(transaction, record, resource.key, list.fields)
@@ -184,14 +189,26 @@ func newTableSource[T any](ctx *Context, table *Table, resource *Resource[T], li
 	return source
 }
 
-func (s *tableSource[T]) collectTargets(ctx context.Context, rows []Record, all bool, maximum int) (map[string]string, error) {
+func (s *tableSource[T]) collectTargets(ctx context.Context, page *selectedTablePage, all bool, maximum int) (map[string]string, error) {
+	selection := RecordSelection[T]{resource: s.Resource, selectable: s.selectable, targets: map[string]string{}}
+	if !all && s.visible != nil {
+		// Row actions already loaded and authorized the models on this page.
+		for _, key := range page.identities {
+			if record, ok := s.visible[key]; ok {
+				if err := selection.captureVisible(ctx, key, record, 0); err != nil {
+					return nil, err
+				}
+			}
+		}
+
+		return selection.targets, nil
+	}
 	var keys []any
 	if !all {
-		for _, row := range rows {
+		for _, row := range page.rows {
 			keys = append(keys, row.Key)
 		}
 	}
-	selection := RecordSelection[T]{resource: s.Resource, selectable: s.selectable, targets: map[string]string{}}
 	err := selection.collect(ctx, s.filtered, keys, all, maximum)
 
 	return selection.targets, err
@@ -229,7 +246,7 @@ func resolveTableSelection[T any](ctx *Context) (*Resource[T], *RecordSelection[
 	table, index := owningTable(ctx)
 	input := memoOf(ctx).method.Table
 	if _, row := input["key"]; table == nil || row {
-		return nil, nil, web.Errorf(http.StatusNotFound, "Not found")
+		return nil, nil, web.Errorf(http.StatusNotFound, "%s", localization.Get(ctx, "filament::errors.not_found"))
 	}
 	raw, err := json.Marshal(input)
 	if err != nil {
@@ -237,13 +254,14 @@ func resolveTableSelection[T any](ctx *Context) (*Resource[T], *RecordSelection[
 	}
 	var arguments tableArguments
 	if err := json.Unmarshal(raw, &arguments); err != nil {
-		return nil, nil, wire.InvalidArguments("table", "The table selection is invalid.")
+		return nil, nil, wire.InvalidArguments("table", localization.Get(ctx, "filament-tables::validation.invalid_selection"))
 	}
 	here := ctx.where.tree.contextFor(ctx, index, ctx.State)
-	_, list, keys, err := table.selectedRecords(here, arguments, getRecords)
+	selected, err := table.selectedRecords(here, arguments, resolveBulk)
 	if err != nil {
 		return nil, nil, err
 	}
+	list := selected.selection
 	source, ok := list.tableRecords.(*tableSource[T])
 	if !ok {
 		return nil, nil, errors.New("filament: the bulk action needs a matching resource table")
@@ -252,10 +270,10 @@ func resolveTableSelection[T any](ctx *Context) (*Resource[T], *RecordSelection[
 	if err != nil {
 		return nil, nil, err
 	}
-	if len(snapshot.Targets) == 0 || (settings.pageOnly && snapshot.restrictToPage(keys)) {
-		return nil, nil, web.Errorf(http.StatusConflict, "Select the records again.")
+	if len(snapshot.Targets) == 0 || (settings.pageOnly && snapshot.restrictToPage(selected.identities)) {
+		return nil, nil, web.Errorf(http.StatusConflict, "%s", localization.Get(ctx, "filament-tables::validation.select_again"))
 	}
-	if err := snapshot.checkLimit(settings.maximum); err != nil {
+	if err := snapshot.checkLimit(ctx, settings.maximum); err != nil {
 		return nil, nil, err
 	}
 	name := table.listName(list.tab)

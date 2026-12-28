@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/filamentphp/filament-laravel-go/internal/fields"
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"go.laravel.com/validation"
 )
 
@@ -170,6 +171,7 @@ type liveProps struct {
 // and the form's state, with its state path. A field inside a hidden or
 // disabled component is hidden or disabled too.
 type ResolvedField struct {
+	ctx              context.Context
 	path             string
 	label            string
 	helperText       string
@@ -222,9 +224,10 @@ func (r ResolvedField) ValidationLabel() string {
 // so apps can override their messages, such as
 // field.ValidationMessage("between", "The :attribute field must be between 1 and 5 stars.").
 func (r ResolvedField) ValidationMessage(constraint, fallback string) string {
-	message := strings.ReplaceAll(r.messages[constraint], ":attribute", r.ValidationLabel())
+	label := localization.Get(r.ctx, r.ValidationLabel())
+	message := localization.Replace(r.messages[constraint], "attribute", label)
 	if strings.TrimSpace(message) == "" {
-		return strings.ReplaceAll(fallback, ":attribute", r.ValidationLabel())
+		return localization.Replace(fallback, "attribute", label)
 	}
 
 	return message
@@ -243,7 +246,7 @@ func (r ResolvedField) RequiredError(value any) string {
 		return ""
 	}
 
-	return r.ValidationMessage("required", "The :attribute field is required.")
+	return r.ValidationMessage("required", localization.Get(r.ctx, "The :attribute field is required."))
 }
 
 // fieldSettings is what every field has, whatever its type, which
@@ -1169,7 +1172,7 @@ func (f *fieldSettings) resolve(ctx context.Context, state *FormState) (Resolved
 	var err error
 
 	where := whereOf(ctx)
-	resolved := ResolvedField{path: cmp.Or(where.path, f.name)}
+	resolved := ResolvedField{ctx: ctx, path: cmp.Or(where.path, f.name)}
 
 	if resolved.label, err = f.label.resolve(ctx, state); err != nil {
 		return resolved, err
@@ -1373,7 +1376,7 @@ func (f *formField) flat(value any) any {
 func (f *formField) validate(ctx context.Context, value any, state *FormState, resolved ResolvedField) (string, error) {
 	if f.ItemSchema() != nil {
 		if _, ok := value.(Items); !ok {
-			return resolved.ValidationMessage("list", "The :attribute field must be a list."), nil
+			return resolved.ValidationMessage("list", localization.Get(ctx, "The :attribute field must be a list.")), nil
 		}
 	}
 

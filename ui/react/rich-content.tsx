@@ -92,13 +92,19 @@ export function sanitizeRichContent(
 
 const subscribe = () => () => {}
 
+// DOMPurify needs the browser. Keep the server's fallback until React hydrates it.
+export function useHydratedHtml(html?: string | null) {
+    return useSyncExternalStore(
+        subscribe,
+        () => html,
+        () => null,
+    )
+}
+
 export function useInlineContent(content: TextContent | null, links = true) {
     const plain = typeof content === 'string' ? content : (content?.plain ?? '')
-    // Keep the server's plain text until React has hydrated it.
-    const source = useSyncExternalStore(
-        subscribe,
-        () => (typeof content === 'string' ? null : content?.html),
-        () => null,
+    const source = useHydratedHtml(
+        typeof content === 'string' ? null : content?.html,
     )
     const html = useMemo(
         () =>

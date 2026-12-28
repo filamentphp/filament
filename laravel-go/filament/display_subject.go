@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"slices"
 
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"go.laravel.com/web"
 )
 
@@ -53,7 +54,7 @@ func (r *Resource[T]) GetRecordSubject(key any) *Subject {
 				return nil, err
 			}
 			if record == nil {
-				return nil, web.Errorf(http.StatusNotFound, "Not found")
+				return nil, web.Errorf(http.StatusNotFound, "%s", localization.Get(ctx, "filament::errors.not_found"))
 			}
 
 			return record, nil

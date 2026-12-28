@@ -5,7 +5,7 @@ description: Writes straightforward, high-signal tests for Laravel for Rust appl
 
 # Testing Laravel for Rust Applications
 
-Consult `<docs>/testing.md` (found via `node .agents/skills/writing-laravel-rust-apps/scripts/docs-path.mjs`) and the `# Testing` section of any subsystem guide (`queues.md`, `mail.md`, `events.md`, `notifications.md`, `http-client.md`, `filesystem.md`) for exact assertion methods.
+Consult `<docs>/testing.md` (found via `node .agents/skills/writing-laravel-rust-apps/scripts/docs-path.mjs`) and the `# Testing` section of any subsystem guide (`queues.md`, `mail.md`, `events.md`, `notifications.md`, `http-client.md`, `filesystem.md`, `ai.md`) for exact assertion methods.
 
 ## Core Testing Philosophy
 
@@ -30,6 +30,7 @@ Put feature tests in `tests/` organized by resource (e.g., `tests/posts.rs`, `te
 Each test gets an isolated `Application` and (with `refresh_database()` in `src/testing.rs`) an isolated database that rolls back automatically.
 
 ```rust
+use app::http::handlers::posts;
 use app::jobs::ProcessPost;
 use app::mail::PostPublished;
 use app::models::{Post, User};
@@ -42,23 +43,24 @@ async fn users_can_create_a_post(app: Application) -> laravel::Result<()> {
     let queue = queue::fake();
     let mail = mail::fake();
 
-    app.post("/posts")
+    let response = app.post("/posts")
         .acting_as(&user)
         .form([
             ("title", "Hello World"),
             ("body", "First post body."),
         ])
-        .await
-        .assert_redirect();
+        .await;
 
-    app.assert_database_has("posts", json!({
-        "user_id": user.id,
-        "title": "Hello World",
-    }))
-    .await;
+    let post = Post::query()
+        .filter(Post::title.eq("Hello World"))
+        .first_or_fail()
+        .await?;
 
-    queue.assert_pushed_where::<ProcessPost>(|job| job.post.title == "Hello World");
-    mail.assert_queued_where::<PostPublished>(|m| m.has_to(&user.email));
+    assert_eq!(post.user_id, user.id);
+    response.assert_redirect_to_route(posts::show, &post);
+
+    queue.assert_pushed_where::<ProcessPost>(|job| job.post.id == post.id);
+    mail.assert_queued_to::<PostPublished>(&user.email);
 
     Ok(())
 }
@@ -66,10 +68,10 @@ async fn users_can_create_a_post(app: Application) -> laravel::Result<()> {
 
 ### Request Helpers
 
-- Route URLs: `route!(posts::show, &post)?` and `.assert_redirect_to(route!(posts::index)?)` (available via `laravel::testing::prelude::*`, avoiding hardcoded path strings).
+- Route URLs: `route!(posts::show, &post)?` builds a URL. Use `.assert_redirect_to_route(posts::show, &post)` to check a redirect.
 - Web / Inertia forms: `.form([("key", "value")])` (validation failures redirect back with session errors).
 - JSON APIs: `.json(json!({ ... }))` (sets `Accept: application/json`).
-- Auth: `.acting_as(&user)` for session auth; `.token("...")` for bearer tokens.
+- Auth: `.acting_as(&user)` for session auth (chain `.with_scopes([...])` for token scopes or `.password_confirmed()` for `RequirePassword` routes); `.token("...")` for real bearer tokens; `.two_factor_code()` on the response that started 2FA setup, or `TwoFactorCredentials::generate()` with `credentials.current_code()` for 2FA login tests.
 - Inertia assertions: `.assert_inertia().component("Posts/Index").has("posts")` (see `<docs>/inertia.md#testing-pages`).
 - Database assertions: `app.assert_database_has`, `assert_database_missing`, `assert_database_count`, `assert_model_exists`, `assert_model_missing`, or query the model directly and use `assert_eq!`.
 
@@ -95,12 +97,22 @@ Always bind the fake handle to a named variable—never `let _ = mail::fake();`,
 | Broadcasting | `let broadcast = broadcast::fake();` |
 | Feature flags | `feature::fake(features::new_api, true);` (pins the flag, no handle) |
 | Processes | `let process = process::fake();` |
+| AI SDK (`ai` feature) | `let fake = MyAgent::fake();` (or `ai::fake()`, `ai::fake_images()`, `ai::fake_audio()`, `ai::fake_transcriptions()`, `ai::fake_embeddings()`, `ai::fake_classification()`) |
 
 Prefer faking notifications as a whole (`notification::fake()`) rather than faking individual delivery channels like SMS or Slack separately. For custom application services bound in the container, use `app.swap(MyService::fake())` or `app.swap_as(...)` before sending requests.
 
 ## 4. Testing Jobs, Listeners, and Scheduled Code Directly
 
-Keep job, listener, and scheduled-task tests in their own focused test files (e.g., `tests/jobs/process_post.rs` or `tests/process_post_job.rs`).
+Keep job, listener, and scheduled-task tests in focused files directly under `tests/`, such as `tests/process_post_job.rs`.
+
+If you group tests in a subdirectory, declare each file as a module in the group's `main.rs`. For example, to include `tests/jobs/process_post.rs` and `tests/jobs/send_email.rs`, add the following to `tests/jobs/main.rs`:
+
+```rust
+mod process_post;
+mod send_email;
+```
+
+Cargo discovers `tests/jobs/main.rs` as the `jobs` test target without any changes to `Cargo.toml`. Run `cargo test --test jobs` to run the group or `cargo test --test jobs process_post::` to run just the `process_post` module.
 
 ### Jobs
 
@@ -113,7 +125,7 @@ use laravel::mail;
 use laravel::testing::prelude::*;
 
 #[laravel::test]
-async fn processing_a_post_marks_it_ready(app: Application) -> laravel::Result<()> {
+async fn processing_a_post_publishes_it(app: Application) -> laravel::Result<()> {
     let post = Post::factory().create().await?;
     let mail = mail::fake();
 
@@ -122,7 +134,7 @@ async fn processing_a_post_marks_it_ready(app: Application) -> laravel::Result<(
         .assert_succeeded();
 
     let post = Post::find_or_fail(post.id).await?;
-    assert!(post.processed_at.is_some());
+    assert!(post.published_at.is_some());
     mail.assert_nothing_sent();
 
     Ok(())
@@ -133,7 +145,7 @@ Available job outcome assertions: `assert_succeeded`, `assert_released`, `assert
 
 ### Scheduled Tasks & Domain Actions
 
-Never invoke `schedule:run` in tests. Instead, have your schedule dispatch a job or call a plain async function/service, and invoke that job (`app.job(...)`) or function directly inside a `#[laravel::test]` with `_app: Application` (or `app: Application` if you also use `app.travel(...)` or `app.resolve::<T>()`).
+Never invoke `schedule:run` in tests. Instead, have your schedule dispatch a job or call a plain async function/service, and invoke that job (`app.job(...)`) or function directly inside a `#[laravel::test]` with `_app: Application` (or `app: Application` if you call `app.job(...)`, `app.travel(...)`, or `app.resolve::<T>()`).
 
 ### Time-Dependent Behavior
 

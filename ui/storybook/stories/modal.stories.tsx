@@ -126,8 +126,8 @@ export const WithIcon: Story = {
     render: (props) => (
         <Modal {...props} trigger={<Button>Open</Button>}>
             <div className="fi-modal-footer">
-                <Button color="gray">Remind me later</Button>
                 <Button>Choose a plan</Button>
+                <Button color="gray">Remind me later</Button>
             </div>
         </Modal>
     ),

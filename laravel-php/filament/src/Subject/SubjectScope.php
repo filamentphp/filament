@@ -2,6 +2,7 @@
 
 namespace Filament\Subject;
 
+use Filament\Resources\Resource;
 use Illuminate\Database\Eloquent\Model;
 
 /** @internal */
@@ -20,6 +21,7 @@ class SubjectScope
         public ?string $type,
         public array | object | null $instance,
         public ?self $parent = null,
+        public ?Resource $resource = null,
         public ?string $displayModel = null,
     ) {}
 }

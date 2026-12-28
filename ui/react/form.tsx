@@ -36,7 +36,7 @@ import {
     EmbeddedSchemaContext,
     MethodsUrlContext,
 } from './call-method'
-import { recovered } from './action-receipt'
+import { actionRequestId, recovered } from './action-receipt'
 import {
     fieldErrors,
     revealInvalidControl,
@@ -52,6 +52,7 @@ import {
     failureMessage as requestFailureMessage,
     FormUpdates,
     hasValidationErrors,
+    isSubmitResponse,
     mergeReloadedState,
     needsReview,
     outcomeMessage,
@@ -83,6 +84,7 @@ import {
 } from './form-targets'
 import { unknownOutcome } from './method-error'
 import { closeNotification, sendNotification } from './notification-queue'
+import { useTranslations } from './translations'
 import { SurfaceOwner } from './use-surface'
 import {
     MethodTransportContext,
@@ -276,6 +278,7 @@ interface FormContextValue {
         mode?: 'read' | 'isolated',
         state?: Record<string, FormValue>,
         transport?: FormTransport,
+        table?: WriteOptions['table'],
     ) => Promise<MethodResponse>
     /**
      * Runs the writing method `method` of the component at the absolute key
@@ -345,6 +348,7 @@ interface FormContentProps
     submitAction?: SchemaComponent[]
     direct?: string
     status?: string
+    saving: boolean
     /** A failure popup summarized the errors, so fields show their own. */
     summarized?: boolean
     formErrors?: string[]
@@ -363,6 +367,7 @@ function FormContent({
     submitAction,
     direct,
     status,
+    saving,
     summarized,
     formErrors = [],
     failure,
@@ -370,6 +375,7 @@ function FormContent({
     onInvalidCapture,
     onInputCapture,
 }: FormContentProps) {
+    const t = useTranslations()
     const { componentKey, errors, submitting, values } = useFieldState()!
     const targets = useContext(FormTargetsContext)!
     const formSubmitter = useRef<HTMLElement | null>(null)
@@ -404,11 +410,14 @@ function FormContent({
     }
     const feedback = (
         <>
-            {status !== undefined && (
-                <p className="fi-fo-actions-message" role="status">
-                    {status && <bdi>{status}</bdi>}
-                </p>
-            )}
+            <p
+                className={status ? 'fi-fo-actions-message' : 'fi-sr-only'}
+                role="status"
+            >
+                {saving
+                    ? t('filament-forms::form.submitting')
+                    : status && <bdi>{status}</bdi>}
+            </p>
             <div className="fi-fo-actions-error" role="alert">
                 {failure ??
                     Array.from(messages, ([key, [message, html]]) =>
@@ -507,6 +516,7 @@ function FormContent({
 export function Form({
     componentKey,
     submitDirectly: direct,
+    requiresRequestId,
     extraAttributes,
     state,
     editBaseline,
@@ -522,6 +532,11 @@ export function Form({
     initialLoadedSchemas,
     detached,
 }: SchemaFormProps & { detached?: boolean; initialLoadedSchemas?: string[] }) {
+    const t = useTranslations()
+    const latestTranslate = useRef(t)
+    useLayoutEffect(() => {
+        latestTranslate.current = t
+    }, [t])
     const methodsUrl = useContext(MethodsUrlContext)
     const embedded = useContext(EmbeddedSchemaContext) !== null
     const submitDirectly = !embedded && direct
@@ -543,15 +558,41 @@ export function Form({
     const send = useMemo<FormTransport>(
         () =>
             inheritedTransport ??
-            ((request, signal) =>
-                callMethod(
+            (async (request, signal, _, repeat) => {
+                const deferNotifications =
+                    !!requiresRequestId &&
+                    request.method === 'submit' &&
+                    !repeat
+                const response = await callMethod(
                     methodsUrl,
                     request.component === componentKey
                         ? request
                         : { ...request, form: componentKey },
                     signal,
-                )),
-        [inheritedTransport, methodsUrl, componentKey],
+                    undefined,
+                    { deferNotifications },
+                )
+                if (!deferNotifications) return response
+
+                const url = navigationUrl(response.actionSuccess?.redirectUrl)
+                if (
+                    !url ||
+                    !response.submitted ||
+                    response.replacement ||
+                    !isSubmitResponse(response)
+                ) {
+                    response.notifications?.forEach(sendNotification)
+                    return response
+                }
+
+                await redirectWithNotifications(
+                    url,
+                    response.notifications,
+                    signal,
+                )
+                return { ...response, actionSuccess: undefined }
+            }),
+        [inheritedTransport, methodsUrl, componentKey, requiresRequestId],
     )
     const element = useRef<HTMLFormElement>(null)
     const [values, setValuesState] = useState(state)
@@ -565,6 +606,16 @@ export function Form({
     >('idle')
     const uploads = useRef(0)
     const submitting = useRef(false)
+    const activeSubmitter = useRef<Submitter['setSubmitting'] | undefined>(
+        undefined,
+    )
+    // A named submit button can live outside the form, even in another footer.
+    useLayoutEffect(() => {
+        if (status !== 'saving') return
+        const notify = activeSubmitter.current
+        notify?.(true)
+        return () => notify?.(false)
+    }, [status])
     const [uploading, setUploading] = useState(false)
     const [failure, setFailure] = useState<string | null>(null)
     const [subscription, setSubscription] = useState(realtime)
@@ -729,6 +780,7 @@ export function Form({
         if (unavailable || submitDirectly || submissionBlock) return
         const created = new FormUpdates(
             {
+                t: (...args) => latestTranslate.current(...args),
                 values: () => latestValues.current,
                 schema: () => latestSchema.current,
                 localItems,
@@ -873,7 +925,10 @@ export function Form({
                             }
                         },
                     ),
-                failed: (error) => setFailure(requestFailureMessage(error)),
+                failed: (error) =>
+                    setFailure(
+                        requestFailureMessage(error, latestTranslate.current),
+                    ),
                 clearFailure: () => setFailure(null),
                 beginWrite: activity?.beginWrite,
                 hasSurfaces: () => latestSurfaces.current !== undefined,
@@ -981,7 +1036,7 @@ export function Form({
 
         const redirect = navigationUrl(response.actionSuccess.redirectUrl)
         if (redirect && !repeat && !response.replacement)
-            redirectWithNotifications(redirect)
+            void redirectWithNotifications(redirect)
     }
 
     useEffect(() => {
@@ -1045,9 +1100,7 @@ export function Form({
             if (submitting.current || blocked) return
             const submitter = submitters.get(form)
             if (Object.keys(submitter?.arguments ?? {}).length) {
-                setFailure(
-                    'Direct form submissions do not support action arguments.',
-                )
+                setFailure(t('filament-forms::form.errors.direct_arguments'))
                 return
             }
             const retain = submitter?.resetFormAfterSubmit
@@ -1070,6 +1123,7 @@ export function Form({
                     awaitingResult = true
                     pendingFocus.current = focus
                     submitting.current = true
+                    activeSubmitter.current = submitter?.setSubmitting
                     setDirectPending(true)
                     setStatus('saving')
                     setFailure(null)
@@ -1108,7 +1162,9 @@ export function Form({
                 onFinish: () => {
                     if (awaitingResult) {
                         setErrors({})
-                        block(componentKey, { message: unknownOutcome.message })
+                        block(componentKey, {
+                            message: unknownOutcome(t).message,
+                        })
                         setStatus('idle')
                     }
                     submitting.current = awaitingResult
@@ -1127,6 +1183,7 @@ export function Form({
                         layout={layout}
                         element={element}
                         direct={methodsUrl}
+                        saving={status === 'saving' && !submissionBlock}
                         summarized={
                             status === 'invalid' && !!failureNotification
                         }
@@ -1146,9 +1203,11 @@ export function Form({
         return (
             <div className="fi-fo" role="alert">
                 <div className="fi-fo-review">
-                    <h2>Record unavailable</h2>
+                    <h2>{t('filament-forms::form.unavailable.heading')}</h2>
                     <p>
-                        <bdi>You can no longer view or save this record.</bdi>
+                        <bdi>
+                            {t('filament-forms::form.unavailable.description')}
+                        </bdi>
                     </p>
                 </div>
             </div>
@@ -1200,7 +1259,9 @@ export function Form({
 
                     if (!pending) {
                         return Promise.reject(
-                            new Error('The form is no longer shown.'),
+                            new Error(
+                                t('filament-forms::form.errors.not_shown'),
+                            ),
                         )
                     }
 
@@ -1243,6 +1304,7 @@ export function Form({
                     mode: 'read' | 'isolated' = 'read',
                     state = latestValues.current,
                     transport?: FormTransport,
+                    table?: WriteOptions['table'],
                 ) => {
                     if (detached)
                         return Promise.reject(
@@ -1258,6 +1320,7 @@ export function Form({
                             method,
                             arguments: methodArguments,
                             state,
+                            ...(table && { table }),
                         },
                         signal,
                         mode,
@@ -1276,12 +1339,11 @@ export function Form({
                     element={element}
                     schema={schema}
                     layout={layout}
+                    saving={status === 'saving' && !submissionBlock}
                     status={
                         submissionBlock?.completed
                             ? submissionBlock.message
-                            : status === 'saving'
-                              ? 'Submitting…'
-                              : ''
+                            : undefined
                     }
                     failure={
                         submissionBlock?.completed
@@ -1320,6 +1382,7 @@ export function Form({
                         }
                         pendingFocus.current = focus
                         submitting.current = true
+                        activeSubmitter.current = submitter?.setSubmitting
                         setStatus('saving')
                         setFailure(null)
                         retrying()
@@ -1327,9 +1390,15 @@ export function Form({
                             activity?.beginSubmit(componentKey)
                         void pending
                             .submit(
-                                submitter?.arguments,
+                                requiresRequestId
+                                    ? {
+                                          ...submitter?.arguments,
+                                          requestId: actionRequestId(),
+                                      }
+                                    : submitter?.arguments,
                                 retained && {
                                     retain: retained,
+                                    useFreshDefaults: requiresRequestId,
                                     state,
                                     schema: initialSchema,
                                     surfaces: initialSurfaces,
@@ -1351,14 +1420,17 @@ export function Form({
                                         setRetry(submitter?.retry)
                                         setReviewOpen(ownsFocus(focus))
                                     } else if (response.outcome) {
+                                        const message = outcomeMessage(
+                                            response,
+                                            t,
+                                        )
                                         if (response.outcome === 'accepted')
                                             block(componentKey, {
                                                 requestId: response.requestId,
                                             })
                                         else if (stop)
                                             block(componentKey, {
-                                                message:
-                                                    outcomeMessage(response)!,
+                                                message: message!,
                                                 completed:
                                                     recovered in response &&
                                                     response[recovered] ===
@@ -1366,7 +1438,7 @@ export function Form({
                                             })
                                         // A halt explains what to correct beside the input.
                                         else if (response.outcome === 'halt')
-                                            setFailure(outcomeMessage(response))
+                                            setFailure(message)
                                         // The action reports applying its surface.
                                         else if (
                                             response.outcome === 'failure' &&
@@ -1375,9 +1447,7 @@ export function Form({
                                             failed(
                                                 (!response.message?.trim() &&
                                                     failureNotification) || {
-                                                    title: outcomeMessage(
-                                                        response,
-                                                    )!,
+                                                    title: message!,
                                                 },
                                             )
                                         activity?.completed(
@@ -1387,8 +1457,9 @@ export function Form({
                                         setStatus('idle')
                                     } else if (response.savedWithoutReload) {
                                         block(componentKey, {
-                                            message:
-                                                "Changes saved, but the form couldn't refresh. Reload the page before making more changes.",
+                                            message: t(
+                                                'filament-forms::form.errors.saved_without_reload',
+                                            ),
                                         })
                                         baseline.current = latestValues.current
                                         setStatus('idle')
@@ -1428,8 +1499,12 @@ export function Form({
                                     role="status"
                                 >
                                     {stale
-                                        ? 'This form may be out of date.'
-                                        : 'Live updates paused.'}
+                                        ? t(
+                                              'filament-forms::form.realtime.stale',
+                                          )
+                                        : t(
+                                              'filament-forms::form.realtime.paused',
+                                          )}
                                 </p>
                                 <Button
                                     type="button"
@@ -1444,7 +1519,13 @@ export function Form({
                                         )
                                     }}
                                 >
-                                    {stale ? 'Try again' : 'Refresh now'}
+                                    {stale
+                                        ? t(
+                                              'filament::loading.actions.retry.label',
+                                          )
+                                        : t(
+                                              'filament-forms::form.realtime.actions.refresh.label',
+                                          )}
                                 </Button>
                             </div>
                         )}
@@ -1468,7 +1549,9 @@ export function Form({
                                 }
                                 setRetry(undefined)
                                 setFailure(
-                                    'The original action is no longer available. Choose an action on the form.',
+                                    t(
+                                        'filament-forms::form.errors.action_unavailable',
+                                    ),
                                 )
                             }}
                             choose={(path, choice) =>
@@ -1492,10 +1575,16 @@ export function Form({
                     open
                     heading={
                         draft.saved
-                            ? 'You made more changes while saving'
-                            : 'This record changed'
+                            ? t('filament-forms::form.draft.saved.heading')
+                            : t('filament-forms::form.draft.unsaved.heading')
                     }
-                    description={`${draft.saved ? 'Your earlier changes were saved.' : 'Nothing was saved.'} This editor is no longer available. Copy your latest edits before discarding the draft.`}
+                    description={
+                        draft.saved
+                            ? t('filament-forms::form.draft.saved.description')
+                            : t(
+                                  'filament-forms::form.draft.unsaved.description',
+                              )
+                    }
                     closeByEscaping={false}
                     closeByClickingAway={false}
                     closeButton={false}
@@ -1538,7 +1627,9 @@ export function Form({
                             color="danger"
                             onClick={() => recoverDraft(undefined)}
                         >
-                            Discard draft
+                            {t(
+                                'filament-forms::form.draft.actions.discard.label',
+                            )}
                         </Button>
                     </div>
                 </Modal>

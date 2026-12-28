@@ -61,6 +61,8 @@ check_frontend() {
 check_php() {
     local package
 
+    step . php bin/sync-neo-translations.php --check
+
     for package in laravel-php/filament laravel-php/demo; do
         step "$package" composer validate --strict
         step "$package" composer audit --locked

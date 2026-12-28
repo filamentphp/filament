@@ -11,6 +11,7 @@ import (
 	"github.com/filamentphp/filament-laravel-go/forms"
 	"github.com/filamentphp/filament-laravel-go/internal/fields"
 	"github.com/filamentphp/filament-laravel-go/internal/keys"
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 )
 
 // SelectFilter limits equality comparisons to enabled option keys.
@@ -127,7 +128,7 @@ func (f *SelectFilter) ForTable(ctx context.Context) (context.Context, filament.
 		ctx = context.WithValue(ctx, selectOptionsKey{f}, resolved)
 	}
 
-	return ctx, forms.NewSelect(f.name).Placeholder("All").Options(resolved.choices), nil
+	return ctx, forms.NewSelect(f.name).Placeholder(localization.Get(ctx, "filament-tables::table.filters.select.placeholder")).Options(resolved.choices), nil
 }
 
 // Clone returns a copy for a list to customize.

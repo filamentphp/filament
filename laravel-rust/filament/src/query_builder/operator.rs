@@ -88,6 +88,7 @@ pub struct Operator<A = Context> {
     pub(super) requires_nullable: bool,
     form: Option<Arc<Prop<Schema>>>,
     text_pattern: Option<(&'static str, &'static str)>,
+    translation: Option<&'static str>,
     cast_to_string: Option<Arc<Rule<A, bool>>>,
     #[cfg(feature = "database")]
     query: Option<Query<A>>,
@@ -115,6 +116,7 @@ impl<A> Operator<A> {
             requires_nullable: false,
             form: None,
             text_pattern: None,
+            translation: None,
             cast_to_string: None,
             #[cfg(feature = "database")]
             query: None,
@@ -133,6 +135,7 @@ impl<A> Operator<A> {
     #[must_use]
     pub fn label(mut self, label: impl Into<OperatorText<A>>) -> Self {
         self.label = Arc::new(label.into());
+        self.translation = None;
         self
     }
 
@@ -257,6 +260,24 @@ impl<A> Operator<A> {
             .as_ref()
             .map(|label| (label.0)(access, rule));
         let label = attribute_label.as_deref().unwrap_or(label);
+        if let Some(translation) = self.translation {
+            return crate::localization::replace(
+                &format!(
+                    "{translation}.summary.{}",
+                    if rule.is_inverse { "inverse" } else { "direct" }
+                ),
+                &[
+                    ("attribute", label.to_owned()),
+                    (
+                        "text",
+                        rule.settings["text"]
+                            .as_str()
+                            .unwrap_or_default()
+                            .to_owned(),
+                    ),
+                ],
+            );
+        }
         let comparison = self.resolve_label(access, rule).lower_first();
         if self.text_pattern.is_some()
             && let Some(text) = rule.settings["text"].as_str()
@@ -277,22 +298,27 @@ impl<A> Operator<A> {
         ))
     }
 
-    pub(crate) fn text_error(&self, settings: &Value) -> Option<&'static str> {
+    pub(crate) fn text_error(&self, settings: &Value) -> Option<String> {
         let (prefix, suffix) = self.text_pattern?;
         let text = settings["text"].as_str().unwrap_or_default();
         if text.is_empty() {
-            return Some("Enter search text.");
+            return Some(crate::localization::get(
+                "filament-query-builder::validation.text.required",
+            ));
         }
         if text.contains('\0') {
-            return Some("Enter search text without null bytes.");
+            return Some(crate::localization::get(
+                "filament-query-builder::validation.text.null_bytes",
+            ));
         }
         // SQLite limits LIKE patterns to 50,000 bytes. Count the escapes added by `like_text()`.
         let escapes = text
             .bytes()
             .filter(|byte| matches!(byte, b'\\' | b'%' | b'_'))
             .count();
-        (prefix.len() + text.len() + escapes + suffix.len() > 50_000)
-            .then_some("The search pattern must not exceed 50,000 bytes.")
+        (prefix.len() + text.len() + escapes + suffix.len() > 50_000).then(|| {
+            crate::localization::get("filament-query-builder::validation.text.pattern_too_long")
+        })
     }
 
     #[cfg(feature = "database")]
@@ -337,6 +363,7 @@ impl<A> Clone for Operator<A> {
             name: self.name,
             label: self.label.clone(),
             summary: self.summary.clone(),
+            translation: self.translation,
             hidden: self.hidden.clone(),
             visible: self.visible.clone(),
             requires_nullable: self.requires_nullable,
@@ -361,7 +388,7 @@ impl<A> fmt::Debug for Operator<A> {
 }
 
 macro_rules! text_operator {
-    ($operator:ident, $name:literal, $label:literal, $inverse:literal, $prefix:literal, $suffix:literal) => {
+    ($operator:ident, $name:literal, $label:literal, $inverse:literal, $translation:literal, $prefix:literal, $suffix:literal) => {
         #[doc = concat!("The `", $name, "` text comparison.")]
         #[derive(Debug)]
         pub struct $operator;
@@ -376,10 +403,31 @@ macro_rules! text_operator {
             pub fn new<A>() -> Operator<A> {
                 let mut operator = Operator::new($name)
                     .label(|_: &A, rule: &OperatorContext| {
-                        if rule.is_inverse { $inverse } else { $label }.to_owned()
+                        crate::localization::get(if rule.is_inverse {
+                            concat!(
+                                "filament-query-builder::query-builder.operators.text.",
+                                $translation,
+                                ".label.inverse"
+                            )
+                        } else {
+                            concat!(
+                                "filament-query-builder::query-builder.operators.text.",
+                                $translation,
+                                ".label.direct"
+                            )
+                        })
                     })
-                    .form([TextInput::new("text").required(true).trim(true)]);
+                    .form([TextInput::new("text")
+                        .label(Prop::translated(
+                            "filament-query-builder::query-builder.operators.text.form.text.label",
+                        ))
+                        .required(true)
+                        .trim(true)]);
                 operator.text_pattern = Some(($prefix, $suffix));
+                operator.translation = Some(concat!(
+                    "filament-query-builder::query-builder.operators.text.",
+                    $translation
+                ));
                 operator
             }
         }
@@ -391,6 +439,7 @@ text_operator!(
     "contains",
     "Contains",
     "Does not contain",
+    "contains",
     "%",
     "%"
 );
@@ -399,6 +448,7 @@ text_operator!(
     "startsWith",
     "Starts with",
     "Does not start with",
+    "starts_with",
     "",
     "%"
 );
@@ -407,10 +457,19 @@ text_operator!(
     "endsWith",
     "Ends with",
     "Does not end with",
+    "ends_with",
     "%",
     ""
 );
-text_operator!(EqualsOperator, "equals", "Equals", "Does not equal", "", "");
+text_operator!(
+    EqualsOperator,
+    "equals",
+    "Equals",
+    "Does not equal",
+    "equals",
+    "",
+    ""
+);
 
 /// The blank and filled comparison.
 #[derive(Debug)]
@@ -426,12 +485,16 @@ impl IsFilledOperator {
     pub fn new<A>() -> Operator<A> {
         let mut operator = Operator::new("isFilled").label(|_: &A, rule: &OperatorContext| {
             if rule.is_inverse {
-                "Is blank"
+                crate::localization::get(
+                    "filament-query-builder::query-builder.operators.is_filled.label.inverse",
+                )
             } else {
-                "Is filled"
+                crate::localization::get(
+                    "filament-query-builder::query-builder.operators.is_filled.label.direct",
+                )
             }
-            .to_owned()
         });
+        operator.translation = Some("filament-query-builder::query-builder.operators.is_filled");
         operator.cast_to_string = Some(Arc::new(false.into()));
         operator
     }

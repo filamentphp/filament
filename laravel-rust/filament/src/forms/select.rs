@@ -14,6 +14,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use laravel::validation::InvalidInput;
+use laravel_core::lang;
 use serde::ser::SerializeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -470,7 +471,7 @@ pub struct Select {
     pub(super) selectable_placeholder: Prop<bool>,
     item_count: ItemCount,
     pub(super) messages: Messages,
-    boolean_labels: Option<(String, String)>,
+    boolean_labels: Option<(Prop<String>, Prop<String>)>,
 }
 
 /// The select's own text, each Classic's English until it's set, and again when it's blank.
@@ -483,21 +484,22 @@ pub(super) struct Messages {
     max_items: Prop<String>,
 }
 
-const NO_OPTIONS_MESSAGE: &str = "No options available.";
-const NO_SEARCH_RESULTS_MESSAGE: &str = "No options match your search.";
-const SEARCH_PROMPT: &str = "Start typing to search";
-const SEARCHING_MESSAGE: &str = "Searching...";
-const MAX_ITEMS_MESSAGE: &str = "Only :count can be selected.";
-const PLACEHOLDER: &str = "Select an option";
+const NO_OPTIONS_MESSAGE: &str = "filament-forms::components.select.no_options_message";
+const NO_SEARCH_RESULTS_MESSAGE: &str =
+    "filament-forms::components.select.no_search_results_message";
+const SEARCH_PROMPT: &str = "filament-forms::components.select.search_prompt";
+const SEARCHING_MESSAGE: &str = "filament-forms::components.select.searching_message";
+const MAX_ITEMS_MESSAGE: &str = "filament-forms::components.select.max_items_message";
+const PLACEHOLDER: &str = "filament-forms::components.select.placeholder";
 
 impl Default for Messages {
     fn default() -> Self {
         Self {
-            no_options: Prop::fixed(NO_OPTIONS_MESSAGE.to_owned()),
-            no_search_results: Prop::fixed(NO_SEARCH_RESULTS_MESSAGE.to_owned()),
-            search_prompt: Prop::fixed(SEARCH_PROMPT.to_owned()),
-            searching: Prop::fixed(SEARCHING_MESSAGE.to_owned()),
-            max_items: Prop::fixed(MAX_ITEMS_MESSAGE.to_owned()),
+            no_options: Prop::translated(NO_OPTIONS_MESSAGE),
+            no_search_results: Prop::translated(NO_SEARCH_RESULTS_MESSAGE),
+            search_prompt: Prop::translated(SEARCH_PROMPT),
+            searching: Prop::translated(SEARCHING_MESSAGE),
+            max_items: Prop::translated(MAX_ITEMS_MESSAGE),
         }
     }
 }
@@ -594,7 +596,7 @@ impl Select {
     /// [`Expression`](crate::expression::Expression), and a blank text keeps the default.
     #[must_use]
     pub fn no_options_message(mut self, message: impl Into<Prop<String>>) -> Self {
-        self.messages.no_options = message.into().or_if_blank(NO_OPTIONS_MESSAGE);
+        self.messages.no_options = message.into().or_translated_if_blank(NO_OPTIONS_MESSAGE);
         self
     }
 
@@ -602,7 +604,9 @@ impl Select {
     /// your search." by default.
     #[must_use]
     pub fn no_search_results_message(mut self, message: impl Into<Prop<String>>) -> Self {
-        self.messages.no_search_results = message.into().or_if_blank(NO_SEARCH_RESULTS_MESSAGE);
+        self.messages.no_search_results = message
+            .into()
+            .or_translated_if_blank(NO_SEARCH_RESULTS_MESSAGE);
         self
     }
 
@@ -610,14 +614,14 @@ impl Select {
     /// typing to search" by default.
     #[must_use]
     pub fn search_prompt(mut self, message: impl Into<Prop<String>>) -> Self {
-        self.messages.search_prompt = message.into().or_if_blank(SEARCH_PROMPT);
+        self.messages.search_prompt = message.into().or_translated_if_blank(SEARCH_PROMPT);
         self
     }
 
     /// Sets the message shown while a server search loads, "Searching..." by default.
     #[must_use]
     pub fn searching_message(mut self, message: impl Into<Prop<String>>) -> Self {
-        self.messages.searching = message.into().or_if_blank(SEARCHING_MESSAGE);
+        self.messages.searching = message.into().or_translated_if_blank(SEARCHING_MESSAGE);
         self
     }
 
@@ -626,7 +630,7 @@ impl Select {
     /// be selected." by default.
     #[must_use]
     pub fn max_items_message(mut self, message: impl Into<Prop<String>>) -> Self {
-        self.messages.max_items = message.into().or_if_blank(MAX_ITEMS_MESSAGE);
+        self.messages.max_items = message.into().or_translated_if_blank(MAX_ITEMS_MESSAGE);
         self
     }
 
@@ -669,7 +673,10 @@ impl Select {
         }
         self.options = Prop::fixed(Vec::new());
         self.search = None;
-        self.boolean_labels = Some(("Yes".to_owned(), "No".to_owned()));
+        self.boolean_labels = Some((
+            Prop::translated("filament-forms::components.select.boolean.true"),
+            Prop::translated("filament-forms::components.select.boolean.false"),
+        ));
         self
     }
 
@@ -677,7 +684,7 @@ impl Select {
     #[must_use]
     pub fn boolean_true_label(mut self, label: impl Into<String>) -> Self {
         if let Some((yes, _)) = &mut self.boolean_labels {
-            *yes = label.into();
+            *yes = Prop::fixed(label.into());
         }
         self
     }
@@ -686,7 +693,7 @@ impl Select {
     #[must_use]
     pub fn boolean_false_label(mut self, label: impl Into<String>) -> Self {
         if let Some((_, no)) = &mut self.boolean_labels {
-            *no = label.into();
+            *no = Prop::fixed(label.into());
         }
         self
     }
@@ -884,11 +891,11 @@ impl Select {
             vec![
                 SelectOption {
                     key: Value::Bool(true),
-                    ..SelectOption::new("1", yes)
+                    ..SelectOption::new("1", yes.resolve(context).await?)
                 },
                 SelectOption {
                     key: Value::Bool(false),
-                    ..SelectOption::new("0", no)
+                    ..SelectOption::new("0", no.resolve(context).await?)
                 },
             ]
         } else {
@@ -1018,7 +1025,10 @@ impl Select {
     async fn ensure_searchable(&self, context: &Context) -> laravel::Result<()> {
         if !self.searchable.resolve(context).await? {
             return Err(InvalidInput::new()
-                .with("arguments.search", "This select is not searchable.")
+                .with(
+                    "arguments.search",
+                    crate::localization::get("filament-forms::validation.select.not_searchable"),
+                )
                 .into());
         }
         Ok(())
@@ -1141,7 +1151,7 @@ impl Field for Select {
                 Prop::fixed(if field.disabled {
                     String::new()
                 } else {
-                    PLACEHOLDER.to_owned()
+                    crate::localization::get(PLACEHOLDER)
                 })
             });
             let props = self
@@ -1339,9 +1349,15 @@ impl Field for Select {
             // accepts at most as many values as it labels when it renders, whatever
             // `max_items()` or its message says.
             if self.search.is_some() && values.len() > MAX_LABELS {
-                return Ok(Some(format!(
-                    "The {} field must not have more than {MAX_LABELS} items.",
-                    field.validation_label()
+                return Ok(Some(lang::replace(
+                    &lang::translate("The :attribute field must not have more than :max items."),
+                    &[
+                        (
+                            "attribute",
+                            lang::translate(&field.validation_label()).into_owned(),
+                        ),
+                        ("max", MAX_LABELS.to_string()),
+                    ],
                 )));
             }
 
@@ -1483,7 +1499,13 @@ impl Field for Select {
                     async move {
                         let Some(search) = arguments.search else {
                             return Err(InvalidInput::new()
-                                .with("arguments.search", "The search field is required.")
+                                .with(
+                                    "arguments.search",
+                                    lang::replace(
+                                        &lang::translate("The :attribute field is required."),
+                                        &[("attribute", lang::translate("search").into_owned())],
+                                    ),
+                                )
                                 .into());
                         };
 

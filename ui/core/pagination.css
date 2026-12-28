@@ -23,8 +23,7 @@
 
     &.fi-simple .fi-btn .fi-icon,
     & .fi-pagination-item-btn .fi-icon {
-        &:dir(rtl),
-        [dir='rtl'] & {
+        &:dir(rtl) {
             transform: scaleX(-1);
         }
     }

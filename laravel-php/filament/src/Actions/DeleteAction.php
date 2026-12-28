@@ -5,6 +5,7 @@ namespace Filament\Actions;
 use Filament\Context;
 use Filament\Heroicon;
 use Filament\Inspection;
+use Filament\Localization;
 use Filament\Panel;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Modal;
@@ -24,19 +25,27 @@ class DeleteAction extends ResourceAction
     public static function make(?string $key = null): static
     {
         return parent::make($key ?? static::getDefaultName())
-            ->label('Delete')
+            ->label(static fn (): string => Localization::get('filament-actions::delete.single.label'))
             ->color('danger')
             ->keyBindings(['mod+d'])
             ->requiresConfirmation()
-            ->successNotificationTitle('Deleted')
+            ->successNotificationTitle(static fn (): string => Localization::get('filament-actions::delete.single.notifications.deleted.title'))
             ->action(DeleteRecord::class);
     }
 
-    protected function configuredModal(): Modal
+    protected function configuredModal(bool $forConfiguration = false): Modal
     {
-        $modal = isset($this->surfaces['modal']) ? parent::configuredModal() : Modal::make()->icon(Heroicon::OutlinedTrash)->withDefaultSubmitActionLabel('Delete');
+        $modal = isset($this->surfaces['modal']) ? parent::configuredModal() : Modal::make()->icon(Heroicon::OutlinedTrash);
 
-        return $modal->withDefaultHeading('Delete ' . ($this->resource?->getModelLabel() ?? 'record'));
+        if ($forConfiguration) {
+            return $modal;
+        }
+
+        if ($this->usesDefaultModal) {
+            $modal = $modal->withDefaultSubmitActionLabel(Localization::get('filament-actions::delete.single.modal.actions.delete.label'));
+        }
+
+        return $modal->withDefaultHeading(Localization::get('filament-actions::delete.single.modal.heading', ['label' => $this->resource?->getModelLabel() ?? Localization::get('filament-tables::table.default_model_label')]));
     }
 
     protected function inspectPolicy(Inspection $inspection): ?array
@@ -47,7 +56,7 @@ class DeleteAction extends ResourceAction
     protected function resourceAuthorizationResponse(Resource $resource, ?Model $record): Response
     {
         if ($record === null || (method_exists($record, 'trashed') && $record->trashed())) {
-            return Response::denyAsNotFound('This record is no longer available.');
+            return Response::denyAsNotFound(Localization::get('filament-actions::action.errors.record_unavailable'));
         }
 
         return $resource->getDeleteAuthorizationResponse($record);
@@ -58,11 +67,11 @@ class DeleteAction extends ResourceAction
         try {
             $result = parent::process($context, $parameters, $started, $receipt);
         } catch (QueryException $exception) {
-            throw new ActionFailed('The record could not be deleted.', previous: $exception);
+            throw new ActionFailed(Localization::get('filament-actions::delete.single.failure'), previous: $exception);
         }
 
         if (! $result) {
-            throw new ActionFailed($this->feedback?->outcome === 'failure' ? $this->feedback->getMessage() : 'The record could not be deleted.');
+            throw new ActionFailed($this->feedback?->outcome === 'failure' ? $this->feedback->getMessage() : Localization::get('filament-actions::delete.single.failure'));
         }
 
         return $result;

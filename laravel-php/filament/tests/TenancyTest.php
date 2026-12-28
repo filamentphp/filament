@@ -4,9 +4,11 @@ namespace Filament\Tests\Tenancy;
 
 use Closure;
 use Filament\Actions\Action;
+use Filament\Actions\ActionFailed;
 use Filament\Actions\Approval;
 use Filament\Actions\Approvals;
 use Filament\Actions\BulkAction;
+use Filament\Actions\CreateAction;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
 use Filament\Context;
@@ -31,6 +33,7 @@ use Filament\Resources\Api;
 use Filament\Resources\Attribute;
 use Filament\Resources\Filters\Filter;
 use Filament\Resources\Filters\QueryBuilder;
+use Filament\Resources\Pages\CreateRecord;
 use Filament\Resources\Pages\ListRecords;
 use Filament\Resources\Pages\ListTab;
 use Filament\Resources\Pages\Page as ResourcePage;
@@ -357,7 +360,8 @@ it('scopes list tabs and their deferred counts to the registered resource', func
     foreach (['projects', 'catalogue'] as $slug) {
         $resources[] = Resource::make(Project::class)->slug($slug)->scopeToTenant($slug === 'projects')
             ->authorizeResourceUsing(static fn (): bool => ! request()->headers->has('Blocked'))
-            ->table(Table::make()->columns([TextColumn::make('sponsor_id')->sortable()])->recordUrl('/project'))
+            ->table(Table::make()->columns([TextColumn::make('sponsor_id')->sortable()])->recordUrl('/project')
+                ->recordActions([Action::make('inspect')->action(static fn (Project $record): int => $record->id)]))
             ->lists(['latest' => RecordList::make()->modifyQueryUsing(static fn (Builder $query) => $query->where('id', '>', 12))])
             ->pages(['filtered' => ListRecords::route('/filtered')->tabs([
                 'all' => ListTab::make('All projects')->badge(),
@@ -396,6 +400,13 @@ it('scopes list tabs and their deferred counts to the registered resource', func
     $open = ['component' => $page['schema'][0]['key'], 'method' => 'openRecord'];
     $this->postJson($page['methodsUrl'], $open + ['arguments' => ['tab' => 'recent', 'key' => '13']])->assertOk()->assertJsonPath('result', '/project');
     $this->postJson($page['methodsUrl'], $open + ['arguments' => ['tab' => 'first-two', 'key' => '13']])->assertNotFound();
+
+    $inspect = fn (string $tab) => $this->postJson($page['methodsUrl'], [
+        'component' => $open['component'] . '.recordActions-' . bin2hex('13') . '.inspect', 'method' => 'action',
+        'table' => ['component' => $open['component'], 'tab' => $tab, 'key' => '13'],
+    ]);
+    $inspect('recent')->assertOk()->assertJsonPath('result', 13);
+    $inspect('first-two')->assertNotFound();
 });
 
 it('only queries inactive tabs for requested badges and keeps the list and resource restrictions', function (): void {
@@ -470,6 +481,93 @@ it('checks the resource tenant when opening and saving a bound edit action', fun
     $this->postJson($south, $save)->assertOk()->assertJsonPath('notifications.0.title', 'Saved');
     $shared = $this->get('/shared/north/review', ['X-Inertia' => 'true'])->assertOk()->json('props.page.methodsUrl');
     $this->postJson($shared, [...$open, 'component' => 'rename'])->assertOk()->assertJsonPath('result.schema.0.props.state.name', 'Atlas');
+});
+
+it('creates once per submission on the current tenant’s create page and rechecks access', function (): void {
+    $cases = json_decode(file_get_contents(__DIR__ . '/../../../conformance/create-page.json'), true, flags: JSON_THROW_ON_ERROR);
+    (require __DIR__ . '/../database/migrations/2026_12_21_000000_create_filament_action_receipts_table.php')->up();
+    DB::statement('create table projects (id integer primary key, organization_id integer, name text, status text)');
+    $transformed = [];
+    $projects = Resource::make(Project::class)
+        ->authorizeCreateUsing(static fn (): bool => ! request()->headers->has('Blocked'))
+        ->form(Schema::make()->components([
+            TextInput::make('name')->required()->submitUsing(static function (string $state) use (&$transformed): string {
+                $transformed[] = $state;
+
+                return $state;
+            }),
+            TextInput::make('status')->default('draft'),
+        ]))
+        ->actions([CreateAction::make()
+            ->before(static function (CreateAction $action, array $data): void {
+                if ($data['name'] === 'Paused') {
+                    $action->failure('Check your plan.');
+                    $action->halt();
+                }
+            })
+            ->after(static function (Project $record): void {
+                if ($record->name === 'Rollback') {
+                    throw new ActionFailed('Choose another name.');
+                }
+            })
+            ->resultDataUsing(static fn (Project $result): array => ['id' => $result->getKey()])
+            ->successNotificationTitle(static fn (Project $record): string => "Created {$record->name}")
+            ->preserveFormDataWhenCreatingAnother(['status'])]);
+    $projects->pages([
+        'index' => ListRecords::route('/')->content([Text::make('Projects')])->headerActions([$projects->getAction('create')]),
+        'create' => CreateRecord::route('/new')->headerActions([Action::make('help')->action(static fn (): string => 'Help')]),
+    ]);
+    Panel::make('app')->tenant(Organization::class, 'slug')->resources([$projects])->register();
+
+    foreach ($cases['visits'] as $visit) {
+        $link = $this->get($visit['list'], ['X-Inertia' => 'true'])->assertOk()
+            ->assertJsonPath('props.page.headerActions.0.props.label', $cases['link'])
+            ->assertJsonMissingPath('props.page.headerActions.0.surfaces')
+            ->json('props.page.headerActions.0.props.url');
+        expect($link)->toBe(url($visit['create']));
+        $url = $this->get($link, ['X-Inertia' => 'true'])->assertOk()
+            ->assertJsonPath('props.page.title', $cases['title'])
+            ->assertJsonPath('props.page.schema.0.props.requiresRequestId', true)
+            ->assertJsonPath('props.page.schema.0.props.state.status', 'draft')
+            ->json('props.page.methodsUrl');
+        $request = ['component' => 'create', 'method' => 'submit', 'state' => ['name' => 'Atlas', 'status' => 'active', 'organization_id' => 3]];
+        $this->postJson($url, $request)->assertStatus($cases['missingRequestId']);
+        $this->postJson($url, $request + ['arguments' => ['requestId' => 'first', 'approvalId' => 'stale']])->assertStatus($cases['unexpectedApproval']);
+        $request['state']['name'] = 'Rollback';
+        $this->postJson($url, $request + ['arguments' => ['requestId' => 'rollback']])->assertOk()
+            ->assertJsonPath('outcome', 'failure')->assertJsonPath('message', 'Choose another name.');
+        $this->postJson($url, $request + ['arguments' => ['requestId' => 'rollback']])->assertOk()->assertJsonPath('outcome', 'failure');
+
+        foreach ($cases['submissions'] as $case) {
+            $request['state']['name'] = $case['name'];
+            $request['arguments'] = ['requestId' => $case['requestId'], 'another' => $case['another'] ?? false];
+            $response = $this->postJson($url, $request)->assertOk();
+            match ($case['outcome']) {
+                'validation' => $response->assertJsonStructure(['errors' => ['name']]),
+                'halt' => $response->assertJsonPath('outcome', 'halt')->assertJsonPath('message', $case['message']),
+                'replay' => $response->assertJsonStructure(['submitted' => ['state', 'schema']])
+                    ->assertJsonMissingPath('notifications')->assertJsonMissingPath('actionSuccess'),
+                'success' => $response->assertJsonPath('notifications.0.title', $case['notification'])
+                    ->assertJsonPath('actionSuccess.redirectUrl', ($case['another'] ?? false) ? null : url($visit['list']))
+                    ->assertJsonPath('actionSuccess.preserve', ($case['another'] ?? false) ? ['status' => 'active'] : null),
+            };
+            expect(DB::table('projects')->where('organization_id', $visit['tenant'])->count())->toBe($case['count']);
+        }
+
+        $request['arguments']['another'] = true;
+        $this->postJson($url, $request)->assertStatus($cases['changedInput']);
+        $request['arguments']['another'] = false;
+        $request['state']['name'] = 'Changed';
+        $this->postJson($url, $request)->assertStatus($cases['changedInput']);
+        expect(array_count_values($transformed)['Atlas'])->toBe(1);
+        $transformed = [];
+        $blocked = ['Blocked' => 'true'];
+        $this->get($visit['list'], ['X-Inertia' => 'true', ...$blocked])->assertOk()->assertDontSee($cases['link']);
+        $this->getJson($link, $blocked)->assertStatus($cases['denied']);
+        $this->postJson($url, ['component' => 'headerActions.help', 'method' => 'action'], $blocked)->assertStatus($cases['denied']);
+        $this->postJson($url, $request, $blocked)->assertStatus($cases['denied']);
+    }
+    expect(DB::table('projects')->count())->toBe(4);
 });
 
 it('deletes only the current tenant’s project and redirects to its list', function (): void {
@@ -1480,6 +1578,29 @@ it('routes list signals to the current and previous tenant and the shared catalo
     $project->organization_id = 1;
     $project->delete();
     expect($broadcaster->destinations)->toContain($south, $catalogue)->not->toContain($north);
+});
+
+it('scopes record actions on a fixed table query built before panel registration', function (): void {
+    DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer)');
+    DB::table('projects')->insert($this->tenancy['projects']);
+    $table = Table::make()->query(Project::query()->whereRaw('id = 12 or id = 11'))->columns([TextColumn::make('id')])
+        ->recordActions([Action::make('inspect')->action(static fn (Project $record): int => $record->id)]);
+    Panel::make('app')->resources([Resource::make(Project::class)])->tenant(Organization::class, 'slug')
+        ->pages([Page::make('projects')->content([$table])])->register();
+
+    foreach ($this->tenancy['visits'] as $visit) {
+        if ($visit['status'] !== 200) {
+            continue;
+        }
+
+        $url = $this->get($visit['path'], ['X-Inertia' => 'true'])->assertOk()->json('props.page.methodsUrl');
+        $inspect = fn (int $key) => $this->postJson($url, [
+            'component' => 'table.recordActions-' . bin2hex((string) $key) . '.inspect', 'method' => 'action',
+            'table' => ['component' => 'table', 'key' => (string) $key],
+        ]);
+        $inspect($visit['projects'][0])->assertOk()->assertJsonPath('result', $visit['projects'][0]);
+        $inspect($visit['sponsored'][0])->assertNotFound();
+    }
 });
 
 it('scopes resource tables and data sources to the current tenant unless the resource opts out', function (): void {

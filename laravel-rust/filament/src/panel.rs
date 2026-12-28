@@ -40,6 +40,7 @@ use laravel::validation::InvalidInput;
 use laravel_core::context::{Context as LaravelContext, Internals, RequestState};
 #[cfg(feature = "database")]
 use laravel_core::crypt::hmac;
+use laravel_core::lang;
 use laravel_http::http::identity::Identify;
 use percent_encoding::percent_decode_str;
 use serde::Serialize;
@@ -89,7 +90,7 @@ const MAX_LOADED_SCHEMAS: usize = 500;
 
 /// What a request over one of the limits of a method request gets, with a `413`, as Laravel's
 /// own body limit answers.
-const TOO_LARGE: &str = "The POST data is too large.";
+const TOO_LARGE: &str = "filament-forms::uploads.errors.too_large";
 
 /// A panel without a session guard.
 #[derive(Clone, Debug)]
@@ -778,8 +779,11 @@ impl Settings {
                 _ => None,
             },
         };
-        let mut response = inertia::render("filament/Page", props! { panel, page })
-            .with_view_data("filament", self.view_data());
+        let mut response = inertia::render(
+            "filament/Page",
+            props! { panel, page, localization => inertia::always(crate::localization::props()) },
+        )
+        .with_view_data("filament", self.view_data());
         let request = context.request();
         if request.method() == "GET"
             && !request.prefetch()
@@ -1163,6 +1167,7 @@ impl<User: Clone + Send + Sync + 'static, Tenant: Clone + Send + Sync + 'static>
         reason = "registration wires every panel service in the order boot depends on"
     )]
     fn register(&self, app: &mut Registrar) {
+        crate::register_translations(app);
         app.views().minijinja(|environment| {
             environment.add_function("filament_vite", crate::vite::render);
         });
@@ -1455,7 +1460,10 @@ async fn dispatch(
             }
         }
         if size > MAX_METHOD_BODY {
-            return Err(laravel::abort_with(413, TOO_LARGE));
+            return Err(laravel::abort_with(
+                413,
+                crate::localization::get(TOO_LARGE),
+            ));
         }
     }
     let fallback = default_form.filter(|_| {
@@ -1472,18 +1480,15 @@ async fn dispatch(
         };
     }
 
-    require_json(request)?;
-    if request.header("x-inertia").is_some() {
-        return Err(laravel::abort_with(
-            400,
-            "Component methods must be called with JSON, not an Inertia visit.",
-        ));
-    }
+    require_method_request(request)?;
 
     // Laravel accepts numeric-keyed objects as vectors. The wire format requires a JSON list.
     if input.get("loadedSchemas").is_some_and(Value::is_object) {
         return Err(InvalidInput::new()
-            .with("loadedSchemas", "The loadedSchemas field must be a list.")
+            .with(
+                "loadedSchemas",
+                crate::localization::get("filament-panels::requests.errors.loaded_schemas"),
+            )
             .into());
     }
     let input: MethodRequest = request.parse()?;
@@ -1557,13 +1562,21 @@ pub(crate) fn is_json(request: &Request) -> bool {
     media_type == "application/json" || media_type.ends_with("+json")
 }
 
-/// Fails with a `415` unless the request's body is JSON.
-fn require_json(request: &Request) -> laravel::Result<()> {
-    if is_json(request) {
-        Ok(())
-    } else {
-        Err(laravel::abort_with(415, "The request body must be JSON."))
+/// Method calls use JSON outside the Inertia protocol.
+fn require_method_request(request: &Request) -> laravel::Result<()> {
+    if !is_json(request) {
+        return Err(laravel::abort_with(
+            415,
+            crate::localization::get("filament-panels::requests.errors.json_required"),
+        ));
     }
+    if request.header("x-inertia").is_some() {
+        return Err(laravel::abort_with(
+            400,
+            crate::localization::get("filament-panels::requests.errors.inertia_method"),
+        ));
+    }
+    Ok(())
 }
 
 #[derive(Serialize)]
@@ -1611,7 +1624,10 @@ pub(crate) fn limit_body(body: &Map<String, Value>) -> laravel::Result<()> {
         count += 1;
 
         if count > max {
-            return Err(laravel::abort_with(413, TOO_LARGE));
+            return Err(laravel::abort_with(
+                413,
+                crate::localization::get(TOO_LARGE),
+            ));
         }
 
         let inner = match value {
@@ -1624,7 +1640,10 @@ pub(crate) fn limit_body(body: &Map<String, Value>) -> laravel::Result<()> {
         if (value.is_array() || value.is_object()) && depth + 1 > MAX_METHOD_DEPTH {
             return Err(laravel::abort_with(
                 400,
-                format!("The request body is nested more than {MAX_METHOD_DEPTH} levels deep."),
+                crate::localization::replace(
+                    "filament-panels::requests.errors.depth",
+                    &[("max", MAX_METHOD_DEPTH.to_string())],
+                ),
             ));
         }
 
@@ -1663,15 +1682,27 @@ impl MethodRequest {
     /// Checks addresses and loaded schema limits for both page and surface requests.
     pub(crate) fn require(&self) -> laravel::Result<()> {
         let mut invalid = InvalidInput::new();
+        let too_long = |name: &str| {
+            lang::replace(
+                &lang::translate("The :attribute field must not be greater than :max bytes."),
+                &[
+                    ("attribute", lang::translate(name).into_owned()),
+                    ("max", MAX_ADDRESS_BYTES.to_string()),
+                ],
+            )
+        };
 
         for (name, value) in [("component", &self.component), ("method", &self.method)] {
             if value.is_empty() {
-                invalid = invalid.with(name, format!("The {name} field is required."));
-            } else if value.len() > MAX_ADDRESS_BYTES {
                 invalid = invalid.with(
                     name,
-                    format!("The {name} field must not be greater than {MAX_ADDRESS_BYTES} bytes."),
+                    lang::replace(
+                        &lang::translate("The :attribute field is required."),
+                        &[("attribute", lang::translate(name).into_owned())],
+                    ),
                 );
+            } else if value.len() > MAX_ADDRESS_BYTES {
+                invalid = invalid.with(name, too_long(name));
             }
         }
 
@@ -1679,14 +1710,19 @@ impl MethodRequest {
             if keys.len() > MAX_LOADED_SCHEMAS {
                 invalid = invalid.with(
                     "loadedSchemas",
-                    format!("The loadedSchemas field must not have more than {MAX_LOADED_SCHEMAS} items."),
+                    lang::replace(
+                        &lang::translate(
+                            "The :attribute field must not have more than :max items.",
+                        ),
+                        &[
+                            ("attribute", lang::translate("loadedSchemas").into_owned()),
+                            ("max", MAX_LOADED_SCHEMAS.to_string()),
+                        ],
+                    ),
                 );
             } else if let Some(index) = keys.iter().position(|key| key.len() > MAX_ADDRESS_BYTES) {
                 let name = format!("loadedSchemas.{index}");
-                invalid = invalid.with(
-                    &name,
-                    format!("The {name} field must not be greater than {MAX_ADDRESS_BYTES} bytes."),
-                );
+                invalid = invalid.with(&name, too_long(&name));
             }
         }
 

@@ -12,6 +12,7 @@ import (
 
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/internal/fields"
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 )
 
@@ -89,8 +90,8 @@ type Select struct {
 	itemCount          itemCount
 	messages           selectMessages
 	boolean            bool
-	trueLabel          string
-	falseLabel         string
+	trueLabel          *string
+	falseLabel         *string
 }
 
 // selectMessages holds the select's own text, each sent as Classic's English
@@ -112,7 +113,7 @@ func NewSelect(name string) *Select {
 	field := &Select{
 		stateName:      name,
 		native:         filament.NewProp[bool](true),
-		management:     optionManagement{createHeading: filament.NewProp[string]("Create"), editHeading: filament.NewProp[string]("Edit")},
+		management:     optionManagement{createHeading: filament.NewProp[string](translated("filament-forms::components.select.actions.create_option.modal.heading")), editHeading: filament.NewProp[string](translated("filament-forms::components.select.actions.edit_option.modal.heading"))},
 		searchDebounce: filament.NewProp[time.Duration](time.Second),
 		optionsLimit:   filament.NewProp[int](50),
 		searchLabels:   filament.NewProp[bool](true),
@@ -217,21 +218,21 @@ func (s *Select) Options[V filament.SelectOptionSetting | func(ctx *filament.Con
 // The browser holds "1" and "0".
 func (s *Select) Boolean() *Select {
 	s.Options([]SelectOption{})
-	s.boolean, s.trueLabel, s.falseLabel = true, "Yes", "No"
+	s.boolean, s.trueLabel, s.falseLabel = true, nil, nil
 
 	return s
 }
 
 // BooleanTrueLabel replaces the Yes label set by [Select.Boolean].
 func (s *Select) BooleanTrueLabel(label string) *Select {
-	s.trueLabel = label
+	s.trueLabel = new(label)
 
 	return s
 }
 
 // BooleanFalseLabel replaces the No label set by [Select.Boolean].
 func (s *Select) BooleanFalseLabel(label string) *Select {
-	s.falseLabel = label
+	s.falseLabel = new(label)
 
 	return s
 }
@@ -505,7 +506,7 @@ func (s *Select) Methods() map[string]filament.Method {
 		},
 		) ([]SelectOption, error) {
 			if arguments.Search == nil {
-				return nil, wire.InvalidArguments("arguments.search", "The search field is required.")
+				return nil, wire.InvalidArguments("arguments.search", localization.Get(ctx, "filament-forms::validation.select.search_required"))
 			}
 
 			if err := s.checkSearchable(ctx); err != nil {
@@ -528,7 +529,7 @@ func (s *Select) Methods() map[string]filament.Method {
 		) (SelectOptionPage, error) {
 			var search *string
 			if err := json.Unmarshal(arguments.Search, &search); err != nil {
-				return SelectOptionPage{}, wire.InvalidArguments("arguments.search", "The search field is required.")
+				return SelectOptionPage{}, wire.InvalidArguments("arguments.search", localization.Get(ctx, "filament-forms::validation.select.search_required"))
 			}
 			if search != nil {
 				if err := s.checkSearchable(ctx); err != nil {
@@ -537,7 +538,7 @@ func (s *Select) Methods() map[string]filament.Method {
 			}
 
 			if arguments.Page < 1 || arguments.Page > math.MaxUint32 {
-				return SelectOptionPage{}, wire.InvalidArguments("arguments.page", "The page must be a positive integer.")
+				return SelectOptionPage{}, wire.InvalidArguments("arguments.page", localization.Get(ctx, "filament-forms::validation.select.invalid_page"))
 			}
 
 			perPage, err := s.resolveOptionsLimit(ctx)
@@ -578,7 +579,7 @@ func (s *Select) checkSearchable(ctx *filament.Context) error {
 		return err
 	}
 	if !searchable {
-		return wire.InvalidArguments("arguments.search", "This select is not searchable.")
+		return wire.InvalidArguments("arguments.search", localization.Get(ctx, "filament-forms::validation.select.not_searchable"))
 	}
 
 	return nil
@@ -759,7 +760,7 @@ func (s *Select) DefaultState(ctx *filament.Context) (any, error) {
 // ValidateState checks each chosen value is one of the options, or one
 // GetOptionLabelsUsing labels, excluding disabled options.
 func (s *Select) ValidateState(ctx *filament.Context, value any, field filament.ResolvedField) (string, error) {
-	invalid := field.ValidationMessage("in", "The selected :attribute is invalid.")
+	invalid := field.ValidationMessage("in", localization.Get(ctx, "The selected :attribute is invalid."))
 
 	shapeFits := false
 
@@ -806,7 +807,7 @@ func (s *Select) ValidateState(ctx *filament.Context, value any, field filament.
 	// server accepts at most as many values as it labels when it renders,
 	// whatever MaxItems or its message says.
 	if s.searchesServer() && len(values) > maxLabels {
-		return fmt.Sprintf("The %s field must not have more than %d items.", field.ValidationLabel(), maxLabels), nil
+		return localization.Get(ctx, "The :attribute field must not have more than :max items.", "attribute", field.ValidationLabel(), "max", maxLabels), nil
 	}
 
 	if multiple {
@@ -931,7 +932,7 @@ func (s *Select) Props(ctx *filament.Context, field filament.ResolvedField) (any
 		"searchLabels":       s.searchLabels,
 		"searchValues":       s.searchValues,
 		"wrapOptionLabels":   s.wrapLabels,
-		"placeholder":        s.placeholderProp(field),
+		"placeholder":        s.placeholderProp(ctx, field),
 		"native":             s.native,
 		"loadingPlaceholder": filament.MapProp(s.loadingPlaceholder, wire.TextOrNull),
 		"multiple":           s.multiple,
@@ -941,11 +942,11 @@ func (s *Select) Props(ctx *filament.Context, field filament.ResolvedField) (any
 		"optionLabels":       labels,
 
 		"selectablePlaceholder":  s.selectable,
-		"noOptionsMessage":       filament.OrIfBlank(s.messages.noOptions, "No options available."),
-		"noSearchResultsMessage": filament.OrIfBlank(s.messages.noSearchResults, "No options match your search."),
-		"searchPrompt":           filament.OrIfBlank(s.messages.searchPrompt, "Start typing to search"),
-		"searchingMessage":       filament.OrIfBlank(s.messages.searching, "Searching..."),
-		"maxItemsMessage":        filament.OrIfBlank(s.messages.maxItems, "Only :count can be selected."),
+		"noOptionsMessage":       filament.OrIfBlank(s.messages.noOptions, localization.Get(ctx, "filament-forms::components.select.no_options_message")),
+		"noSearchResultsMessage": filament.OrIfBlank(s.messages.noSearchResults, localization.Get(ctx, "filament-forms::components.select.no_search_results_message")),
+		"searchPrompt":           filament.OrIfBlank(s.messages.searchPrompt, localization.Get(ctx, "filament-forms::components.select.search_prompt")),
+		"searchingMessage":       filament.OrIfBlank(s.messages.searching, localization.Get(ctx, "filament-forms::components.select.searching_message")),
+		"maxItemsMessage":        filament.OrIfBlank(s.messages.maxItems, localization.Get(ctx, "filament-forms::components.select.max_items_message")),
 	}
 	maps.Copy(props, s.itemCount.props())
 	maps.Copy(props, s.AffixProps())
@@ -1063,7 +1064,7 @@ func (s *Select) resolveOptionsLimit(ctx *filament.Context) (int, error) {
 
 // placeholderProp returns the placeholder as set, or, as in Classic,
 // "Select an option" until it's set, and none while the select is disabled.
-func (s *Select) placeholderProp(field filament.ResolvedField) any {
+func (s *Select) placeholderProp(ctx *filament.Context, field filament.ResolvedField) any {
 	switch {
 	case s.hasPlaceholder:
 		return filament.MapProp(s.placeholder, wire.TextOrNull)
@@ -1071,7 +1072,7 @@ func (s *Select) placeholderProp(field filament.ResolvedField) any {
 		return nil
 	}
 
-	return "Select an option"
+	return localization.Get(ctx, "filament-forms::components.select.placeholder")
 }
 
 func (s *Select) loadedOptions(ctx *filament.Context) ([]SelectOption, error) {
@@ -1091,7 +1092,14 @@ func (s *Select) loadedOptions(ctx *filament.Context) ([]SelectOption, error) {
 	}
 
 	if s.boolean {
-		options = []SelectOption{NewSelectOption("1", s.trueLabel), NewSelectOption("0", s.falseLabel)}
+		trueLabel, falseLabel := localization.Get(ctx, "filament-forms::components.select.boolean.true"), localization.Get(ctx, "filament-forms::components.select.boolean.false")
+		if s.trueLabel != nil {
+			trueLabel = *s.trueLabel
+		}
+		if s.falseLabel != nil {
+			falseLabel = *s.falseLabel
+		}
+		options = []SelectOption{NewSelectOption("1", trueLabel), NewSelectOption("0", falseLabel)}
 	}
 
 	return s.checkedOptions(ctx, options)

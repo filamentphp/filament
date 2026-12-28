@@ -4,7 +4,7 @@ mod projects;
 
 use filament::actions::{Action, CreateAction};
 use filament::pages::tenancy::{EditTenantProfile, RegisterTenant};
-use filament::resources::pages::{ListRecords, ListTab};
+use filament::resources::pages::{CreateRecord, ListRecords, ListTab};
 use filament::resources::{Attribute, DataSource, RecordList, Resource};
 use filament::schemas::Inbox;
 use filament::tables::TextColumn;
@@ -22,21 +22,20 @@ pub fn panel() -> Panel<User, Organization> {
             data.set(Project::owner, user.id.to_string())?;
             Ok(data)
         })
+        .success_redirect_url(|context: Context| async move {
+            let tenant = context.tenant::<Organization>()?;
+            let project = context.subject::<Project>()?.or_abort(404)?;
+            Ok(format!(
+                "/workspace/{}/projects?project={}",
+                tenant.slug, project.id
+            ))
+        })
         .preserve_form_data_when_creating_another(["brief.summary"]);
     let projects = Resource::<_, User>::new(Project::query)
+        .authorize_create_using(|user: &User| user.is_admin)
         .form(projects::schema())
         .actions([&create]);
-    let create = projects
-        .action("create")
-        .expect("registered create action")
-        .success_redirect_url(|context: Context| async move {
-            context
-                .resource::<Project, User>("projects")?
-                .url()
-                .context(&context)
-                .absolute(false)
-                .build()
-        });
+    let create = projects.action("create").expect("registered create action");
     let panel = Panel::new("workspace")
         .brand_name("Workspace")
         .top_navigation(true)
@@ -66,46 +65,49 @@ pub fn panel() -> Panel<User, Organization> {
                     .columns([TextColumn::new(Project::name).sortable(true)])
                     .empty_state_heading("No projects")
             })
-            .pages([(
-                "index",
-                ListRecords::route("/list")
-                    .title("Project list")
-                    .navigation_label("Project list")
-                    .tabs([
-                        (
-                            "all",
-                            ListTab::new()
-                                .label("All projects")
-                                .icon(Heroicon::OutlinedFolder)
-                                .badge(),
-                        ),
-                        (
-                            "briefed",
-                            ListTab::new()
-                                .label("With brief")
-                                .list("briefed")
-                                .icon(Heroicon::OutlinedDocumentText)
-                                .badge(),
-                        ),
-                        (
-                            "unbriefed",
-                            ListTab::new()
-                                .label("Without brief")
-                                .filter(!Project::brief.exists())
-                                .badge(),
-                        ),
-                    ])
-                    .header_actions([
-                        create,
-                        Action::new("openEditor")
-                            .label("Open project editor")
-                            .color(Color::Gray)
-                            .url(|context: Context| async move {
-                                let tenant = context.tenant::<Organization>()?;
-                                Ok(format!("/workspace/{}/projects", tenant.slug))
-                            }),
-                    ]),
-            )])])
+            .pages([
+                (
+                    "index",
+                    ListRecords::route("/list")
+                        .title("Project list")
+                        .navigation_label("Project list")
+                        .tabs([
+                            (
+                                "all",
+                                ListTab::new()
+                                    .label("All projects")
+                                    .icon(Heroicon::OutlinedFolder)
+                                    .badge(),
+                            ),
+                            (
+                                "briefed",
+                                ListTab::new()
+                                    .label("With brief")
+                                    .list("briefed")
+                                    .icon(Heroicon::OutlinedDocumentText)
+                                    .badge(),
+                            ),
+                            (
+                                "unbriefed",
+                                ListTab::new()
+                                    .label("Without brief")
+                                    .filter(!Project::brief.exists())
+                                    .badge(),
+                            ),
+                        ])
+                        .header_actions([
+                            create,
+                            Action::new("openEditor")
+                                .label("Open project editor")
+                                .color(Color::Gray)
+                                .url(|context: Context| async move {
+                                    let tenant = context.tenant::<Organization>()?;
+                                    Ok(format!("/workspace/{}/projects", tenant.slug))
+                                }),
+                        ]),
+                ),
+                ("create", CreateRecord::route("/create")),
+            ])])
         .resources([Resource::<_, User>::new(ProjectTemplate::query)
             .scope_to_tenant(false)
             .attributes([Attribute::new(ProjectTemplate::name)])]);

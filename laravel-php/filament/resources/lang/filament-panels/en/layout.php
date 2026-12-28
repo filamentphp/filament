@@ -1,0 +1,45 @@
+<?php
+
+return [
+    'actions' => [
+        'logout' => [
+            'label' => 'Sign out',
+        ],
+        'open_database_notifications' => [
+            'label' => 'Notifications',
+            'label_with_unread_count' => 'Notifications, :count unread',
+        ],
+        'sidebar' => [
+            'close' => [
+                'label' => 'Close navigation',
+            ],
+            'collapse' => [
+                'label' => 'Collapse sidebar',
+            ],
+            'expand' => [
+                'label' => 'Expand sidebar',
+            ],
+            'open' => [
+                'label' => 'Open navigation',
+            ],
+        ],
+    ],
+    'direction' => 'ltr',
+    'navigation' => [
+        'label' => 'Sidebar navigation',
+    ],
+    'skip_to_content' => [
+        'label' => 'Skip to content',
+    ],
+    'tenant_menu' => [
+        'empty' => 'No tenants found.',
+        'search_field' => [
+            'label' => 'Tenant search',
+            'placeholder' => 'Search',
+        ],
+        'switch' => 'Switch tenant',
+    ],
+    'topbar' => [
+        'label' => 'Topbar',
+    ],
+];

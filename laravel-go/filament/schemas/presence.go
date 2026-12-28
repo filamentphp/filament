@@ -58,7 +58,7 @@ func (p *Presence) AuthorizeUsing[U auth.Authenticatable](check func(ctx *filame
 			return "", "", err
 		}
 
-		return identity, audience.DisplayName(participant), nil
+		return identity, audience.DisplayName(ctx, participant), nil
 	}
 
 	return p

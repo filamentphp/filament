@@ -23,6 +23,7 @@ import { useFieldPresence } from './presence'
 import { TableCellErrors } from './repeatable-table'
 import { textColors } from './text'
 import { withTooltip } from './tooltip'
+import { useTranslations } from './translations'
 
 /** The field settings a standalone control, such as `TextInput`, passes on to its wrapper. */
 export type FieldWrapperSettings = Partial<
@@ -125,6 +126,7 @@ export function FieldWrapper({
     rootProps,
     children,
 }: FieldWrapperProps) {
+    const t = useTranslations()
     const fallbackId = useId()
     const labelId = `${fallbackId}-label`
 
@@ -167,7 +169,10 @@ export function FieldWrapper({
                         {(announceRequired ??
                             (group ||
                                 (markedAsRequired === true && !required))) && (
-                            <span className="fi-sr-only"> (required)</span>
+                            <span className="fi-sr-only">
+                                {' '}
+                                {t('filament::components/required-mark.label')}
+                            </span>
                         )}
                     </>
                 )}

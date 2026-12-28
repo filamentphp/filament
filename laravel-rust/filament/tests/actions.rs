@@ -485,8 +485,8 @@ async fn replacing_and_customizing_the_modal_keeps_the_confirmation_condition() 
     assert_eq!(modal["props"]["cancelActionLabel"], "Stay");
     let footer = modal["content"]["schema"][0]["schema"].as_array().unwrap();
     assert_eq!(footer.len(), 2);
-    assert_eq!(footer[0]["props"]["trigger"], "link");
-    assert_eq!(footer[1]["key"], "footer.help");
+    assert_eq!(footer[0]["key"], "footer.help");
+    assert_eq!(footer[1]["props"]["trigger"], "link");
 }
 
 #[laravel::test]
@@ -709,12 +709,14 @@ async fn default_footer_customizations_keep_local_keys_and_skip_unused_callbacks
                 Modal::new()
                     .cancel_action(|_: Action| -> Action { panic!("replaced callback") })
                     .cancel_action(false)
-                    .submit_action(|action: Action| action.label("Leave").link()),
+                    .submit_action(|action: Action| action.label("Leave").link())
+                    .extra_footer_actions([Action::new("help").url("/help")]),
             ),
             Action::new("details").modal(
                 Modal::new()
                     .submit_action(|_: Action| -> Action { panic!("no operation") })
-                    .cancel_action(|_: Action| Action::new("back").close()),
+                    .cancel_action(|_: Action| Action::new("back").close())
+                    .extra_footer_actions([Action::new("help").url("/help")]),
             ),
             Action::new("save").submit().modal(
                 Modal::new()
@@ -736,16 +738,19 @@ async fn default_footer_customizations_keep_local_keys_and_skip_unused_callbacks
             .as_array()
             .unwrap()
     };
-    assert_eq!(footer(0).len(), 1);
+    assert_eq!(footer(0).len(), 2);
     assert_eq!(footer(0)[0]["key"], "footer.submit");
     assert_eq!(footer(0)[0]["props"]["label"], "Leave");
     assert!(footer(0)[0]["props"].get("modalLabel").is_none());
-    assert_eq!(footer(1).len(), 1);
-    assert_eq!(footer(1)[0]["key"], "footer.cancel");
+    assert_eq!(footer(0)[1]["key"], "footer.help");
+    assert_eq!(footer(1).len(), 2);
+    assert_eq!(footer(1)[0]["key"], "footer.help");
+    assert_eq!(footer(1)[1]["key"], "footer.cancel");
     assert_eq!(footer(2).len(), 1);
     assert_eq!(footer(2)[0]["key"], "footer.finish");
     assert_eq!(footer(3).len(), 2);
-    assert_eq!(footer(3)[0]["key"], "footer.cancel");
+    assert_eq!(footer(3)[0]["key"], "footer.submit");
+    assert_eq!(footer(3)[1]["key"], "footer.cancel");
 }
 
 #[laravel::test]
@@ -811,7 +816,7 @@ async fn default_footer_actions_and_groups_share_only_their_selected_drafts() {
     assert_eq!(group["type"], "action-group");
     assert_eq!(group["schema"][0]["props"]["label"], "Other");
     let footer = &body[2]["schema"];
-    assert_eq!(footer[0]["props"]["close"], true);
+    assert_eq!(footer[0]["props"]["submit"], true);
     assert_eq!(footer[1]["props"]["form"], "editor");
     assert_eq!(
         footer[2]["props"]["action"],
@@ -819,7 +824,7 @@ async fn default_footer_actions_and_groups_share_only_their_selected_drafts() {
     );
     assert_eq!(footer[2]["columnSpan"], json!({"default":"full"}));
     assert_eq!(footer[3]["props"]["submit"], "editor");
-    assert_eq!(footer[4]["props"]["submit"], true);
+    assert_eq!(footer[4]["props"]["close"], true);
     let view = &actions[1]["surfaces"]["modal"]["content"]["schema"];
     assert_eq!(view[0]["schema"].as_array().unwrap().len(), 1);
     assert_eq!(view[1]["schema"][0]["type"], "button");

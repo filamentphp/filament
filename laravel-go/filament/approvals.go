@@ -18,6 +18,7 @@ import (
 
 	"github.com/filamentphp/filament-laravel-go/internal/history"
 	"github.com/filamentphp/filament-laravel-go/internal/keys"
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"go.laravel.com/auth"
 	"go.laravel.com/db"
 	"go.laravel.com/str"
@@ -101,7 +102,7 @@ func (a *Approvals[T]) page(ctx *Context, record *T, key, target string, cursor,
 	var before *approvalCursor
 	if cursor != nil {
 		var err error
-		if before, err = decodeApprovalCursor(*cursor); err != nil {
+		if before, err = decodeApprovalCursor(ctx, *cursor); err != nil {
 			return nil, err
 		}
 	}
@@ -301,9 +302,9 @@ func (a *Approvals[T]) entry(ctx *Context, record *T, key string, row approvalTi
 func (a *Action) approvalConfirmation(ctx *Context, label any) (map[string]any, error) {
 	modal := a.modalWithHeading(fixed(label))
 	if modal.defaultSubmitActionLabel != "" {
-		label = modal.defaultSubmitActionLabel
+		label = localization.Get(ctx, modal.defaultSubmitActionLabel)
 	}
-	settings := modal.textSettings(fixed(label), "Cancel", fixed(confirmationDescription))
+	settings := modal.textSettings(fixed(label), "filament-actions::modal.actions.cancel.label", NewProp[string](translated("filament-actions::modal.confirmation")))
 	if a.color != nil {
 		color, err := ColorProp(ctx, *a.color, "action")
 		if err != nil {
@@ -322,27 +323,27 @@ type approvalDecisionArguments struct {
 	Explanation any    `json:"explanation,omitempty"`
 }
 
-func approvalExplanation(value any) (*string, error) {
+func approvalExplanation(ctx context.Context, value any) (*string, error) {
 	if value == nil {
 		return nil, nil
 	}
 	text, ok := value.(string)
 	if !ok {
-		return nil, web.Errorf(http.StatusUnprocessableEntity, "Invalid explanation.")
+		return nil, web.Errorf(http.StatusUnprocessableEntity, "%s", localization.Get(ctx, "filament-actions::approval.validation.invalid_explanation"))
 	}
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return nil, nil
 	}
 	if utf8.RuneCountInString(text) > 2000 {
-		return nil, web.Errorf(http.StatusUnprocessableEntity, "The explanation may not exceed 2000 characters.")
+		return nil, web.Errorf(http.StatusUnprocessableEntity, "%s", localization.Get(ctx, "filament-actions::approval.validation.explanation_max"))
 	}
 
 	return &text, nil
 }
 
 func (a *Approvals[T]) decide(ctx *Context, arguments approvalDecisionArguments) (any, error) {
-	decision, explanation, err := arguments.resolve()
+	decision, explanation, err := arguments.resolve(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -354,12 +355,12 @@ func (a *Approvals[T]) decide(ctx *Context, arguments approvalDecisionArguments)
 	return nil, request.decide(ctx, decision, explanation)
 }
 
-func (a approvalDecisionArguments) resolve() (string, *string, error) {
+func (a approvalDecisionArguments) resolve(ctx context.Context) (string, *string, error) {
 	decision := map[string]string{"approve": "approved", "reject": "rejected", "requestChanges": "changesRequested"}[a.Decision]
 	if decision == "" {
-		return "", nil, web.Errorf(http.StatusUnprocessableEntity, "Invalid decision.")
+		return "", nil, web.Errorf(http.StatusUnprocessableEntity, "%s", localization.Get(ctx, "filament-actions::approval.validation.invalid_decision"))
 	}
-	explanation, err := approvalExplanation(a.Explanation)
+	explanation, err := approvalExplanation(ctx, a.Explanation)
 
 	return decision, explanation, err
 }
@@ -373,14 +374,14 @@ func (a *Approvals[T]) run(ctx *Context, arguments struct {
 		return nil, err
 	}
 	if action.run == nil || action.approval.definition.appliedByReviewer {
-		return nil, web.Errorf(http.StatusNotFound, "Not found")
+		return nil, web.Errorf(http.StatusNotFound, "%s", localization.Get(ctx, "filament::errors.not_found"))
 	}
 	if err := action.template.reviewGuard(recordContext(ctx, target.record.(*T))); err != nil {
 		return nil, err
 	}
 	if err := action.run(ctx, target.key, request); errors.Is(err, ErrActionFailed) {
 		// The decision stays approved. The timeline shows the failed outcome.
-		message := "The action did not complete."
+		message := localization.Get(ctx, "filament-actions::action.errors.failure")
 		if failure, ok := errors.AsType[resourceActionFailure](err); ok && failure.Error() != "" {
 			message = failure.Error()
 		}
@@ -433,7 +434,7 @@ func sendApprovedRunNotification(ctx *Context, template *Action) error {
 
 func (a *Approvals[T]) find(ctx *Context, id string) (approvalAction, *ApprovalRequest, approvalRecord, error) {
 	if !approvalIDPattern.MatchString(id) {
-		return approvalAction{}, nil, approvalRecord{}, web.Errorf(http.StatusUnprocessableEntity, "Invalid approval ID.")
+		return approvalAction{}, nil, approvalRecord{}, web.Errorf(http.StatusUnprocessableEntity, "%s", localization.Get(ctx, "filament-actions::approval.validation.invalid_id"))
 	}
 	record, key, target, err := a.subject(ctx)
 	if err != nil {
@@ -448,7 +449,7 @@ func (a *Approvals[T]) find(ctx *Context, id string) (approvalAction, *ApprovalR
 		}
 	}
 
-	return approvalAction{}, nil, approvalRecord{}, web.Errorf(http.StatusNotFound, "Not found")
+	return approvalAction{}, nil, approvalRecord{}, web.Errorf(http.StatusNotFound, "%s", localization.Get(ctx, "filament::errors.not_found"))
 }
 
 // subject returns the timeline's record, its key and the shared identity its
@@ -514,8 +515,8 @@ func approvalAllows(check func() error) (bool, error) {
 	return err == nil, err
 }
 
-func decodeApprovalCursor(cursor string) (*approvalCursor, error) {
-	invalid := web.Errorf(http.StatusUnprocessableEntity, "Invalid cursor.")
+func decodeApprovalCursor(ctx context.Context, cursor string) (*approvalCursor, error) {
+	invalid := web.Errorf(http.StatusUnprocessableEntity, "%s", localization.Get(ctx, "filament-panels::resources/validation.invalid_cursor"))
 	raw, err := base64.StdEncoding.DecodeString(cursor)
 	if err != nil {
 		return nil, invalid

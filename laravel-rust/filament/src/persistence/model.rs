@@ -670,7 +670,12 @@ impl<M: Model> ModelPersistence<M> {
                                 .ne(submitted.iter())
                             {
                                 return Err(InvalidInput::new()
-                                    .with(&mapping.values_path, "The items cannot be reordered.")
+                                    .with(
+                                        &mapping.values_path,
+                                        crate::localization::get(
+                                            "filament-forms::validation.cannot_reorder",
+                                        ),
+                                    )
                                     .into());
                             }
                         }
@@ -713,7 +718,12 @@ impl<M: Model> ModelPersistence<M> {
                                     let key = record_key::<N>(&value)?;
                                     if !retained.insert(key.clone()) {
                                         return Err(InvalidInput::new()
-                                            .with("_record", "A record may only appear once.")
+                                            .with(
+                                                "_record",
+                                                crate::localization::get(
+                                                    "filament-forms::validation.duplicate_record",
+                                                ),
+                                            )
                                             .into());
                                     }
                                     let record =
@@ -1798,7 +1808,10 @@ impl<M: Model> ModelPersistence<M> {
                 && !permissions.can_delete_item(&context).await?
             {
                 return Err(InvalidInput::new()
-                    .with(&path, "The items cannot be deleted.")
+                    .with(
+                        &path,
+                        crate::localization::get("filament-forms::validation.cannot_delete"),
+                    )
                     .into());
             }
             let mut mapping = (*mapping).clone();
@@ -2881,7 +2894,7 @@ impl<M: Model, T: Serialize + DeserializeOwned + IntoExpr + Clone + Send + Sync 
             .map_err(|_| {
                 InvalidInput::new().with(
                     self.path.as_deref().unwrap_or(self.column.name()),
-                    "The value has an invalid type.",
+                    crate::localization::get("filament-forms::validation.invalid_type"),
                 )
             })?;
         Ok(match write {
@@ -2968,7 +2981,10 @@ fn record_key<M: Model>(value: &Value) -> laravel::Result<M::Key> {
         .or_else(|error| value.as_str().map_or(Err(error), serde_json::from_str))
         .map_err(|_| {
             InvalidInput::new()
-                .with("_record", "The record identifier is invalid.")
+                .with(
+                    "_record",
+                    crate::localization::get("filament-forms::validation.invalid_identifier"),
+                )
                 .into()
         })
 }

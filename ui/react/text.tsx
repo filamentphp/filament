@@ -7,6 +7,7 @@ import { Icon } from './icon'
 import { EntryValue } from './infolists/entry'
 import { withAttributes } from './input-attributes'
 import { useInlineContent } from './rich-content'
+import { useTranslations } from './translations'
 
 const knownSizes: string[] = ['xs', 'sm', 'md', 'lg', 'xl']
 const knownWeights: string[] = [
@@ -63,6 +64,7 @@ export function Text({
     copyMessage,
     extraAttributes,
 }: TextProps) {
+    const t = useTranslations()
     // A browser expression can restore the default after the initial render.
     color ??= 'gray'
     const semantic = semanticColors.includes(color)
@@ -87,11 +89,11 @@ export function Text({
     const displayed = badge ? (
         <Badge color={color}>
             {iconPosition !== 'after' && iconNode}
-            {label}
+            <bdi>{label}</bdi>
             {iconPosition === 'after' && iconNode}
         </Badge>
     ) : (
-        label
+        <bdi>{label}</bdi>
     )
 
     return (
@@ -117,7 +119,9 @@ export function Text({
                         openUrlInNewTab={false}
                         tooltip={tooltip ?? null}
                         onCopy={() => void copy(plain)}
-                        copyLabel={`Copy ${plain}`}
+                        copyLabel={t('filament::components/copyable.label', {
+                            label: plain,
+                        })}
                         copyFeedback={feedback}
                     />
                     <span

@@ -5,9 +5,9 @@ use crate::props::{Prop, Props, browser_number};
 use crate::schemas::{Component, CustomComponent};
 use crate::{Attributes, Context};
 
-const KEY_LABEL: &str = "Key";
-const VALUE_LABEL: &str = "Value";
-const PLACEHOLDER: &str = "No entries";
+const KEY_LABEL: &str = "filament-infolists::components.entries.key_value.columns.key.label";
+const VALUE_LABEL: &str = "filament-infolists::components.entries.key_value.columns.value.label";
+const PLACEHOLDER: &str = "filament-infolists::components.entries.key_value.placeholder";
 
 /// Displays named values, such as metadata, as a table of keys and their values.
 ///
@@ -56,7 +56,7 @@ impl KeyValueEntry {
     }
 
     fn from_entry(component: Entry) -> Self {
-        let mut component = component.placeholder(PLACEHOLDER);
+        let mut component = component.placeholder(Prop::translated(PLACEHOLDER));
         component.key_value_mut();
         Self { component }
     }
@@ -64,14 +64,15 @@ impl KeyValueEntry {
     /// Sets the heading of the key column. Blank text falls back to `Key`.
     #[must_use]
     pub fn key_label(mut self, label: impl Into<Prop<String>>) -> Self {
-        self.component.key_value_mut().key_label = label.into().or_if_blank(KEY_LABEL);
+        self.component.key_value_mut().key_label = label.into().or_translated_if_blank(KEY_LABEL);
         self
     }
 
     /// Sets the heading of the value column. Blank text falls back to `Value`.
     #[must_use]
     pub fn value_label(mut self, label: impl Into<Prop<String>>) -> Self {
-        self.component.key_value_mut().value_label = label.into().or_if_blank(VALUE_LABEL);
+        self.component.key_value_mut().value_label =
+            label.into().or_translated_if_blank(VALUE_LABEL);
         self
     }
 }
@@ -155,8 +156,8 @@ impl KeyValueSettings {
 impl Default for KeyValueSettings {
     fn default() -> Self {
         Self {
-            key_label: Prop::fixed(KEY_LABEL.to_owned()),
-            value_label: Prop::fixed(VALUE_LABEL.to_owned()),
+            key_label: Prop::translated(KEY_LABEL),
+            value_label: Prop::translated(VALUE_LABEL),
         }
     }
 }

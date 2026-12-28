@@ -1,0 +1,91 @@
+---
+title: Creating records
+---
+
+## Registering a create page
+
+Define your fields in `configureForm()`, register `CreateRecord` as `create` and place the resource's [create action](../actions/create) in the [list page](listing-records) header. **New project** now opens the resource form at `/admin/projects/create` instead of in a modal:
+
+```php
+use Filament\Actions\CreateAction;
+use Filament\Resources\Pages\CreateRecord;
+use Filament\Resources\Pages\ListRecords;
+
+public function getActions(): array
+{
+    return [CreateAction::make()];
+}
+
+public function getPages(): array
+{
+    return [
+        'index' => ListRecords::route('/')
+            ->headerActions([$this->getAction('create')]),
+        'create' => CreateRecord::route('/create'),
+    ];
+}
+```
+
+Publish and run the [action receipt migration](../actions/overview#retrying-an-action-safely) so receiving the same submission twice creates only one record.
+
+The receipt must commit before the save, so don't wrap the request in a database transaction. In tests, use `DatabaseMigrations` or `DatabaseTruncation` instead of `RefreshDatabase`.
+
+## Authorizing access
+
+Filament checks the signed-in user's [resource access](overview#authorizing-resource-access) and the model policy's `create()` method before showing the link, opening the page or handling any component request, including submission. For [tenant-scoped resources](../panels/tenancy), Filament associates the new record with the current tenant.
+
+## Customizing the creation process
+
+Configure the action in `getActions()` to [change validated data](../actions/create#customizing-data-before-saving), [replace the write](../actions/create#customizing-the-creation-process) or [run code after saving](../actions/create#lifecycle-hooks). To keep the draft open, [halt the action with a message](../actions/create#halting-the-creation-process).
+
+Create pages don't support actions that require [approval](../actions/approvals).
+
+## Redirecting after creation
+
+By default, **Create** and **Cancel** return to the list page if one is registered. Use `successRedirectUrl()` on the registered action to open the new project in your application instead:
+
+```php
+use App\Models\Project;
+use Filament\Actions\CreateAction;
+
+CreateAction::make()
+    ->successRedirectUrl(static fn (Project $record): string => route('projects.show', $record));
+```
+
+<DynamicSetting language="php" methods="successRedirectUrl()" expressions="server" />
+
+Use `successRedirectUrl(null)` to stay on the create page. The **Created** notification follows the redirect to a [same-origin page that renders Filament notifications](../../../ui/docs/notifications#navigating-between-pages). You may [customize or disable it](../actions/create#customizing-the-save-notification).
+
+## Creating another record
+
+**Create & create another** saves the record and resets the form without redirecting. Use `preserveFormDataWhenCreatingAnother()` to carry values into the next draft:
+
+```php
+use Filament\Actions\CreateAction;
+
+CreateAction::make()
+    ->preserveFormDataWhenCreatingAnother(['status']);
+```
+
+You may also [customize or disable the button](../actions/create#creating-another-record).
+
+## Customizing the page content
+
+Extend `CreateRecord` and register `CreateProject::route('/create')` to place the form alongside other components. The form requires a request ID, so it doesn't support `submitDirectly()`:
+
+```php
+use Filament\Resources\Pages\CreateRecord;
+use Filament\Schema;
+use Filament\Schemas\Components\Text;
+
+class CreateProject extends CreateRecord
+{
+    public function configureContent(Schema $schema): Schema
+    {
+        return $schema->components([
+            Text::make('You can invite your team after creating the project.'),
+            $this->getFormContentComponent(),
+        ]);
+    }
+}
+```

@@ -142,7 +142,9 @@ impl Form {
             columns: None,
             spacing: crate::schemas::Spacing::default(),
             column_span: Responsive::default(),
-            submit_action_label: Prop::fixed("Save".to_owned()),
+            submit_action_label: Prop::translated(
+                "filament-forms::components.form.actions.save.label",
+            ),
             submit_action: DefaultAction::Default,
             success_notification: Feedback::Default,
             failure_notification: Feedback::Default,
@@ -382,7 +384,20 @@ impl Form {
         Ok(None)
     }
 
+    #[cfg(feature = "database")]
+    fn requires_request_id(&self) -> bool {
+        self.action
+            .as_deref()
+            .is_some_and(ActionForm::requires_request_id)
+    }
+
     pub(crate) fn check_conflict_protection(&self) -> laravel::Result<()> {
+        #[cfg(feature = "database")]
+        if self.submits_directly && self.requires_request_id() {
+            return Err(laravel::Error::msg(
+                "a create page form requires a request ID and cannot use submit_directly()",
+            ));
+        }
         if self.protects_against_conflicts && self.submits_directly {
             return Err(laravel::Error::msg(
                 "protect_against_conflicts() requires an ordinary form without submit_directly()",
@@ -922,16 +937,21 @@ impl Form {
                 non_empty(self.submit_action_label.resolve(&root).await?).into(),
             ),
         ]);
+        #[cfg(feature = "database")]
+        if self.requires_request_id() {
+            props.insert("requiresRequestId".to_owned(), Value::Bool(true));
+        }
         for (name, notification, default) in [
             (
                 "successNotification",
                 &self.success_notification,
-                (!self.submits_directly).then_some("Saved"),
+                (!self.submits_directly)
+                    .then_some("filament-forms::components.form.notifications.saved.title"),
             ),
             ("failureNotification", &self.failure_notification, None),
         ] {
             let title = match notification {
-                Feedback::Default => default.map(str::to_owned),
+                Feedback::Default => default.map(crate::localization::get),
                 Feedback::Without => None,
                 Feedback::Title(title) => Some(title.resolve(&root).await?),
                 Feedback::Message(message) => {
@@ -1059,11 +1079,9 @@ impl Form {
             .await?
         {
             Submission::Accepted(_) => Ok(bound),
-            Submission::Conflict(_) | Submission::Rejected => {
-                unreachable!("direct submissions cannot use conflict protection")
-            }
             Submission::AfterCommitFailed(error) => Err(error),
             Submission::Invalid(errors) => Err(errors.into_input().into()),
+            _ => unreachable!("direct submissions cannot conflict or replay"),
         }
     }
 
@@ -1082,9 +1100,6 @@ impl Form {
                 action.parent_data = Some(Arc::new(data.result));
                 Ok(None)
             }
-            Submission::Conflict(_) | Submission::Rejected => {
-                unreachable!("validation does not save")
-            }
             Submission::AfterCommitFailed(error) => Err(error),
             Submission::Invalid(errors) => {
                 let mut response = json!({"result":null, "outcome":"halt"});
@@ -1094,6 +1109,7 @@ impl Form {
                 response["errors"] = Value::Object(errors.fields);
                 Ok(Some(response))
             }
+            _ => unreachable!("validation does not save"),
         }
     }
 
@@ -1130,11 +1146,9 @@ impl Form {
                         },
                         _ => Map::new(),
                     }),
-                    Submission::Conflict(_) | Submission::Rejected => {
-                        unreachable!("item validation does not save")
-                    }
                     Submission::AfterCommitFailed(error) => Err(error),
                     Submission::Invalid(errors) => Err(errors.into_input().into()),
+                    _ => unreachable!("item validation does not save"),
                 }
             })
         }))
@@ -1373,6 +1387,20 @@ impl Form {
             return Ok(Submission::Invalid(invalid));
         }
 
+        // The submitted input is stable across retries; stored uploads and transformed values aren't.
+        #[cfg(feature = "database")]
+        let pending = if let Some(Submit::Method { arguments, .. }) = &submit
+            && let Some(action) = &self.action
+            && action.requires_request_id()
+        {
+            let Some(pending) = action.claim(context, arguments, input).await? else {
+                return Ok(Submission::Replayed);
+            };
+            Some(pending)
+        } else {
+            None
+        };
+
         let conditions = HashMap::new();
         #[cfg(feature = "database")]
         let conditions = if self.persistence.is_some() || self.action_persistence.is_some() {
@@ -1556,20 +1584,24 @@ impl Form {
                             writing.with_arguments(arguments).writing()
                         };
                         action.authorize_submit(&writing).await?;
-                        if let Some(hook) = &action.after_validate {
-                            hook(writing.clone()).await?;
-                        }
                         writing
                     } else {
                         writing.clone()
                     };
-                    let outcome = (persistence.save)(
+                    let save = (persistence.save)(
                         writing.clone(),
                         Arc::clone(&tree),
                         submitted,
                         conditions,
-                    )
-                    .await;
+                    );
+                    #[cfg(feature = "database")]
+                    let outcome = if let Some(action) = &self.action {
+                        action.save(&writing, pending, save).await
+                    } else {
+                        save.await
+                    };
+                    #[cfg(not(feature = "database"))]
+                    let outcome = save.await;
                     #[cfg(feature = "database")]
                     if let Some(action) = &self.action
                         && !direct
@@ -1600,7 +1632,10 @@ impl Form {
                                     && !error.is::<InvalidInput>() =>
                             {
                                 laravel::report(error);
-                                return Err(ActionStop::Failure(action.failure.to_owned()).into());
+                                return Err(ActionStop::Failure(crate::localization::get(
+                                    action.failure,
+                                ))
+                                .into());
                             }
                             Err(error) => return Err(error),
                         }
@@ -1978,10 +2013,10 @@ impl Form {
             }
 
             if !method.mode.writes() {
-                let at = index.map_or_else(
-                    || tree.root(context),
-                    |index| tree.at_method(context, index, table),
-                );
+                let at = match index {
+                    Some(index) => tree.method_context(context, &state, index, table).await?,
+                    None => tree.root(context),
+                };
                 let mut response = method
                     .call(at.with_state(state.snapshot()), arguments)
                     .await?;
@@ -2422,7 +2457,10 @@ impl Form {
         }
         if index.map(|index| tree.identities(index, called.state())) != write.identities {
             return Err(InvalidInput::new()
-                .with("arguments", "The item has changed. Open the action again.")
+                .with(
+                    "arguments",
+                    crate::localization::get("filament-forms::validation.items.stale_action"),
+                )
                 .into());
         }
         Ok(Some((method, index)))
@@ -2734,9 +2772,15 @@ impl Form {
                 .transaction(async |_| {
                     (persistence.lock)(writing.with_state(after.snapshot())).await?;
                     self.resolve_action_columns(&mut writing).await?;
-                    let result = self
-                        .submit_edit(&writing, key, after, input, resolutions, submit)
-                        .await?;
+                    let result = Box::pin(self.submit_edit(
+                        &writing,
+                        key,
+                        after,
+                        input,
+                        resolutions,
+                        submit,
+                    ))
+                    .await?;
                     written = matches!(result, Submission::Accepted(_));
                     Ok(result)
                 })
@@ -2791,6 +2835,8 @@ impl Form {
         }
         match result? {
             Submission::Rejected => unreachable!("a rejected write is compared again"),
+            #[cfg(feature = "database")]
+            Submission::Replayed => {}
             Submission::Conflict(conflict) => {
                 if conflict.get("reason").is_some() {
                     *response = json!({"result":null,"conflict":conflict});
@@ -3159,6 +3205,8 @@ enum Submit<'a> {
 enum Submission {
     Conflict(Value),
     Rejected,
+    #[cfg(feature = "database")]
+    Replayed,
     Invalid(SubmissionErrors),
     AfterCommitFailed(laravel::Error),
     Accepted(MethodResponse),
@@ -3347,7 +3395,9 @@ fn reject_handoff(context: &Context, result: &mut Value) -> laravel::Result<()> 
         response.insert("result".to_owned(), Value::Null);
         response.insert(
             "formErrors".to_owned(),
-            json!(["The change exceeds the form item limit."]),
+            json!([crate::localization::get(
+                "filament-forms::validation.form.item_limit_exceeded"
+            )]),
         );
     }
     Ok(())
@@ -3356,7 +3406,10 @@ fn reject_handoff(context: &Context, result: &mut Value) -> laravel::Result<()> 
 /// The `403` for a writing method, or a form's change or submission, that a disabled component
 /// can't take.
 pub(crate) fn disabled_component() -> laravel::Error {
-    laravel::abort_with(403, "This component is disabled.")
+    laravel::abort_with(
+        403,
+        crate::localization::get("filament-schemas::errors.disabled"),
+    )
 }
 
 /// The levels of a form's absolute key `key`, which the keys inside it start from: one level,

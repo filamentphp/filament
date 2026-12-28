@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"go.laravel.com/auth"
 	"go.laravel.com/crypt"
 	"go.laravel.com/db"
@@ -316,7 +317,7 @@ func (p *Panel) identifyTenant(r *web.Request, next web.Next) *web.Response {
 	// Laravel's domain parameters capture a single label, not an entire host.
 	if key == "" && !r.RouteIs("filament."+p.id+".home") {
 		if p.tenancy.domain == "" {
-			return web.Abort(http.StatusNotFound)
+			return localization.Abort(r.Context(), http.StatusNotFound)
 		}
 		key = r.Hostname()
 		r.SetPathValue("tenant", key)
@@ -334,13 +335,13 @@ func (p *Panel) identifyTenant(r *web.Request, next web.Next) *web.Response {
 			}
 		}
 
-		return web.Abort(http.StatusNotFound)
+		return localization.Abort(r.Context(), http.StatusNotFound)
 	}
 	if err != nil && !db.IsNotFound(err) {
 		return web.Fail(err)
 	}
 	if tenant == nil {
-		return web.Abort(http.StatusNotFound)
+		return localization.Abort(r.Context(), http.StatusNotFound)
 	}
 	if r.RouteIs("filament."+p.id+".pages.*", "filament."+p.id+".resources.*", "filament."+p.id+".schemas.*", "filament."+p.id+".tenant.profile*") {
 		// Keep each tab bound to the original caller, tenant and query, even

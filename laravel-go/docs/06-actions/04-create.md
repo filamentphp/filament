@@ -289,6 +289,8 @@ actions.NewCreateAction().
 
 ## Displaying the form on a page
 
-To display the form directly on a page, add `button.GetForm()` to the page's content after looking up the action.
+Register a [create page](../resources/creating-records) and run the action receipt migration to open the form from the list page instead of in a modal. Configure the page's form, hooks, notification and redirect on the registered create action, not the list header button.
+
+To display the form directly on another page, add `button.GetForm()` to the page's content after looking up the action.
 
 To create a record without a page, call `RunCreate()` on the definition you passed to `Actions()` or on a button returned by `actions.Lookup()`, such as `button.RunCreate(ctx, projects, map[string]any{"name": "Atlas"})`.

@@ -96,7 +96,11 @@
         @apply min-w-0 whitespace-pre-wrap;
 
         &[aria-hidden] {
-            @apply text-fi-muted shrink-0 rtl:rotate-180;
+            @apply text-fi-muted shrink-0;
+
+            &:dir(rtl) {
+                transform: scaleX(-1);
+            }
         }
     }
 

@@ -4,6 +4,7 @@ namespace Filament\Collaboration;
 
 use Closure;
 use Filament\Context;
+use Filament\Localization;
 use Filament\Notifications\Notification;
 use Filament\Notifications\ResolvesDatabaseNotifications;
 use Filament\Schemas\Contracts\TimelineSource;
@@ -99,7 +100,7 @@ class Discussion implements ResolvesDatabaseNotifications, TimelineSource
     public function getDiscussionTitle(string $pageTitle, ?string $record, Closure $heading): string
     {
         if ($this->forRecord) {
-            $pageTitle .= $record === null ? ' · ' . ($heading() ?? 'Record discussion') : ' #' . $record;
+            $pageTitle .= $record === null ? ' · ' . ($heading() ?? Localization::get('filament-panels::collaboration.record_discussion')) : ' #' . $record;
         }
 
         return $this->name === null ? $pageTitle : $pageTitle . ' · ' . $this->name;

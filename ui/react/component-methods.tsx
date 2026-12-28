@@ -14,6 +14,7 @@ import {
     MethodTransportContext,
     SurfaceActivityContext,
 } from './surface-context'
+import { useTranslations } from './translations'
 
 /**
  * Returns the functions that run the methods of the component at the
@@ -36,6 +37,7 @@ export function useComponentTransport(
     lazyLoaded: boolean,
     readState?: Record<string, FormValue>,
 ) {
+    const t = useTranslations()
     const methodsUrl = useContext(MethodsUrlContext)
     const embed = useContext(EmbeddedSchemaContext)
     const form = useContext(FormContext)
@@ -134,9 +136,10 @@ export function useComponentTransport(
                 )
                     .catch((error) => {
                         if (method === 'action' && unconfirmed(error)) {
+                            const outcome = unknownOutcome(t)
                             if (options?.signal?.aborted)
-                                options.onDetached?.(unknownOutcome)
-                            return unknownOutcome
+                                options.onDetached?.(outcome)
+                            return outcome
                         }
                         throw error
                     })

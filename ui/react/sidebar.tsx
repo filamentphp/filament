@@ -25,6 +25,7 @@ import {
     SidebarItem,
 } from './navigation-item'
 import { Avatar } from './panel-menu'
+import { useTranslations } from './translations'
 
 export function useSidebarPreference(panel: string, group?: string) {
     const key = `filament:sidebar:${JSON.stringify([panel, group])}`
@@ -166,6 +167,7 @@ export function SidebarNavigation({
     panel: Panel
     collapsed?: boolean
 }) {
+    const t = useTranslations()
     const navigation = useRef<HTMLElement>(null)
 
     useLayoutEffect(() => {
@@ -204,7 +206,7 @@ export function SidebarNavigation({
         <nav
             ref={navigation}
             className="fi-sidebar-nav"
-            aria-label="Sidebar navigation"
+            aria-label={t('filament-panels::layout.navigation.label')}
         >
             <ul className="fi-sidebar-nav-groups">
                 {panel.navigation.map((group) => (
@@ -227,6 +229,7 @@ export function MobileSidebar({
     panel: Panel
     container: HTMLElement | null
 }) {
+    const t = useTranslations()
     const [open, setOpen] = useState(false)
 
     useEffect(() => {
@@ -243,7 +246,9 @@ export function MobileSidebar({
         <Dialog open={open} onOpenChange={setOpen}>
             <DialogTrigger
                 className="fi-topbar-open-sidebar-btn"
-                aria-label="Open navigation"
+                aria-label={t(
+                    'filament-panels::layout.actions.sidebar.open.label',
+                )}
             >
                 <Icon alias="panels::topbar.open-sidebar-button" size="lg" />
             </DialogTrigger>
@@ -263,7 +268,9 @@ export function MobileSidebar({
                     <DialogTitle>{panel.brandName}</DialogTitle>
                     <DialogClose
                         className="fi-topbar-close-sidebar-btn"
-                        aria-label="Close navigation"
+                        aria-label={t(
+                            'filament-panels::layout.actions.sidebar.close.label',
+                        )}
                     >
                         <Icon
                             alias="panels::topbar.close-sidebar-button"

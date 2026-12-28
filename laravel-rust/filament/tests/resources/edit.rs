@@ -6,7 +6,7 @@ use filament::forms::TextInput;
 use filament::notifications::Notification;
 use filament::resources::{Attribute, Resource};
 use filament::schemas::{Method, Modal};
-use filament::tables::TextColumn;
+use filament::tables::{Table, TextColumn};
 use filament::{Attributes, Context, Page, Panel, Subject};
 use laravel::Enum;
 use laravel::auth::Access;
@@ -121,6 +121,42 @@ fn assert_outcome(case: &Value, fixture: &Value, body: &Value) {
 }
 
 #[laravel::test]
+async fn record_actions_check_the_edit_resource_before_filling_a_query_row_modal() {
+    let edit = EditAction::new();
+    let projects = projects().actions([&edit]);
+    let table = Table::new()
+        .query(Project::query())
+        .columns([TextColumn::new(Project::name)])
+        .record_actions([projects.action("edit").unwrap()]);
+    let app = table_app(
+        Panel::new("admin")
+            .resources([projects])
+            .pages([Page::new("settings").content([table])]),
+    );
+    app.scope(async || {
+        let mut record = project("Atlas").await?;
+        let mut request = open();
+        request["component"] = json!(common::record_action_component("table", "1", "edit"));
+        request["table"] = json!({"component":"table", "key":"1"});
+        app.post(common::PAGE)
+            .acting_as(&editor())
+            .json(request.clone())
+            .await
+            .assert_ok()
+            .assert_json_path("result.schema.0.props.state.name", "Atlas");
+        record.update().organization_id(9).await?;
+        app.post(common::PAGE)
+            .acting_as(&editor())
+            .json(request)
+            .await
+            .assert_not_found();
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+}
+
+#[laravel::test]
 async fn editing_the_page_record_rechecks_access_and_confirms_only_committed_saves() {
     let fixture: Value =
         serde_json::from_str(include_str!("../../../../conformance/edit-action.json")).unwrap();
@@ -164,6 +200,12 @@ async fn editing_the_page_record_rechecks_access_and_confirms_only_committed_sav
             assert_eq!(&props["state"]["name"], stored);
             assert!(props["editBaseline"].is_string());
             assert!(props.get("successNotification").is_none());
+            let footer = content["schema"][1]["schema"].as_array().unwrap();
+            assert_eq!(footer.len(), 2);
+            assert_eq!(footer[0]["key"], "footer.submit");
+            assert_eq!(footer[0]["props"]["submit"], true);
+            assert_eq!(footer[1]["key"], "footer.cancel");
+            assert_eq!(footer[1]["props"]["close"], true);
             if let Some(name) = case["concurrent"].as_str() {
                 Project::find_or_fail(1).await?.update().name(name).await?;
             }

@@ -292,23 +292,35 @@ func (s *Section) GetKey() string {
 // componentBase gives the page the section's settings with the key GetKey returns.
 func (s *Section) componentBase() *componentSettings {
 	settings := s.ComponentBase.componentBase()
-	heading, isFixed := s.heading.Value()
-	if settings.key != "" || !isFixed || !s.needsKey(settings) {
+	if settings.key != "" || !s.needsKey(settings) {
 		return settings
 	}
 
-	slug := str.Slug(str.ASCII(heading))
-	if slug == "" {
+	key := settings.headingKey(s.heading, "section")
+	if key == "" {
 		return settings
 	}
 
 	inferred := *settings
-	inferred.key = slug + "::section"
-	if settings.statePath != "" {
-		inferred.key = slug + "::" + settings.statePath + "::section"
-	}
+	inferred.key = key
 
 	return &inferred
+}
+
+func (c *componentSettings) headingKey(heading Prop[string], kind string) string {
+	text, isFixed := heading.Value()
+	if !isFixed {
+		return ""
+	}
+	slug := str.Slug(str.ASCII(text))
+	if slug == "" {
+		return ""
+	}
+	if c.statePath != "" {
+		return slug + "::" + c.statePath + "::" + kind
+	}
+
+	return slug + "::" + kind
 }
 
 // needsKey reports whether the section uses a key to address itself or its

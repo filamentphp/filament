@@ -18,6 +18,7 @@ use Filament\Infolists\Concerns\CanAggregateRelatedModels;
 use Filament\Infolists\Concerns\HasColor;
 use Filament\Infolists\Concerns\HasEntryList;
 use Filament\Infolists\Concerns\HasIcon;
+use Filament\Localization;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Concerns\HasTextSize;
 use Filament\TextSize;
@@ -572,12 +573,12 @@ class TextEntry extends Entry
         // The copy message is only needed while copying can be on, and a blank one shows the default.
         if ($isCopyable || ($this->isCopyable instanceof Expression)) {
             $copyMessage = $this->evaluateText(
-                ($this->copyMessage instanceof Expression) ? $this->copyMessage->orIfBlank('Copied') : $this->copyMessage,
+                ($this->copyMessage instanceof Expression) ? $this->copyMessage->orIfBlank(Localization::get('filament::components/copyable.messages.copied')) : $this->copyMessage,
                 $context,
                 'copyMessage',
                 $parameters,
             );
-            $copyMessage = filled($copyMessage) ? $copyMessage : 'Copied';
+            $copyMessage = filled($copyMessage) ? $copyMessage : Localization::get('filament::components/copyable.messages.copied');
         }
 
         $props = [

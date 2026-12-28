@@ -49,6 +49,7 @@ use Filament\Panel;
 use Filament\Resources\Attribute;
 use Filament\Resources\DataSource;
 use Filament\Resources\Filters\SelectFilter;
+use Filament\Resources\Pages\CreateRecord;
 use Filament\Resources\Pages\ListRecords;
 use Filament\Resources\Pages\ListTab;
 use Filament\Resources\Record;
@@ -145,6 +146,7 @@ class FilamentServiceProvider extends ServiceProvider
             ->attributes([Attribute::make('name')]);
 
         $projects = Resource::make(Project::class)
+            ->authorizeCreateUsing(static fn (User $user): bool => $user->is_admin)
             ->attributes(ProjectAttribute::class)
             ->recordTitleAttribute('name')
             ->relationships(['brief'])
@@ -161,6 +163,7 @@ class FilamentServiceProvider extends ServiceProvider
             ->actions([
                 CreateAction::make()
                     ->mutateDataUsing(static fn (array $data, User $user): array => [...$data, 'owner' => (string) $user->id])
+                    ->successRedirectUrl(static fn (Project $record, #[RouteParameter] Organization $tenant): string => route('filament.workspace.pages.projects', ['tenant' => $tenant->slug, 'project' => $record->getKey()]))
                     ->preserveFormDataWhenCreatingAnother(['brief.summary']),
             ]);
 
@@ -190,11 +193,12 @@ class FilamentServiceProvider extends ServiceProvider
                                 'unbriefed' => ListTab::make('Without brief')->modifyQueryUsing(static fn (Builder $query) => $query->whereDoesntHave('brief'))->badge(),
                             ])
                             ->headerActions([
-                                $projects->getAction('create')->successRedirectUrl(static fn (): string => $projects->getUrl()),
+                                $projects->getAction('create'),
                                 Action::make('openEditor')->label('Open project editor')
                                     ->color('gray')
                                     ->url(static fn (#[RouteParameter] Organization $tenant): string => route('filament.workspace.pages.projects', ['tenant' => $tenant->slug])),
                             ]),
+                        'create' => CreateRecord::route('/create'),
                     ]),
                 $templates,
             ])

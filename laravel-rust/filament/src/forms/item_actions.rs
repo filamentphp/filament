@@ -68,17 +68,17 @@ impl RepeaterAction {
     /// The button's default label, except the add button's, which follows the repeater's.
     pub(super) fn label(self) -> &'static str {
         match self {
-            Self::Add => "Add",
-            Self::CollapseAll => "Collapse all",
-            Self::ExpandAll => "Expand all",
-            Self::Reorder => "Move",
-            Self::MoveUp => "Move up",
-            Self::MoveDown => "Move down",
-            Self::Clone => "Clone",
-            Self::Delete => "Delete",
-            Self::Collapse => "Collapse",
-            Self::Expand => "Expand",
-            Self::AddBetween => "Insert between",
+            Self::Add => "filament-forms::components.repeater.actions.add.default_label",
+            Self::CollapseAll => "filament-forms::components.repeater.actions.collapse_all.label",
+            Self::ExpandAll => "filament-forms::components.repeater.actions.expand_all.label",
+            Self::Reorder => "filament-forms::components.repeater.actions.reorder.label",
+            Self::MoveUp => "filament-forms::components.repeater.actions.move_up.label",
+            Self::MoveDown => "filament-forms::components.repeater.actions.move_down.label",
+            Self::Clone => "filament-forms::components.repeater.actions.clone.label",
+            Self::Delete => "filament-forms::components.repeater.actions.delete.label",
+            Self::Collapse => "filament-forms::components.repeater.actions.collapse.label",
+            Self::Expand => "filament-forms::components.repeater.actions.expand.label",
+            Self::AddBetween => "filament-forms::components.repeater.actions.add_between.label",
         }
     }
 
@@ -695,7 +695,7 @@ impl Item {
 }
 
 fn changed_item(context: &Context) -> laravel::Error {
-    InvalidArguments("The item has changed. Open the confirmation again.").error(context)
+    InvalidArguments("filament-forms::validation.items.stale_confirmation").error(context)
 }
 
 fn copy_item(context: &Context, path: &str, item: &str, mut copy: Value) -> Value {

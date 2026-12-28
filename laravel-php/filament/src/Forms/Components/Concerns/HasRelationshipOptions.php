@@ -8,6 +8,7 @@ use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\SelectOption;
 use Filament\Forms\SelectOptionPage;
+use Filament\Localization;
 use Filament\Persistence\Association;
 use Filament\Persistence\ModelPersistence;
 use Illuminate\Auth\Access\Response;
@@ -343,6 +344,7 @@ trait HasRelationshipOptions
         }
 
         $bounded = $query->getQuery()->limit !== null || $query->getQuery()->offset !== null;
+
         if (! $forLookup || $bounded) {
             if ($query->getQuery()->orders === null && ($title = $this->getRelationshipTitleAttribute($context)) !== null) {
                 $query->orderBy($query->qualifyColumn($title));
@@ -353,6 +355,7 @@ trait HasRelationshipOptions
         // Page, search and look up keys within the same ordered window. MySQL requires a derived table for a limited subquery in `IN`.
         if ($bounded) {
             $window = (clone $query)->toBase();
+
             if ($window->columns === null) {
                 $window->select($key);
             }
@@ -519,7 +522,7 @@ trait HasRelationshipOptions
 
     public function getAuthorizedOptionKeys(Context $context, BelongsTo | BelongsToMany $relationship, mixed $value, string $path): array
     {
-        $invalid = static fn (): ValidationException => ValidationException::withMessages([$path => 'The selected option is invalid.']);
+        $invalid = static fn (): ValidationException => ValidationException::withMessages([$path => Localization::get('filament-forms::validation.select.invalid_option')]);
         $multiple = $this->isMultiple($context);
 
         if ($value === null || ($multiple && $value === [])) {

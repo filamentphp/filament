@@ -9,6 +9,7 @@ use Filament\Actions\ApprovalConflict;
 use Filament\Actions\ApprovalRequest;
 use Filament\Actions\StaleRecord;
 use Filament\Context;
+use Filament\Localization;
 use Filament\Resources\Api;
 use Filament\Resources\Resource;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -17,6 +18,7 @@ use Illuminate\Auth\AuthenticationException;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Auth;
 use LogicException;
+use stdClass;
 use Throwable;
 
 trait HasActionReceipts
@@ -101,6 +103,11 @@ trait HasActionReceipts
             abort(404);
         }
 
+        // An approval or receipt keeps only the key, so check the row's identity first.
+        if ($context->getResolvedComponent()?->isRecordAction()) {
+            $this->resolveHandlerRecord(null, $context);
+        }
+
         return $key;
     }
 
@@ -159,9 +166,9 @@ trait HasActionReceipts
         $approval = $this->getApproval();
 
         if ($approval !== null && $approvalId === null) {
-            throw_unless($approval->canRunDirectly($record, $key), ApprovalConflict::class, 'Request approval before running this action.');
+            throw_unless($approval->canRunDirectly($record, $key), ApprovalConflict::class, Localization::get('filament-actions::approval.errors.required'));
         } elseif ($approval !== null) {
-            throw_if($approval->isAppliedByReviewer(), ApprovalConflict::class, 'Review and apply these changes together.');
+            throw_if($approval->isAppliedByReviewer(), ApprovalConflict::class, Localization::get('filament-actions::approval.errors.review_and_apply'));
             // The round keeps the record version the requester saw, so callers don't have to repeat it.
             $readIdentifier ??= $approval->rounds()->snapshot($approvalId)['readIdentifier'];
             $approval->rounds()->check($approvalId, $approval->snapshot($key, $mapped ?? $data, $readIdentifier), record: $record);
@@ -170,7 +177,7 @@ trait HasActionReceipts
 
             // A used approval can only replay an existing attempt.
             if ($approval->rounds()->get($approvalId)->outcome !== null && rescue(static fn (): array => $receipts->find($identity['scope'], $requestId), report: false) === null) {
-                throw new ApprovalConflict('This approval is no longer available.');
+                throw new ApprovalConflict(Localization::get('filament-actions::approval.errors.unavailable'));
             }
         } else {
             abort_if($approvalId !== null, 409);
@@ -220,7 +227,7 @@ trait HasActionReceipts
     }
 
     /** @internal */
-    public function resolveResult(string $requestId, ?Api $api): ActionReceipt
+    public function resolveResult(string $requestId, ?Api $api, ?Context $row = null): ActionReceipt
     {
         $resource = $this->receiptResource();
         $identity = $this->receiptIdentity($resource);
@@ -228,11 +235,19 @@ trait HasActionReceipts
         abort_unless($stored['action'] === $identity['action'] && $stored['resource'] === $identity['resource'], 404);
         $key = $stored['target'];
 
-        if (! is_string($key) && $key !== null) {
+        $table = $row->wireRequest->table ?? null;
+
+        if ((! is_string($key) && $key !== null) || ($row !== null && (! $table instanceof stdClass || $key !== ($table->key ?? null)))) {
             abort(404);
         }
 
         $record = $this->authorizeReceipt($resource, $key, $requestId, null);
+
+        if ($row !== null) {
+            $subject = $row->getSubject();
+            // A deleted row can recover its outcome only when both lookups agree it is gone.
+            abort_unless($subject instanceof Model ? $subject->is($record) : $subject === null && $record === null, 404);
+        }
 
         $approval = $this->getApproval();
 

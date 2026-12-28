@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
+	"go.laravel.com/auth"
 	"go.laravel.com/rate"
 )
 
@@ -364,6 +365,11 @@ func (a *ActionBase[Self]) SuccessRedirectURL[V textSetting](url V) Self {
 	return a.self
 }
 
+// WithoutSuccessRedirectURL disables navigation even when the page supplies a default.
+func (a *ActionBase[Self]) WithoutSuccessRedirectURL() Self {
+	return a.SuccessRedirectURL("")
+}
+
 // FailureRedirectURL navigates to a trusted URL after a failure other than invalid input.
 func (a *ActionBase[Self]) FailureRedirectURL[V textSetting](url V) Self {
 	a.options.set("failureRedirectUrl", MapProp(NewProp[string](url), wire.TextOrNull))
@@ -687,6 +693,10 @@ func (a *ActionBase[Self]) hasOperation() bool {
 func (a *ActionBase[Self]) formToRefresh() any { return a.refreshForm }
 
 func (a *ActionBase[Self]) opensModal() bool {
+	if a.create != nil && (a.url.dynamic() || a.url.value != "") {
+		return false
+	}
+
 	return a.actionSchema != nil || a.surfaces["modal"] != nil || (a.requiresConfirmation != nil && (a.requiresConfirmation.dynamic() || a.requiresConfirmation.value))
 }
 
@@ -701,13 +711,18 @@ func (a *ActionBase[Self]) pageSubject() *Subject {
 }
 
 func (a *ActionBase[Self]) authorizer() func(*Context) error {
-	if a.resourceAction == nil {
+	if a.resourceAction == nil && a.recordBinding == nil {
 		return a.authorize
 	}
 
 	return func(ctx *Context) error {
-		if err := a.resourceAction.authorize(ctx); err != nil {
-			return err
+		if a.recordBinding != nil && ctx.subject != nil && ctx.subject.explicitConnection {
+			return auth.DenyAsNotFound()
+		}
+		if a.resourceAction != nil {
+			if err := a.resourceAction.authorize(ctx); err != nil {
+				return err
+			}
 		}
 		if a.authorize != nil {
 			return a.authorize(ctx)

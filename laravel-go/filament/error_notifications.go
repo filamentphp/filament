@@ -4,6 +4,7 @@ import (
 	"context"
 	"strconv"
 
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"go.laravel.com/config"
 )
 
@@ -138,8 +139,8 @@ func errorNotificationProps(ctx context.Context, panel, page *errorNotifications
 	}
 
 	notifications := map[string]errorNotification{
-		"419": {Title: "This page has expired", Body: "Reload the page to continue."},
-		"":    {Title: "Error while loading page", Body: "There was an error while attempting to load this page. Please try again later."},
+		"419": {Title: localization.Get(ctx, "filament-panels::error-notifications.page_expired.title"), Body: localization.Get(ctx, "filament-panels::error-notifications.page_expired.body")},
+		"":    {Title: localization.Get(ctx, "filament-panels::error-notifications.title"), Body: localization.Get(ctx, "filament-panels::error-notifications.body")},
 	}
 	for _, entries := range []map[string]errorNotificationEntry{panel.entries, page.entries} {
 		for key, entry := range entries {

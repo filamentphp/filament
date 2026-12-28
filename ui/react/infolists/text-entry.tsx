@@ -7,6 +7,7 @@ import { useComponentColor } from '../colors'
 import { Icon } from '../icon'
 import { sanitizeRichContent } from '../rich-content'
 import { textColors, textSizeClass } from '../text'
+import { useTranslations } from '../translations'
 import {
     EntryLayout,
     EntryPlaceholder,
@@ -47,6 +48,7 @@ export function TextEntry({
     moreListItemsCount,
     ...layout
 }: TextEntryComponentProps) {
+    const t = useTranslations()
     const [isExpanded, setExpanded] = useState(false)
     const { prefixActions, suffixActions, action, ...slots } =
         layout.slots ?? {}
@@ -145,8 +147,15 @@ export function TextEntry({
         moreListItemsCount ?? (hasLineBreaks ? 0 : values.length - shown.length)
     const moreListItems = hiddenCount ? (
         <div className="fi-in-text-list-limited-message">
-            {values.length > 0 && 'and '}
-            {hiddenCount} more
+            {values.length > 0
+                ? t(
+                      'filament-infolists::components.entries.text.more_list_items',
+                      { count: hiddenCount },
+                  )
+                : t(
+                      'filament-infolists::components.entries.text.remaining_list_items',
+                      { count: hiddenCount },
+                  )}
         </div>
     ) : null
     let value: ReactNode
@@ -201,8 +210,14 @@ export function TextEntry({
                                 onClick={() => setExpanded(!isExpanded)}
                             >
                                 {isExpanded
-                                    ? `Show ${values.length - limitList} less`
-                                    : `Show ${values.length - limitList} more`}
+                                    ? t(
+                                          'filament-infolists::components.entries.text.actions.collapse_list',
+                                          { count: values.length - limitList },
+                                      )
+                                    : t(
+                                          'filament-infolists::components.entries.text.actions.expand_list',
+                                          { count: values.length - limitList },
+                                      )}
                             </button>
                         </div>
                     )}
@@ -291,6 +306,7 @@ function TextEntryValue({
         | 'copyable'
         | 'copyMessage'
     >) {
+    const t = useTranslations()
     const reference = useComponentColor(badge ? null : color, textColors)
     const { copy, feedback } = useClipboard({
         disabled: !copyable,
@@ -350,7 +366,13 @@ function TextEntryValue({
                         ? () => void copy(copyableState ?? plain)
                         : undefined
                 }
-                copyLabel={copyable ? `Copy ${plain}` : undefined}
+                copyLabel={
+                    copyable
+                        ? t('filament::components/copyable.label', {
+                              label: plain,
+                          })
+                        : undefined
+                }
                 copyFeedback={feedback}
             />
             {copyable && (

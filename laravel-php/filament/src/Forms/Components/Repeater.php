@@ -10,12 +10,14 @@ use Filament\Expression;
 use Filament\Forms\Components\Concerns\HasItemActions;
 use Filament\Forms\Concerns\CanLimitItemCount;
 use Filament\Forms\Items;
+use Filament\Localization;
 use Filament\Persistence\ModelPersistence;
 use Filament\Schema;
 use Filament\Schemas\Columns;
 use Filament\Schemas\Concerns\HasTable;
 use Filament\Schemas\Slot;
 use Filament\Schemas\TableColumn;
+use Illuminate\Support\Str;
 use LogicException;
 
 class Repeater extends Field
@@ -36,19 +38,6 @@ class Repeater extends Field
     protected const array ITEM_METHODS = ['add', 'delete', 'clone', 'reorder'];
 
     protected const bool KEEPS_ITEM = false;
-
-    protected const array ACTION_LABELS = [
-        'addBetween' => 'Insert between',
-        'clone' => 'Clone',
-        'delete' => 'Delete',
-        'reorder' => 'Move',
-        'moveUp' => 'Move up',
-        'moveDown' => 'Move down',
-        'collapse' => 'Collapse',
-        'expand' => 'Expand',
-        'collapseAll' => 'Collapse all',
-        'expandAll' => 'Expand all',
-    ];
 
     protected bool $hasRecordIdentity = false;
 
@@ -221,8 +210,8 @@ class Repeater extends Field
     {
         return match ($operation) {
             'add' => $this->getScopedLabel($scope, $this->addActionLabel, $this->getDefaultAddActionLabel($scope)),
-            'addBetween' => $this->getScopedLabel($scope, $this->addBetweenActionLabel, self::ACTION_LABELS['addBetween']),
-            default => self::ACTION_LABELS[$operation],
+            'addBetween' => $this->getScopedLabel($scope, $this->addBetweenActionLabel, Localization::get('filament-forms::components.repeater.actions.add_between.label')),
+            default => Localization::get('filament-forms::components.repeater.actions.' . Str::snake($operation) . '.label'),
         };
     }
 
@@ -565,7 +554,7 @@ class Repeater extends Field
             'reorderableWithDragAndDrop' => $this->evaluateBoolean($this->isReorderableWithDragAndDrop, $context, 'reorderableWithDragAndDrop'),
             'reorderableWithButtons' => $this->evaluateBoolean($this->isReorderableWithButtons, $context, 'reorderableWithButtons'),
             'addBetween' => $this->evaluateBoolean($this->canAddBetween, $context, 'addBetween'),
-            'addBetweenActionLabel' => $this->getLabelProp($context, 'addBetweenActionLabel', $this->addBetweenActionLabel, self::ACTION_LABELS['addBetween']),
+            'addBetweenActionLabel' => $this->getLabelProp($context, 'addBetweenActionLabel', $this->addBetweenActionLabel, Localization::get('filament-forms::components.repeater.actions.add_between.label')),
             'addActionAlignment' => Alignment::resolve($this->addActionAlignment, $context, 'addActionAlignment', $this),
             'collapsible' => $this->evaluateBoolean($this->isCollapsible ?? false, $context, 'collapsible'),
             'collapsed' => $this->evaluateBoolean($this->isCollapsed, $context, 'collapsed'),
@@ -604,7 +593,7 @@ class Repeater extends Field
 
     protected function getDefaultAddActionLabel(Context $context): string
     {
-        return 'Add to ' . static::lcfirstPreservingAcronyms($this->getLabel($context));
+        return Localization::get('filament-forms::components.repeater.actions.add.label', ['label' => static::lcfirstPreservingAcronyms($this->getLabel($context))]);
     }
 
     /** Reordering is allowed until `reorderable()` prevents it, except for a relationship without an `orderColumn()`. */

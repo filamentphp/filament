@@ -6,6 +6,16 @@ import { expect } from 'playwright/test'
 
 import { addTheme } from './fixtures/accessibility.mjs'
 
+export const refreshResponse = (request, render) => ({
+    result: request.arguments?.components
+        ? request.arguments.components.map((component) => ({
+              component,
+              status: 200,
+              result: render(component),
+          }))
+        : render(request.component),
+})
+
 export async function schemaPage(context, schema, respond, setup) {
     const dependencies = resolve('laravel-php/demo/node_modules')
     const bundle = await build({

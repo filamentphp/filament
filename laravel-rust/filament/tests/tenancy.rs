@@ -3,13 +3,15 @@
 
 mod common;
 
-use std::future::ready;
+use std::future::{poll_fn, ready};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::task::Poll;
 
 use filament::actions::{
-    Action, ActionFailed, Approval, ApprovalContext, ApprovalRounds, Approvals, BulkAction,
-    DeleteAction, StaleRecord,
+    Action, ActionFailed, ActionReceipt, ActionReceipts, Approval, ApprovalContext, ApprovalRounds,
+    Approvals, BulkAction, CreateAction, DeleteAction, EditAction, ResultContext, StaleRecord,
 };
 use filament::forms::{FileUpload, Form, Repeater, Select, TextInput};
 use filament::history::Tracking;
@@ -18,7 +20,7 @@ use filament::persistence::{ModelPersistence, Operation};
 use filament::query_builder::{Operator, TextConstraint};
 use filament::realtime;
 use filament::resources::filters::{Filter, QueryBuilder};
-use filament::resources::pages::{ListRecords, ListTab};
+use filament::resources::pages::{CreateRecord, ListRecords, ListTab};
 use filament::resources::{Attribute, Record, RecordList, Resource};
 use filament::schemas::{Method, Section, Text, Timeline};
 use filament::tables::{PaginationMode, Table, TextColumn};
@@ -36,6 +38,7 @@ use laravel::model::{
 use laravel::testing::prelude::*;
 use laravel::{OrAbort, auth, broadcast, storage};
 use serde_json::Value;
+use tokio::sync::Notify;
 
 use common::Submission;
 
@@ -59,6 +62,8 @@ struct Project {
     organization_id: Option<u64>,
     sponsor_id: Option<u64>,
     name: String,
+    #[default]
+    status: String,
     #[belongs_to]
     organization: BelongsTo<Option<Organization>>,
     #[belongs_to]
@@ -116,6 +121,8 @@ impl Hooks for Report {
 struct User {
     id: u64,
     memberships: Vec<u64>,
+    can_view_projects: bool,
+    can_create_projects: bool,
     revoked: Option<u64>,
     preferred: Option<u64>,
     password: Option<PasswordHash>,
@@ -151,6 +158,8 @@ fn member() -> User {
     User {
         id: 7,
         memberships: vec![1, 2],
+        can_view_projects: true,
+        can_create_projects: true,
         revoked: None,
         preferred: None,
         password: None,
@@ -1139,6 +1148,545 @@ async fn resource_pages_authorize_navigation_visits_and_methods_and_scope_the_de
     Ok(())
 }
 
+fn create_page_app(projects: Resource<Project, User>) -> Application {
+    common::without_test_transaction([])
+        .with_env("DATABASE_URL", "sqlite::memory:")
+        .with_providers(|providers| {
+            providers.add(panel().resources([projects]).pages([]));
+        })
+        .with_migrations(migrations())
+        .create()
+}
+
+async fn seed_create_page() -> laravel::Result<()> {
+    db::migrate().await?;
+    seed().await?;
+    db::default_connection()?
+        .transaction(ActionReceipts::migrate)
+        .await
+}
+
+#[laravel::test]
+async fn create_pages_save_once_per_submission_and_recheck_tenant_access() -> laravel::Result<()> {
+    let cases: Value = serde_json::from_str(include_str!("../../../conformance/create-page.json"))?;
+    let create = CreateAction::new()
+        .before(|context| async move {
+            if context.get("name") == "Paused" {
+                return Err(context.halt_with_message("Check your plan."));
+            }
+            Ok(())
+        })
+        .after(|context, project: Project| async move {
+            if project.name == "Rollback" {
+                context.failure("Choose another name.")?;
+            } else if project.name == "Rejected" {
+                return Err(ActionFailed.into());
+            }
+            Ok(())
+        })
+        .success_notification_title(|context: Context| async move {
+            Ok(format!(
+                "Created {}",
+                context.subject::<Project>()?.unwrap().name
+            ))
+        })
+        .preserve_form_data_when_creating_another([Project::status]);
+    let projects = Resource::<_, User>::new(Project::query)
+        .authorize_create_using(|user: &User| user.can_create_projects)
+        .form([
+            TextInput::new(Project::name).required(true),
+            TextInput::new(Project::status).default("draft"),
+        ])
+        .actions([&create]);
+    let index = ListRecords::route("/")
+        .content([Text::new("Projects")])
+        .header_actions([projects.action("create")?]);
+    let page = CreateRecord::route("/new").header_actions([
+        Action::new("help").action(Method::new(|_, _: Value| async { Ok("Help") }))
+    ]);
+    let app = create_page_app(projects.pages([("index", index), ("create", page)]));
+    app.scope(async || {
+        seed_create_page().await?;
+        for visit in cases["visits"].as_array().unwrap() {
+            check_create_page(&app, &cases, visit).await?;
+        }
+        assert_eq!(Project::query().count().await?, 4);
+        Ok(())
+    })
+    .await
+}
+
+async fn open_create_page(
+    app: &Application,
+    cases: &Value,
+    visit: &Value,
+) -> laravel::Result<String> {
+    let list = visit["list"].as_str().unwrap();
+    let create = visit["create"].as_str().unwrap();
+    let index = app
+        .get(list)
+        .acting_as(&member())
+        .await
+        .assert_ok()
+        .assert_inertia();
+    let link = index.prop("page.headerActions.0").unwrap();
+    assert_eq!(link["props"]["label"], cases["link"]);
+    assert!(link.get("surfaces").is_none());
+    assert_eq!(
+        url::Url::parse(link["props"]["url"].as_str().unwrap())?.path(),
+        create
+    );
+    let page = app
+        .get(create)
+        .acting_as(&member())
+        .await
+        .assert_ok()
+        .assert_inertia();
+    page.equals("page.title", &cases["title"])
+        .equals("page.schema.0.props.requiresRequestId", true)
+        .equals("page.schema.0.props.state.status", "draft")
+        .equals("page.schema.0.props.submitActionLabel", "Create")
+        .equals(
+            "page.schema.0.schema.2.schema.0.props.label",
+            "Create & create another",
+        )
+        .equals("page.schema.0.schema.2.schema.1.props.label", "Cancel");
+    let cancel = page
+        .prop("page.schema.0.schema.2.schema.1.props.url")
+        .unwrap();
+    assert_eq!(url::Url::parse(cancel.as_str().unwrap())?.path(), list);
+    Ok(page
+        .prop("page.methodsUrl")
+        .unwrap()
+        .as_str()
+        .unwrap()
+        .to_owned())
+}
+
+async fn check_create_page(app: &Application, cases: &Value, visit: &Value) -> laravel::Result<()> {
+    let status = |key: &str| u16::try_from(cases[key].as_u64().unwrap()).unwrap();
+    let url = open_create_page(app, cases, visit).await?;
+    let post = |request| app.post(&url).acting_as(&member()).json(request);
+    let mut request = common::call(
+        "create",
+        "submit",
+        json!({}),
+        json!({"name":"Atlas","status":"active","organization_id":3}),
+    );
+    post(request.clone())
+        .await
+        .assert_status(status("missingRequestId"));
+    request["arguments"] = json!({"requestId":"first","approvalId":"stale"});
+    post(request.clone())
+        .await
+        .assert_status(status("unexpectedApproval"));
+    request["arguments"] = json!({"requestId":"rollback"});
+    request["state"]["name"] = json!("Rollback");
+    post(request.clone())
+        .await
+        .assert_ok()
+        .assert_json_path("outcome", "failure")
+        .assert_json_path("message", "Choose another name.");
+    request["arguments"] = json!({"requestId":"rejected"});
+    request["state"]["name"] = json!("Rejected");
+    for _ in 0..2 {
+        post(request.clone())
+            .await
+            .assert_ok()
+            .assert_json_path("outcome", "failure");
+    }
+    for case in cases["submissions"].as_array().unwrap() {
+        let another = case["another"] == true;
+        request["arguments"] = json!({"requestId":case["requestId"],"another":another});
+        request["state"]["name"] = case["name"].clone();
+        let body = post(request.clone()).await.assert_ok().json();
+        match case["outcome"].as_str().unwrap() {
+            "validation" => assert!(body["errors"]["name"].is_string()),
+            "halt" => {
+                assert_eq!(body["outcome"], "halt");
+                assert_eq!(body["message"], case["message"]);
+            }
+            "replay" => {
+                assert!(body.get("notifications").is_none());
+                assert!(body.get("actionSuccess").is_none());
+                assert!(body.get("outcome").is_none());
+                assert_eq!(body["submitted"]["state"]["status"], "draft");
+                assert!(body["submitted"]["schema"].is_array());
+            }
+            "success" => assert_create_success(app, visit, case, &body).await?,
+            _ => panic!("unexpected case {case}"),
+        }
+        let count = Project::query()
+            .filter(Project::organization_id.eq(visit["tenant"].as_u64().unwrap()))
+            .count()
+            .await?;
+        assert_eq!(json!(count), case["count"]);
+    }
+    let mut changed = request.clone();
+    changed["arguments"]["source"] = json!("other");
+    post(changed).await.assert_status(status("changedInput"));
+    request["state"]["name"] = json!("Changed");
+    post(request.clone())
+        .await
+        .assert_status(status("changedInput"));
+    // Keep the signed method URL's viewer, but revoke their permission.
+    let blocked = User {
+        can_create_projects: false,
+        ..member()
+    };
+    app.get(visit["list"].as_str().unwrap())
+        .acting_as(&blocked)
+        .await
+        .assert_ok()
+        .assert_dont_see(cases["link"].as_str().unwrap());
+    app.get(visit["create"].as_str().unwrap())
+        .acting_as(&blocked)
+        .await
+        .assert_status(status("denied"));
+    for request in [
+        request,
+        common::call("headerActions.help", "action", json!({}), json!({})),
+    ] {
+        app.post(&url)
+            .acting_as(&blocked)
+            .json(request)
+            .await
+            .assert_status(status("denied"));
+    }
+    Ok(())
+}
+
+async fn assert_create_success(
+    app: &Application,
+    visit: &Value,
+    case: &Value,
+    body: &Value,
+) -> laravel::Result<()> {
+    app.assert_database_has(
+        "projects",
+        json!({"name":case["name"],"organization_id":visit["tenant"],"status":"active"}),
+    )
+    .await;
+    assert_eq!(
+        body["notifications"][0]["title"], case["notification"],
+        "{body}"
+    );
+    let success = &body["actionSuccess"];
+    if case["another"] == true {
+        assert_eq!(body["submitted"]["state"]["status"], "draft");
+        assert_eq!(success["preserve"], json!({"status":"active"}));
+        assert!(success.get("redirectUrl").is_none());
+    } else {
+        assert_eq!(
+            url::Url::parse(success["redirectUrl"].as_str().unwrap())?.path(),
+            visit["list"].as_str().unwrap()
+        );
+        assert!(success.get("preserve").is_none());
+    }
+    Ok(())
+}
+
+#[laravel::test]
+async fn create_page_replays_skip_field_transforms_and_respect_disabled_redirects()
+-> laravel::Result<()> {
+    let transforms = Arc::new(AtomicUsize::new(0));
+    let count = Arc::clone(&transforms);
+    let create = CreateAction::new()
+        .without_success_redirect_url()
+        .after_form_filled(|context| async move {
+            assert!(context.subject::<Project>()?.is_none());
+            context.set("name", "Untitled");
+            Ok(())
+        });
+    let projects = Resource::new(Project::query)
+        .form(
+            [TextInput::new(Project::name).submit_using(move |_, value| {
+                count.fetch_add(1, Ordering::SeqCst);
+                async move { Ok(value) }
+            })],
+        )
+        .actions([&create]);
+    let form = projects.get_form_content_component();
+    let projects = projects.slug("work").pages([
+        (
+            "index",
+            ListRecords::route("/").content([Text::new("Projects")]),
+        ),
+        (
+            "create",
+            CreateRecord::route("/create").content((Text::new("Projects"), form)),
+        ),
+    ]);
+    let app = create_page_app(projects);
+    app.scope(async || {
+        seed_create_page().await?;
+        let page = app
+            .get("/app/north/work/create")
+            .acting_as(&member())
+            .await
+            .assert_ok()
+            .assert_inertia();
+        let cancel = page
+            .prop("page.schema.1.schema.1.schema.1.props.url")
+            .unwrap();
+        assert_eq!(
+            url::Url::parse(cancel.as_str().unwrap())?.path(),
+            "/app/north/work"
+        );
+        let url = page.prop("page.methodsUrl").unwrap().as_str().unwrap();
+        let send = |id: &str, another| {
+            app.post(url).acting_as(&member()).json(common::call(
+                "create",
+                "submit",
+                json!({"requestId":id,"another":another}),
+                json!({"name":"Atlas"}),
+            ))
+        };
+        send("first", true)
+            .await
+            .assert_ok()
+            .assert_json_path("submitted.state.name", "Untitled");
+        send("first", true)
+            .await
+            .assert_ok()
+            .assert_json_missing_path("actionSuccess");
+        send("first", false).await.assert_status(409);
+        send("second", false)
+            .await
+            .assert_ok()
+            .assert_json_path("actionSuccess", json!({}));
+        assert_eq!(transforms.load(Ordering::SeqCst), 2);
+        app.assert_database_count("projects", 2).await;
+        Ok(())
+    })
+    .await
+}
+
+#[laravel::test]
+async fn concurrent_create_page_requests_run_the_registered_insert_once_without_an_index()
+-> laravel::Result<()> {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let started = Arc::clone(&calls);
+    let resume = Arc::new(Notify::new());
+    let gate = Arc::clone(&resume);
+    let create = CreateAction::<Project>::new()
+        .create_another(false)
+        .after_form_validated(move |_| {
+            assert_eq!(started.fetch_add(1, Ordering::SeqCst), 0);
+            let gate = Arc::clone(&gate);
+            async move {
+                gate.notified().await;
+                Ok(())
+            }
+        })
+        .using(|_, builder| async move {
+            assert!(db::in_transaction()?);
+            assert!(ActionReceipt::receipt_id().is_some());
+            builder.set(Project::status, "custom").await
+        });
+    let projects = Resource::new(Project::query)
+        .form([TextInput::new(Project::name)])
+        .actions([&create])
+        .pages([("create", CreateRecord::route("/create"))]);
+    let app = create_page_app(projects);
+    app.scope(async || {
+        seed_create_page().await?;
+        let path = "/app/north/projects/create";
+        let page = app
+            .get(path)
+            .acting_as(&member())
+            .await
+            .assert_ok()
+            .assert_dont_see("Create & create another")
+            .assert_dont_see("Cancel")
+            .assert_inertia();
+        let url = page.prop("page.methodsUrl").unwrap().as_str().unwrap();
+        let send = async || {
+            app.post(url)
+                .acting_as(&member())
+                .json(common::call(
+                    "create",
+                    "submit",
+                    json!({"requestId":"one"}),
+                    json!({"name":"Atlas"}),
+                ))
+                .await
+        };
+        let mut first = Box::pin(send());
+        poll_fn(|context| {
+            assert!(first.as_mut().poll(context).is_pending());
+            if calls.load(Ordering::SeqCst) == 1 {
+                Poll::Ready(())
+            } else {
+                Poll::Pending
+            }
+        })
+        .await;
+        send()
+            .await
+            .assert_ok()
+            .assert_json_path("outcome", "unknown");
+        resume.notify_one();
+        first
+            .await
+            .assert_ok()
+            .assert_json_path("notifications.0.title", "Created")
+            .assert_json_missing_path("actionSuccess.redirectUrl");
+        send()
+            .await
+            .assert_ok()
+            .assert_json_missing_path("notifications");
+        app.assert_database_count("projects", 1).await;
+        app.assert_database_has("projects", json!({"status":"custom", "organization_id":1}))
+            .await;
+        Ok(())
+    })
+    .await
+}
+
+#[laravel::test]
+async fn create_page_forms_reject_direct_submission() {
+    let projects = Resource::<_, User>::new(Project::query)
+        .form([TextInput::new(Project::name)])
+        .actions([&CreateAction::new()]);
+    let form = projects.get_form_content_component().submit_directly(true);
+    let app = create_page_app(
+        projects.pages([("create", CreateRecord::route("/create").content([form]))]),
+    );
+    let error = app.boot().await.unwrap_err().to_string();
+    assert!(error.contains("submit_directly"), "{error}");
+}
+
+#[laravel::test]
+async fn create_pages_reject_edit_actions_registered_as_create() -> laravel::Result<()> {
+    for edit in [
+        EditAction::<Project>::new().key("create"),
+        EditAction::<Project>::new()
+            .key("create")
+            .using(|_, _, _| async { panic!("an edit cannot create a record") }),
+    ] {
+        let projects = Resource::<_, User>::new(Project::query)
+            .form([TextInput::new(Project::name)])
+            .actions([&edit]);
+        let error = catch_unwind(AssertUnwindSafe(|| projects.get_form_content_component()))
+            .expect_err("an edit cannot supply the create page form");
+        let message = error
+            .downcast_ref::<String>()
+            .map(String::as_str)
+            .or_else(|| error.downcast_ref::<&str>().copied());
+        assert_eq!(
+            message,
+            Some("register CreateAction::new() on the resource to use a create page")
+        );
+        let edit = projects.action("create")?.subject(
+            Subject::of::<Project>().resolve_using(|_| async { Project::find_or_fail(11).await }),
+        );
+        let projects = projects.pages([
+            (
+                "index",
+                ListRecords::route("/")
+                    .content([Text::new("Projects")])
+                    .header_actions([edit]),
+            ),
+            (
+                "create",
+                CreateRecord::route("/new").content([Text::new("Create project")]),
+            ),
+        ]);
+        let app = app([panel().resources([projects]).pages([])]);
+        app.scope(seed_projects).await?;
+        let page = app
+            .get("/app/north/projects")
+            .acting_as(&member())
+            .await
+            .assert_ok()
+            .assert_inertia();
+        let action = page.prop("page.headerActions.0").unwrap();
+        assert_eq!(action["props"]["label"], "Edit");
+        assert!(action["props"]["url"].is_null());
+        assert!(action["surfaces"].get("modal").is_some());
+    }
+    Ok(())
+}
+
+#[test]
+#[should_panic(expected = "register create pages with pages() and an authenticated user")]
+fn custom_create_pages_cannot_use_extension_access() {
+    let _ = Resource::<_, User>::new(Project::query).pages_from_extension([(
+        "create",
+        CreateRecord::route("/new").content([Text::new("Projects")]),
+    )]);
+}
+
+#[laravel::test]
+async fn create_page_keeps_unconfirmed_writes_unknown_on_replay() -> laravel::Result<()> {
+    let create = CreateAction::<Project>::new()
+        .using(|_, _| async { Err(laravel::Error::msg("Lost contact with the project service")) });
+    let projects = Resource::new(Project::query)
+        .form([TextInput::new(Project::name)])
+        .actions([&create])
+        .pages([("create", CreateRecord::route("/create"))]);
+    let app = create_page_app(projects);
+    app.scope(async || {
+        seed_create_page().await?;
+        let url = methods_url(&app, "/app/north/projects/create").await;
+        for _ in 0..2 {
+            app.post(&url)
+                .acting_as(&member())
+                .json(common::call(
+                    "create",
+                    "submit",
+                    json!({"requestId":"unconfirmed"}),
+                    json!({"name":"Atlas"}),
+                ))
+                .await
+                .assert_ok()
+                .assert_json_path("outcome", "unknown");
+        }
+        Ok(())
+    })
+    .await
+}
+
+#[laravel::test]
+async fn custom_create_page_content_still_requires_both_resource_and_create_access()
+-> laravel::Result<()> {
+    let help = Action::new("help").action(Method::new(|_, _: Value| async { Ok("Help") }));
+    let projects = Resource::<_, User>::new(Project::query)
+        .authorize_resource_using(|user: &User| user.can_view_projects)
+        .authorize_create_using(|user: &User| user.can_create_projects)
+        .pages([("create", CreateRecord::route("/new").content([help]))]);
+    let app = app([panel().resources([projects]).pages([])]);
+    app.scope(seed).await?;
+    let path = "/app/north/projects/new";
+    let url = methods_url(&app, path).await;
+    let call = || common::call("help", "action", json!({}), json!({}));
+    app.post(&url)
+        .acting_as(&member())
+        .json(call())
+        .await
+        .assert_ok()
+        .assert_json_path("result", "Help");
+    for user in [
+        User {
+            can_view_projects: false,
+            ..member()
+        },
+        User {
+            can_create_projects: false,
+            ..member()
+        },
+    ] {
+        app.get(path).acting_as(&user).await.assert_forbidden();
+        app.post(&url)
+            .acting_as(&user)
+            .json(call())
+            .await
+            .assert_forbidden();
+    }
+    Ok(())
+}
+
 fn resource_page_tabs_app() -> Application {
     let resources = ["projects", "catalogue"].map(|slug| {
         Resource::<_, User>::new(Project::query)
@@ -1149,6 +1697,11 @@ fn resource_page_tabs_app() -> Application {
                 table
                     .columns([TextColumn::new(Project::sponsor_id).sortable(true)])
                     .record_url("/project")
+                    .record_actions([Action::new("inspect").action(Method::write(
+                        |context: Context, _: Value| async move {
+                            Ok(context.subject::<Project>()?.unwrap().id)
+                        },
+                    ))])
             })
             .lists([(
                 "latest",
@@ -1271,6 +1824,26 @@ async fn resource_page_tabs_scope_records_row_links_and_deferred_counts() -> lar
         .assert_json_path("result", "/project");
     open("12").await.assert_not_found();
     open("13").await.assert_not_found();
+    Ok(())
+}
+
+#[laravel::test]
+async fn record_actions_recheck_the_active_resource_tab() -> laravel::Result<()> {
+    let app = resource_page_tabs_app();
+    app.scope(seed_projects).await?;
+    let url = methods_url(&app, "/app/north/projects/filtered").await;
+    let inspect = |tab: &str| {
+        app.post(&url).acting_as(&member()).json(json!({
+            "component": common::record_action_component("projects:latest", "13", "inspect"),
+            "method": "action",
+            "table": {"component":"projects:latest", "key":"13", "tab":tab}
+        }))
+    };
+    inspect("recent")
+        .await
+        .assert_ok()
+        .assert_json_path("result", 13);
+    inspect("first-two").await.assert_not_found();
     Ok(())
 }
 
@@ -1497,29 +2070,26 @@ async fn delete_policies_precede_hooks_on_the_locked_record_for_direct_and_page_
     app.scope(async || {
         seed_projects().await?;
         assert_eq!(
-            delete
-                .run(&projects, &member(), 12)
+            Box::pin(delete.run(&projects, &member(), 12))
                 .await
                 .unwrap_err()
                 .status(),
             403
         );
         assert_eq!(
-            delete
-                .run(&projects, &User { id: 8, ..member() }, 11)
+            Box::pin(delete.run(&projects, &User { id: 8, ..member() }, 11))
                 .await
                 .unwrap_err()
                 .status(),
             403
         );
         assert!(
-            delete
-                .run_with_read_identifier(&projects, &member(), 11, "stale")
+            Box::pin(delete.run_with_read_identifier(&projects, &member(), 11, "stale"))
                 .await
                 .unwrap_err()
                 .is::<StaleRecord>()
         );
-        delete.run(&projects, &member(), 11).await?;
+        Box::pin(delete.run(&projects, &member(), 11)).await?;
         Project::find_or_fail(11).await?;
         Ok::<_, laravel::Error>(())
     })
@@ -2630,6 +3200,197 @@ async fn an_action_reads_the_original_project_through_the_panels_current_scope()
     .await
     .unwrap();
     post(&url).await.assert_not_found();
+}
+
+#[laravel::test]
+async fn record_actions_bind_scoped_query_models_and_registered_deletes() -> laravel::Result<()> {
+    let delete = DeleteAction::new();
+    let projects = Resource::<_, User>::new(Project::query)
+        .table(|table| table.columns([TextColumn::new(Project::name)]))
+        .authorize_delete_using(|_: &User, project: &Project| project.id != 13)
+        .actions([&delete]);
+    let table = projects
+        .get_table()
+        .record_actions([delete.for_subject(&projects)?])
+        .record_action("delete");
+    let inspect = Action::new("inspect").action(Method::new(|context, _: Value| async move {
+        let record = context.subject::<Project>()?.or_abort(404)?;
+        Ok((record.id, record.organization_id))
+    }));
+    let query = Table::new()
+        .key("query")
+        .query(Project::query().filter(Project::id.eq(12) | Project::id.eq(11)))
+        .columns([TextColumn::new(Project::name)])
+        .record_actions([inspect.clone()]);
+    let catalogue = Resource::<_, User>::new(Project::query)
+        .slug("catalogue")
+        .scope_to_tenant(false)
+        .table(|table| table.columns([TextColumn::new(Project::name)]));
+    let shared = catalogue.get_table().record_actions([inspect]);
+    let page = Page::new("projects").content((table, query, shared));
+    let app = app([panel().resources([projects, catalogue]).pages([page])]);
+    app.scope(seed_projects).await?;
+    let north = methods_url(&app, "/app/north/projects").await;
+    let south = methods_url(&app, "/app/south/projects").await;
+    let run = |url: &str, table: &str, key: &str, action: &str| {
+        app.post(url).acting_as(&member()).json(json!({
+            "component":common::record_action_component(table, key, action),
+            "method":"action", "table":{"component":table,"key":key},
+            "arguments":{"record":13}
+        }))
+    };
+    for (url, key, other, expected) in [
+        (&north, "11", "12", json!([11, 1])),
+        (&south, "12", "11", json!([12, 2])),
+    ] {
+        run(url, "query", key, "inspect")
+            .await
+            .assert_ok()
+            .assert_json_path("result", expected);
+        run(url, "query", other, "inspect").await.assert_not_found();
+        run(url, "catalogue", other, "inspect").await.assert_ok();
+        run(url, "projects", other, "delete")
+            .await
+            .assert_not_found();
+    }
+    run(&north, "projects", "13", "delete")
+        .await
+        .assert_not_found();
+    let records = app
+        .post(&north)
+        .acting_as(&member())
+        .json(common::call("projects", "getRecords", json!({}), json!({})))
+        .await
+        .assert_ok()
+        .json();
+    let row = records["result"]["records"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["key"] == "11")
+        .unwrap();
+    assert_eq!(row["recordAction"], "projects.recordActions-3131.delete");
+    assert_eq!(
+        row["recordActions"][0]["props"]["successNotificationTitle"],
+        "Deleted"
+    );
+    run(&north, "projects", "11", "delete")
+        .await
+        .assert_ok()
+        .assert_exact_json(json!({"result":null}));
+    run(&north, "projects", "11", "delete")
+        .await
+        .assert_not_found();
+    let remaining = app
+        .scope(async || {
+            Project::query()
+                .order_by(Project::id.asc())
+                .pluck(Project::id)
+                .await
+        })
+        .await?;
+    assert_eq!(remaining, vec![12, 13]);
+    Ok(())
+}
+
+#[laravel::test]
+async fn record_actions_recover_a_shared_handlers_receipt_only_for_its_original_scope()
+-> laravel::Result<()> {
+    let mark = Action::new("mark")
+        .retryable(true)
+        .handler(mark_project)
+        .authorize_result_using(|_: &Member, result: ResultContext<'_, Project>| {
+            result
+                .record
+                .is_some_and(|project| project.name != "Restricted")
+        });
+    let resource = |slug| {
+        Arc::new(
+            Resource::<_, Member>::new(Project::query)
+                .slug(slug)
+                .table(|table| table.columns([TextColumn::new(Project::name)]))
+                .actions([&mark]),
+        )
+    };
+    let projects = resource("projects");
+    let archive = resource("archive");
+    let page = Page::new("tasks").content([
+        projects
+            .get_table()
+            .record_actions([mark.for_subject(&projects)?]),
+        archive
+            .get_table()
+            .record_actions([mark.for_subject(&archive)?]),
+    ]);
+    let workspace = Panel::new("app")
+        .login::<Member>()
+        .can_access_panel(true)
+        .tenant::<Organization>()
+        .tenant_slug_attribute(Organization::slug)
+        .resources([projects, archive])
+        .pages([page]);
+    let app = common::without_test_transaction([])
+        .with_env("DATABASE_URL", "sqlite::memory:")
+        .with_providers(|providers| {
+            providers.add(workspace);
+        })
+        .with_migrations(migrations())
+        .create();
+    app.scope(async || {
+        db::migrate().await?;
+        seed_projects().await?;
+        db::default_connection()?
+            .transaction(ActionReceipts::migrate)
+            .await
+    })
+    .await?;
+
+    let invoke =
+        async |actor, tenant: &str, table: &str, key: &str, method: &str| {
+            let user = Member {
+                id: actor,
+                ..Member::default()
+            };
+            let page = app
+                .get(format!("/app/{tenant}/tasks"))
+                .acting_as(&user)
+                .header("X-Inertia", "true")
+                .await
+                .assert_ok()
+                .json();
+            app.post(page["props"]["page"]["methodsUrl"].as_str().unwrap()).acting_as(&user)
+            .json(json!({
+                "component": common::record_action_component(table, key, "mark"), "method": method,
+                "table": {"component": table, "key": key}, "arguments": {"requestId": "mark-11"}
+            })).await
+        };
+    invoke(7, "north", "projects", "11", "action")
+        .await
+        .assert_ok();
+    invoke(7, "north", "projects", "11", "actionResult")
+        .await
+        .assert_ok()
+        .assert_json_path("result.outcome", "success");
+    for (actor, tenant, table, key) in [
+        (8, "north", "projects", "11"),
+        (7, "south", "projects", "11"),
+        (7, "north", "archive", "11"),
+        (7, "north", "projects", "13"),
+    ] {
+        invoke(actor, tenant, table, key, "actionResult")
+            .await
+            .assert_not_found();
+    }
+    app.scope(async || {
+        let mut project = Project::find_or_fail(11).await?;
+        update!(project { name: "Restricted" }).await?;
+        Ok::<_, laravel::Error>(())
+    })
+    .await?;
+    invoke(7, "north", "projects", "11", "actionResult")
+        .await
+        .assert_forbidden();
+    Ok(())
 }
 
 #[laravel::test]

@@ -29,7 +29,12 @@ impl ActionResult {
         }
     }
 
-    fn feedback(&mut self, props: &Value, result: &Value, outcome: &str) {
+    fn feedback(&mut self, props: &Value, result: &Value, outcome: &str, translations: &Value) {
+        let translate = |key: &str| {
+            translations[key]
+                .as_str()
+                .map_or_else(|| crate::localization::english(key), str::to_owned)
+        };
         let message = result["message"]
             .as_str()
             .map(str::trim)
@@ -48,11 +53,12 @@ impl ActionResult {
                 configured(props, "success", "success", None)
             }
             "partialSuccess" | "unknown" => {
-                let title = message.unwrap_or(if outcome == "unknown" {
-                    "We couldn't confirm what happened. Check the result before making more changes."
+                let key = if outcome == "unknown" {
+                    "filament-actions::feedback.unknown"
                 } else {
-                    "Only part of the action completed. Check the result before continuing."
-                });
+                    "filament-actions::feedback.partial_success"
+                };
+                let title = message.map_or_else(|| translate(key), str::to_owned);
                 json!({"status":"warning", "title":title, "persistent":true})
             }
             "accepted"
@@ -60,10 +66,19 @@ impl ActionResult {
                     .as_str()
                     .is_some_and(|id| !id.is_empty()) =>
             {
-                json!({"title":"Accepted", "status":"info", "body":"The action finishes in the background."})
+                json!({
+                    "title": translate("filament-actions::status.notifications.accepted.title"),
+                    "status": "info",
+                    "body": translate("filament-actions::status.notifications.accepted.body"),
+                })
             }
             "halt" | "failure" if message.is_some() => json!({"status":"danger", "title":message}),
-            "failure" => configured(props, "failure", "danger", Some("The action failed.")),
+            "failure" => configured(
+                props,
+                "failure",
+                "danger",
+                Some(&translate("filament-actions::feedback.failure")),
+            ),
             _ => return,
         };
         if !notification["title"].is_null() {
@@ -137,7 +152,7 @@ impl<C: MakesHttpRequests> TestPage<'_, C> {
                     if message.is_empty() && !form.failure_notification.is_null() {
                         action.form_notification(form, false);
                     } else {
-                        action.feedback(&Value::Null, result, outcome);
+                        action.feedback(&Value::Null, result, outcome, &self.translations);
                     }
                 }
                 _ => {}
@@ -146,7 +161,7 @@ impl<C: MakesHttpRequests> TestPage<'_, C> {
         }
         // The form displays its own halt message inline.
         if !(mounted && button.modal["applyForm"].is_string() && outcome == "halt") {
-            action.feedback(&button.props, result, outcome);
+            action.feedback(&button.props, result, outcome, &self.translations);
         }
     }
 

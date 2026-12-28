@@ -18,6 +18,7 @@ import {
 
 import { reorderList } from '../core/reorder-list'
 import { Icon } from './icon'
+import { useTranslations } from './translations'
 import type { Entry } from './upload-queue'
 
 const { Item } = createParts(reorderList, { root: 'ul', item: 'li' })
@@ -92,6 +93,7 @@ function ReorderHandle({
     reorder,
     moving,
 }: HandleProps) {
+    const t = useTranslations()
     const [menu] = useState(() => createMenuController())
     const dragged = useRef(false)
     const keyboardMove = moving?.key === id && !moving.pointer
@@ -118,9 +120,16 @@ function ReorderHandle({
         >
             <MenuTrigger
                 className="fi-fo-file-upload-item-handle"
-                aria-label={`Reorder ${name}`}
-                title="Drag to reorder or click for options"
-                aria-description="Press Space to pick up, use the arrow keys to move, then Space to drop or Escape to cancel. Enter opens the menu."
+                aria-label={t(
+                    'filament-forms::components.file_upload.actions.reorder.label',
+                    { name },
+                )}
+                title={t(
+                    'filament-forms::components.file_upload.actions.reorder.tooltip',
+                )}
+                aria-description={t(
+                    'filament-forms::components.file_upload.actions.reorder.description',
+                )}
                 onPointerDown={(event) => {
                     dragged.current = false
                     reorder.pointerdown(event.nativeEvent, id)
@@ -154,10 +163,14 @@ function ReorderHandle({
                 sideOffset={4}
             >
                 <MenuItem value="earlier" disabled={index === 0}>
-                    Move earlier
+                    {t(
+                        'filament-forms::components.file_upload.actions.move_earlier.label',
+                    )}
                 </MenuItem>
                 <MenuItem value="later" disabled={index === count - 1}>
-                    Move later
+                    {t(
+                        'filament-forms::components.file_upload.actions.move_later.label',
+                    )}
                 </MenuItem>
             </MenuContent>
         </Menu>
@@ -181,11 +194,13 @@ export function UploadList({
     onReorder,
     children,
 }: UploadListProps) {
+    const t = useTranslations()
     const files = new Map(entries.map((entry) => [String(entry.id), entry]))
     const value = [...files.keys()]
     const list = usePrimitive(reorderList, {
         value,
         grid,
+        translate: t,
         onValueChange: onReorder,
         labelFor: (key) =>
             files.get(key)?.transfer?.name ?? files.get(key)?.saved?.name,
@@ -215,7 +230,10 @@ export function UploadList({
                     const name =
                         entry.transfer?.name ??
                         entry.saved?.name ??
-                        `file ${index + 1}`
+                        t(
+                            'filament-forms::components.file_upload.file_position',
+                            { position: index + 1 },
+                        )
                     const handle = reorderable && (
                         <ReorderHandle
                             id={id}

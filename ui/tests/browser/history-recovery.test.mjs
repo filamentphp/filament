@@ -391,8 +391,15 @@ const approved = recoveryTimeline({
     decidedAt: '2026-05-08T13:00:00.000000Z',
 })
 
-test('recovery approvals distinguish empty values from literal labels', async (context) => {
-    const input = [null, 'No value', '', 'Empty text'].map((value, index) => ({
+test('recovery approvals distinguish empty values from literal labels and preserve structured values', async (context) => {
+    const input = [
+        null,
+        'No value',
+        '',
+        'Empty text',
+        ['No value'],
+        { status: 'Open' },
+    ].map((value, index) => ({
         name: `field${index}`,
         label: `Field ${index}`,
         value,
@@ -403,6 +410,8 @@ test('recovery approvals distinguish empty values from literal labels', async (c
         '"No value"',
         'Empty text',
         '"Empty text"',
+        '["No value"]',
+        '{"status":"Open"}',
     ])
 })
 

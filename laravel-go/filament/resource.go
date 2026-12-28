@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/filamentphp/filament-laravel-go/internal/keys"
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"go.laravel.com/auth"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
@@ -33,6 +34,7 @@ type ResourceReader interface {
 	ActionSource
 	AuthorizeViewAny(ctx context.Context) error
 	CanViewAny(ctx context.Context) (bool, error)
+	AuthorizeCreate(ctx context.Context) error
 	HasPage(name string) bool
 	URL() *ResourceURL
 	Find(ctx context.Context, key any, only ...string) (*Record, error)
@@ -575,7 +577,7 @@ func paginateModels[T any](ctx context.Context, query *model.Builder[T], key db.
 			return Record{}
 		}
 		var item Record
-		item, err = projectModel(ctx, record, key, selection.fields)
+		item, err = selection.projectRow(ctx, record, key, selection.fields, resource)
 		if resource != nil && err == nil {
 			item.ReadIdentifier, err = resource.readIdentifier(ctx, &record)
 		}
@@ -773,7 +775,7 @@ func (r *Resource[T]) verifiedTenant(ctx context.Context) (*identifiedTenant, er
 		return nil, nil
 	}
 
-	return nil, web.Errorf(http.StatusForbidden, "A verified tenant is required for this resource.")
+	return nil, web.Errorf(http.StatusForbidden, "%s", localization.Get(ctx, "filament-panels::resources/validation.tenant_required"))
 }
 
 func (r *Resource[T]) findModel(ctx context.Context, key any, lock bool) (T, error) {

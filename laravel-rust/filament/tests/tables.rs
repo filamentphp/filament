@@ -5,7 +5,8 @@ mod common;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use filament::actions::Action;
+use filament::actions::{Action, ActionGroup};
+use filament::expression::state;
 use filament::forms::{Checkbox, Form, Hidden, Repeater, TextInput};
 use filament::query_builder::{
     Constraint, EqualsOperator, Operator, OperatorContext, TextConstraint,
@@ -13,11 +14,363 @@ use filament::query_builder::{
 use filament::resources::Record;
 use filament::resources::filters::{Filter, Indicator, QueryBuilder, SelectFilter};
 use filament::schemas::{EmptyState, Method, Section, Text};
-use filament::tables::{Column, Direction, Table, TextColumn};
-use filament::{Color, Context, Page, Panel};
+use filament::tables::{Column, Direction, RecordActionsPosition, Table, TextColumn};
+use filament::{Alignment, Color, Context, HtmlString, Page, Panel, Subject};
 use laravel::pagination::Paginator;
 use laravel::testing::prelude::*;
 use serde::de::IgnoredAny;
+use serde_json::Value;
+
+#[laravel::test]
+async fn record_actions_customize_only_new_ungrouped_actions_and_reset_settings_independently() {
+    let table = |key| {
+        Table::new()
+            .key(key)
+            .columns([TextColumn::new("name")])
+            .records(|_, _| async {
+                Ok(vec![Record::new(
+                    "é.1".to_owned(),
+                    [("name", "Oak".into())],
+                )])
+            })
+            .record_actions_position(|_: Context| async { Ok(RecordActionsPosition::BeforeCells) })
+            .record_actions_alignment(Alignment::Center)
+            .record_actions_column_label(HtmlString::new("<b>Tools</b>"))
+            .record_actions([Action::new("discarded")])
+            .modify_ungrouped_record_actions_using(|action| action.color(Color::Danger))
+            .record_actions([Action::new("edit").button()])
+            .push_record_actions([
+                ActionGroup::new("more").actions([Action::new("view").url("/view")])
+            ])
+            .without_modify_ungrouped_record_actions_using()
+            .push_record_actions([Action::new("export").url("/export")])
+            .record_url("/projects")
+            .record_action("view")
+    };
+    let app = common::app([Panel::new("admin").pages([Page::new("settings").content([
+        table("projects").without_record_url(),
+        table("linked").record_action(|_: Context| async { panic!("URL wins") }),
+        table("reset")
+            .without_record_url()
+            .without_record_action()
+            .without_record_actions_position()
+            .without_record_actions_alignment()
+            .without_record_actions_column_label(),
+        table("removed").without_record_actions(),
+    ])])]);
+    let page = app.get(common::PAGE).await.assert_ok().assert_inertia();
+    let projects = page.prop("page.schema.0.props").unwrap();
+    assert_eq!(projects["recordActionsPosition"], "before_cells");
+    assert_eq!(projects["recordActionsAlignment"], "center");
+    assert_eq!(projects["recordActionsColumnLabel"]["plain"], "Tools");
+    let row = &projects["records"][0];
+    assert_eq!(
+        row["recordAction"],
+        "projects.recordActions-c3a92e31.more.view"
+    );
+    let actions = &row["recordActions"];
+    assert_eq!(actions.as_array().unwrap().len(), 3);
+    assert_eq!(actions[0]["props"]["trigger"], "button");
+    assert_eq!(actions[0]["props"]["color"], "danger");
+    assert_ne!(actions[1]["schema"][0]["props"]["color"], "danger");
+    assert_eq!(actions[2]["props"]["trigger"], "link");
+    assert_ne!(actions[2]["props"]["color"], "danger");
+    assert!(
+        page.prop("page.schema.1.props.records.0.recordAction")
+            .is_none()
+    );
+    let reset = page.prop("page.schema.2.props").unwrap();
+    assert_eq!(reset["recordActionsPosition"], "after_columns");
+    assert!(reset.get("recordActionsAlignment").is_none());
+    assert!(reset.get("recordActionsColumnLabel").is_none());
+    assert!(reset["records"][0].get("recordAction").is_none());
+    assert!(
+        page.prop("page.schema.3.props.records.0.recordActions")
+            .is_none()
+    );
+}
+
+#[laravel::test]
+async fn record_actions_recheck_the_group_and_custom_provider_before_applying_a_modal() {
+    let state = Arc::new(AtomicUsize::new(0));
+    let current = Arc::clone(&state);
+    let edit = Action::new("edit")
+        .schema([TextInput::new("name")])
+        .action(Method::write(|context, _: IgnoredAny| async move {
+            Ok(context.subject::<Record<String>>()?.unwrap().attributes["version"].clone())
+        }));
+    let group = ActionGroup::new("tools")
+        .visible(|context: Context| async move {
+            Ok(context.subject::<Record<String>>()?.unwrap().attributes["version"] != 1)
+        })
+        .disabled(|context: Context| async move {
+            Ok(context.subject::<Record<String>>()?.unwrap().attributes["version"] == 2)
+        })
+        .actions([edit]);
+    let table = Table::new()
+        .columns([TextColumn::new("name")])
+        .records(move |_, _| {
+            let version = current.load(Ordering::Relaxed);
+            async move {
+                Ok(if version == 3 {
+                    vec![]
+                } else {
+                    vec![Record::new("a".to_owned(), [("version", json!(version))])]
+                })
+            }
+        })
+        .record_actions([group]);
+    let app = common::form_app(Form::new("settings").schema([table]));
+    let invoke = |method| {
+        app.post(common::PAGE).json(json!({
+            "component":"settings.table.recordActions-61.tools.edit", "method":method,
+            "form":"settings", "state":{}, "table":{"component":"settings.table","key":"a"},
+            "arguments":{"surface":"modal","key":"modal", "request":{
+                "component":"form","method":"submit","arguments":{},"state":{"name":"Pine"}
+            }}
+        }))
+    };
+    invoke("prepareSurface").await.assert_ok();
+    state.store(1, Ordering::Relaxed);
+    invoke("applySurface").await.assert_not_found();
+    state.store(2, Ordering::Relaxed);
+    invoke("prepareSurface").await.assert_forbidden();
+    invoke("applySurface").await.assert_forbidden();
+    state.store(3, Ordering::Relaxed);
+    invoke("applySurface").await.assert_not_found();
+    state.store(4, Ordering::Relaxed);
+    invoke("applySurface")
+        .await
+        .assert_ok()
+        .assert_json_path("result.result", 4);
+}
+
+#[laravel::test]
+async fn record_actions_can_remove_their_own_row_while_rebuilding_a_form() {
+    let remaining = Arc::new(AtomicUsize::new(1));
+    let current = Arc::clone(&remaining);
+    let table = Table::new()
+        .columns([TextColumn::new("name")])
+        .records(move |_, _| {
+            let count = current.load(Ordering::Relaxed);
+            async move {
+                Ok(vec![
+                    Record::new("a".to_owned(), [("name", "Oak".into())]);
+                    count
+                ])
+            }
+        })
+        .record_actions([Action::new("archive").action(Method::write(
+            move |context, _: IgnoredAny| {
+                let remaining = Arc::clone(&remaining);
+                async move {
+                    let record = context.subject::<Record<String>>()?.unwrap();
+                    remaining.store(0, Ordering::Relaxed);
+                    Ok(record.key.clone())
+                }
+            },
+        ))]);
+    let app = common::form_app(Form::new("settings").schema([table]));
+    app.post(common::PAGE)
+        .json(json!({
+            "component": "settings.table", "method": "getRecords", "form": "settings",
+            "state": {}, "table": {"component": "settings.table"}
+        }))
+        .await
+        .assert_ok()
+        .assert_json_path("result.records.0.key", "a");
+    app.post(common::PAGE)
+        .json(json!({
+            "component": "settings.table.recordActions-61.archive", "method": "action",
+            "form": "settings", "state": {}, "arguments": {"key": "a"}
+        }))
+        .await
+        .assert_not_found();
+    let archive = || {
+        app.post(common::PAGE).json(json!({
+            "component": "settings.table.recordActions-61.archive", "method": "action",
+            "form": "settings", "state": {}, "table": {"component": "settings.table", "key": "a"}
+        }))
+    };
+    archive().await.assert_ok().assert_json_path("result", "a");
+    archive().await.assert_not_found();
+}
+
+#[laravel::test]
+async fn record_actions_inherit_disabled_ancestors_on_initial_render_refresh_and_dispatch() {
+    let table = Table::new()
+        .columns([TextColumn::new("name")])
+        .records(|_, _| async { Ok(vec![Record::new("a".to_owned(), [("name", "Oak".into())])]) })
+        .record_actions([Action::new("edit")
+            .schema([TextInput::new("name")])
+            .action(Method::write(|_, _: IgnoredAny| async { Ok(()) }))])
+        .record_action("edit");
+    let section = Section::new("Projects")
+        .key("projects")
+        .disabled(true)
+        .schema([table]);
+    let app = common::app([Panel::new("admin").pages([Page::new("settings").content([section])])]);
+    let page = app.get(common::PAGE).await.assert_ok().assert_inertia();
+    let initial = page.prop("page.schema.0.schema.0.props.records.0").unwrap();
+    let records = app
+        .post(common::PAGE)
+        .json(common::call(
+            "projects.table",
+            "getRecords",
+            json!({}),
+            json!({}),
+        ))
+        .await
+        .assert_ok()
+        .json();
+    for row in [initial, &records["result"]["records"][0]] {
+        assert!(row.get("recordAction").is_none());
+        assert_eq!(row["recordActions"][0]["props"]["disabled"], true);
+    }
+    app.post(common::PAGE)
+        .json(json!({
+            "component": "projects.table.recordActions-61.edit", "method": "prepareSurface",
+            "table": {"component": "projects.table", "key": "a"},
+            "arguments": {"surface": "modal", "key": "modal"}
+        }))
+        .await
+        .assert_forbidden();
+}
+
+#[laravel::test]
+async fn record_actions_keep_click_targets_only_for_conditions_the_browser_can_reverse() {
+    let group = ActionGroup::new("tools")
+        .hidden(state("mode").is("hideGroup"))
+        .disabled(state("mode").is("lockGroup"))
+        .actions([
+            Action::new("inspect")
+                .disabled(state("mode").is("locked"))
+                .hidden(state("mode").is("hidden"))
+                .action(Method::new(|context, _: IgnoredAny| async move {
+                    Ok(context.get("mode"))
+                })),
+            Action::new("disabled").disabled(true),
+            Action::new("private").hidden(true),
+            Action::new("denied").authorize(false),
+        ]);
+    let table = Table::new()
+        .columns([TextColumn::new("name")])
+        .records(|_, _| async {
+            Ok(["inspect", "disabled", "private", "denied"]
+                .map(|name| Record::new(name.to_owned(), [("name", json!(name))]))
+                .to_vec())
+        })
+        .record_actions([group])
+        .record_action(|context: Context| async move {
+            Ok(Some(
+                context.subject::<Record<String>>()?.unwrap().key.clone(),
+            ))
+        });
+    let app = common::form_app(
+        Form::new("settings").schema([Section::new("Projects")
+            .key("projects")
+            .state_path("details")
+            .schema((TextInput::new("mode").default("locked"), table))]),
+    );
+    let component = "settings.projects.table";
+    let key = common::record_action_component(component, "inspect", "tools.inspect");
+    let page = app.get(common::PAGE).await.assert_ok().assert_inertia();
+    let initial = page
+        .prop("page.schema.0.schema.0.schema.1.props.records.0")
+        .unwrap();
+    assert_eq!(initial["recordAction"], key);
+    assert_eq!(
+        initial["recordActions"][0]["schema"][0]["props"]["disabled"],
+        true
+    );
+    for (mode, status) in [
+        ("hidden", 404),
+        ("hideGroup", 404),
+        ("locked", 403),
+        ("lockGroup", 403),
+        ("open", 200),
+    ] {
+        let draft = json!({"details.mode":mode});
+        let response = app
+            .post(common::PAGE)
+            .json(json!({
+                "component":component, "method":"getRecords", "form":"settings", "state":draft
+            }))
+            .await
+            .assert_ok()
+            .json();
+        let rows = response["result"]["records"].as_array().unwrap();
+        assert_eq!(rows[0]["recordAction"], key);
+        let action = &rows[0]["recordActions"][0]["schema"][0];
+        assert_eq!(
+            action["props"]["disabled"],
+            matches!(mode, "locked" | "lockGroup")
+        );
+        assert!(action["expressions"]["disabled"].is_object());
+        assert!(action["hiddenWhen"].is_object());
+        for row in &rows[1..] {
+            assert!(row.get("recordAction").is_none());
+        }
+        app.post(common::PAGE)
+            .json(json!({
+                "component":key, "method":"action", "form":"settings", "state":draft,
+                "table":{"component":component,"key":"inspect"}
+            }))
+            .await
+            .assert_status(status);
+    }
+}
+
+#[laravel::test]
+async fn record_actions_keep_nested_state_and_refresh_targets_in_the_enclosing_page() {
+    let protected = |key: &'static str| {
+        Form::new(key)
+            .protect_against_conflicts(true)
+            .subject(Subject::of::<Value>().resolve_using(|_| async { Ok(json!({"id": 1})) }))
+            .subject_key(key)
+            .fill_using(|_| async { Ok(json!({"details": {"name": "Oak"}})) })
+            .submit_using(|_, _: Value| async { Ok(()) })
+    };
+    let table = Table::new()
+        .columns([TextColumn::new("name")])
+        .records(|_, _| async { Ok(vec![Record::new("a".to_owned(), [("name", "Oak".into())])]) })
+        .record_actions([
+            Action::new("inspect")
+                .label(|context: Context| async move {
+                    Ok(context.get_string("name").unwrap_or_default())
+                })
+                .action(Method::new(|context, _: IgnoredAny| async move {
+                    Ok(context.get("name"))
+                })),
+            Action::new("reload").refresh(),
+            Action::new("update").refresh_form("sibling"),
+        ]);
+    let form = protected("settings").schema([Section::new("Projects")
+        .key("projects")
+        .state_path("details")
+        .schema((TextInput::new("name"), table))]);
+    let sibling = protected("sibling").schema([TextInput::new("name")]);
+    let app =
+        common::app([Panel::new("admin").pages([Page::new("settings").content((form, sibling))])]);
+    let page = app.get(common::PAGE).await.assert_ok().assert_inertia();
+    let actions = page
+        .prop("page.schema.0.schema.0.schema.1.props.records.0.recordActions")
+        .unwrap();
+    assert_eq!(actions[0]["props"]["label"], "Oak");
+    assert_eq!(actions[1]["props"]["refreshForm"], json!({"form":true}));
+    assert_eq!(
+        actions[2]["props"]["refreshForm"],
+        json!({"form":"sibling"})
+    );
+    let state = json!({"details.name":"Pine"});
+    app.post(common::PAGE).json(json!({
+        "component": "settings.projects.table", "method":"getRecords", "form":"settings", "state": state
+    })).await.assert_ok().assert_json_path("result.records.0.recordActions.0.props.label", "Pine");
+    app.post(common::PAGE).json(json!({
+        "component": "settings.projects.table.recordActions-61.inspect", "method":"action", "form":"settings", "state": state,
+        "table":{"component":"settings.projects.table", "key":"a"}
+    })).await.assert_ok().assert_json_path("result", "Pine");
+}
 
 #[laravel::test]
 async fn query_builder_validates_each_rule_before_passing_resolved_attributes_to_records() {

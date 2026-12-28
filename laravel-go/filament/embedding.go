@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"go.laravel.com/auth"
 	"go.laravel.com/routing"
 	"go.laravel.com/validation"
@@ -106,10 +107,10 @@ func (p *Panel) schemaRoutes(route *routing.Router, path string, routes *inspect
 		read := register(slug, func(r *web.Request) *web.Response {
 			// A public panel may have no authentication guard at all.
 			if auth.ID(r) == "" {
-				return web.Abort(http.StatusUnauthorized)
+				return localization.Abort(r.Context(), http.StatusUnauthorized)
 			}
 			if r.URL.RawQuery != "" {
-				return web.Abort(http.StatusUnprocessableEntity)
+				return localization.Abort(r.Context(), http.StatusUnprocessableEntity)
 			}
 			ctx := p.withMemo(r, nil)
 			if err := resource.AuthorizeViewAny(ctx); err != nil {
@@ -117,14 +118,14 @@ func (p *Panel) schemaRoutes(route *routing.Router, path string, routes *inspect
 			}
 			table := resource.embeddedTable()
 			if table == nil {
-				return web.Abort(http.StatusNotFound)
+				return localization.Abort(r.Context(), http.StatusNotFound)
 			}
 			allowed, err := table.embeddable.Resolve(at(ctx, where{}, NewFormState(nil)))
 			if err != nil {
 				return web.Fail(err)
 			}
 			if !allowed {
-				return web.Abort(http.StatusNotFound)
+				return localization.Abort(r.Context(), http.StatusNotFound)
 			}
 
 			return p.serveSchema(r, slug, NewSchema(table))
@@ -138,11 +139,11 @@ func (p *Panel) schemaRoutes(route *routing.Router, path string, routes *inspect
 func (s *Schema) validateInputs(r *web.Request) error {
 	query, err := url.ParseQuery(r.URL.RawQuery)
 	if err != nil {
-		return web.Errorf(http.StatusUnprocessableEntity, "Invalid query.")
+		return web.Errorf(http.StatusUnprocessableEntity, "%s", localization.Get(r.Context(), "filament-schemas::validation.invalid_query"))
 	}
 	for name, values := range query {
 		if _, ok := s.inputs[name]; !ok || len(values) != 1 {
-			return web.Errorf(http.StatusUnprocessableEntity, "Unexpected schema input.")
+			return web.Errorf(http.StatusUnprocessableEntity, "%s", localization.Get(r.Context(), "filament-schemas::validation.unexpected_input"))
 		}
 	}
 	var failures validation.Errors
@@ -176,8 +177,9 @@ func (p *Panel) serveSchema(r *web.Request, slug string, schema *Schema) *web.Re
 	}
 
 	return web.JSON(struct {
-		MethodsURL   string       `json:"methodsUrl"`
-		Schema       []wireNode   `json:"schema"`
-		SchemaLayout schemaLayout `json:"schemaLayout,omitzero"`
-	}{props.MethodsURL, props.Schema, props.SchemaLayout}).WithHeader("Cache-Control", "private, no-store")
+		MethodsURL   string             `json:"methodsUrl"`
+		Schema       []wireNode         `json:"schema"`
+		SchemaLayout schemaLayout       `json:"schemaLayout,omitzero"`
+		Localization localization.Props `json:"localization"`
+	}{props.MethodsURL, props.Schema, props.SchemaLayout, localization.ForRequest(r)}).WithHeader("Cache-Control", "private, no-store")
 }

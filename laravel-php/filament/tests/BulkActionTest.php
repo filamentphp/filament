@@ -419,16 +419,28 @@ it('rechecks filters without requiring access to the default sort column', funct
     ])->assertOk()->assertJsonPath('result.bulkResults', [['key' => '1', 'status' => 'completed']]);
 });
 
-it('resolves table query rules independently of the action arguments', function (): void {
+it('resolves table query rules independently of record and bulk action arguments', function (): void {
     $this->projects->list(RecordList::make()->filters([QueryBuilder::make()->constraints([TextConstraint::make('status')])]))
-        ->table(Table::make()->columns([TextColumn::make('status')])->toolbarActions([BulkAction::make('archive')]));
+        ->table(Table::make()->columns([TextColumn::make('status')])
+            ->recordActions([Action::make('inspect')->action(static fn (Project $record): int => $record->id)])
+            ->toolbarActions([BulkAction::make('archive')]));
     Panel::make('admin')->resources([$this->projects])->pages([Page::make('overview')->content([$this->projects->getTable()])])->register();
     $filters = ['queryBuilder' => ['boolean' => 'and', 'rules' => [
         ['constraint' => 'status', 'operator' => 'equals', 'settings' => ['text' => 'open']],
     ]]];
     $token = $this->postJson('/admin/overview', [
         'component' => 'projects', 'method' => 'getRecords', 'arguments' => ['select' => ['1'], 'filters' => $filters],
-    ])->assertOk()->json('result.recordSelection.token');
+    ])->assertOk()->assertJsonPath('result.records.0.selected', true)
+        ->assertJsonPath('result.records.0.recordActions.0.key', 'projects.recordActions-31.inspect')
+        ->json('result.recordSelection.token');
+
+    $inspect = fn (array $options) => $this->postJson('/admin/overview', [
+        'component' => 'projects.recordActions-31.inspect', 'method' => 'action',
+        'arguments' => ['filters' => ['queryBuilder' => 'other']],
+        'table' => ['component' => 'projects', 'key' => '1', 'filters' => $filters, ...$options],
+    ]);
+    $inspect(['selection' => $token])->assertNotFound();
+    $inspect([])->assertOk()->assertJsonPath('result', 1);
 
     $this->postJson('/admin/overview', [
         'component' => 'projects.toolbarActions.archive', 'method' => 'action',

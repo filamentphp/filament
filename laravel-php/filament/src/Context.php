@@ -362,6 +362,12 @@ class Context
     }
 
     /** @internal */
+    public function getResolvedComponent(): ?ResolvedComponent
+    {
+        return $this->resolvedComponent;
+    }
+
+    /** @internal */
     public function withResolvedComponent(ResolvedComponent $component): static
     {
         $context = clone $this;
@@ -831,13 +837,17 @@ class Context
         $objects = [$this, $this->request, $this->state];
 
         foreach ($parameters as $object) {
-            if (($object instanceof Record) || ($object instanceof Column) || ($object instanceof EmptyState) || ($object instanceof ListTab) || ($object instanceof Schema)) {
+            if (($object instanceof Record) || ($object instanceof Column) || ($object instanceof EmptyState) || ($object instanceof ListTab) || ($object instanceof Schema) || ($object instanceof ActionTrigger)) {
                 $objects[] = $object;
             }
         }
 
         if (is_object($subject = $this->getSubject())) {
             $objects[] = $subject;
+
+            if ($subject instanceof Model || $subject instanceof Record) {
+                $named['record'] = $subject;
+            }
         }
 
         if ($component !== null) {

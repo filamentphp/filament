@@ -7,23 +7,25 @@ use serde_json::{Map, Value};
 use super::{Accounts, AuthPage, account_request};
 use crate::actions::Action;
 use crate::panel::auth::PROMPT;
-use crate::schemas::Method;
+use crate::props::Prop;
+use crate::schemas::{Method, Text};
 use crate::{Context, Page, Schema};
 
 impl Default for AuthPage<Schema, Action> {
     fn default() -> Self {
-        Self::new("Verify your email address")
+        Self::new("filament-panels::auth/pages/email-verification/email-verification-prompt.title")
     }
 }
 
 pub(super) fn page<User: Authenticatable>(accounts: &Accounts<User>) -> Arc<Page> {
-    let subheading =
-        Schema::center("Follow the link we sent to your email address to verify your account.");
+    let subheading = Schema::center(Text::new(Prop::translated(
+        "filament-panels::auth/pages/email-verification/email-verification-prompt.messages.notification_sent",
+    )));
     let resend = Action::new("resend")
-        .label("Resend verification email")
+        .label(Prop::translated("filament-panels::auth/pages/email-verification/email-verification-prompt.actions.resend_notification.label"))
         .extra_attributes([("class", "fi-simple-page-action")])
         .action(Method::write(resend_verification::<User>))
-        .success_notification_title("A new verification link has been sent.");
+        .success_notification_title(Prop::translated("filament-panels::auth/pages/email-verification/email-verification-prompt.notifications.notification_resent.title"));
     accounts
         .pages
         .email_verification_prompt

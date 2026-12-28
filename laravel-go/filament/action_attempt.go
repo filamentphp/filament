@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/filamentphp/filament-laravel-go/internal/keys"
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"go.laravel.com/auth"
 	"go.laravel.com/db"
 	"go.laravel.com/web"
@@ -111,6 +112,7 @@ func (h *contextHandler[Result]) Attempt(ctx context.Context, resource ResourceR
 type receiptBinding[Input, Result any] struct {
 	template *Action
 	resource ResourceReader
+	row      *recordActionTarget
 	guard    func(context.Context, ActionRequest[Input]) (bool, error)
 	project  func(Result) map[string]any
 	load     func(context.Context, any, ActionRequest[Input], *string, *approvedRun) (func(context.Context) (Result, error), error)
@@ -219,14 +221,19 @@ func receiptRequester(ctx context.Context, login panelAuthentication) (user any,
 }
 
 func (b receiptBinding[Input, Result]) identity(ctx context.Context) (receiptIdentity, error) {
-	var identity receiptIdentity
 	if b.guard == nil {
-		return identity, errors.New("filament: action receipts require explicit result authorization")
+		return receiptIdentity{}, errors.New("filament: action receipts require explicit result authorization")
 	}
-	if err := checkAction(ctx, b.resource, b.template); err != nil {
+
+	return registeredReceiptIdentity(ctx, b.resource, b.template)
+}
+
+func registeredReceiptIdentity(ctx context.Context, resource ResourceReader, template *Action) (receiptIdentity, error) {
+	var identity receiptIdentity
+	if err := checkAction(ctx, resource, template); err != nil {
 		return identity, err
 	}
-	if _, err := b.resource.verifiedTenant(ctx); err != nil {
+	if _, err := resource.verifiedTenant(ctx); err != nil {
 		return identity, err
 	}
 	scope := receiptScope{Requester: auth.ID(ctx)}
@@ -254,7 +261,7 @@ func (b receiptBinding[Input, Result]) identity(ctx context.Context) (receiptIde
 		scope.TenantType = receiptModelTable(tenant.record)
 	}
 	if panel != nil {
-		if panels := b.resource.resourcePanels(); len(panels) > 0 && !slices.Contains(panels, panel) {
+		if panels := resource.resourcePanels(); len(panels) > 0 && !slices.Contains(panels, panel) {
 			return identity, auth.DenyAsNotFound()
 		}
 		if panel.HasTenancy() && scope.Tenant == "" {
@@ -270,7 +277,7 @@ func (b receiptBinding[Input, Result]) identity(ctx context.Context) (receiptIde
 		}
 	}
 
-	return receiptIdentity{Scope: scope, Resource: b.resource.resourceSlug(), Action: b.template.GetKey()}, nil
+	return receiptIdentity{Scope: scope, Resource: resource.resourceSlug(), Action: template.GetKey()}, nil
 }
 
 func (b receiptBinding[Input, Result]) result(ctx context.Context, id string) (ActionReceipt, error) {
@@ -278,7 +285,7 @@ func (b receiptBinding[Input, Result]) result(ctx context.Context, id string) (A
 	if err != nil {
 		return ActionReceipt{}, err
 	}
-	key, err := receiptKey(identity.Scope, id)
+	key, err := receiptKey(ctx, identity.Scope, id)
 	if err != nil {
 		return ActionReceipt{}, err
 	}
@@ -311,7 +318,10 @@ func (b receiptBinding[Input, Result]) visibleReceipt(ctx context.Context, ident
 		return ActionReceipt{}, err
 	}
 	if stored.Scope != identity.Scope || stored.Action != identity.Action || stored.Resource != identity.Resource {
-		return ActionReceipt{}, web.Errorf(http.StatusNotFound, "Not found")
+		return ActionReceipt{}, web.Errorf(http.StatusNotFound, "%s", localization.Get(ctx, "filament::errors.not_found"))
+	}
+	if b.row != nil && (stored.Target == nil || *stored.Target != b.row.key) {
+		return ActionReceipt{}, web.Errorf(http.StatusNotFound, "%s", localization.Get(ctx, "filament::errors.not_found"))
 	}
 	request := ActionRequest[Input]{ID: id}
 	if stored.Target != nil {
@@ -321,6 +331,10 @@ func (b receiptBinding[Input, Result]) visibleReceipt(ctx context.Context, ident
 	missing, err := b.guard(ctx, request)
 	if err != nil {
 		return ActionReceipt{}, receiptReadError(err)
+	}
+	if b.row != nil && b.row.missing && !missing {
+		// A surviving record outside the selected page cannot use deletion recovery.
+		return ActionReceipt{}, web.Errorf(http.StatusNotFound, "%s", localization.Get(ctx, "filament::errors.not_found"))
 	}
 	if b.approval != nil {
 		// The result stays tied to the approval that authorized it, under current permissions.
@@ -373,7 +387,7 @@ func (b receiptBinding[Input, Result]) prepare(ctx context.Context, target any, 
 	if err != nil {
 		return nil, err
 	}
-	key, err := receiptKey(identity.Scope, request.ID)
+	key, err := receiptKey(ctx, identity.Scope, request.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -394,9 +408,9 @@ func (b receiptBinding[Input, Result]) prepare(ctx context.Context, target any, 
 	var approved *approvedRun
 	switch {
 	case b.approval == nil && approvalID != "":
-		return nil, errApprovalNotRequired()
+		return nil, errApprovalNotRequired(ctx)
 	case b.approval != nil && approvalID == "":
-		if approved, err = b.approval.directRun(identity.Target, identifier); err != nil {
+		if approved, err = b.approval.directRun(ctx, identity.Target, identifier); err != nil {
 			return nil, err
 		}
 		if err := b.approval.checkDirect(ctx, request.Key); err != nil {
@@ -421,7 +435,7 @@ func (b receiptBinding[Input, Result]) prepare(ctx context.Context, target any, 
 		}
 		if round.Outcome != nil {
 			if _, err := lookupReceipt(ctx, key); db.IsNotFound(err) {
-				return nil, errApprovalUnavailable()
+				return nil, errApprovalUnavailable(ctx)
 			} else if err != nil {
 				return nil, err
 			}
@@ -435,7 +449,7 @@ func (b receiptBinding[Input, Result]) prepare(ctx context.Context, target any, 
 	}
 	if !fresh {
 		if missing && (row.Outcome == "unknown" || row.Outcome == "accepted") {
-			return nil, web.Errorf(http.StatusNotFound, "Not found")
+			return nil, web.Errorf(http.StatusNotFound, "%s", localization.Get(ctx, "filament::errors.not_found"))
 		}
 		previous, err := b.visibleReceipt(ctx, identity, request.ID, row)
 
@@ -472,7 +486,7 @@ func (b receiptBinding[Input, Result]) prepare(ctx context.Context, target any, 
 
 func (a *actionAttempt) finish(ctx context.Context, outcome string) error {
 	var data map[string]any
-	if outcome != "halt" && outcome != "cancel" {
+	if a.data != nil && outcome != "halt" && outcome != "cancel" {
 		data = a.data()
 	}
 	changed, err := settleReceipt(ctx, a.id, "unknown", outcome, data, "")
@@ -588,7 +602,10 @@ func (b receiptBinding[Input, Result]) methods(target func(*Context) (any, error
 			RequestID string `json:"requestId"`
 		},
 		) (ActionReceipt, error) {
-			return b.result(ctx.Context, args.RequestID)
+			binding := b
+			binding.row = ctx.recordAction
+
+			return binding.result(ctx.Context, args.RequestID)
 		}),
 	}
 }

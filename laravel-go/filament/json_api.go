@@ -1,7 +1,7 @@
 package filament
 
 import (
-	"cmp"
+	"context"
 	"errors"
 	"net/http"
 	"regexp"
@@ -9,6 +9,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"go.laravel.com/auth"
 	"go.laravel.com/web"
 )
@@ -40,21 +41,21 @@ func jsonAPIResponse(r *web.Request, next web.Next) *web.Response {
 		response = next(r)
 	}
 
-	return apiResponse(response, jsonAPIMediaType)
+	return apiResponse(r.Context(), response, jsonAPIMediaType)
 }
 
-func apiResponse(response *web.Response, mediaType string) *web.Response {
+func apiResponse(ctx context.Context, response *web.Response, mediaType string) *web.Response {
 	// Laravel has already rendered and reported failures, including panics.
 	// Keep the original cause, status and headers unrelated to the rendered body.
 	if status := response.Status; status >= 400 {
-		title := cmp.Or(http.StatusText(status), "Error")
+		title := localization.Status(ctx, status)
 		problem := map[string]any{"status": strconv.Itoa(status), "title": title}
 		if field, ok := errors.AsType[InvalidSelection](response.Cause()); ok && status == http.StatusBadRequest {
-			problem["title"] = "Invalid selection."
+			problem["title"] = localization.Get(ctx, "filament-panels::resources/validation.invalid_selection")
 			problem["source"] = map[string]string{"parameter": string(field)}
 		}
 		if denial, ok := errors.AsType[*auth.Denial](response.Cause()); ok && denial.Status == status && status < 500 {
-			if message := denial.Error(); message != "" && message != title && message != auth.Allow(false).Error() {
+			if message := denial.Message; message != "" && message != title && message != auth.Allow(false).Error() {
 				problem["detail"] = message
 			}
 		}

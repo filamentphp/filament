@@ -147,7 +147,15 @@ func TestResourceListTabsScopeRecordsAndDeferredCountsToTheRegisteredResource(t 
 	for _, slug := range []string{"projects", "catalogue"} {
 		resources = append(resources, filament.NewResource[tenantProject]().Slug(slug).ScopeToTenant(slug == "projects").
 			AuthorizeResourceUsing(func(context.Context) error { return auth.Allow(allowed) }).
-			Table(tables.NewTable().Columns(tables.NewTextColumn("sponsor_id").Sortable(true)).RecordURL("/project")).
+			Table(tables.NewTable().Columns(tables.NewTextColumn("sponsor_id").Sortable(true)).RecordURL("/project").
+				RecordActions(actions.NewAction("inspect").Action(filament.NewWriteMethod(func(ctx *filament.Context, _ map[string]any) (int64, error) {
+					record, err := ctx.Subject[tenantProject]()
+					if err != nil {
+						return 0, err
+					}
+
+					return record.ID, nil
+				})))).
 			Lists(map[string]*filament.RecordList{
 				"latest": filament.NewRecordList().Paginated(1).ModifyQueryUsing(func(_ context.Context, query *model.Builder[tenantProject]) *model.Builder[tenantProject] {
 					return query.WhereGt("id", 12)
@@ -205,6 +213,14 @@ func TestResourceListTabsScopeRecordsAndDeferredCountsToTheRegisteredResource(t 
 	member.PostJSON(methods, call("projects:latest", "openRecord", map[string]any{"tab": "first-two", "key": "11"}, nil)).AssertOK().AssertJSONPath("result", "/project")
 	firstTwo := member.Get(path + "?tab=first-two").AssertOK().Prop[string]("page.methodsUrl")
 	member.PostJSON(firstTwo, call("projects:latest", "openRecord", map[string]any{"key": "13"}, nil)).AssertNotFound()
+	inspect := func(tab string) map[string]any {
+		request := call(fmt.Sprintf("projects:latest.recordActions-%x.inspect", "13"), "action", nil, nil)
+		request["table"] = map[string]any{"component": "projects:latest", "key": "13", "tab": tab}
+
+		return request
+	}
+	member.PostJSON(methods, inspect("recent")).AssertOK().AssertJSONPath("result", 13)
+	member.PostJSON(methods, inspect("first-two")).AssertNotFound()
 }
 
 func TestResourceListTabsKeepTheirPaginationModesAndRejectAnotherTabsCursor(t *testing.T) {

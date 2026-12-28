@@ -120,13 +120,13 @@ func (h *recordHandler[T, Input, Result]) bulkApproval(ctx context.Context, reso
 	approval := bindApproval(h.template, resource)
 	switch {
 	case approval == nil && request != nil:
-		return nil, errApprovalNotRequired()
+		return nil, errApprovalNotRequired(ctx)
 	case approval == nil:
 		return nil, nil
 	case approval.definition.appliedByReviewer:
-		return nil, errApprovalUnavailable()
+		return nil, errApprovalUnavailable(ctx)
 	case request == nil:
-		return approval.directRun(nil, nil)
+		return approval.directRun(ctx, nil, nil)
 	}
 	snapshot, err := bulkApprovalSnapshot(ctx, resource, selection, input)
 	if err != nil {

@@ -8,6 +8,7 @@ use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\InvalidItemArguments;
 use Filament\Forms\Items;
+use Filament\Localization;
 use Filament\Schemas\Components\Button;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Method;
@@ -161,7 +162,7 @@ trait HasItemActions
                             $before = $scope->getRaw($this->getName());
 
                             if ($item !== null && ($identity = $this->getItemIdentity()) !== null && array_key_exists('identity', $arguments) && $context->get($identity) !== $arguments['identity']) {
-                                throw InvalidItemArguments::withMessages(['arguments' => 'The item has changed. Open the confirmation again.']);
+                                throw InvalidItemArguments::withMessages(['arguments' => Localization::get('filament-forms::validation.items.stale_confirmation')]);
                             }
 
                             $method = $operation;
@@ -231,16 +232,16 @@ trait HasItemActions
                 abort_if($operation === 'clone' && $this->isCloneable === false && $this->getItemIdentity() !== null, 403);
 
                 if (in_array($operation, ['delete', 'clone'], true) && ! is_string($arguments['item'] ?? null)) {
-                    throw InvalidItemArguments::withMessages(['arguments' => 'The arguments are invalid.']);
+                    throw InvalidItemArguments::withMessages(['arguments' => Localization::get('filament-forms::validation.items.invalid_arguments')]);
                 }
                 $after = $operation === 'add' ? ($arguments['after'] ?? null) : null;
 
                 if ($after !== null && ! is_string($after)) {
-                    throw InvalidItemArguments::withMessages(['arguments' => 'The arguments are invalid.']);
+                    throw InvalidItemArguments::withMessages(['arguments' => Localization::get('filament-forms::validation.items.invalid_arguments')]);
                 }
 
                 if ($operation === 'reorder' && (! is_array($arguments['items'] ?? null) || ! array_is_list($arguments['items']) || count(array_filter($arguments['items'], is_string(...))) !== count($arguments['items']))) {
-                    throw InvalidItemArguments::withMessages(['arguments' => 'The arguments are invalid.']);
+                    throw InvalidItemArguments::withMessages(['arguments' => Localization::get('filament-forms::validation.items.invalid_arguments')]);
                 }
 
                 $items = Items::keyed($context->getRaw($this->getName()));
@@ -259,7 +260,7 @@ trait HasItemActions
                 }
 
                 if ($itemContext !== null && ($identity = $this->getItemIdentity()) !== null && array_key_exists('identity', $arguments) && ($items[$arguments['item']][$identity] ?? null) !== $arguments['identity']) {
-                    throw InvalidItemArguments::withMessages(['arguments' => 'The item has changed. Open the confirmation again.']);
+                    throw InvalidItemArguments::withMessages(['arguments' => Localization::get('filament-forms::validation.items.stale_confirmation')]);
                 }
 
                 if (! $this->isAllowed($operation, $context, $itemContext, $after !== null, count($items))) {

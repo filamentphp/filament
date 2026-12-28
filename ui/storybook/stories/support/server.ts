@@ -13,10 +13,9 @@ export interface MethodRequest {
     form?: string
     table?: Pick<TableProps, 'cursor' | 'perPage' | 'sort' | 'direction'> & {
         component: string
-        selection: string
         page?: number
         filters: Record<string, FormValue>
-    }
+    } & ({ key: string } | { selection: string })
     method: string
     arguments: Record<string, unknown>
     state: Record<string, FormValue>

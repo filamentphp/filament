@@ -14,6 +14,7 @@ use Filament\Forms\Concerns\CanLimitItemCount;
 use Filament\Forms\Rules\SelectValue;
 use Filament\Forms\SelectOption;
 use Filament\Forms\SelectOptionPage;
+use Filament\Localization;
 use Filament\Persistence\Association;
 use Filament\Schemas\Method;
 use Illuminate\Contracts\Pagination\Paginator;
@@ -45,6 +46,8 @@ class Select extends Field implements Association
     public const int MAX_LABELS = 100;
 
     protected const bool CAN_CONTAIN_CHILDREN = false;
+
+    private const string BOOLEAN_LABELS = 'filament-forms::components.select.boolean';
 
     /** @var bool | Expression<bool> | Closure | null */
     protected bool | Expression | Closure | null $isMultiple = null;
@@ -182,7 +185,7 @@ class Select extends Field implements Association
 
     public function boolean(?string $trueLabel = null, ?string $falseLabel = null): static
     {
-        $this->options([1 => $trueLabel ?? 'Yes', 0 => $falseLabel ?? 'No']);
+        $this->options(array_filter([1 => $trueLabel, 0 => $falseLabel], is_string(...)));
         $this->isBoolean = true;
 
         return $this;
@@ -656,11 +659,11 @@ class Select extends Field implements Association
             $search = $arguments['search'] ?? null;
 
             if (! is_string($search) && ! ($this->searchesPages && $search === null && array_key_exists('search', $arguments))) {
-                throw ValidationException::withMessages(['arguments.search' => 'The search field is required.']);
+                throw ValidationException::withMessages(['arguments.search' => Localization::get('filament-forms::validation.select.search_required')]);
             }
 
             if ($search !== null && ! $this->isSearchable($context)) {
-                throw ValidationException::withMessages(['arguments.search' => 'This select is not searchable.']);
+                throw ValidationException::withMessages(['arguments.search' => Localization::get('filament-forms::validation.select.not_searchable')]);
             }
 
             if (! $this->searchesPages) {
@@ -672,7 +675,7 @@ class Select extends Field implements Association
             $page = $arguments['page'] ?? null;
 
             if (! is_int($page) || $page < 1 || $page > 4294967295) {
-                throw ValidationException::withMessages(['arguments.page' => 'The page must be a positive integer.']);
+                throw ValidationException::withMessages(['arguments.page' => Localization::get('filament-forms::validation.select.invalid_page')]);
             }
 
             $perPage = $this->getOptionsLimit($context);
@@ -740,7 +743,7 @@ class Select extends Field implements Association
             ...parent::getProps($context),
             // As in Classic, a disabled select has no default placeholder.
             'placeholder' => $this->placeholder === null
-                ? ($this->isDisabled($context) ? null : 'Select an option')
+                ? ($this->isDisabled($context) ? null : Localization::get('filament-forms::components.select.placeholder'))
                 : $this->evaluateText($this->placeholder, $context, 'placeholder'),
             ...$this->getAffixProps($context),
             'native' => $this->isNative($context),
@@ -758,17 +761,17 @@ class Select extends Field implements Association
             'searchValues' => $this->evaluateBoolean($this->shouldSearchValues, $context, 'searchValues'),
             'wrapOptionLabels' => $this->evaluateBoolean($this->canOptionLabelsWrap, $context, 'wrapOptionLabels'),
             ...$this->getItemCountProps($context),
-            'maxItemsMessage' => $this->evaluateMessage($this->maxItemsMessage, 'Only :count can be selected.', $context, 'maxItemsMessage'),
+            'maxItemsMessage' => $this->evaluateMessage($this->maxItemsMessage, Localization::get('filament-forms::components.select.max_items_message'), $context, 'maxItemsMessage'),
             'selectablePlaceholder' => $this->evaluateBoolean($this->canSelectPlaceholder, $context, 'selectablePlaceholder'),
-            'noOptionsMessage' => $this->evaluateMessage($this->noOptionsMessage, 'No options available.', $context, 'noOptionsMessage'),
-            'noSearchResultsMessage' => $this->evaluateMessage($this->noSearchResultsMessage, 'No options match your search.', $context, 'noSearchResultsMessage'),
-            'searchPrompt' => $this->evaluateMessage($this->searchPrompt, 'Start typing to search', $context, 'searchPrompt'),
-            'searchingMessage' => $this->evaluateMessage($this->searchingMessage, 'Searching...', $context, 'searchingMessage'),
+            'noOptionsMessage' => $this->evaluateMessage($this->noOptionsMessage, Localization::get('filament-forms::components.select.no_options_message'), $context, 'noOptionsMessage'),
+            'noSearchResultsMessage' => $this->evaluateMessage($this->noSearchResultsMessage, Localization::get('filament-forms::components.select.no_search_results_message'), $context, 'noSearchResultsMessage'),
+            'searchPrompt' => $this->evaluateMessage($this->searchPrompt, Localization::get('filament-forms::components.select.search_prompt'), $context, 'searchPrompt'),
+            'searchingMessage' => $this->evaluateMessage($this->searchingMessage, Localization::get('filament-forms::components.select.searching_message'), $context, 'searchingMessage'),
         ];
     }
 
     /**
-     * Classic's English default stands in for a message that's unset or blank.
+     * The default stands in for a message that's unset or blank.
      *
      * @param  string | Expression<string> | Closure | null  $message
      */

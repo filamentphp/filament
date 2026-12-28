@@ -24,7 +24,9 @@ pub struct ActionFailed;
 
 impl fmt::Display for ActionFailed {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("The action failed.")
+        formatter.write_str(&crate::localization::get(
+            "filament-actions::feedback.failure",
+        ))
     }
 }
 

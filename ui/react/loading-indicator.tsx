@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
 
+import { useTranslations } from './translations'
+
 /** Mount the live region before announcing loading, and delay the spinner for fast requests. */
 export function LoadingIndicator({
     label,
@@ -8,6 +10,7 @@ export function LoadingIndicator({
     label?: string
     'aria-hidden'?: boolean
 }) {
+    const t = useTranslations()
     const [ready, setReady] = useState(false)
     useEffect(() => {
         const frame = requestAnimationFrame(() => setReady(true))
@@ -21,7 +24,7 @@ export function LoadingIndicator({
             aria-hidden={hidden}
         >
             <span className="fi-sr-only">
-                {ready && (label ?? 'Loading...')}
+                {ready && (label ?? t('filament::loading.indicator'))}
             </span>
             <span aria-hidden="true">{label}</span>
         </span>

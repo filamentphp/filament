@@ -8,6 +8,7 @@ import (
 
 	"go.laravel.com/web"
 
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 )
 
@@ -257,7 +258,7 @@ func (t *Tab) getBadge(ctx *Context, _ struct{}) (map[string]any, error) {
 		return nil, err
 	}
 	if !lazy {
-		return nil, web.Errorf(http.StatusNotFound, "Not found")
+		return nil, web.Errorf(http.StatusNotFound, "%s", localization.Get(ctx, "filament::errors.not_found"))
 	}
 
 	props := map[string]any{}

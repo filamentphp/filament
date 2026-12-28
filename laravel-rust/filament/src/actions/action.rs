@@ -11,6 +11,8 @@ use std::sync::Arc;
 use std::sync::Weak;
 
 #[cfg(feature = "database")]
+use laravel::auth::Authenticatable;
+#[cfg(feature = "database")]
 use laravel::db::{self, TransactionOutcome};
 #[cfg(feature = "database")]
 use laravel::model::Model;
@@ -31,6 +33,8 @@ use super::handle::Signature;
 use super::receipts::BoundReceipts;
 #[cfg(feature = "database")]
 use super::resource_action::Prebuilt;
+#[cfg(feature = "database")]
+use super::save_record::ActionForm;
 use super::{ActionHandle, Actions, Handler, RegisteredAction};
 #[cfg(feature = "database")]
 use crate::context::{ActionState, ActionStop, UNCOMMITTED};
@@ -178,7 +182,9 @@ impl Lifecycle {
                             if let Some(ActionStop::Accepted(id)) = error.downcast_ref() {
                                 return Err(ActionStop::Uncommitted(id.clone()).into());
                             }
-                            return Err(ActionStop::Unknown(UNCOMMITTED.to_owned()).into());
+                            return Err(
+                                ActionStop::Unknown(crate::localization::get(UNCOMMITTED)).into()
+                            );
                         }
                         Some(outcome) => {
                             return Err(laravel::Error::msg(format!(
@@ -214,9 +220,10 @@ impl Lifecycle {
             // Report commit errors at the submitting surface, not its owner.
             if completed && let Err(error) = result {
                 laravel::report(error);
-                return Err(
-                    ActionStop::Unknown("Check the result before continuing.".to_owned()).into(),
-                );
+                return Err(ActionStop::Unknown(crate::localization::get(
+                    "filament-actions::action.errors.unknown",
+                ))
+                .into());
             }
             result
         } else {
@@ -849,10 +856,10 @@ impl Action {
 
     #[cfg(feature = "database")]
     pub(super) fn default_submit_label(&self, label: &'static str) -> Prop<String> {
-        self.lifecycle
-            .approvals
-            .as_ref()
-            .map_or_else(|| label.into(), |approval| approval.submit_label(label))
+        self.lifecycle.approvals.as_ref().map_or_else(
+            || Prop::translated(label),
+            |approval| approval.submit_label(label),
+        )
     }
 
     #[cfg(feature = "database")]
@@ -1030,6 +1037,70 @@ impl Action {
     }
 
     #[cfg(feature = "database")]
+    pub(crate) fn link_to_create_page(&mut self, resource: &Arc<()>, url: &Prop<String>) {
+        if self.name() != "create"
+            || !matches!(
+                self.handler_kind,
+                Some(
+                    HandlerKind::BuiltIn(_, ResourceAbility::Create)
+                        | HandlerKind::Using(ResourceAbility::Create)
+                )
+            )
+            || self.submit_form.is_none()
+            || !self
+                .prebuilt
+                .as_ref()
+                .is_some_and(|bound| Arc::ptr_eq(&bound.resource, resource))
+            || self
+                .registration
+                .as_ref()
+                .and_then(Weak::upgrade)
+                .is_none_or(|action| action.name() != "create")
+        {
+            return;
+        }
+        // Keep the placement's authorization, but never mount or execute its modal.
+        self.operation = Some(Operation::Navigate(url.clone()));
+        self.component.surfaces.take_modal();
+        self.submit_form = None;
+        self.fill = None;
+        self.feedback.remove("successNotification");
+        self.settings.success_redirect_url = None;
+    }
+
+    #[cfg(feature = "database")]
+    pub(crate) fn into_create_page_form<M: Model + Serialize, A: Authenticatable>(
+        mut self,
+        index: Prop<String>,
+    ) -> Form {
+        assert!(
+            matches!(
+                self.handler_kind,
+                Some(
+                    HandlerKind::BuiltIn(_, ResourceAbility::Create)
+                        | HandlerKind::Using(ResourceAbility::Create)
+                )
+            ),
+            "register CreateAction::new() on the resource to use a create page"
+        );
+        let (mut form, another) = *self
+            .submit_form
+            .take()
+            .expect("register CreateAction::new() on the resource to use a create page");
+        self.fill_action_form(&mut form);
+        self.apply_save_settings(&mut form);
+        ActionForm::on_page::<M, A>(form.key(self.name()), another, index)
+    }
+
+    #[cfg(feature = "database")]
+    fn apply_save_settings(&mut self, form: &mut Form) {
+        let action = Arc::make_mut(form.action.as_mut().expect("bound action form"));
+        action.limit = self.lifecycle.limit.take();
+        action.notification = self.feedback.remove("successNotification");
+        action.redirect = self.settings.success_redirect_url.take();
+    }
+
+    #[cfg(feature = "database")]
     pub(super) fn fill_action_form(&self, form: &mut Form) {
         Fill::apply_to_form(self.fill.clone(), form, None);
     }
@@ -1130,7 +1201,7 @@ impl Action {
     }
 
     pub(crate) fn modal_button(key: &'static str, label: &'static str) -> Self {
-        let mut action = Self::new(key).label(label);
+        let mut action = Self::new(key).label(Prop::translated(label));
         action.modal_label = Some(key);
         action
     }
@@ -1495,6 +1566,8 @@ impl Action {
             if matches!(self.operation, Some(Operation::Call(_, Call::Shared(_))))
                 && let Some(receipts) = &self.lifecycle.receipts
             {
+                let node = self.component.action_node();
+                node.result_resource.clone_from(&receipts.record_resource);
                 self.component
                     .methods
                     .insert("actionResult".to_owned(), receipts.result.clone());
@@ -1534,10 +1607,7 @@ impl Action {
         #[cfg(feature = "database")]
         let approvals = self.lifecycle.approvals.clone();
         self.configure_operation()?;
-        if matches!(
-            self.operation,
-            Some(Operation::Submit(_) | Operation::Close)
-        ) {
+        if let Some(Operation::Submit(_) | Operation::Close) = self.operation {
             self.component.action_node().parent_form = None;
         }
 
@@ -1709,6 +1779,7 @@ impl Action {
         if self.requires_confirmation.is_some() {
             return Err("a form action always opens its form, so it cannot require confirmation");
         }
+        self.apply_save_settings(&mut form);
         let modal = self.component.surfaces.modal();
         if self.schema.is_some()
             || modal.surface.has_body()
@@ -1722,20 +1793,16 @@ impl Action {
             });
         }
         Fill::apply_to_form(self.fill.take(), &mut form, Some(modal));
-        let action = Arc::make_mut(form.action.as_mut().expect("bound action form"));
-        action.limit = self.lifecycle.limit.take();
-        action.notification = self.feedback.remove("successNotification");
-        action.redirect = self.settings.success_redirect_url.take();
         modal.surface.apply = Some(("form".to_owned(), method));
         let label = if form.protects_against_conflicts {
             // The draft and baseline must come from the record at open, not page render.
             modal.surface.lazy = Some(true);
-            "Save changes"
+            "filament-actions::edit.single.modal.actions.save.label"
         } else {
-            "Create"
+            "filament-actions::create.single.modal.actions.create.label"
         };
         modal.surface.schema = Prop::fixed(Schema::new([form.submit_action(false)]));
-        modal.with_submit_defaults(label, another);
+        modal.with_submit_defaults(Prop::translated(label), another);
         Ok(())
     }
 

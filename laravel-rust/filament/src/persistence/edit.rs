@@ -1750,7 +1750,10 @@ pub(super) fn item(collection: &str, selector: &Value) -> laravel::Result<String
         Value::Number(key) if key.is_i64() || key.is_u64() => key.to_string(),
         _ => {
             return Err(InvalidInput::new()
-                .with("_record", "The record identifier is invalid.")
+                .with(
+                    "_record",
+                    crate::localization::get("filament-forms::validation.invalid_identifier"),
+                )
                 .into());
         }
     };

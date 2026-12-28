@@ -4,6 +4,7 @@ namespace Filament\Testing;
 
 use Closure;
 use Filament\Actions\Testing\TestsActions;
+use Filament\Localization;
 use Illuminate\Foundation\Testing\TestCase;
 use Illuminate\Support\ViewErrorBag;
 use Illuminate\Testing\Assert;
@@ -23,6 +24,9 @@ class TestPage
     public TestResponse $response;
 
     protected string $methodsUrl;
+
+    /** @var array<string, string> */
+    protected array $translations = [];
 
     /** @var list<Node> */
     protected array $schema = [];
@@ -52,10 +56,12 @@ class TestPage
             return;
         }
 
-        /** @var array{methodsUrl:string, schema:list<Node>, header?:list<Node>, headerActions?:list<Node>} $page */
-        $page = $this->response->headers->has('X-Inertia')
-            ? $this->response->json('props.page')
-            : data_get(AssertableInertia::fromTestResponse($this->response)->toArray(), 'props.page');
+        /** @var array{localization: array{translations: array<string, string>}, page: array{methodsUrl:string, schema:list<Node>, header?:list<Node>, headerActions?:list<Node>}} $props */
+        $props = $this->response->headers->has('X-Inertia')
+            ? $this->response->json('props')
+            : AssertableInertia::fromTestResponse($this->response)->toArray()['props'];
+        $this->translations = $props['localization']['translations'] + Localization::getBrowserDefaults();
+        $page = $props['page'];
         $this->methodsUrl = $page['methodsUrl'];
         $this->loadSchema([...($page['header'] ?? $page['headerActions'] ?? []), ...$page['schema']]);
     }
@@ -640,6 +646,10 @@ class TestPage
     {
         $this->actionRedirect = null;
         $old = $form === null ? [] : ($this->changes[$form] ?? []);
+        if ($method === 'submit' && $form !== null && ($this->forms[$form]['props']['requiresRequestId'] ?? false)) {
+            $arguments['requestId'] = bin2hex(random_bytes(16));
+        }
+
         $request = [
             'component' => $component,
             'method' => $method,

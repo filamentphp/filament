@@ -4,6 +4,8 @@ The [recovery case](recovery.json) reverses an address change through a register
 
 The [action testing cases](testing-actions.json) submit an archive dialog through each host's application testing helpers. The reason selects a reported outcome and the expected notification, if any.
 
+The [localization cases](localization.json) request the same panel in Arabic and then English. Each host checks the dashboard title, document direction and browser controls for each request.
+
 The [presence cases](presence.json) use two signed-in sessions on one page. Ada (1) and Ben (2) each keep one tab open. Every request returns only other participants and their visible focused fields. Native HTTP tests resolve each participant's own subscription before replaying the steps.
 
 The [record attributes](attributes.json) describe an order independently of any resource. Each host lists the fields in declaration order and checks their settings, accumulated rule count, inferred nullability and enum choices.
@@ -57,6 +59,8 @@ The [field description cases](action-field-descriptions.json) describe a `config
 The [create action cases](create-action.json) register a create action on a projects resource whose form requires `name`, and place it in the header of the resource list. Each host checks the button label, dialog heading and submit labels, then submits each case in order and compares the outcome and project count. `Paused` halts in `before()` with its message, `Rollback` fails in `after()` and leaves no record, and `another` repeats the dialog without redirecting. When the resource's create policy denies the caller, opening the dialog and submitting it both return `denied`, and no project is written.
 
 The [edit action cases](edit-action.json) open the same project before each submission, with `name` as its required field and record title. Submit the returned edit baseline. `Paused` halts before saving and `Rollback` fails after the write. Only success shows the popup. For `concurrent`, change the name after opening and check the conflict and stored value. Revoke update access or delete the project between opening and submitting, and check both submission and reopening return not found.
+
+The [create page cases](create-page.json) add a named create page to the list and follow the header link in two tenants. Each host checks validation, halting, preserving `status` for the next draft, notifications and the return to the list. Replaying a submission must not repeat the write or its effects. Revoking create access hides the link and blocks the page, its header action and submission.
 
 Shared HTTP cases keep Filament's implementations aligned with each other and with the props `ui/core/contract.ts` describes. Laravel PHP, Laravel Rust and Laravel Go discover and run every case. Native database tests in each implementation exercise actual persistence writes, authorization, ownership and rollback separately from the shared custom-save protocol fixture.
 

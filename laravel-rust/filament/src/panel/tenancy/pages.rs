@@ -37,7 +37,7 @@ type Check = Arc<dyn Fn(Context) -> CallbackFuture<Access> + Send + Sync>;
 #[derive(Clone)]
 pub struct TenantFormPage<T: Model, const REGISTER: bool> {
     slug: String,
-    label: String,
+    label: Option<String>,
     title: Option<String>,
     submit_label: Option<Prop<String>>,
     name: TextInput,
@@ -54,7 +54,12 @@ impl<T: Model, const REGISTER: bool> TenantFormPage<T, REGISTER> {
     where
         FieldName: From<Column<T, V>>,
     {
-        let mut form = AuthPage::new("").header(SimpleHeader::without_logo);
+        let mut form = AuthPage::new(if REGISTER {
+            "filament-panels::pages/tenancy/register-tenant.label"
+        } else {
+            "filament-panels::pages/tenancy/edit-tenant-profile.label"
+        })
+        .header(SimpleHeader::without_logo);
         form.simple = REGISTER;
         let persistence =
             ModelPersistence::new().authorize_using(|context, operation| async move {
@@ -74,15 +79,15 @@ impl<T: Model, const REGISTER: bool> TenantFormPage<T, REGISTER> {
             });
         Self {
             slug: if REGISTER { "new" } else { "profile" }.to_owned(),
-            label: if REGISTER {
-                "Register tenant"
-            } else {
-                "Tenant profile"
-            }
-            .to_owned(),
+            label: None,
             title: None,
             submit_label: None,
             name: TextInput::new("name")
+                .label(Prop::translated(if REGISTER {
+                    "filament-panels::pages/tenancy/register-tenant.form.name.label"
+                } else {
+                    "filament-panels::pages/tenancy/edit-tenant-profile.form.name.label"
+                }))
                 .attribute(name)
                 .required(true)
                 .max_length(255)
@@ -104,7 +109,7 @@ impl<T: Model, const REGISTER: bool> TenantFormPage<T, REGISTER> {
     /// Sets the menu label and default page title.
     #[must_use]
     pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = label.into();
+        self.label = Some(label.into());
         self
     }
 
@@ -218,15 +223,27 @@ impl<T: Model, const REGISTER: bool> TenantFormPage<T, REGISTER> {
                 .set(tenant)
                 .map_err(|_| laravel::abort(403))
         });
-        let page = self
-            .form
-            .title(self.title.unwrap_or_else(|| self.label.clone()))
-            .submit_action_label(self.submit_label.unwrap_or_else(|| {
-                if REGISTER {
-                    "Register".into()
+        let mut form = self.form;
+        if let Some(title) = self.title.or_else(|| self.label.clone()) {
+            form = form.title(title);
+        }
+        let label = self.label.map_or_else(
+            || {
+                Prop::translated(if REGISTER {
+                    "filament-panels::pages/tenancy/register-tenant.label"
                 } else {
-                    "Save changes".into()
-                }
+                    "filament-panels::pages/tenancy/edit-tenant-profile.label"
+                })
+            },
+            Prop::from,
+        );
+        let page = form
+            .submit_action_label(self.submit_label.unwrap_or_else(|| {
+                Prop::translated(if REGISTER {
+                    "filament-panels::pages/tenancy/register-tenant.form.actions.register.label"
+                } else {
+                    "filament-panels::pages/tenancy/edit-tenant-profile.form.actions.save.label"
+                })
             }))
             .build_form(&self.slug, Schema::default(), fields, |form| {
                 let form = form.persistence(persistence);
@@ -242,7 +259,7 @@ impl<T: Model, const REGISTER: bool> TenantFormPage<T, REGISTER> {
             });
         Handler {
             page,
-            label: self.label,
+            label,
             registration: REGISTER,
             authorize: self.authorize,
             redirect: self.redirect,
@@ -437,7 +454,7 @@ impl Pages {
 
 #[derive(Clone)]
 pub(super) struct Handler {
-    pub(super) label: String,
+    pub(super) label: Prop<String>,
     pub(super) page: Arc<Page>,
     registration: bool,
     authorize: Option<Check>,
@@ -525,7 +542,9 @@ async fn serve<User: HasTenants<T>, T: Model>(
     if let Some(tenant) = saved.get() {
         if !handler.registration {
             Notification::new()
-                .title("Saved")
+                .title(crate::localization::get(
+                    "filament-panels::pages/tenancy/edit-tenant-profile.notifications.saved.title",
+                ))
                 .success()
                 .send(context.request())?;
         }

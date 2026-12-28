@@ -17,6 +17,7 @@ import (
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/internal/audience"
 	"github.com/filamentphp/filament-laravel-go/internal/collaboration"
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"github.com/filamentphp/filament-laravel-go/internal/subjects"
 )
 
@@ -135,7 +136,7 @@ func (d *Discussion[U]) ResolveDatabaseNotification(ctx *filament.Context, compo
 	}
 	link := d.url(ctx, componentKey) + "&entry=" + message.ID
 
-	return filament.NewNotification().Title("New discussion message").Body(filament.HTMLString(`<a href="` + html.EscapeString(link) + `">View message</a>`)), nil
+	return filament.NewNotification().Title(localization.Get(ctx, "filament-panels::collaboration.notifications.message.title")).Body(filament.HTMLString(`<a href="` + html.EscapeString(link) + `">` + html.EscapeString(localization.Get(ctx, "filament-panels::collaboration.notifications.message.actions.view.label")) + `</a>`)), nil
 }
 
 // Methods exposes participant-scoped operations under the source key.
@@ -185,7 +186,7 @@ func (d *Discussion[U]) request(run func(*conversation[U], *filament.Context, ma
 		}
 		scope, _ := arguments["scope"].(string)
 		if conversation == nil || !hmac.Equal([]byte(scope), []byte(conversation.scope)) {
-			return nil, web.Errorf(http.StatusNotFound, "Discussion not found.")
+			return nil, web.Errorf(http.StatusNotFound, "%s", localization.Get(ctx, "filament-schemas::components.discussion.errors.not_found"))
 		}
 
 		return run(conversation, ctx, arguments)

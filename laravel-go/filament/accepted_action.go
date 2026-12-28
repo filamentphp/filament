@@ -70,7 +70,7 @@ func (b receiptBinding[Input, Result]) accept(ctx context.Context, target any, c
 		identity.Target = &key
 	}
 	id := str.UUID()
-	key, err := receiptKey(identity.Scope, id)
+	key, err := receiptKey(ctx, identity.Scope, id)
 	if err != nil {
 		return "", err
 	}

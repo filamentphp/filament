@@ -230,7 +230,7 @@ impl<User> Accounts<User> {
             .iter()
             .find(|page| page.slug() == PROFILE)?;
         let mut action = Action::new(PROFILE)
-            .label(page.title_text())
+            .label(page.title_prop())
             .color(Color::Gray)
             .url(panel.route(PROFILE));
         if let Some(configure) = &self.profile_action {
@@ -241,7 +241,9 @@ impl<User> Accounts<User> {
 
     pub(super) fn actions(&self, panel: &Settings) -> Schema {
         let logout = Action::new("logout")
-            .label("Sign out")
+            .label(Prop::translated(
+                "filament-panels::layout.actions.logout.label",
+            ))
             .color(Color::Gray)
             .url(panel.route("logout"))
             .post_to_url(true);
@@ -544,7 +546,7 @@ async fn throttle(request: &Request, key: &str, limit: Limit) -> laravel::Result
             return Err(InvalidInput::new()
                 .with(
                     "rateLimit",
-                    "Too many attempts. Please try again in a minute.",
+                    crate::localization::get("filament-panels::auth/messages.throttled"),
                 )
                 .into());
         }

@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 
+use laravel::str::uuid;
 use serde_json::{Map, Value, json};
 
 use super::schema::{Component, components, field_names, replace_nodes};
@@ -14,6 +15,7 @@ pub(super) struct Form {
     pub state: Value,
     pub names: HashSet<String>,
     pub errors: Option<Map<String, Value>>,
+    requires_request_id: bool,
     schema: Vec<Value>,
     baseline: Value,
     old: Map<String, Value>,
@@ -32,6 +34,7 @@ impl Form {
             direct: props["submitDirectly"] == true,
             success_notification: props["successNotification"].clone(),
             failure_notification: props["failureNotification"].clone(),
+            requires_request_id: props["requiresRequestId"] == true,
             state: props["state"].clone(),
             errors: None,
             names: field_names(&schema),
@@ -178,6 +181,9 @@ impl Form {
     pub fn add_changes(&self, request: &mut Value) {
         request["old"] = json!(self.old);
         request["updated"] = json!(self.old.keys().collect::<Vec<_>>());
+        if request["method"] == "submit" && self.requires_request_id {
+            request["arguments"]["requestId"] = Value::String(uuid().to_string());
+        }
         if !self.baseline.is_null() {
             request["editBaseline"] = self.baseline.clone();
         }

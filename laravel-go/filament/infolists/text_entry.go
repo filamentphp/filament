@@ -18,6 +18,7 @@ import (
 
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/internal/enums"
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"github.com/filamentphp/filament-laravel-go/internal/slots"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 )
@@ -732,7 +733,7 @@ func (e *TextEntry) addValueProps(ctx *filament.Context, state any, props map[st
 	}
 	// The message is only needed while copying can be on, including in the browser.
 	if _, fixed := e.copyable.Value(); copyable || !fixed && !filament.HasCallbacks(e.copyable) {
-		message := filament.OrIfBlank(e.copyMessage, "Copied")
+		message := filament.OrIfBlank(e.copyMessage, localization.Get(ctx, "filament::components/copyable.messages.copied"))
 		copyMessage, err := message.Resolve(ctx)
 		if err != nil {
 			return err

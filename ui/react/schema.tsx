@@ -18,6 +18,7 @@ import type {
     ColumnSpan,
     ExtraAttributes,
     FormValue,
+    Localization,
     ModalSurfaceDefinition,
     PreparedProps,
     SchemaComponent,
@@ -32,6 +33,7 @@ import { Button } from './button'
 import { EmbeddedSchemaContext, MethodsUrlContext } from './call-method'
 import { Callout } from './callout'
 import { Center } from './center'
+import { Chart, ChartPlot } from './chart'
 import { CheckboxField } from './checkbox'
 import { CollaborationCenter } from './collaboration-center'
 import { useComponentTransport } from './component-methods'
@@ -87,6 +89,7 @@ import { convertTextInputValue, TextInputField } from './text-input'
 import { TextareaField } from './textarea'
 import { Timeline } from './timeline'
 import { ToggleField } from './toggle'
+import { TranslationProvider, useTranslations } from './translations'
 import { UnorderedList } from './unordered-list'
 import { canCloneFiles } from './upload-queue'
 import { type SurfaceAnchor, SurfaceOwner, SurfaceTrigger } from './use-surface'
@@ -177,6 +180,15 @@ export const builtInRenderers: {
         )) satisfies ComponentRenderer<SchemaComponentProps['empty-state']>,
         { layoutOnly: true },
     ),
+    chart: Object.assign(
+        ((props, { children, slots }) => (
+            <Chart {...props} emptyState={slots.emptyState}>
+                {children}
+            </Chart>
+        )) satisfies ComponentRenderer<SchemaComponentProps['chart']>,
+        { layoutOnly: true },
+    ),
+    'chart-plot': (props) => <ChartPlot {...props} />,
     text: (props: SchemaComponentProps['text']) => <Text {...props} />,
     timeline: (props: SchemaComponentProps['timeline'], { key }) => (
         <Timeline {...props} component={key} />
@@ -463,11 +475,12 @@ function withNestedResults(
 }
 
 export function RefreshNotice({ retry }: { retry: () => Promise<void> }) {
+    const t = useTranslations()
     return (
         <div className="fi-sc-refresh-notice">
             <p role="status">
                 <Icon alias="schemas::refresh-notice" size="sm" />
-                This content may be out of date.
+                {t('filament-schemas::refresh.outdated')}
             </p>
             <Button
                 type="button"
@@ -476,7 +489,7 @@ export function RefreshNotice({ retry }: { retry: () => Promise<void> }) {
                 size="sm"
                 onClick={retry}
             >
-                Try again
+                {t('filament-schemas::refresh.retry')}
             </Button>
         </div>
     )
@@ -700,6 +713,7 @@ export function useSchemaVisibility() {
 }
 
 interface SchemaProps {
+    localization?: Localization
     schema: SchemaComponent[]
     /** The server-provided URL for reads outside a Filament page. */
     methodsUrl?: string
@@ -708,7 +722,7 @@ interface SchemaProps {
      * {@link dataMethods}, instead of a server-defined `methodsUrl`.
      */
     methods?: SchemaMethods
-    /** Controls the owner places after the components in the same layout. */
+    /** The form's submit action shares the footer's layout. */
     children?: ReactNode
     layout?: SchemaLayout
     list?: 'ul' | 'ol'
@@ -726,6 +740,21 @@ export function Schema(props: SchemaProps) {
     const targets = useContext(FormTargetsContext)
     const scope = useContext(RefreshScopeContext)
     const form = useContext(FormContext)
+    if (props.localization) {
+        const { localization, ...schema } = props
+        return (
+            <TranslationProvider {...localization}>
+                <Schema
+                    {...schema}
+                    attributes={{
+                        lang: localization.locale.replaceAll('_', '-'),
+                        dir: localization.direction,
+                        ...schema.attributes,
+                    }}
+                />
+            </TranslationProvider>
+        )
+    }
     if (props.methodsUrl !== undefined) {
         return <EmbeddedSchema key={props.methodsUrl} {...props} />
     }
@@ -1097,6 +1126,7 @@ function SchemaContent({
     unwrapped,
     growable,
 }: SchemaProps) {
+    const t = useTranslations()
     const form = useFieldState()
     const values = form?.shownValues ?? noValues
     const isVisible = useSchemaVisibility()
@@ -1110,6 +1140,15 @@ function SchemaContent({
         () => prepareSchema(schema),
         [schema],
     )
+    const actionsOnly =
+        !layout?.columns &&
+        items.every(({ component }) =>
+            ['button', 'action-group', 'footer-action'].includes(
+                component.type,
+            ),
+        )
+    const submitFirst = actionsOnly && layout?.alignment
+    const extra = children && <Item className="fi-sc-item">{children}</Item>
     const rendered = items.map(
         ({ component, key, body, slots: namedSlots, anchor }) => {
             const render: ComponentRenderer<unknown> | undefined =
@@ -1191,7 +1230,9 @@ function SchemaContent({
 
             if (unavailableSubject in component)
                 return wrap(
-                    <p role="status">This content is no longer available.</p>,
+                    <p role="status">
+                        {t('filament-schemas::refresh.unavailable')}
+                    </p>,
                 )
 
             const slots: Record<string, ReactNode> = Object.create(null)
@@ -1307,17 +1348,22 @@ function SchemaContent({
                 (children || rendered.some(Boolean)) && (
                     <Root
                         {...withAttributes(attributes, {
-                            className: `fi-sc${className ? ` ${className}` : ''}`,
+                            className: [
+                                'fi-sc',
+                                actionsOnly && 'fi-ac',
+                                className,
+                            ]
+                                .filter(Boolean)
+                                .join(' '),
                             'data-gap': layout?.gap,
                             'data-alignment': layout?.alignment,
                             'data-columns': layout?.columns && '',
                             style: layout?.columns && gridStyle(layout.columns),
                         })}
                     >
+                        {submitFirst && extra}
                         {rendered}
-                        {children && (
-                            <Item className="fi-sc-item">{children}</Item>
-                        )}
+                        {!submitFirst && extra}
                     </Root>
                 )
             )}

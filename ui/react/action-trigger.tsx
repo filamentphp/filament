@@ -5,6 +5,7 @@ import type { IconAlias } from '../core/icon-aliases'
 import { Badge } from './badge'
 import { Button, type ButtonProps } from './button'
 import { hasIcon, Icon } from './icon'
+import { LoadingIndicator } from './loading-indicator'
 import { withTooltip } from './tooltip'
 
 export function actionAttributes(
@@ -37,6 +38,7 @@ export function actionTrigger(
         text,
         color,
         inMenu = false,
+        loading = false,
         defaultIcon,
         after,
     }: {
@@ -44,6 +46,7 @@ export function actionTrigger(
         color: string
         /** A menu item always shows its label. Actions in a group's menu are always dropdown items. */
         inMenu?: boolean
+        loading?: boolean
         defaultIcon?: IconAlias
         after?: ReactNode
     },
@@ -76,6 +79,8 @@ export function actionTrigger(
             <span className="fi-btn-label" data-from={labeledFrom}>
                 {text}
             </span>
+        ) : loading ? (
+            <span>{text}</span>
         ) : (
             text
         )
@@ -93,6 +98,7 @@ export function actionTrigger(
                     </>
                 )}
                 {after}
+                {loading && <LoadingIndicator aria-hidden />}
             </>
         ),
         size,

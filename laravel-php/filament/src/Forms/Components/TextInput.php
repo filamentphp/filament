@@ -12,6 +12,7 @@ use Filament\Forms\Components\Concerns\CanBeReadOnly;
 use Filament\Forms\Components\Concerns\HasAffixes;
 use Filament\Forms\Components\Concerns\HasPlaceholder;
 use Filament\Forms\Rules\NumberValue;
+use Filament\Localization;
 use Illuminate\Support\Facades\Validator;
 use LogicException;
 
@@ -65,9 +66,6 @@ class TextInput extends Field
 
     /** The most significant digits a numeric input's value may have, which the browser holds exactly. */
     public const int MAX_SIGNIFICANT_DIGITS = 15;
-
-    /** The message shown after copying unless `copyable()` sets another. */
-    public const string DEFAULT_COPY_MESSAGE = 'Copied';
 
     /** The pattern a `tel()` input's value must match unless `telRegex()` replaces it. */
     public const string DEFAULT_TEL_REGEX = '/^[+]*[(]{0,1}[0-9]{1,4}[)]{0,1}[-\t\n\f\r .\/0-9]*$/D';
@@ -411,7 +409,7 @@ class TextInput extends Field
     public function getValidationMessages(Context $context): array
     {
         return [
-            ...($this->getInputType($context) === 'tel' ? ['regex' => 'The :attribute field must be a valid phone number.'] : []),
+            ...($this->getInputType($context) === 'tel' ? ['regex' => Localization::get('filament-forms::validation.tel')] : []),
             ...parent::getValidationMessages($context),
         ];
     }
@@ -439,7 +437,7 @@ class TextInput extends Field
             'datalist' => array_map(strval(...), array_values($context->prop('datalist', $this->datalist, $this) ?? [])),
             'revealable' => $this->evaluateBoolean($this->isRevealable, $context, 'revealable'),
             'copyable' => $this->evaluateBoolean($this->isCopyable, $context, 'copyable'),
-            'copyMessage' => $this->evaluateText($this->copyMessage, $context, 'copyMessage') ?? static::DEFAULT_COPY_MESSAGE,
+            'copyMessage' => $this->evaluateText($this->copyMessage, $context, 'copyMessage') ?? Localization::get('filament-forms::components.text_input.actions.copy.message'),
             'minValue' => $context->prop('minValue', $this->minValue, $this),
             'maxValue' => $context->prop('maxValue', $this->maxValue, $this),
             'step' => static::positiveStep($context->prop('step', $this->step, $this)),

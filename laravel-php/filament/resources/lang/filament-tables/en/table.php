@@ -1,0 +1,132 @@
+<?php
+
+return [
+    'actions' => [
+        'filter' => [
+            'label' => 'Filters',
+        ],
+        'open' => [
+            'label' => 'Open record',
+        ],
+    ],
+    'bulk_actions' => [
+        'counts' => [
+            'completed' => ':count completed',
+            'failed' => ':count failed',
+            'rejected' => ':count rejected',
+            'unattempted' => ':count unattempted',
+            'unknown' => ':count unknown',
+        ],
+        'feedback' => [
+            'incomplete' => ':completed of :count records completed. Review the results by record before continuing.',
+            'unknown' => 'We couldn\'t confirm the outcome for every record. Check the results before making more changes.',
+        ],
+        'finished' => 'Bulk action finished: :summary.',
+        'finished_and_cleared' => 'Bulk action finished: :summary. Selection cleared.',
+        'heading' => 'Bulk action results: :summary',
+        'pagination' => [
+            'label' => 'Bulk action results for :table',
+        ],
+        'record' => 'Record :key',
+        'separator' => ', ',
+        'statuses' => [
+            'completed' => 'Completed',
+            'failed' => 'Failed',
+            'rejected' => 'Rejected',
+            'unattempted' => 'Unattempted',
+            'unknown' => 'Unknown',
+        ],
+    ],
+    'default_model_label' => 'record',
+    'default_plural_model_label' => 'records',
+    'empty' => [
+        'heading' => 'No :model',
+    ],
+    'fields' => [
+        'bulk_select_page' => [
+            'label' => 'Select current page',
+        ],
+        'bulk_select_record' => [
+            'label' => 'Select record :key',
+        ],
+    ],
+    'filters' => [
+        'actions' => [
+            'apply' => [
+                'label' => 'Apply filters',
+            ],
+            'remove' => [
+                'indicator_label' => 'Remove filter :indicator',
+            ],
+            'reset' => [
+                'label' => 'Reset',
+            ],
+        ],
+        'heading' => 'Filters',
+        'select' => [
+            'placeholder' => 'All',
+        ],
+    ],
+    'load_failed' => 'Could not load records. Try again.',
+    'loading' => 'Loading records…',
+    'open_failed' => 'Could not open this record. Try again.',
+    'opening' => 'Opening record…',
+    'pagination' => [
+        'label' => 'Pagination for :table',
+    ],
+    'record_actions' => [
+        'for_record' => 'for record :key',
+        'for_title' => 'for :title (:key)',
+        'label' => 'Actions',
+        'unavailable' => 'This record or action is no longer available. Refresh the table and try again.',
+    ],
+    'selection_indicator' => [
+        'actions' => [
+            'deselect_all' => [
+                'label' => 'Clear selection',
+            ],
+            'select_all' => [
+                'label' => 'Select all matching',
+            ],
+        ],
+        'announcements' => [
+            'changed' => ':change :summary',
+            'cleared' => 'Selection cleared.',
+            'deselected_page' => 'Deselected records on this page.',
+            'deselected_record' => 'Deselected record :key.',
+            'selected_all' => 'Selected all matching records.',
+            'selected_count_all_except' => ':count record selected across all matching results, :excluded excluded.|:count records selected across all matching results, :excluded excluded.',
+            'selected_page' => 'Selected records on this page.',
+            'selected_record' => 'Selected record :key.',
+        ],
+        'errors' => [
+            'changed' => 'The table selection changed. Close the dialog and try again.',
+            'conflict' => 'The selected records or action state changed. Review the refreshed selection before continuing.',
+            'modal_conflict' => 'The selected records or action state changed. Close this dialog and review the refreshed selection before continuing.',
+        ],
+        'maximum' => ':summary Maximum :count.',
+        'selected_count' => '{0} No records selected.|{1} :count record selected.|[2,*] :count records selected.',
+        'selected_count_across_pages' => ':count record selected across pages.|:count records selected across pages.',
+        'selected_count_all' => ':count record selected across all matching results.|:count records selected across all matching results.',
+        'selected_count_all_except' => ':count record selected across all matching results (:excluded excluded).|:count records selected across all matching results (:excluded excluded).',
+        'selected_count_on_page' => ':count record selected on this page.|:count records selected on this page.',
+    ],
+    'sorting' => [
+        'fields' => [
+            'column' => [
+                'default' => 'Default',
+                'label' => 'Sort by',
+            ],
+            'direction' => [
+                'label' => 'Sort direction',
+                'options' => [
+                    'asc' => 'Ascending',
+                    'desc' => 'Descending',
+                ],
+            ],
+        ],
+    ],
+    'tabs' => [
+        'label' => 'Filter records',
+    ],
+];

@@ -116,15 +116,14 @@ it('keeps the brief open in each organization while sharing the template catalog
         $list = $this->get("/workspace/{$slug}/projects/list")->assertOk()->viewData('page')['props']['page'];
         expect(data_get($list, 'schema.0.props.records.*.cells.0.props.state'))->toBe([$name]);
 
-        $this->postJson($list['methodsUrl'], [
-            'component' => 'headerActions.create', 'method' => 'applySurface',
-            'arguments' => ['surface' => 'modal', 'key' => 'modal', 'request' => [
-                'component' => 'form', 'method' => 'submit', 'arguments' => (object) [],
-                'state' => ['name' => 'New project', 'brief.summary' => $name, 'owner' => 'forged', 'organization_id' => 99],
-            ]],
-        ])->assertOk()->assertJsonPath('result.actionSuccess.redirectUrl', url("/workspace/{$slug}/projects/list"));
+        $page = $this->get(data_get($list, 'headerActions.0.props.url'))->assertOk()->viewData('page')['props']['page'];
+        $response = $this->postJson($page['methodsUrl'], [
+            'component' => 'create', 'method' => 'submit', 'arguments' => ['requestId' => 'new-project'],
+            'state' => ['name' => 'New project', 'brief.summary' => $name, 'owner' => 'forged', 'organization_id' => 99],
+        ])->assertOk()->assertJsonPath('notifications.0.title', 'Created');
 
         $created = Project::whereRelation('organization', 'slug', $slug)->where('name', 'New project')->sole();
+        $response->assertJsonPath('actionSuccess.redirectUrl', url("/workspace/{$slug}/projects?project={$created->id}"));
         expect($created->owner)->toBe((string) User::where('email', 'admin@example.com')->sole()->id)
             ->and($created->brief->summary)->toBe($name);
     }

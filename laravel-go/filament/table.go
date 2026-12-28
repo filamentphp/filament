@@ -12,6 +12,7 @@ import (
 	"slices"
 
 	"github.com/filamentphp/filament-laravel-go/internal/keys"
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
@@ -35,6 +36,12 @@ type Table struct {
 	records          func(*Context, *resolvedList) (*RecordPage, error)
 	paginatedRecords bool
 	recordURL        func(*Context, Record) (string, error)
+	recordActions    []Component
+	modifyUngrouped  func(*Action)
+	actionsPosition  Prop[RecordActionsPosition]
+	actionsAlignment *Prop[Alignment]
+	actionsLabel     anyProp
+	recordAction     Prop[string]
 	emptyState       func(*Context, *EmptyState) (Component, error)
 	fixedEmptyState  bool
 	emptyHeading     *Prop[string]
@@ -327,6 +334,8 @@ const (
 	renderTable tableRead = iota
 	getRecords
 	openRecord
+	resolveRecord
+	resolveBulk
 )
 
 type tableArguments struct {
@@ -376,6 +385,7 @@ func (t *Table) clone() *Table {
 	table.self = &table
 	table.surfaces = maps.Clone(t.surfaces)
 	table.slots = slices.Clone(t.slots)
+	table.recordActions = slices.Clip(t.recordActions)
 	table.extraAttributes = slices.Clip(t.extraAttributes)
 	if !table.fixedEmptyState {
 		// The default slot reads the original table's settings.
@@ -391,7 +401,7 @@ func (t *Table) emptyStateSchema(ctx *Context) ([]Component, error) {
 		ctx.where.container, _ = relativeScope(ctx.where.container, nil, "../")
 	}
 	configure, heading := t.emptyState, t.emptyHeading
-	state := NewEmptyState("No " + cmp.Or(t.pluralModelLabel, "records")).Icon("tables::empty-state").IconColor(ColorGray).Contained(false)
+	state := NewEmptyState(localization.Get(ctx, "filament-tables::table.empty.heading", "model", cmp.Or(t.pluralModelLabel, localization.Get(ctx, "filament-tables::table.default_plural_model_label")))).Icon("tables::empty-state").IconColor(ColorGray).Contained(false)
 	if heading != nil {
 		state.Heading(func(*Context) (string, error) { return heading.Resolve(ctx) })
 	}
@@ -470,7 +480,7 @@ func (t *Table) activeTab(ctx *Context, argument json.RawMessage) (*ListTab, err
 	var key string
 	if argument != nil {
 		if err := json.Unmarshal(argument, &key); err != nil {
-			return nil, web.Errorf(http.StatusNotFound, "Not found")
+			return nil, web.Errorf(http.StatusNotFound, "%s", localization.Get(ctx, "filament::errors.not_found"))
 		}
 	} else if query := ctx.Request().URL.Query(); query.Has("tab") {
 		key = query.Get("tab")
@@ -483,7 +493,7 @@ func (t *Table) activeTab(ctx *Context, argument json.RawMessage) (*ListTab, err
 		}
 	}
 
-	return nil, web.Errorf(http.StatusNotFound, "Not found")
+	return nil, web.Errorf(http.StatusNotFound, "%s", localization.Get(ctx, "filament::errors.not_found"))
 }
 
 func (t *Table) listName(tab *ListTab) string {
@@ -494,22 +504,35 @@ func (t *Table) listName(tab *ListTab) string {
 	return t.list.name
 }
 
-func (t *Table) selectedRecords(ctx *Context, arguments tableArguments, operation tableRead) (*RecordPage, *resolvedList, []string, error) {
+type selectedTablePage struct {
+	selection  *resolvedList
+	page       *RecordPage
+	rows       []Record
+	identities []string
+}
+
+func (t *Table) selectedRecords(ctx *Context, arguments tableArguments, operation tableRead) (*selectedTablePage, error) {
 	if len(t.columns) == 0 {
-		return nil, nil, nil, errors.New("filament: a table needs columns")
+		return nil, errors.New("filament: a table needs columns")
 	}
 	if operation == openRecord && (t.recordURL == nil || arguments.Key == "") {
-		return nil, nil, nil, web.Errorf(http.StatusNotFound, "Not found")
+		return nil, web.Errorf(http.StatusNotFound, "%s", localization.Get(ctx, "filament::errors.not_found"))
 	}
 	tab, err := t.activeTab(ctx, arguments.Tab)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, err
 	}
 	request, err := arguments.options()
 	if err != nil {
-		return nil, nil, nil, wire.InvalidArguments("arguments", "The table selection is invalid.")
+		return nil, wire.InvalidArguments("arguments", localization.Get(ctx, "filament-tables::validation.invalid_selection"))
 	}
-	read := listRead{table: t, tab: tab, controls: operation != openRecord, sortColumns: t.columns}
+	rendering := operation == renderTable || operation == getRecords
+	read := listRead{
+		table: t, tab: tab,
+		sortColumns:  t.columns,
+		controls:     rendering || operation == resolveBulk,
+		withSubjects: len(t.recordActions) > 0 && (rendering || operation == resolveRecord),
+	}
 	page, selection, err := t.load(ctx, request, read)
 	if err == nil && operation == getRecords && page != nil && (request.Page > 1 || request.Cursor != "") && len(page.Items()) == 0 {
 		if selection.mode != PaginationModeDefault {
@@ -521,13 +544,13 @@ func (t *Table) selectedRecords(ctx *Context, arguments tableArguments, operatio
 		}
 	}
 	if field, invalid := errors.AsType[InvalidSelection](err); invalid {
-		return nil, nil, nil, wire.InvalidArguments("arguments."+string(field), "The table selection is invalid.")
+		return nil, wire.InvalidArguments("arguments."+string(field), localization.Get(ctx, "filament-tables::validation.invalid_selection"))
 	}
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, err
 	}
 	if page == nil {
-		return nil, nil, nil, errors.New("filament: expected a table page, not nil")
+		return nil, errors.New("filament: expected a table page, not nil")
 	}
 	rows := page.Items()
 	identities := make([]string, len(rows))
@@ -535,41 +558,55 @@ func (t *Table) selectedRecords(ctx *Context, arguments tableArguments, operatio
 	for index, row := range rows {
 		key, err := t.recordKey(row.Key)
 		if err != nil {
-			return nil, nil, nil, err
+			return nil, err
 		}
 		if key == "" || seen[key] {
-			return nil, nil, nil, errors.New("filament: table records need unique non-empty keys")
+			return nil, errors.New("filament: table records need unique non-empty keys")
 		}
 		identities[index], seen[key] = key, true
 	}
 
-	return page, selection, identities, nil
+	return &selectedTablePage{selection, page, rows, identities}, nil
 }
 
 func (t *Table) read(ctx *Context, arguments tableArguments, operation tableRead) (any, error) {
-	page, selection, identities, err := t.selectedRecords(ctx, arguments, operation)
+	selected, err := t.selectedRecords(ctx, arguments, operation)
 	if err != nil {
 		return nil, err
 	}
-	rows := page.Items()
 	if operation == openRecord {
-		index := slices.Index(identities, arguments.Key)
+		index := slices.Index(selected.identities, arguments.Key)
 		if index < 0 {
-			return nil, web.Errorf(http.StatusNotFound, "Not found")
+			return nil, web.Errorf(http.StatusNotFound, "%s", localization.Get(ctx, "filament::errors.not_found"))
 		}
-		url, err := t.recordURL(ctx.Clone(), selection.recordFor(rows[index], ""))
+		url, err := t.recordURL(ctx.Clone(), selected.selection.recordFor(selected.rows[index], ""))
 		if err == nil && url == "" {
-			return nil, web.Errorf(http.StatusNotFound, "Not found")
+			return nil, web.Errorf(http.StatusNotFound, "%s", localization.Get(ctx, "filament::errors.not_found"))
 		}
 
 		return url, err
 	}
 
-	props, err := t.props(ctx, arguments, selection, rows, identities, page.metadata())
+	if resolved := ctx.where.tree; len(t.recordActions) > 0 && resolved != nil {
+		// Row actions have their own render tree, including on getRecords reads.
+		index := resolved.indexOf(ctx.where.key)
+		if operation == getRecords {
+			ctx, err = resolved.contextAround(ctx, index, ctx.State)
+			if err != nil {
+				return nil, err
+			}
+		}
+		flags, err := resolved.own(ctx, index, ctx.State)
+		if err != nil {
+			return nil, err
+		}
+		ctx.where.inheritDisabled(flags)
+	}
+	props, err := t.props(ctx, arguments, selected)
 	if err != nil {
 		return nil, err
 	}
-	if tab := selection.tab; tab != nil {
+	if tab := selected.selection.tab; tab != nil {
 		tabs := make([]map[string]any, len(t.tabs))
 		for index, item := range t.tabs {
 			tabs[index], err = item.props(ctx)
@@ -579,7 +616,7 @@ func (t *Table) read(ctx *Context, arguments tableArguments, operation tableRead
 		}
 		props["tabs"], props["activeTab"] = tabs, tab.key
 	}
-	if operation == getRecords && len(rows) == 0 {
+	if operation == getRecords && len(selected.rows) == 0 {
 		// The draft may have changed since the table's schema last rendered.
 		resolved := ctx.where.tree
 		for _, index := range resolved.entries[resolved.indexOf(ctx.where.key)].children {
@@ -644,7 +681,8 @@ func (t *Table) load(ctx *Context, request ListOptions, read listRead) (*RecordP
 	return page, selection, err
 }
 
-func (t *Table) props(ctx *Context, arguments tableArguments, selection *resolvedList, rows []Record, identities []string, metadata map[string]any) (map[string]any, error) {
+func (t *Table) props(ctx *Context, arguments tableArguments, selected *selectedTablePage) (map[string]any, error) {
+	selection, rows := selected.selection, selected.rows
 	state := NewFormState(selection.appliedFilters)
 	controls, err := resolveTree(NewSchema(selection.controls...), nil, resolveMode{live: true, direct: true, ctx: ctx.Context, state: state})
 	if err != nil {
@@ -682,7 +720,18 @@ func (t *Table) props(ctx *Context, arguments tableArguments, selection *resolve
 				return nil, err
 			}
 		}
-		records[index] = map[string]any{"key": identities[index], "cells": cells}
+		records[index] = map[string]any{"key": selected.identities[index], "cells": cells}
+		if len(t.recordActions) > 0 {
+			here, err := selected.actionContext(ctx, index)
+			if err != nil {
+				return nil, err
+			}
+			if here != nil {
+				if err := t.renderRecordActions(here, selected.identities[index], records[index]); err != nil {
+					return nil, err
+				}
+			}
+		}
 	}
 
 	props := map[string]any{
@@ -692,12 +741,15 @@ func (t *Table) props(ctx *Context, arguments tableArguments, selection *resolve
 		"paginationPageOptions": selection.sizes,
 		"hasRecordUrl":          t.recordURL != nil,
 	}
-	maps.Copy(props, metadata)
+	maps.Copy(props, selected.page.metadata())
+	if err := t.recordActionsProps(ctx, props); err != nil {
+		return nil, err
+	}
 	if selection.options.Cursor != "" {
 		props["cursor"] = selection.options.Cursor
 	}
 	if t.hasToolbar {
-		if err := t.selectionControls(ctx, arguments, selection, rows, identities, records, props); err != nil {
+		if err := t.selectionControls(ctx, arguments, selected, records, props); err != nil {
 			return nil, err
 		}
 	}

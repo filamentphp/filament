@@ -547,11 +547,15 @@ trait TestsActions
             }
         } elseif (in_array($outcome, ['partialSuccess', 'unknown'], true)) {
             $fallback = $outcome === 'unknown'
-                ? "We couldn't confirm what happened. Check the result before making more changes."
-                : 'Only part of the action completed. Check the result before continuing.';
-            $this->notifications[] = ['status' => 'warning', 'title' => $message !== '' ? $message : $fallback, 'persistent' => true];
+                ? 'filament-actions::feedback.unknown'
+                : 'filament-actions::feedback.partial_success';
+            $this->notifications[] = ['status' => 'warning', 'title' => $message !== '' ? $message : $this->translations[$fallback], 'persistent' => true];
         } elseif ($outcome === 'accepted' && ! empty($result['requestId'])) {
-            $this->notifications[] = ['status' => 'info', 'title' => 'Accepted', 'body' => 'The action finishes in the background.'];
+            $this->notifications[] = [
+                'status' => 'info',
+                'title' => $this->translations['filament-actions::status.notifications.accepted.title'],
+                'body' => $this->translations['filament-actions::status.notifications.accepted.body'],
+            ];
         } elseif ($outcome === 'failure' || ($outcome === 'halt' && $message !== '' && ! isset($button['modal']['applyForm']))) {
             $this->notifyAction($props, 'failure', $message !== '' ? $message : null);
         }
@@ -589,7 +593,7 @@ trait TestsActions
     /** @param array<string,mixed> $props */
     protected function notifyAction(array $props, string $kind, ?string $message = null): void
     {
-        $title = $message ?? $props[$kind . 'NotificationTitle'] ?? ($kind === 'failure' ? 'The action failed.' : null);
+        $title = $message ?? $props[$kind . 'NotificationTitle'] ?? ($kind === 'failure' ? $this->translations['filament-actions::feedback.failure'] : null);
         /** @var array<string,mixed>|null $notification */
         $notification = $message === null ? ($props[$kind . 'Notification'] ?? null) : null;
 

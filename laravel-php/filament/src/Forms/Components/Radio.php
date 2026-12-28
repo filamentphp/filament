@@ -30,6 +30,8 @@ class Radio extends Field
 
     protected const bool CAN_CONTAIN_CHILDREN = false;
 
+    private const string BOOLEAN_LABELS = 'filament-forms::components.radio.boolean';
+
     protected bool $isBoolean = false;
 
     /** @var bool | Expression<bool> | Closure(mixed ...): bool */
@@ -78,7 +80,7 @@ class Radio extends Field
     {
         $this->isBoolean = true;
 
-        return $this->setOptions([1 => $trueLabel ?? 'Yes', 0 => $falseLabel ?? 'No']);
+        return $this->setOptions(array_filter([1 => $trueLabel, 0 => $falseLabel], is_string(...)));
     }
 
     /** @return list<SelectOptionData> */

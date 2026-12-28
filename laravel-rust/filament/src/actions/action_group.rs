@@ -11,19 +11,45 @@ use crate::schemas::{
 };
 use crate::{Color, Context};
 
-/// An action or group in an action group or the default modal footer.
+/// An action or group in an action group, a table row or the default modal footer.
 #[derive(Clone, Debug)]
-pub struct ActionGroupItem(pub(crate) Component);
+pub struct ActionGroupItem(Item);
+
+#[derive(Clone, Debug)]
+enum Item {
+    Action(Box<Action>),
+    Group(Component),
+}
+
+impl ActionGroupItem {
+    #[cfg(feature = "database")]
+    pub(crate) fn link_to_create_page(&mut self, resource: &Arc<()>, url: &Prop<String>) {
+        if let Item::Action(action) = &mut self.0 {
+            action.link_to_create_page(resource, url);
+        }
+    }
+
+    pub(crate) fn into_component(self) -> Component {
+        self.into_component_with(std::convert::identity)
+    }
+
+    pub(crate) fn into_component_with(self, configure: impl FnOnce(Action) -> Action) -> Component {
+        match self.0 {
+            Item::Action(action) => configure(*action).into(),
+            Item::Group(group) => group,
+        }
+    }
+}
 
 impl From<Action> for ActionGroupItem {
     fn from(action: Action) -> Self {
-        Self(action.into())
+        Self(Item::Action(Box::new(action)))
     }
 }
 
 impl From<ActionGroup> for ActionGroupItem {
     fn from(group: ActionGroup) -> Self {
-        Self(group.into())
+        Self(Item::Group(group.into()))
     }
 }
 
@@ -120,7 +146,7 @@ impl ActionGroup {
         self.component = self.component.schema(
             actions
                 .into_iter()
-                .map(|item| item.into().0)
+                .map(|item| item.into().into_component())
                 .collect::<Vec<_>>(),
         );
         self

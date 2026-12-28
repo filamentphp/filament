@@ -6,6 +6,13 @@ import (
 	"reflect"
 )
 
+// TranslatedSetting carries a request-time default through NewProp without
+// requiring the feature packages to import private Prop implementation details.
+type TranslatedSetting struct {
+	Setting any
+	Key     string
+}
+
 // TableHeading is the label and required mark of a table column that a
 // repeater builds from one field of its item schema.
 type TableHeading struct {

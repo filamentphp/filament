@@ -84,7 +84,7 @@ func (p *Panel) navigation(ctx context.Context, current *Page) ([]navigationGrou
 		}
 		items = append(items, &navigationItem{
 			page: page, sort: page.navigationSort, group: page.navigationGroup, parent: parent,
-			Label: cmp.Or(page.navigationLabel, page.displayTitle()), URL: pageURL(path, page),
+			Label: cmp.Or(page.navigationLabel, page.localizedTitle(ctx)), URL: pageURL(path, page),
 		})
 	}
 

@@ -24,13 +24,20 @@ use crate::schemas::{
 use crate::tree::{self, Mode, Tree};
 use crate::{Color, Context, Schema};
 
-pub(crate) type AuthorizePage = for<'a> fn(&'a Context, &'a str) -> BoxFuture<'a, Access>;
+pub(crate) type AuthorizePage = for<'a> fn(&'a Context, &'a str, bool) -> BoxFuture<'a, Access>;
 
 #[derive(Clone, Debug)]
 pub(crate) struct ResourcePage {
     pub(crate) slug: String,
     pub(crate) name: String,
+    pub(crate) creating: bool,
     pub(crate) authorize: AuthorizePage,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) enum PageTitle {
+    Fixed(String),
+    Translated(&'static str, Vec<(&'static str, String)>),
 }
 
 /// A page of a panel, served at the panel's path followed by its slug, such as `/admin/settings`.
@@ -44,11 +51,11 @@ pub struct Page {
     #[cfg(feature = "database")]
     pub(crate) has_content: bool,
     header: Option<Box<Schema>>,
-    header_actions: Vec<Component>,
+    pub(crate) header_actions: Vec<ActionGroupItem>,
     header_key: Option<&'static str>,
     pub(crate) is_simple: bool,
     pub(crate) is_login: bool,
-    title: Option<String>,
+    title: Option<PageTitle>,
     heading: Option<String>,
     subheading: Option<String>,
     navigation_label: Option<String>,
@@ -131,7 +138,7 @@ impl Page {
         context: &Context,
     ) -> laravel::Result<Access> {
         if let Some(resource) = &self.resource {
-            let access = (resource.authorize)(context, &resource.slug).await?;
+            let access = (resource.authorize)(context, &resource.slug, resource.creating).await?;
             if !access.allowed() {
                 return Ok(access);
             }
@@ -153,7 +160,12 @@ impl Page {
     /// Sets the page's title, which is also its heading and navigation label unless they're set.
     #[must_use]
     pub fn title(mut self, title: impl Into<String>) -> Self {
-        self.title = filled(title.into());
+        self.title = filled(title.into()).map(PageTitle::Fixed);
+        self
+    }
+
+    pub(crate) fn translated_title(mut self, key: &'static str) -> Self {
+        self.title = Some(PageTitle::Translated(key, Vec::new()));
         self
     }
 
@@ -238,7 +250,7 @@ impl Page {
         mut self,
         actions: impl IntoIterator<Item = impl Into<ActionGroupItem>>,
     ) -> Self {
-        self.header_actions = actions.into_iter().map(|action| action.into().0).collect();
+        self.header_actions = actions.into_iter().map(Into::into).collect();
         self
     }
 
@@ -384,7 +396,12 @@ impl Page {
             } else if !self.header_actions.is_empty() {
                 Some((
                     "headerActions",
-                    Schema::new(std::mem::take(&mut self.header_actions)),
+                    Schema::new(
+                        self.header_actions
+                            .drain(..)
+                            .map(ActionGroupItem::into_component)
+                            .collect::<Vec<_>>(),
+                    ),
                 ))
             } else {
                 None
@@ -403,7 +420,7 @@ impl Page {
         mut self,
         resource: ResourcePage,
         defaults: &Self,
-        title: String,
+        title: PageTitle,
     ) -> Self {
         format!("{}/{}", resource.slug, self.slug.trim_start_matches('/'))
             .trim_end_matches('/')
@@ -432,8 +449,30 @@ impl Page {
         &self.slug
     }
 
+    fn page_title(&self) -> PageTitle {
+        self.title.clone().unwrap_or_else(|| {
+            if self.slug == "dashboard" {
+                PageTitle::Translated("filament-panels::pages/dashboard.title", Vec::new())
+            } else {
+                PageTitle::Fixed(headline(&self.slug))
+            }
+        })
+    }
+
     pub(crate) fn title_text(&self) -> String {
-        self.title.clone().unwrap_or_else(|| headline(&self.slug))
+        match self.page_title() {
+            PageTitle::Fixed(title) => title,
+            PageTitle::Translated(key, replacements) => {
+                crate::localization::replace(key, &replacements)
+            }
+        }
+    }
+
+    pub(crate) fn title_prop(&self) -> Prop<String> {
+        match self.page_title() {
+            PageTitle::Fixed(title) => Prop::fixed(title),
+            PageTitle::Translated(key, replacements) => Prop::translated_with(key, replacements),
+        }
     }
 
     pub(crate) fn navigation_label_text(&self) -> String {
@@ -717,9 +756,12 @@ impl Page {
     pub(crate) async fn call(
         &self,
         context: &Context,
-        request: MethodRequest,
+        mut request: MethodRequest,
         dispatch: Dispatch<'_>,
     ) -> laravel::Result<Option<Value>> {
+        let mut scoped = context.clone();
+        scoped.record_action = request.take_record_action()?;
+        let context = &scoped;
         let tree = self.tree(context).await?;
         if matches!(
             request.method.as_str(),
@@ -778,8 +820,10 @@ impl Page {
             if let Some(stop) = stop {
                 stop.write_to(&mut response);
             } else {
-                ActionStop::Unknown("Check the result before continuing.".to_owned())
-                    .write_to(&mut response);
+                ActionStop::Unknown(crate::localization::get(
+                    "filament-actions::action.errors.unknown",
+                ))
+                .write_to(&mut response);
             }
             *depth
         } else {
@@ -894,7 +938,9 @@ impl Page {
         }
 
         dispatch.check(method.mode)?;
-        let mut called = tree.at_method(context, index, request.table);
+        let mut called = tree
+            .method_context(context, empty, index, request.table)
+            .await?;
         if method.mode.writes() {
             called = called.writing();
         }

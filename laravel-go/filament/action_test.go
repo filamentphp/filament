@@ -171,7 +171,11 @@ func TestActionGroupsNestKeysAndPreserveOptionalSettings(t *testing.T) {
 		AssertProp(action+"key", "tools.more.help").AssertProp(action+"props.trigger", "dropdownItem").AssertProp(action+"props.badge", "New").AssertProp(action+"props.tooltip", "View help").
 		AssertProp(action+"props.openFromUrl", true).AssertProp(action+"props.postToUrl", false).AssertProp(action+"props.extraAttributes.data-topic", "teams").
 		AssertProp(dialog+"props.width", "lg").AssertProp(dialog+"props.slideOver", true).AssertProp(dialog+"props.closeByEscaping", false).
+		AssertProp(dialog+"content.schema.0.schema.0.key", "footer.submit").
 		AssertProp(dialog+"content.schema.0.schema.1.props.resetFormAfterSubmit", []string{}).AssertProp(dialog+"content.schema.0.schema.1.props.arguments.another", true).
+		AssertProp(dialog+"content.schema.0.schema.2.key", "footer.cancel").
+		AssertProp(root+"schema.0.schema.1.surfaces.modal.content.schema.0.schema.0.key", "footer.another").
+		AssertProp(root+"schema.0.schema.1.surfaces.modal.content.schema.0.schema.1.key", "footer.cancel").
 		AssertPropMissing(root + "schema.0.schema.1.surfaces.modal.props.slideOver").AssertPropMissing(root + "schema.0.schema.1.props.badge")
 }
 
@@ -1455,7 +1459,8 @@ func TestModalCallbacksCustomizeTheCurrentDialogOnceInDeclarationOrder(t *testin
 		AssertProp("page.schema.0.surfaces.modal.props.heading", "Leave the editor?").
 		AssertProp("page.schema.0.surfaces.modal.props.width", "lg").
 		AssertProp("page.schema.0.surfaces.modal.props.submitActionLabel", "Leave").
-		AssertProp("page.schema.0.surfaces.modal.content.schema.0.schema.1.props.submit", true).
+		AssertProp("page.schema.0.surfaces.modal.content.schema.0.schema.0.props.submit", true).
+		AssertProp("page.schema.0.surfaces.modal.content.schema.0.schema.1.key", "footer.cancel").
 		AssertProp("page.schema.1.props.requiresConfirmation", false).
 		AssertProp("page.schema.1.surfaces.modal.props.heading", "Next?").
 		AssertProp("page.schema.1.surfaces.modal.props.description", "Continue to the next page.").
@@ -1514,7 +1519,8 @@ func TestConditionalConfirmationAndModalSettingsUseTheOpeningScope(t *testing.T)
 	client.Get(editPage).AssertOK().AssertProp(action+"props.requiresConfirmation", true).AssertProp(action+"expressions.requiresConfirmation.eq.0.state", "title").
 		AssertProp(modal+"props.description", "Draft").AssertProp(modal+"props.slideOver", true).
 		AssertProp(modal+"props.submitActionLabel", "Leave").AssertProp(modal+"props.cancelActionLabel", "Stay").
-		AssertProp(modal+"content.schema.0.schema.0.key", "footer.preview").AssertProp(modal+"content.schema.0.schema.1.props.trigger", "link").
+		AssertProp(modal+"content.schema.0.schema.0.key", "footer.submit").AssertProp(modal+"content.schema.0.schema.0.props.trigger", "link").
+		AssertProp(modal+"content.schema.0.schema.1.key", "footer.preview").AssertPropMissing(modal+"content.schema.0.schema.2").
 		AssertProp("page.schema.0.schema.2.props.requiresConfirmation", false)
 }
 
@@ -1601,9 +1607,11 @@ func TestModalFooterActionsUseTheChosenLocalFormWithoutChangingSharedSchemas(t *
 		AssertJSONPath("result.schema.0.schema.1.schema.0.key", "editor.modalFooter.reset").
 		AssertJSONPath("result.schema.1.schema.0.schema.1.schema.0.schema.0.props.label", "Other").
 		AssertJSONPath("result.schema.1.schema.0.schema.2.schema.0.key", "details.other.submitAction.submit").
+		AssertJSONPath("result.schema.2.schema.0.key", "footer.submit").
 		AssertJSONPath("result.schema.2.schema.1.props.form", "editor").
 		AssertJSONPath("result.schema.2.schema.2.props.action", "details.other.modalFooter.tools").
-		AssertJSONPath("result.schema.2.schema.3.props.submit", true)
+		AssertJSONPath("result.schema.2.schema.3.props.submit", true).
+		AssertJSONPath("result.schema.2.schema.4.key", "footer.cancel")
 	client.PostJSON(methodsURL, call("plain", "prepareSurface", arguments, nil)).AssertOK().
 		AssertJSONMissingPath("result.schema.0.schema.1").AssertJSONPath("result.schema.1.schema.0.type", "button")
 	state := map[string]any{"title": "Draft"}

@@ -1306,11 +1306,11 @@ class Upload
     protected function fail(int $status): never
     {
         abort(response()->json(['message' => match ($status) {
-            403 => 'Upload access denied.',
-            404 => 'File not found.',
-            413 => 'The POST data is too large.',
-            422 => 'The uploaded file is invalid.',
-            default => 'Could not store the file.',
+            403 => Localization::get('filament-forms::uploads.errors.access_denied'),
+            404 => Localization::get('filament-forms::uploads.errors.not_found'),
+            413 => Localization::get('filament-forms::uploads.errors.too_large'),
+            422 => Localization::get('filament-forms::uploads.errors.invalid_file'),
+            default => Localization::get('filament-forms::uploads.errors.storage_failed'),
         }], $status));
     }
 }

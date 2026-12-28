@@ -45,6 +45,8 @@ func Projects() *filament.Resource[Project] {
 
 This example lets every caller read all projects. [Restrict the resource](../resources/overview#restricting-records) to the records the caller may see.
 
+Use [`RecordActions()`](actions) to add actions to each row, such as editing or deleting a project.
+
 ## Displaying a resource table
 
 [Add a list page](../resources/listing-records) to `Projects()` before registering the resource with `Resources()` on the panel. Alternatively, place its `GetTable()` on a [custom page](../panels/pages). To display a [named list](../resources/overview#defining-named-lists), use `GetTableForList()`:
@@ -489,6 +491,8 @@ tables.NewTable().
 ```
 
 <DynamicSetting language="go" methods="Query()" expressions="none" />
+
+If the panel scopes the model to a tenant, Filament applies the current tenant's restriction to the query on every request.
 
 For request-specific restrictions, pass a callback. For example, if your middleware verifies project access and stores the current project ID in the session:
 

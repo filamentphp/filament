@@ -564,7 +564,7 @@ With `relationship()`, the title column can also be a callback, such as `|_: Con
 
 ### Saving pivot data to the relationship
 
-Use `pivot_data()` to set extra columns on new and retained links:
+Use `pivot_data()` to set extra columns on new and retained links. Laravel manages `created_at` and `updated_at` if the relationship's join row defines them:
 
 ```rust
 use crate::models::{Post, Tag};

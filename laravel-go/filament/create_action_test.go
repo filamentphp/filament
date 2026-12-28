@@ -61,7 +61,7 @@ func TestCreateActionValidatesAndSavesFromTheResourceHeader(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	projects.Pages(map[string]*filament.Page{"index": filament.NewResourcePage("/").HeaderActions(button)})
+	projects.Pages(map[string]*filament.Page{"index": filament.NewListRecords("/").Content(filament.NewSchema()).HeaderActions(button)})
 	client := newClient(t, filament.NewPanel("admin").Resources(projects)).ActingAs(&projectUser{ID: 7})
 	const path = "/admin/projects"
 	const key = "headerActions.create"
@@ -70,9 +70,11 @@ func TestCreateActionValidatesAndSavesFromTheResourceHeader(t *testing.T) {
 		AssertProp("page.headerActions.0.surfaces.modal.props.submitActionLabel", example.Submit)
 	open := call(key, "prepareSurface", map[string]any{"surface": "modal"}, nil)
 	client.PostJSON(path, open).AssertOK().
+		AssertJSONPath("result.schema.1.schema.0.props.submit", true).
 		AssertJSONPath("result.schema.1.schema.1.props.label", example.Another).
 		AssertJSONPath("result.schema.1.schema.1.props.color", "gray").
-		AssertJSONMissingPath("result.schema.1.schema.1.props.resetFormAfterSubmit.0")
+		AssertJSONMissingPath("result.schema.1.schema.1.props.resetFormAfterSubmit.0").
+		AssertJSONPath("result.schema.1.schema.2.key", "footer.cancel")
 	client.PostJSON(path, call(key, "action", nil, nil)).AssertNotFound()
 	for _, test := range example.Cases {
 		request := call("form", "submit", map[string]any{"another": test.Another}, map[string]any{"name": test.Name, "status": "forged"})

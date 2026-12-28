@@ -13,6 +13,8 @@ From the monorepo root in an Amp orb, run:
 .agents/demo start laravel-rust
 ```
 
+If you install the demo's frontend dependencies manually, run `npm ci` followed by `npm run postinstall` in `laravel-rust/demo`. The demo blocks automatic install scripts, so the second command copies Filament's UI and the billing plugin for type checking.
+
 For application setup, see the [installation guide](../docs/01-introduction/02-installation.md). The demo's `tests/` directory shows how to test its panels over HTTP.
 
 ## Trying authentication
@@ -41,7 +43,11 @@ On a narrow screen, open the menu with Enter. Tab and Shift+Tab cycle through th
 
 Open `/app/project-templates` and click **Name** to sort the shared templates. Any signed-in user can see this list. Only administrators can open `/app/organizations`, which lists the workspaces they own.
 
-Select **north** or **south** to open that workspace’s project list. Click **Open project editor**, save a project and brief, then choose **Project list** in the navigation. Switch workspaces to see the other organization’s list.
+Select **north** or **south** to open that workspace’s project list. Click **New project** and try **Create** with an empty name to see the validation error. Enter a name and brief, then click **Create & create another**. The name clears and the brief stays in the form. Enter another name and click **Create** to open the new project in the editor.
+
+Choose **Project list** in the navigation to return to the list. Switch workspaces to see the other organization’s projects.
+
+Register a non-administrator at `/account/register` and create a workspace at `/workspace`. The list hides **New project**. Replace `/list` with `/create` in the URL to see the access denial.
 
 ## Trying real-time updates
 

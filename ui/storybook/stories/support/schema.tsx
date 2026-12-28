@@ -392,15 +392,15 @@ export function confirmedButton(
                     content: {
                         schema: [
                             slot('footer', [
-                                button('Cancel', {
-                                    modalLabel: 'cancel',
-                                    close: true,
-                                    color: 'gray',
-                                }),
                                 button(modal.submitActionLabel ?? 'Confirm', {
                                     modalLabel: 'submit',
                                     submit: true,
                                     color: props.color ?? 'primary',
+                                }),
+                                button('Cancel', {
+                                    modalLabel: 'cancel',
+                                    close: true,
+                                    color: 'gray',
                                 }),
                             ]),
                         ],

@@ -130,7 +130,13 @@ class Page
 
     public function getTitle(): string
     {
-        return filled($this->title) ? $this->title : ucwords(str_replace('-', ' ', $this->getSlug()));
+        if (filled($this->title)) {
+            return $this->title;
+        }
+
+        $slug = $this->getSlug();
+
+        return $slug === 'dashboard' ? Localization::get('filament-panels::pages/dashboard.title') : ucwords(str_replace('-', ' ', $slug));
     }
 
     public function getSlug(): string
@@ -192,6 +198,12 @@ class Page
     public function getHeaderActions(): array
     {
         return $this->headerActions;
+    }
+
+    /** @return list<ActionTrigger> */
+    protected function getHeaderActionsForSchema(): array
+    {
+        return $this->getHeaderActions();
     }
 
     public function navigationLabel(?string $label): static
@@ -364,7 +376,7 @@ class Page
         $key = 'header';
 
         if ($header->getComponents() === []) {
-            $header = $this->getHeaderActions();
+            $header = $this->getHeaderActionsForSchema();
             $key = 'headerActions';
 
             if ($header === []) {

@@ -10,6 +10,7 @@ use Filament\Expression;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\FormState;
+use Filament\Localization;
 use Illuminate\Contracts\Support\Arrayable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -490,9 +491,9 @@ trait CanBeValidated
             $isSiblingSelected = in_array(true, $siblings, strict: true);
 
             if ($value && $isSiblingSelected) {
-                $this->failRule($fail, 'distinct.only_one_must_be_selected', $context, 'Only one :attribute field must be selected.');
+                $this->failRule($fail, 'distinct.only_one_must_be_selected', $context, Localization::get('filament-forms::validation.distinct.only_one_must_be_selected'));
             } elseif ((! $value) && (! $isSiblingSelected) && $siblings !== [] && $this->isRequired($context)) {
-                $this->failRule($fail, 'distinct.must_be_selected', $context, 'At least one :attribute field must be selected.');
+                $this->failRule($fail, 'distinct.must_be_selected', $context, Localization::get('filament-forms::validation.distinct.must_be_selected'));
             }
 
             return;

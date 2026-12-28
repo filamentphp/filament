@@ -6,6 +6,7 @@ use Closure;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Context;
+use Filament\Localization;
 use Filament\Resources\InvalidSelection;
 use Filament\Resources\ListSelection;
 use Filament\Resources\Record;
@@ -106,12 +107,12 @@ trait HasBulkActions
         $changes = array_intersect_key($arguments, array_flip(['select', 'deselect', 'selectAll']));
 
         if (count($changes) > 1 || ($changes && isset($arguments['selection']) && ! $snapshot)) {
-            throw ValidationException::withMessages(['arguments.selection' => 'Select the records again.']);
+            throw ValidationException::withMessages(['arguments.selection' => Localization::get('filament-tables::validation.select_again')]);
         }
 
         if (isset($changes['selectAll'])) {
             if ($pageOnly || $changes['selectAll'] !== true) {
-                throw ValidationException::withMessages(['arguments.selection' => 'Select records on this page.']);
+                throw ValidationException::withMessages(['arguments.selection' => Localization::get('filament-tables::validation.select_on_page')]);
             }
 
             $targets = RecordSelection::collectTargets($resource, $query, [], true, $selectable, $maximum);
@@ -172,10 +173,8 @@ trait HasBulkActions
             abort(404);
         }
 
-        // Query builder rules need the table's original JSON shapes, not the action's arguments.
-        $context = $context->forComponent($this)->withArguments(array_filter($table, is_string(...), ARRAY_FILTER_USE_KEY));
-        $context->wireRequest = (object) ['arguments' => $wire];
-        [$records, $pagination, $list, $resource, $query, $activeTab] = $this->selectedRecords($context, $table);
+        $context = $this->tableActionContext($context->forComponent($this), $table);
+        [$records, $pagination, $list, , $resource, $query, $activeTab] = $this->selectedRecords($context, $table);
 
         if (! $resource || ! $query) {
             abort(404);

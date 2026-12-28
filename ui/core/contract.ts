@@ -1,5 +1,13 @@
 // The data that Filament backends send to the shared frontend as Inertia props.
 
+/** The request language, reading direction and overrides for browser text. */
+export interface Localization {
+    locale: string
+    direction: 'ltr' | 'rtl'
+    translations: Record<string, string>
+    pluralLocales?: Record<string, string>
+}
+
 export interface NotificationContentProps {
     title: TextContent
     body?: TextContent
@@ -208,6 +216,7 @@ export type ErrorNotification =
 
 /** A server-defined schema with its own read-only component methods. */
 export interface EmbeddedSchema {
+    localization?: Localization
     schema: SchemaComponent[]
     schemaLayout?: SchemaLayout
     /** POST component reads to this same-origin path, including its query string. */
@@ -315,6 +324,8 @@ export interface SchemaComponentProps {
     tabs: TabsProps
     tab: TabProps
     section: SectionProps
+    chart: ChartProps
+    'chart-plot': ChartPlotProps
     inbox: InboxProps
     'inbox-item': InboxItemProps
     'collaboration-center': CollaborationCenterProps
@@ -751,6 +762,33 @@ export interface CalloutProps {
     /** Defaults to `lg`. */
     iconSize?: 'sm' | 'md' | 'lg' | null
 }
+
+export interface ChartProps {
+    heading: TextContent | null
+    description: TextContent | null
+    collapsible: boolean
+    extraAttributes?: ExtraAttributes
+}
+
+export interface ChartDataProps {
+    chartType:
+        | 'line'
+        | 'bar'
+        | 'pie'
+        | 'doughnut'
+        | 'scatter'
+        | 'bubble'
+        | 'radar'
+        | 'polarArea'
+    data: Record<string, FormValue>
+    options: Record<string, FormValue> | null
+    color: Color
+    maxHeight: string | null
+    chartAssistiveContent: TextContent | null
+    placeholder?: string
+}
+
+export type ChartPlotProps = ChartDataProps | { emptyStateHeading: string }
 
 /** An `empty-state` can put actions and other components in its `footer` slot. */
 export interface EmptyStateProps {
@@ -1197,6 +1235,9 @@ export type TableProps = Pagination & {
         cells: SchemaComponent[]
         selectable?: boolean
         selected?: true
+        recordActions?: SchemaComponent[]
+        /** The absolute key of the action activated by the row. */
+        recordAction?: string
     }[]
     maxSelectableRecords?: number
     selectsCurrentPageOnly?: true
@@ -1207,6 +1248,14 @@ export type TableProps = Pagination & {
         all: boolean
         excluded: number
     }
+    recordActionsPosition?:
+        | 'before_cells'
+        | 'before_columns'
+        | 'after_columns'
+        | 'after_cells'
+        | 'after_content'
+    recordActionsAlignment?: Alignment
+    recordActionsColumnLabel?: TextContent
     filters: SchemaComponent[]
     filterForms?: Record<string, SchemaComponent[]>
     filterDrafts?: Record<string, FormValue>
@@ -1304,6 +1353,8 @@ export interface FormProps {
     failureNotification?: Notification
     /** Send named controls only on submit, with the encoded form key in `X-Filament-Form`. */
     submitDirectly?: true
+    /** Send a fresh `arguments.requestId` for each intentional submission. */
+    requiresRequestId?: true
     /** Absent when structural edits need a server render. */
     localItems?: LocalItems
 }

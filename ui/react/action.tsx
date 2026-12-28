@@ -19,6 +19,7 @@ import {
 import { createPortal } from 'react-dom'
 
 import type {
+    ActionGroupProps,
     ActionProps,
     ActionReplacement,
     FormValue,
@@ -60,6 +61,7 @@ import {
     OperationScopeContext,
 } from './operation-scope'
 import { type ModalActions, SurfaceActivityContext } from './surface-context'
+import { useTranslations } from './translations'
 import { useSurface } from './use-surface'
 import { withTooltip } from './tooltip'
 
@@ -79,6 +81,9 @@ interface ButtonScope {
     toolbar?: boolean
     color?: string
     labelSuffix?: string
+    dropdownPlacement?: ActionGroupProps['dropdownPlacement']
+    shortcutsDisabled?: boolean
+    alternateTrigger?: Ref<(trigger: HTMLElement) => void>
     /** The built-in icon alias for a button without its own icon. */
     defaultIcon?: string
     className?: string
@@ -189,6 +194,7 @@ export function Action({
     refreshForm,
     close,
 }: ActionProps & { componentKey: string; surfaceKey?: string }) {
+    const t = useTranslations()
     const surface = requiresConfirmation ? configuredSurface : null
     const group = useActionGroup()
     const element = useRef<HTMLElement | null>(null)
@@ -209,6 +215,7 @@ export function Action({
     const enclosingForm = useFieldState()
     const methods = useComponentMethod(action?.component ?? componentKey)
     const [pending, setPending] = useState(false)
+    const [submitting, setSubmitting] = useState(false)
     const [validating, setValidating] = useState(false)
     const validation = useRef<AbortController | null>(null)
     const blockAddress = submissionBlockKey(address, operation)
@@ -247,12 +254,10 @@ export function Action({
     const targetKey = formKey ?? refreshKey
     const primary =
         (scope.modalLabels || scope.footerForm) && address === 'footer.submit'
-    const saving =
-        formKey &&
-        formKey === enclosingForm?.componentKey &&
-        enclosingForm.submitting
+    const saving = submitting || (!!submit && pending)
     const blocked =
         disabled ||
+        submitting ||
         operation.disabled ||
         !!block ||
         (submit && !formKey && scope.submitBlocked) ||
@@ -271,7 +276,7 @@ export function Action({
     const modalText =
         modalLabel && scope.modalLabels?.[`${modalLabel}ActionLabel`]
     const text = (modalText ?? label).trim()
-    const accessibleText = text || 'Continue'
+    const accessibleText = text || t('filament-actions::trigger.continue.label')
     const buttonColor =
         color ??
         (primary && scope.defaultFooter
@@ -286,21 +291,29 @@ export function Action({
     const hiddenTrigger = hideTrigger || (scope.formSubmitter && !label)
     const keys = hiddenTrigger ? undefined : keyBindings?.join(' ')
     const hint = useShortcutHint(keys ?? '')
-    useShortcut(unavailable ? null : keys, () => element.current?.click(), {
-        description: accessibleText,
-        layer: activity ? element : undefined,
-    })
+    useShortcut(
+        unavailable || scope.shortcutsDisabled ? null : keys,
+        () => element.current?.click(),
+        {
+            description: accessibleText,
+            layer: activity ? element : undefined,
+        },
+    )
     const bindRefresh = () => {
         if (!refreshForm) return
         const refresh = refreshKey && targets?.refreshers.get(refreshKey)
-        if (!refresh) throw new Error('The form to refresh is not mounted.')
+        if (!refresh)
+            throw new Error(t('filament-actions::feedback.refresh_unavailable'))
 
         // A pending write or an open dialog can outlive the target draft.
         const current = () => targets?.refreshers.get(refreshKey) === refresh
         return {
             current,
             run: async () => {
-                if (!current()) throw new Error('The form to refresh changed.')
+                if (!current())
+                    throw new Error(
+                        t('filament-actions::feedback.refresh_changed'),
+                    )
                 return refresh(refreshForm.only)
             },
         }
@@ -323,22 +336,20 @@ export function Action({
             try {
                 await refresh.run()
             } catch {
-                notifyError(
-                    "The action succeeded, but the form couldn't refresh. Reload the page to see the changes.",
-                )
+                notifyError(t('filament-actions::feedback.refresh_failed'))
             }
         }
         const redirect = navigationUrl(
             success?.redirectUrl ?? successRedirectUrl,
         )
-        if (redirect && !skipRedirect) redirectWithNotifications(redirect)
+        if (redirect && !skipRedirect) void redirectWithNotifications(redirect)
     }
     const failureNotice = failureNotification ?? failureNotificationTitle
     const failed = (invalid: boolean) => {
         if (failureNotice) notifyError(failureNotice)
         const redirect = navigationUrl(failureRedirectUrl)
         // Leave the page alone, so the user can correct invalid input.
-        if (redirect && !invalid) redirectWithNotifications(redirect)
+        if (redirect && !invalid) void redirectWithNotifications(redirect)
     }
 
     const identity = JSON.stringify([
@@ -389,9 +400,7 @@ export function Action({
                 ? (dialogs.get(address)?.canExecute(identity, queued) ?? false)
                 : canExecute(identity, queued)
         if (signal && !current(false)) {
-            throw new Error(
-                'This action changed. Close the dialog and try again.',
-            )
+            throw new Error(t('filament-actions::feedback.action_changed'))
         }
         if (unavailable || running.current) return
 
@@ -416,7 +425,9 @@ export function Action({
                     trigger,
                     version,
                     unavailable: () =>
-                        notifyError('The next action is unavailable.'),
+                        notifyError(
+                            t('filament-actions::feedback.next_unavailable'),
+                        ),
                 })
             }
         }
@@ -439,13 +450,15 @@ export function Action({
         try {
             refresh ??= bindRefresh()
             if (refresh && !refresh.current())
-                throw new Error('The form to refresh changed.')
+                throw new Error(t('filament-actions::feedback.refresh_changed'))
             const invoke = async (): Promise<MethodResponse> => {
                 if (submit) {
                     if (formKey == null) {
                         if (!modal)
                             throw new Error(
-                                'This button must be inside a surface.',
+                                t(
+                                    'filament-actions::feedback.surface_required',
+                                ),
                             )
                         await modal.submit(supplied)
                         return { result: null }
@@ -453,7 +466,9 @@ export function Action({
                     const target = targets?.forms.get(formKey)
                     if (!target)
                         throw new Error(
-                            `The form \`${formKey}\` is not mounted.`,
+                            t('filament-actions::feedback.form_unavailable', {
+                                form: formKey,
+                            }),
                         )
                     const confirmedBy = document.activeElement
                     const reopen = (trigger: HTMLElement) => {
@@ -470,6 +485,7 @@ export function Action({
                         arguments: supplied,
                         resetFormAfterSubmit,
                         trigger,
+                        setSubmitting,
                         // Re-enter the same action, including any confirmation. A menu
                         // item has no persistent trigger, so let the user reopen it.
                         retry:
@@ -495,11 +511,11 @@ export function Action({
 
                 if (close) {
                     if (!modal)
-                        throw new Error('This button must be inside a surface.')
-                    if (!modal.close())
                         throw new Error(
-                            'Wait for the current change to finish.',
+                            t('filament-actions::feedback.surface_required'),
                         )
+                    if (!modal.close())
+                        throw new Error(t('filament-actions::feedback.busy'))
                     return { result: null }
                 }
 
@@ -537,6 +553,7 @@ export function Action({
                                     detached = true
                                 },
                             },
+                            t,
                         )
                     return await methods.read(
                         action.method,
@@ -546,7 +563,7 @@ export function Action({
                 } catch (failure) {
                     executionSignal.throwIfAborted()
                     reportedByForm = Boolean(form && action.writing)
-                    throw new Error(failureMessage(failure))
+                    throw new Error(failureMessage(failure, t))
                 }
             }
             const response =
@@ -566,19 +583,19 @@ export function Action({
                 if (!signal || detached) return
                 invalid = true
                 throw new Error(
-                    'Correct the errors in the surrounding form before continuing.',
+                    t('filament-actions::feedback.parent_form_invalid'),
                 )
             }
             if (response.outcome === 'accepted' && response.requestId) {
                 targets?.block(blockAddress, { requestId: response.requestId })
-                notifyAccepted(response.requestId)
+                notifyAccepted(response.requestId, t)
                 return 'cancel' as const
             }
-            if (notifyOutcome(response, failureNotice)) {
+            if (notifyOutcome(response, failureNotice, t)) {
                 const blocked = blocksResubmission(response)
                 if (blocked)
                     targets?.block(blockAddress, {
-                        message: outcomeMessage(response)!,
+                        message: outcomeMessage(response, t)!,
                         completed:
                             recovered in response &&
                             response[recovered] === true,
@@ -594,6 +611,7 @@ export function Action({
                     safeUrl,
                     { postToUrl, openUrlInNewTab },
                     scope.inertia,
+                    t,
                 )
             if (action || refresh)
                 await succeeded(
@@ -612,7 +630,7 @@ export function Action({
             const message =
                 failure instanceof Error
                     ? failure.message
-                    : failureMessage(failure)
+                    : failureMessage(failure, t)
             const error = new Error(message)
             // `failed()` sent any configured notification. Otherwise the button
             // in the dialog reports the failure, since the dialog covers the form.
@@ -674,7 +692,9 @@ export function Action({
             if (validateParentForm && !validated) {
                 if (!surfaces.canOpen(surface)) return false
                 if (!form)
-                    throw new Error('This action requires a parent form.')
+                    throw new Error(
+                        t('filament-actions::feedback.parent_form_required'),
+                    )
                 const request = new AbortController()
                 const version = targets?.actions.version
                 validation.current = request
@@ -748,7 +768,7 @@ export function Action({
             notifyError(
                 failure instanceof Error
                     ? failure.message
-                    : failureMessage(failure),
+                    : failureMessage(failure, t),
             )
             return false
         }
@@ -805,6 +825,15 @@ export function Action({
             )
     })
 
+    useImperativeHandle(
+        scope.componentKey === componentKey ? scope.alternateTrigger : null,
+        () => (trigger: HTMLElement) => {
+            if (unavailable || validating) return
+            if (surface) open(trigger)
+            else void execute().catch(() => {})
+        },
+    )
+
     const scoped =
         scope.componentKey === undefined || scope.componentKey === componentKey
             ? scope.attributes
@@ -855,7 +884,7 @@ export function Action({
             badge,
             badgeColor,
         },
-        { text, color: buttonColor, inMenu: Boolean(group) },
+        { text, color: buttonColor, inMenu: Boolean(group), loading: saving },
     )
     const attributes = {
         ...actionAttributes(extraAttributes),
@@ -867,6 +896,7 @@ export function Action({
         variant: look.variant,
         className: [
             look.className,
+            saving && 'fi-loading',
             extraAttributes?.class,
             scope.className,
             scoped?.className,
@@ -877,12 +907,12 @@ export function Action({
         focusableWhenDisabled:
             pending ||
             validating ||
-            Boolean(saving) ||
+            submitting ||
             Boolean(operation.busy) ||
             Boolean(scope.toolbar),
         'aria-label':
             scope.content === undefined ? withBadge(name, badge) : undefined,
-        'aria-busy': pending || validating || saving || undefined,
+        'aria-busy': pending || validating || submitting || undefined,
         'aria-haspopup': surface ? ('dialog' as const) : undefined,
         'data-fi-action': address || undefined,
         'data-fi-surface-close': close ? '' : undefined,
@@ -955,5 +985,11 @@ function UnstyledButton({
     size: _size,
     ...props
 }: ButtonProps) {
-    return <ButtonRoot {...props} />
+    const t = useTranslations()
+    return (
+        <ButtonRoot
+            pendingAnnouncement={t('filament::loading.label')}
+            {...props}
+        />
+    )
 }

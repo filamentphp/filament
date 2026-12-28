@@ -24,7 +24,7 @@ mod record_selection;
 use std::fmt;
 #[cfg(feature = "database")]
 use std::{
-    any::TypeId,
+    any::{Any, TypeId},
     collections::{BTreeMap, BTreeSet},
     future::IntoFuture,
     marker::PhantomData,
@@ -824,6 +824,12 @@ impl<M: Model, A> Resource<M, A> {
         M: Serialize,
         A: 'static,
     {
+        let heading = |label| {
+            crate::localization::replace(
+                "filament-actions::edit.single.modal.heading",
+                &[("label", label)],
+            )
+        };
         if let Some(title) = self.record_title_attribute {
             let column = SelectedField::<M>::new(title)?.column;
             if self
@@ -832,15 +838,13 @@ impl<M: Model, A> Resource<M, A> {
                 .contains(column.name)
             {
                 match attribute_value((column.value)(model))? {
-                    Value::String(title) if !title.trim().is_empty() => {
-                        return Ok(format!("Edit {title}"));
-                    }
-                    Value::Number(title) => return Ok(format!("Edit {title}")),
+                    Value::String(title) if !title.trim().is_empty() => return Ok(heading(title)),
+                    Value::Number(title) => return Ok(heading(title.to_string())),
                     _ => (),
                 }
             }
         }
-        Ok(format!("Edit {}", self.title_case_label()))
+        Ok(heading(self.title_case_label()))
     }
 
     pub(crate) async fn review_values(
@@ -1217,6 +1221,22 @@ impl Context {
     /// Returns an error if the slug isn't registered or either type differs.
     pub fn resource<M: Model, A: 'static>(&self, slug: &str) -> laravel::Result<&Resource<M, A>> {
         self.panel.resource(slug)
+    }
+
+    // Placements may be built before the resource receives its final slug.
+    pub(crate) fn resource_by_identity<M: Model, A: 'static>(
+        &self,
+        identity: &Arc<()>,
+    ) -> laravel::Result<Arc<Resource<M, A>>> {
+        self.panel
+            .resources
+            .iter()
+            .find_map(|entry| {
+                let owner: Arc<dyn Any + Send + Sync> = entry.definition.clone();
+                let owner = owner.downcast::<Resource<M, A>>().ok()?;
+                Arc::ptr_eq(&owner.identity, identity).then_some(owner)
+            })
+            .or_abort(404)
     }
 }
 

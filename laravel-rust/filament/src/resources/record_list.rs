@@ -1521,15 +1521,7 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
     pub(crate) async fn read(
         self,
         display: Option<&DisplayPlan<'_, M>>,
-    ) -> laravel::Result<(RecordPage<M::Key>, ResolvedList<A>)> {
-        let (page, prepared) = self.read_query(display).await?;
-        Ok((page, prepared.list))
-    }
-
-    pub(crate) async fn read_query(
-        self,
-        display: Option<&DisplayPlan<'_, M>>,
-    ) -> laravel::Result<(RecordPage<M::Key>, ListQuery<M, A>)> {
+    ) -> laravel::Result<(RecordPage<M::Key>, ListQuery<M, A>, Vec<M>)> {
         let prepared = self.prepare(display).await?;
         let size = prepared.list.size;
         if self.cursor.is_some() && prepared.mode != PaginationMode::Cursor {
@@ -1588,6 +1580,7 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
                 page: self.page,
             },
             prepared,
+            models,
         ))
     }
 }

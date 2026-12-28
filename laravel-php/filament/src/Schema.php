@@ -19,6 +19,7 @@ use Filament\Schemas\DisplayItems;
 use Filament\Schemas\FormTargets;
 use Filament\Schemas\Slot;
 use Filament\Schemas\Tree;
+use Filament\Tables\Table;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Contracts\View\View;
 use LogicException;
@@ -393,6 +394,11 @@ class Schema
 
             $childFields = $allowsFields && (! $component instanceof Slot || $component->allowsFields);
             static::validateComponents($component->getSlots(), $key, $keys, $targets, $form, $displayOnly, $direct, $allowed, $readOnly, $childFields, $pollingReadOnly);
+
+            if ($component instanceof Table) {
+                $rowKeys = [];
+                static::validateComponents($component->getRecordActions(), $key . '.recordActions-*', $rowKeys, $targets, $form, $displayOnly, $direct, allowsUpdates: false);
+            }
 
             if ($component instanceof HasDisplayItems) {
                 // Each item gets its own key namespace, even when its owner has no key.

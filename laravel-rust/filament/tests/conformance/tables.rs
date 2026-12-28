@@ -1,13 +1,16 @@
-use filament::forms::{Form, Radio, Select};
+use filament::actions::{Action, ActionGroup, ActionGroupItem};
+use filament::forms::{Form, Radio, Select, TextInput};
 use filament::infolists::TextEntry;
 use filament::resources::filters::SelectFilter;
 use filament::resources::{AttributeName, Record};
-use filament::tables::{Column, Table, TextColumn};
-use filament::{Attribute, Attributes, Color, HasLabel, Page};
-use laravel::Enum;
+use filament::schemas::Method;
+use filament::tables::{Column, RecordActionsPosition, Table, TextColumn};
+use filament::{Attribute, Attributes, Color, Context, HasLabel, Page};
 use laravel::pagination::Paginator;
+use laravel::{Enum, OrAbort};
+use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{Value, json};
 
 struct StatusColumn<A> {
     column: Column<A>,
@@ -120,6 +123,49 @@ pub(super) fn enum_presentation() -> Page {
             Select::from_attribute(OrderAttribute::Status),
         )),
     ))
+}
+
+pub(super) fn record_actions() -> Page {
+    let edit = Action::new("edit")
+        .disabled(|context: Context| async move {
+            Ok(context.subject::<Record<String>>()?.or_abort(404)?.key == "p2")
+        })
+        .schema([TextInput::new("name").required(true)])
+        .fill_form(|context: Context| async move {
+            Ok(context
+                .subject::<Record<String>>()?
+                .or_abort(404)?
+                .attributes
+                .clone())
+        })
+        .action(Method::write(|context, data: Value| async move {
+            let record = context.subject::<Record<String>>()?.or_abort(404)?;
+            Ok(format!("{}:{}", record.key, data["name"].as_str().unwrap()))
+        }));
+    let archive = Action::new("archive")
+        .hidden(|context: Context| async move {
+            Ok(context.subject::<Record<String>>()?.or_abort(404)?.key == "p2")
+        })
+        .requires_confirmation(true)
+        .action(Method::write(|context, _: IgnoredAny| async move {
+            let record = context.subject::<Record<String>>()?.or_abort(404)?;
+            Ok(record.attributes["name"].clone())
+        }));
+    Page::new("record-actions").content([Table::new()
+        .key("projects")
+        .columns([TextColumn::new("name")])
+        .records(|_, _| async {
+            Ok(vec![
+                Record::new("p.7".to_owned(), [("name", "Oak".into())]),
+                Record::new("p2".to_owned(), [("name", "Ash".into())]),
+            ])
+        })
+        .record_actions([
+            ActionGroupItem::from(edit),
+            ActionGroup::new("more").actions([archive]).into(),
+        ])
+        .record_actions_position(RecordActionsPosition::BeforeColumns)
+        .record_action("edit")])
 }
 
 pub(super) fn live_tasks() -> Page {

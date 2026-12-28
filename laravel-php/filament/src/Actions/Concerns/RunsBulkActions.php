@@ -8,6 +8,7 @@ use Filament\Actions\ActionFailed;
 use Filament\Actions\ActionInterrupted;
 use Filament\Actions\ApprovalRequest;
 use Filament\Actions\StaleRecord;
+use Filament\Localization;
 use Filament\Resources\InvalidSelection;
 use Filament\Resources\RecordSelection;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -53,7 +54,7 @@ trait RunsBulkActions
         if ($rules === null) {
             abort_if($approval !== null, 409);
         } elseif ($approval === null) {
-            abort_unless($rules->hasDirectRunAuthorization(), 409, 'Request approval before running this action.');
+            abort_unless($rules->hasDirectRunAuthorization(), 409, Localization::get('filament-actions::approval.errors.required'));
         } else {
             if (! is_array($data)) {
                 abort(422);

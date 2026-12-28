@@ -12,3 +12,4 @@ tests/src/Panels/Commands/Fixture
 tests/src/Rector/Rules/Fixtures
 tests/src/Upgrade/Fixture
 conformance/contract.schema.json
+ui/core/english.ts

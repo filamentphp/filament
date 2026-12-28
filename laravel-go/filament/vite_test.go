@@ -56,7 +56,7 @@ func assetClient(t *testing.T, hot bool) *laraveltest.Client {
 				return next(request.WithContext(vite.WithCSPNonce(request.Context(), "asset-nonce")))
 			}), inertia.Middleware{})
 		},
-	}, laraveltest.Env(map[string]string{"APP_BASE_PATH": base, "APP_DEBUG": "true", "DATABASE_URL": ""}))
+	}, laraveltest.Env(map[string]string{"APP_BASE_PATH": base, "APP_DEBUG": "true", "DATABASE_URL": "", "ASSET_URL": "https://cdn.example.test"}))
 }
 
 func TestTheHelperKeepsHotPanelAndApplicationEntriesIsolatedAndOrdered(t *testing.T) {
@@ -94,7 +94,7 @@ func TestTheHelperKeepsHotPanelAndApplicationEntriesIsolatedAndOrdered(t *testin
 
 func TestTheHelperUsesManifestAssetsAndIntegrityWithoutDevelopmentScripts(t *testing.T) {
 	html := assetClient(t, false).Get("/admin/dashboard").AssertStatus(http.StatusOK).Body
-	for _, expected := range []string{"/build/assets/admin.css", "/build/assets/app.js", "/build/assets/page.js", `integrity="sha384-theme"`, `integrity="sha384-app"`, `nonce="asset-nonce"`} {
+	for _, expected := range []string{"https://cdn.example.test/build/assets/admin.css", "https://cdn.example.test/build/assets/app.js", "https://cdn.example.test/build/assets/page.js", `integrity="sha384-theme"`, `integrity="sha384-app"`, `nonce="asset-nonce"`} {
 		if !strings.Contains(html, expected) {
 			t.Fatalf("missing %s: %s", expected, html)
 		}

@@ -1,0 +1,9 @@
+<?php
+
+return [
+    'label' => 'Copy :label',
+    'messages' => [
+        'copied' => 'Copied',
+        'failed' => 'Could not copy. Select the text and copy it manually.',
+    ],
+];

@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"crypto/sha256"
-	"database/sql"
 	"errors"
 	"fmt"
 	"net/http"
@@ -12,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"go.laravel.com/auth"
 	"go.laravel.com/cache"
 	"go.laravel.com/date"
@@ -35,16 +35,34 @@ type EmailChangeVerified[U any] struct {
 type VerifyEmailChange struct{ URL string }
 
 // Build renders the confirmation link as plain text.
-func (m VerifyEmailChange) Build(context.Context) mail.Message {
-	return mail.Message{Subject: "Confirm your new email address", Text: "Confirm your email address change within 60 minutes:\n\n" + m.URL}
+func (m VerifyEmailChange) Build(ctx context.Context) mail.Message {
+	const key = "filament-panels::auth/notifications/verify-email-change."
+
+	return mail.Message{
+		Subject: localization.Get(ctx, key+"subject"),
+		Text: strings.Join([]string{
+			localization.Get(ctx, key+"lines.0"),
+			localization.Get(ctx, key+"action") + ": " + m.URL,
+			localization.Get(ctx, key+"lines.1"),
+		}, "\n\n"),
+	}
 }
 
 // NoticeOfEmailChangeRequest is queued for the current email address.
 type NoticeOfEmailChangeRequest struct{ NewEmail, URL string }
 
 // Build renders the proposed address and cancellation link as plain text.
-func (m NoticeOfEmailChangeRequest) Build(context.Context) mail.Message {
-	return mail.Message{Subject: "Email address change requested", Text: "A change to " + m.NewEmail + " was requested. To block the change, follow this link within 60 minutes:\n\n" + m.URL}
+func (m NoticeOfEmailChangeRequest) Build(ctx context.Context) mail.Message {
+	const key = "filament-panels::auth/notifications/notice-of-email-change-request."
+
+	return mail.Message{
+		Subject: localization.Get(ctx, key+"subject"),
+		Text: strings.Join([]string{
+			localization.Get(ctx, key+"lines.0", "email", m.NewEmail),
+			localization.Get(ctx, key+"lines.1"),
+			localization.Get(ctx, key+"action") + ": " + m.URL,
+		}, "\n\n"),
+	}
 }
 
 // EmailChangeVerification keeps the current address until the new one is confirmed.
@@ -151,7 +169,7 @@ func reserveEmailChangeVersion(ctx context.Context, key string) (uint64, error) 
 
 // Commit callbacks may run out of order. Direct edits and consumed requests
 // retain only their version so a delayed callback cannot revive an older link.
-func publishEmailChange[U any](ctx context.Context, user *U, pending pendingEmailChange) (bool, error) {
+func publishEmailChange[U auth.Authenticatable](ctx context.Context, user *U, pending pendingEmailChange) (bool, error) {
 	key := emailChangeKey(user)
 	published := false
 	err := cache.Lock(key+":lock", time.Minute).BlockRun(ctx, 5*time.Second, func(ctx context.Context) error {
@@ -159,13 +177,13 @@ func publishEmailChange[U any](ctx context.Context, user *U, pending pendingEmai
 		if err != nil || committed.Version >= pending.Version {
 			return err
 		}
-		// tenantquery:allow model.Find: A change on another panel may have already updated this global account.
-		account, err := model.Find[U](db.Writer(ctx), persistenceKey(user))
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		// A change on another panel may have already updated this global account.
+		account, err := auth.ModelUsers[U]{}.Find(ctx, persistenceKey(user))
+		if err != nil {
 			return err
 		}
 		expected := cmp.Or(pending.PreviousEmail, accountString(user, "Email"))
-		published = err == nil && accountString(&account, "Email") == expected
+		published = account != nil && accountString(account, "Email") == expected
 		if !published {
 			pending = pendingEmailChange{Version: pending.Version}
 		}
@@ -195,14 +213,14 @@ func (a *PanelLogin[U]) sendEmailChange(ctx context.Context, user *U, pending pe
 	return mail.To(mail.Addr(pending.NewEmail, previous.Name)).Queue(ctx, VerifyEmailChange{URL: verify})
 }
 
-func emailChangeStaleNotification() *Notification {
-	return NewNotification().Title("This email change is no longer pending.").Danger()
+func emailChangeStaleNotification(ctx context.Context) *Notification {
+	return NewNotification().Title(localization.Get(ctx, "filament-panels::auth/http/controllers/email-change-verification-controller.notifications.stale.title")).Danger()
 }
 
-func emailChangeUnavailableNotification() *Notification {
+func emailChangeUnavailableNotification(ctx context.Context) *Notification {
 	return NewNotification().
-		Title("That email address is no longer available.").
-		Body("It was claimed by another account while your verification link was outstanding.").
+		Title(localization.Get(ctx, "filament-panels::auth/http/controllers/email-change-verification-controller.notifications.unavailable.title")).
+		Body(localization.Get(ctx, "filament-panels::auth/http/controllers/email-change-verification-controller.notifications.unavailable.body")).
 		Danger()
 }
 
@@ -234,10 +252,10 @@ func isEmailConflict[U any](ctx context.Context, email string, err error) bool {
 
 func (a *PanelLogin[U]) resolveEmailChange(r *web.Request, block bool) *web.Response {
 	if auth.ID(r) != r.PathValue("id") {
-		return web.Abort(http.StatusForbidden)
+		return localization.Abort(r.Context(), http.StatusForbidden)
 	}
 	key := emailChangeKey(auth.User[U](r))
-	notification := emailChangeStaleNotification()
+	notification := emailChangeStaleNotification(r)
 	_, err := cache.Lock(key+":lock", time.Minute).Run(a.withMemo(r, nil), func(ctx context.Context) error {
 		pending, found, err := cache.Get[pendingEmailChange](ctx, key)
 		if err != nil || !found || pending.Token != r.PathValue("token") {
@@ -258,15 +276,15 @@ func (a *PanelLogin[U]) resolveEmailChange(r *web.Request, block bool) *web.Resp
 				return err
 			}
 			if !verify {
-				return auth.Deny("Forbidden")
+				return auth.Deny(localization.Get(ctx, "filament::errors.http.403"))
 			}
 			if accountString(account, "Email") != pending.PreviousEmail || pending.PreviousEmail == pending.NewEmail {
 				return nil
 			}
 			if block {
 				notification = NewNotification().
-					Title("Email address change blocked").
-					Body("You have successfully blocked an email address change attempt to " + pending.NewEmail + ". If you did not make the original request, please contact us immediately.").
+					Title(localization.Get(ctx, "filament-panels::auth/http/controllers/block-email-change-verification-controller.notifications.blocked.title")).
+					Body(localization.Get(ctx, "filament-panels::auth/http/controllers/block-email-change-verification-controller.notifications.blocked.body", "email", pending.NewEmail)).
 					Success().
 					Persistent(true)
 
@@ -277,7 +295,7 @@ func (a *PanelLogin[U]) resolveEmailChange(r *web.Request, block bool) *web.Resp
 				return err
 			}
 			if taken {
-				notification = emailChangeUnavailableNotification()
+				notification = emailChangeUnavailableNotification(ctx)
 
 				return nil
 			}
@@ -297,8 +315,8 @@ func (a *PanelLogin[U]) resolveEmailChange(r *web.Request, block bool) *web.Resp
 				return errEmailChangeRejected
 			}
 			notification = NewNotification().
-				Title("Email address changed").
-				Body("Your email address has been successfully changed to " + pending.NewEmail + ".").
+				Title(localization.Get(ctx, "filament-panels::auth/http/controllers/email-change-verification-controller.notifications.verified.title")).
+				Body(localization.Get(ctx, "filament-panels::auth/http/controllers/email-change-verification-controller.notifications.verified.body", "email", pending.NewEmail)).
 				Success()
 
 			return db.AfterCommit(ctx, func(ctx context.Context) error {
@@ -306,7 +324,7 @@ func (a *PanelLogin[U]) resolveEmailChange(r *web.Request, block bool) *web.Resp
 			})
 		})
 		if isEmailConflict[U](ctx, pending.NewEmail, err) {
-			notification = emailChangeUnavailableNotification()
+			notification = emailChangeUnavailableNotification(ctx)
 
 			return nil
 		}
@@ -316,8 +334,8 @@ func (a *PanelLogin[U]) resolveEmailChange(r *web.Request, block bool) *web.Resp
 	switch {
 	case errors.Is(err, errEmailChangeRejected):
 		notification = NewNotification().
-			Title("Email address could not be changed").
-			Body("The email change could not be completed. Please try changing your email address again.").
+			Title(localization.Get(r, "filament-panels::auth/http/controllers/email-change-verification-controller.notifications.rejected.title")).
+			Body(localization.Get(r, "filament-panels::auth/http/controllers/email-change-verification-controller.notifications.rejected.body")).
 			Danger()
 	case err != nil:
 		return web.Fail(err)

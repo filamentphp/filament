@@ -15,6 +15,7 @@ import (
 	"sync"
 	"weak"
 
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"github.com/filamentphp/filament-laravel-go/internal/subjects"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 	laravel "go.laravel.com"
@@ -311,6 +312,9 @@ func (p *Panel) Resource(slug string) (ResourceReader, error) {
 // slug or another panel with the same ID, so the app fails when it starts instead of on a request. The error
 // lists every problem.
 func (p *Panel) Register(app *laravel.Registrar) error {
+	if err := RegisterTranslations(app); err != nil {
+		return err
+	}
 	if !panelIDs.claim(app, p.id) {
 		return location{"panel", p.id}.problem("another panel has the same ID")
 	}
@@ -350,7 +354,7 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 		if screen.name == "profile" {
 			profileScreen = screen
 			p.profileActionPage = screen.page
-			profile := NewAction("profile").Label(screen.page.displayTitle()).Color(ColorGray).URL(p.ProfileURL())
+			profile := NewAction("profile").Label(func(ctx *Context) (string, error) { return screen.page.localizedTitle(ctx), nil }).Color(ColorGray).URL(p.ProfileURL())
 			if p.profileAction != nil {
 				p.profileAction(profile)
 			}
@@ -361,7 +365,7 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 		}
 	}
 	if p.login {
-		logout := NewAction("logout").Label("Sign out").Color(ColorGray).URL(p.authURL("logout")).PostToURL(true)
+		logout := NewAction("logout").Label(translated("filament-panels::layout.actions.logout.label")).Color(ColorGray).URL(p.authURL("logout")).PostToURL(true)
 		if p.logoutAction != nil {
 			p.logoutAction(logout)
 		}
@@ -700,7 +704,7 @@ func (p *Panel) renderPage(r *web.Request, page *Page, view pageView) *web.Respo
 		inertia.Flash(r, "filamentNotifications", messages)
 	}
 
-	return inertia.Render("filament/Page", inertia.Props{"panel": panel, "page": props})
+	return inertia.Render("filament/Page", inertia.Props{"panel": panel, "page": props, "localization": inertia.Always(localization.ForRequest(ctx))})
 }
 
 func submissionFailure(r *web.Request, err error) *web.Response {
@@ -748,7 +752,7 @@ func (p *Panel) redirectToFirstPage(r *web.Request) *web.Response {
 		}
 	}
 	if destination == "" {
-		return web.Abort(http.StatusForbidden)
+		return localization.Abort(r.Context(), http.StatusForbidden)
 	}
 	if !strings.HasPrefix(destination, "/") && !strings.HasPrefix(destination, r.Root()+"/") {
 		return inertia.Location(destination)
@@ -763,7 +767,7 @@ type panelThemeKey struct{}
 // an object, or an empty one, reads as an empty object.
 func requireJSON(r *web.Request) error {
 	if !r.IsJSON() {
-		return web.Errorf(http.StatusUnsupportedMediaType, "The request body must be JSON.")
+		return web.Errorf(http.StatusUnsupportedMediaType, "%s", localization.Get(r.Context(), "filament-panels::requests.errors.json_required"))
 	}
 
 	return nil
@@ -779,7 +783,7 @@ type methodRequest struct {
 	Method string `json:"method"`
 	// Arguments are the method's named arguments.
 	Arguments map[string]any `json:"arguments"`
-	// Table identifies the owning table and the displayed selection, not handler input.
+	// Table identifies the owning table, its applied list options and a row key or bulk selection, not handler input.
 	Table map[string]any `json:"table"`
 	// State holds the values of the form around the component, as the
 	// browser has them.
@@ -874,14 +878,14 @@ func (r *methodRequest) Rules() validation.Rules {
 // maxBytes is a rule that a text holds at most limit bytes.
 type maxBytes int
 
-func (m maxBytes) Validate(_ context.Context, field validation.Field) error {
+func (m maxBytes) Validate(ctx context.Context, field validation.Field) error {
 	if len(field.String()) <= int(m) {
 		return nil
 	}
 
 	return &validation.Failure{
 		Rule:    "max",
-		Message: "The :attribute field must not be greater than :max bytes.",
+		Message: localization.Get(ctx, "filament-forms::validation.max_bytes"),
 		Replace: map[string]string{"max": strconv.Itoa(int(m))},
 	}
 }
@@ -904,7 +908,7 @@ func (p *Panel) callMethod(page *Page, afterSubmit web.Handler) web.Handler {
 		operations, upload := r.Header["X-Filament-Upload"]
 		keys, direct := r.Header["X-Filament-Form"]
 		if page.embedded && (upload || direct) {
-			return web.Abort(http.StatusForbidden)
+			return localization.Abort(r.Context(), http.StatusForbidden)
 		}
 		size := r.ContentLength
 		if size < 0 && r.IsJSON() {
@@ -915,7 +919,7 @@ func (p *Panel) callMethod(page *Page, afterSubmit web.Handler) web.Handler {
 			size = int64(len(data))
 		}
 		if size > maxMethodBody && r.IsJSON() && (upload || direct) {
-			return web.Fail(web.Errorf(http.StatusRequestEntityTooLarge, "The POST data is too large."))
+			return web.Fail(web.Errorf(http.StatusRequestEntityTooLarge, "%s", localization.Get(r.Context(), "filament-forms::uploads.errors.too_large")))
 		}
 
 		if upload {
@@ -931,11 +935,11 @@ func (p *Panel) callMethod(page *Page, afterSubmit web.Handler) web.Handler {
 				key := "form"
 				if direct {
 					if len(keys) != 1 {
-						return web.Abort(http.StatusNotFound)
+						return localization.Abort(r.Context(), http.StatusNotFound)
 					}
 					key, err = url.PathUnescape(keys[0])
 					if err != nil || key == "" || len(key) > maxNameBytes {
-						return web.Abort(http.StatusNotFound)
+						return localization.Abort(r.Context(), http.StatusNotFound)
 					}
 				}
 				if err := page.submitForm(p.withMemo(r, page), key, input); err != nil {
@@ -963,7 +967,7 @@ func (p *Panel) callMethod(page *Page, afterSubmit web.Handler) web.Handler {
 		}
 
 		if _, inertiaVisit := r.Header[http.CanonicalHeaderKey("X-Inertia")]; inertiaVisit {
-			return web.Fail(web.Errorf(http.StatusBadRequest, "Component methods must be called with JSON, not an Inertia visit."))
+			return web.Fail(web.Errorf(http.StatusBadRequest, "%s", localization.Get(r.Context(), "filament-panels::requests.errors.inertia_method")))
 		}
 
 		if size > maxMethodBody {
@@ -989,7 +993,7 @@ func (p *Panel) callMethod(page *Page, afterSubmit web.Handler) web.Handler {
 				target, _ = arguments["request"].(map[string]any)
 			}
 			if size > maxMethodBody {
-				return web.Fail(web.Errorf(http.StatusRequestEntityTooLarge, "The POST data is too large."))
+				return web.Fail(web.Errorf(http.StatusRequestEntityTooLarge, "%s", localization.Get(r.Context(), "filament-forms::uploads.errors.too_large")))
 			}
 		}
 
@@ -1001,7 +1005,7 @@ func (p *Panel) callMethod(page *Page, afterSubmit web.Handler) web.Handler {
 		var ok bool
 		body.loadedSchemas, ok = parseLoadedSchemas(body.LoadedSchemas)
 		if !ok {
-			return web.Fail(wire.InvalidArguments("loadedSchemas", "The loaded schemas are invalid."))
+			return web.Fail(wire.InvalidArguments("loadedSchemas", localization.Get(r.Context(), "filament-schemas::validation.loaded_schemas")))
 		}
 
 		if body.Component == "filament:databaseNotifications" {
@@ -1050,7 +1054,7 @@ func (p *Panel) callMethod(page *Page, afterSubmit web.Handler) web.Handler {
 		}
 
 		if !found {
-			return web.Abort(http.StatusNotFound)
+			return localization.Abort(r.Context(), http.StatusNotFound)
 		}
 
 		notifications = pullNotifications(r)

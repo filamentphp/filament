@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Filament\Actions\Action;
 use Filament\Contracts\HasLabel;
 use Filament\Forms\Components\TextInput;
 use Filament\Infolists\Components\IconEntry;
@@ -744,6 +745,38 @@ it('embeds only the authenticated default table without requiring a page and rec
     $allowed = false;
     $this->postJson($url, $read)->assertForbidden();
     $this->getJson($url)->assertForbidden();
+});
+
+it('resolves `recordActions()` against the current named list, page and policies', function (): void {
+    $projects = Resource::make(Project::class)
+        ->modifyQueryUsing(static fn (Builder $query) => $query->where('organization_id', 7))
+        ->authorizeRecordUsing(static fn (Project $record): bool => $record->status !== 'closed')
+        ->table(Table::make()->columns([TextColumn::make('name')])->paginated([2])
+            ->recordActions([Action::make('inspect')
+                ->authorize(static fn (Project $record): bool => $record->budget > 20)
+                ->action(static fn (Project $record, array $arguments): array => [$record->name, $record->organization_id, $arguments])])
+            ->recordAction(static fn (Project $record): ?string => $record->active ? 'inspect' : null))
+        ->lists(['active' => RecordList::make()->modifyQueryUsing(static fn (Builder $query) => $query->where('active', true))]);
+
+    Panel::make('admin')->resources([$projects])->pages([Page::make('overview')->content([$projects->getTableForList('active')])])->register();
+    $table = 'projects:active';
+    $this->postJson('/admin/overview', ['component' => $table, 'method' => 'getRecords'])->assertOk()
+        ->assertJsonPath('result.records.0.recordAction', 'projects:active.recordActions-31.inspect')
+        ->assertJsonMissingPath('result.records.1.recordActions');
+    $run = fn (string $key) => $this->postJson('/admin/overview', [
+        'component' => $table . '.recordActions-' . bin2hex($key) . '.inspect', 'method' => 'action',
+        'table' => ['component' => $table, 'key' => $key], 'arguments' => ['key' => '2'],
+    ]);
+    DB::table('projects')->where('id', 1)->update(['name' => 'New']);
+    $run('1')->assertOk()->assertJsonPath('result', ['New', 7, ['key' => '2']]);
+
+    foreach (['2', '3', '4', '5'] as $key) {
+        $run($key)->assertNotFound();
+    }
+    DB::table('projects')->where('id', 1)->update(['budget' => 10]);
+    $run('1')->assertNotFound();
+    DB::table('projects')->where('id', 1)->update(['budget' => 60, 'active' => false]);
+    $run('1')->assertNotFound();
 });
 
 it('mounts a named list, shares its controls and rechecks the selected key on every open', function (): void {

@@ -57,6 +57,10 @@ while IFS= read -r path; do
         ui/core/*|ui/react/*|ui/vite-plugin/*|ui/package*.json|conformance/cases/*|conformance/shared-actions.json|conformance/reads.json|conformance/tenancy.json|conformance/contract*|conformance/browser/*|.github/scripts/test-teams.sh|bin/check|.agents/toolchain)
             laravel_php=true laravel_rust=true laravel_go=true ;;
     esac
+    # The PHP check compares each host's catalogues with the shared language files.
+    case "$path" in
+        bin/sync-neo-translations.php|laravel-go/filament/internal/localization/*.json|laravel-rust/filament/src/lang/*.json|laravel-rust/filament/src/browser.json) laravel_php=true ;;
+    esac
     case "$path" in
         conformance/browser/*|.github/scripts/test-teams.sh|laravel-*/demo/*/[Tt]eams.*) teams=true ;;
         ui/react/local-items.ts|ui/react/repeater*|ui/react/modal*|ui/react/select*) teams=true ;;

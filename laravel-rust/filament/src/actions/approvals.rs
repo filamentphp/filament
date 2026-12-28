@@ -23,6 +23,7 @@ use crate::forms::BoxFuture;
 use crate::models;
 use crate::notifications::Notification;
 use crate::panel::tenancy::Verified;
+use crate::props::Prop;
 use crate::resources::Resource;
 use crate::schemas::{Method, Modal, Schema, TimelineEntry, TimelinePage, TimelineSource};
 pub(crate) use recovery::{RecoveryApprovals, RecoveryFields, RecoveryRound};
@@ -396,8 +397,10 @@ impl<M: Model + Serialize, A: Authenticatable + Model> TimelineSource for Approv
         }
         let source = self.clone();
         let modal = Modal::new()
-            .heading("Review changes")
-            .submit_action_label("Approve and apply")
+            .heading(Prop::translated("filament-actions::approval.modal.heading"))
+            .submit_action_label(Prop::translated(
+                "filament-actions::approval.modal.actions.apply.label",
+            ))
             .lazy(true)
             .apply_using("approval", |_, _: IgnoredAny| async { Ok(()) })
             .schema(move |context: Context| {

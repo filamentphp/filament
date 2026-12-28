@@ -1,16 +1,15 @@
 import { cropImage, type ImageCrop } from '@ui-sdk/core/image'
 
 import type { FileUploadImage } from './contract'
+import type { Translate } from './translations'
 
-export class ImageExportError extends Error {
-    constructor() {
-        super(
-            'This browser cannot save this image format. Choose another format or use a different browser.',
-        )
-    }
-}
+export class ImageExportError extends Error {}
 
-export async function checkImageType(file: File, editableSvgs: boolean) {
+export async function checkImageType(
+    file: File,
+    editableSvgs: boolean,
+    t: Translate,
+) {
     if (editableSvgs && file.type === 'image/svg+xml') return
 
     if (file.type === 'image/webp') {
@@ -38,7 +37,9 @@ export async function checkImageType(file: File, editableSvgs: boolean) {
         if (signature.every((byte, index) => header[index] === byte)) return
     }
 
-    throw new Error('Choose a valid image.')
+    throw new Error(
+        t('filament-forms::components.file_upload.editor.errors.invalid'),
+    )
 }
 
 // Browsers can apply orientation even with `createImageBitmap`'s `none` option.
@@ -142,6 +143,7 @@ export async function rasterizeImage(
     degrees: number,
     fill: string | null,
     signal: AbortSignal,
+    t: Translate,
 ) {
     const radians = (degrees * Math.PI) / 180
     const cosine = Math.abs(Math.cos(radians))
@@ -152,7 +154,10 @@ export async function rasterizeImage(
         Math.ceil(width * sine + height * cosine - 1e-6),
     )
     const context = canvas.getContext('2d')
-    if (!context) throw new Error('Unable to draw the image.')
+    if (!context)
+        throw new Error(
+            t('filament-forms::components.file_upload.editor.errors.draw'),
+        )
 
     if (fill) {
         context.fillStyle = fill
@@ -222,6 +227,7 @@ export async function applyImageCrop(
     ratio: number | null,
     circle: boolean,
     signal: AbortSignal,
+    t: Translate,
 ): Promise<File> {
     signal.throwIfAborted()
     const { width, height } = outputSize(crop, image, ratio)
@@ -254,7 +260,10 @@ export async function applyImageCrop(
     try {
         signal.throwIfAborted()
         const context = canvas.getContext('2d')
-        if (!context) throw new Error('Unable to draw the image.')
+        if (!context)
+            throw new Error(
+                t('filament-forms::components.file_upload.editor.errors.draw'),
+            )
 
         context.fillStyle = fill
         context.fillRect(0, 0, width, height)
@@ -274,9 +283,10 @@ export async function prepareImage(
     file: File,
     image: FileUploadImage,
     signal: AbortSignal,
+    t: Translate,
 ): Promise<File | null> {
     signal.throwIfAborted()
-    await checkImageType(file, image.editableSvgs)
+    await checkImageType(file, image.editableSvgs, t)
     signal.throwIfAborted()
     if (file.type === 'image/svg+xml') return null
 
@@ -302,6 +312,7 @@ export async function prepareImage(
             ratio,
             false,
             signal,
+            t,
         )
     } finally {
         source.close()

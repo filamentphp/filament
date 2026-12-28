@@ -6,6 +6,7 @@ import { MethodsUrlContext } from '../../../react/call-method'
 import { registerComponents } from '../../../react/components'
 import { Schema } from '../../../react/schema'
 import { Select } from '../../../react/select'
+import { TranslationProvider } from '../../../react/translations'
 
 registerComponents({
     'custom-layout': (_props, { schema, layout }) => (
@@ -547,7 +548,7 @@ function TuningExample() {
     )
 }
 
-function MaxItemsExample() {
+function MaxItemsExample({ message }: { message?: string }) {
     const [multiple, setMultiple] = useState(true)
     const labels = [
         { value: 'bug', label: 'Bug' },
@@ -564,6 +565,7 @@ function MaxItemsExample() {
                 multiple
                 searchable
                 maxItems={2}
+                maxItemsMessage={message}
                 options={labels}
                 defaultValue={['bug']}
             />
@@ -573,7 +575,7 @@ function MaxItemsExample() {
                 multiple={multiple}
                 searchable
                 maxItems={1}
-                maxItemsMessage="Pick up to :count reviewer."
+                maxItemsMessage="{1} Pick up to :COUNT reviewer.|[2,*] Pick up to :count reviewers."
                 options={labels}
                 defaultValue={['bug']}
             />
@@ -583,6 +585,9 @@ function MaxItemsExample() {
         </main>
     )
 }
+
+const maxItemsKey = 'filament-forms::components.select.max_items_message'
+const maxItemsFallback = 'One choice.|At most :count choices.'
 
 if (location.pathname === '/translated') {
     document.documentElement.lang = 'pl'
@@ -679,6 +684,18 @@ createRoot(document.getElementById('root')!).render(
         <TuningExample />
     ) : location.pathname === '/max' ? (
         <MaxItemsExample />
+    ) : location.pathname === '/max-fallback' ? (
+        <TranslationProvider
+            locale="ar"
+            translations={{ [maxItemsKey]: maxItemsFallback }}
+            pluralLocales={{ [maxItemsKey]: 'en' }}
+        >
+            <MaxItemsExample message={maxItemsFallback} />
+        </TranslationProvider>
+    ) : location.pathname === '/fallback' ? (
+        <TranslationProvider locale="ru" translations={{}}>
+            <RemoteExample />
+        </TranslationProvider>
     ) : (
         <RemoteExample />
     ),

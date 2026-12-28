@@ -8,6 +8,7 @@ use Filament\Actions\ActionReceipts;
 use Filament\Actions\ApprovalConflict;
 use Filament\Actions\StaleRecord;
 use Filament\Context;
+use Filament\Localization;
 use Filament\Panel;
 use Filament\Resources\Api;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -180,7 +181,7 @@ class ActionController
     {
         report($exception);
 
-        return $this->response(['meta' => ['outcome' => 'unknown'], 'errors' => [['status' => '500', 'title' => 'Check the result before continuing.']]], 500);
+        return $this->response(['meta' => ['outcome' => 'unknown'], 'errors' => [['status' => '500', 'title' => Localization::get('filament-actions::action.errors.unknown')]]], 500);
     }
 
     /** @param array<string, mixed> $document */

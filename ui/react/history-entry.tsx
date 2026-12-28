@@ -11,22 +11,29 @@ import { hasValidationErrors } from './form-updates'
 import { isMethodResponse, MethodError, unknownOutcome } from './method-error'
 import { Modal } from './modal'
 import { closeNotification, sendNotification } from './notification-queue'
-import { reviewChoice, ReviewChoices, reviewValue } from './review-choices'
+import { recoveryValue, reviewChoice, ReviewChoices } from './review-choices'
 import { Schema } from './schema'
 import type { TimelineEntryProps } from './timeline-source'
+import { useTranslations, type Translate } from './translations'
 
-function actor(value: FormValue) {
+function actor(value: FormValue, t: Translate) {
     if (!value || typeof value !== 'object' || Array.isArray(value))
-        return 'Unknown actor'
+        return t('filament-schemas::components.history.actor.unknown')
     const name = value.name
-    if (typeof name !== 'string') return 'Unknown actor'
+    if (typeof name !== 'string')
+        return t('filament-schemas::components.history.actor.unknown')
     if (value.kind === 'user') {
         const guard = value.guard
         return typeof guard === 'string' && guard !== 'web'
-            ? `User #${name} (${guard})`
-            : `User #${name}`
+            ? t('filament-schemas::components.history.actor.guarded_user', {
+                  name,
+                  guard,
+              })
+            : t('filament-schemas::components.history.actor.user', { name })
     }
-    return `${value.kind === 'agent' ? 'Agent' : 'Process'}: ${name}`
+    return value.kind === 'agent'
+        ? t('filament-schemas::components.history.actor.agent', { name })
+        : t('filament-schemas::components.history.actor.process', { name })
 }
 
 function Comparison({
@@ -42,11 +49,30 @@ function Comparison({
     reversal?: boolean
     recovery?: boolean
 }) {
+    const t = useTranslations()
+
     function format(value?: FormValue) {
-        if (value === undefined) return <em>Unavailable</em>
-        if (recovery) return reviewValue(value) ?? JSON.stringify(value)
-        if (value === null) return <em>Not set</em>
-        if (value === '') return <em>Blank</em>
+        if (value === undefined)
+            return (
+                <em>
+                    {t(
+                        'filament-schemas::components.timeline.values.unavailable',
+                    )}
+                </em>
+            )
+        if (recovery) return recoveryValue(value, t)
+        if (value === null)
+            return (
+                <em>
+                    {t('filament-schemas::components.timeline.values.not_set')}
+                </em>
+            )
+        if (value === '')
+            return (
+                <em>
+                    {t('filament-schemas::components.timeline.values.blank')}
+                </em>
+            )
         return typeof value === 'string' ? value : JSON.stringify(value)
     }
 
@@ -55,19 +81,31 @@ function Comparison({
             <dt>{label}</dt>
             <dd>
                 {before === undefined && after === undefined ? (
-                    <em>Changed · Values hidden</em>
+                    <em>{t('filament-schemas::components.history.hidden')}</em>
                 ) : (
                     <>
                         <span>
                             <span className="fi-sr-only">
-                                {reversal ? 'Current: ' : 'Before: '}
+                                {reversal
+                                    ? t(
+                                          'filament-schemas::components.history.recovery.preview.current',
+                                      )
+                                    : t(
+                                          'filament-schemas::components.history.before',
+                                      )}{' '}
                             </span>
                             <bdi>{format(before)}</bdi>
                         </span>
                         <span aria-hidden="true">→</span>
                         <span>
                             <span className="fi-sr-only">
-                                {reversal ? 'Previous: ' : 'After: '}
+                                {reversal
+                                    ? t(
+                                          'filament-schemas::components.history.recovery.preview.previous',
+                                      )
+                                    : t(
+                                          'filament-schemas::components.history.after',
+                                      )}{' '}
                             </span>
                             <bdi>{format(after)}</bdi>
                         </span>
@@ -99,24 +137,21 @@ function isPreview(
     )
 }
 
-const staleApproval =
-    'This approval is no longer valid. Request approval again to restore these values.'
-
 const approvalActions = {
     request: {
-        submit: 'Request approval',
+        submit: 'filament-actions::approval.actions.request.label',
         description:
-            'This sends a recovery request for review without changing the record.',
+            'filament-schemas::components.history.recovery.approval.request',
     },
     run: {
-        submit: 'Restore approved values',
+        submit: 'filament-schemas::components.history.recovery.actions.run',
         description:
-            'This restores exactly the values approved by the reviewer.',
+            'filament-schemas::components.history.recovery.approval.run',
     },
     apply: {
-        submit: 'Approve and apply',
+        submit: 'filament-actions::approval.modal.actions.apply.label',
         description:
-            'Approving this request restores the selected values immediately.',
+            'filament-schemas::components.history.recovery.approval.apply',
     },
 }
 
@@ -129,6 +164,7 @@ function Recovery({
     refresh,
     recoveryOf,
 }: TimelineEntryProps & { recoveryOf?: string }) {
+    const t = useTranslations()
     const methods = useComponentMethod(component)
     const request = useRef<AbortController | null>(null)
     const warning = useRef<HTMLSpanElement>(null)
@@ -170,15 +206,27 @@ function Recovery({
         reviewChoice({
             name,
             label,
-            hint: 'Changed since this entry',
+            hint: t(
+                'filament-schemas::components.history.recovery.preview.conflict',
+            ),
             disabled: busy,
             options: [
-                { value: 'saved', label: 'Keep saved value' },
-                { value: 'previous', label: 'Restore previous value' },
+                {
+                    value: 'saved',
+                    label: t(
+                        'filament-schemas::components.history.recovery.actions.keep',
+                    ),
+                },
+                {
+                    value: 'previous',
+                    label: t(
+                        'filament-schemas::components.history.recovery.actions.previous',
+                    ),
+                },
             ],
             descriptions: {
-                saved: reviewValue(current) ?? JSON.stringify(current),
-                previous: reviewValue(previous) ?? JSON.stringify(previous),
+                saved: recoveryValue(current, t),
+                previous: recoveryValue(previous, t),
             },
         }),
     )
@@ -201,6 +249,10 @@ function Recovery({
         )
     }
 
+    const staleApproval = t(
+        'filament-schemas::components.history.recovery.notifications.stale_approval',
+    )
+
     async function load() {
         closeNotification(notification)
         const controller = new AbortController()
@@ -209,6 +261,9 @@ function Recovery({
         setChanged(false)
         setChoices({})
         setExplanation('')
+        const loadFailed = t(
+            'filament-schemas::components.history.recovery.notifications.load_failed',
+        )
         try {
             const result = await methods.call<HistoryRecoveryPreview>(
                 `${sourceKey}:previewRecovery`,
@@ -216,15 +271,11 @@ function Recovery({
                 controller.signal,
             )
             if (controller.signal.aborted) return
-            if (!isPreview(result, mode)) throw new Error('Incomplete preview')
+            if (!isPreview(result, mode)) return fail(loadFailed)
             setPreview(result)
         } catch (error) {
             if (!controller.signal.aborted)
-                fail(
-                    requiresNewApproval(error)
-                        ? staleApproval
-                        : 'Could not load previous values. Check your access and try again.',
-                )
+                fail(requiresNewApproval(error) ? staleApproval : loadFailed)
         }
     }
 
@@ -232,10 +283,12 @@ function Recovery({
         if (!preview || blocked) return
         setSaving(true)
         // A pending edit in an enclosing form can fail validation after the reversal commits.
-        const invalid =
-            'Validation failed. Check the record history before trying again.'
-        const unavailable =
-            'These values are no longer available. Check your access and the latest changes.'
+        const invalid = t(
+            'filament-schemas::components.history.recovery.notifications.invalid',
+        )
+        const unavailable = t(
+            'filament-schemas::components.history.recovery.notifications.unavailable',
+        )
         try {
             const response = await methods.write(`${sourceKey}:recover`, {
                 ...target,
@@ -245,7 +298,7 @@ function Recovery({
             })
             const { result } = response
             if (!isMethodResponse(response) || response.outcome) {
-                fail(unknownOutcome.message)
+                fail(unknownOutcome(t).message)
             } else if (response.conflict) {
                 fail(unavailable)
             } else if (hasValidationErrors(response)) {
@@ -268,11 +321,15 @@ function Recovery({
                         status: 'success',
                         title:
                             result === null
-                                ? 'Values restored'
-                                : 'Recovery requested',
+                                ? t(
+                                      'filament-schemas::components.history.recovery.notifications.restored',
+                                  )
+                                : t(
+                                      'filament-schemas::components.history.recovery.notifications.requested',
+                                  ),
                     })
                 await refresh()
-            } else fail(unknownOutcome.message)
+            } else fail(unknownOutcome(t).message)
         } catch (error) {
             if (requiresNewApproval(error)) return fail(staleApproval)
             fail(
@@ -281,7 +338,7 @@ function Recovery({
                     : error instanceof MethodError &&
                         [401, 403, 404, 409, 410, 419].includes(error.status)
                       ? unavailable
-                      : unknownOutcome.message,
+                      : unknownOutcome(t).message,
             )
         } finally {
             setSaving(false)
@@ -290,20 +347,24 @@ function Recovery({
 
     const trigger =
         mode === 'apply'
-            ? 'Review and apply'
+            ? t('filament-actions::approval.actions.review.label')
             : mode === 'run'
-              ? approvalActions.run.submit
-              : 'Restore previous values'
+              ? t(approvalActions.run.submit)
+              : t(
+                    'filament-schemas::components.history.recovery.actions.restore.label',
+                )
     const action = preview?.approval && approvalActions[preview.approval]
     const description = conflicts.length
         ? [
-              action?.description,
-              'Choose which value to keep for each field that changed later.',
+              action && t(action.description),
+              t('filament-schemas::components.history.recovery.preview.choose'),
           ]
               .filter(Boolean)
               .join(' ')
-        : (action?.description ??
-          'The current values will be replaced with the previous values shown.')
+        : t(
+              action?.description ??
+                  'filament-schemas::components.history.recovery.preview.description',
+          )
 
     return (
         <Modal
@@ -332,7 +393,9 @@ function Recovery({
                         color="warning"
                         tabIndex={-1}
                     >
-                        Record changed. Review again.
+                        {t(
+                            'filament-schemas::components.history.recovery.preview.changed',
+                        )}
                     </Badge>
                 )
             }
@@ -344,8 +407,12 @@ function Recovery({
                 {!fields.length && (
                     <div role="status">
                         {preview
-                            ? 'There is nothing to restore.'
-                            : 'Loading previous values…'}
+                            ? t(
+                                  'filament-schemas::components.history.recovery.preview.empty',
+                              )
+                            : t(
+                                  'filament-schemas::components.history.recovery.preview.loading',
+                              )}
                     </div>
                 )}
                 {comparisons.length > 0 && (
@@ -377,7 +444,9 @@ function Recovery({
                 )}
                 {fields.length > 0 && !incomplete && !restore.length && (
                     <div role="status">
-                        You kept all saved values. There is nothing to restore.
+                        {t(
+                            'filament-schemas::components.history.recovery.preview.kept_all',
+                        )}
                     </div>
                 )}
                 {mode === 'apply' && fields.length > 0 && (
@@ -385,9 +454,6 @@ function Recovery({
                 )}
             </div>
             <div className="fi-modal-footer">
-                <DialogClose disabled={saving} render={<Button color="gray" />}>
-                    Cancel
-                </DialogClose>
                 {preview && fields.length > 0 && (
                     // An agent may preview. Only a person confirms: the token checks freshness.
                     <Button
@@ -395,15 +461,22 @@ function Recovery({
                         disabled={blocked}
                         onClick={confirm}
                     >
-                        {action?.submit ?? 'Restore values'}
+                        {t(
+                            action?.submit ??
+                                'filament-schemas::components.history.recovery.actions.restore.submit',
+                        )}
                     </Button>
                 )}
+                <DialogClose disabled={saving} render={<Button color="gray" />}>
+                    {t('filament-actions::modal.actions.cancel.label')}
+                </DialogClose>
             </div>
         </Modal>
     )
 }
 
 export function HistoryEntry(context: TimelineEntryProps) {
+    const t = useTranslations()
     const { entry } = context
     const {
         recoveryOf,
@@ -421,7 +494,9 @@ export function HistoryEntry(context: TimelineEntryProps) {
             size="sm"
             render={<a href={context.entryUrl(id)} />}
         >
-            View original change
+            {t(
+                'filament-schemas::components.history.recovery.actions.original',
+            )}
         </Button>
     )
 
@@ -439,26 +514,36 @@ export function HistoryEntry(context: TimelineEntryProps) {
     return (
         <div className="fi-sc-history-entry">
             <div>
-                <strong>{actor(performedBy)}</strong>
+                <strong>{actor(performedBy, t)}</strong>
                 {typeof source === 'string' && (
                     <Badge color="gray">
-                        {source === 'model'
-                            ? 'Model change'
-                            : source === 'panel'
-                              ? 'Panel'
-                              : source === 'recovery'
-                                ? 'Restored'
-                                : source}
+                        {['model', 'panel', 'approval', 'recovery'].includes(
+                            source,
+                        )
+                            ? t(
+                                  `filament-schemas::components.history.source.${source}`,
+                              )
+                            : source}
                     </Badge>
                 )}
                 {typeof group === 'string' &&
                     (source === 'recovery' ? (
                         original(group)
                     ) : (
-                        <Badge>Group: {group}</Badge>
+                        <Badge>
+                            {t('filament-schemas::components.history.group', {
+                                group,
+                            })}
+                        </Badge>
                     ))}
             </div>
-            {requestedBy != null && <p>Requested by {actor(requestedBy)}</p>}
+            {requestedBy != null && (
+                <p>
+                    {t('filament-schemas::components.history.requested_by', {
+                        actor: actor(requestedBy, t),
+                    })}
+                </p>
+            )}
             {typeof reason === 'string' && (
                 <p>
                     <bdi>{reason}</bdi>

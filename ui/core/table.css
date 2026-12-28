@@ -222,6 +222,28 @@
         }
     }
 
+    & .fi-ta-cell:has(> .fi-ta-actions) {
+        @apply w-px whitespace-nowrap;
+    }
+
+    & .fi-ta-actions {
+        @apply relative z-1 flex items-center gap-fi-action;
+
+        &.fi-align-center {
+            @apply justify-center;
+        }
+
+        &.fi-align-end,
+        &.fi-align-right {
+            @apply justify-end;
+        }
+
+        &.fi-align-between,
+        &.fi-align-justify {
+            @apply justify-between;
+        }
+    }
+
     & .fi-ta-row.fi-clickable {
         @apply relative;
 
@@ -233,13 +255,15 @@
             @apply bg-fi-hover;
         }
 
-        & button.fi-ta-col {
+        & button.fi-ta-col + .fi-ta-col {
             font-weight: var(--font-weight-medium, 500);
+        }
 
-            &::after {
-                @apply absolute inset-0;
+        & button.fi-ta-col {
+            @apply absolute inset-0;
 
-                content: '';
+            &:focus-visible {
+                outline-offset: calc(-1 * var(--fi-focus-width));
             }
         }
     }

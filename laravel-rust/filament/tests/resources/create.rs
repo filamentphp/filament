@@ -156,7 +156,13 @@ async fn create_uses_the_shared_dialog_and_rolls_back_rejected_writes() {
                 .get("successNotification")
                 .is_none()
         );
-        let another = &content["result"]["schema"][1]["schema"][1]["props"];
+        let footer = content["result"]["schema"][1]["schema"].as_array().unwrap();
+        assert_eq!(footer.len(), 3);
+        assert_eq!(footer[0]["key"], "footer.submit");
+        assert_eq!(footer[0]["props"]["submit"], true);
+        assert_eq!(footer[2]["key"], "footer.cancel");
+        assert_eq!(footer[2]["props"]["close"], true);
+        let another = &footer[1]["props"];
         assert_eq!(another["label"], fixture["another"], "{content}");
         assert_eq!(another["color"], "gray", "{content}");
 

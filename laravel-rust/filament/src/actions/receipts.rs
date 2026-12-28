@@ -175,11 +175,15 @@ impl ActionReceipt {
             "accepted" => ActionStop::Accepted(self.id.clone()),
             "halt" => ActionStop::Halt(String::new()),
             "cancel" => ActionStop::Cancel,
-            "failure" => ActionStop::Failure("The action did not complete.".to_owned()),
-            "partialSuccess" => {
-                ActionStop::PartialSuccess("The action completed in part.".to_owned())
-            }
-            _ => ActionStop::Unknown("Check the result before continuing.".to_owned()),
+            "failure" => ActionStop::Failure(crate::localization::get(
+                "filament-actions::action.errors.failure",
+            )),
+            "partialSuccess" => ActionStop::PartialSuccess(crate::localization::get(
+                "filament-actions::action.errors.partial_success",
+            )),
+            _ => ActionStop::Unknown(crate::localization::get(
+                "filament-actions::action.errors.unknown",
+            )),
         }
         .into())
     }
@@ -751,11 +755,17 @@ impl<F, S: Signature> ActionHandle<F, S> {
 pub(super) enum Target<A, M> {
     Record(Guard<A, M>),
     Resource(Guard<A, ()>),
+    Create(fn(&A, &str) -> laravel::Result<Value>),
 }
 
 impl<A, M: Model> Target<A, M> {
     pub(super) fn scope(&self, resource: &Resource<M, A>, user: &A) -> laravel::Result<Value> {
         match self {
+            Self::Create(scope) => {
+                resource.tenant_ownership()?;
+                // The panel authenticates one user type, which need not be a database model.
+                scope(user, "panel-user")
+            }
             Self::Resource(guard) => {
                 // A recordless action never reaches the scoped model lookup that checks ownership.
                 resource.tenant_ownership()?;
@@ -766,6 +776,11 @@ impl<A, M: Model> Target<A, M> {
     }
 }
 
+enum Row<M> {
+    Present(Arc<M>),
+    Missing(String),
+}
+
 pub(super) struct Attempt<'a, A, M: Model> {
     resource: &'a Resource<M, A>,
     user: &'a A,
@@ -774,6 +789,7 @@ pub(super) struct Attempt<'a, A, M: Model> {
     request_id: &'a str,
     request_key: String,
     scope: Value,
+    row: Option<Row<M>>,
     identifier: Option<&'a str>,
     pub(super) api: bool,
     approval: Option<Guarded<A, M>>,
@@ -794,6 +810,27 @@ pub(super) fn valid_id(request_id: &str) -> bool {
 }
 
 impl<'a, A: Sync + 'static, M: Model + Serialize> Attempt<'a, A, M> {
+    pub(super) async fn create(
+        context: &Context,
+        request_id: &str,
+        data: Value,
+    ) -> laravel::Result<Claim>
+    where
+        A: Authenticatable,
+    {
+        let user = context.request().user::<A>().await?.or_abort(401)?;
+        let resource = context.resource::<M, A>(context.resource_slug().or_abort(404)?)?;
+        Attempt::new(
+            resource,
+            &user,
+            Target::Create(request_scope),
+            "create",
+            request_id,
+        )?
+        .claim(None, data)
+        .await
+    }
+
     pub(super) fn new(
         resource: &'a Resource<M, A>,
         user: &'a A,
@@ -813,12 +850,27 @@ impl<'a, A: Sync + 'static, M: Model + Serialize> Attempt<'a, A, M> {
             request_id,
             request_key: request_key(&scope, request_id)?,
             scope,
+            row: None,
             identifier: None,
             api: false,
             approval: None,
             approval_id: None,
             approved_input: None,
         })
+    }
+
+    fn with_row(mut self, context: &Context) -> laravel::Result<Self> {
+        if let Some(request) = &context.record_action {
+            if !matches!(self.guard, Target::Record(_)) {
+                return Err(laravel::abort(404));
+            }
+            self.row = Some(match context.subject::<M>()? {
+                Some(row) if M::META.key.get(&row).to_string() == request.key => Row::Present(row),
+                None if request.result_for.is_some() => Row::Missing(request.key.clone()),
+                _ => return Err(laravel::abort(404)),
+            });
+        }
+        Ok(self)
     }
 
     pub(super) fn with_identifier(mut self, identifier: Option<&'a str>) -> Self {
@@ -842,6 +894,10 @@ impl<'a, A: Sync + 'static, M: Model + Serialize> Attempt<'a, A, M> {
     async fn authorize(&self, target: &Value, data: Option<&Value>) -> laravel::Result<Option<M>> {
         self.resource.authorize_view_any(self.user).await?;
         let guard = match &self.guard {
+            Target::Create(_) if target.is_null() => {
+                self.resource.authorize_create(self.user).await?;
+                return Ok(None);
+            }
             Target::Resource(guard) if target.is_null() => {
                 (guard.authorize)(
                     self.user,
@@ -860,12 +916,24 @@ impl<'a, A: Sync + 'static, M: Model + Serialize> Attempt<'a, A, M> {
             _ => return Err(laravel::abort(404)),
         };
         let key = serde_json::from_value::<M::Key>(target.clone())?;
+        if let Some(Row::Missing(requested)) = &self.row
+            && key.to_string() != *requested
+        {
+            return Err(laravel::abort(404));
+        }
         let record = self
             .resource
             .scoped(self.user, Some(&key))?
             .use_write_connection()
             .find(key)
             .await?;
+        match (&self.row, &record) {
+            (None, _) | (Some(Row::Missing(_)), None) => {}
+            (Some(Row::Present(row)), Some(current))
+                if M::META.key.get(current) == M::META.key.get(row)
+                    && current.__connection().name() == row.__connection().name() => {}
+            _ => return Err(laravel::abort(404)),
+        }
         if let Some(record) = &record {
             self.resource.authorize_view(self.user, record).await?;
         }
@@ -1505,6 +1573,7 @@ type Begin = Arc<dyn for<'a> Fn(&'a Context, &'a Data, bool) -> BoxFuture<'a, Cl
 pub(super) struct BoundReceipts {
     pub(super) begin: Begin,
     pub(super) result: Method,
+    pub(super) record_resource: Option<Arc<str>>,
     approval: bool,
 }
 
@@ -1593,9 +1662,9 @@ impl BoundReceipts {
                         .await
                         .map_err(uncertain)?
                 {
-                    return Err(ActionStop::Unknown(
-                        "Check the result before continuing.".to_owned(),
-                    )
+                    return Err(ActionStop::Unknown(crate::localization::get(
+                        "filament-actions::action.errors.unknown",
+                    ))
                     .into());
                 }
                 result
@@ -1610,6 +1679,8 @@ impl BoundReceipts {
         approval: Option<Guarded<A, M>>,
     ) -> Self {
         let approval_required = approval.is_some();
+        let record_resource =
+            matches!(guard, Target::Record(_)).then(|| Arc::from(resource.slug.as_str()));
         let binding = Arc::new((resource, guard, name, approval));
         let reader = Arc::clone(&binding);
         let result = Method::new(move |context, arguments: Data| {
@@ -1621,6 +1692,7 @@ impl BoundReceipts {
                     .and_then(Value::as_str)
                     .or_abort(422)?;
                 Attempt::new(&binding.0, &user, binding.1.clone(), &binding.2, id)?
+                    .with_row(&context)?
                     .with_approval(binding.3.clone(), None, None)
                     .read(None)
                     .await
@@ -1659,6 +1731,7 @@ impl BoundReceipts {
                     .and_then(Value::as_str)
                     .or_abort(422)?;
                 Attempt::new(&binding.0, &user, binding.1.clone(), &binding.2, id)?
+                    .with_row(context)?
                     .with_identifier(
                         context
                             .arguments()
@@ -1673,6 +1746,7 @@ impl BoundReceipts {
         Self {
             begin,
             result,
+            record_resource,
             approval: approval_required,
         }
     }
@@ -1686,7 +1760,10 @@ impl fmt::Debug for BoundReceipts {
     }
 }
 
-fn uncertain(error: laravel::Error) -> laravel::Error {
+pub(super) fn uncertain(error: laravel::Error) -> laravel::Error {
     laravel::report(error);
-    ActionStop::Unknown("Check the result before continuing.".to_owned()).into()
+    ActionStop::Unknown(crate::localization::get(
+        "filament-actions::action.errors.unknown",
+    ))
+    .into()
 }

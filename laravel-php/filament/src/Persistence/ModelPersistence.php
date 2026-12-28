@@ -12,6 +12,7 @@ use Filament\Forms\Components\Repeater;
 use Filament\Forms\FormState;
 use Filament\History\Change;
 use Filament\History\CurrentChange;
+use Filament\Localization;
 use Filament\Models\TenantOwnership;
 use Filament\Panel;
 use Filament\Resources\Resource;
@@ -381,7 +382,7 @@ class ModelPersistence
                 }
 
                 if ((! is_int($identifier) && ! is_string($identifier)) || (string) $identifier === '') {
-                    throw ValidationException::withMessages(['_record' => 'The record identifier is invalid.']);
+                    throw ValidationException::withMessages(['_record' => Localization::get('filament-forms::validation.invalid_identifier')]);
                 }
                 $record = $this->modifyQueryUsing === null && $this->modifyRecordsUsing === null
                     ? $context->editSnapshot?->lockedItem($parent, $relationship, $identifier)
@@ -1101,14 +1102,14 @@ class ModelPersistence
                 } elseif (is_array($value)) {
                     $mapping->write($context, $existing, $value, $connection, $tree, $this->relationship($context, $saved, $configuration, modified: false), $childSource, $submitted);
                 } else {
-                    throw ValidationException::withMessages([$path => 'The relationship must be an object or null.']);
+                    throw ValidationException::withMessages([$path => Localization::get('filament-forms::validation.relationship_object')]);
                 }
 
                 continue;
             }
 
             if (! is_array($value) || ! array_is_list($value)) {
-                throw ValidationException::withMessages([$path => 'The relationship must be a list.']);
+                throw ValidationException::withMessages([$path => Localization::get('filament-forms::validation.relationship_list')]);
             }
             $retained = [];
             // Only records the form loaded can be updated or deleted, so a forged `_record` can't reach one that `modifyRecordsUsing()` hides.
@@ -1145,7 +1146,7 @@ class ModelPersistence
             // A submission can't drop or reorder saved items past the repeater's settings, as its own methods can't.
             $canDelete = $component instanceof Repeater ? static function (Context $itemContext) use ($component, $repeaterPath): void {
                 if (! $component->canDeleteItem($itemContext)) {
-                    throw ValidationException::withMessages([$repeaterPath => 'The items cannot be deleted.']);
+                    throw ValidationException::withMessages([$repeaterPath => Localization::get('filament-forms::validation.cannot_delete')]);
                 }
             } : null;
 
@@ -1156,13 +1157,13 @@ class ModelPersistence
                 ));
 
                 if ($submittedOrder !== array_values(array_filter(array_map(strval(...), array_keys($loaded)), static fn (string $key): bool => in_array($key, $submittedOrder, true)))) {
-                    throw ValidationException::withMessages([$repeaterPath => 'The items cannot be reordered.']);
+                    throw ValidationException::withMessages([$repeaterPath => Localization::get('filament-forms::validation.cannot_reorder')]);
                 }
             }
 
             foreach ($value as $index => $item) {
                 if (! is_array($item)) {
-                    throw ValidationException::withMessages([$path => 'The related item must be an object.']);
+                    throw ValidationException::withMessages([$path => Localization::get('filament-forms::validation.related_item')]);
                 }
                 $selector = $item['_record'] ?? null;
                 unset($item['_record']);
@@ -1170,12 +1171,12 @@ class ModelPersistence
 
                 if ($selector !== null) {
                     if ((! is_int($selector) && ! is_string($selector)) || (string) $selector === '') {
-                        throw ValidationException::withMessages(['_record' => 'The record identifier is invalid.']);
+                        throw ValidationException::withMessages(['_record' => Localization::get('filament-forms::validation.invalid_identifier')]);
                     }
                     $existing = $loaded[(string) $selector] ?? throw (new ModelNotFoundException)->setModel($mapping->model, [$selector]);
 
                     if (isset($retained[$mapping->recordKey($existing)])) {
-                        throw ValidationException::withMessages(['_record' => 'A record may only appear once.']);
+                        throw ValidationException::withMessages(['_record' => Localization::get('filament-forms::validation.duplicate_record')]);
                     }
                 }
                 $sourceKey = $selector === null ? ($newKeys[$newPosition++] ?? null) : ($byRecord[(string) $selector] ?? null);

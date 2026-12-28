@@ -10,6 +10,7 @@ import (
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/internal/fields"
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 )
 
@@ -151,7 +152,7 @@ type itemArguments struct {
 
 // checkIdentity refuses an item that no longer holds the record it held when
 // its confirmation opened.
-func (a itemArguments) checkIdentity(collection itemCollection, current filament.Item) error {
+func (a itemArguments) checkIdentity(ctx context.Context, collection itemCollection, current filament.Item) error {
 	identity := collection.ItemIdentity()
 	if identity == "" || a.Identity == nil {
 		return nil
@@ -161,7 +162,7 @@ func (a itemArguments) checkIdentity(collection itemCollection, current filament
 		return err
 	}
 	if !slices.Equal(selector, a.Identity) {
-		return wire.InvalidArguments("arguments", "The item has changed. Open the confirmation again.")
+		return wire.InvalidArguments("arguments", localization.Get(ctx, "filament-forms::validation.items.stale_confirmation"))
 	}
 
 	return nil
@@ -216,7 +217,7 @@ func deleteItemMethod(collection itemCollection, deletable filament.Prop[bool], 
 			return nil, nil
 		}
 
-		if err := arguments.checkIdentity(collection, items[index]); err != nil {
+		if err := arguments.checkIdentity(ctx, collection, items[index]); err != nil {
 			return nil, err
 		}
 		if allowed, err := deletable.Resolve(collection.ItemContext(ctx, arguments.Item)); !allowed || err != nil {

@@ -2,6 +2,7 @@
 
 namespace Filament\Auth\Notifications;
 
+use Filament\Localization;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
@@ -26,12 +27,13 @@ class NoticeOfEmailChangeRequest extends Notification implements ShouldQueue
     public function toMail(object $notifiable): MailMessage
     {
         // Keep the address literal when Laravel renders the notification as Markdown.
-        $email = strtr(e($this->newEmail), ['\\' => '&#92;', "\r" => '&#13;', "\n" => '&#10;']);
+        $line = Localization::get('filament-panels::auth/notifications/notice-of-email-change-request.lines.0', ['email' => $this->newEmail]);
+        $line = strtr(e($line), ['\\' => '&#92;', "\r" => '&#13;', "\n" => '&#10;']);
 
         return (new MailMessage)
-            ->subject('Your email address is being changed')
-            ->line(new HtmlString("<p>We received a request to change your email address to {$email}.</p>"))
-            ->line('If you did not request this change, block it before the new address is verified and contact us immediately.')
-            ->action('Block email change', $this->blockVerificationUrl);
+            ->subject(Localization::get('filament-panels::auth/notifications/notice-of-email-change-request.subject'))
+            ->line(new HtmlString("<p>{$line}</p>"))
+            ->line(Localization::get('filament-panels::auth/notifications/notice-of-email-change-request.lines.1'))
+            ->action(Localization::get('filament-panels::auth/notifications/notice-of-email-change-request.action'), $this->blockVerificationUrl);
     }
 }

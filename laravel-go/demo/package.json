@@ -15,20 +15,23 @@
         "check:fix": "vp check --fix"
     },
     "dependencies": {
-        "@inertiajs/react": "^3.11.0",
-        "@inertiajs/vite": "^3.11.0",
-        "@types/react": "^19.3.3",
+        "@inertiajs/react": "^3.12.0",
+        "@inertiajs/vite": "^3.12.0",
+        "@types/react": "^19.3.4",
         "@types/react-dom": "^19.3.0",
         "@ui-sdk/core": "0.1.0-beta.24",
         "@ui-sdk/react": "0.1.0-beta.24",
         "@vitejs/plugin-react": "^6.3.1",
-        "dompurify": "^3.5.1",
+        "chart.js": "^4.6.4",
+        "chartjs-adapter-luxon": "^1.3.1",
+        "dompurify": "^3.5.2",
+        "luxon": "^3.7.2",
         "marked": "^18.4.2",
         "pusher-js": "^8.6.0",
         "react": "^19.3.1",
         "react-dom": "^19.3.1",
-        "typescript": "^7.0.2",
-        "vite": "npm:@voidzero-dev/vite-plus-core@8.4.2000"
+        "typescript": "^7.1.2",
+        "vite": "npm:@voidzero-dev/vite-plus-core@8.4.4001"
     },
     "devDependencies": {
         "@filament-hq/ui-vite-plugin": "file:../../ui/vite-plugin",
@@ -37,10 +40,10 @@
         "concurrently": "^10.1.0",
         "laravel-vite-plugin": "^3.2.1",
         "tailwindcss": "^4.3.5",
-        "vite-plus": "1.10.0"
+        "vite-plus": "1.11.1"
     },
     "overrides": {
-        "vite": "npm:@voidzero-dev/vite-plus-core@8.4.2000"
+        "vite": "npm:@voidzero-dev/vite-plus-core@8.4.4001"
     },
     "engines": {
         "node": "^22.18.0 || ^24.11.0 || >=26.0.0"

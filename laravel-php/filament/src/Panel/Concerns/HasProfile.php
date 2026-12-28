@@ -189,7 +189,7 @@ trait HasProfile
 
         $slugs[$page->getSlug()] = true;
         $page->validate();
-        $action = Action::make('profile')->label($page->getTitle())->color('gray')->url($this->getProfileUrl());
+        $action = Action::make('profile')->label($page->getTitle(...))->color('gray')->url($this->getProfileUrl());
 
         if ($this->modifyProfileActionUsing !== null) {
             $result = ($this->modifyProfileActionUsing)($action);

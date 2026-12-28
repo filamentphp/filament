@@ -18,6 +18,7 @@ import (
 	"go.laravel.com/crypt"
 	"go.laravel.com/db"
 
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 )
 
@@ -842,7 +843,7 @@ func editSource(merged *FormState) fieldSource {
 // A projected state can drop a supplied field until its driver is restored.
 // Rebuild from the original input, replacing only whole adopted paths.
 func (f *formSettings) restoreManualInput(ctx *Context, key string, request *methodRequest, fresh *FormState, restored map[string]bool) (*FormState, error) {
-	input, fill := f.submittedSource(request.State, true), editSource(fresh)
+	input, fill := f.submittedSource(ctx, request.State, true), editSource(fresh)
 
 	return f.restoreState(ctx, key, true, func(field *formField, path string) (any, bool, error) {
 		if insidePaths(path, restored) {
@@ -943,13 +944,13 @@ func (f *formSettings) refreshEdit(ctx *Context, key string, draft *FormState, r
 	if paths := request.Arguments["only"]; paths != nil {
 		list, valid := paths.([]any)
 		if !valid {
-			return response, true, wire.InvalidArguments("only", "Expected a list of state paths.")
+			return response, true, wire.InvalidArguments("only", localization.Get(ctx, "filament-forms::validation.form.state_paths"))
 		}
 		only = make(map[string]bool, len(list))
 		for _, value := range list {
 			path, valid := value.(string)
 			if !valid || strings.TrimSpace(path) == "" {
-				return response, true, wire.InvalidArguments("only", "Expected a list of state paths.")
+				return response, true, wire.InvalidArguments("only", localization.Get(ctx, "filament-forms::validation.form.state_paths"))
 			}
 			only[path] = true
 		}

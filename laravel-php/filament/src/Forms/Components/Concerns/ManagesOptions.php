@@ -7,6 +7,7 @@ use Filament\Actions\Action;
 use Filament\Auth\ModelAuthorization;
 use Filament\Context;
 use Filament\Expression;
+use Filament\Localization;
 use Filament\Persistence\ModelPersistence;
 use Filament\Schema;
 use Filament\Schemas\Components\Component;
@@ -211,7 +212,9 @@ trait ManagesOptions
             return null;
         }
 
-        $modal = Modal::make()->heading($this->getCreateOptionModalHeading($context) ?? 'Create')->submitActionLabel('Create');
+        $modal = Modal::make()
+            ->heading($this->getCreateOptionModalHeading($context) ?? Localization::get('filament-forms::components.select.actions.create_option.modal.heading'))
+            ->submitActionLabel(Localization::get('filament-forms::components.select.actions.create_option.modal.actions.create.label'));
 
         if ($this->isMultiple($context)) {
             $limit = $this->getMaxItems($context) ?? PHP_INT_MAX;
@@ -224,11 +227,15 @@ trait ManagesOptions
                 return null;
             }
 
-            $modal->extraFooterActions([Action::make('createAnother')->label('Create & create another')->submit()->resetFormAfterSubmit()]);
+            $modal->extraFooterActions([
+                Action::make('createAnother')
+                    ->label(Localization::get('filament-forms::components.select.actions.create_option.modal.actions.create_another.label'))
+                    ->submit()->resetFormAfterSubmit(),
+            ]);
         }
 
         $action = Action::make($this->getCreateOptionActionName())
-            ->label('Create')->color('gray')->icon('forms::components.select.actions.create-option')
+            ->label(Localization::get('filament-forms::components.select.actions.create_option.label'))->color('gray')->icon('forms::components.select.actions.create-option')
             ->modal($modal)
             ->schema(fn (Context $context): Schema => $this->getCreateOptionActionForm($context->forComponent($this), Schema::make()))
             ->action(function (Context $context, array $data): void {
@@ -279,8 +286,10 @@ trait ManagesOptions
         }
 
         $action = Action::make($this->getEditOptionActionName())
-            ->label('Edit')->color('gray')->icon('forms::components.select.actions.edit-option')
-            ->modal(Modal::make()->heading($this->getEditOptionModalHeading($context) ?? 'Edit')->submitActionLabel('Save'))
+            ->label(Localization::get('filament-forms::components.select.actions.edit_option.label'))->color('gray')->icon('forms::components.select.actions.edit-option')
+            ->modal(Modal::make()
+                ->heading($this->getEditOptionModalHeading($context) ?? Localization::get('filament-forms::components.select.actions.edit_option.modal.heading'))
+                ->submitActionLabel(Localization::get('filament-forms::components.select.actions.edit_option.modal.actions.save.label')))
             ->schema(fn (Context $context): Schema => $this->getEditOptionActionForm($context->forComponent($this), Schema::make()))
             ->fillForm(function (Context $context, Schema $schema) use ($record): array {
                 $scope = $context->forComponent($this);

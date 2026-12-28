@@ -8,6 +8,7 @@ class EqualsOperator extends TextOperator
     {
         parent::setUp();
 
-        $this->name('equals')->label(static fn (bool $isInverse): string => $isInverse ? 'Does not equal' : 'Equals');
+        $this->name('equals');
+        $this->translationKey = 'filament-query-builder::query-builder.operators.text.equals';
     }
 }

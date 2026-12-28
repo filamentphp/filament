@@ -68,14 +68,10 @@ func (a *Action) GetForm() *Form {
 	if a.create == nil {
 		button, _ := a.editFill()
 
-		return button.saveForm(a.GetKey(), nil).SubmitActionLabel("Save changes")
-	}
-	form := a.saveForm(a.GetKey(), nil)
-	if another := a.GetCreateAnotherAction(); another != nil {
-		form.Footer(Start([]Component{another}))
+		return button.saveForm(a.GetKey(), nil).SubmitActionLabel(translated("filament-actions::edit.single.modal.actions.save.label"))
 	}
 
-	return form.SubmitActionLabel("Create")
+	return a.inlineForm(nil).SubmitActionLabel(translated("filament-actions::create.single.modal.actions.create.label"))
 }
 
 // RunCreate validates the same form without a page and returns the saved
@@ -223,7 +219,7 @@ func (a *ActionBase[Self]) saveModal(modal *modalSettings) error {
 	if a.create == nil {
 		// Recheck the record and its permissions every time the editor opens.
 		modal.lazy = new(true)
-		modal.defaultSubmitActionLabel = "Save changes"
+		modal.defaultSubmitActionLabel = "filament-actions::edit.single.modal.actions.save.label"
 		var bindings map[string]any
 		modal.saveAction, bindings = button.editFill()
 		modal.fill = nil
@@ -233,7 +229,7 @@ func (a *ActionBase[Self]) saveModal(modal *modalSettings) error {
 
 		return nil
 	}
-	modal.defaultSubmitActionLabel = "Create"
+	modal.defaultSubmitActionLabel = "filament-actions::create.single.modal.actions.create.label"
 	if another := button.GetCreateAnotherAction(); another != nil {
 		modal.extraFooterActions = append(slices.Clip(modal.extraFooterActions), another)
 	}
@@ -282,24 +278,34 @@ func (a *Action) saveForm(key string, owner *Context) *Form {
 	})
 }
 
-func (f *formSettings) submitSave(ctx *Context, source *FormState, declared []Component, request *methodRequest, response *methodResponse) error {
-	action := *f.saveAction
-	settings := action.save
+func (f *formSettings) checkSaveArguments(ctx *Context, request *methodRequest) error {
 	ctx.mount = maps.Clone(ctx.mount)
 	if ctx.mount == nil {
 		ctx.mount = map[string]any{}
 	}
 	maps.Copy(ctx.mount, request.Arguments)
-	another := action.create != nil && request.Arguments["another"] == true
-	if another {
-		allowed, err := action.create.another.Resolve(ctx)
+	if f.saveAction.create != nil && request.Arguments["another"] == true {
+		allowed, err := f.saveAction.create.another.Resolve(ctx)
 		if err != nil {
 			return err
 		}
 		if !allowed {
-			return errForbiddenSurface()
+			return errForbiddenSurface(ctx)
 		}
 	}
+
+	return nil
+}
+
+func (f *formSettings) submitSave(ctx *Context, source *FormState, declared []Component, request *methodRequest, response *methodResponse, attempt *actionAttempt) error {
+	action := *f.saveAction
+	settings := action.save
+	if attempt == nil {
+		if err := f.checkSaveArguments(ctx, request); err != nil {
+			return err
+		}
+	}
+	another := action.create != nil && request.Arguments["another"] == true
 	reconciled := copyState(ctx.State)
 	before := action.before
 	action.before = func(ctx *Context) error {
@@ -371,7 +377,13 @@ func (f *formSettings) submitSave(ctx *Context, source *FormState, declared []Co
 
 		return err
 	}
-	result, err := action.execute(ctx, nil)
+	var result any
+	var err error
+	if attempt == nil {
+		result, err = action.execute(ctx, nil)
+	} else {
+		result, err = action.executePrepared(ctx, nil, attempt, nil)
+	}
 	if err != nil {
 		return err
 	}

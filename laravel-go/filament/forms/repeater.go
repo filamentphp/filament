@@ -12,6 +12,7 @@ import (
 	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/internal/fields"
 	"github.com/filamentphp/filament-laravel-go/internal/grid"
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 	"github.com/filamentphp/filament-laravel-go/schemas"
 	"go.laravel.com/web"
@@ -606,7 +607,7 @@ func (r *Repeater) Methods() map[string]filament.Method {
 		deleteOperation: deleteItemMethod(r, r.deletable, false),
 		cloneOperation: filament.NewWriteMethod(func(ctx *filament.Context, arguments itemArguments) (any, error) {
 			if allowed, fixed := r.cloneable.Value(); fixed && !allowed && r.ItemIdentity() != "" {
-				return nil, web.Errorf(403, "Forbidden")
+				return nil, web.Errorf(403, "%s", localization.Get(ctx, "filament::errors.http.403"))
 			}
 			items := r.Items(ctx)
 
@@ -615,7 +616,7 @@ func (r *Repeater) Methods() map[string]filament.Method {
 				return nil, nil
 			}
 
-			if err := arguments.checkIdentity(r, items[index]); err != nil {
+			if err := arguments.checkIdentity(ctx, r, items[index]); err != nil {
 				return nil, err
 			}
 			if full, err := r.full(ctx, items); full || err != nil {
@@ -646,12 +647,12 @@ func (r *Repeater) Props(ctx *filament.Context, field filament.ResolvedField) (a
 
 	fallback := ""
 	if !r.HasLabelExpression() {
-		fallback = "Add to " + lcfirstPreservingAcronyms(field.Label())
+		fallback = localization.Get(ctx, "filament-forms::components.repeater.actions.add.label", "label", lcfirstPreservingAcronyms(field.Label()))
 	}
 	cloneable, fixed := r.cloneable.Value()
 	props := map[string]any{
 		"addActionLabel":             filament.OrIfBlank(r.addActionLabel, fallback),
-		"addBetweenActionLabel":      filament.OrIfBlank(r.addBetweenActionLabel, "Insert between"),
+		"addBetweenActionLabel":      filament.OrIfBlank(r.addBetweenActionLabel, localization.Get(ctx, "filament-forms::components.repeater.actions.add_between.label")),
 		"addable":                    r.addable,
 		"cloneable":                  cloneable || !fixed,
 		"reorderable":                r.reorderableSetting(),

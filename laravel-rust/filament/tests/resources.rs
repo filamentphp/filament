@@ -286,6 +286,121 @@ fn scoped_projects() -> Resource<Project, User> {
 }
 
 #[laravel::test]
+async fn record_actions_reject_the_same_key_on_another_connection() {
+    let inspect = Action::new("inspect")
+        .record_handler(async |_: &User, project: Project| Ok::<_, laravel::Error>(project.name));
+    let archive = Action::new("archive")
+        .retryable(true)
+        .record_handler(archive_project)
+        .authorize_result_using(|_: &User, _: ResultContext<'_, Project>| true);
+    let edit = filament::actions::EditAction::new();
+    let registered = Arc::new(
+        scoped_projects()
+            .form([TextInput::new(Project::name)])
+            .actions([&inspect, &archive, &edit]),
+    );
+    let table = |name: &str, query| {
+        Table::new()
+            .key(name)
+            .query(query)
+            .columns([TextColumn::new(Project::name)])
+            .record_actions([
+                inspect.for_subject(&registered).unwrap(),
+                archive.for_subject(&registered).unwrap(),
+                registered.action("edit").unwrap(),
+            ])
+    };
+    let app = common::without_test_transaction([Panel::new("admin")
+        .resources([Arc::clone(&registered)])
+        .pages([Page::new("settings").content([
+            table("primary", Project::query()),
+            table("archive", Project::query().connection("organization")),
+        ])])])
+    .with_env("DATABASE_URL", "sqlite::memory:")
+    .with_auth(|auth, _| {
+        auth.session::<Users<User>>();
+    })
+    .with_config(|config, _| {
+        config.database.connections.insert(
+            "organization".to_owned(),
+            ConnectionConfig::new("sqlite::memory:"),
+        );
+    })
+    .with_migrations(migrations())
+    .create();
+    app.scope(async || {
+        db::migrate().await?;
+        seed().await?;
+        seed_organization().await?;
+        db::default_connection()?
+            .transaction(ActionReceipts::migrate)
+            .await?;
+        let user = editor();
+        let call = |table: &str, action: &str, method: &str, arguments: Value| {
+            app.post(common::PAGE).acting_as(&user).json(json!({
+                "component": common::record_action_component(table, "1", action),
+                "method": method, "table": {"component": table, "key": "1"}, "arguments": arguments
+            }))
+        };
+        call("archive", "inspect", "action", json!({}))
+            .await
+            .assert_not_found();
+        call(
+            "archive",
+            "edit",
+            "prepareSurface",
+            json!({"surface":"modal"}),
+        )
+        .await
+        .assert_not_found();
+        let receipt = json!({"requestId":"primary"});
+        call("primary", "archive", "action", receipt.clone())
+            .await
+            .assert_ok();
+        call("primary", "archive", "actionResult", receipt.clone())
+            .await
+            .assert_ok();
+        call("archive", "archive", "actionResult", receipt)
+            .await
+            .assert_not_found();
+        call("archive", "archive", "action", json!({"requestId":"other"}))
+            .await
+            .assert_not_found();
+        assert_eq!(db::table("filament_action_receipts").count().await?, 1);
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+}
+
+async fn seed_organization() -> laravel::Result<()> {
+    let connection = db::connection("organization")?;
+    connection
+        .schema()
+        .create("projects", |table| {
+            table.id();
+            table.big_integer("organization_id");
+            table.boolean("active");
+            table.string("name");
+            table.string("status");
+            table.big_integer("budget");
+        })
+        .await?;
+    connection
+        .table("projects")
+        .insert(values! {
+            id: 1_u64,
+            organization_id: 7_i64,
+            active: true,
+            name: "Oak",
+            status: "open",
+            budget: 60_i64,
+        })
+        .await?;
+    Ok(())
+}
+
+#[laravel::test]
 async fn checked_actions_lock_and_write_on_the_scoped_query_connection() {
     let app = common::configure([])
         .with_config(|config, _| {
@@ -298,30 +413,7 @@ async fn checked_actions_lock_and_write_on_the_scoped_query_connection() {
         .create();
     app.scope(async || {
         seed().await?;
-        let connection = db::connection("organization")?;
-        connection
-            .schema()
-            .create("projects", |table| {
-                table.id();
-                table.big_integer("organization_id");
-                table.boolean("active");
-                table.string("name");
-                table.string("status");
-                table.big_integer("budget");
-            })
-            .await?;
-        connection
-            .table("projects")
-            .insert(values! {
-                id: 1_u64,
-                organization_id: 7_i64,
-                active: true,
-                name: "Oak",
-                status: "open",
-                budget: 60_i64,
-            })
-            .await?;
-
+        seed_organization().await?;
         let rename = Action::new("rename")
             .handler(async |user: &User, project: Project, input: Rename| {
                 assert!(db::connection("organization")?.in_transaction());
@@ -3011,6 +3103,101 @@ async fn a_resource_page_table_reads_through_the_registered_resource_with_its_sl
     })
     .await
     .expect("registered resource reads");
+}
+
+#[laravel::test]
+async fn record_actions_recheck_the_named_list_current_page_and_policies() -> laravel::Result<()> {
+    let projects = Resource::new(Project::query)
+        .authorize_resource_using(ProjectPolicy::view_any)
+        .authorize_record_using(ProjectPolicy::view)
+        .modify_query_using(|access: &Access, query| {
+            query.filter(Project::organization_id.eq(access.tenant))
+        })
+        .lists([("active", RecordList::new().filter(Project::active.eq(true)))])
+        .table(|table| {
+            table
+                .columns([TextColumn::new(Project::name).sortable(true)])
+                .filters([TextFilter::new(Project::name)])
+                .paginated([2])
+                .record_actions([Action::new("inspect")
+                    .authorize(|context: Context| async move {
+                        Ok(context.subject::<Project>()?.or_abort(404)?.budget > 20)
+                    })
+                    .action(Method::write(|context, arguments: Value| async move {
+                        let project = context.subject::<Project>()?.or_abort(404)?;
+                        Ok(json!([project.name, project.organization_id, arguments]))
+                    }))])
+                .record_action(|context: Context| async move {
+                    let project = context.subject::<Project>()?.or_abort(404)?;
+                    Ok(project.active.then(|| "inspect".to_owned()))
+                })
+        });
+    let table = projects.get_table_for_list_from_extension("active");
+    let app = table_app(
+        Panel::new("admin")
+            .middleware(membership)
+            .resources([projects])
+            .pages([Page::new("settings").content([table])]),
+    );
+    app.scope(seed).await?;
+    let user = member(1, 7);
+    let name = "projects:active";
+    let page = app
+        .post(common::PAGE)
+        .acting_as(&user)
+        .json(common::call(name, "getRecords", json!({}), json!({})))
+        .await
+        .assert_ok()
+        .assert_dont_see("budget")
+        .json();
+    assert_eq!(
+        page["result"]["records"][0]["recordAction"],
+        "projects:active.recordActions-31.inspect"
+    );
+    assert!(page["result"]["records"][1].get("recordActions").is_none());
+    let run = |user: &User, key: &str, mut selection: Value| {
+        selection["component"] = json!(name);
+        selection["key"] = json!(key);
+        app.post(common::PAGE).acting_as(user).json(json!({
+            "component":common::record_action_component(name, key, "inspect"),
+            "method":"action", "table":selection, "arguments":{"key":"2"}
+        }))
+    };
+    for key in ["2", "3", "4", "5"] {
+        run(&user, key, json!({})).await.assert_not_found();
+    }
+    run(&user, "1", json!({"selection":"other-page"}))
+        .await
+        .assert_not_found();
+    run(&member(3, 7), "1", json!({})).await.assert_not_found();
+    run(&user, "1", json!({"page":9})).await.assert_not_found();
+    run(&user, "1", json!({"filters":{"name":"Ash"}}))
+        .await
+        .assert_not_found();
+    run(&user, "1", json!({"sort":"name","direction":"desc"}))
+        .await
+        .assert_not_found();
+    run(&user, "5", json!({"page":2})).await.assert_ok();
+    run(&user, "5", json!({"filters":{"name":"Oak"}}))
+        .await
+        .assert_ok();
+    run(&user, "1", json!({"sort":"budget"}))
+        .await
+        .assert_status(422);
+    app.scope(async || {
+        let mut project = Project::find_or_fail(1).await?;
+        project.update().name("Pine").await?;
+        run(&user, "1", json!({}))
+            .await
+            .assert_ok()
+            .assert_json_path("result", json!(["Pine", 7, {"key":"2"}]));
+        project.update().budget(10).await?;
+        run(&user, "1", json!({})).await.assert_not_found();
+        project.update().budget(60).active(false).await?;
+        run(&user, "1", json!({})).await.assert_not_found();
+        Ok(())
+    })
+    .await
 }
 
 #[laravel::test]

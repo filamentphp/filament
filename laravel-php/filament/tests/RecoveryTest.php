@@ -19,6 +19,7 @@ use Filament\Schemas\Components\Timeline;
 use Illuminate\Auth\GenericUser;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Lang;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 
 class Customer extends Model
@@ -315,6 +316,14 @@ it('rolls back both records even when the handler catches the second history err
     expect($this->customer->fresh()->address)->toBe('14 New Street')
         ->and($other->fresh()->address)->toBe('Other')
         ->and(DB::table('filament_history')->count())->toBe(1);
+});
+
+it('uses the locale of the recovery request for validation after preview', function (): void {
+    $input = ['token' => ($this->preview)()->assertOk()->json('result.token'), 'restore' => ['address']];
+    Lang::addLines(['components.history.recovery.validation.unavailable' => 'Restauration impossible.'], 'fr', 'filament-schemas');
+    app()->setLocale('fr');
+
+    ($this->recover)($input, ['X-Quiet' => '1'])->assertStatus(422)->assertJsonPath('errors.recovery.0', 'Restauration impossible.');
 });
 
 it('rolls back a reversal that would stop tracking the record or normalize an unrelated value', function (): void {

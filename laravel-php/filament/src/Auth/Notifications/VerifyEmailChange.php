@@ -2,6 +2,7 @@
 
 namespace Filament\Auth\Notifications;
 
+use Filament\Localization;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
@@ -24,9 +25,9 @@ class VerifyEmailChange extends Notification implements ShouldQueue
     public function toMail(object $notifiable): MailMessage
     {
         return (new MailMessage)
-            ->subject('Verify your new email address')
-            ->line('Confirm that you want to use this email address for your account.')
-            ->action('Verify email address', $this->url)
-            ->line('If you did not request this change, no further action is required.');
+            ->subject(Localization::get('filament-panels::auth/notifications/verify-email-change.subject'))
+            ->line(Localization::get('filament-panels::auth/notifications/verify-email-change.lines.0'))
+            ->action(Localization::get('filament-panels::auth/notifications/verify-email-change.action'), $this->url)
+            ->line(Localization::get('filament-panels::auth/notifications/verify-email-change.lines.1'));
     }
 }

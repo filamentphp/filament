@@ -18,7 +18,7 @@ use crate::{Attributes, Context, Upload, UploadFile};
 type SaveFile = Arc<dyn Fn(Context, String) -> CallbackFuture<String> + Send + Sync>;
 
 const IMAGE_TYPES: [&str; 3] = ["image/jpeg", "image/png", "image/webp"];
-const DIMENSIONS_MESSAGE: &str = "The :attribute field has invalid image dimensions.";
+const DIMENSIONS_MESSAGE: &str = "filament-forms::validation.file_upload.dimensions";
 /// The hidden context value holding the state path of the object whose fields' rules run.
 pub(crate) const RULES_CONTAINER_KEY: &str = "filament.validation.container";
 
@@ -907,12 +907,14 @@ impl Field for FileUpload {
             let settings = self.settings(context).await?;
             let definition = context.current_upload()?.definition();
             let or = |default: &'static str| {
-                move |text: String| non_empty(text).unwrap_or_else(|| default.to_owned())
+                move |text: String| {
+                    non_empty(text).unwrap_or_else(|| crate::localization::get(default))
+                }
             };
             let placeholder = if settings.multiple {
-                "Choose files"
+                "filament-forms::components.file_upload.multiple_placeholder"
             } else {
-                "Choose file"
+                "filament-forms::components.file_upload.placeholder"
             };
             Props::new()
                 .insert("direct", definition.is_direct())
@@ -948,14 +950,14 @@ impl Field for FileUpload {
                     "uploadingMessage",
                     &self.uploading_message,
                     context,
-                    or("Uploading file..."),
+                    or("filament-forms::components.file_upload.uploading_message"),
                 )
                 .await?
                 .prop_map(
                     "uploadFailedMessage",
                     &self.upload_failed_message,
                     context,
-                    or("Upload failed."),
+                    or("filament-forms::components.file_upload.upload_failed_message"),
                 )
                 .await
         })
@@ -1006,24 +1008,18 @@ impl Field for FileUpload {
                 return Ok(field.required_error(value));
             }
             if files.len() < settings.min_files {
-                return Ok(Some(
-                    field
-                        .validation_message(
-                            "min",
-                            "The :attribute field must have at least :min files.",
-                        )
-                        .replace(":min", &settings.min_files.to_string()),
-                ));
+                return Ok(Some(field.validation_message_with(
+                    "min",
+                    "filament-forms::validation.file_upload.min",
+                    vec![("min", settings.min_files.to_string())],
+                )));
             }
             if files.len() > settings.maximum() {
-                return Ok(Some(
-                    field
-                        .validation_message(
-                            "max",
-                            "The :attribute field must not have more than :max files.",
-                        )
-                        .replace(":max", &settings.maximum().to_string()),
-                ));
+                return Ok(Some(field.validation_message_with(
+                    "max",
+                    "filament-forms::validation.file_upload.max",
+                    vec![("max", settings.maximum().to_string())],
+                )));
             }
 
             // Reject the entire shape before doing any disk reads or application lookups.

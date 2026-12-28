@@ -232,6 +232,8 @@ CreateAction::make()
 
 ## Displaying the form on a page
 
-To display the form directly on a page, add `$projects->getAction('create')->getForm()` to the page's content. `retryable()` requires a modal or slide-over.
+Register a [create page](../resources/creating-records) and run the action receipt migration to open the form from the list page instead of in a modal. Configure the page's form, hooks, notification and redirect on the registered create action, not the list header button.
+
+To embed the form in a custom page instead, add `$projects->getAction('create')->getForm()` to the page's content. An embedded form doesn't support `retryable()`.
 
 You may also run the [shared action](overview#sharing-an-action-across-interfaces) without a page using `$projects->getAction('create')->run(data: ['name' => 'Atlas'])`.

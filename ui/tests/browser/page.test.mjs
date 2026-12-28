@@ -84,6 +84,17 @@ async function renderPage(
                       : {},
             props: {
                 errors: {},
+                localization:
+                    url === '?ar'
+                        ? {
+                              locale: 'ar_EG',
+                              direction: 'rtl',
+                              translations: {
+                                  'filament-panels::layout.skip_to_content.label':
+                                      'تخط إلى المحتوى',
+                              },
+                          }
+                        : { locale: 'en', direction: 'ltr', translations: {} },
                 panel: {
                     id: url === '?staff' ? 'staff' : 'admin',
                     path: '/',
@@ -372,6 +383,20 @@ test('mobile navigation traps focus, restores it on dismissal and closes after a
     await dialog.getByRole('link', { name: 'Help' }).press('Enter')
     await expect(page).toHaveURL(/\?id=3$/)
     await expect(page.getByRole('main')).toBeFocused()
+})
+
+test('a preserved visit and Back update the panel language, direction and browser labels together', async (context) => {
+    const { page } = await renderPage(context)
+    const root = page.locator('html')
+    await expect(page.getByText('Skip to content')).toBeAttached()
+    await page.evaluate(() => window.visit('/edit?ar'))
+    await expect(root).toHaveAttribute('lang', 'ar-EG')
+    await expect(root).toHaveAttribute('dir', 'rtl')
+    await expect(page.getByText('تخط إلى المحتوى')).toBeAttached()
+    await page.goBack()
+    await expect(root).toHaveAttribute('lang', 'en')
+    await expect(root).toHaveAttribute('dir', 'ltr')
+    await expect(page.getByText('Skip to content')).toBeAttached()
 })
 
 test('Inertia Back rechecks collaboration access before showing cached previews and counts', async (context) => {

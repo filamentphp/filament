@@ -9,6 +9,7 @@ use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Inspection;
+use Filament\Localization;
 use Filament\Resources\Attribute;
 use Filament\Resources\Concerns\ReadsModels;
 use Filament\Resources\Filters\BaseFilter;
@@ -21,11 +22,15 @@ use Filament\Resources\Pages\ListTab;
 use Filament\Resources\Record;
 use Filament\Resources\RecordList;
 use Filament\Resources\Resource;
+use Filament\Schema;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\EmptyState;
 use Filament\Schemas\Method;
 use Filament\Schemas\Slot;
+use Filament\Subject\SubjectScope;
 use Filament\Tables\Columns\Column;
+use Filament\Tables\Concerns\HasBulkActions;
+use Filament\Tables\Concerns\HasRecordActions;
 use Filament\Tables\Enums\PaginationMode;
 use Illuminate\Contracts\Pagination\CursorPaginator;
 use Illuminate\Contracts\Pagination\Paginator;
@@ -37,7 +42,8 @@ use LogicException;
 
 class Table extends Component
 {
-    use Concerns\HasBulkActions;
+    use HasBulkActions;
+    use HasRecordActions;
     use ReadsModels;
 
     protected const bool CAN_CONTAIN_CHILDREN = false;
@@ -61,7 +67,7 @@ class Table extends Component
 
     private ?string $resourceSlug = null;
 
-    private string $pluralModelLabel = 'records';
+    private ?string $pluralModelLabel = null;
 
     protected bool $isPaginated = false;
 
@@ -82,9 +88,8 @@ class Table extends Component
     {
         parent::__clone();
 
-        foreach ($this->toolbarActions as $index => $action) {
-            $this->toolbarActions[$index] = $action->copyForConfiguration();
-        }
+        $this->toolbarActions = array_map(static fn ($action) => $action->copyForConfiguration(), $this->toolbarActions);
+        $this->recordActions = array_map(static fn ($action) => $action->copyForConfiguration(), $this->recordActions);
 
         if ($this->emptyState instanceof Component) {
             $this->emptyState = $this->emptyState->copyForConfiguration();
@@ -138,7 +143,7 @@ class Table extends Component
     }
 
     /** @internal */
-    public function listDefaults(RecordList $list, string $resourceSlug, ?string $name = null, string $pluralModelLabel = 'records'): static
+    public function listDefaults(RecordList $list, string $resourceSlug, ?string $name = null, ?string $pluralModelLabel = null): static
     {
         $this->key ??= ($name === null) ? $resourceSlug : "{$resourceSlug}:{$name}";
         $this->defaults = RecordList::make()->withDefaults($list);
@@ -323,11 +328,9 @@ class Table extends Component
     private function getDefaultEmptyState(): EmptyState
     {
         $heading = $this->emptyStateHeading;
-        $default = "No {$this->pluralModelLabel}";
 
-        return EmptyState::make($heading instanceof Closure
-            ? fn (Context $context) => $this->evaluate($heading, $context->forComponent($this)) ?? $default
-            : ($heading ?? $default))
+        return EmptyState::make(is_string($heading) ? $heading : fn (Context $context) => $this->evaluate($heading, $context->forComponent($this))
+            ?? Localization::get('filament-tables::table.empty.heading', ['model' => $this->pluralModelLabel ?? Localization::get('filament-tables::table.default_plural_model_label')]))
             ->icon('tables::empty-state')
             ->iconColor(Color::Gray)
             ->contained(false);
@@ -393,7 +396,18 @@ class Table extends Component
 
                 return $result;
             }),
-            'openRecord' => Method::make(fn (Context $context, array $arguments): string => $this->read($context, $arguments, true)),
+            'openRecord' => Method::make(function (Context $context, array $arguments): string {
+                [$records, , $selection] = $this->selectedRecords($context, $arguments, true);
+                $key = $arguments['key'] ?? null;
+
+                if (! is_string($key) || ! isset($records[$key]) || $this->recordUrl === null) {
+                    abort(404);
+                }
+
+                $destination = $context->evaluate($this->recordUrl, $this, ['record' => $selection->recordFor($records[$key])]);
+
+                return is_string($destination) && $destination !== '' ? $destination : abort(404);
+            }),
         ];
     }
 
@@ -423,11 +437,21 @@ class Table extends Component
         return (object) $badges;
     }
 
+    /** @param array<array-key, mixed> $table */
+    private function tableActionContext(Context $context, array $table): Context
+    {
+        // Query builder rules need the table's original JSON shapes, not the action's arguments.
+        $context = $context->withArguments(array_filter($table, is_string(...), ARRAY_FILTER_USE_KEY));
+        $context->wireRequest = (object) ['arguments' => $context->wireRequest->table ?? null];
+
+        return $context;
+    }
+
     /**
      * @param  array<array-key, mixed>  $arguments
-     * @return array{array<int|string, Record>, array<string, mixed>, ListSelection, ?\Filament\Resources\Resource, ?Builder<Model>, ?string}
+     * @return array{array<array-key, Record>, array<string, mixed>, ListSelection, array<array-key, SubjectScope>, ?\Filament\Resources\Resource, ?Builder<Model>, ?string}
      */
-    private function selectedRecords(Context $context, array $arguments, bool $opening = false): array
+    private function selectedRecords(Context $context, array $arguments, bool $opening = false, bool $withSubjects = false): array
     {
         $activeTab = null;
 
@@ -447,14 +471,14 @@ class Table extends Component
         $perPage = $arguments['perPage'] ?? null;
 
         if (! is_array($input) || (($sort !== null) && ! is_string($sort)) || ! is_string($direction) || ! is_int($page) || (($perPage !== null) && ! is_int($perPage)) || (($cursor !== null) && ! is_string($cursor))) {
-            throw ValidationException::withMessages(['arguments' => 'The table selection is invalid.']);
+            throw ValidationException::withMessages(['arguments' => Localization::get('filament-tables::validation.invalid_selection')]);
         }
 
         $filters = [];
 
         foreach ($input as $name => $value) {
             if (! is_string($name)) {
-                throw ValidationException::withMessages(['arguments.filters' => 'The table filters are invalid.']);
+                throw ValidationException::withMessages(['arguments.filters' => Localization::get('filament-tables::validation.invalid_filters')]);
             }
 
             if (($value !== null) && ($value !== '')) {
@@ -464,14 +488,14 @@ class Table extends Component
 
         try {
             $useDefaults = ! array_key_exists('filters', $arguments);
-            [$rows, $pagination, $selection, $resource, $query] = $this->loadRecords($context, $filters, $sort, $direction, $page, $perPage, $opening, $useDefaults, $cursor, $activeTab);
+            [$rows, $pagination, $selection, $models, $resource, $query] = $this->loadRecords($context, $filters, $sort, $direction, $page, $perPage, $opening, $useDefaults, $cursor, $activeTab, $withSubjects);
 
             if (! $opening && ($rows === []) && (($page > 1) || ($cursor !== null))) {
                 $lastPage = is_int($pagination['total'] ?? null) ? max(1, (int) ceil($pagination['total'] / $selection->perPage)) : 1;
 
                 if (($cursor !== null) || ($page > $lastPage)) {
                     $cursor = null;
-                    [$rows, $pagination, $selection, $resource, $query] = $this->loadRecords($context, $filters, $sort, $direction, $lastPage, $perPage, $opening, $useDefaults, null, $activeTab);
+                    [$rows, $pagination, $selection, $models, $resource, $query] = $this->loadRecords($context, $filters, $sort, $direction, $lastPage, $perPage, $opening, $useDefaults, null, $activeTab, $withSubjects);
                 }
             }
         } catch (InvalidSelection $exception) {
@@ -479,42 +503,56 @@ class Table extends Component
         }
 
         $records = [];
+        $subjects = [];
 
         foreach ($rows as $row) {
             if (((string) $row->key === '') || isset($records[$row->key])) {
                 throw new LogicException('Table records need unique, non-empty keys.');
             }
             $records[$row->key] = $row;
+
+            if ($withSubjects && (! $opening || ((string) $row->key === ($arguments['key'] ?? null)))) {
+                $record = $this->query === null ? $row : $models[$row->key];
+
+                if ($resource === null || ($record instanceof Model && $resource->canView($record))) {
+                    $subjects[$row->key] = new SubjectScope($record::class, $record, $context->getSubjectScope(), $resource);
+                }
+            }
         }
 
-        return [$records, [...$pagination, ...($cursor !== null ? ['cursor' => $cursor] : [])], $selection, $resource, $query, $activeTab];
+        return [$records, [...$pagination, ...($cursor !== null ? ['cursor' => $cursor] : [])], $selection, $subjects, $resource, $query, $activeTab];
+    }
+
+    /**
+     * @internal
+     *
+     * @param  array<array-key, mixed>  $table
+     */
+    public function resolveRecord(Context $context, array $table): Model | Record | null
+    {
+        abort_if(array_key_exists('selection', $table), 404);
+        $key = $table['key'] ?? null;
+
+        if (! is_string($key)) {
+            return null;
+        }
+
+        [, , , $subjects] = $this->selectedRecords($this->tableActionContext($context, $table), $table, opening: true, withSubjects: true);
+
+        $record = $subjects[$key]->instance ?? null;
+
+        return $record instanceof Model || $record instanceof Record ? $record : null;
     }
 
     /**
      * @param  array<array-key, mixed>  $arguments
-     * @return ($opening is true ? string : array<string, mixed>)
+     * @return array<string, mixed>
      */
-    private function read(Context $context, array $arguments, bool $opening = false): array | string
+    private function read(Context $context, array $arguments): array
     {
-        [$records, $pagination, $selection, $resource, $query, $activeTab] = $this->selectedRecords($context, $arguments, $opening);
-        $url = $this->recordUrl;
-
-        if ($opening) {
-            $key = $arguments['key'] ?? null;
-
-            if (! is_string($key) || ! isset($records[$key]) || ($url === null)) {
-                abort(404);
-            }
-
-            $destination = $context->evaluate($url, $this, ['record' => $selection->recordFor($records[$key])]);
-
-            if (! is_string($destination) || ($destination === '')) {
-                abort(404);
-            }
-
-            return $destination;
-        }
-
+        $actions = $this->getRecordActions();
+        $schema = $actions === [] ? null : Schema::from($actions);
+        [$records, $pagination, $selection, $subjects, $resource, $query, $activeTab] = $this->selectedRecords($context, $arguments, withSubjects: $schema !== null);
         $columns = $this->getColumns();
 
         if (! $columns) {
@@ -537,10 +575,12 @@ class Table extends Component
             'columns' => array_map(static fn (Column $column): array => [
                 'name' => $column->getName(), 'label' => $column->getLabel($context), 'sortable' => in_array($column->getName(), $selection->sorts, true),
             ], $columns),
-            'records' => array_map(static fn (Record $record): array => [
+            ...($schema !== null ? $this->recordActionsProps($context) : []),
+            'records' => array_map(fn (Record $record): array => [
                 'key' => (string) $record->key,
                 ...($checkboxes[$record->key] ?? []),
                 'cells' => array_map(static fn (Column $column): array => $column->render($context, $selection->recordFor($record, $column->getName())), $columns),
+                ...($schema !== null && isset($subjects[$record->key]) ? $this->renderRecordActions($context, (string) $record->key, $subjects[$record->key], $schema) : []),
             ], array_values($records)),
             ...$this->renderFilters($context, $selection),
             ...($sorts ? ['sorts' => array_map(static fn (string $name): array => [
@@ -549,15 +589,15 @@ class Table extends Component
             'sort' => $arguments['sort'] ?? null, 'direction' => $arguments['direction'] ?? 'asc',
             ...$pagination,
             'paginationPageOptions' => (($this->records !== null) && ! $this->isPaginated) ? [] : $selection->pageOptions,
-            'hasRecordUrl' => $url !== null,
+            'hasRecordUrl' => $this->recordUrl !== null,
         ];
     }
 
     /**
      * @param  array<string, mixed>  $filters
-     * @return array{list<Record>, array<string, mixed>, ListSelection, ?\Filament\Resources\Resource, ?Builder<Model>}
+     * @return array{list<Record>, array<string, mixed>, ListSelection, array<array-key, Model>, ?\Filament\Resources\Resource, ?Builder<Model>}
      */
-    private function loadRecords(Context $context, array $filters, ?string $sort, string $direction, int $page, ?int $perPage, bool $opening, bool $useDefaults, ?string $cursor, ?string $activeTab): array
+    private function loadRecords(Context $context, array $filters, ?string $sort, string $direction, int $page, ?int $perPage, bool $opening, bool $useDefaults, ?string $cursor, ?string $activeTab, bool $withSubjects): array
     {
         $list = $this->defaults === null ? RecordList::make() : clone $this->defaults;
         $tab = $this->tabs[$activeTab] ?? null;
@@ -591,6 +631,12 @@ class Table extends Component
             }
 
             $query = $this->modelQuery(clone $source, $mode);
+
+            if ($resource === null) {
+                // Apply ownership outside the source's grouped conditions, including raw `OR` clauses.
+                $context->scopeToTenant($query);
+            }
+
             $bound = $this->getBoundAttributes();
             $requested = $bound;
             $requirements = [];
@@ -652,10 +698,27 @@ class Table extends Component
 
             $position = $inputs->resolveCursor([$query->getModel()::class, ...$scope], $page, $cursor);
             $this->applyListFilters($query, $inputs, true);
-            $source = $resource !== null && $this->toolbarActions !== [] ? clone $query : null;
+            $source = ! $opening && $resource !== null && $this->toolbarActions !== [] ? clone $query : null;
+            $models = [];
+
+            if ($withSubjects) {
+                // Keep the full models server-side before pagination projects them into display records.
+                if ($query->getQuery()->columns === null) {
+                    $query->select($query->qualifyColumn('*'));
+                }
+
+                $query->afterQuery(static function (iterable $items) use (&$models): void {
+                    foreach ($items as $item) {
+                        if ($item instanceof Model && (is_string($key = $item->getKey()) || is_int($key))) {
+                            $models[$key] = $item;
+                        }
+                    }
+                });
+            }
+
             $results = $this->paginateFilteredQuery($query, $inputs, $page, $position);
 
-            return [array_values($results->items()), ListSelection::pagination($results), $selection, $resource, $source];
+            return [array_values($results->items()), ListSelection::pagination($results), $selection, $models, $resource, $source];
         }
 
         if (! $this->isPaginated) {
@@ -700,7 +763,7 @@ class Table extends Component
             $rows[] = app(Record::class, ['key' => $key, 'attributes' => $values]);
         }
 
-        return [$rows, $this->isPaginated ? $selection->customPagination($results) : ['page' => 1, 'perPage' => $selection->perPage, 'total' => count($rows)], $selection, null, null];
+        return [$rows, $this->isPaginated ? $selection->customPagination($results) : ['page' => 1, 'perPage' => $selection->perPage, 'total' => count($rows)], $selection, [], null, null];
     }
 
     /** @return array<string, mixed> */
@@ -729,7 +792,7 @@ class Table extends Component
 
             $fields[] = match (true) {
                 $filter instanceof QueryFilter => $filter->getFormField(),
-                $filter instanceof SelectFilter => Select::make($filter->getName())->placeholder('All')->options($filter->getFormOptions()),
+                $filter instanceof SelectFilter => Select::make($filter->getName())->placeholder(Localization::get('filament-tables::table.filters.select.placeholder'))->options($filter->getFormOptions()),
                 default => TextInput::make($filter->getName()),
             };
         }

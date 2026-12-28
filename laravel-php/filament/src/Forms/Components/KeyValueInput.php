@@ -5,6 +5,7 @@ namespace Filament\Forms\Components;
 use Closure;
 use Filament\Context;
 use Filament\Expression;
+use Filament\Localization;
 use Stringable;
 
 /** @internal The value of a key-value row, which keeps the type of a value the user leaves alone. */
@@ -67,7 +68,7 @@ class KeyValueInput extends Field
     {
         return [static function (string $attribute, mixed $value, Closure $fail): void {
             if ($value !== null && ! is_scalar($value)) {
-                $fail('The :attribute field must be text, a number, true or false.');
+                $fail(Localization::get('filament-forms::validation.key_value.value'));
             }
         }];
     }

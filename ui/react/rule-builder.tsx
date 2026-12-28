@@ -30,6 +30,7 @@ import { LocalFields } from './local-fields'
 import { ItemIds } from './schema'
 import { Select } from './select'
 import { withTooltip } from './tooltip'
+import { useTranslations } from './translations'
 
 type Constraint = RuleBuilderProps['constraints'][number]
 type Operator = Constraint['operators'][number]
@@ -73,6 +74,7 @@ function ConstraintPicker({
     full: boolean
     add: (rule: Condition) => void
 }) {
+    const t = useTranslations()
     const groups = Map.groupBy(
         builder.constraints.filter(({ operators }) => operators.length),
         ({ group }) => group,
@@ -107,9 +109,20 @@ function ConstraintPicker({
                         }
                         size="sm"
                     />
-                    {addsGroup ? 'Add group' : 'Add rule'}
+                    {addsGroup
+                        ? t(
+                              'filament-query-builder::query-builder.actions.add_rule_group.label',
+                          )
+                        : t(
+                              'filament-query-builder::query-builder.actions.add_rule.label',
+                          )}
                 </MenuTrigger>,
-                full ? `You can add up to ${builder.maxRules} rules.` : null,
+                full
+                    ? t(
+                          'filament-query-builder::query-builder.max_rules_reached_tooltip',
+                          { count: builder.maxRules },
+                      )
+                    : null,
                 { type: 'description' },
             )}
             {!disabled && (
@@ -243,7 +256,12 @@ function RuleGroup({
     actions?: ReactNode
     change: (group: Group) => void
 }) {
+    const t = useTranslations()
     const { rules, boolean } = group
+    const separators = {
+        and: t('filament-query-builder::query-builder.item_separators.and'),
+        or: t('filament-query-builder::query-builder.item_separators.or'),
+    }
     const root = useRef<HTMLDivElement>(null)
     const focus = useRef<number>(null)
     // Keep the editor mounted across edits and sibling removals without adding keys to the filter.
@@ -286,8 +304,21 @@ function RuleGroup({
                 : undefined
         const label =
             'rules' in rule
-                ? 'group'
-                : `${constraint?.label ?? rule.constraint} rule`
+                ? t(
+                      'filament-query-builder::query-builder.form.or_groups.group.label',
+                  )
+                : t(
+                      'filament-query-builder::query-builder.form.rules.item.label',
+                      { label: constraint?.label ?? rule.constraint },
+                  )
+        const cloneLabel = t(
+            'filament-query-builder::query-builder.actions.clone.label',
+            { label },
+        )
+        const deleteLabel = t(
+            'filament-query-builder::query-builder.actions.delete.label',
+            { label },
+        )
         const cloneable = countRules(rule) <= remaining
 
         function update(next: Rule | null) {
@@ -306,7 +337,7 @@ function RuleGroup({
                     <Button
                         variant="outlined"
                         color="gray"
-                        aria-label={`Clone ${label}`}
+                        aria-label={cloneLabel}
                         disabled={builder.disabled || !cloneable}
                         focusableWhenDisabled={!cloneable}
                         onClick={() => insert(structuredClone(rule), index + 1)}
@@ -317,15 +348,18 @@ function RuleGroup({
                         />
                     </Button>,
                     cloneable
-                        ? `Clone ${label}`
-                        : `You can add up to ${builder.maxRules} rules.`,
+                        ? cloneLabel
+                        : t(
+                              'filament-query-builder::query-builder.max_rules_reached_tooltip',
+                              { count: builder.maxRules },
+                          ),
                     { type: 'description' },
                 )}
                 {withTooltip(
                     <Button
                         variant="outlined"
                         color="danger"
-                        aria-label={`Delete ${label}`}
+                        aria-label={deleteLabel}
                         disabled={builder.disabled}
                         onClick={() => update(null)}
                     >
@@ -334,7 +368,7 @@ function RuleGroup({
                             size="sm"
                         />
                     </Button>,
-                    `Delete ${label}`,
+                    deleteLabel,
                 )}
             </div>
         )
@@ -347,7 +381,7 @@ function RuleGroup({
                         aria-hidden="true"
                     >
                         <span className="fi-fo-builder-label-between-items">
-                            {boolean.toUpperCase()}
+                            {separators[boolean]}
                         </span>
                         <span className="fi-fo-builder-label-between-items-divider-after" />
                     </div>
@@ -357,7 +391,10 @@ function RuleGroup({
                     role="group"
                     aria-label={
                         'rules' in rule
-                            ? `${rule.boolean.toUpperCase()} group`
+                            ? t(
+                                  'filament-query-builder::query-builder.form.or_groups.group.description',
+                                  { operator: separators[rule.boolean] },
+                              )
                             : label
                     }
                 >
@@ -382,7 +419,11 @@ function RuleGroup({
                                     change={update}
                                 />
                             ) : (
-                                <span>This rule is no longer available.</span>
+                                <span>
+                                    {t(
+                                        'filament-query-builder::query-builder.form.rules.item.unavailable',
+                                    )}
+                                </span>
                             )}
                             {controls}
                         </>
@@ -398,7 +439,9 @@ function RuleGroup({
                 <>
                     <div className="fi-fo-rule-builder-header">
                         <SegmentedControl
-                            aria-label="Combine rules"
+                            aria-label={t(
+                                'filament-query-builder::query-builder.form.rules.combine',
+                            )}
                             className="fi-fo-rule-builder-boolean"
                             value={boolean}
                             disabled={builder.disabled}
@@ -408,16 +451,20 @@ function RuleGroup({
                             }}
                         >
                             <SegmentedControlItem value="and">
-                                AND
+                                {separators.and}
                             </SegmentedControlItem>
                             <SegmentedControlItem value="or">
-                                OR
+                                {separators.or}
                             </SegmentedControlItem>
                         </SegmentedControl>
                         <span>
                             {boolean === 'and'
-                                ? 'Match all rules'
-                                : 'Match any rule'}
+                                ? t(
+                                      'filament-query-builder::query-builder.form.rules.match_all',
+                                  )
+                                : t(
+                                      'filament-query-builder::query-builder.form.rules.match_any',
+                                  )}
                         </span>
                         {actions}
                     </div>
@@ -449,8 +496,13 @@ function RuleGroup({
                         aria-live="polite"
                     >
                         <bdi>
-                            {builder.maxRules - remaining} of {builder.maxRules}{' '}
-                            rules
+                            {t(
+                                'filament-query-builder::query-builder.form.rules.count',
+                                {
+                                    count: builder.maxRules - remaining,
+                                    max: builder.maxRules,
+                                },
+                            )}
                         </bdi>
                     </span>
                 )}

@@ -1,4 +1,4 @@
-use std::any::{Any, TypeId};
+use std::any::TypeId;
 use std::sync::Arc;
 
 use laravel::OrAbort;
@@ -19,6 +19,7 @@ type Policy<M, A> = for<'a> fn(&'a Resource<M, A>, &'a A, Option<&'a M>) -> BoxF
 
 #[derive(Clone, Debug)]
 pub(super) struct Prebuilt {
+    pub(super) resource: Arc<()>,
     authorized: Prop<Access>,
     subject: Option<Subject>,
     refresh_subject: bool,
@@ -38,18 +39,48 @@ impl Prebuilt {
         let identity = Arc::clone(&resource.identity);
         let registered = Arc::clone(definition);
         move |context: &Context| {
-            context
-                .panel
-                .resources
-                .iter()
-                .find_map(|entry| {
-                    let owner: Arc<dyn Any + Send + Sync> = entry.definition.clone();
-                    let owner = owner.downcast::<Resource<M, A>>().ok()?;
-                    (Arc::ptr_eq(&owner.identity, &identity) && owner.actions.contains(&registered))
-                        .then_some(owner)
-                })
+            let owner = context.resource_by_identity::<M, A>(&identity)?;
+            owner
+                .actions
+                .contains(&registered)
+                .then_some(owner)
                 .or_abort(404)
         }
+    }
+
+    async fn resolve_subject<M: Model, A: Authenticatable>(
+        owner: &Resource<M, A>,
+        context: &Context,
+        editing: bool,
+    ) -> laravel::Result<Option<M>> {
+        let key = if editing && context.subject_type().is_some() {
+            if context.subject_type() != Some(TypeId::of::<M>()) {
+                return Ok(None);
+            }
+            context
+                .subject::<M>()?
+                .map(|model| M::META.key.get(&model).clone())
+        } else {
+            page_key(owner, context)
+        };
+        let Some(key) = key else {
+            return Ok(None);
+        };
+        let Some(user) = context.request().user::<A>().await? else {
+            return Ok(None);
+        };
+        if !owner.can_view_any(&user).await? {
+            return Ok(None);
+        }
+        let fresh = owner.scoped(&user, Some(&key))?.find(key).await?;
+        if context.entry_scope.record_actions
+            && let Some(previous) = context.subject::<M>()?
+            && let Some(record) = &fresh
+            && previous.__connection().name() != record.__connection().name()
+        {
+            return Ok(None);
+        }
+        Ok(fresh)
     }
 
     pub(super) fn bind<M: Model, A: Authenticatable>(
@@ -83,32 +114,17 @@ impl Prebuilt {
         let mut subject = None;
         if locked {
             let source = resolve.clone();
-            subject = Some(Subject::of::<M>().optional_resolve_using(move |context| {
-                let owner = source(&context);
-                async move {
-                    let owner = owner?;
-                    let key = if editing && context.subject_type().is_some() {
-                        if context.subject_type() != Some(TypeId::of::<M>()) {
-                            return Ok(None);
-                        }
-                        context
-                            .subject::<M>()?
-                            .map(|model| M::META.key.get(&model).clone())
-                    } else {
-                        page_key(&owner, &context)
-                    };
-                    let Some(key) = key else {
-                        return Ok(None);
-                    };
-                    let Some(user) = context.request().user::<A>().await? else {
-                        return Ok(None);
-                    };
-                    if !owner.can_view_any(&user).await? {
-                        return Ok(None);
-                    }
-                    owner.scoped(&user, Some(&key))?.find(key).await
-                }
-            }));
+            subject =
+                Some(
+                    Subject::of::<M>()
+                        .for_resource(&resource.identity)
+                        .optional_resolve_using(move |context| {
+                            let owner = source(&context);
+                            async move {
+                                Self::resolve_subject(owner?.as_ref(), &context, editing).await
+                            }
+                        }),
+                );
         }
         let source = resolve.clone();
         let authorized = Prop::from(move |context: Context| {
@@ -148,6 +164,7 @@ impl Prebuilt {
             action.record = Some(binding);
         }
         let defaults = Self {
+            resource: Arc::clone(&resource.identity),
             authorized,
             subject,
             refresh_subject: editing,
@@ -219,7 +236,7 @@ impl Prebuilt {
                         if !error.status().is_client_error() && !error.is::<ActionStop>() =>
                     {
                         laravel::report(error);
-                        Err(ActionStop::Failure(failure.to_owned()).into())
+                        Err(ActionStop::Failure(crate::localization::get(failure)).into())
                     }
                     result => result,
                 }

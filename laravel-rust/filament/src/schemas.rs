@@ -4,6 +4,7 @@ mod badge;
 mod button;
 mod callout;
 mod center;
+mod chart;
 #[cfg(feature = "database")]
 mod collaboration_center;
 pub(crate) mod display_items;
@@ -44,6 +45,7 @@ use std::sync::Arc;
 use std::sync::Weak;
 use std::time::Duration;
 
+use laravel::str::Str;
 use laravel::validation::{InvalidInput, Rules};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -59,6 +61,7 @@ use crate::props::{IntoProps, Prop, Props};
 use crate::realtime::ListSubscription;
 #[cfg(feature = "database")]
 use crate::subject::Instance;
+use crate::tables::RecordActionSchema;
 use crate::tree::lock;
 use crate::{Alignment, Context, HtmlString, Subject, Upload};
 
@@ -66,12 +69,14 @@ pub use badge::Badge;
 pub use button::Button;
 pub use callout::Callout;
 pub use center::Center;
+pub use chart::{Chart, ChartAssistiveContent, ChartSetting};
 #[cfg(feature = "database")]
 pub use collaboration_center::CollaborationCenter;
 pub use display_items::{DisplayItem, DisplayItems};
 pub use dropdown::{Dropdown, DropdownConfiguration, DropdownPlacement};
 pub use dropdown_item::DropdownItem;
-pub use empty_state::EmptyState;
+pub(crate) use empty_state::EmptyStateSource;
+pub use empty_state::{EmptyState, EmptyStateContent};
 pub use fieldset::Fieldset;
 pub use flex::Flex;
 #[doc(hidden)]
@@ -97,6 +102,7 @@ pub(crate) use surface::{Dispatch, Surface, Surfaces};
 pub use tab::{Tab, TabBadgeSetting};
 pub use table_column::{TableColumn, TableColumnWidth};
 pub use tabs::Tabs;
+pub(crate) use text::Content as TextSetting;
 pub use text::{Text, TextContent};
 pub use timeline::{Timeline, TimelineEntry, TimelinePage, TimelineSource};
 #[doc(hidden)]
@@ -321,6 +327,7 @@ impl Schema {
             },
             inline_label: self.inline_label.unwrap_or(parent.inline_label),
             display_only: parent.display_only,
+            record_actions: parent.record_actions,
             local_items: parent.local_items.clone(),
         }
     }
@@ -879,6 +886,7 @@ pub struct CustomComponent {
     pub(crate) supports_local_items: bool,
     pub(crate) schema: Prop<Schema>,
     pub(crate) display_items: Option<Arc<DisplayItems>>,
+    pub(crate) record_actions: Option<Arc<RecordActionSchema>>,
     pub(crate) columns: Option<Responsive<usize>>,
     pub(crate) spacing: Spacing,
     pub(crate) slots: Vec<Component>,
@@ -930,6 +938,9 @@ pub(crate) struct ActionNode {
     /// For a bulk placement, its own settings, which replace the registered definition's.
     #[cfg(feature = "database")]
     pub(crate) bulk: Option<Arc<Action>>,
+    /// Only this resource's table can read a receipt after the row disappears.
+    #[cfg(feature = "database")]
+    pub(crate) result_resource: Option<Arc<str>>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -1048,6 +1059,7 @@ impl CustomComponent {
             supports_local_items: false,
             schema: Prop::fixed(Schema::default()),
             display_items: None,
+            record_actions: None,
             columns: None,
             spacing: Spacing::default(),
             slots: Vec::new(),
@@ -1128,6 +1140,20 @@ impl CustomComponent {
             "{} does not support child schemas",
             self.kind
         );
+    }
+
+    fn infer_key_from_heading(&mut self, heading: &Prop<String>) {
+        if self.key.is_none()
+            && let Some(slug) = heading
+                .value()
+                .map(|heading| heading.ascii().slug())
+                .filter(|slug| !slug.is_empty())
+        {
+            self.key = Some(match self.nested_state_path() {
+                Some(path) if !path.is_empty() => format!("{slug}::{path}::{}", self.kind),
+                _ => format!("{slug}::{}", self.kind),
+            });
+        }
     }
 
     /// Whether the component uses a key to address itself or its content: for slots, methods,
@@ -1866,7 +1892,7 @@ pub(crate) struct InvalidArguments(pub(crate) &'static str);
 
 impl InvalidArguments {
     pub(crate) fn input(&self) -> InvalidInput {
-        InvalidInput::new().with("arguments", self.0)
+        InvalidInput::new().with("arguments", crate::localization::get(self.0))
     }
 
     pub(crate) fn error(self, context: &Context) -> laravel::Error {
@@ -1879,7 +1905,7 @@ impl InvalidArguments {
 
 impl fmt::Display for InvalidArguments {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(self.0)
+        formatter.write_str(&crate::localization::get(self.0))
     }
 }
 
@@ -1941,7 +1967,9 @@ impl Method {
                         column = error.column(),
                         "A component method's arguments are invalid."
                     );
-                    let invalid = InvalidArguments("The arguments are invalid.").error(&context);
+                    let invalid =
+                        InvalidArguments("filament-forms::validation.items.invalid_arguments")
+                            .error(&context);
                     return Box::pin(async move { Err(invalid) });
                 }
             };

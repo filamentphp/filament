@@ -56,7 +56,7 @@ func (t *historyTarget) requestRecovery(id string, data map[string]any, expected
 	}
 	input := r.action.binding.input
 	if json.Unmarshal(encoded, reflect.New(input).Interface()) != nil || !fits(data, input) {
-		return invalidRecovery()
+		return invalidRecovery(ctx)
 	}
 	snapshot := approvalSnapshot{
 		Target: &r.record.key, RecoveryOf: id, ReadIdentifier: r.readIdentifier(),
@@ -130,7 +130,7 @@ func (t *historyTarget) recoveryRound(id string, lock, deciding bool) (approvalR
 		return row, snapshot, auth.Allow(false)
 	}
 	if row.SupersededAt != nil || row.Outcome != nil {
-		return row, snapshot, errApprovalUnavailable()
+		return row, snapshot, errApprovalUnavailable(t.ctx)
 	}
 
 	return row, snapshot, nil
@@ -154,7 +154,7 @@ func (h *RecordHistory[T]) decideRecovery(ctx *Context, arguments struct {
 		if _, _, err := target.recoveryRound(arguments.ID, true, true); err != nil {
 			return nil, err
 		}
-		decision, explanation, err := arguments.resolve()
+		decision, explanation, err := arguments.resolve(target.ctx)
 		if err != nil {
 			return nil, err
 		}
@@ -174,9 +174,9 @@ func (t *historyTarget) forApproval(id, entry string, preview *recoveryPreview, 
 	}
 	if r.approval.definition.appliedByReviewer {
 		if row.Decision != nil {
-			return errApprovalUnavailable()
+			return errApprovalUnavailable(ctx)
 		}
-		_, r.requesterID, err = participantIdentity(row.Requester)
+		_, r.requesterID, err = participantIdentity(ctx, row.Requester)
 		if err != nil {
 			return err
 		}
@@ -186,7 +186,7 @@ func (t *historyTarget) forApproval(id, entry string, preview *recoveryPreview, 
 			return err
 		}
 		if !reflect.DeepEqual(snapshot.ReadIdentifier, r.readIdentifier()) {
-			return errApprovalUnavailable()
+			return errApprovalUnavailable(ctx)
 		}
 		r.mode = "run"
 	}
@@ -198,18 +198,18 @@ func (t *historyTarget) forApproval(id, entry string, preview *recoveryPreview, 
 		}
 		original, known := snapshot.Original[field.Name]
 		if !known || changedValue(field.Previous, previous) {
-			return errApprovalUnavailable()
+			return errApprovalUnavailable(ctx)
 		}
 		changed := changedValue(field.Current, original)
 		if r.mode == "run" && changed {
-			return errApprovalUnavailable()
+			return errApprovalUnavailable(ctx)
 		}
 		field.Conflict = r.mode == "apply" && (field.Conflict || changed)
 		selected = append(selected, field)
 	}
 	if r.mode == "run" {
 		if len(selected) != len(snapshot.Input) {
-			return errApprovalUnavailable()
+			return errApprovalUnavailable(ctx)
 		}
 		input := maps.Clone(r.current)
 		maps.Copy(input, snapshot.Input)
@@ -218,7 +218,7 @@ func (t *historyTarget) forApproval(id, entry string, preview *recoveryPreview, 
 			return err
 		}
 		if !hmac.Equal([]byte(snapshot.Fingerprint), []byte(digest)) {
-			return errApprovalUnavailable()
+			return errApprovalUnavailable(ctx)
 		}
 		if err := r.approval.authorizeRequest(ctx, r.record.record, r.record.key, input); err != nil {
 			return err
@@ -239,7 +239,7 @@ func (r *recovery) runApproved(ctx *Context, record any, data map[string]any, ex
 		return err
 	}
 	if r.mode == "apply" {
-		text, err := approvalExplanation(explanation)
+		text, err := approvalExplanation(ctx, explanation)
 		if err != nil {
 			return err
 		}
@@ -266,7 +266,7 @@ func (r *recovery) runApproved(ctx *Context, record any, data map[string]any, ex
 			return err
 		}
 		if !hmac.Equal([]byte(run.snapshot.Fingerprint), []byte(digest)) {
-			return errApprovalUnavailable()
+			return errApprovalUnavailable(ctx)
 		}
 		if err := approval.authorizeRequest(ctx, record, r.record.key, maps.Clone(data)); err != nil {
 			return err

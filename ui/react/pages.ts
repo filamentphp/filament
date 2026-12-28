@@ -60,7 +60,7 @@ export function createPageResolver(
                 const panel = page.props.panel as Panel | undefined
                 const flash = page.flash?.filamentNotifications as
                     Notification[] | undefined
-                redirectWithNotifications(
+                void redirectWithNotifications(
                     page.url,
                     flash?.map((message) => ({
                         ...message,

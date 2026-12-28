@@ -799,7 +799,9 @@ impl ValidationRule for Distinct {
                 if *selected && sibling_selected {
                     Some(self.target.message(
                         "distinct.only_one_must_be_selected",
-                        "Only one :attribute field must be selected.",
+                        &crate::localization::get(
+                            "filament-forms::validation.distinct.only_one_must_be_selected",
+                        ),
                     ))
                 } else if !selected
                     && !sibling_selected
@@ -808,7 +810,9 @@ impl ValidationRule for Distinct {
                 {
                     Some(self.target.message(
                         "distinct.must_be_selected",
-                        "At least one :attribute field must be selected.",
+                        &crate::localization::get(
+                            "filament-forms::validation.distinct.must_be_selected",
+                        ),
                     ))
                 } else {
                     None

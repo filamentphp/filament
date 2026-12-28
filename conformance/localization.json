@@ -1,0 +1,17 @@
+[
+    {
+        "locale": "ar",
+        "direction": "rtl",
+        "dashboard": "لوحة التحكم",
+        "translations": {
+            "filament-tables::table.actions.filter.label": "عوامل التصفية",
+            "filament::components/pagination.actions.previous.label": "السابق"
+        }
+    },
+    {
+        "locale": "en",
+        "direction": "ltr",
+        "dashboard": "Dashboard",
+        "translations": {}
+    }
+]

@@ -10,14 +10,20 @@ import { Confirmation } from './confirmation'
 import { InputWrapper } from './input-wrapper'
 import { MethodError, needsRefresh } from './method-error'
 import { redirectWithNotifications, toaster } from './notification-queue'
-import { reviewValue } from './review-choices'
+import { recoveryValue } from './review-choices'
 import type { TimelineEntryProps, TimelineSourceProps } from './timeline-source'
+import { useTranslations, type Translate, withDetails } from './translations'
 import { extraFields, useSurface } from './use-surface'
 
-function displayInput(value: FormValue) {
-    if (value === null) return 'Not set'
-    if (value === '') return 'Blank'
-    if (typeof value === 'boolean') return value ? 'Yes' : 'No'
+function displayInput(value: FormValue, t: Translate) {
+    if (value === null)
+        return t('filament-schemas::components.timeline.values.not_set')
+    if (value === '')
+        return t('filament-schemas::components.timeline.values.blank')
+    if (typeof value === 'boolean')
+        return value
+            ? t('filament-infolists::components.entries.icon.true')
+            : t('filament-infolists::components.entries.icon.false')
 
     return typeof value === 'object' ? JSON.stringify(value) : String(value)
 }
@@ -26,23 +32,26 @@ const statuses: Record<
     ApprovalTimelineEntryData['status'],
     [label: string, color: string]
 > = {
-    pending: ['Awaiting review', 'warning'],
-    approved: ['Approved', 'success'],
-    rejected: ['Rejected', 'danger'],
-    changesRequested: ['Changes requested', 'info'],
+    pending: ['filament-actions::approval.status.pending', 'warning'],
+    approved: ['filament-actions::approval.status.approved', 'success'],
+    rejected: ['filament-actions::approval.status.rejected', 'danger'],
+    changesRequested: [
+        'filament-actions::approval.status.changes_requested',
+        'info',
+    ],
 }
 
 const outcomes: Record<
     NonNullable<ApprovalTimelineEntryData['outcome']>,
     string
 > = {
-    success: 'Completed.',
-    accepted: 'Running in the background.',
-    partialSuccess: 'Completed in part.',
-    failure: 'Request approval again to retry.',
-    unknown: 'Check the result before continuing.',
-    halt: 'The action stopped before it completed.',
-    cancel: 'The action was cancelled.',
+    success: 'filament-actions::approval.outcomes.success',
+    accepted: 'filament-actions::approval.outcomes.accepted',
+    partialSuccess: 'filament-actions::approval.outcomes.partial_success',
+    failure: 'filament-actions::approval.outcomes.failure',
+    unknown: 'filament-actions::action.errors.unknown',
+    halt: 'filament-actions::approval.outcomes.halt',
+    cancel: 'filament-actions::approval.outcomes.cancel',
 }
 
 export function ApprovalControls({ refresh }: TimelineSourceProps) {
@@ -68,13 +77,14 @@ export function Explanation({
     onChange: (value: string) => void
     disabled?: boolean
 }) {
+    const t = useTranslations()
     const id = useId()
     const [atLimit, setAtLimit] = useState(false)
     return (
         <div className="fi-sc-approval-explanation">
             <label htmlFor={id} className="fi-fo-field-label">
                 <span className="fi-fo-field-label-content">
-                    Explanation (optional)
+                    {t('filament-actions::approval.explanation.label')}
                 </span>
             </label>
             <InputWrapper>
@@ -91,16 +101,18 @@ export function Explanation({
                 />
             </InputWrapper>
             {atLimit && (
-                <span role="status">2,000 character limit reached.</span>
+                <span role="status">
+                    {t('filament-actions::approval.explanation.limit')}
+                </span>
             )}
         </div>
     )
 }
 
 const decisions = {
-    approve: ['Approve', 'success', 'Approve this request?'],
-    requestChanges: ['Request changes', 'gray', 'Request changes?'],
-    reject: ['Reject', 'danger', 'Reject this request?'],
+    approve: ['approve', 'success'],
+    requestChanges: ['request_changes', 'gray'],
+    reject: ['reject', 'danger'],
 } as const
 
 export function ApprovalEntry({
@@ -114,17 +126,25 @@ export function ApprovalEntry({
 }: TimelineEntryProps & {
     recovery?: { link: ReactElement; action: ReactElement }
 }) {
+    const t = useTranslations()
     const data = entry.data as unknown as ApprovalTimelineEntryData
     const { fields, hiddenFields = 0, confirmation } = data
-    const display = recovery ? reviewValue : displayInput
-    const title = recovery ? `Recovery request: ${data.action}` : data.action
+    const display = recovery ? recoveryValue : displayInput
+    const title = recovery
+        ? t('filament-schemas::components.history.recovery.approval.title', {
+              action: data.action,
+          })
+        : data.action
     const canRun = data.canRun && !fields
     const recoveryAction = (data.canApply || canRun) && recovery?.action
     const pending = data.status === 'pending' && !data.superseded
     const surface = useSurface(component)
     const method = useComponentMethod(component)
     const [explanation, setExplanation] = useState('')
-    const [label, color] = statuses[data.status]
+    const [status, color] = statuses[data.status]
+    const label = t(status)
+    const requester =
+        data.requester ?? t('filament-actions::approval.former_user')
 
     // Running an action can change every component showing this record.
     const reload = () =>
@@ -151,8 +171,12 @@ export function ApprovalEntry({
             if (name === 'decide') {
                 throw new Error(
                     failure instanceof MethodError && failure.status === 409
-                        ? 'This request changed. Check it before deciding again.'
-                        : 'The decision could not be saved. Check your access and try again.',
+                        ? t(
+                              'filament-actions::approval.errors.decision_conflict',
+                          )
+                        : t(
+                              'filament-actions::approval.errors.decision_failed',
+                          ),
                     { cause: failure },
                 )
             }
@@ -170,17 +194,21 @@ export function ApprovalEntry({
                 [extraFields]: (setArguments) => (
                     <>
                         <div className="fi-sc-approval-requested-values">
-                            <strong>Requested changes</strong>
+                            <strong>
+                                {t(
+                                    'filament-actions::approval.requested_changes',
+                                )}
+                            </strong>
                             {fields?.map(
                                 ({ name, label, original, suggested }) => (
                                     <div key={name}>
                                         <bdi>{label}</bdi>:{' '}
-                                        <bdi>{display(original)}</bdi>{' '}
+                                        <bdi>{display(original, t)}</bdi>{' '}
                                         <span aria-hidden="true">→</span>
                                         <span className="fi-sr-only">
-                                            to
+                                            {t('filament-actions::approval.to')}
                                         </span>{' '}
-                                        <bdi>{display(suggested)}</bdi>
+                                        <bdi>{display(suggested, t)}</bdi>
                                     </div>
                                 ),
                             )}
@@ -197,13 +225,19 @@ export function ApprovalEntry({
     }
 
     const decide = (decision: keyof typeof decisions) => {
-        const [label, color, heading] = decisions[decision]
+        const [name, color] = decisions[decision]
+        const label = t(`filament-actions::approval.actions.${name}.label`)
         return (
             <Confirmation
-                heading={heading}
-                description={`${title} · Requested by ${data.requester ?? 'a former user'}`}
+                heading={t(
+                    `filament-actions::approval.actions.${name}.modal.heading`,
+                )}
+                description={t(
+                    'filament-actions::approval.decision_description',
+                    { action: title, requester },
+                )}
                 confirmLabel={label}
-                cancelLabel="Cancel"
+                cancelLabel={t('filament-actions::modal.actions.cancel.label')}
                 color={color}
                 disabled={disabled}
                 trigger={
@@ -231,7 +265,10 @@ export function ApprovalEntry({
     return (
         <article
             className="fi-sc-approval-entry"
-            aria-label={`${title}, ${new Date(entry.occurredAt).toLocaleString()}`}
+            aria-label={t('filament-actions::approval.entry_label', {
+                action: title,
+                date: new Date(entry.occurredAt).toLocaleString(),
+            })}
         >
             <header>
                 <strong>{title}</strong>
@@ -239,13 +276,19 @@ export function ApprovalEntry({
                     <Badge color={color}>{label}</Badge>
                 )}
                 {data.outcome === 'failure' && (
-                    <Badge color="danger">Run failed</Badge>
+                    <Badge color="danger">
+                        {t('filament-actions::approval.run_failed')}
+                    </Badge>
                 )}
-                {data.superseded && <Badge>Replaced by a newer request</Badge>}
+                {data.superseded && (
+                    <Badge>{t('filament-actions::approval.superseded')}</Badge>
+                )}
                 {recovery?.link}
             </header>
             <p>
-                Requested by <bdi>{data.requester ?? 'a former user'}</bdi>
+                {withDetails(t('filament-actions::approval.requested_by'), {
+                    requester,
+                })}
             </p>
             {(fields ?? data.input).length > 0 && (
                 <dl>
@@ -253,20 +296,20 @@ export function ApprovalEntry({
                         <div key={name}>
                             <dt>{label}</dt>
                             <dd>
-                                <bdi>{display(value)}</bdi>
+                                <bdi>{display(value, t)}</bdi>
                             </dd>
                         </div>
                     ))}
                     {fields?.map((field) => {
-                        const original = display(field.original)
+                        const original = display(field.original, t)
                         const before = pending
-                            ? display(field.current)
+                            ? display(field.current, t)
                             : original
-                        const requested = display(field.suggested)
+                        const requested = display(field.suggested, t)
                         const after =
                             field.reviewed === undefined
                                 ? requested
-                                : display(field.reviewed)
+                                : display(field.reviewed, t)
 
                         return (
                             <div key={field.name}>
@@ -274,7 +317,9 @@ export function ApprovalEntry({
                                 <dd>
                                     <bdi>{before}</bdi>
                                     <span aria-hidden="true">→</span>
-                                    <span className="fi-sr-only">to</span>
+                                    <span className="fi-sr-only">
+                                        {t('filament-actions::approval.to')}
+                                    </span>
                                     {pending || after !== requested ? (
                                         <strong>
                                             <bdi>{after}</bdi>
@@ -286,17 +331,29 @@ export function ApprovalEntry({
                                 {after !== requested && (
                                     <dd>
                                         <span>
-                                            Originally requested:{' '}
-                                            <bdi>{requested}</bdi>
+                                            {withDetails(
+                                                t(
+                                                    'filament-actions::approval.originally_requested',
+                                                ),
+                                                { value: requested },
+                                            )}
                                         </span>
                                     </dd>
                                 )}
                                 {before !== original && (
                                     <dd>
-                                        <Badge color="warning">Changed</Badge>
+                                        <Badge color="warning">
+                                            {t(
+                                                'filament-actions::approval.changed',
+                                            )}
+                                        </Badge>
                                         <span>
-                                            It was <bdi>{original}</bdi> when
-                                            requested.
+                                            {withDetails(
+                                                t(
+                                                    'filament-actions::approval.original_value',
+                                                ),
+                                                { value: original },
+                                            )}
                                         </span>
                                     </dd>
                                 )}
@@ -307,20 +364,30 @@ export function ApprovalEntry({
             )}
             {hiddenFields > 0 && (
                 <p>
-                    {hiddenFields === 1
-                        ? 'Includes 1 change you can’t view.'
-                        : `Includes ${hiddenFields} changes you can’t view.`}
+                    {t('filament-actions::approval.hidden_fields', {
+                        count: hiddenFields,
+                    })}
                 </p>
             )}
             {data.decidedAt && (
                 <p>
-                    {label} by <bdi>{data.reviewer ?? 'a former user'}</bdi> on{' '}
-                    <time dateTime={data.decidedAt}>
-                        {new Date(data.decidedAt).toLocaleString(undefined, {
-                            dateStyle: 'medium',
-                            timeStyle: 'short',
-                        })}
-                    </time>
+                    {withDetails(
+                        t('filament-actions::approval.decision'),
+                        {
+                            label,
+                            reviewer:
+                                data.reviewer ??
+                                t('filament-actions::approval.former_user'),
+                            date: new Date(data.decidedAt).toLocaleString(
+                                undefined,
+                                {
+                                    dateStyle: 'medium',
+                                    timeStyle: 'short',
+                                },
+                            ),
+                        },
+                        data.decidedAt,
+                    )}
                 </p>
             )}
             {data.explanation && (
@@ -328,17 +395,23 @@ export function ApprovalEntry({
                     <bdi>{data.explanation}</bdi>
                 </blockquote>
             )}
-            {data.outcome && <p>{outcomes[data.outcome]}</p>}
+            {data.outcome && <p>{t(outcomes[data.outcome])}</p>}
             {recovery &&
                 !data.superseded &&
                 data.status === 'changesRequested' && (
-                    <p>Open the original change to request recovery again.</p>
+                    <p>
+                        {t(
+                            'filament-schemas::components.history.recovery.approval.request_again',
+                        )}
+                    </p>
                 )}
             {data.canRun && (
                 <p>
                     {recovery
-                        ? 'A new recovery request for this action replaces this approval.'
-                        : 'Submitting a new request for this action replaces this approval.'}
+                        ? t(
+                              'filament-schemas::components.history.recovery.approval.replacement_warning',
+                          )
+                        : t('filament-actions::approval.replacement_warning')}
                 </p>
             )}
             {(data.canDecide || data.canApply || recoveryAction) && (
@@ -346,7 +419,9 @@ export function ApprovalEntry({
                     {recoveryAction}
                     {!recovery && data.canApply && (
                         <Button size="sm" disabled={disabled} onClick={review}>
-                            Review and apply
+                            {t(
+                                'filament-actions::approval.actions.review.label',
+                            )}
                         </Button>
                     )}
                     {data.canDecide && !fields && decide('approve')}
@@ -360,13 +435,14 @@ export function ApprovalEntry({
                         heading={confirmation?.heading ?? data.action}
                         description={
                             confirmation?.description ??
-                            'Are you sure you would like to do this?'
+                            t('filament-actions::modal.confirmation')
                         }
                         confirmLabel={
                             confirmation?.submitActionLabel ?? data.action
                         }
                         cancelLabel={
-                            confirmation?.cancelActionLabel ?? 'Cancel'
+                            confirmation?.cancelActionLabel ??
+                            t('filament-actions::modal.actions.cancel.label')
                         }
                         color={confirmation?.color ?? undefined}
                         disabled={disabled}

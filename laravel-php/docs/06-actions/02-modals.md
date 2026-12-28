@@ -101,8 +101,8 @@ Action::make('reset-title')
         ->lazy(false)
         ->schema([Text::make('Your other unsaved fields will remain unchanged.')])
         ->footerActions([
-            Action::make('keep-title')->close(),
             Action::make('reset-title')->submit(),
+            Action::make('keep-title')->close(),
         ]));
 ```
 
@@ -199,7 +199,9 @@ Target existing, editable fields only. Bindings can't create repeater items, rep
 
 ## Customizing the footer
 
-The default footer shows Cancel and Confirm for a confirmation, Cancel and Submit for a primary form, or Close for read-only content. Use `cancelActionLabel()` and `submitActionLabel()` to change the labels.
+The default footer shows Confirm and Cancel for a confirmation, Submit and Cancel for a primary form, or Close for read-only content. Use `submitActionLabel()` and `cancelActionLabel()` to change the labels.
+
+Define the primary action first. Filament reverses the row when you align it to the end, so the primary action stays at the outer edge.
 
 Use `cancelAction()` and `submitAction()` to customize the buttons, or pass `false` to remove one. `extraFooterActions()` inserts actions between them. This example also requires a form named `previewForm`:
 

@@ -29,6 +29,7 @@ import { useField } from './component-methods'
 import { FieldWrapper } from './field-wrapper'
 import { Icon } from './icon'
 import { withInputAttributes } from './input-attributes'
+import { useTranslations, type Translate } from './translations'
 import { useUploadTarget } from './upload'
 import { UploadImageEditor } from './upload-image'
 import { UploadList } from './upload-list'
@@ -89,24 +90,38 @@ function TransferStatus({
     transfer: Transfer
     props: FileUploadFieldProps
 }) {
+    const t = useTranslations()
     const { status, error, progress } = transfer
     if (status === 'failed') {
         if (error instanceof ImageExportError)
-            return <span role="alert">{error.message}</span>
+            return (
+                <span role="alert">
+                    {t(
+                        'filament-forms::components.file_upload.editor.errors.export',
+                    )}
+                </span>
+            )
 
         const { minBytes, maxBytes } = sizeLimits(props)
         const message =
             error?.status === 413
-                ? `File exceeds ${formatFileSize(maxBytes)}.`
+                ? t('filament-forms::components.file_upload.errors.too_large', {
+                      size: formatFileSize(maxBytes),
+                  })
                 : transfer.prepared && transfer.prepared.size < minBytes
-                  ? `Choose a file of at least ${formatFileSize(minBytes)}.`
-                  : [props.uploadFailedMessage, failureReason(error)]
+                  ? t(
+                        'filament-forms::components.file_upload.errors.too_small',
+                        { size: formatFileSize(minBytes) },
+                    )
+                  : [props.uploadFailedMessage, failureReason(t, error)]
                         .filter(Boolean)
                         .join(' ')
         return (
             <span role="alert">
                 {message}
-                {error?.retryAfter ? ` Try again in ${error.retryAfter}s.` : ''}
+                {error?.retryAfter
+                    ? ` ${t('filament-forms::components.file_upload.errors.retry_after', { seconds: error.retryAfter, delay: `${error.retryAfter}s` })}`
+                    : ''}
             </span>
         )
     }
@@ -125,29 +140,29 @@ function TransferStatus({
         )
     }
     const messages = {
-        queued: 'Waiting…',
-        preparing: 'Preparing…',
-        ready: 'Waiting to edit…',
-        editing: 'Editing…',
+        queued: 'filament-forms::components.file_upload.status.queued',
+        preparing: 'filament-forms::components.file_upload.status.preparing',
+        ready: 'filament-forms::components.file_upload.status.ready',
+        editing: 'filament-forms::components.file_upload.status.editing',
     }
-    return <span role="status">{messages[status]}</span>
+    return <span role="status">{t(messages[status])}</span>
 }
 
 /** What the user can do about a failed request. Server errors only need the retry button. */
-function failureReason(error: UploadError | undefined) {
-    if (error?.csrfTokenMismatch) {
-        return 'Your session expired. Refresh the page and try again.'
+function failureReason(t: Translate, error: UploadError | undefined) {
+    if (error?.csrfTokenMismatch || error?.status === 401) {
+        return t('filament-forms::components.file_upload.errors.expired')
     }
 
     switch (error?.status) {
         case 0:
-            return 'Check your connection and try again.'
-        case 401:
-            return 'Your session expired. Refresh the page and try again.'
+            return t('filament-forms::components.file_upload.errors.connection')
         case 422:
-            return "The server didn't accept this file."
+            return t('filament-forms::components.file_upload.errors.rejected')
         case 429:
-            return 'Too many uploads at once.'
+            return t(
+                'filament-forms::components.file_upload.errors.too_many_uploads',
+            )
     }
 }
 
@@ -162,6 +177,7 @@ function TransferActions({
     retry?: () => void
     cancel: () => void
 }) {
+    const t = useTranslations()
     const failed = transfer.status === 'failed'
     return (
         <>
@@ -174,7 +190,13 @@ function TransferActions({
                         disabled={disabled}
                         onClick={retry}
                     >
-                        {transfer.invalidSize ? 'Edit again' : 'Retry'}
+                        {transfer.invalidSize
+                            ? t(
+                                  'filament-forms::components.file_upload.actions.edit_again.label',
+                              )
+                            : t(
+                                  'filament-forms::components.file_upload.actions.retry.label',
+                              )}
                     </button>
                 )}
             <button
@@ -183,7 +205,13 @@ function TransferActions({
                 disabled={disabled}
                 onClick={cancel}
             >
-                {failed ? 'Dismiss' : 'Cancel'}
+                {failed
+                    ? t(
+                          'filament-forms::components.file_upload.actions.dismiss.label',
+                      )
+                    : t(
+                          'filament-forms::components.file_upload.actions.cancel.label',
+                      )}
             </button>
         </>
     )
@@ -233,6 +261,7 @@ function MediaPreview({
 }
 
 function LocalPreview({ file, kind }: { file: File; kind: MediaKind }) {
+    const t = useTranslations()
     const [url, setUrl] = useState<string | null>()
     useLayoutEffect(() => {
         const preview = URL.createObjectURL(file)
@@ -257,7 +286,12 @@ function LocalPreview({ file, kind }: { file: File; kind: MediaKind }) {
         }
     }, [file, kind])
 
-    if (url === null) return <span role="status">Preview unavailable.</span>
+    if (url === null)
+        return (
+            <span role="status">
+                {t('filament-forms::components.file_upload.errors.preview')}
+            </span>
+        )
     if (!url)
         return (
             <span
@@ -294,6 +328,7 @@ function FileDetails({
     editTransfer?: Transfer
     children?: ReactNode
 }) {
+    const t = useTranslations()
     const editing = !!editTransfer && editTransfer.status !== 'failed'
     const [metadata, setMetadata] = useState<
         UploadFile | UploadError | undefined
@@ -395,7 +430,11 @@ function FileDetails({
     const previewKind = thumbnail ? 'image' : kind
     const open = file && openUrl(file)
     const readyUrl = ready === 'download' ? file?.downloadUrl : open
-    const name = saved.name ?? (image ? 'Image' : 'Attachment')
+    const name =
+        saved.name ??
+        (image
+            ? t('filament-forms::components.file_upload.image')
+            : t('filament-forms::components.file_upload.attachment'))
     const showPreview = previewable && !previewFailed && preview && previewKind
 
     return (
@@ -428,7 +467,11 @@ function FileDetails({
             >
                 <bdi>{name}</bdi>
                 {following ? (
-                    <span role="status">Loading file…</span>
+                    <span role="status">
+                        {t(
+                            'filament-forms::components.file_upload.status.loading',
+                        )}
+                    </span>
                 ) : editTransfer && !error ? (
                     <TransferStatus transfer={editTransfer} props={props} />
                 ) : file ? (
@@ -439,21 +482,37 @@ function FileDetails({
                 ) : error ? (
                     <span role="alert">
                         {error.status === 429
-                            ? 'Too many requests.'
-                            : 'File unavailable.'}
+                            ? t(
+                                  'filament-forms::components.file_upload.errors.too_many_requests',
+                              )
+                            : t(
+                                  'filament-forms::components.file_upload.errors.unavailable',
+                              )}
                         {error.retryAfter
-                            ? ` Try again in ${error.retryAfter}s.`
+                            ? ` ${t('filament-forms::components.file_upload.errors.retry_after', { seconds: error.retryAfter, delay: `${error.retryAfter}s` })}`
                             : ''}{' '}
                         <button
                             type="button"
                             disabled={editing}
                             onClick={refresh}
                         >
-                            {editTransfer ? 'Retry file details' : 'Retry'}
+                            {editTransfer
+                                ? t(
+                                      'filament-forms::components.file_upload.actions.retry_details.label',
+                                  )
+                                : t(
+                                      'filament-forms::components.file_upload.actions.retry.label',
+                                  )}
                         </button>
                     </span>
                 ) : (
-                    lookup && <span role="status">Loading file…</span>
+                    lookup && (
+                        <span role="status">
+                            {t(
+                                'filament-forms::components.file_upload.status.loading',
+                            )}
+                        </span>
+                    )
                 )}
                 {editTransfer && error && (
                     <TransferStatus transfer={editTransfer} props={props} />
@@ -465,7 +524,9 @@ function FileDetails({
                         ? props.downloadable
                         : props.openable) && (
                         <span role="status">
-                            Link ready.{' '}
+                            {t(
+                                'filament-forms::components.file_upload.status.link_ready',
+                            )}{' '}
                             <a
                                 href={readyUrl}
                                 download={ready === 'download'}
@@ -474,20 +535,28 @@ function FileDetails({
                                 onClick={() => setReady(undefined)}
                             >
                                 {ready === 'download'
-                                    ? 'Download file'
-                                    : 'Open file'}
+                                    ? t(
+                                          'filament-forms::components.file_upload.actions.download_file.label',
+                                      )
+                                    : t(
+                                          'filament-forms::components.file_upload.actions.open_file.label',
+                                      )}
                             </a>
                         </span>
                     )}
                 {previewable && previewFailed && (
                     <span role="status">
-                        Preview unavailable.{' '}
+                        {t(
+                            'filament-forms::components.file_upload.errors.preview',
+                        )}{' '}
                         <button
                             type="button"
                             disabled={editing || following}
                             onClick={refresh}
                         >
-                            Retry preview
+                            {t(
+                                'filament-forms::components.file_upload.actions.retry_preview.label',
+                            )}
                         </button>
                     </span>
                 )}
@@ -499,8 +568,13 @@ function FileDetails({
                     (saved.original || file?.previewUrl) && (
                         <button
                             type="button"
-                            aria-label={`Edit ${name}`}
-                            title="Edit image"
+                            aria-label={t(
+                                'filament-forms::components.file_upload.actions.edit.aria_label',
+                                { name },
+                            )}
+                            title={t(
+                                'filament-forms::components.file_upload.actions.edit.label',
+                            )}
                             disabled={following}
                             onClick={() => edit(saved.original ?? original)}
                         >
@@ -512,8 +586,13 @@ function FileDetails({
                         href={open}
                         onClick={follow}
                         onAuxClick={follow}
-                        aria-label={`Open ${name}`}
-                        title="Open in a new tab"
+                        aria-label={t(
+                            'filament-forms::components.file_upload.actions.open.aria_label',
+                            { name },
+                        )}
+                        title={t(
+                            'filament-forms::components.file_upload.actions.open.label',
+                        )}
                         target="_blank"
                         rel="noopener noreferrer"
                     >
@@ -525,8 +604,13 @@ function FileDetails({
                         href={file.downloadUrl}
                         onClick={follow}
                         onAuxClick={follow}
-                        aria-label={`Download ${name}`}
-                        title="Download"
+                        aria-label={t(
+                            'filament-forms::components.file_upload.actions.download.aria_label',
+                            { name },
+                        )}
+                        title={t(
+                            'filament-forms::components.file_upload.actions.download.label',
+                        )}
                         download
                         target="_blank"
                         rel="noopener noreferrer"
@@ -537,9 +621,14 @@ function FileDetails({
                 {remove && (
                     <button
                         type="button"
-                        aria-label={`Remove ${entryName}`}
+                        aria-label={t(
+                            'filament-forms::components.file_upload.actions.remove.aria_label',
+                            { name: entryName },
+                        )}
                         className="fi-fo-file-upload-item-remove"
-                        title="Remove"
+                        title={t(
+                            'filament-forms::components.file_upload.actions.remove.label',
+                        )}
                         onClick={remove}
                     >
                         <Icon alias={icons.remove} />
@@ -614,6 +703,7 @@ function FileUploadControl(
         slots?: Record<string, ReactNode>
     },
 ) {
+    const t = useTranslations()
     const { field } = props
     const queue = useUploadQueue(props, props.target, field)
     const { entries, disabled, editor } = queue
@@ -653,7 +743,8 @@ function FileUploadControl(
     const types = acceptedFileTypes.map((type) =>
         type.split('/')[1].toUpperCase(),
     )
-    if (props.image?.editableSvgs) types.push('SVG to PNG')
+    if (props.image?.editableSvgs)
+        types.push(t('filament-forms::components.file_upload.svg_to_png'))
 
     return (
         <FieldWrapper
@@ -677,6 +768,31 @@ function FileUploadControl(
             >
                 <FileInput
                     controller={controller}
+                    announcement={({ added, removed, rejected }) =>
+                        [
+                            added.length &&
+                                t(
+                                    'filament-forms::components.file_upload.announcements.accepted',
+                                    { count: added.length },
+                                ),
+                            removed.length &&
+                                t(
+                                    'filament-forms::components.file_upload.announcements.removed',
+                                    {
+                                        names: removed
+                                            .map((file) => file.name)
+                                            .join(', '),
+                                    },
+                                ),
+                            rejected.length &&
+                                t(
+                                    'filament-forms::components.file_upload.announcements.rejected',
+                                    { count: rejected.length },
+                                ),
+                        ]
+                            .filter(Boolean)
+                            .join(' ')
+                    }
                     value={[]}
                     multiple={multiple}
                     disabled={disabled || full}
@@ -705,12 +821,28 @@ function FileUploadControl(
                             return
                         setRejection(
                             rejected.reasons.includes('too-many-files')
-                                ? `Choose up to ${maxFiles} files.`
+                                ? t(
+                                      'filament-forms::components.file_upload.errors.too_many_files',
+                                      { count: maxFiles },
+                                  )
                                 : rejected.reasons.includes('file-too-small')
-                                  ? `Choose a file of at least ${formatFileSize(minBytes)}.`
+                                  ? t(
+                                        'filament-forms::components.file_upload.errors.too_small',
+                                        { size: formatFileSize(minBytes) },
+                                    )
                                   : rejected.reasons.includes('name')
-                                    ? 'Choose a shorter file name without slashes or control characters.'
-                                    : `Choose a ${types.join(' or ')} file up to ${limit}.`,
+                                    ? t(
+                                          'filament-forms::components.file_upload.errors.name',
+                                      )
+                                    : t(
+                                          'filament-forms::components.file_upload.errors.invalid',
+                                          {
+                                              types: types.join(
+                                                  ` ${t('filament-forms::components.file_upload.or')} `,
+                                              ),
+                                              limit,
+                                          },
+                                      ),
                         )
                     }}
                     onValueChange={(files, details) => {
@@ -768,26 +900,38 @@ function FileUploadControl(
                                 )}
                             >
                                 {full
-                                    ? 'File limit reached'
+                                    ? t(
+                                          'filament-forms::components.file_upload.limit_reached',
+                                      )
                                     : props.placeholder}
                             </FileInputTrigger>
                             {!full && !disabled && (
                                 <span className="fi-fo-file-upload-drop-hint">
                                     {' '}
-                                    or drag and drop
+                                    {t(
+                                        'filament-forms::components.file_upload.drop_hint',
+                                    )}
                                 </span>
                             )}
                         </div>
                         <span className="fi-fo-file-upload-limits">
-                            {types.join(', ')} · {limit}
-                            {multiple && ' per file'}
+                            {types.join(', ')} ·{' '}
+                            {multiple
+                                ? t(
+                                      'filament-forms::components.file_upload.per_file',
+                                      { limit },
+                                  )
+                                : limit}
                         </span>
                         {multiple && (
                             <span
                                 className="fi-fo-file-upload-count"
                                 dir="auto"
                             >
-                                {entries.length} of {maxFiles}
+                                {t(
+                                    'filament-forms::components.file_upload.count',
+                                    { count: entries.length, max: maxFiles },
+                                )}
                             </span>
                         )}
                     </FileInputDropzone>

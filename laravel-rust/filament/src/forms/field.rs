@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use laravel::validation::Rule;
+use laravel_core::lang;
 use serde_json::{Map, Value, json};
 
 use super::file_upload::Storage;
@@ -1245,11 +1246,22 @@ impl ResolvedField {
     /// blank. `:attribute` in the message becomes [`ResolvedField::validation_label`].
     #[must_use]
     pub fn validation_message(&self, rule: &str, default: &str) -> String {
+        self.validation_message_with(rule, default, Vec::new())
+    }
+
+    pub(super) fn validation_message_with(
+        &self,
+        rule: &str,
+        default: &str,
+        mut replacements: Vec<(&str, String)>,
+    ) -> String {
+        let label = self.validation_label();
+        replacements.push(("attribute", lang::translate(&label).into_owned()));
         self.validation_messages
             .get(rule)
-            .map(|message| message.replace(":attribute", &self.validation_label()))
+            .map(|message| lang::replace(message, &replacements))
             .filter(|message| !message.trim().is_empty())
-            .unwrap_or_else(|| default.replace(":attribute", &self.validation_label()))
+            .unwrap_or_else(|| crate::localization::replace(default, &replacements))
     }
 }
 

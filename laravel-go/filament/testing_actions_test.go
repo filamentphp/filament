@@ -14,6 +14,8 @@ import (
 	"github.com/filamentphp/filament-laravel-go/forms"
 	"github.com/filamentphp/filament-laravel-go/schemas"
 	"go.laravel.com/auth"
+	"go.laravel.com/lang"
+	"go.laravel.com/web"
 )
 
 type testedActionRequest struct {
@@ -318,9 +320,14 @@ func TestActionHelpersReportAcceptedBackgroundWork(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	client := newClient(t, filament.NewPanel("admin").Resources(projects).Pages(filament.NewPage("edit").Content([]filament.Component{button})))
+	locale := web.MiddlewareFunc(func(request *web.Request, next web.Next) *web.Response {
+		return next(request.WithContext(lang.WithLocale(request, request.Header.Get("X-Locale"))))
+	})
+	client := newClient(t, filament.NewPanel("admin").Middleware(locale).Resources(projects).Pages(filament.NewPage("edit").Content([]filament.Component{button})))
 	filamenttest.Page(t, client.ActingAs(&panelUser{ID: 1}), editPage).MountAction("start").
 		AssertActionOutcome("accepted").AssertNotified(filament.NewNotification().Title("Accepted").Body("The action finishes in the background.").Info())
+	filamenttest.Page(t, client.ActingAs(&panelUser{ID: 1}).WithHeader("X-Locale", "ar"), editPage).MountAction("start").
+		AssertActionOutcome("accepted").AssertNotified(filament.NewNotification().Title("تم القبول").Body("سيكتمل تنفيذ الإجراء في الخلفية.").Info())
 }
 
 func TestActionHelpersValidateTheParentBeforeOpeningAndFollowReplacements(t *testing.T) {

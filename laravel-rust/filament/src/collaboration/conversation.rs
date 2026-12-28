@@ -337,7 +337,9 @@ impl<'a, User: Model + Authenticatable<Id = <User as Model>::Key>> Conversation<
                 title.push_str(record);
             } else {
                 title.push_str(" · ");
-                title.push_str(heading.await?.as_deref().unwrap_or("Record discussion"));
+                title.push_str(&heading.await?.unwrap_or_else(|| {
+                    crate::localization::get("filament-panels::collaboration.record_discussion")
+                }));
             }
         }
         if let Some(name) = &self.source.name {
@@ -361,10 +363,15 @@ impl<'a, User: Model + Authenticatable<Id = <User as Model>::Key>> Conversation<
         let url = format!("{url}&entry={id}");
         Ok(Some(
             Notification::new()
-                .title("New discussion message")
+                .title(crate::localization::get(
+                    "filament-panels::collaboration.notifications.message.title",
+                ))
                 .body(HtmlString::new(format!(
-                    "<a href=\"{}\">View message</a>",
-                    escape(&url)
+                    "<a href=\"{}\">{}</a>",
+                    escape(&url),
+                    escape(&crate::localization::get(
+                        "filament-panels::collaboration.notifications.message.actions.view.label"
+                    ))
                 ))),
         ))
     }

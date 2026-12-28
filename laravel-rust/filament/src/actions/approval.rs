@@ -46,9 +46,9 @@ type Serializer<I> = dyn Fn(&I) -> laravel::Result<Data> + Send + Sync;
 // The stored participant identity, and the actor record history attributes the user's writes to.
 type Participant<A> = fn(&A) -> laravel::Result<(String, Option<Actor>)>;
 
-const REQUEST_APPROVAL: &str = "Request approval before running this action.";
-const UNAVAILABLE: &str = "This approval is no longer available.";
-const SELF_REVIEW: &str = "Someone else needs to review your request.";
+const REQUEST_APPROVAL: &str = "filament-actions::approval.errors.required";
+const UNAVAILABLE: &str = "filament-actions::approval.errors.unavailable";
+const SELF_REVIEW: &str = "filament-actions::approval.errors.self_review";
 
 // Only these conflicts carry a public reason for refusing an API action.
 #[derive(Debug)]
@@ -56,7 +56,7 @@ pub(super) struct ApprovalConflict(&'static str);
 
 impl fmt::Display for ApprovalConflict {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(self.0)
+        formatter.write_str(&crate::localization::get(self.0))
     }
 }
 
@@ -1426,7 +1426,9 @@ async fn check_round<A: Sync, M: Send + Sync>(
     snapshot: Option<&Snapshot>,
 ) -> laravel::Result<()> {
     if review.approval.applied_by_reviewer {
-        return Err(conflict("The action conflicts with its current state."));
+        return Err(conflict(
+            "filament-actions::approval.errors.action_conflict",
+        ));
     }
     let rounds = review.rounds()?;
     let target = rounds
@@ -1522,7 +1524,9 @@ pub(super) async fn run_approved<A: Sync, M: Model, T, R: 'static>(
     outcome: impl Fn(&R) -> &'static str,
 ) -> laravel::Result<R> {
     if review.approval.applied_by_reviewer {
-        return Err(conflict("The action conflicts with its current state."));
+        return Err(conflict(
+            "filament-actions::approval.errors.action_conflict",
+        ));
     }
     let rounds = review.rounds()?;
     let requester = review.participant(user)?;
@@ -1985,7 +1989,7 @@ impl<A: Sync, M: Send + Sync> Review<'_, A, M> {
         let row = rounds.row(id, locked.is_some()).await?.or_abort(404)?;
         // A request needs someone other than the requester to decide it, even when they could do both.
         if row.requester == reviewer {
-            return Access::deny(SELF_REVIEW).authorize();
+            return Access::deny(crate::localization::get(SELF_REVIEW)).authorize();
         }
         if self.approval.applied_by_reviewer && decision == "approved" {
             return Err(laravel::abort(409));
@@ -2489,7 +2493,7 @@ impl Rounds {
                 if changed != 1 {
                     return Err(laravel::abort_with(
                         409,
-                        "This request can no longer be revised.",
+                        crate::localization::get("filament-actions::approval.errors.cannot_revise"),
                     ));
                 }
             }
@@ -2527,7 +2531,7 @@ impl Rounds {
         if changed != 1 {
             return Err(laravel::abort_with(
                 409,
-                "This request is no longer awaiting review.",
+                crate::localization::get("filament-actions::approval.errors.not_awaiting_review"),
             ));
         }
         Ok(())
@@ -2545,13 +2549,13 @@ impl Rounds {
             return Err(laravel::abort(403));
         }
         if round.superseded_at.is_some() {
-            return Err(conflict("A newer request replaced this approval."));
+            return Err(conflict("filament-actions::approval.errors.superseded"));
         }
         let pending = match round.decision.as_deref() {
             Some("approved") => None,
-            Some("rejected") => Some("The reviewer rejected this request."),
-            Some("changesRequested") => Some("The reviewer requested changes."),
-            _ => Some("This request is awaiting approval."),
+            Some("rejected") => Some("filament-actions::approval.errors.rejected"),
+            Some("changesRequested") => Some("filament-actions::approval.errors.changes_requested"),
+            _ => Some("filament-actions::approval.errors.pending"),
         };
         if let Some(message) = pending {
             return Err(conflict(message));
@@ -2559,7 +2563,7 @@ impl Rounds {
         if let Some(snapshot) = snapshot
             && round.snapshot != encode(snapshot)?
         {
-            return Err(conflict("The request has changed. Request approval again."));
+            return Err(conflict("filament-actions::approval.errors.changed"));
         }
         Ok(round.target)
     }
@@ -2656,9 +2660,11 @@ impl ApprovalBinding {
                 if context.arguments().contains_key("approvalId")
                     || direct.resolve(&context).await?
                 {
-                    Ok(default.to_owned())
+                    Ok(crate::localization::get(default))
                 } else {
-                    Ok("Request approval".to_owned())
+                    Ok(crate::localization::get(
+                        "filament-actions::approval.actions.request.label",
+                    ))
                 }
             }
         })
@@ -2702,6 +2708,12 @@ impl ApprovalBinding {
                     .await?
                 {
                     return Ok(true);
+                }
+                if context.record_action.is_some() {
+                    let record = resource.resolve(&user, &key.to_string()).await?;
+                    if record.__connection().name() != subject.__connection().name() {
+                        return Err(laravel::abort(404));
+                    }
                 }
                 // Submitting again replaces the requester's open request, so an earlier approval
                 // stops being current.
@@ -2866,7 +2878,9 @@ impl ApprovalBinding {
                 }
                 Notification::new()
                     .id("filament:approval-requested")
-                    .title("Approval requested")
+                    .title(crate::localization::get(
+                        "filament-actions::approval.notifications.requested.title",
+                    ))
                     .success()
                     .send(context.request())?;
                 // The action hasn't run, so close the modal without its success feedback or redirect.

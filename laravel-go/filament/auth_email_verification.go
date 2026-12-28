@@ -15,16 +15,16 @@ type EmailVerificationPage struct {
 }
 
 func (a *PanelLogin[U]) buildEmailVerificationPage(brand string) authScreen {
-	resend := NewAction("resend").Label("Resend verification email").
+	resend := NewAction("resend").Label(translated("filament-panels::auth/pages/email-verification/email-verification-prompt.actions.resend_notification.label")).
 		ExtraAttributes(map[string]string{"class": "fi-simple-page-action"}).
 		Action(NewWriteMethod(func(ctx *Context, _ struct{}) (any, error) {
 			return nil, a.sendVerification(ctx.Request(), auth.User[U](ctx))
-		})).SuccessNotificationTitle("A new verification link has been sent.")
+		})).SuccessNotificationTitle(translated("filament-panels::auth/pages/email-verification/email-verification-prompt.notifications.notification_resent.title"))
 	prompt := EmailVerificationPage{
-		AuthPage:     a.newAuthPage(brand, promptPath, "Verify your email address", resend),
+		AuthPage:     a.newAuthPage(brand, promptPath, "filament-panels::auth/pages/email-verification/email-verification-prompt.title", resend),
 		ResendAction: resend,
 	}
-	prompt.Header.Schema(Center("Follow the link we sent to your email address to verify your account."))
+	prompt.Header.Schema(Center(NewSchema(NewText(translated("filament-panels::auth/pages/email-verification/email-verification-prompt.messages.notification_sent")))))
 	if a.emailVerificationPage != nil {
 		a.emailVerificationPage(&prompt)
 	}

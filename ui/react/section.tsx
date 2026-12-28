@@ -1,7 +1,7 @@
 import { type ReactNode, useContext, useId } from 'react'
 
 import type { ColorMap } from '../core/colors'
-import type { SectionProps } from '../core/contract'
+import type { SectionProps, TextContent } from '../core/contract'
 import { useColor } from './colors'
 import {
     DisabledFieldsetContext,
@@ -11,6 +11,8 @@ import {
 } from './disclosure'
 import { hasIcon, Icon } from './icon'
 import { withAttributes } from './input-attributes'
+import { useInlineContent } from './rich-content'
+import { useTranslations } from './translations'
 
 const iconColors: ColorMap = {
     authored: 'color',
@@ -76,17 +78,22 @@ export function Section({
     children,
     slots = {},
     extraAttributes,
-}: SectionProps & {
+}: Omit<SectionProps, 'heading' | 'description'> & {
+    heading: TextContent | null
+    description: TextContent | null
     componentKey?: string
     children?: ReactNode
     slots?: SectionSlots
 }) {
+    const t = useTranslations()
     const headingId = useId()
     const descriptionId = useId()
     const labelId = useId()
     const { afterHeader, footer, beforeLabel, afterLabel } = slots
-    const hasHeading = Boolean(heading?.trim())
-    const hasDescription = Boolean(description?.trim())
+    const title = useInlineContent(heading, false)
+    const message = useInlineContent(description)
+    const hasHeading = Boolean(title.plain.trim())
+    const hasDescription = Boolean(message.plain.trim())
     const hasLabel = Boolean(label?.trim())
     const hasIconName = hasIcon(icon)
     const inDisabledFieldset = useContext(DisabledFieldsetContext)
@@ -184,7 +191,7 @@ export function Section({
                                                 id={headingId}
                                                 className="fi-section-header-heading"
                                             >
-                                                {heading}
+                                                {title.label}
                                             </Heading>
                                         )}
                                         {hasDescription && (
@@ -192,7 +199,7 @@ export function Section({
                                                 id={descriptionId}
                                                 className="fi-section-header-description"
                                             >
-                                                {description}
+                                                {message.label}
                                             </p>
                                         )}
                                     </div>
@@ -217,8 +224,12 @@ export function Section({
                                             hasHeading
                                                 ? undefined
                                                 : state.open
-                                                  ? 'Collapse section'
-                                                  : 'Expand section'
+                                                  ? t(
+                                                        'filament::components/section.actions.collapse.label',
+                                                    )
+                                                  : t(
+                                                        'filament::components/section.actions.expand.label',
+                                                    )
                                         }
                                     />
                                 )}

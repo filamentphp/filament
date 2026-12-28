@@ -17,6 +17,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"github.com/filamentphp/filament-laravel-go/internal/uploads"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 	"go.laravel.com/web"
@@ -595,9 +596,9 @@ func (f *FileUpload) Props(ctx *filament.Context, field filament.ResolvedField) 
 	if settings.panelLayout != "" {
 		panelLayout = settings.panelLayout
 	}
-	placeholder := "Choose file"
+	placeholder := localization.Get(ctx, "filament-forms::components.file_upload.placeholder")
 	if settings.multiple {
-		placeholder = "Choose files"
+		placeholder = localization.Get(ctx, "filament-forms::components.file_upload.multiple_placeholder")
 	}
 
 	return map[string]any{
@@ -622,8 +623,8 @@ func (f *FileUpload) Props(ctx *filament.Context, field filament.ResolvedField) 
 		"panelLayout":          panelLayout,
 		"avatar":               f.avatar,
 		"placeholder":          filament.MapProp(f.placeholder, textOr(placeholder)),
-		"uploadingMessage":     filament.MapProp(f.uploadingMessage, textOr("Uploading file...")),
-		"uploadFailedMessage":  filament.MapProp(f.uploadFailedMessage, textOr("Upload failed.")),
+		"uploadingMessage":     filament.MapProp(f.uploadingMessage, textOr(localization.Get(ctx, "filament-forms::components.file_upload.uploading_message"))),
+		"uploadFailedMessage":  filament.MapProp(f.uploadFailedMessage, textOr(localization.Get(ctx, "filament-forms::components.file_upload.upload_failed_message"))),
 		"image":                f.imageProps(settings),
 	}, nil
 }
@@ -664,7 +665,7 @@ func (f *FileUpload) ValidateState(ctx *filament.Context, value any, field filam
 		return "", err
 	}
 
-	invalid := field.ValidationMessage("file", "The selected :attribute is invalid.")
+	invalid := field.ValidationMessage("file", localization.Get(ctx, "The selected :attribute is invalid."))
 	var items []any
 	if settings.multiple {
 		var ok bool
@@ -679,12 +680,12 @@ func (f *FileUpload) ValidateState(ctx *filament.Context, value any, field filam
 		return field.RequiredError(nil), nil
 	}
 	if len(items) < settings.minFiles {
-		message := field.ValidationMessage("min", "The :attribute field must have at least :min files.")
+		message := field.ValidationMessage("min", localization.Get(ctx, "filament-forms::validation.file_upload.min"))
 
 		return strings.ReplaceAll(message, ":min", strconv.Itoa(settings.minFiles)), nil
 	}
 	if maximum := settings.maximum(); len(items) > maximum {
-		message := field.ValidationMessage("max", "The :attribute field must not have more than :max files.")
+		message := field.ValidationMessage("max", localization.Get(ctx, "filament-forms::validation.file_upload.max"))
 
 		return strings.ReplaceAll(message, ":max", strconv.Itoa(maximum)), nil
 	}
@@ -745,7 +746,7 @@ func (f *FileUpload) ValidateState(ctx *filament.Context, value any, field filam
 			return "", err
 		}
 		if checksImage && !imageMatches(file.MIMEType, contents, ratios, dimensions) {
-			return field.ValidationMessage("dimensions", "The :attribute field has invalid image dimensions."), nil
+			return field.ValidationMessage("dimensions", localization.Get(ctx, "The :attribute field has invalid image dimensions.")), nil
 		}
 	}
 

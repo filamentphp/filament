@@ -560,6 +560,12 @@ impl RecordBinding {
                             let receipt = context.receipt.clone();
                             // A placement's mandatory policy refuses before the run starts.
                             let policy = authorized.map(|authorized| (authorized, context.clone()));
+                            let check_connection = |model: &M| {
+                                if model.__connection().name() != subject.__connection().name() {
+                                    return Err(laravel::abort(404));
+                                }
+                                Ok(())
+                            };
                             let run = async |model| {
                                 let result = method
                                     .call(context.with_fresh_record(model), arguments)
@@ -595,6 +601,7 @@ impl RecordBinding {
                                         &id,
                                         snapshot,
                                         async move |model| {
+                                            check_connection(model)?;
                                             if let Some((authorized, context)) = policy {
                                                 let context =
                                                     context.with_fresh_record(model.clone());
@@ -615,6 +622,7 @@ impl RecordBinding {
                                             &definition,
                                             identifier.as_deref(),
                                             async |model| {
+                                                check_connection(&model)?;
                                                 required
                                                     .direct_record(
                                                         &definition,
@@ -636,7 +644,10 @@ impl RecordBinding {
                                             key,
                                             &definition,
                                             identifier.as_deref(),
-                                            run,
+                                            async |model| {
+                                                check_connection(&model)?;
+                                                run(model).await
+                                            },
                                         )
                                         .await
                                 }
@@ -644,9 +655,9 @@ impl RecordBinding {
                             match result {
                                 Err(error) if completed => {
                                     laravel::report(error);
-                                    Err(ActionStop::Unknown(
-                                        "Check the result before continuing.".to_owned(),
-                                    )
+                                    Err(ActionStop::Unknown(crate::localization::get(
+                                        "filament-actions::action.errors.unknown",
+                                    ))
                                     .into())
                                 }
                                 Err(error)
@@ -675,7 +686,10 @@ impl RecordBinding {
 
 #[cfg(feature = "database")]
 fn missing_record() -> laravel::Error {
-    ActionStop::Failure("This record is no longer available.".to_owned()).into()
+    ActionStop::Failure(crate::localization::get(
+        "filament-actions::action.errors.record_unavailable",
+    ))
+    .into()
 }
 
 // Like Laravel's policy methods, a UI handler must return a Send future for every user lifetime.

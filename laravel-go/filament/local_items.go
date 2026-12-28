@@ -110,8 +110,10 @@ func (f *formSettings) localItems(ctx context.Context, resolved *tree, rendered 
 		return nil
 	}
 
-	// Examples use neither the request's subjects nor its loaded values.
-	ctx = context.WithValue(context.Background(), itemTemplateKey{}, true)
+	// Keep the application's locale and translations, but do not inherit
+	// the request's subjects or its loaded form values.
+	ctx = context.WithValue(ctx, memoKey{}, (*memo)(nil))
+	ctx = context.WithValue(ctx, itemTemplateKey{}, true)
 	state := template.state
 	example, err := resolveTree(schema, resolved.rootKeys, resolveMode{live: true, ctx: ctx, state: state})
 	if err != nil {

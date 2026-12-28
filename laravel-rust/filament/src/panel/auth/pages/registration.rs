@@ -9,7 +9,6 @@ use laravel::{
     axum::RequestPartsExt,
     hash::{Password, PasswordHash},
     model::{self, Column, FoundOrCreated, IntoCreate, Model},
-    validation::InvalidInput,
 };
 use laravel_http::auth::Provider;
 #[cfg(feature = "database")]
@@ -24,6 +23,7 @@ use crate::forms::{Form, TextInput};
 use crate::panel::auth::REGISTER;
 #[cfg(feature = "database")]
 use crate::persistence::{ModelPersistence, Operation};
+use crate::props::Prop;
 use crate::{Context, Page, Schema};
 
 fields!(RegistrationFields {
@@ -35,7 +35,7 @@ fields!(RegistrationFields {
 
 impl Default for AuthPage<RegistrationFields> {
     fn default() -> Self {
-        Self::new("Sign up")
+        Self::new("filament-panels::auth/pages/register.title")
     }
 }
 
@@ -46,24 +46,37 @@ pub(super) fn page<User: Authenticatable>(
 ) -> Arc<Page> {
     let fields = RegistrationFields {
         name: TextInput::new("name")
+            .label(Prop::translated(
+                "filament-panels::auth/pages/register.form.name.label",
+            ))
             .autocomplete("name")
             .required(true)
             .max_length(255)
             .autofocus(true),
         email: email()
+            .label(Prop::translated(
+                "filament-panels::auth/pages/register.form.email.label",
+            ))
             .max_length(255)
             .rules(|context: Context| async move {
                 let (_, parts) = account_request::<User>(&context);
                 let provider = user_provider::<User>(&parts).await?;
                 Ok(vec![Rule::custom(UniqueEmail(provider))])
             }),
-        password: accounts.new_password(),
+        password: accounts.new_password().label(Prop::translated(
+            "filament-panels::auth/pages/register.form.password.label",
+        )),
         password_confirmation: accounts.password_confirmation(),
     };
-    accounts
-        .pages
-        .registration
-        .build_form(REGISTER, login_link(panel), fields, configure)
+    accounts.pages.registration.build_form(
+        REGISTER,
+        login_link(
+            panel,
+            "filament-panels::auth/pages/register.actions.login.label",
+        ),
+        fields,
+        configure,
+    )
 }
 
 #[cfg(feature = "database")]
@@ -110,9 +123,7 @@ where
                 let account = model::__first_or_create::<User>(address, User::Create::from(create));
                 match account.found_or_created().await? {
                     FoundOrCreated::Created(user) => Ok(user),
-                    FoundOrCreated::Found(_) => Err(InvalidInput::new()
-                        .with("email", "The email has already been taken.")
-                        .into()),
+                    FoundOrCreated::Found(_) => Err(super::email_taken().into()),
                 }
             })
             .after_create(|context, _| async move {

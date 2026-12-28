@@ -3,6 +3,7 @@
 namespace Filament\Actions;
 
 use Filament\Actions\Concerns\EncodesActionData;
+use Filament\Localization;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
@@ -62,7 +63,7 @@ class ActionReceipts
                 throw $exception;
             }
 
-            abort_unless($row->fingerprint === $fingerprint, 409, 'This request ID belongs to a different action or input.');
+            abort_unless($row->fingerprint === $fingerprint, 409, Localization::get('filament-actions::action.errors.request_id_conflict'));
 
             return [$this->receipt($row), false];
         }
@@ -160,7 +161,7 @@ class ActionReceipts
 
     private function requestKey(mixed $scope, string $requestId): string
     {
-        abort_unless(self::isValidRequestId($requestId), 422, 'Invalid request ID.');
+        abort_unless(self::isValidRequestId($requestId), 422, Localization::get('filament-actions::action.validation.invalid_request_id'));
 
         return hash('sha256', $this->encode([$scope, $requestId]));
     }

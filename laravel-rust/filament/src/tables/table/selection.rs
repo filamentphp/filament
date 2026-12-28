@@ -9,7 +9,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-use super::{Arguments, Caller, Display, Table};
+use super::{Arguments, Caller, Display, SelectedRecords, Table};
 use crate::Context;
 use crate::actions::ActionGroupItem;
 use crate::panel::tenancy::Verified;
@@ -108,7 +108,10 @@ impl<A> Table<A> {
         mut self,
         actions: impl IntoIterator<Item = impl Into<ActionGroupItem>>,
     ) -> Self {
-        self.selection.actions = actions.into_iter().map(|action| action.into().0).collect();
+        self.selection.actions = actions
+            .into_iter()
+            .map(|action| action.into().into_component())
+            .collect();
         self
     }
 
@@ -354,7 +357,7 @@ impl<A: Authenticatable> Table<A> {
             .resource_source(resource, context, &access, &arguments, list.as_deref())
             .await?;
         let tab = display.tab;
-        let (_, page, query) = table
+        let SelectedRecords { page, query, .. } = table
             .selected_records(
                 context,
                 source,

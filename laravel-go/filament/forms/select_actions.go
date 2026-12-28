@@ -7,6 +7,7 @@ import (
 
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"github.com/filamentphp/filament-laravel-go/internal/slots"
 	"github.com/filamentphp/filament-laravel-go/schemas"
 )
@@ -184,7 +185,7 @@ func (s *Select) CreateOptionModalHeading[V string | func(*filament.Context) (st
 
 // WithoutCreateOptionModalHeading restores the heading "Create".
 func (s *Select) WithoutCreateOptionModalHeading() *Select {
-	return s.CreateOptionModalHeading("Create")
+	return s.CreateOptionModalHeading(translated("filament-forms::components.select.actions.create_option.modal.heading"))
 }
 
 // EditOptionModalHeading sets the editing dialog's heading.
@@ -195,7 +196,9 @@ func (s *Select) EditOptionModalHeading[V string | func(*filament.Context) (stri
 }
 
 // WithoutEditOptionModalHeading restores the heading "Edit".
-func (s *Select) WithoutEditOptionModalHeading() *Select { return s.EditOptionModalHeading("Edit") }
+func (s *Select) WithoutEditOptionModalHeading() *Select {
+	return s.EditOptionModalHeading(translated("filament-forms::components.select.actions.edit_option.modal.heading"))
+}
 
 // IsLive keeps the available actions in sync with the current selection.
 func (s *Select) IsLive(ctx *filament.Context) (bool, error) {
@@ -374,10 +377,10 @@ func (s *Select) hasEnabledLabel(ctx *filament.Context, value string) (bool, err
 
 func (s *Select) optionAction(ctx *filament.Context, value string, multiple bool) (*actions.Action, error) {
 	settings := &s.management
-	name, label, submit, icon := "createOption", "Create", "Create", "forms::components.select.actions.create-option"
+	name, label, submit, icon := "createOption", localization.Get(ctx, "filament-forms::components.select.actions.create_option.label"), localization.Get(ctx, "filament-forms::components.select.actions.create_option.modal.actions.create.label"), "forms::components.select.actions.create-option"
 	form, heading, handler, customize := settings.createForm, settings.createHeading, settings.create, settings.configureCreate
 	if value != "" {
-		name, label, submit, icon = "editOption", "Edit", "Save", "forms::components.select.actions.edit-option"
+		name, label, submit, icon = "editOption", localization.Get(ctx, "filament-forms::components.select.actions.edit_option.label"), localization.Get(ctx, "filament-forms::components.select.actions.edit_option.modal.actions.save.label"), "forms::components.select.actions.edit-option"
 		form, heading, handler, customize = settings.editForm, settings.editHeading, settings.update, settings.configureEdit
 	}
 	title, err := heading.Resolve(ctx)
@@ -386,7 +389,7 @@ func (s *Select) optionAction(ctx *filament.Context, value string, multiple bool
 	}
 	modal := schemas.NewModal().Heading(title).SubmitActionLabel(submit)
 	if multiple {
-		modal.ExtraFooterActions(actions.NewAction("createAnother").Label("Create & create another").Submit().ResetFormAfterSubmit())
+		modal.ExtraFooterActions(actions.NewAction("createAnother").Label(translated("filament-forms::components.select.actions.create_option.modal.actions.create_another.label")).Submit().ResetFormAfterSubmit())
 	}
 	action := form.action(name).Label(label).Color(filament.ColorGray).Icon(icon).Modal(modal)
 	if s.relationship.bindOption != nil {

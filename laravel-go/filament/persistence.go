@@ -14,6 +14,7 @@ import (
 
 	"github.com/filamentphp/filament-laravel-go/internal/history"
 	"github.com/filamentphp/filament-laravel-go/internal/keys"
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 	"go.laravel.com/auth"
 	"go.laravel.com/db"
@@ -289,7 +290,7 @@ func hasMany[T, R any](path, relationship string, mapping *ModelPersistence[R], 
 			if guards.canDeleteItem != nil {
 				canDelete = func(itemContext *Context) error {
 					if allowed, err := guards.canDeleteItem(itemContext); !allowed || err != nil {
-						return cmp.Or(err, wire.InvalidArguments(mapping.source.where.path, "The items cannot be deleted."))
+						return cmp.Or(err, wire.InvalidArguments(mapping.source.where.path, localization.Get(itemContext, "filament-forms::validation.cannot_delete")))
 					}
 
 					return nil
@@ -304,7 +305,7 @@ func hasMany[T, R any](path, relationship string, mapping *ModelPersistence[R], 
 					var submitted []string
 					for _, item := range items {
 						values, _ := item.(map[string]any)
-						if selector, err := persistenceSelector[R](values["_record"]); values["_record"] != nil && err == nil && loaded[selectorKey(selector)] != nil {
+						if selector, err := persistenceSelector[R](ctx, values["_record"]); values["_record"] != nil && err == nil && loaded[selectorKey(selector)] != nil {
 							submitted = append(submitted, selectorKey(selector))
 						}
 					}
@@ -315,7 +316,7 @@ func hasMany[T, R any](path, relationship string, mapping *ModelPersistence[R], 
 						}
 					}
 					if !slices.Equal(submitted, saved) {
-						return wire.InvalidArguments(mapping.source.where.path, "The items cannot be reordered.")
+						return wire.InvalidArguments(mapping.source.where.path, localization.Get(ctx, "filament-forms::validation.cannot_reorder"))
 					}
 				}
 			}
@@ -331,7 +332,7 @@ func hasMany[T, R any](path, relationship string, mapping *ModelPersistence[R], 
 				delete(values, "_record")
 				var record *R
 				if selected != nil {
-					selector, err := persistenceSelector[R](selected)
+					selector, err := persistenceSelector[R](ctx, selected)
 					if err != nil {
 						return err
 					}
@@ -341,7 +342,7 @@ func hasMany[T, R any](path, relationship string, mapping *ModelPersistence[R], 
 						return persistenceNotFound[R]()
 					}
 					if retained[key] {
-						return wire.InvalidArguments("_record", "A record may only appear once.")
+						return wire.InvalidArguments("_record", localization.Get(ctx, "filament-forms::validation.duplicate_record"))
 					}
 					retained[key] = true
 					// Adopted additions participate in validation and ordering,
@@ -871,7 +872,7 @@ func (p *ModelPersistence[T]) write(parent *Context, record *T, values *FormStat
 				}
 				destination := reflect.New(field.Value(reflect.ValueOf(&target).Elem()).Type())
 				if value == nil && destination.Elem().Kind() != reflect.Pointer {
-					return nil, wire.InvalidArguments(attribute.path, "The value has an invalid type.")
+					return nil, wire.InvalidArguments(attribute.path, localization.Get(ctx, "filament-forms::validation.invalid_type"))
 				}
 				if serverOnly && value != nil && reflect.TypeOf(value).AssignableTo(destination.Elem().Type()) {
 					destination.Elem().Set(reflect.ValueOf(value))
@@ -881,7 +882,7 @@ func (p *ModelPersistence[T]) write(parent *Context, record *T, values *FormStat
 						return nil, err
 					}
 					if err := json.Unmarshal(raw, destination.Interface()); err != nil {
-						return nil, wire.InvalidArguments(attribute.path, "The value has an invalid type.")
+						return nil, wire.InvalidArguments(attribute.path, localization.Get(ctx, "filament-forms::validation.invalid_type"))
 					}
 				}
 				updates[attribute.column] = destination.Elem().Interface()
@@ -911,7 +912,7 @@ func (p *ModelPersistence[T]) write(parent *Context, record *T, values *FormStat
 				if p.create != nil && ownership.linksAfterInsert() {
 					return nil, fmt.Errorf("filament: CreateUsing doesn't support the %s tenant ownership relationship on %s, which links records after insertion", ownership.name, reflect.TypeFor[T]())
 				}
-				if err := ownership.associate(&target); err != nil {
+				if err := ownership.associate(ctx, &target); err != nil {
 					return nil, err
 				}
 				maps.Copy(updates, ownership.ownedValues(&target))
@@ -1327,7 +1328,7 @@ func newRelationship[Parent, Related any](name string, persistence *ModelPersist
 			if selected == nil {
 				return nil, nil
 			}
-			selector, err := persistenceSelector[Related](selected)
+			selector, err := persistenceSelector[Related](ctx, selected)
 			if err != nil {
 				return nil, err
 			}
@@ -2297,7 +2298,7 @@ func ownedRelationship[T, R any](name, kind string) error {
 	return fmt.Errorf("filament: %s.%s is not an owned %s relationship of %s", reflect.TypeFor[T](), name, kind, reflect.TypeFor[R]())
 }
 
-func persistenceSelector[T any](value any) (any, error) {
+func persistenceSelector[T any](ctx context.Context, value any) (any, error) {
 	key, err := model.KeyField(reflect.TypeFor[T]())
 	if err != nil {
 		return nil, err
@@ -2310,7 +2311,7 @@ func persistenceSelector[T any](value any) (any, error) {
 	if err := json.Unmarshal(raw, selector.Interface()); err != nil {
 		text, ok := value.(string)
 		if !ok || json.Unmarshal([]byte(text), selector.Interface()) != nil {
-			return nil, wire.InvalidArguments("_record", "The record identifier is invalid.")
+			return nil, wire.InvalidArguments("_record", localization.Get(ctx, "filament-forms::validation.invalid_identifier"))
 		}
 	}
 

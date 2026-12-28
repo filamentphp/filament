@@ -5,9 +5,12 @@ import {
     type ReorderDraft,
 } from '@ui-sdk/core'
 
+import type { Translate } from './translations'
+
 interface ReorderListOptions {
     value: string[]
     grid: boolean
+    translate: Translate
     labelFor: (key: string) => string | undefined
     onValueChange: (order: string[]) => void
 }
@@ -18,6 +21,7 @@ export const reorderList = definePrimitive({
     options: {
         value: 'list',
         grid: 'boolean',
+        translate: 'action',
         labelFor: 'action',
         onValueChange: 'callback',
     },
@@ -36,6 +40,14 @@ export const reorderList = definePrimitive({
             preview: true,
             orientation: () => (context.options().grid ? 'grid' : 'vertical'),
             label: (key) => context.options().labelFor(key),
+            message: ({ type, label, position, total }) =>
+                context
+                    .options()
+                    .translate(`filament::components/reorder.${type}`, {
+                        label,
+                        position,
+                        total,
+                    }),
             set: (order, details) => change('value', order, details),
         })
     },

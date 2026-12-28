@@ -70,6 +70,391 @@ const table = {
     ],
 }
 
+test('a grouped row action refreshes the displayed selection without applying a filter draft', async (context) => {
+    const key = 'projects.recordActions-303037.more.archive'
+    const row = {
+        ...record('007', 'Elm', 'open'),
+        recordAction: key,
+        recordActions: [
+            {
+                type: 'action-group',
+                props: { label: 'More' },
+                schema: [
+                    {
+                        type: 'button',
+                        key,
+                        props: {
+                            label: 'Archive',
+                            action: { method: 'action', writing: true },
+                        },
+                    },
+                ],
+            },
+        ],
+    }
+    const selection = {
+        tab: 'active',
+        filters: { status: 'open' },
+        sort: 'name',
+        direction: 'desc',
+        page: 2,
+        perPage: 1,
+    }
+    const { tab, ...settings } = selection
+    const props = {
+        ...table.props,
+        ...settings,
+        activeTab: tab,
+        tabs: [
+            { key: 'all', label: 'All' },
+            { key: 'active', label: 'Active', hasBadge: true },
+        ],
+        filters: table.props.filters,
+        appliedFilters: selection.filters,
+        hasRecordUrl: false,
+        recordActionsPosition: 'before_columns',
+        recordSelection: {
+            token: 'other-page',
+            count: 1,
+            all: false,
+            excluded: 0,
+        },
+        records: [row],
+    }
+    const schema = [
+        {
+            type: 'slot',
+            props: { slot: 'toolbarActions' },
+            schema: [
+                {
+                    type: 'button',
+                    key: 'projects.toolbarActions.close',
+                    props: {
+                        label: 'Close selected',
+                        bulk: true,
+                        action: { method: 'action', writing: true },
+                    },
+                },
+            ],
+        },
+    ]
+    const calls = []
+    const page = await schemaPage(
+        context,
+        [{ ...table, props, schema }],
+        (request) => {
+            if (request.method === 'getTabBadges')
+                return { result: { active: calls.length ? '2' : '3' } }
+            calls.push(request)
+            if (request.method === 'action')
+                return {
+                    result: null,
+                    outcome: 'partialSuccess',
+                    message: 'Archived without email.',
+                }
+            return {
+                result: { ...props, records: [record('42', 'Maple', 'open')] },
+            }
+        },
+    )
+    await expect(page.getByRole('columnheader').nth(1)).toHaveAccessibleName(
+        'Actions',
+    )
+    await expect(
+        page.getByRole('checkbox', { name: 'Select record 007' }),
+    ).not.toBeChecked()
+    const active = page.getByRole('button', { name: /^Active/ })
+    await expect(active).toContainText('3')
+    const group = page.getByRole('button', { name: 'More for Elm (007)' })
+    await group.press('Enter')
+    await expect(
+        page.getByRole('menuitem', { name: 'Archive for Elm (007)' }),
+    ).toBeVisible()
+    await page.keyboard.press('Escape')
+    const filters = page.getByRole('button', { name: 'Filters', exact: true })
+    await filters.click()
+    const name = page.getByLabel('Project name')
+    await name.fill('Unfinished')
+    await page.keyboard.press('Escape')
+    await page
+        .getByRole('button', { name: 'Archive: Elm (007)' })
+        .press('Enter')
+    await expect(page.getByText('Maple')).toBeVisible()
+    await expect(
+        page.getByText('Archived without email.').first(),
+    ).toBeVisible()
+    expect(calls).toMatchObject([
+        {
+            component: key,
+            method: 'action',
+            table: { ...selection, component: 'projects', key: '007' },
+        },
+        {
+            component: 'projects',
+            method: 'getRecords',
+            arguments: { ...selection, selection: 'other-page' },
+        },
+    ])
+    expect(calls[0].table).not.toHaveProperty('selection')
+    await expect(active).toContainText('2')
+    await expect(
+        page.getByRole('columnheader', { name: 'Actions' }),
+    ).toHaveCount(0)
+    await filters.click()
+    await expect(name).toHaveValue('Unfinished')
+})
+
+test('row activation follows the available action in forms and read-only embeds', async (context) => {
+    const key = 'projects.recordActions-37.edit'
+    const projects = {
+        ...table,
+        props: {
+            ...table.props,
+            hasRecordUrl: false,
+            records: [
+                {
+                    ...record('7', 'Oak', 'open'),
+                    recordAction: key,
+                    recordActions: [
+                        {
+                            type: 'button',
+                            key,
+                            hiddenWhen: {
+                                eq: [{ state: 'name' }, { value: 'hide' }],
+                            },
+                            expressions: {
+                                disabled: {
+                                    eq: [{ state: 'name' }, { value: 'lock' }],
+                                },
+                            },
+                            props: {
+                                label: 'Edit',
+                                hiddenTrigger: true,
+                                action: { method: 'action', writing: true },
+                            },
+                        },
+                    ],
+                },
+            ],
+        },
+    }
+    const page = await schemaPage(context, [
+        {
+            type: 'embedded',
+            key: 'preview',
+            props: { nodes: [projects], url: '/_schemas/resources/projects' },
+        },
+        {
+            type: 'form',
+            key: 'settings',
+            props: { state: { name: 'lock' }, submitActionLabel: null },
+            schema: [
+                {
+                    type: 'text-input',
+                    props: { name: 'name', label: 'Team name', type: 'text' },
+                },
+                projects,
+            ],
+        },
+    ])
+    const open = page.getByRole('button', { name: 'Edit: Oak (7)' })
+    await expect(page.getByRole('table')).toHaveCount(2)
+    await expect(open).toHaveCount(0)
+    const name = page.getByLabel('Team name')
+    await name.fill('show')
+    await expect(open).toHaveCount(1)
+    await name.fill('hide')
+    await expect(open).toHaveCount(0)
+    await name.fill('show')
+    await expect(open).toBeEnabled()
+})
+
+test('a confirmed row action receipt refreshes the table without repeating the write', async (context) => {
+    const key = 'projects.recordActions-37.archive'
+    const row = {
+        ...record('7', 'Oak', 'open'),
+        recordActions: [
+            {
+                type: 'button',
+                key,
+                props: {
+                    label: 'Archive',
+                    retryable: true,
+                    action: { method: 'action', writing: true },
+                },
+            },
+        ],
+    }
+    const calls = []
+    const page = await schemaPage(
+        context,
+        [{ ...table, props: { ...table.props, records: [row] } }],
+        (request) => {
+            calls.push(request.method)
+            if (request.method === 'action')
+                return { result: null, outcome: 'unknown' }
+            if (request.method === 'actionResult')
+                return {
+                    result: {
+                        id: request.arguments.requestId,
+                        outcome: 'success',
+                    },
+                }
+            return {
+                result: {
+                    ...table.props,
+                    records: [record('9', 'Maple', 'open')],
+                },
+            }
+        },
+    )
+    await page.getByRole('button', { name: 'Archive for Oak (7)' }).click()
+    await expect(page.getByText('Maple')).toBeVisible()
+    expect(calls).toEqual(['action', 'actionResult', 'getRecords'])
+})
+
+test('a row action sends pending form edits and applies the returned sibling field and table together', async (context) => {
+    const key = 'settings.projects.recordActions-37.select'
+    const schema = [
+        {
+            type: 'text-input',
+            key: 'settings.name',
+            props: { name: 'name', label: 'Team name', type: 'text' },
+        },
+        {
+            ...table,
+            key: 'settings.projects',
+            props: {
+                ...table.props,
+                activeTab: 'available',
+                tabs: [
+                    { key: 'available', label: 'Available', hasBadge: true },
+                ],
+                hasRecordUrl: false,
+                records: [
+                    {
+                        ...record('7', 'Oak', 'open'),
+                        recordActions: [
+                            {
+                                type: 'button',
+                                key,
+                                props: {
+                                    label: 'Select',
+                                    action: { method: 'action', writing: true },
+                                },
+                            },
+                        ],
+                    },
+                ],
+            },
+        },
+    ]
+    const calls = []
+    const page = await schemaPage(
+        context,
+        [
+            {
+                type: 'form',
+                key: 'settings',
+                props: {
+                    state: { name: 'Team' },
+                    editBaseline: 'original',
+                    submitActionLabel: null,
+                },
+                schema,
+            },
+        ],
+        (request) => {
+            if (request.method === 'getTabBadges')
+                return { result: { available: calls.length ? '1' : '2' } }
+            calls.push(request)
+            const updated = structuredClone(schema)
+            updated[1].props.records = [record('8', 'Elm', 'open')]
+            return { result: null, state: { name: 'Chosen' }, schema: updated }
+        },
+    )
+    const available = page.getByRole('button', { name: /^Available/ })
+    await expect(available).toContainText('2')
+    const name = page.getByLabel('Team name')
+    await name.fill('Draft')
+    await page.getByRole('button', { name: 'Select for Oak (7)' }).click()
+    await expect(name).toHaveValue('Chosen')
+    await expect(page.getByText('Elm')).toBeVisible()
+    await expect(available).toContainText('1')
+    expect(calls).toMatchObject([
+        {
+            form: 'settings',
+            component: key,
+            method: 'action',
+            table: {
+                component: 'settings.projects',
+                key: '7',
+                tab: 'available',
+            },
+            state: { name: 'Draft' },
+            updated: ['name'],
+            old: { name: 'Team' },
+            editBaseline: 'original',
+        },
+    ])
+})
+
+test('only the focused row handles a shared shortcut and reports lost access without reloading', async (context) => {
+    const records = ['p1', 'p2'].map((key) => ({
+        ...record(key, 'Oak', 'open'),
+        recordAction: `projects.${key}.close`,
+        recordActions: [
+            {
+                type: 'button',
+                key: `projects.${key}.close`,
+                props: {
+                    label: 'Close',
+                    keyBindings: ['ctrl+shift+p'],
+                    action: { method: 'action', writing: true },
+                },
+            },
+        ],
+    }))
+    const page = await schemaPage(
+        context,
+        [{ ...table, props: { ...table.props, records, hasRecordUrl: false } }],
+        undefined,
+        (page) =>
+            page.addInitScript(() => {
+                window.exampleLocalization = {
+                    locale: 'ar',
+                    direction: 'rtl',
+                    translations: {
+                        'filament-tables::table.record_actions.label':
+                            'الإجراءات',
+                        'filament-tables::table.record_actions.for_title':
+                            'للسجل :title (:key)',
+                        'filament-tables::table.record_actions.unavailable':
+                            'السجل غير متاح',
+                    },
+                }
+            }),
+    )
+    const calls = []
+    await page.route('http://filament.test/', (route) => {
+        calls.push(route.request().postDataJSON())
+        return route.fulfill({ status: 404, json: {} })
+    })
+    await checkAccessibility(page)
+    await expect(
+        page.getByRole('columnheader', { name: 'الإجراءات' }),
+    ).toHaveCount(1)
+    await expect(
+        page.getByRole('button', { name: 'Close للسجل Oak (p2)' }),
+    ).toBeVisible()
+    await page.getByRole('button', { name: 'Close: Oak (p2)' }).focus()
+    await page.keyboard.press('Control+Shift+p')
+    await expect(page.getByText('السجل غير متاح').first()).toBeVisible()
+    expect(calls.map(({ component }) => component)).toEqual([
+        'projects.p2.close',
+    ])
+})
+
 test('simple pagination keeps the size selector and resets the page when it changes', async (context) => {
     const { total: _total, ...props } = table.props
     const requests = []
@@ -86,9 +471,13 @@ test('simple pagination keeps the size selector and resets the page when it chan
     const navigation = page.getByRole('navigation')
     const next = navigation.getByRole('button', { name: 'Next' })
     const pending = Promise.withResolvers()
-    await page.route('http://filament.test/', (route) => pending.resolve(route), {
-        times: 1,
-    })
+    await page.route(
+        'http://filament.test/',
+        (route) => pending.resolve(route),
+        {
+            times: 1,
+        },
+    )
     await next.press('Enter')
     const route = await pending.promise
     await expect(next).toBeDisabled()
@@ -354,6 +743,68 @@ test('list tabs drop only settings the destination list rejects', async (context
     })
 })
 
+test('embedded tables translate their own controls without changing records or siblings', async (context) => {
+    const props = { nodes: [table], url: '/_schemas/resources/projects' }
+    const localization = {
+        locale: 'ar_EG',
+        direction: 'rtl',
+        translations: {
+            'filament-tables::table.actions.open.label': 'فتح السجل',
+            'filament::components/pagination.actions.next.label': 'التالي',
+            'filament::components/pagination.overview':
+                '{1} عرض نتيجة واحدة|{2} عرض نتيجتين|[3,10] عرض :first إلى :last من :total نتائج|[11,*] عرض :first إلى :last من :total نتيجة',
+            'filament-tables::table.opening': 'جارٍ فتح السجل',
+            Oak: 'بلوط',
+        },
+    }
+    const page = await schemaPage(context, [
+        { type: 'embedded', key: 'first', props: { ...props, localization } },
+        { type: 'embedded', key: 'second', props },
+    ])
+    const arabic = page.locator('[lang="ar-EG"][dir="rtl"]')
+    await expect(arabic.getByRole('button', { name: 'التالي' })).toBeEnabled()
+    await expect(arabic).toContainText('عرض 1 إلى 1 من 3 نتائج')
+    await expect(page.getByRole('button', { name: 'Next' })).toHaveCount(1)
+    await expect(page.getByText('Showing 1 to 1 of 3 results')).toHaveCount(1)
+    await expect(page.getByRole('table')).toContainText(['Oak', 'Oak'])
+
+    const pending = Promise.withResolvers()
+    await page.route('**/_schemas/resources/projects', (route) =>
+        pending.resolve(route),
+    )
+    await arabic.getByRole('button', { name: 'فتح السجل: Oak' }).click()
+    const request = await pending.promise
+    await expect(
+        arabic.getByRole('status').filter({ hasText: 'جارٍ فتح السجل' }),
+    ).toBeAttached()
+    await request.fulfill({ json: { result: null } })
+})
+
+test('a fallback translation uses its own plural rules and keeps the requested language', async (context) => {
+    const key = 'filament::components/pagination.overview'
+    const page = await schemaPage(context, [
+        {
+            type: 'embedded',
+            key: 'projects',
+            props: {
+                nodes: [table],
+                url: '/_schemas/resources/projects',
+                localization: {
+                    locale: 'fr',
+                    direction: 'rtl',
+                    translations: {
+                        [key]: 'لا نتائج|نتيجة واحدة|نتيجتان|:COUNT نتائج|:COUNT نتيجة|:COUNT نتيجة',
+                    },
+                    pluralLocales: { [key]: 'ar' },
+                },
+            },
+        },
+    ])
+    await expect(page.locator('[lang="fr"][dir="rtl"]')).toContainText(
+        '3 نتائج',
+    )
+})
+
 test('two embedded tables with the same key and URL page independently', async (context) => {
     const props = { nodes: [table], url: '/_schemas/resources/projects' }
     const page = await schemaPage(context, [
@@ -454,7 +905,11 @@ test('a described status shows its label in the filter and sends only its value'
         },
     }
     props.filters[0].props.options = [
-        { value: 'sent', label: 'Shipped', description: 'On its way to the customer.' },
+        {
+            value: 'sent',
+            label: 'Shipped',
+            description: 'On its way to the customer.',
+        },
     ]
     const page = await schemaPage(context, [orders], (request) => {
         expect(request.arguments.filters).toEqual({ status: 'sent' })

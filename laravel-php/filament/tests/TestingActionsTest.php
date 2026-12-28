@@ -21,6 +21,17 @@ use PHPUnit\Framework\AssertionFailedError;
 
 use function Filament\Testing\page;
 
+it('asserts fallback notifications in the language of the rendered page', function (): void {
+    Panel::make('admin')->pages([Page::make('projects')->headerActions([
+        Action::make('archive')->action(static fn (Action $action) => $action->failure('')),
+    ])])->register();
+    app()->setLocale('ar');
+    $page = page($this, '/admin/projects');
+    app()->setLocale('en');
+
+    $page->callAction('archive')->assertNotified('فشل الإجراء.');
+});
+
 it('tests a dialog through the page as the current user, including validation and the reported outcome', function (array $case): void {
     $archived = [];
     Panel::make('admin')->pages([Page::make('projects')->headerActions([

@@ -226,7 +226,9 @@ impl<A> TextFilter<A> {
         let name = self.name();
         Ok(if let Some(options) = self.options(access)? {
             Select::new(name)
-                .placeholder("All")
+                .placeholder(Prop::translated(
+                    "filament-tables::table.filters.select.placeholder",
+                ))
                 .options(options.to_vec())
                 .into()
         } else {
