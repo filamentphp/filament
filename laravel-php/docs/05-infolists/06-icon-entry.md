@@ -103,20 +103,9 @@ IconEntry::make('is_paid')
 
 <DynamicSetting language="php" methods="trueColor() falseColor()" expressions="browser" />
 
-You may set the icon and color together with `true()` and `false()`. Each call resets any omitted setting to its default:
-
-```php
-use Filament\Heroicon;
-use Filament\Infolists\Components\IconEntry;
-
-IconEntry::make('is_paid')
-    ->true(Heroicon::CheckBadge, 'info')
-    ->false(Heroicon::Clock, 'warning');
-```
-
 ## Listing multiple values
 
-An array or collection of values displays one icon per nonblank item. Icons wrap by default. Use `wrap(false)` to keep them on one line or `listWithLineBreaks()` to put each on its own line:
+A list or collection of values displays one icon per nonblank item. Icons wrap by default. Use `wrap(false)` to keep them on one line or `listWithLineBreaks()` to put each on its own line:
 
 ```php
 use Filament\Infolists\Components\IconEntry;
