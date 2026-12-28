@@ -107,7 +107,7 @@ use Opis\JsonSchema\Validator;
 class ConformanceTimelineSource implements TimelineSource
 {
     public function __construct(
-        private string $key,
+        private readonly string $key,
     ) {}
 
     public function getKey(): string

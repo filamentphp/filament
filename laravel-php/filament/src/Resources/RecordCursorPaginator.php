@@ -19,7 +19,7 @@ class RecordCursorPaginator extends CursorPaginator
      */
     public function __construct(
         array $items,
-        private ListSelection $selection,
+        private readonly ListSelection $selection,
         ?Cursor $cursor,
         private array $positions,
     ) {

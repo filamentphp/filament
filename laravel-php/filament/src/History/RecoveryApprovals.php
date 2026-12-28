@@ -24,9 +24,9 @@ class RecoveryApprovals extends Approvals
      */
     public function __construct(
         Resource $resource,
-        private Action $action,
-        private array $retained,
-        private ?array $current,
+        private readonly Action $action,
+        private readonly array $retained,
+        private readonly ?array $current,
     ) {
         parent::__construct($resource);
     }

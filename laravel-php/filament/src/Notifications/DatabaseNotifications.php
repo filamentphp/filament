@@ -23,11 +23,11 @@ use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 /** @internal */
 class DatabaseNotifications
 {
-    private string $recipient;
+    private readonly string $recipient;
 
-    private string $scope;
+    private readonly string $scope;
 
-    public function __construct(private Context $context, private Model&Authenticatable $user)
+    public function __construct(private readonly Context $context, private readonly Model&Authenticatable $user)
     {
         $this->recipient = self::identity($user);
         $tenant = $context->request->attributes->get('filament.tenant');

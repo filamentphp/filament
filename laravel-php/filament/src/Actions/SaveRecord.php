@@ -24,9 +24,9 @@ class SaveRecord
 
     /** @param array<string, true> $submitted */
     public function __construct(
-        private FormState $source,
-        private Tree $tree,
-        private array $submitted,
+        private readonly FormState $source,
+        private readonly Tree $tree,
+        private readonly array $submitted,
     ) {}
 
     /** @param array<string, mixed> $data */
