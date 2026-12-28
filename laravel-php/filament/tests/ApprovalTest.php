@@ -90,7 +90,7 @@ class Refund
 
 class HaltExport
 {
-    public function __invoke(Action $action): void
+    public function __invoke(Action $action): never
     {
         $action->halt(false);
     }
@@ -98,7 +98,7 @@ class HaltExport
 
 class RefuseExport
 {
-    public function __invoke(): void
+    public function __invoke(): never
     {
         abort(403);
     }

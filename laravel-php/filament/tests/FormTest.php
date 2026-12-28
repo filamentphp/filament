@@ -1390,7 +1390,7 @@ it('bubbles writing methods only when they change state without dropping pending
 
 it('accepts native validation errors from the submit handler without swallowing other exceptions', function (): void {
     Panel::make('admin')->pages([Page::make('settings')->content([
-        Form::make('profile')->schema([TextInput::make('name')])->submitUsing(static function (Context $context, array $data): void {
+        Form::make('profile')->schema([TextInput::make('name')])->submitUsing(static function (Context $context, array $data): never {
             if ($data['name'] === 'conflict') {
                 abort(409);
             }

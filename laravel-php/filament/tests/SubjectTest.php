@@ -250,7 +250,7 @@ it('fills a newly visible manual field on refresh and checks later changes on sa
                 TextInput::make('title'),
                 Section::make('Details')->schema(static fn (Get $get): array => $get('title') === 'Published' ? [TextInput::make('summary')] : []),
             ])
-            ->submitUsing(static function (): void {
+            ->submitUsing(static function (): never {
                 throw new LogicException('The conflict must be resolved before saving.');
             }),
     ])])->register();

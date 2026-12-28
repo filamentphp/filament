@@ -1136,7 +1136,7 @@ class ConformanceFixture
                 }),
                 Form::make('order')->schema([
                     TextInput::make('email'),
-                    Action::make('check')->action(static function (): void {
+                    Action::make('check')->action(static function (): never {
                         throw ValidationException::withMessages([
                             'email' => 'Choose a recipient.',
                             'delivery' => 'Check delivery.',
@@ -2082,7 +2082,7 @@ class ConformanceFixture
             Checkbox::make('consent')->accepted()->same('strict')->accepted($strict)->inline($strict),
             Checkbox::make('locked')->default(Expression::value(true)->isTrue())->disabled()
                 ->inlineLabel(static fn (): bool => true)
-                ->inline(static fn (): bool => throw new LogicException('An inline label overrides the checkbox layout.')),
+                ->inline(static fn (): never => throw new LogicException('An inline label overrides the checkbox layout.')),
             Repeater::make('members')->defaultItems(0)->schema([
                 Checkbox::make('lead')->fixIndistinctState(false)->declined(Expression::state('active')->is(false))->fixIndistinctState()
                     ->afterStateUpdated(static function (Context $context): void {
@@ -2983,7 +2983,7 @@ class ConformanceFixture
                 Repeater::make('emails')->defaultItems(0)->simple(TextInput::make('contact.email')),
                 Repeater::make('rows')->defaultItems(0)->simple(Repeater::make('meta.cells')->defaultItems(0)->simple(TextInput::make('value.cell'))),
                 Repeater::make('contacts')->defaultItems(0)->simple(TextInput::make('obsolete'))->schema(static fn (): array => [TextInput::make('email')]),
-                Repeater::make('tags')->defaultItems(0)->schema(static fn (): array => throw new RuntimeException('The replaced schema callback ran.'))->simple(TextInput::make('tag')),
+                Repeater::make('tags')->defaultItems(0)->schema(static fn (): never => throw new RuntimeException('The replaced schema callback ran.'))->simple(TextInput::make('tag')),
             ])->fillUsing(static fn (): array => [
                 'emails' => ['first@example.com', 'second@example.com'],
                 'rows' => [['north', 'east'], ['south']],

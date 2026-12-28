@@ -383,9 +383,9 @@ it('supplies table bindings and defaults to the list once without evaluating pre
         }
     };
     $table = Table::make()->columns([
-        TextColumn::make('name')->sortable()->formatStateUsing(static fn () => throw new LogicException),
-        TextColumn::make('status')->label(static fn () => throw new LogicException),
-        TextColumn::make('budget')->state(static fn () => throw new LogicException),
+        TextColumn::make('name')->sortable()->formatStateUsing(static fn (): never => throw new LogicException),
+        TextColumn::make('status')->label(static fn (): never => throw new LogicException),
+        TextColumn::make('budget')->state(static fn (): never => throw new LogicException),
     ]);
     $projects->table($table)->lists(['active' => RecordList::make()
         ->modifyQueryUsing(static fn (Builder $query) => $query->where('active', true))
@@ -421,7 +421,7 @@ it('keeps explicit resource attributes authoritative and details out of table pr
 
 it('narrows API reads by target before loading options and falls back only for an excluded valid default', function (): void {
     $projects = Resource::make(Project::class)->attributes([Attribute::make('name'), Attribute::make('budget')->sortable()])->list(RecordList::make()
-        ->filters([SelectFilter::make('cost')->attribute('budget')->options(static fn () => throw new LogicException)])
+        ->filters([SelectFilter::make('cost')->attribute('budget')->options(static fn (): never => throw new LogicException)])
         ->defaultSort('budget', 'desc'));
 
     $api = Api::make()->only(['name']);
@@ -1292,7 +1292,7 @@ it('uses the keys of enum and collection options without resolving unused option
     expect($projects->paginate(filters: ['status' => 'closed'])->pluck('key')->all())->toBe([4])
         ->and(static fn () => $projects->paginate(filters: ['status' => 'open']))->toThrow(InvalidArgumentException::class);
 
-    $filter->options(static fn () => throw new LogicException('Unused options'));
+    $filter->options(static fn (): never => throw new LogicException('Unused options'));
     expect($projects->paginate()->total())->toBe(7);
 });
 
@@ -1322,7 +1322,7 @@ it('resolves inherited pagination, sort and option settings once for the current
         ->lists([
             'summary' => RecordList::make()->defaultPaginationPageOption(1)->defaultPaginationPageOption(null),
             'alphabetical' => RecordList::make()
-                ->defaultSort('budget', static fn () => throw new LogicException('Replaced sort'))
+                ->defaultSort('budget', static fn (): never => throw new LogicException('Replaced sort'))
                 ->defaultSort('name'),
             'fixed' => RecordList::make()->defaultPaginationPageOption(1)->paginated([1]),
             'invalid' => RecordList::make()->paginated([5]),
@@ -1364,7 +1364,7 @@ it('restricts selection before querying and replaces earlier list settings', fun
         ->defaultSort('name', 'desc')
         ->only(['name']);
     $projects = Resource::make(Project::class)
-        ->attributes([Attribute::make('name')->sortable(static fn () => throw new LogicException('Excluded sort evaluated.')), Attribute::make('budget')->sortable()])
+        ->attributes([Attribute::make('name')->sortable(static fn (): never => throw new LogicException('Excluded sort evaluated.')), Attribute::make('budget')->sortable()])
         ->list($list);
 
     DB::enableQueryLog();

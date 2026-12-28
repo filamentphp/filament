@@ -427,7 +427,7 @@ it('saves the parent before its relationships and rolls both back on failure', f
 
             return $record;
         })
-        ->after(static function (Project $record): void {
+        ->after(static function (Project $record): never {
             expect($record->brief()->sole()->summary)->toBe('Updated');
 
             throw new ActionFailed('Unable to update project.');

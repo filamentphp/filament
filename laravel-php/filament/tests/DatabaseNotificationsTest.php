@@ -208,7 +208,7 @@ it('rebuilds a nested source for the recipient and excludes revoked references f
     }
 
     foreach ([400, 422, 503] as $status) {
-        $source->hidden(static fn () => abort($status));
+        $source->hidden(static fn (): never => abort($status));
         $response = $call('getNotifications');
 
         if ($status === 503) {

@@ -289,7 +289,7 @@ function registerProjectApis(): void
                 ->lists(['active'])
                 ->modifyListUsing('active', static fn (RecordList $list) => $list->only(['name'])->paginated([2, 3])
                     ->paginationMode(static fn (GenericUser $user) => $user->role === 'manager' ? PaginationMode::Default : PaginationMode::Cursor))
-                ->modifyListUsing('summary', static fn () => throw new LogicException)),
+                ->modifyListUsing('summary', static fn (): never => throw new LogicException)),
     ]);
     $resource->api(false);
     $office->register();
@@ -1148,7 +1148,7 @@ it('distinguishes a policy status and callback failures from invalid selections'
     Panel::make('staff')->resources([$resource])->register();
     $this->actingAs(new GenericUser(['id' => 1]));
     $this->get('/api/staff/api-projects')->assertStatus(409)->assertJsonPath('errors.0.detail', 'Unavailable.');
-    $resource->authorizeResourceUsing(static fn () => throw new InvalidArgumentException('Invalid sort.'));
+    $resource->authorizeResourceUsing(static fn (): never => throw new InvalidArgumentException('Invalid sort.'));
     $this->get('/api/staff/api-projects')->assertServerError()->assertExactJson(['errors' => [[
         'status' => '500', 'title' => 'Internal Server Error',
     ]]]);
