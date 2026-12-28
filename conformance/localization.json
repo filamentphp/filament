@@ -4,6 +4,8 @@
         "direction": "rtl",
         "dashboard": "لوحة التحكم",
         "translations": {
+            "filament-infolists::components.entries.icon.false": "لا",
+            "filament-infolists::components.entries.icon.true": "نعم",
             "filament-tables::table.actions.filter.label": "عوامل التصفية",
             "filament::components/pagination.actions.previous.label": "السابق"
         }

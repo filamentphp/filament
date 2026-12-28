@@ -1,6 +1,7 @@
 import type { IconEntryProps } from '../../core/contract'
 import { hasIcon } from '../icon'
 import { SchemaIcon } from '../schema-icon'
+import { useTranslations } from '../translations'
 import {
     EntryLayout,
     EntryPlaceholder,
@@ -10,6 +11,7 @@ import {
 } from './entry'
 
 export function IconEntry(props: EntryComponentProps & IconEntryProps) {
+    const t = useTranslations()
     const {
         items,
         state,
@@ -58,7 +60,12 @@ export function IconEntry(props: EntryComponentProps & IconEntryProps) {
         if (state === null || !hasIcon(icon)) return null
 
         const name =
-            tooltip?.trim() || (boolean ? (yes ? 'Yes' : 'No') : String(state))
+            tooltip?.trim() ||
+            (boolean
+                ? yes
+                    ? t('filament-infolists::components.entries.icon.true')
+                    : t('filament-infolists::components.entries.icon.false')
+                : String(state))
         const linked = isSafeUrl(item.url) || !!slots?.action
         const graphic = (
             <SchemaIcon

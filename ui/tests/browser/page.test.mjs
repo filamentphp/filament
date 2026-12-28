@@ -90,6 +90,10 @@ async function renderPage(
                               locale: 'ar_EG',
                               direction: 'rtl',
                               translations: {
+                                  'filament-infolists::components.entries.icon.false':
+                                      'لا',
+                                  'filament-infolists::components.entries.icon.true':
+                                      'مؤكد',
                                   'filament-panels::layout.skip_to_content.label':
                                       'تخط إلى المحتوى',
                               },
@@ -386,17 +390,35 @@ test('mobile navigation traps focus, restores it on dismissal and closes after a
 })
 
 test('a preserved visit and Back update the panel language, direction and browser labels together', async (context) => {
-    const { page } = await renderPage(context)
+    const { page } = await renderPage(context, [
+        {
+            type: 'icon-entry',
+            props: {
+                label: 'Checks',
+                items: [
+                    { state: true, boolean: true },
+                    { state: false, boolean: true },
+                    { state: true, boolean: true, tooltip: 'Paid' },
+                ],
+            },
+        },
+    ])
     const root = page.locator('html')
+    const icons = page.getByRole('group', { name: 'Checks' }).getByRole('img')
     await expect(page.getByText('Skip to content')).toBeAttached()
     await page.evaluate(() => window.visit('/edit?ar'))
     await expect(root).toHaveAttribute('lang', 'ar-EG')
     await expect(root).toHaveAttribute('dir', 'rtl')
     await expect(page.getByText('تخط إلى المحتوى')).toBeAttached()
+    await expect(icons.nth(0)).toHaveAccessibleName('مؤكد')
+    await expect(icons.nth(1)).toHaveAccessibleName('لا')
+    await expect(icons.nth(2)).toHaveAccessibleName('Paid')
     await page.goBack()
     await expect(root).toHaveAttribute('lang', 'en')
     await expect(root).toHaveAttribute('dir', 'ltr')
     await expect(page.getByText('Skip to content')).toBeAttached()
+    await expect(icons.nth(0)).toHaveAccessibleName('Yes')
+    await expect(icons.nth(1)).toHaveAccessibleName('No')
 })
 
 test('Inertia Back rechecks collaboration access before showing cached previews and counts', async (context) => {

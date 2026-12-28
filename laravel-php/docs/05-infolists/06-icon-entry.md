@@ -18,7 +18,7 @@ IconEntry::make('status')
     });
 ```
 
-Screen readers use the icon's `tooltip()` if you set one, otherwise they read “Yes” or “No” for a boolean, the enum label or the value itself.
+Screen readers use the icon's `tooltip()` if you set one. Otherwise, they read the localized “Yes” or “No” for a boolean, the enum label or the value itself.
 
 <DynamicSetting language="php" methods="icon()" expressions="browser" />
 
