@@ -199,15 +199,8 @@ func runResourceAction(ctx context.Context, registered registeredAction, key any
 	completed, err := runActionTransaction(ctx, func(ctx context.Context) (bool, error) {
 		here := newContext(ctx, nil)
 		here.actionFeedback = &actionOutcome{}
-		if err := template.resourceAction.prepare(here, key, identifier); err != nil {
+		if err := template.resourceAction.prepareRun(here, key, identifier, approved); err != nil {
 			return false, err
-		}
-		if approved != nil {
-			approvedContext, err := approved.authorize(here.Context, here.subjectInstance(), nil)
-			if err != nil {
-				return false, err
-			}
-			here.Context = approvedContext
 		}
 		_, err := template.process(here, registered.method, nil)
 		reported = here.actionFeedback.outcome
@@ -221,6 +214,26 @@ func runResourceAction(ctx context.Context, registered registeredAction, key any
 	}
 
 	return completed, err
+}
+
+func (a *resourceAction) prepareRun(ctx *Context, key any, identifier *string, approved *approvedRun) error {
+	if approved == nil {
+		return a.prepare(ctx, key, identifier)
+	}
+
+	// Database rows may still read the context used to lock the record after prepare returns.
+	preparing := *ctx
+	if err := a.prepare(&preparing, key, identifier); err != nil {
+		return err
+	}
+	approvedContext, err := approved.authorize(preparing.Context, preparing.subjectInstance(), nil)
+	if err != nil {
+		return err
+	}
+	ctx.subject = preparing.subject
+	ctx.Context = approvedContext
+
+	return nil
 }
 
 func (a *Action) registerResourceAction(source ActionSource) registeredAction {
@@ -240,17 +253,17 @@ func (r *Resource[T]) bindResourceAction(template *Action, policy func(context.C
 		// Every path to the built-in operation or Using passes through this check.
 		call := handler.call
 		handler.call = func(ctx *Context, arguments map[string]any) (any, error) {
-			// Derive from the embedded context, which the attributed one then replaces.
 			attributed, end, err := checkApprovedRun(ctx.Context, template)
 			if err != nil {
 				return nil, err
 			}
 			defer end()
-			previous := ctx.Context
-			ctx.Context = attributed
-			defer func() { ctx.Context = previous }()
+			here := *ctx
+			here.Context = attributed
+			result, err := call(&here, arguments)
+			ctx.actionReplacement = here.actionReplacement
 
-			return call(ctx, arguments)
+			return result, err
 		}
 	}
 	registered := registeredAction{template: template, owner: r, method: handler, approvals: r.resourceApprovalMethods(template, handler)}
@@ -435,14 +448,9 @@ func (r *Resource[T]) resourceApprovalMethods(template *Action, handler Method) 
 			if approved.snapshot.Target != nil {
 				key = *approved.snapshot.Target
 			}
-			if err := template.resourceAction.prepare(ctx, key, approved.snapshot.ReadIdentifier); err != nil {
+			if err := template.resourceAction.prepareRun(ctx, key, approved.snapshot.ReadIdentifier, approved); err != nil {
 				return Method{}, err
 			}
-			approvedContext, err := approved.authorize(ctx.Context, ctx.subjectInstance(), nil)
-			if err != nil {
-				return Method{}, err
-			}
-			ctx.Context = approvedContext
 
 			return handler, nil
 		},
