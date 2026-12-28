@@ -2074,6 +2074,10 @@ impl Action {
             };
             return Ok(());
         }
+        self.configure_direct_operation()
+    }
+
+    fn configure_direct_operation(&mut self) -> Result<(), &'static str> {
         if self
             .requires_confirmation
             .as_ref()
