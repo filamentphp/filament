@@ -269,6 +269,10 @@
     }
 }
 
+.fi-ta-editable {
+    @apply relative z-1 w-fit;
+}
+
 .fi-ta-text-has-badges {
     @apply flex flex-wrap items-center gap-1.5;
 }

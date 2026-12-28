@@ -37,6 +37,16 @@ return [
             'unknown' => 'Unknown',
         ],
     ],
+    'columns' => [
+        'editable' => [
+            'failure' => 'Could not confirm the save. Refresh the page to check the result before making more changes.',
+            'label' => ':column :record',
+            'saved' => 'Saved',
+            'saved_for' => ':label: Saved',
+            'saving' => 'Saving…',
+            'unavailable' => 'This record has changed or is no longer available. Refresh the page to continue.',
+        ],
+    ],
     'default_model_label' => 'record',
     'default_plural_model_label' => 'records',
     'empty' => [

@@ -1,0 +1,351 @@
+package filament
+
+import (
+	"errors"
+	"maps"
+	"slices"
+	"strings"
+
+	"go.laravel.com/auth"
+	"go.laravel.com/validation"
+)
+
+type editableColumn interface {
+	Column
+	canRead(ctx *Context, record Record) (bool, error)
+	editableProps(ctx *Context, editor *tableEditor, props map[string]any) error
+	updateState(ctx *Context, editor *tableEditor, current, input any) error
+}
+
+// EditableColumnBase uses a form field to display, validate and submit one cell.
+// State is the type the field submits after validation.
+type EditableColumnBase[Self, State any] struct {
+	ColumnBase[Self]
+	field                 Field
+	disabled              Prop[bool]
+	authorize             func(*Context) error
+	tooltip               *Prop[string]
+	before, update, after func(*Context, State) error
+}
+
+// NewEditableColumnBase binds the cell to the named attribute. A dotted name
+// is a relationship, not a form state path.
+func NewEditableColumnBase[State, Self any, F Field](self Self, kind, name string, makeField func(string) F) EditableColumnBase[Self, State] {
+	base := NewColumnBase(self, kind, name)
+	if strings.Contains(name, ".") {
+		name = "value"
+	}
+	field := makeField(name)
+	field.base().label = base.settings.label
+
+	return EditableColumnBase[Self, State]{ColumnBase: base, field: field}
+}
+
+// Label changes both the column heading and the default validation label.
+func (c *EditableColumnBase[Self, State]) Label[V textSetting](label V) Self {
+	c.ColumnBase.Label(label)
+	c.field.base().label = c.settings.label
+
+	return c.self
+}
+
+// Disabled prevents editing even when the caller has permission.
+func (c *EditableColumnBase[Self, State]) Disabled[V flagSetting](condition V) Self {
+	c.disabled = NewProp[bool](condition)
+
+	return c.self
+}
+
+// Authorize adds a decision to the resource and attribute checks. Return an
+// auth.Denial to disable editing, or another error to fail the request.
+func (c *EditableColumnBase[Self, State]) Authorize[V bool | func(*Context) error | func(*Context) (bool, error)](decision V) Self {
+	switch value := any(decision).(type) {
+	case bool:
+		c.authorize = func(*Context) error { return auth.Allow(value) }
+	case func(*Context) error:
+		if value == nil {
+			panic("filament: use WithoutAuthorize to remove the column authorization")
+		}
+		c.authorize = value
+	case func(*Context) (bool, error):
+		allowed := NewProp[bool](value)
+		c.authorize = func(ctx *Context) error {
+			ok, err := allowed.Resolve(ctx)
+			if err != nil {
+				return err
+			}
+
+			return auth.Allow(ok)
+		}
+	}
+
+	return c.self
+}
+
+// WithoutAuthorize removes only the column's own authorization check.
+func (c *EditableColumnBase[Self, State]) WithoutAuthorize() Self {
+	c.authorize = nil
+
+	return c.self
+}
+
+// Rules adds rules to the field's checks and any rules from its attribute.
+func (c *EditableColumnBase[Self, State]) Rules[V []validation.Rule | func(*Context) ([]validation.Rule, error)](rules V) Self {
+	setting := NewProp[[]validation.Rule](rules)
+	if fixedRules, ok := setting.Value(); ok {
+		setting = fixed(slices.Clone(fixedRules))
+	}
+	field := c.field.base()
+	field.rules = append(field.rules, setting)
+
+	return c.self
+}
+
+// ValidationAttribute changes the name used in validation messages.
+func (c *EditableColumnBase[Self, State]) ValidationAttribute[V textSetting](label V) Self {
+	c.field.base().attributeName = NewProp[string](label)
+
+	return c.self
+}
+
+// WithoutValidationAttribute restores the column label in validation messages.
+func (c *EditableColumnBase[Self, State]) WithoutValidationAttribute() Self {
+	return c.ValidationAttribute("")
+}
+
+// ValidationMessages replaces the field's messages by Laravel rule name.
+func (c *EditableColumnBase[Self, State]) ValidationMessages[V map[string]string | func(*Context) (map[string]string, error) | Expression[map[string]string]](messages V) Self {
+	setting := NewProp[map[string]string](messages)
+	if fixedMessages, ok := setting.Value(); ok {
+		setting = fixed(maps.Clone(fixedMessages))
+	}
+	c.field.base().messages = setting
+
+	return c.self
+}
+
+// Tooltip sets the hint shown on the input.
+func (c *EditableColumnBase[Self, State]) Tooltip[V string | func(*Context) (string, error)](tooltip V) Self {
+	c.tooltip = new(NewProp[string](tooltip))
+
+	return c.self
+}
+
+// WithoutTooltip removes the input hint.
+func (c *EditableColumnBase[Self, State]) WithoutTooltip() Self {
+	c.tooltip = nil
+
+	return c.self
+}
+
+// ExtraAttributes replaces the attributes on the control's outer element.
+func (c *EditableColumnBase[Self, State]) ExtraAttributes[V map[string]string | func(*Context) (map[string]string, error)](attributes V) Self {
+	c.field.base().extraAttributes = []Prop[map[string]string]{attributeSetting(attributes)}
+
+	return c.self
+}
+
+// MergeExtraAttributes adds attributes to the outer element, joining classes.
+func (c *EditableColumnBase[Self, State]) MergeExtraAttributes[V map[string]string | func(*Context) (map[string]string, error)](attributes V) Self {
+	field := c.field.base()
+	field.extraAttributes = append(field.extraAttributes, attributeSetting(attributes))
+
+	return c.self
+}
+
+// ExtraInputAttributes replaces the attributes on the input.
+func (c *EditableColumnBase[Self, State]) ExtraInputAttributes[V map[string]string | func(*Context) (map[string]string, error)](attributes V) Self {
+	c.field.base().extraInput = []Prop[map[string]string]{attributeSetting(attributes)}
+
+	return c.self
+}
+
+// MergeExtraInputAttributes adds attributes to the input, joining classes.
+func (c *EditableColumnBase[Self, State]) MergeExtraInputAttributes[V map[string]string | func(*Context) (map[string]string, error)](attributes V) Self {
+	field := c.field.base()
+	field.extraInput = append(field.extraInput, attributeSetting(attributes))
+
+	return c.self
+}
+
+// BeforeStateUpdated runs after validation and before saving.
+func (c *EditableColumnBase[Self, State]) BeforeStateUpdated(callback func(ctx *Context, state State) error) Self {
+	if callback == nil {
+		panic("filament: use WithoutBeforeStateUpdated to remove the callback")
+	}
+	c.before = callback
+
+	return c.self
+}
+
+// WithoutBeforeStateUpdated removes the before hook.
+func (c *EditableColumnBase[Self, State]) WithoutBeforeStateUpdated() Self {
+	c.before = nil
+
+	return c.self
+}
+
+// UpdateStateUsing replaces the default write to a single model attribute.
+func (c *EditableColumnBase[Self, State]) UpdateStateUsing(callback func(ctx *Context, state State) error) Self {
+	if callback == nil {
+		panic("filament: use WithoutUpdateStateUsing to remove the callback")
+	}
+	c.update = callback
+
+	return c.self
+}
+
+// WithoutUpdateStateUsing restores the default write for bound model attributes.
+func (c *EditableColumnBase[Self, State]) WithoutUpdateStateUsing() Self {
+	c.update = nil
+
+	return c.self
+}
+
+// AfterStateUpdated runs only after a successful save.
+func (c *EditableColumnBase[Self, State]) AfterStateUpdated(callback func(ctx *Context, state State) error) Self {
+	if callback == nil {
+		panic("filament: use WithoutAfterStateUpdated to remove the callback")
+	}
+	c.after = callback
+
+	return c.self
+}
+
+// WithoutAfterStateUpdated removes the after hook.
+func (c *EditableColumnBase[Self, State]) WithoutAfterStateUpdated() Self {
+	c.after = nil
+
+	return c.self
+}
+
+func (c *EditableColumnBase[Self, State]) fromAttribute(attributeCase HasAttribute, attribute *Attribute) {
+	c.ColumnBase.fromAttribute(attributeCase, attribute)
+	c.field.base().fromAttribute(attributeCase, attribute)
+}
+
+func (c *EditableColumnBase[Self, State]) canRead(ctx *Context, record Record) (bool, error) {
+	if _, present := record.Attributes[c.settings.name]; !present && c.settings.bound() {
+		return false, nil
+	}
+	denial, err := componentAttributeDenial(ctx, c.AttributeCase(), false)
+
+	return denial == nil, err
+}
+
+func (c *EditableColumnBase[Self, State]) editContext(ctx *Context, current any) (*Context, error) {
+	state, err := c.field.BrowserState(ctx.Clone(), current)
+	if err != nil {
+		return nil, err
+	}
+	here := *ctx
+	here.where.columnState = state
+
+	return &here, nil
+}
+
+func (c *EditableColumnBase[Self, State]) authorizeUpdate(ctx *Context, editor *tableEditor) error {
+	if c.update == nil && (editor == nil || !c.settings.bound() || c.settings.name == editor.key || ctx.subject.explicitConnection) {
+		return auth.Allow(false)
+	}
+	disabled, err := c.disabled.Resolve(ctx)
+	if err != nil {
+		return err
+	}
+	if disabled {
+		return auth.Allow(false)
+	}
+	if c.authorize != nil {
+		if err := c.authorize(ctx.Clone()); err != nil {
+			return err
+		}
+	}
+	denial, err := componentAttributeDenial(ctx, c.AttributeCase(), true)
+	if err != nil {
+		return err
+	}
+
+	return denial
+}
+
+func (c *EditableColumnBase[Self, State]) editableProps(ctx *Context, editor *tableEditor, props map[string]any) error {
+	current, err := c.editContext(ctx, props["state"])
+	if err != nil {
+		return err
+	}
+	state := current.where.columnState
+	props["state"] = state
+	allowed, err := resourceAllowed(c.authorizeUpdate(current, editor))
+	if err != nil {
+		return err
+	}
+	props["disabled"] = !allowed
+	field := c.field.base()
+	here := at(ctx, where{columnState: state}, NewFormState(map[string]any{field.name: state}))
+	if c.tooltip != nil {
+		tooltip, err := c.tooltip.Resolve(here)
+		if err != nil {
+			return err
+		}
+		props["tooltip"] = tooltip
+	}
+	if attributes, err := resolveAttributes(here, field.extraInput); err != nil {
+		return err
+	} else if attributes != nil {
+		props["extraInputAttributes"] = attributes
+	}
+	if attributes, err := resolveAttributes(here, field.extraAttributes); err != nil {
+		return err
+	} else if attributes != nil {
+		props["extraAttributes"] = attributes
+	}
+
+	return nil
+}
+
+func (c *EditableColumnBase[Self, State]) updateState(ctx *Context, editor *tableEditor, current, input any) error {
+	here, err := c.editContext(ctx, current)
+	if err != nil {
+		return err
+	}
+	if err := c.authorizeUpdate(here, editor); err != nil {
+		return err
+	}
+	name := c.field.base().name
+	subject := &Subject{subjectType: ctx.SubjectType(), resolverType: ctx.SubjectType(), resolve: func(*Context) (any, error) {
+		return ctx.subjectInstance(), nil
+	}}
+	form := NewForm("cell").Subject(subject).Schema([]Component{c.field}).SubmitDirectly(true)
+	form.submitUsing = func(writing *Context) (any, error) {
+		value, present := getPath(writing.State, name)
+		if !present {
+			return nil, auth.Allow(false)
+		}
+		state, ok := value.(State)
+		if !ok {
+			return nil, errors.New("filament: the field's submitted value does not match its editable column's state type")
+		}
+		writing.where.columnState = state
+		if c.before != nil {
+			if err := c.before(writing, state); err != nil {
+				return nil, err
+			}
+		}
+		var err error
+		if c.update != nil {
+			err = c.update(writing, state)
+		} else {
+			err = editor.save(writing, c.field)
+		}
+		if err != nil || c.after == nil {
+			return nil, err
+		}
+		if err := c.after(writing, state); err != nil {
+			return nil, unconfirmedColumnSave(ctx, c.settings.name, err)
+		}
+
+		return nil, nil
+	}
+
+	return form.submitOnce(filterContext(ctx), "cell", map[string]any{name: input})
+}

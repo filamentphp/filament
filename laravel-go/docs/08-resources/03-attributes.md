@@ -234,7 +234,9 @@ Components built with a `…FromAttribute()` constructor apply these decisions. 
 
 A field the caller may not view isn't sent to the browser. A field they may not update is disabled, and a request that changes it anyway fails with the denial's message as the field's error. An entry the caller may not view isn't sent either.
 
-A table column leaves out the value of each record the caller may not view. A table that loads its records with `Records()` has no model to check, so only the decision without a record applies to it. When the decision denies access without a record, the table leaves out the column and its sorting, and lists leave out filters built from the attribute.
+A table column leaves out the value of each record the caller may not view. When the decision denies access without a record, the table leaves out the column and its sorting, and lists leave out filters built from the attribute.
+
+A [checkbox column](../tables/checkbox-column) also checks update access before enabling the checkbox and again before saving. With `Records()`, its view and update checks can read the row with `ctx.Subject[filament.Record]()`. Read-only columns check access without a record for this source.
 
 The [resource API](api) checks each declared case without a record before offering search, sorting and filtering or describing it in OpenAPI. It checks the decision again for each record before returning its value. [Data sources](data-sources) also check the cases they return for each record.
 

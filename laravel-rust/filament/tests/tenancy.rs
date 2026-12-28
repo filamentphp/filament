@@ -24,7 +24,7 @@ use filament::resources::filters::{Filter, QueryBuilder, SelectFilter};
 use filament::resources::pages::{CreateRecord, ListRecords, ListTab};
 use filament::resources::{Attribute, Record, RecordList, Resource};
 use filament::schemas::{Method, Section, Text, Timeline};
-use filament::tables::{PaginationMode, Table, TextColumn};
+use filament::tables::{CheckboxColumn, PaginationMode, Table, TextColumn};
 use filament::testing::{acting_as, page};
 use filament::{Context, HasTenants, History, Page, Panel, Realtime, Schema, Subject, Upload};
 use laravel::auth::Access;
@@ -3446,6 +3446,83 @@ async fn record_actions_recover_a_shared_handlers_receipt_only_for_its_original_
     invoke(7, "north", "projects", "11", "actionResult")
         .await
         .assert_forbidden();
+    Ok(())
+}
+
+#[laravel::test]
+async fn checkbox_columns_check_panel_ownership_even_for_custom_saves_on_shared_reads()
+-> laravel::Result<()> {
+    let catalogue = || {
+        Resource::<_, User>::new(Project::query)
+            .slug("catalogue")
+            .scope_to_tenant(false)
+            .table(|table| {
+                table.columns([CheckboxColumn::new("archived")
+                    .state(|context: Context, _| async move {
+                        Ok(json!(
+                            context.subject::<Project>()?.or_abort(404)?.name == "Archived"
+                        ))
+                    })
+                    .update_state_using(|context, state| async move {
+                        let mut project = (*context.subject::<Project>()?.or_abort(404)?).clone();
+                        project
+                            .update()
+                            .name(if state { "Archived" } else { "Launch" })
+                            .await?;
+                        Ok(())
+                    })])
+            })
+    };
+    let shared = catalogue();
+    let control = catalogue();
+    let app = app([
+        panel()
+            .pages([Page::new("projects").content([shared.get_table()])])
+            .resources([Resource::<_, User>::new(Project::query), shared]),
+        Panel::new("shared")
+            .can_access_panel::<User>(true)
+            .tenant::<Organization>()
+            .pages([Page::new("projects").content([control.get_table()])])
+            .resources([control]),
+    ]);
+    app.scope(seed_projects).await?;
+    for (path, disabled) in [
+        ("/app/north/projects", true),
+        ("/app/south/projects", false),
+        ("/shared/1/projects", false),
+    ] {
+        let url = methods_url(&app, path).await;
+        let call = |method, arguments| {
+            app.post(&url).acting_as(&member()).json(common::call(
+                "catalogue",
+                method,
+                arguments,
+                json!({}),
+            ))
+        };
+        let records = call("getRecords", json!({})).await.assert_ok().json();
+        let row = records["result"]["records"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["key"] == "12")
+            .unwrap();
+        let props = &row["cells"][0]["props"];
+        assert_eq!(props["disabled"], disabled, "{path}");
+        let input = !props["state"].as_bool().unwrap();
+        let response = call(
+            "updateTableColumnState",
+            json!({"key":"12", "column":"archived", "input":input}),
+        )
+        .await;
+        if disabled {
+            response.assert_not_found();
+        } else {
+            response
+                .assert_ok()
+                .assert_json_path("result.record.cells.0.props.state", input);
+        }
+    }
     Ok(())
 }
 

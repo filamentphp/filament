@@ -2,6 +2,7 @@
 
 mod common;
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -14,12 +15,220 @@ use filament::query_builder::{
 use filament::resources::Record;
 use filament::resources::filters::{Filter, Indicator, QueryBuilder, SelectFilter};
 use filament::schemas::{EmptyState, Method, Section, Text};
-use filament::tables::{Column, Direction, RecordActionsPosition, Table, TextColumn};
+use filament::tables::{
+    CheckboxColumn, Column, Direction, RecordActionsPosition, Table, TextColumn,
+};
 use filament::{Alignment, Color, Context, HtmlString, Page, Panel, Subject};
+use laravel::auth::Access;
 use laravel::pagination::Paginator;
 use laravel::testing::prelude::*;
+use laravel::validation::InvalidInput;
 use serde::de::IgnoredAny;
 use serde_json::Value;
+
+#[laravel::test]
+async fn checkbox_columns_require_custom_saves_and_honor_ancestor_and_column_access() {
+    let table = || {
+        Table::new()
+            .columns([
+                CheckboxColumn::new("approved")
+                    .disabled(true)
+                    .disabled(false)
+                    .authorize(false)
+                    .without_authorize()
+                    .tooltip(|context: Context| async move {
+                        Ok(format!("Approved: {}", context.column_state()))
+                    })
+                    .extra_attributes([("class", "one")])
+                    .merge_extra_attributes([("class", "two")])
+                    .extra_input_attributes([("title", "replaced")])
+                    .merge_extra_input_attributes([("title", "final")])
+                    .before_state_updated(|_, _| async { panic!("replaced before hook") })
+                    .without_before_state_updated()
+                    .update_state_using(|_, _| async {
+                        Err(InvalidInput::new()
+                            .with("approved", "Missing receipt.")
+                            .into())
+                    })
+                    .after_state_updated(|_, _| async { panic!("rejected write") }),
+                CheckboxColumn::new("active"),
+                CheckboxColumn::new("locked")
+                    .state(true)
+                    .authorize(|_: Context| async { Ok(Access::deny_as_not_found()) })
+                    .update_state_using(|_, _| async { panic!("unauthorized write") }),
+            ])
+            .records(|_, _| async {
+                Ok(vec![Record::new(
+                    "a".to_owned(),
+                    [("approved", json!(0)), ("active", json!(true))],
+                )])
+            })
+    };
+    let app = common::app([Panel::new("admin").pages([Page::new("settings").content((
+        table(),
+        Section::new("Locked")
+            .key("locked")
+            .disabled(true)
+            .schema([table()]),
+    ))])]);
+    let page = app.get(common::PAGE).await.assert_ok().assert_inertia();
+    let cells = page.prop("page.schema.0.props.records.0.cells").unwrap();
+    assert_eq!(
+        cells[0]["props"],
+        json!({"state":false,"disabled":false,"tooltip":"Approved: false","extraAttributes":{"class":"one two"},"extraInputAttributes":{"title":"final"}})
+    );
+    assert_eq!(cells[1]["props"]["disabled"], true);
+    assert_eq!(cells[2]["props"]["disabled"], true);
+    assert_eq!(
+        page.prop("page.schema.1.schema.0.props.records.0.cells.0.props.disabled")
+            .unwrap(),
+        true
+    );
+    let save = |table, column| {
+        app.post(common::PAGE).json(common::call(
+            table,
+            "updateTableColumnState",
+            json!({"key":"a", "column":column,"input":true}),
+            json!({}),
+        ))
+    };
+    save("locked.table", "approved").await.assert_forbidden();
+    save("table", "active").await.assert_forbidden();
+    save("table", "locked").await.assert_not_found();
+    save("table", "approved")
+        .await
+        .assert_status(422)
+        .assert_see("Missing receipt.");
+}
+
+#[laravel::test]
+async fn checkbox_column_access_uses_the_current_formatted_boolean_not_the_submitted_value() {
+    let presentations = Arc::new(AtomicUsize::new(0));
+    let tooltip = Arc::clone(&presentations);
+    let attributes = Arc::clone(&presentations);
+    let table = Table::new()
+        .columns([CheckboxColumn::new("approved")
+            .state("pending")
+            .format_state_using(|_, state| async move { Ok(json!(u8::from(state != "pending"))) })
+            .disabled(|context: Context| async move { Ok(context.column_state() != false) })
+            .authorize(|context: Context| async move {
+                Ok(if context.column_state() == false {
+                    Access::deny_as_not_found()
+                } else {
+                    Access::allow()
+                })
+            })
+            .tooltip(move |_: Context| {
+                tooltip.fetch_add(1, Ordering::Relaxed);
+                async { Ok("Review".to_owned()) }
+            })
+            .extra_input_attributes(move |_: Context| {
+                attributes.fetch_add(1, Ordering::Relaxed);
+                async { Ok(BTreeMap::new()) }
+            })
+            .update_state_using(|_, _| async { panic!("denied update") })])
+        .records(|_, _| async {
+            Ok(vec![Record::new(
+                "a".to_owned(),
+                [("approved", json!(true))],
+            )])
+        });
+    let app = common::app([Panel::new("admin").pages([Page::new("settings").content([table])])]);
+    let call = |method, arguments| {
+        app.post(common::PAGE)
+            .json(common::call("table", method, arguments, json!({})))
+    };
+    call("getRecords", json!({}))
+        .await
+        .assert_ok()
+        .assert_json_path("result.records.0.cells.0.props.state", false)
+        .assert_json_path("result.records.0.cells.0.props.disabled", true);
+    call(
+        "updateTableColumnState",
+        json!({"key":"a","column":"approved","input":true}),
+    )
+    .await
+    .assert_not_found();
+    assert_eq!(presentations.load(Ordering::Relaxed), 2);
+}
+
+#[laravel::test]
+async fn checkbox_columns_keep_applied_filters_for_the_post_save_provider_read() {
+    let reads = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&reads);
+    let table = Table::new()
+        .columns((
+            CheckboxColumn::new("approved").update_state_using(|_, _| async { Ok(()) }),
+            TextColumn::new("status"),
+        ))
+        .filters([SelectFilter::new("status").options([("open", "Open")])])
+        .records(move |_, options| {
+            assert_eq!(options.filters["status"], "open");
+            let approved = counter.fetch_add(1, Ordering::Relaxed) > 0;
+            async move {
+                Ok(vec![Record::new(
+                    "a".to_owned(),
+                    [("approved", json!(approved)), ("status", json!("open"))],
+                )])
+            }
+        });
+    let app = common::app([Panel::new("admin").pages([Page::new("settings").content([table])])]);
+    app.post(common::PAGE)
+        .json(common::call(
+            "table",
+            "updateTableColumnState",
+            json!({"filters":{"status":"open"}, "key":"a", "column":"approved", "input":true}),
+            json!({}),
+        ))
+        .await
+        .assert_ok()
+        .assert_json_path("result.record.cells.0.props.state", true);
+    assert_eq!(reads.load(Ordering::Relaxed), 2);
+}
+
+#[laravel::test]
+async fn checkbox_column_refresh_failures_do_not_invite_a_second_save() {
+    for fail_on_read in [true, false] {
+        let writes = Arc::new(AtomicUsize::new(0));
+        let save = Arc::clone(&writes);
+        let read = Arc::clone(&writes);
+        let table = Table::new()
+            .columns([CheckboxColumn::new("approved")
+                .update_state_using(move |_, _| {
+                    save.fetch_add(1, Ordering::Relaxed);
+                    async { Ok(()) }
+                })
+                .tooltip(|_: Context| async {
+                    Err(InvalidInput::new()
+                        .with("approved", "Render failed.")
+                        .into())
+                })])
+            .records(move |_, _| {
+                let approved = read.load(Ordering::Relaxed) > 0;
+                async move {
+                    if approved && fail_on_read {
+                        return Err(InvalidInput::new().with("approved", "Read failed.").into());
+                    }
+                    Ok(vec![Record::new(
+                        "a".to_owned(),
+                        [("approved", json!(approved))],
+                    )])
+                }
+            });
+        let app =
+            common::app([Panel::new("admin").pages([Page::new("settings").content([table])])]);
+        app.post(common::PAGE)
+            .json(common::call(
+                "table",
+                "updateTableColumnState",
+                json!({"key":"a", "column":"approved", "input":true}),
+                json!({}),
+            ))
+            .await
+            .assert_status(500);
+        assert_eq!(writes.load(Ordering::Relaxed), 1);
+    }
+}
 
 #[laravel::test]
 async fn record_actions_customize_only_new_ungrouped_actions_and_reset_settings_independently() {

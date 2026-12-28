@@ -24,8 +24,10 @@ type itemColumn interface {
 	ItemProps(ctx *Context, state any, formatted bool, options []SelectOption) (map[string]any, error)
 }
 
-// ColumnState returns the unformatted value in a column callback. For an
-// item callback on a list, it returns that item rather than the whole list.
+// ColumnState returns the unformatted value in a column callback, or the
+// current item in an item callback. Editable controls use the displayed
+// value for Disabled, Authorize, tooltips and attributes, and the submitted
+// value for update hooks.
 func (c *Context) ColumnState() any { return cloneValue(c.where.columnState) }
 
 type columnSettings struct {

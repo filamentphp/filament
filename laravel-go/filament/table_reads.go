@@ -150,6 +150,9 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 		selection.explicitConnection = resource == nil && !reflect.DeepEqual(query, query.On(nil))
 	}
 	key, _ := modelKey[T]()
+	if read.withSubjects && table.hasEditableColumns() {
+		selection.editor = newTableEditor(resource, key.Column)
+	}
 	if resource != nil {
 		query, err = resource.tableQuery(ctx, list, read.tab, selection.mode)
 		if err != nil {

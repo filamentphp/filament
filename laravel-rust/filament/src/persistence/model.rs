@@ -2976,17 +2976,21 @@ async fn authorize_record<M: Model>(
     Ok(ownership)
 }
 
-fn check_record_connection<M: Model>(record: &M) -> laravel::Result<()> {
-    if let Some(connection) = record.__connection().name() {
-        let matches = match M::META.connection {
+pub(crate) fn uses_model_connection<M: Model>(record: &M) -> bool {
+    record
+        .__connection()
+        .name()
+        .is_none_or(|connection| match M::META.connection {
             Some(expected) => connection == expected,
             None => connection == db::manager().default_connection_name(),
-        };
-        if !matches {
-            return Err(laravel::Error::msg(
-                "a persisted record must use its model's configured database connection",
-            ));
-        }
+        })
+}
+
+fn check_record_connection<M: Model>(record: &M) -> laravel::Result<()> {
+    if !uses_model_connection(record) {
+        return Err(laravel::Error::msg(
+            "a persisted record must use its model's configured database connection",
+        ));
     }
     Ok(())
 }

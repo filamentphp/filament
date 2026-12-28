@@ -233,10 +233,12 @@ abstract class Column
     /** @return array{type: string, props: array<string, mixed>} */
     public function render(Context $context, Record $record): array
     {
-        $parameters = ['column' => $this, 'record' => $record];
-        $state = $this->hasState ? $context->evaluate($this->state, parameters: $parameters) : ($record->attributes[$this->getName()] ?? null);
+        return ['type' => $this->getType(), 'props' => $this->getCellProps($context, $this->getState($context, $record), $record)];
+    }
 
-        return ['type' => $this->getType(), 'props' => $this->getCellProps($context, $state, $record)];
+    protected function getState(Context $context, Record $record): mixed
+    {
+        return $this->hasState ? $context->evaluate($this->state, parameters: ['column' => $this, 'record' => $record]) : ($record->attributes[$this->getName()] ?? null);
     }
 
     /** @return array<string, mixed> */

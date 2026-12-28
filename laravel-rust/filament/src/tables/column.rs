@@ -13,6 +13,7 @@ use laravel::{db::Builder, model::Model};
 use serde::Serialize;
 use serde_json::{Map, Value};
 
+use super::editable_column::EditableColumn;
 use super::text_column::TextSettings;
 use crate::expression::blank;
 use crate::forms::{CallbackFuture, SelectOption};
@@ -123,6 +124,7 @@ impl<A> Column<A> {
                 format: None,
                 props: None,
                 text: None,
+                editable: None,
                 attribute_case: None,
             },
             sortable: None,
@@ -138,7 +140,10 @@ impl<A> Column<A> {
     /// Panics for a blank type or label.
     #[must_use]
     pub fn custom_from_attribute(case: impl Attributes, kind: impl Into<String>) -> Self {
-        let attribute = case.attribute();
+        Self::with_attribute(case.attribute(), kind)
+    }
+
+    pub(super) fn with_attribute(attribute: Attribute, kind: impl Into<String>) -> Self {
         let mut column = Self::custom(attribute.column_name(), kind);
         if let Some(label) = &attribute.label {
             column = column.label(label.clone());
@@ -256,17 +261,46 @@ pub(crate) struct Cell {
     pub name: AttributeName,
     pub(super) attribute_case: Option<Arc<Attribute>>,
     pub(super) text: Option<Box<TextSettings>>,
+    pub(super) editable: Option<Box<EditableColumn>>,
     pub requirements: Option<Prop<Vec<AttributeName>>>,
     #[cfg(feature = "database")]
     pub aggregate: Option<Aggregate>,
-    kind: String,
-    label: Prop<String>,
+    pub(super) kind: String,
+    pub(super) label: Prop<String>,
     state: Option<Compute>,
     format: Option<Transform>,
     props: Option<Transform>,
 }
 
 impl Cell {
+    pub(crate) fn is_editable(&self) -> bool {
+        self.editable.is_some()
+    }
+
+    pub(crate) async fn can_view_column(&self) -> laravel::Result<bool> {
+        match &self.attribute_case {
+            Some(attribute) => Ok(attribute
+                .view_authorization_response(None::<&()>)
+                .await?
+                .allowed()),
+            None => Ok(true),
+        }
+    }
+
+    pub(super) async fn can_read(
+        &self,
+        context: &Context,
+        record: &Record<String>,
+    ) -> laravel::Result<bool> {
+        if self.bound() && !record.attributes.contains_key(self.name.name) {
+            return Ok(false);
+        }
+        match &self.attribute_case {
+            Some(attribute) => Ok(attribute.view_access(context).await?.allowed()),
+            None => Ok(true),
+        }
+    }
+
     pub fn bound(&self) -> bool {
         #[cfg(feature = "database")]
         if self.related() {
@@ -425,6 +459,15 @@ fn column_context(context: &Context, state: &Value) -> Context {
 #[macro_export]
 macro_rules! column_builders {
     ($type:ident) => {
+        $crate::column_builders!(@methods $type);
+
+        impl<A> From<$type<A>> for $crate::tables::Column<A> {
+            fn from(column: $type<A>) -> Self {
+                column.column
+            }
+        }
+    };
+    (@methods $type:ident) => {
         $crate::column_database_builders!($type);
         impl<A> $type<A> {
             /// Selects extra readable fields for this calculation only.
@@ -497,12 +540,6 @@ macro_rules! column_builders {
             {
                 self.column = self.column.format_state_using(format);
                 self
-            }
-        }
-
-        impl<A> From<$type<A>> for $crate::tables::Column<A> {
-            fn from(column: $type<A>) -> Self {
-                column.column
             }
         }
     };

@@ -35,6 +35,7 @@ import { Callout } from './callout'
 import { Center } from './center'
 import { Chart, ChartPlot } from './chart'
 import { CheckboxField } from './checkbox'
+import { CheckboxColumn } from './checkbox-column'
 import { CollaborationCenter } from './collaboration-center'
 import { useComponentTransport } from './component-methods'
 import {
@@ -247,6 +248,7 @@ export const builtInRenderers: {
         { ownsSlots: true, [retryRefresh]: true },
     ),
     'text-column': (props) => <TextColumn {...props} />,
+    'checkbox-column': (props) => <CheckboxColumn {...props} />,
     inbox: (props, { schema, layout }) => (
         <Inbox {...props} schema={schema} layout={layout} />
     ),

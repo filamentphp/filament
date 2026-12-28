@@ -8,6 +8,8 @@ mod api;
 mod approvals;
 #[path = "resources/bulk.rs"]
 mod bulk;
+#[path = "resources/checkbox_column.rs"]
+mod checkbox_column;
 mod common;
 #[path = "resources/create.rs"]
 mod create;

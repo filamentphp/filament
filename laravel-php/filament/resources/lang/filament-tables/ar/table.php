@@ -37,6 +37,16 @@ return [
             'unknown' => 'مجهول النتيجة',
         ],
     ],
+    'columns' => [
+        'editable' => [
+            'failure' => 'تعذّر تأكيد الحفظ. حدّث الصفحة للتحقق من النتيجة قبل إجراء تغييرات أخرى.',
+            'label' => ':column :record',
+            'saved' => 'تم الحفظ',
+            'saved_for' => 'تم حفظ :label',
+            'saving' => 'جارٍ الحفظ…',
+            'unavailable' => 'تغيّر هذا السجل أو لم يعد متاحًا. حدّث الصفحة للمتابعة.',
+        ],
+    ],
     'default_model_label' => 'سجل',
     'default_plural_model_label' => 'سجلات',
     'empty' => [

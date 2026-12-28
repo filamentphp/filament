@@ -336,6 +336,7 @@ const (
 	openRecord
 	resolveRecord
 	resolveBulk
+	refreshRecord
 )
 
 type tableArguments struct {
@@ -364,6 +365,9 @@ func (t *Table) Methods() map[string]Method {
 		"openRecord": NewMethod(func(ctx *Context, arguments tableArguments) (any, error) {
 			return t.read(ctx, arguments, openRecord)
 		}),
+	}
+	if t.hasEditableColumns() {
+		methods["updateTableColumnState"] = Method{isolated: true, call: t.updateTableColumnState}
 	}
 	if len(t.tabs) > 0 {
 		methods["getTabBadges"] = NewMethod(func(ctx *Context, _ struct{}) (map[string]string, error) {
@@ -526,12 +530,12 @@ func (t *Table) selectedRecords(ctx *Context, arguments tableArguments, operatio
 	if err != nil {
 		return nil, wire.InvalidArguments("arguments", localization.Get(ctx, "filament-tables::validation.invalid_selection"))
 	}
-	rendering := operation == renderTable || operation == getRecords
+	rendering := operation == renderTable || operation == getRecords || operation == refreshRecord
 	read := listRead{
 		table: t, tab: tab,
 		sortColumns:  t.columns,
 		controls:     rendering || operation == resolveBulk,
-		withSubjects: len(t.recordActions) > 0 && (rendering || operation == resolveRecord),
+		withSubjects: (rendering || operation == resolveRecord) && (len(t.recordActions) > 0 || t.hasEditableColumns()),
 	}
 	page, selection, err := t.load(ctx, request, read)
 	if err == nil && operation == getRecords && page != nil && (request.Page > 1 || request.Cursor != "") && len(page.Items()) == 0 {
@@ -587,8 +591,8 @@ func (t *Table) read(ctx *Context, arguments tableArguments, operation tableRead
 		return url, err
 	}
 
-	if resolved := ctx.where.tree; len(t.recordActions) > 0 && resolved != nil {
-		// Row actions have their own render tree, including on getRecords reads.
+	if resolved := ctx.where.tree; (len(t.recordActions) > 0 || t.hasEditableColumns()) && resolved != nil {
+		// Row controls inherit the table's disabled state, including on getRecords reads.
 		index := resolved.indexOf(ctx.where.key)
 		if operation == getRecords {
 			ctx, err = resolved.contextAround(ctx, index, ctx.State)
@@ -681,6 +685,106 @@ func (t *Table) load(ctx *Context, request ListOptions, read listRead) (*RecordP
 	return page, selection, err
 }
 
+type visibleColumn struct {
+	Column
+	options []SelectOption
+}
+
+func (p *selectedTablePage) columnVisible(ctx *Context, column Column) (bool, error) {
+	settings := column.columnBase()
+	if settings.bound() {
+		_, readable := p.selection.fields[settings.name]
+
+		return readable, nil
+	}
+	// Computed cells retain their attribute's checks but skip the list's binding checks.
+	if _, editable := column.(editableColumn); editable {
+		return resourceAllowed(settings.ViewAuthorization(ctx, nil))
+	}
+
+	return true, nil
+}
+
+func (t *Table) visibleColumns(ctx *Context, selected *selectedTablePage) ([]visibleColumn, error) {
+	visible := make([]visibleColumn, 0, len(t.columns))
+	for _, column := range t.columns {
+		readable, err := selected.columnVisible(ctx, column)
+		if err != nil {
+			return nil, err
+		}
+		if !readable {
+			continue
+		}
+		settings := column.columnBase()
+		var options []SelectOption
+		if _, ok := column.(itemColumn); ok && settings.attributeCase != nil && len(selected.rows) > 0 {
+			field := selected.selection.fields[settings.name]
+			options = settings.attributeCase.Attribute().displayOptions(field.columnType)
+		}
+		visible = append(visible, visibleColumn{column, options})
+	}
+
+	return visible, nil
+}
+
+func (t *Table) renderRecord(ctx, here *Context, selected *selectedTablePage, index int, visible []visibleColumn) (map[string]any, error) {
+	selection := selected.selection
+	cells := make([]wireNode, len(visible))
+	var canEdit *bool
+	for position, column := range visible {
+		settings := column.columnBase()
+		display := selection.recordFor(selected.rows[index], settings.name)
+		source := ctx
+		editable, ok := column.Column.(editableColumn)
+		if ok {
+			readable := false
+			if here != nil {
+				var err error
+				readable, err = editable.canRead(here, display)
+				if err != nil {
+					return nil, err
+				}
+			}
+			if !readable {
+				cells[position] = hiddenNode(settings.kind)
+
+				continue
+			}
+			source = here
+			if canEdit == nil {
+				allowed, err := resourceAllowed(selected.authorizeEdit(here))
+				if err != nil {
+					return nil, err
+				}
+				canEdit = new(allowed && !ctx.where.disabled)
+			}
+		}
+		cell, err := settings.cell(source, column.Column, display, column.options)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			props := cell.Props.(map[string]any)
+			if err := editable.editableProps(here, selection.editor, props); err != nil {
+				return nil, err
+			}
+			if !*canEdit {
+				props["disabled"] = true
+			}
+		}
+		cells[position] = cell
+	}
+	key := selected.identities[index]
+	record := map[string]any{"key": key, "cells": cells}
+	if here != nil && len(t.recordActions) > 0 {
+		if err := t.renderRecordActions(here, key, record); err != nil {
+			return nil, err
+		}
+	}
+
+	return record, nil
+}
+
 func (t *Table) props(ctx *Context, arguments tableArguments, selected *selectedTablePage) (map[string]any, error) {
 	selection, rows := selected.selection, selected.rows
 	state := NewFormState(selection.appliedFilters)
@@ -692,45 +796,32 @@ func (t *Table) props(ctx *Context, arguments tableArguments, selected *selected
 	if err != nil {
 		return nil, err
 	}
-	headers := make([]map[string]any, 0, len(t.columns))
-	visible := make([]Column, 0, len(t.columns))
-	options := make(map[*columnSettings][]SelectOption)
-	for _, column := range t.columns {
+	visible, err := t.visibleColumns(ctx, selected)
+	if err != nil {
+		return nil, err
+	}
+	headers := make([]map[string]any, 0, len(visible))
+	for _, column := range visible {
 		settings := column.columnBase()
-		if _, readable := selection.fields[settings.name]; settings.bound() && !readable {
-			continue
-		}
 		label, err := settings.label.Resolve(ctx)
 		if err != nil {
 			return nil, err
 		}
-		if _, ok := column.(itemColumn); ok && settings.attributeCase != nil && len(rows) > 0 {
-			options[settings] = settings.attributeCase.Attribute().displayOptions(selection.fields[settings.name].columnType)
-		}
 		headers = append(headers, map[string]any{"name": settings.name, "label": label, "sortable": selection.sortable[settings.name]})
-		visible = append(visible, column)
 	}
 	records := make([]map[string]any, len(rows))
-	for index, row := range rows {
-		cells := make([]wireNode, len(visible))
-		for position, column := range visible {
-			settings := column.columnBase()
-			cells[position], err = settings.cell(ctx, column, selection.recordFor(row, settings.name), options[settings])
+	withSubjects := len(t.recordActions) > 0 || t.hasEditableColumns()
+	for index := range rows {
+		var here *Context
+		if withSubjects {
+			here, err = selected.actionContext(ctx, index)
 			if err != nil {
 				return nil, err
 			}
 		}
-		records[index] = map[string]any{"key": selected.identities[index], "cells": cells}
-		if len(t.recordActions) > 0 {
-			here, err := selected.actionContext(ctx, index)
-			if err != nil {
-				return nil, err
-			}
-			if here != nil {
-				if err := t.renderRecordActions(here, selected.identities[index], records[index]); err != nil {
-					return nil, err
-				}
-			}
+		records[index], err = t.renderRecord(ctx, here, selected, index, visible)
+		if err != nil {
+			return nil, err
 		}
 	}
 

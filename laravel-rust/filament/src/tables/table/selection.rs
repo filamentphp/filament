@@ -83,7 +83,7 @@ impl TableRequest {
 
 pub(super) struct SelectionSettings {
     pub(super) actions: Vec<Component>,
-    check: Option<Selectable>,
+    pub(super) check: Option<Selectable>,
     maximum: Prop<Option<usize>>,
     page_only: Prop<bool>,
     clear: Prop<bool>,

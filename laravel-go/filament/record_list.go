@@ -466,6 +466,7 @@ type resolvedList struct {
 	fields             map[string]resourceField
 	inputs             map[string][]string
 	actionSubjects     map[string]func(*Context) (*Context, error)
+	editor             *tableEditor
 	standaloneQuery    bool
 	explicitConnection bool
 	filters            []ListFilter
@@ -801,6 +802,15 @@ func (r *RecordList) resolveOrder(ctx context.Context, selection *resolvedList, 
 		allowed := (!bound || readable) && field.related == nil
 		if column != nil {
 			allowed = allowed && column.aggregate == nil && !strings.Contains(name, ".")
+			if allowed && !column.bound() {
+				allowed, err = resourceAllowed(column.ViewAuthorization(ctx, nil))
+				if err != nil {
+					return err
+				}
+				if !allowed && requestedSort == "" && options.Sort == name {
+					options.Sort, direction = "", db.Asc
+				}
+			}
 			if allowed && column.sortable != nil {
 				allowed, err = column.sortable(ctx)
 				if err != nil {

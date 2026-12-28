@@ -1,0 +1,77 @@
+{
+    "description": "An editable column validates one value, rejects disabled or missing rows and returns the saved row after both hooks.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST", "path": "/admin/approvals",
+                "json": { "component": "reports", "method": "getRecords" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": {
+                        "$etc": true,
+                        "records": [
+                            { "key": "r7", "cells": [
+                                { "type": "text-column", "props": { "state": "Travel" } },
+                                { "type": "checkbox-column", "props": { "state": false, "disabled": false } }
+                            ] },
+                            { "key": "r9", "cells": [
+                                { "type": "text-column", "props": { "state": "Supplies" } },
+                                { "type": "checkbox-column", "props": { "state": true, "disabled": true } }
+                            ] }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST", "path": "/admin/approvals",
+                "json": { "component": "reports", "method": "updateTableColumnState", "arguments": { "key": "r9", "column": "approved", "input": true } }
+            },
+            "response": { "status": 403 }
+        },
+        {
+            "request": {
+                "method": "POST", "path": "/admin/approvals",
+                "json": { "component": "reports", "method": "updateTableColumnState", "arguments": { "key": "r7", "column": "approved", "input": true, "selection": "bulk" } }
+            },
+            "response": { "status": 404 }
+        },
+        {
+            "request": {
+                "method": "POST", "path": "/admin/approvals",
+                "json": { "component": "reports", "method": "updateTableColumnState", "arguments": { "key": "missing", "column": "approved", "input": true } }
+            },
+            "response": { "status": 404 }
+        },
+        {
+            "request": {
+                "method": "POST", "path": "/admin/approvals",
+                "json": { "component": "reports", "method": "updateTableColumnState", "arguments": { "key": "r7", "column": "name", "input": true } }
+            },
+            "response": { "status": 404 }
+        },
+        {
+            "request": {
+                "method": "POST", "path": "/admin/approvals",
+                "json": { "component": "reports", "method": "updateTableColumnState", "arguments": { "key": "r7", "column": "approved", "input": false } }
+            },
+            "response": { "status": 422 }
+        },
+        {
+            "request": {
+                "method": "POST", "path": "/admin/approvals",
+                "json": { "component": "reports", "method": "updateTableColumnState", "arguments": { "key": "r7", "column": "approved", "input": true } }
+            },
+            "response": {
+                "status": 200,
+                "json": { "result": { "columns": ["name", "approved"], "record": { "key": "r7", "cells": [
+                    { "type": "text-column", "props": { "state": "Travel reviewed and saved" } },
+                    { "type": "checkbox-column", "props": { "state": true, "disabled": true } }
+                ] } } }
+            }
+        }
+    ]
+}

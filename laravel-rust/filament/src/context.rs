@@ -1007,6 +1007,8 @@ impl Context {
 
     /// The raw value in a text column's presentation callbacks. For a list, `badge()` receives
     /// the list, while `color()`, `icon()` and `format_state_using()` receive each item.
+    /// An editable column's `disabled()`, `authorize()`, tooltip and HTML attribute callbacks
+    /// receive its current displayed state, not the submitted value.
     /// Elsewhere this is `null`.
     #[must_use]
     pub fn column_state(&self) -> &Value {

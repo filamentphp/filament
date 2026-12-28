@@ -1211,8 +1211,8 @@ impl Tree {
         table: Option<Map<String, Value>>,
     ) -> laravel::Result<Context> {
         let mut at = self.at_method(context, index, table);
-        // A table refresh renders a separate tree of actions for each row.
-        if matches!(self.entries[index].component.as_ref().map(|component| &*component.0), Some(Inner::Node(node)) if node.record_actions.is_some())
+        // A table refresh renders each row's actions and editable cells separately.
+        if matches!(self.entries[index].component.as_ref().map(|component| &*component.0), Some(Inner::Node(node)) if node.kind == "table")
         {
             let mut inherited = self.inherited(index, context, state).await?;
             inherited.include(self.own(index, context, state).await?);
@@ -2161,7 +2161,7 @@ impl Tree {
                 if inherited.renders_hidden || own.hidden && own.hidden_when.is_none() {
                     return Ok(entry.hidden_node());
                 }
-                if node.record_actions.is_some() {
+                if node.kind == "table" {
                     let mut parent = inherited.clone();
                     parent.include(own.clone());
                     at.record_action_parent = Some(Arc::new(parent));

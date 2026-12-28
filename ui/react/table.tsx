@@ -41,6 +41,7 @@ import { callMethod, MethodsUrlContext } from './call-method'
 import { CheckboxMark } from './checkbox'
 import { useComponentColor } from './colors'
 import { useComponentMethod } from './component-methods'
+import { CellContext, useEditableRow } from './editable-column'
 import {
     ErrorNotificationsContext,
     notifyRequestFailure,
@@ -656,6 +657,8 @@ function TableRow({
     before,
     showActions,
     open,
+    beginSave,
+    replace,
     refresh,
 }: {
     componentKey: string
@@ -667,10 +670,20 @@ function TableRow({
     before: boolean
     showActions: boolean
     open: () => void
+    beginSave: () => () => void
+    replace: (row: TableProps['records'][number] | null, announce?: string, reload?: boolean) => void
     refresh: (recordsUpdated: boolean) => void
 }) {
     const t = useTranslations()
     const { key, cells, recordActions, recordAction } = record
+    const { busy, edit, save } = useEditableRow(
+        componentKey,
+        record,
+        table.columns,
+        selection,
+        beginSave,
+        replace,
+    )
     const id = useId()
     const trigger = useRef<((element: HTMLElement) => void) | null>(null)
     const [focused, setFocused] = useState(false)
@@ -692,12 +705,19 @@ function TableRow({
             }
         }
     }
-    const first = cells[0]
-    const state =
-        first?.type === 'text-column' && isVisible(first)
-            ? componentProps(first, values).state
-            : undefined
-    const title = typeof state === 'string' && state.trim()
+    let title
+    for (const cell of cells) {
+        if (cell.type !== 'text-column' || !isVisible(cell)) continue
+        const { state } = componentProps(cell, values)
+        if (typeof state === 'string' && state.trim()) {
+            title = state.trim()
+            break
+        }
+    }
+    const labelSuffix =
+        title && title !== key
+            ? t('filament-tables::table.record_actions.for_title', { title, key })
+            : t('filament-tables::table.record_actions.for_record', { key })
     const reordering = 'reordering' in table && table.reordering === true
     const label = table.hasRecordUrl
         ? t('filament-tables::table.actions.open.label')
@@ -714,16 +734,7 @@ function TableRow({
                     alternateTrigger: trigger,
                     shortcutsDisabled: !focused,
                     dropdownPlacement: before ? 'bottom-start' : 'bottom-end',
-                    labelSuffix:
-                        title && title !== key
-                            ? t(
-                                  'filament-tables::table.record_actions.for_title',
-                                  { title, key },
-                              )
-                            : t(
-                                  'filament-tables::table.record_actions.for_record',
-                                  { key },
-                              ),
+                    labelSuffix,
                     color: 'primary',
                     busy: loading,
                 }}
@@ -752,14 +763,24 @@ function TableRow({
             {table.recordActionsPosition === 'before_cells' && actionCell}
             {selectionCell}
             {table.recordActionsPosition === 'before_columns' && actionCell}
-            {table.columns.map(({ name }, index) => {
-                const cell = <Schema schema={[cells[index]]} unwrapped />
+            {table.columns.map(({ name, label: heading }, index) => {
+                const cell = cells[index]
+                const cellId =
+                    clickable && index === 0 && cell.type !== 'checkbox-column'
+                        ? `${id}-cell`
+                        : undefined
                 return (
                     <td key={name} className="fi-ta-cell">
                         {clickable && index === 0 && (
                             <ButtonRoot
                                 className="fi-ta-col"
-                                aria-labelledby={`${id}-open ${id}-cell ${id}-key`}
+                                aria-labelledby={[
+                                    `${id}-open`,
+                                    cellId,
+                                    `${id}-key`,
+                                ]
+                                    .filter(Boolean)
+                                    .join(' ')}
                                 disabled={loading}
                                 focusableWhenDisabled
                                 onClick={(event) =>
@@ -776,15 +797,21 @@ function TableRow({
                                 </span>
                             </ButtonRoot>
                         )}
-                        <div
-                            className="fi-ta-col"
-                            id={
-                                clickable && index === 0
-                                    ? `${id}-cell`
-                                    : undefined
-                            }
-                        >
-                            {cell}
+                        <div className="fi-ta-col" id={cellId}>
+                            <CellContext
+                                value={{
+                                    name,
+                                    save,
+                                    edit,
+                                    busy: busy || loading,
+                                    label: t('filament-tables::table.columns.editable.label', {
+                                        column: heading || name,
+                                        record: labelSuffix,
+                                    }),
+                                }}
+                            >
+                                <Schema schema={[cell]} unwrapped />
+                            </CellContext>
                         </div>
                         {!showActions && index === 0 && actions}
                     </td>
@@ -820,7 +847,7 @@ export function Table({
     const [badgeVersion, setBadgeVersion] = useState(0)
     const [status, setStatus] = useState('')
     const [announcement, setAnnouncement] = useState<
-        { bulk: string } | { selection: string }
+        { bulk: string } | { message: string }
     >()
     const [selectionError, setSelectionError] = useState('')
     const [outcomes, setOutcomes] = useState<{
@@ -841,7 +868,12 @@ export function Table({
     const selectionMutation = useRef(false)
     const refreshing = useRef(false)
     const automaticRead = useRef(false)
-    const bulkHolds = useRef(0)
+    const refreshHolds = useRef(0)
+    const [saves, setSaves] = useState(0)
+    const deferred = useRef<{
+        next: Selection
+        mutation?: SelectionChange
+    } | null>(null)
     const completionRefresh = useRef(false)
     const resumeRefresh = useRef<() => void>(() => {})
     const queued = useRef(false)
@@ -928,6 +960,7 @@ export function Table({
         () => () => {
             request.current?.abort()
             request.current = null
+            deferred.current = null
             refreshing.current = queued.current = false
             automaticRead.current = completionRefresh.current = false
         },
@@ -943,7 +976,7 @@ export function Table({
         if (
             refreshing.current ||
             (shownKey.current === componentKey &&
-                (bulkHolds.current > 0 ||
+                (refreshHolds.current > 0 ||
                     (request.current && selectionMutation.current)))
         ) {
             queued.current = true
@@ -1021,7 +1054,7 @@ export function Table({
     useLayoutEffect(() => {
         resumeRefresh.current = () => {
             if (
-                bulkHolds.current ||
+                refreshHolds.current ||
                 !queued.current ||
                 request.current ||
                 !current.current.active
@@ -1030,16 +1063,20 @@ export function Table({
             queued.current = false
             const completed = completionRefresh.current
             completionRefresh.current = false
+            const pending = deferred.current
+            deferred.current = null
             void requestRecords(
-                wanted.current ?? selection,
+                pending?.next ?? wanted.current ?? selection,
                 undefined,
-                !completed,
+                !pending && !completed,
+                pending?.mutation,
             )
         }
     })
 
-    function beginBulkActivity() {
-        bulkHolds.current++
+    function holdRefresh(reason: 'bulk' | 'save' = 'bulk') {
+        refreshHolds.current++
+        if (reason === 'save') setSaves((count) => count + 1)
         setLoaded((loaded) => loaded ?? table)
         if (automaticRead.current && request.current) {
             request.current.abort()
@@ -1052,7 +1089,8 @@ export function Table({
         return () => {
             if (released) return
             released = true
-            bulkHolds.current--
+            refreshHolds.current--
+            if (reason === 'save') setSaves((count) => count - 1)
             queueMicrotask(() => resumeRefresh.current())
         }
     }
@@ -1117,7 +1155,7 @@ export function Table({
                 surface.key === methodRequest.arguments.key &&
                 submitted?.component === surface.applyForm &&
                 submitted?.method === 'submit'
-            const release = writing ? beginBulkActivity() : undefined
+            const release = writing ? holdRefresh() : undefined
             if (writing) setActionPending(true)
             try {
                 let response = await (inheritedTransport
@@ -1283,8 +1321,17 @@ export function Table({
         reloading = false,
         mutation?: SelectionChange,
     ) {
-        if (reloading && bulkHolds.current) {
+        if (
+            key === undefined &&
+            refreshHolds.current &&
+            (reloading || saves > 0)
+        ) {
             queued.current = true
+            // A user choice supersedes an automatic refresh, not the other way round.
+            if (!reloading) {
+                deferred.current = { next, mutation }
+                if (mutation) setStatus('filament-tables::table.loading')
+            }
             return
         }
         const interrupted = refreshing.current
@@ -1401,7 +1448,7 @@ export function Table({
                 }
                 if (token && !page.recordSelection)
                     setAnnouncement((previous) => ({
-                        selection:
+                        message:
                             previous && 'bulk' in previous
                                 ? t(
                                       'filament-tables::table.bulk_actions.finished_and_cleared',
@@ -1439,7 +1486,7 @@ export function Table({
                                   )
                     }
                     setAnnouncement({
-                        selection: t(
+                        message: t(
                             'filament-tables::table.selection_indicator.announcements.changed',
                             {
                                 change,
@@ -1702,6 +1749,27 @@ export function Table({
             before={before}
             showActions={showActions}
             open={() => void requestRecords(selection, record.key)}
+            beginSave={() => holdRefresh('save')}
+            replace={(row, label, reload) => {
+                setLoaded((previous) => {
+                    const current = previous ?? initial
+                    if (!current.records.includes(record)) return previous
+                    return {
+                        ...current,
+                        records: row
+                            ? current.records.map((item) =>
+                                  item === record ? row : item,
+                              )
+                            : current.records.filter((item) => item !== record),
+                    }
+                })
+                if (label) setAnnouncement({
+                    message: t('filament-tables::table.columns.editable.saved_for', { label }),
+                })
+                if (reload || (!row && (table.paginationPageOptions.length || selected)))
+                    queued.current = true
+                if (table.tabs) setBadgeVersion((version) => version + 1)
+            }}
             refresh={(recordsUpdated) => {
                 if (table.tabs) setBadgeVersion((version) => version + 1)
                 if (recordsUpdated) return
@@ -1731,12 +1799,13 @@ export function Table({
                     forComponent: (key) =>
                         bulkComponent(toolbar, key)
                             ? {
+                                  disabled: loading || saves > 0,
                                   lifetime: token,
                                   submissionScope: token,
                                   isCurrent: () =>
                                       current.current.active &&
                                       current.current.token === token,
-                                  beginSurface: beginBulkActivity,
+                                  beginSurface: holdRefresh,
                               }
                             : {},
                 }}
@@ -1884,7 +1953,7 @@ export function Table({
                                       summary: announcement.bulk,
                                   },
                               )
-                            : announcement.selection)}
+                            : announcement.message)}
                 </div>
                 <div className="fi-ta-selection-error" role="alert">
                     {selectionError}

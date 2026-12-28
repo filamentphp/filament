@@ -7,7 +7,6 @@ use std::fmt;
 use std::ops::Deref;
 use std::sync::Arc;
 
-#[cfg(feature = "database")]
 use laravel::OrAbort;
 #[cfg(feature = "database")]
 use laravel::db::Builder;
@@ -25,6 +24,7 @@ use serde_json::{Map, Value, json};
 use url::form_urlencoded;
 
 use super::column::Cell;
+use super::editable_column::{EditableColumn, Row, after_save_error};
 use super::record_actions::{RecordActionSchema, RecordActions};
 use super::{Column, Direction, IntoColumns, PaginationMode};
 use crate::forms::{BoxFuture, CallbackFuture, Form};
@@ -44,7 +44,8 @@ use crate::resources::{
     Pagination, Record, RecordList, ResolvedList, Rule, invalid_selection,
 };
 use crate::schemas::{
-    Component, CustomComponent, EmptyState, EmptyStateContent, EmptyStateSource as Content,
+    Component, CustomComponent, EmptyState, EmptyStateContent, EmptyStateSource as Content, Method,
+    MethodMode, Node,
 };
 use crate::{Color, Context, Subject};
 #[cfg(feature = "database")]
@@ -831,11 +832,6 @@ impl<A> Table<A> {
             }
         }
 
-        list.filters.retain(|filter| {
-            filter
-                .comparison()
-                .is_none_or(|filter| fields.contains(filter.attribute_name()))
-        });
         // Rules and orders can target a column by name alone. Check its case too.
         let has_builder = list
             .filters
@@ -844,21 +840,18 @@ impl<A> Table<A> {
         for column in &self.columns {
             let name = column.cell.name.name;
             let default = list.sort.is_some_and(|sort| sort.name == name);
-            if (has_builder || default || list.sortable.contains(name))
-                && let Some(case) = column.attribute_case()
-                && !case
-                    .view_authorization_response(None::<&()>)
-                    .await?
-                    .allowed()
+            if (column.cell.is_editable() || has_builder || default || list.sortable.contains(name))
+                && !column.cell.can_view_column().await?
             {
                 fields.remove(name);
-                list.sortable.remove(name);
-                if default {
-                    list.sort = None;
-                    list.direction = Direction::Asc;
-                }
+                list.deny_column(column);
             }
         }
+        list.filters.retain(|filter| {
+            filter
+                .comparison()
+                .is_none_or(|filter| fields.contains(filter.attribute_name()))
+        });
         if arguments
             .sort
             .as_ref()
@@ -914,14 +907,90 @@ impl<A> Table<A> {
         A: Send + Sync + 'static,
     {
         let caller = self.caller(context).await?;
-        let mut selection = self.select(context, &caller, &mut arguments).await?;
+        let selection = self.select(context, &caller, &mut arguments).await?;
         let Some(index) = arguments.selected(&selection.records.rows)? else {
             return Ok(None);
         };
-        Ok(match selection.models {
-            Some(mut models) => models.swap_remove(index),
-            None => Some(Subject::instance(selection.records.rows.swap_remove(index))),
-        })
+        Ok(selection.row(index).map(|row| row.subject))
+    }
+
+    fn has_editable_columns(&self) -> bool {
+        self.columns.iter().any(|column| column.cell.is_editable())
+    }
+
+    async fn update_column(
+        &self,
+        context: &Context,
+        mut request: Map<String, Value>,
+    ) -> laravel::Result<Value>
+    where
+        A: Send + Sync + 'static,
+    {
+        if request.contains_key("selection") {
+            return Err(laravel::abort(404));
+        }
+        let input = request.remove("input").or_abort(404)?;
+        let name = request
+            .get("column")
+            .and_then(Value::as_str)
+            .or_abort(404)?;
+        let column = self
+            .columns
+            .iter()
+            .find(|column| column.cell.name.name == name)
+            .or_abort(404)?;
+        let cell = &column.cell;
+        let edit = cell.editable.as_ref().or_abort(404)?;
+        request.get("key").and_then(Value::as_str).or_abort(404)?;
+        let mut arguments: Arguments = serde_json::from_value(Value::Object(request))
+            .map_err(|_| invalid_selection_input("arguments"))?;
+        arguments.direction()?;
+        arguments.edit = Some(ColumnEdit::Save);
+
+        let caller = self.caller(context).await?;
+        let selection = self.select(context, &caller, &mut arguments).await?;
+        let index = arguments.selected(&selection.records.rows)?.or_abort(404)?;
+        let row = selection.row(index).or_abort(404)?;
+        let here = row.subject.context(context, "cell").await?;
+        if !selection.visible(cell) {
+            return Err(laravel::abort(404));
+        }
+        let (here, _) = selection
+            .editable_cell(&here, index, cell, edit)
+            .await?
+            .or_abort(404)?;
+        edit.access(cell, &here, &row).await?.authorize()?;
+        edit.save(&here, row, input).await?;
+
+        self.refresh_record(context, &caller, arguments)
+            .await
+            .map_err(after_save_error)
+    }
+
+    async fn refresh_record(
+        &self,
+        context: &Context,
+        access: &A,
+        mut arguments: Arguments,
+    ) -> laravel::Result<Value> {
+        arguments.edit = Some(ColumnEdit::Refresh);
+        let selection = self.select(context, access, &mut arguments).await?;
+        if let Some(index) = arguments.selected(&selection.records.rows)?
+            && let Some(row) = selection.row(index)
+        {
+            let display = Display::new(self);
+            let columns: Vec<_> = display
+                .cells
+                .iter()
+                .filter(|cell| selection.visible(cell))
+                .map(|cell| cell.name.name)
+                .collect();
+            let record = display
+                .render_record(context, &selection, index, Some(row))
+                .await?;
+            return Ok(json!({"columns": columns, "record": record}));
+        }
+        Ok(json!({"record": null}))
     }
 
     async fn select(
@@ -948,14 +1017,14 @@ impl<A> Table<A> {
             list.restrict_cursor_sorts(arguments.sort.as_deref(), |_| false)?;
         }
         let defaults = arguments.filters.is_none();
-        list.resolve_filters(
-            access,
-            arguments.filters.take().unwrap_or_default(),
-            context,
-            true,
-            defaults,
-        )
-        .await?;
+        // Keep the applied filters for the keyed read after saving.
+        let filters = if matches!(arguments.edit, Some(ColumnEdit::Save)) {
+            arguments.filters.clone()
+        } else {
+            arguments.filters.take()
+        };
+        list.resolve_filters(access, filters.unwrap_or_default(), context, true, defaults)
+            .await?;
         let filters = list.values.clone();
         let sort = arguments
             .sort
@@ -1041,7 +1110,7 @@ impl<A> Table<A> {
             access,
             self.layers(named),
             &Display::new(self).cells,
-            arguments.key.is_some(),
+            arguments.key.is_some() && arguments.edit.is_none(),
         )
         .await?;
         let defaults = arguments.filters.is_none();
@@ -1124,25 +1193,25 @@ impl<A> Table<A> {
         } else {
             None
         };
-        let subjects = if self.record_actions.is_empty() || arguments.opening_url {
+        let editing =
+            arguments.edit.is_some() || (arguments.key.is_none() && self.has_editable_columns());
+        let subjects = if (self.record_actions.is_empty() && !editing) || arguments.opening_url {
             None
         } else {
-            let mut subjects = Vec::with_capacity(models.len());
-            for (record, model) in page.items().iter().zip(models) {
-                let selected = arguments
-                    .key
-                    .as_ref()
-                    .is_none_or(|key| *key == record.key.to_string());
-                let visible = match registered {
-                    Some(resource) if selected => resource.can_view(access, &model).await?,
-                    _ => selected,
-                };
-                subjects.push(visible.then(|| match registered {
-                    Some(resource) => Subject::instance(model).for_resource(&resource.identity),
-                    None => Subject::instance(model),
-                }));
-            }
-            Some(subjects)
+            Some(
+                Row::models(
+                    context,
+                    models,
+                    registered,
+                    access,
+                    arguments.key.as_deref(),
+                    editing,
+                    (matches!(arguments.edit, Some(ColumnEdit::Refresh))
+                        && !self.selection.actions.is_empty())
+                    .then_some((&query, self.selection.check.as_ref())),
+                )
+                .await?,
+            )
         };
         let rows = page
             .records
@@ -1201,6 +1270,22 @@ impl<A: Send + Sync + 'static> From<Table<A>> for Component {
                 .then_some("emptyState")
         });
         let table = Arc::new(table);
+        if table.has_editable_columns() {
+            let source = Arc::clone(&table);
+            let mut edit = Method::new(move |context, arguments| {
+                let table = Arc::clone(&source);
+                async move {
+                    table
+                        .update_column(&context, arguments)
+                        .await
+                        .map_err(selection_error)
+                }
+            });
+            edit.mode = MethodMode::Isolated;
+            component
+                .methods
+                .insert("updateTableColumnState".to_owned(), edit);
+        }
         if !table.record_actions.is_empty() {
             let source = Arc::clone(&table);
             component.record_actions = Some(Arc::new(RecordActionSchema {
@@ -1304,6 +1389,11 @@ fn selection_error(error: laravel::Error) -> laravel::Error {
     error
 }
 
+enum ColumnEdit {
+    Save,
+    Refresh,
+}
+
 #[derive(Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 struct Arguments {
@@ -1323,6 +1413,8 @@ struct Arguments {
     changes: Changes,
     #[serde(skip)]
     opening_url: bool,
+    #[serde(skip)]
+    edit: Option<ColumnEdit>,
 }
 
 impl Arguments {
@@ -1397,6 +1489,7 @@ impl Default for Arguments {
             #[cfg(feature = "database")]
             changes: Changes::default(),
             opening_url: false,
+            edit: None,
         }
     }
 }
@@ -1420,9 +1513,59 @@ struct Selection<A> {
     list: ResolvedList<A>,
     inputs: BTreeMap<&'static str, Vec<AttributeName>>,
     // Only custom providers use the projected record itself as the subject.
-    models: Option<Vec<Option<Subject>>>,
+    models: Option<Vec<Option<Row>>>,
     #[cfg(feature = "database")]
     controls: Option<Controls>,
+}
+
+impl<A> Selection<A> {
+    fn row(&self, index: usize) -> Option<Row> {
+        match &self.models {
+            Some(models) => models[index].clone(),
+            None => Some(Row::custom(self.records.rows[index].clone())),
+        }
+    }
+
+    fn visible(&self, cell: &Cell) -> bool {
+        !self.list.hidden_columns.contains(cell.name.name)
+            && (!cell.bound()
+                || self
+                    .list
+                    .fields
+                    .as_ref()
+                    .is_none_or(|fields| fields.contains(cell.name.name)))
+    }
+
+    async fn render_cell(
+        &self,
+        context: &Context,
+        index: usize,
+        cell: &Cell,
+    ) -> laravel::Result<Node> {
+        cell.render(
+            context,
+            &self.records.rows[index],
+            self.inputs.get(cell.name.name).map(Vec::as_slice),
+            self.list.fields.as_ref(),
+            cell.enum_options(),
+        )
+        .await
+    }
+
+    async fn editable_cell(
+        &self,
+        context: &Context,
+        index: usize,
+        cell: &Cell,
+        edit: &EditableColumn,
+    ) -> laravel::Result<Option<(Context, Node)>> {
+        if !cell.can_read(context, &self.records.rows[index]).await? {
+            return Ok(None);
+        }
+        let mut node = self.render_cell(context, index, cell).await?;
+        let here = edit.display_context(context, &mut node).await?;
+        Ok(Some((here, node)))
+    }
 }
 
 struct Display<'a> {
@@ -1459,63 +1602,83 @@ impl<'a> Display<'a> {
     async fn render_rows<A>(
         &self,
         context: &Context,
-        records: Vec<Record<String>>,
-        models: Option<Vec<Option<Subject>>>,
-        inputs: &BTreeMap<&'static str, Vec<AttributeName>>,
-        list: &ResolvedList<A>,
+        selection: &Selection<A>,
     ) -> laravel::Result<(Vec<Value>, Vec<Value>)> {
         if self.cells.is_empty() {
             return Err(laravel::Error::msg("a table needs columns"));
         }
-        let fields = list.fields.as_ref();
         let mut columns = Vec::new();
-        let mut visible = Vec::new();
-        for cell in &self.cells {
+        let mut needs_row = !self.actions.is_empty();
+        for cell in self.cells.iter().filter(|cell| selection.visible(cell)) {
             let name = cell.name.name;
-            if cell.bound() && fields.is_some_and(|fields| !fields.contains(name)) {
-                continue;
-            }
-            columns.push(json!({"name": name, "label": cell.label(context).await?, "sortable": list.sortable.contains(name)}));
-            visible.push((*cell, cell.enum_options()));
+            columns.push(json!({"name": name, "label": cell.label(context).await?, "sortable": selection.list.sortable.contains(name)}));
+            needs_row |= cell.editable.is_some();
         }
-        let mut rows = Vec::with_capacity(records.len());
-        for (index, record) in records.into_iter().enumerate() {
-            let mut cells = Vec::with_capacity(visible.len());
-            for (cell, options) in &visible {
-                cells.push(
-                    cell.render(
-                        context,
-                        &record,
-                        inputs.get(cell.name.name).map(Vec::as_slice),
-                        fields,
-                        options,
-                    )
-                    .await?,
-                );
-            }
-
-            let mut row = json!({"key": record.key, "cells": cells});
-            if !self.actions.is_empty() {
-                let key = record.key.clone();
-                let subject = match &models {
-                    Some(models) => models[index].clone(),
-                    None => Some(Subject::instance(record)),
-                };
-                if let Some(subject) = subject {
-                    self.actions
-                        .render(
-                            context,
-                            &key,
-                            subject,
-                            matches!(self.url, RecordUrl::Disabled),
-                            &mut row,
-                        )
-                        .await?;
-                }
-            }
-            rows.push(row);
+        let mut rows = Vec::with_capacity(selection.records.rows.len());
+        for index in 0..selection.records.rows.len() {
+            let row = if needs_row {
+                selection.row(index)
+            } else {
+                None
+            };
+            rows.push(self.render_record(context, selection, index, row).await?);
         }
         Ok((columns, rows))
+    }
+
+    async fn render_record<A>(
+        &self,
+        context: &Context,
+        selection: &Selection<A>,
+        index: usize,
+        row: Option<Row>,
+    ) -> laravel::Result<Value> {
+        let record = &selection.records.rows[index];
+        let mut cells = Vec::with_capacity(self.cells.len());
+        let mut bound = None;
+        for cell in self.cells.iter().filter(|cell| selection.visible(cell)) {
+            let Some(edit) = &cell.editable else {
+                cells.push(selection.render_cell(context, index, cell).await?);
+                continue;
+            };
+            if let Some(row) = &row {
+                let here = match &bound {
+                    Some(here) => here,
+                    None => bound.insert(row.subject.context(context, "cell").await?),
+                };
+                if let Some((here, mut node)) =
+                    selection.editable_cell(here, index, cell, edit).await?
+                {
+                    edit.render(cell, &here, row, &mut node).await?;
+                    cells.push(node);
+                    continue;
+                }
+            }
+            cells.push(Node {
+                kind: cell.kind.clone(),
+                hidden: true,
+                ..Node::default()
+            });
+        }
+        let mut result = json!({"key": record.key, "cells": cells});
+        #[cfg(feature = "database")]
+        if let Some(selectable) = row.as_ref().and_then(|row| row.selectable) {
+            result["selectable"] = selectable.into();
+        }
+        if !self.actions.is_empty()
+            && let Some(row) = row
+        {
+            self.actions
+                .render(
+                    context,
+                    &record.key,
+                    row.subject,
+                    matches!(self.url, RecordUrl::Disabled),
+                    &mut result,
+                )
+                .await?;
+        }
+        Ok(result)
     }
 
     async fn render<A>(
@@ -1525,20 +1688,17 @@ impl<'a> Display<'a> {
         arguments: Arguments,
         selection: Selection<A>,
     ) -> laravel::Result<Value> {
+        let (columns, rows) = self.render_rows(context, &selection).await?;
         let Selection {
             records,
             mut list,
-            inputs,
-            models,
             #[cfg(feature = "database")]
                 controls: selection_controls,
+            ..
         } = selection;
         let pagination = records
             .pagination
             .unwrap_or(Pagination::Counted(records.rows.len() as u64));
-        let (columns, rows) = self
-            .render_rows(context, records.rows, models, &inputs, &list)
-            .await?;
 
         let mut fields = Vec::new();
         let mut indicators = Vec::new();

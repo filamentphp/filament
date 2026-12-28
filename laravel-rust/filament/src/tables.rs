@@ -1,12 +1,15 @@
 //! Tables backed by resource lists, model queries or application-supplied records.
 
 mod aggregate;
+mod checkbox_column;
 mod column;
+mod editable_column;
 mod record_actions;
 mod table;
 mod text_column;
 
 pub use crate::schemas::EmptyStateContent;
+pub use checkbox_column::CheckboxColumn;
 #[cfg(feature = "database")]
 pub(crate) use column::Cell;
 pub use column::{Column, ColumnState, IntoColumns, IntoSortable};

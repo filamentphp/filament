@@ -583,6 +583,7 @@ impl<A> ListLayers<'_, A> {
             #[cfg(feature = "database")]
             search_overrides: BTreeMap::new(),
             fields: None,
+            hidden_columns: BTreeSet::new(),
         })
     }
 }
@@ -602,9 +603,23 @@ pub(crate) struct ResolvedList<A> {
     #[cfg(feature = "database")]
     search_overrides: BTreeMap<&'static str, Arc<Rule<A, bool>>>,
     pub fields: Option<BTreeSet<&'static str>>,
+    pub hidden_columns: BTreeSet<&'static str>,
 }
 
 impl<A> ResolvedList<A> {
+    pub(crate) fn deny_column(&mut self, column: &Column<A>) {
+        let name = column.cell.name.name;
+        if column.cell.is_editable() {
+            self.hidden_columns.insert(name);
+        }
+        self.sortable.remove(name);
+        self.custom_sorts.retain(|(key, _)| *key != name);
+        if self.sort.is_some_and(|sort| sort.name == name) {
+            self.sort = None;
+            self.direction = Direction::Asc;
+        }
+    }
+
     pub(crate) fn custom_sort(&self, name: &str) -> Option<&Sort<A>> {
         self.custom_sorts
             .iter()
@@ -1317,6 +1332,13 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
                 }
             }
         }
+        // Computed columns can have a mapped sort but no selected field to authorize.
+        for column in self.sort_columns() {
+            let cell = &column.cell;
+            if cell.is_editable() && !cell.bound() && !cell.can_view_column().await? {
+                list.deny_column(column);
+            }
+        }
         if mode == PaginationMode::Cursor {
             list.restrict_cursor_sorts(
                 self.sort.as_ref().map(|sort| sort.name.as_str()),
@@ -1691,7 +1713,7 @@ impl<M: Model + Serialize, A> ListQuery<M, A> {
         Ok(())
     }
 
-    pub(super) async fn selectable_record(&self, model: &M) -> laravel::Result<Record<String>> {
+    pub(crate) async fn selectable_record(&self, model: &M) -> laravel::Result<Record<String>> {
         let mut record = self.checked(model)?;
         SelectedField::hide_denied(&self.attributes, model, &mut record.attributes).await?;
         if let Some(fields) = &self.list.fields {

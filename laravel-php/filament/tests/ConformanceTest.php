@@ -87,6 +87,7 @@ use Filament\SimplePage;
 use Filament\Size;
 use Filament\SlideOverPosition;
 use Filament\Support\State\LazyLoadedStateGroup;
+use Filament\Tables\Columns\CheckboxColumn;
 use Filament\Tables\Columns\Column;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
@@ -688,6 +689,7 @@ class ConformanceFixture
                     ], position: 'before_columns')
                     ->recordAction('edit'),
             ]),
+            static::approvalPage(),
             Page::make('tables')->content([
                 Table::make()->key('recent')
                     ->columns([
@@ -1099,6 +1101,34 @@ class ConformanceFixture
             static::tabsPage(),
             static::fieldWrapperPage(),
             static::entryWrapperPage(),
+        ]);
+    }
+
+    protected static function approvalPage(): Page
+    {
+        $reports = new ArrayObject([
+            'r7' => ['name' => 'Travel', 'approved' => false],
+            'r9' => ['name' => 'Supplies', 'approved' => true],
+        ]);
+
+        return Page::make('approvals')->content([
+            Table::make()->key('reports')
+                ->columns([
+                    TextColumn::make('name'),
+                    CheckboxColumn::make('approved')
+                        ->disabled(static fn (bool $state): bool => $state)
+                        ->rules(['accepted'])
+                        ->beforeStateUpdated(static function (Record $record) use ($reports): void {
+                            $reports[$record->key]['name'] .= ' reviewed';
+                        })
+                        ->updateStateUsing(static function (Record $record, bool $state) use ($reports): void {
+                            $reports[$record->key]['approved'] = $state;
+                        })
+                        ->afterStateUpdated(static function (Record $record) use ($reports): void {
+                            $reports[$record->key]['name'] .= ' and saved';
+                        }),
+                ])
+                ->records(static fn (): array => $reports->getArrayCopy()),
         ]);
     }
 

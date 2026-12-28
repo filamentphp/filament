@@ -455,6 +455,379 @@ test('only the focused row handles a shared shortcut and reports lost access wit
     ])
 })
 
+const approved = { name: 'approved', label: 'Approved', sortable: false }
+const reportColumns = [table.props.columns[0], approved]
+
+function report(key, name, state = false, disabled = false) {
+    return {
+        key,
+        cells: [
+            { type: 'text-column', props: { state: name } },
+            { type: 'checkbox-column', props: { state, disabled } },
+        ],
+    }
+}
+
+test('an editable cell saves independently, restores rejected input and refreshes just its row', async (context) => {
+    const requests = []
+    const pending = Promise.withResolvers()
+    const page = await schemaPage(
+        context,
+        [
+            {
+                ...table,
+                props: {
+                    ...table.props,
+                    columns: reportColumns,
+                    records: [
+                        { ...report('r7', 'Travel'), selected: true },
+                        report('r9', 'Supplies', true, true),
+                    ],
+                    recordSelection: {
+                        token: 'snapshot',
+                        count: 1,
+                        all: false,
+                        excluded: 0,
+                    },
+                    page: 2,
+                    perPage: 2,
+                    total: 4,
+                    sort: 'name',
+                    direction: 'desc',
+                    appliedFilters: { name: 's' },
+                },
+            },
+        ],
+        (request) => {
+            requests.push(request)
+            if (requests.length === 1) return pending.promise
+            return { result: { columns: ['name', 'approved'], record: report('r7', 'Travel reviewed', true) } }
+        },
+    )
+    const checkbox = page.getByRole('checkbox', {
+        name: 'Approved for Travel (r7)',
+    })
+    await expect(
+        page.getByRole('checkbox', { name: /Supplies/ }),
+    ).toBeDisabled()
+    await checkbox.press('Space')
+    await expect(checkbox).toBeChecked()
+    await expect(checkbox).toHaveAttribute('aria-busy', 'true')
+    await expect(
+        page.getByRole('status').filter({ hasText: 'Saving' }),
+    ).toHaveCount(1)
+    await checkbox.press('Space')
+    pending.resolve({
+        result: null,
+        errors: { approved: ['Receipt missing.'] },
+    })
+    await expect(checkbox).not.toBeChecked()
+    await expect(checkbox).toHaveAttribute('aria-invalid', 'true')
+    await expect(checkbox).toHaveAccessibleDescription(/Receipt missing/)
+    await expect(checkbox).toBeFocused()
+    await checkbox.press('Escape')
+    await expect(page.getByRole('tooltip')).toHaveCount(0)
+    await checkbox.click()
+    await expect(
+        page.getByRole('checkbox', { name: /Travel reviewed/ }),
+    ).toBeChecked()
+    await expect(
+        page.getByRole('status').filter({ hasText: 'Saved' }),
+    ).toHaveCount(1)
+    await expect(page.getByRole('checkbox', { name: /Supplies/ })).toBeChecked()
+    await expect(
+        page.getByRole('row').filter({ hasText: 'Travel reviewed' }),
+    ).toHaveAttribute('data-selected', '')
+    expect(requests).toHaveLength(2)
+    expect(requests[1].arguments).not.toHaveProperty('selection')
+    expect(requests[1]).toMatchObject({
+        component: 'projects',
+        method: 'updateTableColumnState',
+        arguments: {
+            key: 'r7',
+            column: 'approved',
+            input: true,
+            page: 2,
+            perPage: 2,
+            sort: 'name',
+            direction: 'desc',
+            filters: { name: 's' },
+        },
+    })
+    await checkAccessibility(page)
+})
+
+test('an editable first cell leaves the row button alone and stays disabled in a read-only embed', async (context) => {
+    const projects = {
+        ...table,
+        props: {
+            ...table.props,
+            columns: reportColumns.toReversed(),
+            records: [
+                { key: 'r7', cells: report('r7', 'Travel').cells.reverse() },
+            ],
+            filters: [],
+            total: 1,
+            paginationPageOptions: [],
+        },
+    }
+    const methods = []
+    const pending = Promise.withResolvers()
+    const page = await schemaPage(
+        context,
+        [
+            projects,
+            {
+                type: 'embedded',
+                key: 'preview',
+                props: {
+                    nodes: [projects],
+                    url: '/_schemas/resources/projects',
+                },
+            },
+        ],
+        ({ method }) => {
+            methods.push(method)
+            return pending.promise
+        },
+    )
+    const controls = page.getByRole('checkbox', {
+        name: 'Approved for Travel (r7)',
+    })
+    await expect(controls.last()).toBeDisabled()
+    await controls.first().click()
+    await expect(controls.first()).toHaveAttribute('aria-busy', 'true')
+    await expect(
+        page.getByRole('button', { name: 'Open record: (r7)', exact: true }),
+    ).toHaveCount(2)
+    pending.resolve({ result: { record: null } })
+    await expect(controls).toHaveCount(1)
+    await expect(controls).toBeDisabled()
+    await expect(
+        page.getByRole('status').filter({ hasText: 'Approved for Travel (r7): Saved' }),
+    ).toHaveCount(1)
+    expect(methods).toEqual(['updateTableColumnState'])
+})
+
+test('row activation follows a custom first cell alongside an editable column', async (context) => {
+    const props = {
+        ...table.props,
+        columns: [table.props.columns[1], approved],
+        records: [
+            {
+                key: '7',
+                cells: [
+                    record('7', 'Oak', 'open').cells[1],
+                    report('7', 'Oak').cells[1],
+                ],
+            },
+        ],
+    }
+    const page = await schemaPage(context, [{ ...table, props }])
+    await expect(
+        page.getByRole('button', {
+            name: 'Open record: Open (7)',
+            exact: true,
+        }),
+    ).toBeEnabled()
+    await expect(
+        page.getByRole('checkbox', { name: 'Approved for record 7' }),
+    ).toBeEnabled()
+})
+
+test('editable rows finish saving before the latest requested page loads', async (context) => {
+    const props = {
+        ...table.props,
+        columns: reportColumns,
+        records: [report('r1', 'Travel'), report('r2', 'Supplies')],
+        perPage: 2,
+        total: 6,
+        paginationPageOptions: [2],
+    }
+    const requests = []
+    const travel = Promise.withResolvers()
+    const supplies = Promise.withResolvers()
+    const page = await schemaPage(context, [{ ...table, props }], (request) => {
+        requests.push(request)
+        if (request.method === 'updateTableColumnState')
+            return request.arguments.key === 'r1'
+                ? travel.promise
+                : supplies.promise
+        return {
+            result: {
+                ...props,
+                page: request.arguments.page,
+                records: [report('r5', 'Equipment')],
+            },
+        }
+    })
+    await page.getByRole('checkbox', { name: /Travel/ }).click()
+    await page.getByRole('checkbox', { name: /Supplies/ }).click()
+    await page.getByRole('button', { name: 'Next' }).click()
+    await page.getByRole('navigation').getByText('3', { exact: true }).click()
+    supplies.resolve({ result: { columns: ['name', 'approved'], record: report('r2', 'Reviewed', true) } })
+    await expect(page.getByRole('checkbox', { name: /Reviewed/ })).toBeChecked()
+    await expect(
+        page.getByRole('checkbox', { name: /Travel/ }),
+    ).toHaveAttribute('aria-busy', 'true')
+    expect(requests.map(({ method }) => method)).toEqual([
+        'updateTableColumnState',
+        'updateTableColumnState',
+    ])
+    travel.resolve({ result: { columns: ['name', 'approved'], record: report('r1', 'Travel', true) } })
+    await expect(page.getByText('Equipment')).toBeVisible()
+    expect(requests.slice(2)).toMatchObject([
+        { method: 'getRecords', arguments: { page: 3 } },
+    ])
+})
+
+test('an editable row leaving a filtered page refills it and a later edit supersedes the in-flight refresh', async (context) => {
+    const props = {
+        ...table.props,
+        columns: reportColumns,
+        records: [report('r3', 'Travel'), report('r4', 'Supplies')],
+        page: 2,
+        perPage: 2,
+        total: 5,
+        paginationPageOptions: [2],
+        sort: 'name',
+        direction: 'desc',
+        appliedFilters: { status: 'open' },
+    }
+    const refreshed = {
+        ...props,
+        records: [report('r4', 'Supplies'), report('r5', 'Equipment')],
+        total: 4,
+    }
+    const reads = []
+    const stale = Promise.withResolvers()
+    const saving = Promise.withResolvers()
+    const page = await schemaPage(
+        context,
+        [{ ...table, props }],
+        ({ method, arguments: args }) => {
+            if (method === 'updateTableColumnState')
+                return args.key === 'r3'
+                    ? { result: { record: null } }
+                    : saving.promise
+            reads.push(args)
+            if (reads.length === 1) return stale.promise
+            return {
+                result: {
+                    ...refreshed,
+                    records: [
+                        report('r4', 'Supplies', true),
+                        report('r5', 'Equipment'),
+                    ],
+                },
+            }
+        },
+    )
+    await page.getByRole('checkbox', { name: /Travel/ }).click()
+    await expect.poll(() => reads.length).toBe(1)
+    await expect(page.getByRole('row').filter({ hasText: 'Travel' })).toHaveCount(0)
+    await expect(page.getByRole('status').filter({ hasText: 'Approved for Travel (r3): Saved' })).toHaveCount(1)
+    const checkbox = page.getByRole('checkbox', { name: /Supplies/ })
+    await checkbox.click()
+    await expect(checkbox).toHaveAttribute('aria-busy', 'true')
+    stale.resolve({ result: refreshed })
+    saving.resolve({ result: { columns: ['name', 'approved'], record: report('r4', 'Supplies', true) } })
+    await expect(page.getByText('Equipment')).toBeVisible()
+    await expect(checkbox).toBeChecked()
+    await expect(page.getByText('Showing 3 to 4 of 4 results')).toBeVisible()
+    const selection = {
+        page: 2,
+        perPage: 2,
+        sort: 'name',
+        direction: 'desc',
+        filters: { status: 'open' },
+    }
+    expect(reads).toEqual([selection, selection])
+})
+
+test('editable cells reload changed headings and announce a save when the control disappears', async (context) => {
+    const props = {
+        ...table.props,
+        columns: reportColumns,
+        records: [report('r7', 'Travel')],
+        paginationPageOptions: [],
+    }
+    const columns = [reportColumns[0], { ...approved, name: 'paid', label: 'Paid' }]
+    const methods = []
+    const page = await schemaPage(context, [{ ...table, props }], ({ method, arguments: args }) => {
+        methods.push(method)
+        const record = report('r7', 'Travel', true)
+        if (method === 'getRecords') return { result: { ...props, columns, records: [record] } }
+        if (args.column === 'paid') record.cells[1] = { type: 'checkbox-column', hidden: true, props: {} }
+        return { result: { columns: ['name', 'paid'], record } }
+    }, (page) => page.addInitScript(() => {
+        window.exampleLocalization = {
+            locale: 'ar',
+            direction: 'rtl',
+            translations: {
+                'filament-tables::table.record_actions.for_title': 'للسجل :title (:key)',
+                'filament-tables::table.columns.editable.label': ':column :record',
+                'filament-tables::table.columns.editable.saved_for': 'تم حفظ :label',
+            },
+        }
+    }))
+    await page.getByRole('checkbox', { name: /Approved للسجل Travel/ }).click()
+    const paid = page.getByRole('checkbox', { name: /Paid للسجل Travel/ })
+    await expect(paid).toBeChecked()
+    await paid.click()
+    await expect(paid).toHaveCount(0)
+    await expect(page.getByRole('status').filter({ hasText: 'تم حفظ Paid للسجل Travel (r7)' })).toHaveCount(1)
+    expect(methods).toEqual(['updateTableColumnState', 'getRecords', 'updateTableColumnState'])
+})
+
+test('editable rows with uncertain saves or lost access stay locked until refreshed', async (context) => {
+    const failures = ['network', '500', 'malformed', '403', '404']
+    const props = {
+        ...table.props,
+        columns: reportColumns,
+        records: failures.map((key) => report(key, `Report ${key}`)),
+        perPage: 5,
+        total: 5,
+    }
+    const page = await schemaPage(context, [{ ...table, props }], () => ({
+        result: props,
+    }))
+    const writes = []
+    await page.route('http://filament.test/', (route) => {
+        const request = route.request().postDataJSON()
+        if (request.method === 'getRecords') return route.fallback()
+        const { key } = request.arguments
+        writes.push(key)
+        if (key === 'network') return route.abort()
+        if (key === 'malformed')
+            return route.fulfill({
+                json: { result: { record: { key, cells: [] } } },
+            })
+        return route.fulfill({ status: Number(key), json: {} })
+    })
+    for (const key of failures) {
+        const checkbox = page.getByRole('checkbox', {
+            name: `Approved for Report ${key}`,
+        })
+        await checkbox.click()
+        await expect(checkbox).toBeDisabled()
+        await expect(checkbox).not.toBeChecked()
+        await expect(
+            page.getByRole('tooltip').filter({ hasText: 'Refresh the page' }),
+        ).toBeVisible()
+        await expect(checkbox).toHaveAccessibleDescription(
+            key === '403' || key === '404'
+                ? /no longer available.*Refresh/
+                : /Could not confirm.*Refresh/,
+        )
+        await checkbox.press('Space')
+    }
+    expect(writes).toEqual(failures)
+    await page.getByRole('button', { name: 'Name' }).click()
+    await expect(page.getByRole('checkbox').first()).toBeEnabled()
+    await expect(page.getByRole('checkbox').last()).toBeEnabled()
+})
+
 test('simple pagination keeps the size selector and resets the page when it changes', async (context) => {
     const { total: _total, ...props } = table.props
     const requests = []

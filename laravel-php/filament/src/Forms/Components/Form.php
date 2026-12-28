@@ -297,7 +297,11 @@ class Form extends Component
         return $this;
     }
 
-    /** @internal */
+    /**
+     * @internal
+     *
+     * @param  Closure(Context, FormState, Tree, array<string, true>): mixed  $callback
+     */
     public function submitActionUsing(Closure $callback, ?Closure $formHook = null): static
     {
         $this->submitActionUsing = $callback;

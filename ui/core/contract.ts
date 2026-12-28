@@ -352,6 +352,7 @@ export interface SchemaComponentProps {
     'key-value-entry': KeyValueEntryProps
     table: TableProps
     'text-column': TextColumnProps
+    'checkbox-column': CheckboxColumnProps
     'unordered-list': UnorderedListProps
     form: FormProps
     'text-input': TextInputFieldProps
@@ -1257,6 +1258,17 @@ export type TableProps = Pagination & {
     /** On an empty `getRecords` response, the slot rendered against the current form state. */
     emptyState?: SchemaComponent[]
     hasRecordUrl: boolean
+}
+
+export interface EditableColumnProps {
+    disabled: boolean
+    tooltip?: string
+    extraAttributes?: ExtraAttributes
+    extraInputAttributes?: ExtraAttributes
+}
+
+export interface CheckboxColumnProps extends EditableColumnProps {
+    state: boolean
 }
 
 export interface TextColumnProps extends TextColumnItem {

@@ -46,6 +46,7 @@ use Filament\Schema;
 use Filament\Schemas\Components\Presence;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\Timeline;
+use Filament\Tables\Columns\CheckboxColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Enums\PaginationMode;
 use Filament\Tables\Table;
@@ -286,6 +287,34 @@ it('tests table records across pages in the active tenant', function (Pagination
         ->previousTablePage()->assertCanSeeTableRecords([11])
         ->nextTablePage()->sortTable('sponsor_id', 'desc')->assertCanSeeTableRecords([13]);
 })->with(PaginationMode::cases());
+
+it('limits checkbox updates to the tenant even when another resource shares reads', function (): void {
+    DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer, approved boolean default 0)');
+    DB::table('projects')->insert($this->tenancy['projects']);
+    $table = Table::make()->columns([CheckboxColumn::make('approved')]);
+    $projects = Resource::make(Project::class)->table($table);
+    $shared = Resource::make(Project::class)->slug('catalogue')->scopeToTenant(false)->table($table);
+    Panel::make('app')->resources([$projects, $shared])->tenant(Organization::class, 'slug')
+        ->pages([Page::make('overview')->content([$projects->getTable(), $shared->getTable()])])->register();
+    Panel::make('shared')->resources([$shared])->tenant(Organization::class, 'slug')
+        ->pages([Page::make('overview')->content([$shared->getTable()])])->register();
+
+    $north = $this->get('/app/north/overview', ['X-Inertia' => 'true'])->assertOk()->json('props.page.methodsUrl');
+    $south = $this->get('/app/south/overview', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.1.props.records.2.cells.0.props.disabled', true)->json('props.page.methodsUrl');
+    $catalogue = $this->get('/shared/south/overview', ['X-Inertia' => 'true'])->assertOk()->json('props.page.methodsUrl');
+    $update = fn (string $url, string $key, string $component = 'projects') => $this->postJson($url, [
+        'component' => $component, 'method' => 'updateTableColumnState', 'arguments' => ['key' => $key, 'column' => 'approved', 'input' => true],
+    ]);
+    $update($north, '12')->assertNotFound();
+    $update($south, '11')->assertNotFound();
+    $update($south, '13', 'catalogue')->assertNotFound();
+    expect(DB::table('projects')->where('approved', true)->count())->toBe(0);
+    $update($north, '11')->assertOk()->assertJsonPath('result.record.key', '11');
+    $update($south, '12')->assertOk()->assertJsonPath('result.record.key', '12');
+    $update($catalogue, '13', 'catalogue')->assertOk()->assertJsonPath('result.record.key', '13');
+    expect(DB::table('projects')->where('approved', true)->count())->toBe(3);
+});
 
 it('binds a table cursor to the current tenant and tab even when the list is shared', function (): void {
     DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer)');

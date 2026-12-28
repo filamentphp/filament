@@ -15,6 +15,7 @@ use Filament\Resources\RecordList;
 use Filament\Resources\Resource;
 use Filament\Schema;
 use Filament\Schemas\Components\Section;
+use Filament\Tables\Columns\CheckboxColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Illuminate\Auth\GenericUser;
@@ -93,6 +94,26 @@ it('uses a select in a nested table without changing its subject or original que
     $page->filterTable('trashed', ['value' => '1'])->assertCountTableRecords(1)
         ->filterTable('trashed', ['value' => '0'])->assertCountTableRecords(0);
 })->with([false, true]);
+
+it('prevents cell saves after a visible record is soft deleted', function (): void {
+    DB::statement('alter table projects add column approved boolean default 0');
+    $table = Table::make()->query(Project::query()->whereKey(13))->filters([TrashedFilter::make()])
+        ->columns([
+            CheckboxColumn::make('approved')->updateStateUsing(static fn (Project $record, bool $state) => DB::table('projects')->where('id', $record->getKey())->update(['approved' => $state])),
+        ]);
+    Panel::make('admin')->pages([Page::make('overview')->content([$table])])->register();
+    $arguments = ['filters' => ['trashed' => ['value' => '1']]];
+    $read = ['component' => 'table', 'method' => 'getRecords', 'arguments' => $arguments];
+    $this->postJson('/admin/overview', $read)->assertOk()->assertJsonPath('result.records.0.cells.0.props.disabled', false);
+
+    DB::table('projects')->where('id', 13)->update(['archived_at' => now()]);
+    $this->postJson('/admin/overview', [
+        'component' => 'table', 'method' => 'updateTableColumnState',
+        'arguments' => $arguments + ['key' => '13', 'column' => 'approved', 'input' => true],
+    ])->assertNotFound();
+    expect(DB::table('projects')->where('id', 13)->value('approved'))->toBe(0);
+    $this->postJson('/admin/overview', $read)->assertOk()->assertJsonPath('result.records.0.cells.0.props.disabled', true);
+});
 
 it('isolates model visibility for tables sharing a query', function (): void {
     Project::addGlobalScope('sponsors', static function (Builder $query): void {

@@ -10,6 +10,8 @@ use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Inspection;
 use Filament\Localization;
+use Filament\Panel;
+use Filament\Persistence\AfterSaveException;
 use Filament\Resources\Attribute;
 use Filament\Resources\Concerns\ReadsModels;
 use Filament\Resources\Filters\BaseFilter;
@@ -29,6 +31,7 @@ use Filament\Schemas\Method;
 use Filament\Schemas\Slot;
 use Filament\Subject\SubjectScope;
 use Filament\Tables\Columns\Column;
+use Filament\Tables\Columns\EditableColumn;
 use Filament\Tables\Concerns\HasBulkActions;
 use Filament\Tables\Concerns\HasRecordActions;
 use Filament\Tables\Enums\PaginationMode;
@@ -39,6 +42,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use LogicException;
+use Throwable;
 
 class Table extends Component
 {
@@ -387,6 +391,7 @@ class Table extends Component
     {
         return [...parent::getMethods(),
             ...$this->tabs === [] ? [] : ['getTabBadges' => Method::make($this->getTabBadges(...))],
+            ...$this->hasEditableColumns() ? ['updateTableColumnState' => Method::isolated($this->updateTableColumnState(...))] : [],
             'getRecords' => Method::make(function (Context $context, array $arguments): array {
                 $result = $this->read($context, $arguments);
 
@@ -449,9 +454,9 @@ class Table extends Component
 
     /**
      * @param  array<array-key, mixed>  $arguments
-     * @return array{array<array-key, Record>, array<string, mixed>, ListSelection, array<array-key, SubjectScope>, ?\Filament\Resources\Resource, ?Builder<Model>, ?string}
+     * @return array{array<array-key, Record>, array<string, mixed>, ListSelection, array<array-key, SubjectScope>, ?\Filament\Resources\Resource, ?Builder<Model>, ?string, array<array-key, SubjectScope>}
      */
-    private function selectedRecords(Context $context, array $arguments, bool $opening = false, bool $withSubjects = false): array
+    private function selectedRecords(Context $context, array $arguments, bool $opening = false, bool $withSubjects = false, bool $keyed = false): array
     {
         $activeTab = null;
 
@@ -490,7 +495,7 @@ class Table extends Component
             $useDefaults = ! array_key_exists('filters', $arguments);
             [$rows, $pagination, $selection, $models, $resource, $query] = $this->loadRecords($context, $filters, $sort, $direction, $page, $perPage, $opening, $useDefaults, $cursor, $activeTab, $withSubjects);
 
-            if (! $opening && ($rows === []) && (($page > 1) || ($cursor !== null))) {
+            if (! $opening && ! $keyed && ($rows === []) && (($page > 1) || ($cursor !== null))) {
                 $lastPage = is_int($pagination['total'] ?? null) ? max(1, (int) ceil($pagination['total'] / $selection->perPage)) : 1;
 
                 if (($cursor !== null) || ($page > $lastPage)) {
@@ -504,6 +509,7 @@ class Table extends Component
 
         $records = [];
         $subjects = [];
+        $readOnly = [];
 
         foreach ($rows as $row) {
             if (((string) $row->key === '') || isset($records[$row->key])) {
@@ -511,16 +517,32 @@ class Table extends Component
             }
             $records[$row->key] = $row;
 
-            if ($withSubjects && (! $opening || ((string) $row->key === ($arguments['key'] ?? null)))) {
+            if ($withSubjects && ((! $opening && ! $keyed) || ((string) $row->key === ($arguments['key'] ?? null)))) {
                 $record = $this->query === null ? $row : $models[$row->key];
 
                 if ($resource === null || ($record instanceof Model && $resource->canView($record))) {
                     $subjects[$row->key] = new SubjectScope($record::class, $record, $context->getSubjectScope(), $resource);
+
+                    if (! $opening && $record instanceof Model && Resource::isRecordTrashed($record)) {
+                        $readOnly[$row->key] = $subjects[$row->key];
+                    }
                 }
             }
         }
 
-        return [$records, [...$pagination, ...($cursor !== null ? ['cursor' => $cursor] : [])], $selection, $subjects, $resource, $query, $activeTab];
+        // A resource can share reads while the panel still limits form writes to the tenant's models.
+        if ($subjects && ! $opening && $resource && $this->hasEditableColumns() && $context->getTenantIdentity() !== null) {
+            $panel = Panel::fromRequest($context->request);
+            $model = $resource->getModel();
+
+            if ((! $resource->isScopedToTenant() || $resource->getTenantOwnershipRelationshipName() !== $panel->getTenantOwnershipRelationshipName($model))
+                && $panel->getTenantOwnershipForModel($model, $context->request) !== null) {
+                $owned = $context->newQuery($model)->whereKey(array_keys($subjects))->toBase()->pluck(app($model)->getKeyName());
+                $readOnly += array_diff_key($subjects, $owned->flip()->all());
+            }
+        }
+
+        return [$records, [...$pagination, ...($cursor !== null ? ['cursor' => $cursor] : [])], $selection, $subjects, $resource, $query, $activeTab, $readOnly];
     }
 
     /**
@@ -544,6 +566,86 @@ class Table extends Component
         return $record instanceof Model || $record instanceof Record ? $record : null;
     }
 
+    private function hasEditableColumns(): bool
+    {
+        return array_any($this->getColumns() ?? [], static fn (Column $column): bool => $column instanceof EditableColumn);
+    }
+
+    /** @return list<Column> */
+    private function visibleColumns(ListSelection $selection): array
+    {
+        $columns = $this->getColumns();
+
+        if (! $columns) {
+            throw new LogicException('A table needs columns.');
+        }
+
+        return array_values(array_filter($columns, fn (Column $column): bool => $this->isColumnVisible($column, $selection)));
+    }
+
+    private function isColumnVisible(Column $column, ListSelection $selection): bool
+    {
+        if ($column->getAttribute() !== null) {
+            return isset($selection->attributes[$column->getName()]);
+        }
+
+        return ! $column instanceof EditableColumn || $column->canViewAttribute();
+    }
+
+    /**
+     * @param  array<array-key, mixed>  $arguments
+     * @return array{columns?: list<string>, record: array<string, mixed> | null}
+     */
+    private function updateTableColumnState(Context $context, array $arguments): array
+    {
+        $key = $arguments['key'] ?? null;
+        $name = $arguments['column'] ?? null;
+
+        if (! is_string($key) || ! is_string($name) || ! array_key_exists('input', $arguments) || array_key_exists('selection', $arguments)) {
+            abort(404);
+        }
+
+        $column = $this->getColumns()[$name] ?? null;
+
+        if (! $column instanceof EditableColumn) {
+            abort(404);
+        }
+
+        [$records, , $selection, $subjects, , , , $readOnly] = $this->selectedRecords($context, $arguments, withSubjects: true, keyed: true);
+        $subject = $subjects[$key] ?? abort(404);
+        $here = $context->withSubjectScope($subject);
+        abort_unless($this->isColumnVisible($column, $selection), 404);
+        $display = $selection->recordFor($records[$key], $name);
+        abort_if(isset($readOnly[$key]) || ! $column->canRead($here, $display), 404);
+
+        if ($subject->instance instanceof Model) {
+            $subject->resource?->authorizeEdit($subject->instance);
+        }
+        $column->updateState($here, $subject->resource, $display, $arguments['input']);
+
+        try {
+            [$records, $pagination, $selection, $subjects, $resource, $query, $activeTab, $readOnly] = $this->selectedRecords($context, $arguments, withSubjects: true, keyed: true);
+
+            if (! isset($subjects[$key])) {
+                return ['record' => null];
+            }
+
+            $columns = $this->visibleColumns($selection);
+            $actions = $this->getRecordActions();
+            [, $checkboxes] = $this->toolbarActions === [] ? [[], []] : $this->selectionControls($context, [], [$key => $records[$key]], $pagination, $selection, $resource, $query, $activeTab);
+
+            return [
+                'columns' => array_map(static fn (Column $column): string => $column->getName(), $columns),
+                'record' => [
+                    ...$this->renderRecord($context, $records[$key], $selection, $columns, $subjects[$key], $actions === [] ? null : Schema::from($actions), isset($readOnly[$key])),
+                    ...($checkboxes[$key] ?? []),
+                ],
+            ];
+        } catch (Throwable $exception) {
+            throw new AfterSaveException('The table row could not be refreshed after saving.', previous: $exception);
+        }
+    }
+
     /**
      * @param  array<array-key, mixed>  $arguments
      * @return array<string, mixed>
@@ -552,15 +654,9 @@ class Table extends Component
     {
         $actions = $this->getRecordActions();
         $schema = $actions === [] ? null : Schema::from($actions);
-        [$records, $pagination, $selection, $subjects, $resource, $query, $activeTab] = $this->selectedRecords($context, $arguments, withSubjects: $schema !== null);
-        $columns = $this->getColumns();
-
-        if (! $columns) {
-            throw new LogicException('A table needs columns.');
-        }
-
-        $sorts = array_values(array_diff($selection->sorts, array_keys($columns)));
-        $columns = array_values(array_filter($columns, static fn (Column $column): bool => ($column->getAttribute() === null) || isset($selection->attributes[$column->getName()])));
+        [$records, $pagination, $selection, $subjects, $resource, $query, $activeTab, $readOnly] = $this->selectedRecords($context, $arguments, withSubjects: $schema !== null || $this->hasEditableColumns());
+        $columns = $this->visibleColumns($selection);
+        $sorts = array_values(array_diff($selection->sorts, array_keys($this->getColumns() ?? [])));
         [$controls, $checkboxes] = $this->toolbarActions === [] ? [[], []] : $this->selectionControls($context, $arguments, $records, $pagination, $selection, $resource, $query, $activeTab);
 
         $tabs = [];
@@ -577,10 +673,8 @@ class Table extends Component
             ], $columns),
             ...($schema !== null ? $this->recordActionsProps($context) : []),
             'records' => array_map(fn (Record $record): array => [
-                'key' => (string) $record->key,
+                ...$this->renderRecord($context, $record, $selection, $columns, $subjects[$record->key] ?? null, $schema, isset($readOnly[$record->key])),
                 ...($checkboxes[$record->key] ?? []),
-                'cells' => array_map(static fn (Column $column): array => $column->render($context, $selection->recordFor($record, $column->getName())), $columns),
-                ...($schema !== null && isset($subjects[$record->key]) ? $this->renderRecordActions($context, (string) $record->key, $subjects[$record->key], $schema) : []),
             ], array_values($records)),
             ...$this->renderFilters($context, $selection),
             ...($sorts ? ['sorts' => array_map(static fn (string $name): array => [
@@ -590,6 +684,52 @@ class Table extends Component
             ...$pagination,
             'paginationPageOptions' => (($this->records !== null) && ! $this->isPaginated) ? [] : $selection->pageOptions,
             'hasRecordUrl' => $this->recordUrl !== null,
+        ];
+    }
+
+    /**
+     * @param  list<Column>  $columns
+     * @return array<string, mixed>
+     */
+    private function renderRecord(Context $context, Record $record, ListSelection $selection, array $columns, ?SubjectScope $subject, ?Schema $actions, bool $readOnly): array
+    {
+        $cells = [];
+        $canEdit = null;
+
+        foreach ($columns as $column) {
+            $display = $selection->recordFor($record, $column->getName());
+
+            if (! $column instanceof EditableColumn) {
+                $cells[] = $column->render($context, $display);
+
+                continue;
+            }
+
+            $here = $context->withSubjectScope($subject);
+
+            if ($subject === null || ! $column->canRead($here, $display)) {
+                $cells[] = ['type' => $column->getType(), 'hidden' => true, 'props' => (object) []];
+
+                continue;
+            }
+
+            $owner = $context->getResolvedComponent();
+            $canEdit ??= ! $readOnly
+                && ! $owner?->tree->isDisabled
+                && ! ($owner?->isDisabled($context, $context->state) ?? $this->isDisabled($context))
+                && ($subject->resource === null || ($subject->instance instanceof Model && $subject->resource->canEdit($subject->instance)));
+            $cell = $column->render($here, $display);
+
+            if (! $canEdit) {
+                $cell['props']['disabled'] = true;
+            }
+            $cells[] = $cell;
+        }
+
+        return [
+            'key' => (string) $record->key,
+            'cells' => $cells,
+            ...($subject !== null && $actions !== null ? $this->renderRecordActions($context, (string) $record->key, $subject, $actions) : []),
         ];
     }
 

@@ -45,6 +45,8 @@ func Projects() *filament.Resource[Project] {
 
 This example lets every caller read all projects. [Restrict the resource](../resources/overview#restricting-records) to the records the caller may see.
 
+Use a [checkbox column](checkbox-column) to let users change a boolean value directly in the table.
+
 Use [`RecordActions()`](actions) to add actions to each row, such as editing or deleting a project.
 
 ## Displaying a resource table

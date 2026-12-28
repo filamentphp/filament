@@ -47,6 +47,8 @@ class ProjectResource extends Resource
 
 This example lets every caller read all projects. [Restrict the resource](../resources/overview#restricting-records) to the records the caller may see.
 
+Use a [checkbox column](checkbox-column) to let users change a boolean value directly in the table.
+
 ## Displaying a resource table
 
 [Add a list page](../resources/listing-records) before [registering the resource](../resources/overview#registering-a-resource-on-a-panel), or place its `getTable()` on a [custom page](../panels/pages). To display a [named list](../resources/overview#defining-named-lists), use `getTableForList()`:

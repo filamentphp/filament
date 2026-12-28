@@ -39,6 +39,8 @@ fn projects() -> Resource<Project, User> {
 
 This example lets every caller read all projects. [Restrict the resource](../resources/overview#restricting-records) to the records the caller may see.
 
+Use a [checkbox column](checkbox-column) to let users change a boolean value directly in the table.
+
 ## Displaying a resource table
 
 To display the table on its own [list page](../resources/listing-records), configure `pages()` on the resource before registering it on the panel.

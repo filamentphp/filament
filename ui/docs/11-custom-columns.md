@@ -30,6 +30,8 @@ export const components = {
 
 Return the cell's content, not a `<td>`. Give it a readable text equivalent. The table uses the first data cell to name the button that opens a record URL or runs a record action. Put actions in the table's record actions rather than inside the cell.
 
+For an editable boolean, use the built-in `checkbox-column`. It labels the checkbox with the column and record, saves changes independently of the surrounding form and displays validation errors in the cell.
+
 ## Sorting without a matching column
 
 For an order that doesn't correspond to a column, include its `name` and `label` in `TableProps.sorts`. The table shows these choices alongside sortable columns in the **Sort by** dropdown. Omit `sorts` when all orders have matching columns.
