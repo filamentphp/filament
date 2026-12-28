@@ -357,12 +357,7 @@ func (c *columnSettings) cell(ctx *Context, column Column, record Record, option
 			return wireNode{}, err
 		}
 	}
-	if pointer := reflect.ValueOf(state); pointer.Kind() == reflect.Pointer {
-		state = nil
-		if !pointer.IsNil() {
-			state = pointer.Elem().Interface()
-		}
-	}
+	state = columnDisplayValue(state)
 	wireState, ok := columnWireState(column, state)
 	if !ok {
 		return wireNode{}, errors.New("filament: table cells must display a scalar or nil")
@@ -391,13 +386,22 @@ func (c *columnSettings) item(ctx *Context, column itemColumn, state any, option
 	if err != nil {
 		return nil, err
 	}
-	value, ok := columnWireState(column, props["state"])
+	value, ok := columnWireState(column, columnDisplayValue(props["state"]))
 	if !ok {
 		return nil, errors.New("filament: table cells must display a scalar or nil")
 	}
 	props["state"] = value
 
 	return props, nil
+}
+
+func columnDisplayValue(state any) any {
+	value := reflect.Indirect(reflect.ValueOf(state))
+	if !value.IsValid() {
+		return nil
+	}
+
+	return value.Interface()
 }
 
 func validColumnState(column, state any) bool {

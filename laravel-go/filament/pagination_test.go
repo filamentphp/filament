@@ -253,7 +253,8 @@ func TestPaginationModesTablesEchoOnlySuppliedCursorsAndRecoverEmptyPagesWithout
 			client := newAppWithQueryListener(t, false, func(_ context.Context, query db.ExecutedQuery) { queries = append(queries, query.SQL) }, filament.NewPanel("admin").Pages(filament.NewPage("edit").Content(filament.NewSchema(table))))
 			seedPaginationProjects(client.Context(), t)
 			queries = nil
-			first := client.PostJSON(methodsURL, call("table", "getRecords", nil, nil)).AssertOK().JSON[map[string]any]()["result"].(map[string]any)
+			first := client.PostJSON(methodsURL, call("table", "getRecords", nil, nil)).AssertOK().
+				AssertJSONPath("result.records.0.cells.0.props.state", nil).JSON[map[string]any]()["result"].(map[string]any)
 			if _, present := first["total"]; present {
 				t.Fatal("uncounted table exposes a total")
 			}
@@ -264,7 +265,8 @@ func TestPaginationModesTablesEchoOnlySuppliedCursorsAndRecoverEmptyPagesWithout
 			if mode == filament.PaginationModeCursor {
 				arguments = map[string]any{"cursor": first["nextCursor"]}
 			}
-			second := client.PostJSON(methodsURL, call("table", "getRecords", arguments, nil)).AssertOK().AssertJSONPath("result.records.0.key", "3")
+			second := client.PostJSON(methodsURL, call("table", "getRecords", arguments, nil)).AssertOK().
+				AssertJSONPath("result.records.0.key", "3").AssertJSONPath("result.records.0.cells.0.props.state", "Ash")
 			if mode == filament.PaginationModeCursor {
 				second.AssertJSONPath("result.cursor", first["nextCursor"])
 				previous := second.JSON[map[string]any]()["result"].(map[string]any)["previousCursor"]
