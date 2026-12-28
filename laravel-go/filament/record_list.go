@@ -443,6 +443,7 @@ type listRead struct {
 	sortColumns   []Column
 	controls      bool
 	withSubjects  bool
+	unpaginated   bool
 	describe      bool
 	fromAPI       bool
 	optionRead    bool

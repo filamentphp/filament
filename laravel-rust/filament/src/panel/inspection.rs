@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
+use laravel::OrAbort;
 use laravel::auth::Authenticatable;
 use laravel::axum::http::Extensions;
 use laravel::http::MiddlewareGroup;
@@ -41,6 +42,12 @@ pub(crate) struct InspectedPanel {
 }
 
 impl InspectedPanel {
+    pub(crate) async fn requester(&self, id: String) -> laravel::Result<Caller> {
+        let caller = self.find_user.or_abort(403)?(id).await?.or_abort(403)?;
+        self.accounts.as_ref().or_abort(403)?.authorize(&caller)?;
+        Ok(caller)
+    }
+
     pub(super) fn new<User: Send + Sync + 'static>(
         settings: Arc<Settings>,
         accounts: Option<Accounts<User>>,
@@ -536,11 +543,22 @@ impl Routes {
 
 /// The access facts of a panel with a session guard.
 trait AccountFacts: Send + Sync {
+    fn authorize(&self, caller: &Caller) -> laravel::Result<()>;
+
     /// The `access` fact and, with email verification, the `emailVerification` fact.
     fn facts(&self, inspector: &Inspector) -> (Value, Option<Value>);
 }
 
 impl<User: Send + Sync + 'static> AccountFacts for Accounts<User> {
+    fn authorize(&self, caller: &Caller) -> laravel::Result<()> {
+        let user = caller.user.downcast_ref::<User>().or_abort(403)?;
+        self.authorize(user)?;
+        if self.needs_verification(user) {
+            return Err(laravel::abort(403));
+        }
+        Ok(())
+    }
+
     fn facts(&self, inspector: &Inspector) -> (Value, Option<Value>) {
         let user = inspector.caller::<User>();
         let decide = |condition: &dyn PanelAccess<User>, source: &str| match condition.fixed() {

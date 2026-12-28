@@ -38,6 +38,12 @@ class ComponentOrigin
     /** @return array{route: string, page: string, record: ?string, component: string, source: string} */
     public static function capture(Context $context, string $componentKey, string $sourceKey): array
     {
+        return [...self::capturePage($context), 'component' => $componentKey, 'source' => $sourceKey];
+    }
+
+    /** @return array{route: string, page: string, record: ?string} */
+    public static function capturePage(Context $context): array
+    {
         $request = $context->request;
         $name = (string) $request->route()?->getName();
         /** @var string $page */
@@ -49,8 +55,6 @@ class ComponentOrigin
             'page' => $page,
             'route' => $request->isMethod('POST') ? Str::chopEnd($name, '.methods') : $name,
             'record' => $record,
-            'component' => $componentKey,
-            'source' => $sourceKey,
         ];
     }
 
@@ -182,7 +186,7 @@ class ComponentOrigin
         }
     }
 
-    private static function matches(Request $request, Request $origin, string $name): bool
+    public static function matches(Request $request, Request $origin, string $name): bool
     {
         $matcher = $request->attributes->get('filament.originMatcher');
 

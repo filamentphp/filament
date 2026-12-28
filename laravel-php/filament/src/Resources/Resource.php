@@ -405,11 +405,13 @@ class Resource
     }
 
     /**
+     * @internal
+     *
      * @param  list<string> | null  $only
      * @param  array<string, true>  $declared
      * @return array<string, Attribute>
      */
-    private function readableDisplayAttributes(Model $model, ?array $only, array &$declared = []): array
+    public function readableDisplayAttributes(Model $model, ?array $only, array &$declared = []): array
     {
         $readable = [];
 

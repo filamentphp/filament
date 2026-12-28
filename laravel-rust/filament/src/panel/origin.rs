@@ -37,6 +37,37 @@ pub(super) fn remember(request: &mut Request, page: &Page) {
 }
 
 impl Settings {
+    pub(crate) async fn file_request(
+        self: &Arc<Self>,
+        url: &str,
+        host: &str,
+        caller: &crate::inspection::Caller,
+    ) -> laravel::Result<Request> {
+        let make = || {
+            HttpRequest::get(url)
+                .header("host", host)
+                .body(Body::empty())
+        };
+        let mut response = self
+            .origin_router()?
+            .oneshot(make()?)
+            .await
+            .expect("infallible router");
+        let route = response
+            .extensions_mut()
+            .remove::<CurrentRoute>()
+            .or_abort(404)?;
+        let mut request = Request::from_http(make()?);
+        request.extensions_mut().insert(route);
+        caller.restore(&mut request);
+        if let Some(tenancy) = &self.tenancy
+            && !(tenancy.identify)(self, &mut request, false).await?
+        {
+            return Err(laravel::abort(404));
+        }
+        Ok(request)
+    }
+
     // Laravel builds CurrentRoute only by matching a request. Match the registered page
     // patterns without dispatching page handlers, middleware or a second Inertia response.
     fn origin_router(&self) -> laravel::Result<laravel::axum::Router> {

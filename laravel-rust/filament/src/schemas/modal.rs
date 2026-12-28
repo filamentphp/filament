@@ -328,6 +328,11 @@ impl Modal {
         }
     }
 
+    #[cfg(feature = "database")]
+    pub(crate) fn with_default_width(&mut self, width: impl Into<Prop<Width>>) {
+        self.settings.width.get_or_insert_with(|| width.into());
+    }
+
     pub(crate) fn with_default_heading(&mut self, heading: &Prop<String>) {
         if self.heading.is_none() {
             self.heading = Some(heading.clone());

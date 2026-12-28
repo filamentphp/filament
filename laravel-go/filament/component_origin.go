@@ -66,6 +66,11 @@ func originError(err error) error {
 }
 
 func (o ComponentOrigin) bind(ctx context.Context, panel *Panel) (*boundComponentOrigin, error) {
+	// Notification recipients must not inherit the sender's query or their current page's.
+	return o.bindWithQuery(ctx, panel, "")
+}
+
+func (o ComponentOrigin) bindWithQuery(ctx context.Context, panel *Panel, rawQuery string) (*boundComponentOrigin, error) {
 	index := slices.IndexFunc(panel.pages, func(page *Page) bool { return panel.pageRouteName(page) == o.Page })
 	if index < 0 {
 		return nil, nil
@@ -75,8 +80,7 @@ func (o ComponentOrigin) bind(ctx context.Context, panel *Panel) (*boundComponen
 		return nil, nil
 	}
 
-	// Keep the recipient's authenticated services and verified tenant, but
-	// neither the sender's input nor the page currently opening the list.
+	// Keep the viewer's authenticated services and verified tenant.
 	current := memoOf(ctx).request
 	base := panel.requestPath(ctx)
 	path := strings.Replace(pageURL(base, page), "{record}", url.PathEscape(o.Record), 1)
@@ -88,6 +92,7 @@ func (o ComponentOrigin) bind(ctx context.Context, panel *Panel) (*boundComponen
 	if err != nil {
 		return nil, err
 	}
+	request.URL.RawQuery = rawQuery
 	request.Host, request.RequestURI = current.Host, request.URL.RequestURI()
 	request.TLS = current.TLS
 	request.SetPathValue("tenant", current.PathValue("tenant"))

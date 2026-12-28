@@ -436,7 +436,7 @@ impl<M: Model, A: 'static> Resource<M, A> {
         self
     }
 
-    pub(super) fn plural_label(&self) -> String {
+    pub(crate) fn plural_label(&self) -> String {
         self.pages
             .plural
             .clone()

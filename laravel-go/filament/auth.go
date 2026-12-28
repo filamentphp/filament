@@ -23,6 +23,7 @@ import (
 type panelAuthentication interface {
 	checkAuth() []error
 	currentUser(context.Context) any
+	fileRequester(context.Context, ActionReceiptIdentity) (context.Context, auth.Authenticatable, error)
 	// userName returns the display name of a stored user, or nil when they no longer exist.
 	userName(ctx context.Context, userType, id string) *string
 	protect(string) web.Middleware

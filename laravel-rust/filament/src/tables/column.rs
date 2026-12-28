@@ -286,7 +286,7 @@ pub(crate) struct Cell {
     pub(super) kind: String,
     pub(super) label: Prop<String>,
     state: Option<State>,
-    format: Option<Transform>,
+    pub format: Option<Transform>,
     props: Option<Transform>,
 }
 

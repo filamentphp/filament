@@ -219,6 +219,11 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 	}
 	if resource != nil && table.hasToolbar && read.controls {
 		// Capture the mounted table's actual predicates, before the cursor or page bounds.
+		if read.unpaginated {
+			selection.tableRecords = newTableSource(ctx, table, resource, selection, query)
+
+			return nil, selection, nil
+		}
 		selection.tableRecords = newTableSource(ctx, table, resource, selection, query.Reorder())
 	}
 	var reads map[string]*relatedRead

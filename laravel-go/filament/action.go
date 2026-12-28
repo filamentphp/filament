@@ -21,6 +21,7 @@ type Action struct {
 	tenantPage            func(*Panel) *tenantScreen
 	lookup                *actionLookup
 	mutateRecordDataUsing func(*Context, map[string]any) (map[string]any, error)
+	export                *exportSettings
 }
 
 type actionLookup struct {

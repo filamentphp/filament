@@ -1031,17 +1031,21 @@ func viewableWithoutRecord(ctx context.Context, attributes []*Attribute) ([]*Att
 	return viewable, denied, nil
 }
 
+// A display summary never authorizes a stored column with the same name.
+func (r *Resource[T]) hasTableAggregate(name string) bool {
+	return r != nil && r.table != nil && slices.ContainsFunc(r.table.columns, func(candidate Column) bool {
+		settings := candidate.columnBase()
+
+		return settings.name == name && settings.aggregate != nil
+	})
+}
+
 func (r *Resource[T]) modelFields(ctx context.Context, attributes []*Attribute) (map[string]resourceField, error) {
 	fields := map[string]resourceField{}
 	var reads map[string]*relatedRead
 	for _, attribute := range attributes {
 		column := attribute.name
-		// A display summary never authorizes a stored column with the same name.
-		if r != nil && r.table != nil && slices.ContainsFunc(r.table.columns, func(candidate Column) bool {
-			settings := candidate.columnBase()
-
-			return settings.name == column && settings.aggregate != nil
-		}) {
+		if r.hasTableAggregate(column) {
 			continue
 		}
 		if name, leaf, related := strings.Cut(column, "."); related {

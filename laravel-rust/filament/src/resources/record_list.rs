@@ -1684,8 +1684,8 @@ pub(crate) struct ListQuery<M: Model, A> {
 
 #[cfg(feature = "database")]
 impl<M: Model + Serialize, A> ListQuery<M, A> {
-    // Only a page needs an order. A bulk selection depends on its filters alone.
-    fn order(mut self, access: &A) -> laravel::Result<Self> {
+    // Page and file reads need an order. A bulk selection depends on its filters alone.
+    pub(crate) fn order(mut self, access: &A) -> laravel::Result<Self> {
         let direction = self.list.direction;
         let by = |name: &str| db::col(format!("{}.{name}", M::META.table)).order(direction);
         if let Some(sort) = self.list.sort {

@@ -171,12 +171,11 @@ trait ReadsModels
 
     /**
      * @param  Builder<Model>  $query
-     * @return LengthAwarePaginator<int, Record> | Paginator<int, Record> | RecordCursorPaginator
+     * @param  'asc'|'desc'  $direction
      */
-    private function paginateFilteredQuery(Builder $query, ListSelection $selection, int $page, ?Cursor $position): LengthAwarePaginator | Paginator | RecordCursorPaginator
+    private function applyListOrder(Builder $query, ListSelection $selection, string $direction): void
     {
         $model = $query->getModel();
-        $direction = $position?->pointsToPreviousItems() ? ($selection->direction === 'asc' ? 'desc' : 'asc') : $selection->direction;
         $key = $model->getQualifiedKeyName();
 
         if ($selection->sortQuery instanceof Closure) {
@@ -196,7 +195,18 @@ trait ReadsModels
         if (! in_array($key, $orderedColumns, true) && ! in_array($model->getKeyName(), $orderedColumns, true)) {
             $query->orderBy($key, $direction);
         }
+    }
 
+    /**
+     * @param  Builder<Model>  $query
+     * @return LengthAwarePaginator<int, Record> | Paginator<int, Record> | RecordCursorPaginator
+     */
+    private function paginateFilteredQuery(Builder $query, ListSelection $selection, int $page, ?Cursor $position): LengthAwarePaginator | Paginator | RecordCursorPaginator
+    {
+        $model = $query->getModel();
+        $key = $model->getQualifiedKeyName();
+        $direction = $position?->pointsToPreviousItems() ? ($selection->direction === 'asc' ? 'desc' : 'asc') : $selection->direction;
+        $this->applyListOrder($query, $selection, $direction);
         $aliases = $this->selectDisplayAttributes($query, $selection);
 
         if ($selection->paginationMode === PaginationMode::Cursor) {

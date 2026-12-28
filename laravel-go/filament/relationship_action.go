@@ -69,18 +69,7 @@ func (a *resourceAction) configureRelationshipModal(modal *modalSettings, trigge
 	if !a.picker.Linking() {
 		return
 	}
-	// Only replace the gray inherited from the default trigger, not a custom color.
-	if triggerColor != nil && triggerColor.value == ColorGray {
-		build := modal.submitButton
-		modal.submitButton = func(label string) ActionGroupItem {
-			button := build(label)
-			if action, ok := button.(*Action); ok && action.color == nil {
-				action.Color(ColorPrimary)
-			}
-
-			return button
-		}
-	}
+	modal.primarySubmitForGrayTrigger(triggerColor)
 	another := a.picker.Another.(Prop[bool])
 	if enabled, fixed := another.Value(); fixed && !enabled {
 		return

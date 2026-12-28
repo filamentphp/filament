@@ -285,6 +285,15 @@ class Modal extends Surface
         return $modal;
     }
 
+    /** @internal */
+    public function withDefaultWidth(Closure $width): static
+    {
+        $modal = clone $this;
+        $modal->width ??= $width;
+
+        return $modal;
+    }
+
     /**
      * @internal
      *

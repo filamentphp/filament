@@ -400,6 +400,43 @@ test('only a successful tab switch clears and announces the selection, and bulk 
     ).toBe('recent')
 })
 
+test('a filtered export sends the applied table state without the bulk selection', async (context) => {
+    const filtered = modalButton('projects.toolbarActions.export', {
+        label: 'Export',
+    })
+    const example = fixture({ actions: [archive, filtered] })
+    example.node.props.appliedFilters = { name: 'oak' }
+    const page = await schemaPage(context, [example.node], (request) => {
+        if (request.method === 'applySurface') {
+            example.requests.push(request)
+            return {
+                result: { result: null, outcome: 'accepted', requestId: 'export-1' },
+            }
+        }
+        return example.respond(request)
+    })
+    const first = page.getByRole('checkbox', {
+        name: `Select record ${keys[0]}`,
+    })
+    await first.click()
+    await expect(first).toBeChecked()
+    await page.getByRole('button', { name: 'Bulk actions' }).click()
+    await page.getByRole('menuitem', { name: 'Export' }).click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByLabel('Member name').fill('Project')
+    await dialog.getByRole('button', { name: 'Apply' }).click()
+    await expect(page.getByRole('listitem', { name: 'Accepted', includeHidden: true })).toBeVisible()
+    await expect(first).toBeChecked()
+    for (const method of ['prepareSurface', 'applySurface']) {
+        const request = example.requests.find((item) => item.method === method)
+        expect(request.table).toMatchObject({
+            component: 'projects',
+            filters: { name: 'oak' },
+        })
+        expect(request.table).not.toHaveProperty('selection')
+    }
+})
+
 test('only visible bulk actions enable selection and empty bulk groups disappear without hiding ordinary actions', async (context) => {
     const ordinary = button(
         'projects.toolbarActions.create',
@@ -1228,7 +1265,9 @@ test('selection changes never reset a blocked ordinary toolbar action inside a m
         ({ component }) => component === ordinary.key,
     )
     expect(calls).toHaveLength(1)
-    expect(calls[0]).not.toHaveProperty('table')
+    expect(calls[0].table).toMatchObject({ component: 'projects', filters: {} })
+    expect(calls[0].table).not.toHaveProperty('selection')
+    expect(calls[0].table).not.toHaveProperty('key')
 })
 
 for (const modal of [false, true]) {

@@ -6,6 +6,7 @@ use BackedEnum;
 use Filament\Actions\Concerns\HasActions;
 use Filament\Auth\Pages\AuthPage;
 use Filament\Http\AuthenticatePanel;
+use Filament\Http\DownloadFile;
 use Filament\Http\IdentifyTenant;
 use Filament\Http\MethodController;
 use Filament\Http\PageController;
@@ -332,6 +333,10 @@ class Panel
                 if (str_starts_with((string) $slug, '_data/')) {
                     throw new LogicException('The `_data/` prefix is reserved for data requests.');
                 }
+
+                if ($this->resources !== [] && str_starts_with((string) $slug, '_files/')) {
+                    throw new LogicException('The `_files/` prefix is reserved for file downloads.');
+                }
             }
         }
 
@@ -388,6 +393,12 @@ class Panel
             }
 
             $this->registerDataSourceRoutes();
+
+            if ($this->resources !== []) {
+                Route::get('_files/download', DownloadFile::class)
+                    ->defaults('filamentPanel', $this->id)
+                    ->name('.files.download');
+            }
 
             if ($this->getHomeUrl() === null) {
                 return;

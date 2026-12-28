@@ -177,7 +177,7 @@ it('applies a product correction with a decimal price and zero stock', function 
     $this->assertDatabaseHas('products', ['name' => 'Oak desk lamp', 'price' => 89, 'stock' => 24]);
 
     $this->actingAs(User::where('email', 'admin@example.com')->sole());
-    $source = data_get($this->get('/admin/products')->assertOk()->viewData('page'), 'props.page.schema.0.schema.3.props.sources.0');
+    $source = data_get($this->get('/admin/products')->assertOk()->viewData('page'), 'props.page.schema.1.schema.3.props.sources.0');
     $correct('product.timeline', 'applyApproval', 'approval', ['id' => $source['entries'][0]['id']]);
     $this->assertDatabaseHas('products', ['name' => 'Oak desk lamp', 'price' => 0.01, 'stock' => 0]);
 });

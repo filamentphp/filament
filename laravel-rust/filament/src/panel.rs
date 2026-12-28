@@ -51,6 +51,8 @@ use url::form_urlencoded;
 use self::auth::{Accounts, PanelAccess};
 pub use self::plugin::Plugin;
 use self::plugin::RegisteredPlugin;
+#[cfg(feature = "database")]
+use crate::actions::files::Download;
 use crate::actions::{Action, Actions, RegisteredAction};
 #[cfg(feature = "database")]
 use crate::collaboration::audience::{PageSlug, Participant};
@@ -937,7 +939,14 @@ pub(crate) struct CurrentPanel(Arc<Settings>);
 #[cfg(feature = "database")]
 impl CurrentPanel {
     fn slot() -> Option<Arc<OnceLock<Self>>> {
-        LaravelContext::current().and_then(|context| context.request().map(RequestState::local))
+        panel_local()
+    }
+
+    pub(crate) fn restore(panel: Arc<Settings>) -> laravel::Result<()> {
+        Self::slot()
+            .or_abort(403)?
+            .set(Self(panel))
+            .map_err(|_| laravel::abort(403))
     }
 
     pub(crate) fn settings() -> Option<Arc<Settings>> {
@@ -947,6 +956,17 @@ impl CurrentPanel {
     pub(crate) fn id() -> Option<String> {
         Self::slot()?.get().map(|panel| panel.0.id.clone())
     }
+}
+
+// A queued file runs in a fresh application context, not an HTTP request. Keep its
+// verified state local to that unit of work, including when dispatched synchronously.
+#[cfg(feature = "database")]
+pub(crate) fn panel_local<T: Default + Send + Sync + 'static>() -> Option<Arc<T>> {
+    LaravelContext::current().map(|context| {
+        context
+            .request()
+            .map_or_else(|| context.local(), RequestState::local)
+    })
 }
 
 #[cfg(feature = "database")]
@@ -1261,8 +1281,14 @@ impl<User: Clone + Send + Sync + 'static, Tenant: Clone + Send + Sync + 'static>
                     let page = Arc::clone(page);
 
                     route.get(&url, move |request: Request| async move {
+                        #[cfg(feature = "database")]
+                        let (request, download) = Download::prepare(request)?;
                         let url = panel.url_with_query(&page, &request);
                         let context = Context::for_page(request, Arc::clone(&panel), &page).await?;
+                        #[cfg(feature = "database")]
+                        if let Some(download) = download {
+                            return download.serve(&context, &page).await;
+                        }
                         let props = page.props(url, &context).await?;
                         panel
                             .render_page(&context, props, Some(&page), protected)

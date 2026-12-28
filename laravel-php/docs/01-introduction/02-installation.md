@@ -13,7 +13,7 @@ This guide installs Filament into an existing Laravel application, then creates 
 
 Filament for Laravel PHP needs:
 
-- PHP 8.4+ with the DOM extension
+- PHP 8.4+ with the DOM, Filter, libxml, XMLReader and Zip extensions
 - Laravel 13
 - An Inertia 3 frontend with React 19 and TypeScript, using `@inertiajs/react` 3.8+
 - Node.js 22+

@@ -9,8 +9,6 @@ use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 use laravel::auth::Authenticatable;
 use laravel::http::Request;
 #[cfg(feature = "database")]
-use laravel_core::context::{Context as LaravelContext, Internals, RequestState};
-#[cfg(feature = "database")]
 use laravel_http::auth::{AuthCache, RequestUser};
 use serde_json::{Map, Value, json};
 
@@ -49,7 +47,7 @@ struct CurrentRequest(OnceLock<(Weak<Request>, Arc<Settings>)>);
 #[cfg(feature = "database")]
 impl CurrentRequest {
     fn slot() -> Option<Arc<Self>> {
-        LaravelContext::current().and_then(|context| context.request().map(RequestState::local))
+        crate::panel::panel_local()
     }
 }
 

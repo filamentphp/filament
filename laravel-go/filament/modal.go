@@ -114,6 +114,21 @@ func (m *ModalBase[Self, Button]) SubmitAction[V func(Button) Button | bool](act
 	return m.self
 }
 
+func (m *modalSettings) primarySubmitForGrayTrigger(triggerColor *Prop[Color]) {
+	if triggerColor == nil || triggerColor.value != ColorGray {
+		return
+	}
+	build := m.submitButton
+	m.submitButton = func(label string) ActionGroupItem {
+		button := build(label)
+		if action, ok := button.(*Action); ok && action.color == nil {
+			action.Color(ColorPrimary)
+		}
+
+		return button
+	}
+}
+
 // CancelAction customizes the default cancel or close action like [ModalBase.SubmitAction].
 func (m *ModalBase[Self, Button]) CancelAction[V func(Button) Button | bool](action V) Self {
 	m.cancelButton = footerButton(m.newFooter, "cancel", action)

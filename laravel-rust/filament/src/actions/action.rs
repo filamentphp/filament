@@ -1084,6 +1084,12 @@ impl Action {
     }
 
     #[cfg(feature = "database")]
+    pub(super) fn file_action(mut self, file: super::files::FileAction) -> Self {
+        self.component.action_node().file = Some(file);
+        self
+    }
+
+    #[cfg(feature = "database")]
     pub(super) fn bind_bulk(mut self, method: Method, deselect: Prop<bool>) -> Self {
         // The conversion to a component consumes the settings inspection reports.
         let placement = Arc::new(self.clone());
@@ -1686,6 +1692,17 @@ impl Action {
         Ok(())
     }
 
+    #[cfg(feature = "database")]
+    fn is_bulk(&self) -> bool {
+        matches!(self.operation, Some(Operation::Call(_, Call::Bulk(_))))
+            || self
+                .component
+                .action
+                .as_ref()
+                .and_then(|node| node.file.as_ref())
+                .is_some_and(|file| file.bulk)
+    }
+
     fn configure(&mut self) -> Result<Props, &'static str> {
         self.validate()?;
         #[cfg(feature = "database")]
@@ -1702,7 +1719,7 @@ impl Action {
         }
         #[cfg(feature = "database")]
         {
-            if matches!(self.operation, Some(Operation::Call(_, Call::Bulk(_)))) {
+            if self.is_bulk() {
                 props = props.insert("bulk", true);
             }
             if matches!(self.operation, Some(Operation::Call(_, Call::Shared(_))))

@@ -1171,21 +1171,14 @@ impl<A> Table<A> {
             )
             .with_context(context, defaults)
             .with_mode(mode)
-            .page(page)
-            .direction(arguments.direction()?);
+            .page(page);
             if let Some(cursor) = cursor {
                 query = query.cursor(cursor);
             }
             if let Some(size) = arguments.per_page {
                 query = query.per_page(size);
             }
-            if let Some(sort) = &arguments.sort {
-                query = query.sort(sort);
-            }
-            for (name, value) in arguments.filters.iter().flatten() {
-                query = query.filter(name, value.clone());
-            }
-            Ok(query)
+            arguments.apply(query)
         };
 
         let read = paginate(arguments.page, arguments.cursor.as_deref())?;
@@ -1482,6 +1475,18 @@ struct Arguments {
 }
 
 impl Arguments {
+    #[cfg(feature = "database")]
+    fn apply<'a, M: Model, A>(&self, mut query: Paginate<'a, M, A>) -> laravel::Result<Paginate<'a, M, A>> {
+        query = query.direction(self.direction()?);
+        if let Some(sort) = &self.sort {
+            query = query.sort(sort);
+        }
+        for (name, value) in self.filters.iter().flatten() {
+            query = query.filter(name, value.clone());
+        }
+        Ok(query)
+    }
+
     #[cfg(feature = "database")]
     fn active_tab<'a>(
         &self,

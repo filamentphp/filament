@@ -633,6 +633,7 @@ impl Tree {
             called.table = Some(Arc::new(TableRequest {
                 table: Arc::clone(table),
                 context: self.at(context, owner),
+                action: self.entries[index].key.as_deref().map(Arc::from),
                 input,
             }));
             return called;

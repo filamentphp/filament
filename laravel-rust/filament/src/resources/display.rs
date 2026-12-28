@@ -16,6 +16,7 @@ use super::{
     AttributeName, Attributes, ListLayers, Record, RecordList, Resource, Rule, SelectedField,
     attribute_value, project, request_extension_access, request_user_access,
 };
+use crate::actions::exports::ExportColumn;
 use crate::forms::{Association, BoxFuture, get_path, set_path};
 use crate::infolists::{DisplaySubject, OptionFilter, ReadDisplay, RelatedProjection};
 use crate::persistence::model::{ColumnBinding, RelationshipSubject};
@@ -352,7 +353,7 @@ impl Aggregate {
 
 pub(crate) struct DisplaySource<'a, M: Model, A> {
     pub(crate) resource: &'a Resource<M, A>,
-    pub(super) only: Option<&'a [AttributeName]>,
+    pub(crate) only: Option<&'a [AttributeName]>,
     pub(crate) named: Option<&'a RecordList<A>>,
     pub(crate) tab: Option<(&'a str, Option<&'a str>)>,
 }
@@ -372,6 +373,103 @@ pub(crate) struct DisplayPlan<'a, M: Model> {
 }
 
 impl<'a, M: Model + Serialize> DisplayPlan<'a, M> {
+    pub(crate) async fn export_columns<A>(
+        context: &Context,
+        resource: &Resource<M, A>,
+        access: &A,
+        layers: ListLayers<'_, A>,
+        only: Option<&[AttributeName]>,
+        columns: Vec<ExportColumn>,
+    ) -> laravel::Result<Vec<ExportColumn>> {
+        let (declared, readable) = Attributes::access::<M>(resource.attributes.as_ref(), access)?;
+        let (_, table) = resource.readable_attributes();
+        let relationships = resource.allowed_relationships(access);
+        let mut seen = BTreeSet::new();
+        let mut allowed = Vec::new();
+        for column in columns {
+            let name = column.name();
+            if !seen.insert(name) {
+                return Err(laravel::Error::msg(format!(
+                    "duplicate export column [{name}]"
+                )));
+            }
+            let cell = &column.column.cell;
+            cell.name.resolve::<M>()?;
+            if !layers.selects(name)
+                || only.is_some_and(|fields| !fields.iter().any(|field| field.name == name))
+                || !readable.contains(name)
+                    && (declared.contains(name)
+                        || resource.attributes.is_some() && column.state.is_none())
+            {
+                continue;
+            }
+            if let Some(aggregate) = &cell.aggregate {
+                if !relationships.0.contains_key(aggregate.relationship) {
+                    continue;
+                }
+            } else if table.is_some_and(|table| table.has_aggregate(name))
+                || name.contains('.') && !relationships.allows_path(name)
+            {
+                continue;
+            }
+            if column.allowed::<M>(context, None).await? {
+                allowed.push(column);
+            }
+        }
+        Ok(allowed)
+    }
+
+    pub(crate) fn export<A>(
+        context: &'a Context,
+        resource: &Resource<M, A>,
+        access: &A,
+        columns: &'a [ExportColumn],
+    ) -> laravel::Result<Self> {
+        let paths: Vec<_> = columns
+            .iter()
+            .map(ExportColumn::name)
+            .filter(|name| name.contains('.'))
+            .collect();
+        let mut plan = Self::data(
+            context,
+            resource,
+            access,
+            BTreeSet::new(),
+            &paths,
+            BTreeMap::new(),
+            |_| true,
+        )?;
+        for column in columns {
+            let cell = &column.column.cell;
+            if let Some(aggregate) = &cell.aggregate {
+                plan.aggregates.push((column.name(), aggregate));
+            } else if !column.name().contains('.')
+                && (column.state.is_none()
+                    || M::META
+                        .columns
+                        .iter()
+                        .any(|field| field.field == column.name()))
+            {
+                plan.private.push(SelectedField::new(cell.name)?);
+            }
+        }
+        Ok(plan)
+    }
+
+    pub(crate) async fn export_records(
+        &self,
+        models: &[M],
+    ) -> laravel::Result<Vec<Record<M::Key>>> {
+        let mut records = Vec::with_capacity(models.len());
+        for model in models {
+            let mut record = project(model, &self.private)?;
+            self.project(model, &mut record.attributes)?;
+            records.push(record);
+        }
+        self.project_related(models, &mut records, true).await?;
+        Ok(records)
+    }
+
     pub(crate) fn new<A>(
         context: &'a Context,
         registered: Option<&DisplaySource<'_, M, A>>,
@@ -566,7 +664,7 @@ impl<'a, M: Model + Serialize> DisplayPlan<'a, M> {
         Ok(plan)
     }
 
-    pub(super) fn apply(&self, mut query: Builder<M>) -> laravel::Result<Builder<M>> {
+    pub(crate) fn apply(&self, mut query: Builder<M>) -> laravel::Result<Builder<M>> {
         let mut summaries = BTreeSet::new();
         for (_, aggregate) in &self.aggregates {
             let with = aggregate

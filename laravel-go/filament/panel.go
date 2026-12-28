@@ -404,6 +404,7 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 		inspected.panels = map[string]*Panel{}
 		inspected.routes = map[*Panel]*inspectedRoutes{}
 		app.Commands(&inspectCommand{})
+		app.Jobs(processFile{})
 	}
 	routes := &inspectedRoutes{byName: map[string]*routing.Route{}}
 	inspected.panels[p.id], inspected.routes[p] = p, routes
@@ -438,6 +439,9 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 		route, path := p.tenantRoutes(route, p.redirectToFirstPage)
 		p.schemaRoutes(route, path, routes)
 		p.dataRoutes(route, path, routes)
+		if p.hasFileActions() {
+			route.Get(strings.TrimSuffix(path, "/")+"/filament-files/download", p.downloadFile).Name(name + ".files.download")
+		}
 		if screen := p.tenancy.profile; screen != nil {
 			p.registerTenantScreen(route, path, name+".tenant.profile", screen, uploadLimits[screen.page])
 		}

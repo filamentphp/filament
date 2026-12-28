@@ -94,6 +94,8 @@ The [relationship action cases](relationship-actions.json) page through eligible
 
 The [background action cases](accepted-actions.json) distinguish acceptance from the result reported by a native queue worker. Check the pending receipt before running the job, then check the outcome and permitted data without repeating the action. Revoking access must prevent later reads.
 
+The [export cases](exports.json) use the applied table filter and sort across one-row pages. Order 3 is inaccessible, order 1's notes are private and order 4 has two items. Read both files back and compare the headings and rows, including duplicate labels, the displayed status and formula-like text. XLSX cells must contain text, never formulas.
+
 The [bulk action cases](bulk-actions.json) select open projects across two-row pages by key or by exclusion. For the mixed run, project 3 leaves the filter and 9 enters it after selection. The handler denies 4, writes then reports a confirmed failure for 5 and loses an external response for 7. Continue after failure but stop on uncertainty. Check the committed writes as well as each result.
 
 The [table selection cases](table-selection.json) use the same projects and page size. Project 3 is not selectable. The `newest` sort orders by descending ID. Each step calls `getRecords` with the last successful selection token, defaulting to the open filter. `selected` lists checked keys on the displayed page. Where `results` is present, project 9 enters the filter before the grouped archive action runs. The handler rejects projects 2 and 4 and stops on failure. `keep` retains the original keys through filtering and completion.

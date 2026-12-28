@@ -1115,16 +1115,23 @@ export function Table({
     const actionTransport = useMemo<FormTransport>(
         () => async (methodRequest, signal, mode, repeat, unsavedDraft) => {
             const owner = bulkComponent(toolbar, methodRequest.component)
+            const transportRequest = {
+                ...methodRequest,
+                table: {
+                    component: componentKey,
+                    ...(owner ? selection : displayed),
+                },
+            }
             if (!owner)
                 return inheritedTransport
                     ? inheritedTransport(
-                          methodRequest,
+                          transportRequest,
                           signal,
                           mode,
                           repeat,
                           unsavedDraft,
                       )
-                    : callMethod(methodsUrl, methodRequest, signal)
+                    : callMethod(methodsUrl, transportRequest, signal)
             const isCurrent = () =>
                 current.current.active &&
                 current.current.componentKey === componentKey &&
@@ -1135,16 +1142,6 @@ export function Table({
                         'filament-tables::table.selection_indicator.errors.changed',
                     ),
                 )
-            const transportRequest = {
-                ...methodRequest,
-                ...(token && {
-                    table: {
-                        component: componentKey,
-                        ...selection,
-                        selection: token,
-                    },
-                }),
-            }
             const writing =
                 mode === 'write' || methodRequest.method === 'applySurface'
             const surface =

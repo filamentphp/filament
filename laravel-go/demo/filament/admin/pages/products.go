@@ -16,6 +16,14 @@ func Products(products *filament.Resource[models.Product]) *filament.Page {
 	if err != nil {
 		panic(err)
 	}
+	export, err := actions.Lookup(products, "export")
+	if err != nil {
+		panic(err)
+	}
+	exportSelected, err := actions.Lookup(products, "exportSelected")
+	if err != nil {
+		panic(err)
+	}
 	product := filament.NewSubject[models.Product]().ResolveUsing(func(ctx *filament.Context) (*models.Product, error) {
 		query, err := ctx.NewQuery[models.Product]()
 		if err != nil {
@@ -27,6 +35,7 @@ func Products(products *filament.Resource[models.Product]) *filament.Page {
 	})
 
 	return filament.NewPage("products").Content([]filament.Component{
+		products.GetTable().ToolbarActions(export, exportSelected),
 		schemas.NewSection(func(ctx *filament.Context) (string, error) {
 			record, err := ctx.Subject[models.Product]()
 			if err != nil || record == nil {

@@ -29,12 +29,13 @@ type RegisteredAction interface {
 
 // The registry holds the UI settings. Callers keep the typed handler for Run.
 type registeredAction struct {
-	template  *Action
-	method    Method
-	owner     ActionSource
-	binding   *recordBinding
-	receipts  *receiptMethods
-	approvals *approvalMethods
+	template    *Action
+	method      Method
+	owner       ActionSource
+	binding     *recordBinding
+	receipts    *receiptMethods
+	approvals   *approvalMethods
+	processFile func(*Context, []byte) (*fileResult, error)
 	// handler names the application function a typed handler runs.
 	handler string
 }
@@ -109,6 +110,9 @@ func LookupAction(source ActionSource, name string) (*Action, error) {
 		action.recordBinding = registered.binding
 		action.receipts = registered.receipts
 		action.approvals = registered.approvals
+		if action.export != nil && action.export.bulk {
+			action.options.set("bulk", true)
+		}
 		if action.approvals != nil && action.approvals.place != nil {
 			action.approvals.place(action)
 		}

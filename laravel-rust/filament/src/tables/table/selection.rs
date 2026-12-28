@@ -9,14 +9,14 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-use super::{Arguments, Caller, Display, SelectedRecords, Table};
+use super::{Arguments, Caller, ColumnManager, Display, SelectedRecords, Table};
 use crate::Context;
 use crate::actions::ActionGroupItem;
 use crate::panel::tenancy::Verified;
 use crate::props::Prop;
 use crate::resources::{
-    AttributeName, Destinations, DisplayPlan, FilterValues, ListQuery, ListSource, Paginate,
-    Record, RecordPage, RecordSelection, ResolvedList, Resource, Selectable, Targets,
+    AttributeName, Destinations, DisplayPlan, FilterValues, ListLayers, ListQuery, ListSource,
+    Paginate, Record, RecordPage, RecordSelection, ResolvedList, Resource, Selectable, Targets,
     invalid_selection, selection_limit,
 };
 use crate::schemas::Component;
@@ -27,10 +27,119 @@ use crate::support::state::sha256_hex;
 pub(crate) struct TableRequest {
     pub(crate) table: Instance,
     pub(crate) context: Context,
+    pub(crate) action: Option<Arc<str>>,
     pub(crate) input: Map<String, Value>,
 }
 
 impl TableRequest {
+    fn owner<A: 'static>(&self) -> laravel::Result<&Table<A>> {
+        if self.input.contains_key("key")
+            || self.input.get("component").and_then(Value::as_str)
+                != self.context.component_key.as_deref()
+        {
+            return Err(laravel::abort(404));
+        }
+        self.table.downcast_ref().or_abort(404)
+    }
+
+    /// Resolve the table before pagination. Only validated list inputs travel to a worker.
+    pub(crate) async fn export_query<'a, M: Model + Serialize, A: Authenticatable>(
+        &'a self,
+        resource: &'a Resource<M, A>,
+        access: &A,
+        selected: bool,
+        visible_only: bool,
+    ) -> laravel::Result<(
+        ListQuery<M, A>,
+        Map<String, Value>,
+        Vec<&'static str>,
+        ListLayers<'a, A>,
+        Option<&'a [AttributeName]>,
+    )> {
+        let table = self.owner::<A>()?;
+        let (slug, list) = table.component.resource_reads.first().or_abort(404)?;
+        if *slug != resource.slug || !selected && self.input.contains_key("selection") {
+            return Err(laravel::abort(404));
+        }
+        let context = &self.context;
+        resource.authorize_view_any(access).await?;
+        let mut input = self.input.clone();
+        input.retain(|name, _| matches!(name.as_str(), "tab" | "sort" | "direction" | "filters" | "columnState"));
+        if selected
+            && !table.selection.clear.resolve(context).await?
+            && !table.selection.page_only.resolve(context).await?
+        {
+            // A retained selection can span several different filter values.
+            input.insert("filters".to_owned(), json!({}));
+        }
+        let mut arguments: Arguments =
+            serde_json::from_value(Value::Object(input)).map_err(|_| laravel::abort(422))?;
+        arguments.rendering = visible_only;
+        let (source, display, mode) = table
+            .resource_source(resource, context, access, &arguments, list.as_deref())
+            .await?;
+        let only = display.only;
+        let tab = display.tab;
+        let named = if tab.is_some() {
+            display.named
+        } else {
+            table.named.as_deref()
+        };
+        let plan = DisplayPlan::new(
+            context,
+            Some(&display),
+            access,
+            &table.layers(named),
+            &Display::new(table).cells,
+        )?;
+        let source = ListSource::Query {
+            table,
+            query: Box::new(source),
+            named,
+            tab,
+        };
+        let read = Paginate::new(source, access)
+            .with_context(context, arguments.filters.is_none())
+            .with_mode(mode);
+        let query = arguments
+            .apply(read)?
+            .prepare(Some(&plan))
+            .await?
+            .order(access)?;
+        let mut state = Map::new();
+        state.insert("component".to_owned(), self.input["component"].clone());
+        state.insert(
+            "filters".to_owned(),
+            Value::Object(query.list.applied.clone()),
+        );
+        state.insert(
+            "list".to_owned(),
+            json!(tab.map_or(list.as_deref(), |(_, list)| list)),
+        );
+        if let Some((key, _)) = tab {
+            state.insert("tab".to_owned(), key.into());
+        }
+        let manager = ColumnManager::resolve(context, table, &query.list, &arguments).await?;
+        let visible = manager.visible.iter().map(|&index| table.columns[index].cell.name.name).collect();
+        // A server default need not be a sort the user can request.
+        if let Some(sort) = arguments.sort {
+            state.insert("sort".to_owned(), sort.into());
+            state.insert("direction".to_owned(), arguments.direction.into());
+        }
+        Ok((query, state, visible, table.layers(named), only))
+    }
+
+    pub(crate) async fn selectable<M: Model + Serialize, A: Authenticatable>(
+        &self,
+        query: &ListQuery<M, A>,
+        model: &M,
+    ) -> laravel::Result<bool> {
+        match &self.owner::<A>()?.selection.check {
+            Some(check) => check(self.context.clone(), query.selectable_record(model).await?).await,
+            None => Ok(true),
+        }
+    }
+
     // Earlier writes can change a resource or list restriction. Rebuild it for each
     // target without fetching a new page or allowing any new keys into the selection.
     pub(crate) async fn selection_query<M: Model + Serialize, A: Authenticatable>(
@@ -335,13 +444,7 @@ impl<A: Authenticatable> Table<A> {
     ) -> laravel::Result<(&Resource<M, A>, Caller<'_, A>, RecordSelection<M, A>)> {
         let request = action.table.as_ref().or_abort(404)?;
         let context = &request.context;
-        if request.input.contains_key("key")
-            || request.input.get("component").and_then(Value::as_str)
-                != context.component_key.as_deref()
-        {
-            return Err(laravel::abort(404));
-        }
-        let table = request.table.downcast_ref::<Self>().or_abort(404)?;
+        let table = request.owner::<A>()?;
         let (slug, list) = table.component.resource_reads.first().or_abort(404)?;
         let resource = context.panel.resource::<M, A>(slug)?;
         let access = table.access.or_abort(404)?(context).await?;

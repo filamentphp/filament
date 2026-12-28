@@ -271,7 +271,7 @@ impl<User> Accounts<User> {
             .is_some_and(|access| access.allows(user))
     }
 
-    fn authorize(&self, user: &User) -> laravel::Result<()>
+    pub(super) fn authorize(&self, user: &User) -> laravel::Result<()>
     where
         User: 'static,
     {
@@ -288,7 +288,7 @@ impl<User> Accounts<User> {
             .is_some_and(|verification| !(verification.verified)(user))
     }
 
-    fn needs_verification(&self, user: &User) -> bool
+    pub(super) fn needs_verification(&self, user: &User) -> bool
     where
         User: 'static,
     {

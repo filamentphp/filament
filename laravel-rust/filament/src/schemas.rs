@@ -948,6 +948,8 @@ pub(crate) struct ActionNode {
     /// Only this resource's table can read a receipt after the row disappears.
     #[cfg(feature = "database")]
     pub(crate) result_resource: Option<Arc<str>>,
+    #[cfg(feature = "database")]
+    pub(crate) file: Option<crate::actions::files::FileAction>,
 }
 
 #[derive(Clone, Debug, Default)]
