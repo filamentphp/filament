@@ -204,6 +204,33 @@ describe('filtering and resetting records', function (): void {
             ->assertSet('tableDeferredFilters.published_at', ['all_years' => true, 'year' => null]);
     });
 
+    it('removes only the indicated field when the live filter state hides it', function (): void {
+        Table::configureUsing(
+            static fn (Table $table): Table => $table->deferFilters(false),
+            during: function (): void {
+                livewire(new class extends PostsTable
+                {
+                    public function table(Table $table): Table
+                    {
+                        return $table->query(Post::query())->filters([
+                            Filter::make('published_at')
+                                ->form([
+                                    Checkbox::make('all_years')->live(),
+                                    TextInput::make('year')->hidden(static fn (Get $get): bool => $get('all_years')),
+                                ])
+                                ->indicateUsing(static fn (array $data): array => filled($data['year'] ?? null) ? ['year' => "Year: {$data['year']}"] : []),
+                        ]);
+                    }
+                })
+                    ->filterTable('published_at', ['all_years' => true, 'year' => '2025'])
+                    ->assertSee('Year: 2025')
+                    ->removeTableFilter('published_at', 'year')
+                    ->assertDontSee('Year: 2025')
+                    ->assertSet('tableFilters.published_at', ['all_years' => true, 'year' => null]);
+            },
+        );
+    });
+
     it('can remove all table filters', function (): void {
         $posts = Post::factory()->count(10)->create();
 

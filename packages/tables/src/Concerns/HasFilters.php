@@ -132,7 +132,8 @@ trait HasFilters
         } else {
             $filterSchema = $filterFormGroup?->getChildSchema();
 
-            if (filled($field) && ($fieldToReset = $filterSchema?->getFlatFields(withHidden: $hasDeferredFilters)[$field] ?? null)) {
+            // The indicator describes the applied state, so the field it targets may be hidden by the current form state.
+            if (filled($field) && ($fieldToReset = $filterSchema?->getFlatFields(withHidden: true)[$field] ?? null)) {
                 $filterFields = [$field => $fieldToReset];
             } else {
                 $filterFields = $filterSchema?->getFlatFields() ?? [];
