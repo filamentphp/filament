@@ -12,6 +12,7 @@ use Filament\Tests\TestCase;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Database\Connection;
 use Illuminate\Database\Eloquent\Builder as EloquentBuilder;
+use Illuminate\Database\MySqlConnection;
 use Illuminate\Database\PostgresConnection;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Database\Query\Expression;
@@ -735,13 +736,15 @@ describe('`generate_search_column_expression()`', function (): void {
             ->and($expression instanceof Expression ? $expression->getValue($grammar) : $expression)->toBe($expected);
     })->with([
         'plain column' => ['sqlite', 'title', null, null, 'title', false],
-        'forced lower' => ['mysql', 'title', true, null, 'lower(title)', true],
+        'forced lower' => ['mysql', 'title', true, null, 'lower(`title`)', true],
+        'qualified forced lower' => ['mysql', 'groups.name', true, null, 'lower(`groups`.`name`)', true],
         'Postgres default' => ['pgsql', 'title', null, null, 'lower(("title")::text)', true],
         'Postgres sensitive' => ['pgsql', 'title', false, null, '("title")::text', true],
         'JSON expression default' => ['mysql', "json_extract(data, '$.name')", null, null, "lower(json_extract(data, '$.name'))", true],
         'JSON expression sensitive' => ['mysql', "json_extract(data, '$.name')", false, null, "json_extract(data, '$.name')", true],
         'JSON expression with an arrow in the key' => ['mysql', 'json_extract(data, \'$."name->en"\')', true, null, 'lower(json_extract(data, \'$."name->en"\'))', true],
-        'collation' => ['mysql', 'title', false, 'utf8mb4_bin', 'title collate utf8mb4_bin', true],
+        'collation' => ['mysql', 'title', false, 'utf8mb4_bin', '`title` collate utf8mb4_bin', true],
+        'qualified collation' => ['mysql', 'groups.name', false, 'utf8mb4_bin', '`groups`.`name` collate utf8mb4_bin', true],
         'MariaDB JSON' => ['mariadb', 'data->name', true, null, 'lower(json_unquote(json_extract(`data`, \'$."name"\')))', true],
     ]);
 
@@ -833,6 +836,16 @@ describe('`generate_search_column_expression()`', function (): void {
             ['posts.title', 'lower(("app_posts"."title")::text)'],
             ['posts.data->name', "lower((\"app_posts\".\"data\"->>'name')::text)"],
         ]);
+
+    it('will generate a forced case-insensitive search column expression with a table prefix', function (): void {
+        $databaseConnection = new MySqlConnection(null, tablePrefix: 'app_', config: ['driver' => 'mysql']);
+        $grammar = $databaseConnection->getQueryGrammar();
+
+        $actualExpression = generate_search_column_expression('posts.title', true, $databaseConnection);
+
+        expect($actualExpression->getValue($grammar))
+            ->toBe('lower(`app_posts`.`title`)');
+    });
 
     it('will generate a JSON search column expression for Postgres with explicit ->> operator', function (): void {
         $column = 'data->>name';
