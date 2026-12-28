@@ -52,6 +52,7 @@ class Refund
 
     public bool $reportFailure = false;
 
+    /** @param array<string, mixed> $data */
     public function __invoke(Order $record, array $data, Action $action): void
     {
         if ($this->reportFailure) {

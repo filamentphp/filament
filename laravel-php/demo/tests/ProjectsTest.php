@@ -87,6 +87,7 @@ function loadProjectForm(): array
         ->assertOk()->json('props.page.schema.0.schema.0.props');
 }
 
+/** @param array<string, mixed> $form */
 function projectEdit(array $form): array
 {
     return ['component' => 'project', 'method' => 'submit', 'editBaseline' => $form['editBaseline']];

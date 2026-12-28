@@ -29,6 +29,7 @@ class Customer extends Model
 
 class UpdateCustomer
 {
+    /** @param array<string, mixed> $data */
     public function __invoke(Customer $record, array $data): void
     {
         abort_if(request()->hasHeader('X-Deny-Write'), 403);

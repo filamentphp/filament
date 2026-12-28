@@ -201,6 +201,7 @@ function loadPersistenceForm(): array
     return test()->get('/admin/persistence', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.props');
 }
 
+/** @param array<string, mixed> $form */
 function persistenceEdit(array $form): array
 {
     return ['component' => 'form', 'method' => 'submit', 'editBaseline' => $form['editBaseline']];

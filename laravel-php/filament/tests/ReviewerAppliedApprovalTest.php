@@ -54,6 +54,7 @@ class Product extends Model
 
 class CorrectProduct
 {
+    /** @param array<string, mixed> $data */
     public function __invoke(Product $product, array $data, Member $user, Action $action): void
     {
         abort_unless($user->role === 'manager', 403);

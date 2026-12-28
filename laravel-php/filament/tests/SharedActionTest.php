@@ -144,6 +144,7 @@ class ArchiveProject
 
 class SyncCatalogue
 {
+    /** @param array<string, mixed> $data */
     public function __invoke(array $data, User $user): int
     {
         return $user->organization + ($data['offset'] ?? 0);

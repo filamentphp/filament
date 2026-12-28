@@ -325,6 +325,7 @@ it('binds presence to the current tenant even for a member of both tenants', fun
 
 class ChangeSponsor
 {
+    /** @param array<string, mixed> $data */
     public function __invoke(Project $record, array $data): void
     {
         $record->sponsor_id = $data['sponsor_id'];
