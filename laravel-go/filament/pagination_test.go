@@ -62,7 +62,7 @@ func pageKeys(page *filament.RecordPage) []any {
 }
 
 func TestCursorSortsSeekByOneMappedModelFieldWithoutExposingIt(t *testing.T) {
-	column := tables.NewTextColumn("name").Sortable([]string{"budget"})
+	column := tables.NewTextColumn("name").Sortable([]string{"budget"}).Searchable(true).SearchableIsIndividual(true)
 	table := tables.NewTable().Columns(column).Paginated(2).PaginationMode(filament.PaginationModeCursor).DefaultSort("name")
 	projects := filament.NewResource[project]().Table(table).List(filament.NewRecordList())
 	client := newClient(t, filament.NewPanel("admin").Resources(projects).Pages(filament.NewPage("edit").Content(filament.NewSchema(projects.GetTable()))))
@@ -82,12 +82,15 @@ func TestCursorSortsSeekByOneMappedModelFieldWithoutExposingIt(t *testing.T) {
 	}
 	assertJSONEqual(t, pageKeys(second), []int{4, 1})
 	assertJSONEqual(t, second.Items()[0].Attributes, map[string]any{"name": "Oak"})
-	arguments := map[string]any{"sort": "name", "direction": "desc"}
+	arguments := map[string]any{"sort": "name", "direction": "desc", "search": "oak", "columnSearches": map[string]string{"name": "ak"}}
 	response := client.PostJSON(methodsURL, call("projects", "getRecords", arguments, nil)).AssertOK().
 		AssertJSONPath("result.sort", "name").AssertJSONCount("result.columns", 1).AssertJSONPath("result.records.0.key", "1").AssertJSONPath("result.records.1.key", "4")
 	arguments["cursor"] = response.JSON[map[string]any]()["result"].(map[string]any)["nextCursor"]
 	client.PostJSON(methodsURL, call("projects", "getRecords", arguments, nil)).AssertOK().
 		AssertJSONPath("result.records.0.key", "3").AssertJSONPath("result.records.1.key", "2").AssertJSONPath("result.nextCursor", nil)
+	arguments["search"] = "oa"
+	client.PostJSON(methodsURL, call("projects", "getRecords", arguments, nil)).AssertStatus(422).AssertInvalid("arguments.cursor")
+	arguments["search"] = "oak"
 	column.Sortable([]string{"id"})
 	client.PostJSON(methodsURL, call("projects", "getRecords", arguments, nil)).AssertStatus(422).AssertInvalid("arguments.cursor")
 }
@@ -285,6 +288,43 @@ func TestPaginationModesTablesEchoOnlySuppliedCursorsAndRecoverEmptyPagesWithout
 	}
 }
 
+func TestPaginationModesTablesKeepAppliedSearchesWhenPagingAndOpeningRecords(t *testing.T) {
+	for _, mode := range []filament.PaginationMode{filament.PaginationModeSimple, filament.PaginationModeCursor} {
+		table := tables.NewTable().Query[project](model.Query[project]()).
+			Columns(tables.NewTextColumn("name").Searchable(true), tables.NewTextColumn("status").SearchableIsIndividual(true).SearchableIsGlobal(false)).
+			Paginated(1).PaginationMode(mode).RecordURL("/projects")
+		client := newPage(t, table)
+		for _, row := range []project{
+			{ID: 1, Name: "Ash", Status: "open"},
+			{ID: 2, Name: "Oak", Status: "closed"},
+			{ID: 3, Name: "Oak", Status: "open"},
+			{ID: 4, Name: "Olive", Status: "open"},
+		} {
+			if err := model.Create(client.Context(), &row); err != nil {
+				t.Fatal(err)
+			}
+		}
+		arguments := map[string]any{"search": " O ", "columnSearches": map[string]string{"status": " pen "}}
+		first := client.PostJSON(methodsURL, call("table", "getRecords", arguments, nil)).AssertOK().
+			AssertJSONPath("result.records.0.key", "3").JSON[map[string]any]()["result"].(map[string]any)
+		arguments = map[string]any{"search": first["search"], "columnSearches": first["columnSearches"]}
+		if mode == filament.PaginationModeCursor {
+			arguments["cursor"] = first["nextCursor"]
+		} else {
+			arguments["page"] = 2
+		}
+		client.PostJSON(methodsURL, call("table", "getRecords", arguments, nil)).AssertOK().
+			AssertJSONCount("result.records", 1).AssertJSONPath("result.records.0.key", "4").
+			AssertJSONPath("result.search", "O").AssertJSONPath("result.columnSearches.status", "pen")
+		arguments["key"] = "4"
+		client.PostJSON(methodsURL, call("table", "openRecord", arguments, nil)).AssertOK().AssertJSONPath("result", "/projects")
+		if mode == filament.PaginationModeCursor {
+			arguments["columnSearches"] = map[string]string{"status": "open"}
+			client.PostJSON(methodsURL, call("table", "openRecord", arguments, nil)).AssertUnprocessable().AssertInvalid("arguments.cursor")
+		}
+	}
+}
+
 func TestPaginationModesDataReadsKeepSparseProjectionAndBindTheSelection(t *testing.T) {
 	client, _ := dataSourceClient(t, nil)
 	reader := client.ActingAs(&apiCaller{ID: 1})
@@ -313,7 +353,7 @@ func TestPaginationModesAPIOverridesAndOpenAPIDoNotInferTheTableMode(t *testing.
 		List(filament.NewRecordList().Paginated(2, 5)).
 		Lists(map[string]*filament.RecordList{
 			"simple": filament.NewRecordList().PaginationMode(filament.PaginationModeSimple),
-			"cursor": filament.NewRecordList().PaginationMode(filament.PaginationModeCursor),
+			"cursor": filament.NewRecordList().PaginationMode(filament.PaginationModeCursor).IndividuallySearchable("name"),
 			"reset":  filament.NewRecordList().PaginationMode(filament.PaginationModeSimple).WithoutPaginationMode(),
 		}).API(filament.NewAPI().Lists("simple", "cursor", "reset").ModifyListUsing("reset", func(list *filament.RecordList) { list.PaginationMode(filament.PaginationModeSimple) }))
 	mounted := resource.GetTableForList("simple").PaginationMode(filament.PaginationModeDefault).WithoutPaginationMode()
@@ -334,13 +374,18 @@ func TestPaginationModesAPIOverridesAndOpenAPIDoNotInferTheTableMode(t *testing.
 	client.Get("/api/staff/projects/lists/cursor?searchTerm=Oak&fields[projects]=&page[cursor]="+url.QueryEscape(searched["nextCursor"].(string))).AssertOK().AssertJSONPath("data.0.attributes", map[string]any{}).AssertJSONPath("data.0.id", "3")
 	client.Get("/api/staff/projects/lists/cursor?searchTerm=Ash&page[cursor]="+url.QueryEscape(searched["nextCursor"].(string))).AssertBadRequest().AssertJSONPath("errors.0.source.parameter", "page[cursor]")
 	client.Get("/api/staff/projects/lists/cursor?page[cursor]="+url.QueryEscape(searched["nextCursor"].(string))).AssertBadRequest().AssertJSONPath("errors.0.source.parameter", "page[cursor]")
+	const search = "/api/staff/projects/lists/cursor?searchTerm=Oak&columnSearches[name]="
+	combined := client.Get("/api/staff/projects/lists/cursor?searchTerm=+Oak+&columnSearches[name]=+ak+").AssertOK().JSON[map[string]any]()["meta"].(map[string]any)
+	cursor := "&page[cursor]=" + url.QueryEscape(combined["nextCursor"].(string))
+	client.Get(search+"ak"+cursor).AssertOK().AssertJSONPath("data.0.id", "3")
+	client.Get(search+"Oak"+cursor).AssertBadRequest().AssertJSONPath("errors.0.source.parameter", "page[cursor]")
 	client.Get("/api/staff/projects/lists/cursor?page[number]=2").AssertBadRequest().AssertJSONPath("errors.0.source.parameter", "page[number]")
 	client.Get("/api/staff/projects/lists/cursor?page[cursor]=invalid").AssertBadRequest().AssertJSONPath("errors.0.source.parameter", "page[cursor]")
 	client.Get("/api/staff/projects/lists/reset").AssertOK().AssertJSONPath("meta.hasMore", true)
 	document := client.Get("/api/staff/openapi.json").AssertOK().JSON[map[string]any]()
 	cursorOperation := openAPIObject(document, "paths", "/api/staff/projects/lists/cursor", "get")
 	parameters := parameterSchemas(t, cursorOperation)
-	assertKeys(t, parameters, "fields[projects]", "searchTerm", "sort", "page[cursor]", "page[size]")
+	assertKeys(t, parameters, "fields[projects]", "searchTerm", "columnSearches[name]", "sort", "page[cursor]", "page[size]")
 	assertJSONEqual(t, parameters["page[cursor]"], map[string]any{"type": "string", "minLength": 1})
 	assertKeys(t, openAPIObject(responseSchema(cursorOperation, "200"), "properties", "meta", "properties"), "perPage", "previousCursor", "nextCursor")
 	simpleOperation := openAPIObject(document, "paths", "/api/staff/projects/lists/simple", "get")
@@ -476,11 +521,18 @@ func TestPaginationModesStandaloneSourcesExposeUncountedNavigation(t *testing.T)
 
 func TestPaginationModesCursorProviderServesNumberedOptionsAndLookups(t *testing.T) {
 	source := filament.NewDataSource().Name("cities").Attributes(dataCountryAttributes).RecordTitleAttribute("name").
-		List(filament.NewRecordList().PaginationMode(filament.PaginationModeCursor).Paginated(1)).
+		List(filament.NewRecordList().PaginationMode(filament.PaginationModeCursor).Paginated(1).Searchable("name").IndividuallySearchable("name")).
 		Records(func(_ *filament.Context, options filament.DataSourceOptions) (filament.RecordPaginator, error) {
 			cities := []filament.Record{{Key: "3", Attributes: map[string]any{"name": "Oslo"}}, {Key: "5", Attributes: map[string]any{"name": "Oxford"}}}
 			page := pagination.Page{Number: options.Page, Size: options.PerPage}
 			if options.PaginationMode == filament.PaginationModeCursor {
+				if options.Cursor != "" {
+					assertJSONEqual(t, options.ListOptions.Search, "O")
+					assertJSONEqual(t, options.ColumnSearches, map[string]string{"name": "o"})
+
+					return pagination.NewCursor(cities[1:], page, pagination.Cursor{Values: map[string]any{"id": 5}, Before: true}, pagination.Cursor{}), nil
+				}
+
 				return pagination.NewCursor(cities[:1], page, pagination.Cursor{}, pagination.Cursor{Values: map[string]any{"id": 3}}), nil
 			}
 			if options.PaginationMode != filament.PaginationModeSimple {
@@ -499,6 +551,11 @@ func TestPaginationModesCursorProviderServesNumberedOptionsAndLookups(t *testing
 	if first["nextCursor"] == nil {
 		t.Fatal("missing next cursor")
 	}
+	search := map[string]any{"search": "O", "columnSearches": map[string]string{"name": "o"}}
+	search["cursor"] = client.PostJSON(path, search).AssertOK().JSON[map[string]any]()["nextCursor"]
+	client.PostJSON(path, search).AssertOK().AssertJSONPath("records.0.key", "5")
+	search["columnSearches"] = map[string]string{"name": "Ox"}
+	client.PostJSON(path, search).AssertStatus(422).AssertJSONPath("parameter", "cursor")
 	client.PostJSON(path, map[string]any{"options": map[string]any{"page": 1}}).AssertOK().AssertJSONPath("options.0.label", "Oslo").AssertJSONPath("hasMore", true)
 	client.PostJSON(path, map[string]any{"options": map[string]any{"search": "O", "page": 2}}).AssertOK().AssertJSONPath("options.0.label", "Oxford").AssertJSONPath("hasMore", false)
 	client.PostJSON(path, map[string]any{"options": map[string]any{"search": "Ox", "page": 1}}).AssertOK().AssertJSONPath("options.0.label", "Oxford")

@@ -21,6 +21,8 @@ class TableSelection
      * @param  array<string, string>  $attributes
      * @param  array<int|string, array{?string, int|string|null}>  $targets
      * @param  array<int|string, true>  $excluded
+     * @param  array<string, mixed>  $search
+     * @param  array<string, array<array-key, string|null>>  $searchTargets
      */
     private function __construct(
         public array $filters,
@@ -31,6 +33,8 @@ class TableSelection
         public bool $all,
         private array $excluded = [],
         private ?string $token = null,
+        private array $search = [],
+        public array $searchTargets = [],
     ) {}
 
     /**
@@ -41,7 +45,38 @@ class TableSelection
     {
         $page = $pagination['cursor'] ?? $pagination['page'] ?? null;
 
-        return new self($list->values, array_intersect_key($list->filterAttributes(), $list->values), is_int($page) || is_string($page) ? $page : null, $list->perPage, $targets, $all);
+        return new self($list->values, array_intersect_key($list->filterAttributes(), $list->values), is_int($page) || is_string($page) ? $page : null, $list->perPage, $targets, $all, search: $list->appliedSearch(), searchTargets: self::searchTargets($list));
+    }
+
+    /**
+     * @param  array<array-key, mixed>|null  $captured
+     * @return array<string, array<array-key, string|null>>
+     */
+    public static function searchTargets(ListSelection $list, ?array $captured = null): array
+    {
+        $search = $list->search;
+
+        if (! $search) {
+            return [];
+        }
+
+        $targets = array_intersect_key($search->individual, $captured ?? $search->columnSearches);
+
+        if ($search->enabled && ($captured === null ? $search->search !== null : isset($captured['']))) {
+            $targets[''] = $search->global;
+        }
+
+        // Never cache a query callback or the request it closes over.
+        return array_map(static fn (array $columns): array => array_map(
+            static fn ($column): ?string => is_string($column) ? $column : null,
+            $columns,
+        ), $targets);
+    }
+
+    /** @param array<array-key, mixed> $captured */
+    public static function allowsSearch(ListSelection $list, array $captured): bool
+    {
+        return self::canonical($captured) === self::canonical(self::searchTargets($list, $captured));
     }
 
     public static function scope(Context $context, Resource $resource, ?string $name, ?string $activeTab, Model $model): string
@@ -76,7 +111,7 @@ class TableSelection
             return null;
         }
 
-        /** @var array{filters: array<string, scalar|array<array-key, mixed>>, attributes: array<string, string>, page: int|string|null, perPage: int, targets: array<int|string, array{?string, int|string|null}>, all: bool, excluded: array<int|string, true>, token: string}|null $stored */
+        /** @var array{filters: array<string, scalar|array<array-key, mixed>>, attributes: array<string, string>, page: int|string|null, perPage: int, targets: array<int|string, array{?string, int|string|null}>, all: bool, excluded: array<int|string, true>, token: string, search: array<string, mixed>, searchTargets: array<string, array<array-key, string|null>>}|null $stored */
         $stored = Cache::get($scope . $token);
 
         if (! is_array($stored) || array_diff_assoc($stored['attributes'], $list->filterAttributes())) {
@@ -85,18 +120,26 @@ class TableSelection
 
         $snapshot = new self(...$stored);
 
+        if (! self::allowsSearch($list, $snapshot->searchTargets)) {
+            return null;
+        }
+
         if ($pageOnly && ($snapshot->all || $snapshot->perPage !== $list->perPage || $snapshot->page !== ($pagination['cursor'] ?? $pagination['page'] ?? null))) {
             return null;
         }
 
-        if (self::canonical($snapshot->filters) !== self::canonical($list->values)) {
+        if ($snapshot->search !== $list->appliedSearch() || self::canonical($snapshot->filters) !== self::canonical($list->values)) {
             if ($clear) {
                 return null;
             }
 
-            // The frozen keys are no longer all matches of the displayed filters.
+            // The frozen keys no longer represent all matches, even if a search is restored later.
             $snapshot->all = false;
             $snapshot->excluded = [];
+            $snapshot->token = null;
+            $snapshot->filters = $list->values;
+            $snapshot->search = $list->appliedSearch();
+            $snapshot->searchTargets += self::searchTargets($list);
             $snapshot->attributes += array_intersect_key($list->filterAttributes(), $list->values);
         }
 

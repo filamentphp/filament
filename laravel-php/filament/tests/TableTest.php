@@ -95,6 +95,25 @@ it('allows a record action to remove its own row from a table inside a form', fu
     $this->postJson('/admin/overview', $request)->assertNotFound();
 });
 
+it('passes the applied searches and split words to `records()`', function (): void {
+    $table = Table::make()->columns([
+        TextColumn::make('name')->searchable(isIndividual: true, isGlobal: false)->splitIndividualSearchTerms(),
+    ])->searchable()->splitSearchTerms(false)->records(static function (?string $search, array $columnSearches, array $searchWords, array $columnSearchWords): array {
+        expect($search)->toBe('Oak tree')->and($searchWords)->toBe(['Oak tree'])
+            ->and($columnSearches)->toBe(['name' => '0 "New York"'])
+            ->and($columnSearchWords)->toBe(['name' => ['0', 'New York']]);
+
+        return [];
+    });
+    Panel::make('admin')->pages([Page::make('overview')->content([$table])])->register();
+    $this->postJson('/admin/overview', ['component' => 'table', 'method' => 'getRecords', 'arguments' => [
+        'search' => '  Oak tree ', 'columnSearches' => ['name' => '0 "New York"', 'unknown' => 'x'],
+    ]])->assertUnprocessable();
+    $this->postJson('/admin/overview', ['component' => 'table', 'method' => 'getRecords', 'arguments' => [
+        'search' => '  Oak tree ', 'columnSearches' => ['name' => '0 "New York"'],
+    ]])->assertOk()->assertJsonPath('result.search', 'Oak tree')->assertJsonPath('result.columnSearches.name', '0 "New York"');
+});
+
 it('remembers applied columns only for the same user and table and reconciles the current definition', function (): void {
     $table = static fn (string $key): Table => Table::make()->key($key)
         ->columns([

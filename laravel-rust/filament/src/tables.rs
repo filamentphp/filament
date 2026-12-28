@@ -5,6 +5,7 @@ mod checkbox_column;
 mod column;
 mod editable_column;
 mod record_actions;
+mod search;
 mod table;
 mod text_column;
 
@@ -17,6 +18,7 @@ pub use column::{Column, ColumnState, IntoColumns, IntoSortable};
 pub use laravel::db::Direction;
 pub use record_actions::RecordActionsPosition;
 pub(crate) use record_actions::{RecordActionRequest, RecordActionSchema};
+pub use search::{IntoSearchable, IntoTableSearchable};
 #[cfg(feature = "database")]
 pub(crate) use table::TableRequest;
 #[cfg(feature = "database")]

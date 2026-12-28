@@ -125,7 +125,11 @@ func (s *resolvedList) resolveCursor(ctx context.Context, source any) error {
 	if s.cursorColumn != s.options.Sort {
 		source = []any{source, s.cursorColumn}
 	}
-	identity, err := json.Marshal([]any{source, newContext(ctx, nil).PanelID(), tenantIdentity, auth.ID(ctx), s.options.List, s.options.Sort, s.options.Direction, s.options.PerPage, s.options.Filters, s.searchTerm}, json.Deterministic(true))
+	identity, err := json.Marshal([]any{
+		source, newContext(ctx, nil).PanelID(), tenantIdentity, auth.ID(ctx),
+		s.options.List, s.options.Sort, s.options.Direction, s.options.PerPage,
+		s.options.Filters, s.options.Search, s.options.ColumnSearches,
+	}, json.Deterministic(true))
 	if err != nil {
 		return err
 	}

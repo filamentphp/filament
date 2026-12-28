@@ -82,6 +82,13 @@ return [
         'bulk_select_record' => [
             'label' => 'Select record :key',
         ],
+        'search' => [
+            'column_label' => 'Search :column',
+            'indicator' => 'Search: :search',
+            'label' => 'Search',
+            'placeholder' => 'Search',
+            'remove_label' => 'Remove search: :indicator',
+        ],
     ],
     'filters' => [
         'actions' => [

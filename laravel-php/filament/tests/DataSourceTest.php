@@ -216,9 +216,13 @@ it('uses numbered options and lookups with a cursor provider', function (): void
     DataSource::make('cities')
         ->attributes(CountryAttribute::class)
         ->recordTitleAttribute('name')
-        ->list(RecordList::make()->paginated([1])->paginationMode(PaginationMode::Cursor))
-        ->records(static function (PaginationMode $paginationMode, int $page, ?string $search, ?array $keys): CursorPaginator | Paginator {
+        ->list(RecordList::make()->defaultSort('name', 'desc')->paginated([1])->paginationMode(PaginationMode::Cursor))
+        ->records(static function (PaginationMode $paginationMode, int $page, ?string $search, ?array $keys, ?string $sortColumn, string $sortDirection, ?string $listSearch): CursorPaginator | Paginator {
             $cities = [3 => ['id' => 3, 'name' => 'Oslo'], 5 => ['id' => 5, 'name' => 'Oxford']];
+
+            if ($keys === null) {
+                expect($sortColumn)->toBe('name')->and($sortDirection)->toBe('desc')->and($listSearch)->toBeNull();
+            }
 
             if ($paginationMode === PaginationMode::Cursor) {
                 $paginator = new CursorPaginator($cities, 1, null, ['parameters' => ['id']]);
@@ -321,6 +325,35 @@ it('requires a relationship the resource allows before a source can name its val
 
     $this->postJson('/admin/_data/projects', []);
 })->throws(LogicException::class, 'needs a relationship listed in `relationships()`');
+
+it('describes the allowed list searches before a service reads records', function (): void {
+    DataSource::make('places')->attributes(CountryAttribute::class)
+        ->list(RecordList::make()->searchable(['name', 'population'])->individuallySearchable(['region']))
+        ->records(static function (?string $search, ?string $listSearch, array $searchColumns, array $searchWords, array $columnSearches, array $columnSearchWords): array {
+            expect($search)->toBeNull()->and($listSearch)->toBe('New "South Wales"')->and($searchColumns)->toBe(['name'])
+                ->and($searchWords)->toBe(['New', 'South Wales'])
+                ->and($columnSearches)->toBe(['region' => 'a b'])->and($columnSearchWords)->toBe(['region' => ['a', 'b']]);
+
+            return [];
+        })->register();
+    $this->actingAs(new GenericUser(['id' => 2]));
+    $this->postJson('/_data/places', ['search' => 'New "South Wales"', 'columnSearches' => ['region' => 'a b']])->assertOk()->assertJsonPath('total', 0);
+    foreach ([['columnSearches' => ['name' => 'a']], ['columnSearches' => []], ['options' => [], 'search' => 'abc'], ['key' => 'fr', 'columnSearches' => ['region' => 'a']]] as $invalid) {
+        $this->postJson('/_data/places', $invalid)->assertUnprocessable();
+    }
+});
+
+it('cannot widen the search attributes of a standalone source through `defaultList()`', function (): void {
+    DataSource::make('places')->attributes(CountryAttribute::class)
+        ->list(RecordList::make()->only(['name'])->searchable(['region'])->individuallySearchable(['region']))
+        ->defaultList(static fn (RecordList $list) => $list->only(['name', 'region']))
+        ->records(static fn (): never => throw new LogicException('Denied read'))->register();
+    $this->actingAs(new GenericUser(['id' => 1]));
+
+    foreach ([['search' => 'asia'], ['columnSearches' => ['region' => 'asia']]] as $request) {
+        $this->postJson('/_data/places', $request)->assertUnprocessable();
+    }
+});
 
 it('keeps the API and table embedding separate from data requests', function (): void {
     Panel::make('admin')->pages([])->resources([Resource::make(Project::class)->api()])->register();

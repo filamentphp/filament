@@ -87,7 +87,7 @@ Register `$orders` and `$page` on the same panel. Set `exporter()` and any other
 
 ## Exporting selected records
 
-**Export** saves the applied filters, ignoring the selection. The worker runs those filters again, so the file may include new matches.
+**Export** saves the applied filters and searches, ignoring the selection. The worker runs the query again, so the file may include new matches.
 
 **Export selected** saves the selected keys across pages, excluding deselected records and new matches. Each action queues one job that reads the current record values. The worker skips selected records whose read identifier or generation has changed since selection.
 

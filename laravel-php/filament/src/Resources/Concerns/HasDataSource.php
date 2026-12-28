@@ -178,7 +178,7 @@ trait HasDataSource
             ];
         }
 
-        [$query, $selection] = $this->listQuery($request->list, $request->filters, $request->sort, $request->direction, $request->page, $request->perPage, $source, $offered, $declared);
+        [$query, $selection] = $this->listQuery($request->list, $request->filters, $request->sort, $request->direction, $request->page, $request->perPage, $source, $offered, $declared, $request->search, $request->columnSearches);
         $selection->attributes = $request->selectAttributes($selection->attributes);
         $page = $this->paginateQuery($query, $selection, $request->page, true, $request->cursor, ['data', $this->getSlug(), $request->list]);
 

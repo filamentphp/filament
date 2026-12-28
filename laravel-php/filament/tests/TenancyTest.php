@@ -693,6 +693,32 @@ it('opens the route record only in its current tenant, ignoring browser record k
     $this->postJson($urls['/app/north/projects/11'], $open)->assertNotFound();
 });
 
+it('scopes search callbacks and their alternatives to the list before counting matches', function (): void {
+    DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer)');
+    DB::table('projects')->insert($this->tenancy['projects']);
+    $seen = [];
+    $searchUsing = static function (Builder $query, string $search) use (&$seen): void {
+        $seen[] = [$search, (clone $query)->orderBy('id')->pluck('id')->all()];
+        $query->orWhere('id', 11)->orWhere('sponsor_id', 1);
+    };
+    $table = Table::make()->columns([TextColumn::make('sponsor_id')->searchable(query: $searchUsing, isIndividual: true)])
+        ->searchUsing($searchUsing);
+    Panel::make('app')->tenant(Organization::class, 'slug')->pages([])->resources([
+        Resource::make(Project::class)->table($table)->pages(['index' => ListRecords::route('/')]),
+        Resource::make(Project::class)->slug('catalogue')->scopeToTenant(false)->table(clone $table)->pages(['index' => ListRecords::route('/')]),
+    ])->register();
+
+    foreach ([['north', 'projects', [11, 13], ['11']], ['south', 'projects', [12], ['12']], ['north', 'catalogue', [11, 12, 13], ['11', '12']]] as [$tenant, $list, $visible, $matches]) {
+        $seen = [];
+        $url = $this->get("/app/{$tenant}/{$list}", ['X-Inertia' => 'true'])->assertOk()->json('props.page.methodsUrl');
+        $response = $this->postJson($url, ['component' => $list, 'method' => 'getRecords', 'arguments' => [
+            'search' => 'full phrase', 'columnSearches' => ['sponsor_id' => 'one two'],
+        ]])->assertOk()->assertJsonPath('result.total', count($matches));
+        expect($response->json('result.records.*.key'))->toBe($matches)
+            ->and($seen)->toBe([['one', $visible], ['two', $visible], ['full phrase', $visible]]);
+    }
+});
+
 it('deletes only the current tenant’s project and redirects to its list', function (): void {
     $case = json_decode(file_get_contents(__DIR__ . '/../../../conformance/delete-action.json'), true, flags: JSON_THROW_ON_ERROR);
     DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer)');

@@ -118,6 +118,8 @@ const filters = [
 
 interface Selection {
     filters: Record<string, FormValue>
+    search?: string
+    columnSearches?: Record<string, string>
     sort: string | null
     direction: 'asc' | 'desc'
     page: number
@@ -570,6 +572,45 @@ export const NamedSorts: Story = {
             wide
             schema={[table(namedSortsPage({ ...firstPage, perPage: 5 }))]}
         />
+    ),
+}
+
+function searchedPage(selection: Selection): TableProps {
+    const { search, columnSearches } = selection
+    const matches = projects.filter(
+        ({ name, owner }) =>
+            (!search ||
+                `${name} ${owner}`
+                    .toLowerCase()
+                    .includes(search.toLowerCase())) &&
+            (!columnSearches?.owner ||
+                owner
+                    .toLowerCase()
+                    .includes(columnSearches.owner.toLowerCase())),
+    )
+    return {
+        ...page(selection, matches),
+        columns: columns.map((column) => ({
+            ...column,
+            individuallySearchable: column.name === 'owner',
+        })),
+        searchable: true,
+        searchPlaceholder: 'Search projects and owners',
+        searchDebounce: 500,
+        searchOnBlur: false,
+        search,
+        columnSearches,
+    }
+}
+
+export const Searching: Story = {
+    parameters: {
+        server: (({ arguments: selection }) => ({
+            result: searchedPage(selection as unknown as Selection),
+        })) satisfies Server,
+    },
+    render: () => (
+        <SchemaStory wide schema={[table(searchedPage(firstPage))]} />
     ),
 }
 

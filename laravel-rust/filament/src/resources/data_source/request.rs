@@ -1,15 +1,20 @@
+use std::collections::BTreeMap;
+
 use laravel::http::Request;
 use serde_json::{Map, Value};
 
+use super::super::search::column_searches;
 use super::super::{InvalidSelection, invalid_selection, valid_segment};
 use crate::panel::is_json;
 use crate::tables::Direction;
 
-const INPUTS: [&str; 11] = [
+const INPUTS: [&str; 13] = [
     "key",
     "list",
     "attributes",
     "filters",
+    "search",
+    "columnSearches",
     "sort",
     "direction",
     "page",
@@ -36,7 +41,9 @@ pub(crate) struct DataRequest {
     pub per_page: Option<u64>,
     pub cursor: Option<String>,
     pub has_options: bool,
+    pub option_search: Option<String>,
     pub search: Option<String>,
+    pub column_searches: BTreeMap<String, String>,
     pub option_labels: Option<Vec<String>>,
 }
 
@@ -139,7 +146,18 @@ impl DataRequest {
             per_page => Some(number(per_page, 1).ok_or_else(|| invalid_selection("perPage"))?),
         };
 
-        let mut search = None;
+        let search = match body.get("search") {
+            None => None,
+            Some(Value::String(term)) if !is_lookup && !has_options && !has_labels => {
+                Some(term.clone())
+            }
+            _ => return Err(invalid_selection("search")),
+        };
+        if body.contains_key("columnSearches") && (is_lookup || has_options || has_labels) {
+            return Err(invalid_selection("columnSearches"));
+        }
+        let column_searches = column_searches(body.get("columnSearches"))?;
+        let mut option_search = None;
         if has_options {
             let options = match &body["options"] {
                 Value::Object(options) => options.clone(),
@@ -152,7 +170,7 @@ impl DataRequest {
             {
                 return Err(invalid_selection("options"));
             }
-            search = match present(&options, "search") {
+            option_search = match present(&options, "search") {
                 None => None,
                 Some(Value::String(text)) if text.chars().count() <= MAX_TEXT => Some(text.clone()),
                 Some(_) => return Err(invalid_selection("options.search")),
@@ -191,7 +209,9 @@ impl DataRequest {
             per_page,
             cursor,
             has_options,
+            option_search,
             search,
+            column_searches,
             option_labels,
         })
     }

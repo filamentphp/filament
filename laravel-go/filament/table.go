@@ -26,6 +26,7 @@ type Table struct {
 	ComponentBase[*Table]
 	listTabs
 	selectionSettings
+	search           tableSearch
 	keySet           bool
 	embeddable       Prop[bool]
 	columns          []Column
@@ -66,6 +67,7 @@ type tableList struct {
 func NewTable() *Table {
 	table := &Table{embeddable: fixed(true), deferColumnManager: fixed(true), persistColumnsInSession: fixed(true)}
 	table.clearWhenFiltered = fixed(true)
+	table.WithoutSearchPlaceholder().WithoutSearchDebounce()
 	table.ComponentBase = NewLeafComponentBase(table, "a table", "emptyState", "toolbarActions")
 	table.ComponentBase.Key("table")
 	table.fieldRestriction = errors.New("filament: a table's empty state cannot contain fields bound to the surrounding form")
@@ -89,7 +91,7 @@ func (t *Table) Key(key string) *Table {
 }
 
 // Query selects the models the caller may see. The table applies its own
-// filters, ordering and pagination on each read, including opening a row.
+// filters, searches, ordering and pagination on each read, including opening a row.
 func (t *Table) Query[T any, V *model.Builder[T] | func(*Context) (*model.Builder[T], error)](query V) *Table {
 	if query == nil {
 		panic("filament: use WithoutQuery to remove the table query")
@@ -118,7 +120,7 @@ func (t *Table) WithoutQuery() *Table {
 	return t
 }
 
-// Records loads a standalone table. Apply the resolved filters and order,
+// Records loads a standalone table. Apply the resolved filters, searches and order,
 // returning a paginator for paginated tables and a slice otherwise.
 func (t *Table) Records[F recordProvider[ListOptions]](load F) *Table {
 	if load == nil {
@@ -129,6 +131,10 @@ func (t *Table) Records[F recordProvider[ListOptions]](load F) *Table {
 	t.records = func(ctx *Context, selection *resolvedList) (*RecordPage, error) {
 		options := selection.options
 		options.Cursor, options.PaginationMode = selection.position.Native, selection.mode
+		options.ColumnSearches = maps.Clone(options.ColumnSearches)
+		if options.Search != nil {
+			options.Search = new(*options.Search)
+		}
 		rows, page, err := loadRecords(ctx, options, load)
 		if err != nil {
 			return nil, err
@@ -352,6 +358,11 @@ func (t *Table) Validate() error {
 	if t.records != nil && t.paginatedRecords != (t.defaults.sizes != nil) {
 		return errors.New("filament: return a paginator for a paginated table and a slice otherwise")
 	}
+	if debounce, fixed := t.search.debounce.Value(); fixed {
+		if err := validateTableDebounce(debounce); err != nil {
+			return err
+		}
+	}
 	if t.query != nil {
 		return t.checkFilters(t.defaults.filters)
 	}
@@ -381,15 +392,17 @@ const (
 )
 
 type tableArguments struct {
-	Tab       json.RawMessage `json:"tab,omitempty"`
-	Filters   map[string]any  `json:"filters,omitempty"`
-	Sort      *string         `json:"sort"`
-	Direction *string         `json:"direction"`
-	Page      *int            `json:"page"`
-	PerPage   *int            `json:"perPage"`
-	Cursor    *string         `json:"cursor"`
-	Key       string          `json:"key,omitempty"`
-	Selection *string         `json:"selection"`
+	Tab            json.RawMessage `json:"tab,omitempty"`
+	Filters        map[string]any  `json:"filters,omitempty"`
+	Search         any             `json:"search,omitempty"`
+	ColumnSearches any             `json:"columnSearches,omitempty"`
+	Sort           *string         `json:"sort"`
+	Direction      *string         `json:"direction"`
+	Page           *int            `json:"page"`
+	PerPage        *int            `json:"perPage"`
+	Cursor         *string         `json:"cursor"`
+	Key            string          `json:"key,omitempty"`
+	Selection      *string         `json:"selection"`
 	// An explicit null is a malformed selection change, not an omitted one.
 	Select    jsontext.Value `json:"select,omitempty"`
 	Deselect  jsontext.Value `json:"deselect,omitempty"`
@@ -493,6 +506,20 @@ func (a tableArguments) options() (ListOptions, error) {
 		options.Cursor = *a.Cursor
 	}
 	maps.DeleteFunc(options.Filters, func(_ string, value any) bool { return value == nil || value == "" })
+	if a.Search != nil {
+		term, ok := a.Search.(string)
+		if !ok {
+			return options, InvalidSelection("search")
+		}
+		options.Search = &term
+	}
+	if a.ColumnSearches != nil {
+		var err error
+		options.ColumnSearches, err = columnSearches(a.ColumnSearches)
+		if err != nil {
+			return options, err
+		}
+	}
 	if a.Sort != nil {
 		if *a.Sort == "" {
 			return options, InvalidSelection("sort")
@@ -571,9 +598,6 @@ func (t *Table) selectedRecords(ctx *Context, arguments tableArguments, operatio
 		return nil, err
 	}
 	request, err := arguments.options()
-	if err != nil {
-		return nil, wire.InvalidArguments("arguments", localization.Get(ctx, "filament-tables::validation.invalid_selection"))
-	}
 	rendering := operation == renderTable || operation == getRecords || operation == refreshRecord
 	read := listRead{
 		table: t, tab: tab,
@@ -584,7 +608,11 @@ func (t *Table) selectedRecords(ctx *Context, arguments tableArguments, operatio
 	if rendering {
 		read.arguments = &arguments
 	}
-	page, selection, err := t.load(ctx, request, read)
+	var page *RecordPage
+	var selection *resolvedList
+	if err == nil {
+		page, selection, err = t.load(ctx, request, read)
+	}
 	if err == nil && operation == getRecords && page != nil && (request.Page > 1 || request.Cursor != "") && len(page.Items()) == 0 {
 		if selection.mode != PaginationModeDefault {
 			request.Page, request.Cursor = 1, ""
@@ -889,6 +917,9 @@ func (t *Table) props(ctx *Context, arguments tableArguments, selected *selected
 	}
 	if len(sorts) > 0 {
 		props["sorts"] = sorts
+	}
+	if err := t.searchProps(ctx, selection, props); err != nil {
+		return nil, err
 	}
 	if len(selection.filterForms) > 0 {
 		props["filterForms"] = selection.filterForms

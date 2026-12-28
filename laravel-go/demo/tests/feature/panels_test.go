@@ -57,6 +57,18 @@ func TestProjectTablesOpenTheSelectedKeyAmongMatchingNames(t *testing.T) {
 	client.Get("/admin/tables?project=p9").AssertOK().AssertProp("page.schema.0.props.content", "Selected project: Mobile checkout")
 }
 
+func TestProjectTablesSearchNamesAndTeamsBeforePaging(t *testing.T) {
+	client := tests.AsAdmin(t)
+	arguments := map[string]any{"search": "Mobile checkout", "sort": "team_then_name"}
+	request := map[string]any{"component": "recent", "method": "getRecords", "arguments": arguments}
+	client.PostJSON("/admin/tables", request).AssertOK().AssertJSONPath("result.total", 2).
+		AssertJSONPath("result.records.0.key", "p9").AssertJSONPath("result.records.1.key", "p7")
+	arguments["columnSearches"] = map[string]string{"team": "platform"}
+	client.PostJSON("/admin/tables", request).AssertOK().AssertJSONPath("result.total", 1).AssertJSONPath("result.records.0.key", "p9")
+	arguments["search"] = "Platform migration"
+	client.PostJSON("/admin/tables", request).AssertOK().AssertJSONPath("result.total", 1).AssertJSONPath("result.records.0.key", "p1")
+}
+
 func TestTheAppPanelRequiresLogin(t *testing.T) {
 	client := tests.New(t)
 

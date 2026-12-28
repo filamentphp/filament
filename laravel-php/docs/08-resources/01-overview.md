@@ -402,6 +402,8 @@ Pass `app('filament.panels.admin')` to `projectNames()` after [checking access](
 
 `find()` returns a `Record` containing the model's `key` and readable `attributes`, or `null` for a missing or unavailable record. Omit `only` to receive all readable attributes.
 
-By default, `paginate()` returns a Laravel length-aware paginator of records, starting on page 1. Omit `list` to use the default list. Filament throws `InvalidArgumentException` for unavailable lists, filters, sorts, page sizes and cursors.
+By default, `paginate()` returns a Laravel length-aware paginator of records, starting on page 1. Omit `list` to use the default list. Filament throws `InvalidArgumentException` for unavailable lists, filters, searches, sorts, page sizes and cursors.
 
 With simple pagination, use `$page->hasMorePages()` instead of `$page->total()`. With cursor pagination, pass `$page->nextCursor()?->encode()` or `$page->previousCursor()?->encode()` as `cursor:` instead of `page:`. A `null` cursor means there's no page in that direction.
+
+To apply the [searches configured on the list](api#choosing-which-attributes-to-search), pass `search` and `columnSearches`, for example `$orders->paginate(search: 'London', columnSearches: ['number' => '123'])`.

@@ -95,6 +95,8 @@ test('a grouped row action refreshes the displayed selection without applying a 
     const selection = {
         tab: 'active',
         filters: { status: 'open' },
+        search: 'Elm',
+        columnSearches: { status: 'op' },
         sort: 'name',
         direction: 'desc',
         page: 2,
@@ -104,6 +106,11 @@ test('a grouped row action refreshes the displayed selection without applying a 
     const props = {
         ...table.props,
         ...settings,
+        searchable: true,
+        columns: [
+            table.props.columns[0],
+            { ...table.props.columns[1], individuallySearchable: true },
+        ],
         activeTab: tab,
         tabs: [
             { key: 'all', label: 'All' },
@@ -311,6 +318,85 @@ test('a confirmed row action receipt refreshes the table without repeating the w
     await page.getByRole('button', { name: 'Archive for Oak (7)' }).click()
     await expect(page.getByText('Maple')).toBeVisible()
     expect(calls).toEqual(['action', 'actionResult', 'getRecords'])
+})
+
+test('a failed sort during search still refreshes a completed row action', async (context) => {
+    const row = {
+        ...record('7', 'Oak', 'open'),
+        recordActions: [
+            {
+                type: 'button',
+                key: 'overview.projects.recordActions-37.archive',
+                props: {
+                    label: 'Archive',
+                    action: { method: 'action', writing: true },
+                },
+            },
+        ],
+    }
+    const props = {
+        ...table.props,
+        searchable: true,
+        search: 'a',
+        records: [row],
+    }
+    const section = {
+        type: 'section',
+        key: 'overview',
+        props: { heading: 'Overview' },
+        schema: [{ ...table, key: 'overview.projects', props }],
+    }
+    const poll = Promise.withResolvers()
+    const archive = Promise.withResolvers()
+    const search = Promise.withResolvers()
+    let searching = false
+    const page = await schemaPage(
+        context,
+        [{ ...section, pollingInterval: 300 }],
+        async (request) => {
+            if (request.method === 'filament:refresh') {
+                await poll.promise
+                return { result: section }
+            }
+            if (request.method === 'action') {
+                await archive.promise
+                return {
+                    result: null,
+                    outcome: 'partialSuccess',
+                    message: 'Archived without email.',
+                }
+            }
+            if (request.arguments.sort) return { result: null }
+            if (request.arguments.search === 'Oak') {
+                if (searching) archive.resolve()
+                else poll.resolve()
+                searching = true
+                await search.promise
+                return { result: { ...props, search: 'Oak' } }
+            }
+            return {
+                result: {
+                    ...props,
+                    search: request.arguments.search,
+                    records: [record('9', 'Maple', 'open')],
+                },
+            }
+        },
+    )
+    await page.getByRole('button', { name: 'Archive for Oak (7)' }).click()
+    const input = page.getByRole('searchbox')
+    await input.fill('Oak')
+    await input.press('Enter')
+    await expect(
+        page.getByText('Archived without email.').first(),
+    ).toBeVisible()
+    await page.getByRole('button', { name: 'Name', exact: true }).click()
+    await expect(
+        page.getByText('Could not load records. Try again.').first(),
+    ).toBeVisible()
+    search.resolve()
+    await expect(page.getByText('Maple')).toBeVisible()
+    await expect(page.getByText('Search: a', { exact: true })).toBeVisible()
 })
 
 test('a row action sends pending form edits and applies the returned sibling field and table together', async (context) => {
@@ -703,6 +789,69 @@ test('editable rows finish saving before the latest requested page loads', async
     ])
 })
 
+test('searches entered during an editable cell save apply together after the write', async (context) => {
+    const props = {
+        ...table.props,
+        columns: [
+            { ...reportColumns[0], individuallySearchable: true },
+            approved,
+        ],
+        records: [report('r1', 'Travel')],
+        searchable: true,
+        searchOnBlur: true,
+        search: 'Trav',
+        columnSearches: { name: 'vel', department: 'Sales' },
+    }
+    const saving = Promise.withResolvers()
+    const requests = []
+    const page = await schemaPage(context, [{ ...table, props }], (request) => {
+        requests.push(request)
+        if (request.method === 'updateTableColumnState') return saving.promise
+        const { search, columnSearches } = request.arguments
+        return {
+            result: {
+                ...props,
+                search,
+                columnSearches,
+                records: [report('r2', 'Equipment')],
+            },
+        }
+    })
+    await page.getByRole('checkbox', { name: /Travel/ }).click()
+    const hidden = page.getByRole('button', { name: 'Remove search: department: Sales' })
+    await expect(hidden).toBeDisabled()
+    const search = page.getByRole('searchbox', { name: 'Search', exact: true })
+    const name = page.getByRole('searchbox', { name: 'Search Name' })
+    await search.fill('Equip')
+    await name.fill('ment')
+    await name.press('Enter')
+    expect(requests).toMatchObject([
+        {
+            method: 'updateTableColumnState',
+            arguments: { search: 'Trav', columnSearches: { name: 'vel' } },
+        },
+    ])
+    saving.resolve({
+        result: {
+            columns: ['name', 'approved'],
+            record: report('r1', 'Travel', true),
+        },
+    })
+    await expect(
+        page.getByRole('button', { name: 'Remove search: Equip' }),
+    ).toBeVisible()
+    await expect(
+        page.getByRole('button', { name: 'Remove search: Name: ment' }),
+    ).toBeVisible()
+    expect(requests.at(-1).arguments).toMatchObject({
+        search: 'Equip',
+        columnSearches: { name: 'ment', department: 'Sales' },
+    })
+    await hidden.click()
+    await expect(hidden).toHaveCount(0)
+    expect(requests.at(-1).arguments.columnSearches).toEqual({ name: 'ment' })
+})
+
 test('an editable row leaving a filtered page refills it and a later edit supersedes the in-flight refresh', async (context) => {
     const props = {
         ...table.props,
@@ -863,6 +1012,7 @@ for (const deferred of [true, false]) {
         const props = {
             ...table.props,
             filters: [],
+            columnSearches: { status: 'open' },
             columnManager: {
                 columns,
                 deferred,
@@ -899,6 +1049,7 @@ for (const deferred of [true, false]) {
                         ...props,
                         sort: selection.sort,
                         direction: selection.direction,
+                        columnSearches: selection.columnSearches,
                         columnManager: {
                             ...props.columnManager,
                             ...state,
@@ -973,6 +1124,13 @@ for (const deferred of [true, false]) {
             )
             expect(requests.at(-1).columnState).toEqual(applied)
             expect(requests.at(-1)).not.toHaveProperty('columnManager')
+            expect(requests.at(-1).columnSearches).toEqual({ status: 'open' })
+            const remove = button('Remove search: Status: open')
+            await remove.click()
+            await expect(remove).toHaveCount(0)
+            expect(requests.at(-1)).not.toHaveProperty('columnSearches')
+            expect(requests.at(-1).columnState).toEqual(applied)
+            expect(requests.at(-1).sort).toBe('name')
             await trigger.click()
         }
         await button('Reset').click()
@@ -1104,6 +1262,13 @@ test('list tabs switch by keyboard before badges load and keep the applied selec
     const props = {
         ...table.props,
         page: 2,
+        searchable: true,
+        search: 'open',
+        columns: table.props.columns.map((column) => ({
+            ...column,
+            individuallySearchable: column.name === 'name',
+        })),
+        columnSearches: { name: 'Oak' },
         appliedFilters: { name: 'Oak' },
         sort: 'name',
         direction: 'desc',
@@ -1125,6 +1290,7 @@ test('list tabs switch by keyboard before badges load and keep the applied selec
         [{ ...table, props }],
         async (request) => {
             if (request.method === 'getTabBadges') {
+                expect(request.arguments).toEqual({})
                 await badges.promise
                 return { result: { active: '0' } }
             }
@@ -1155,6 +1321,8 @@ test('list tabs switch by keyboard before badges load and keep the applied selec
             tab: 'active',
             page: 1,
             perPage: 1,
+            search: 'open',
+            columnSearches: { name: 'Oak' },
             filters: { name: 'Oak' },
             sort: 'name',
             direction: 'desc',
@@ -1164,6 +1332,39 @@ test('list tabs switch by keyboard before badges load and keep the applied selec
     await expect(active).toHaveAccessibleName('Active 0')
     await expect(all).toHaveAccessibleName('All')
     await checkAccessibility(page)
+})
+
+test('sorting and switching tabs keep a search submitted on blur', async (context) => {
+    const props = {
+        ...table.props,
+        searchable: true,
+        searchOnBlur: true,
+        activeTab: 'all',
+        tabs: [
+            { key: 'all', label: 'All' },
+            { key: 'recent', label: 'Recent' },
+        ],
+    }
+    const page = await schemaPage(context, [{ ...table, props }])
+    const pending = Promise.withResolvers()
+    await page.route('http://filament.test/', async (route) => {
+        const { tab, search, sort } = route.request().postDataJSON().arguments
+        if (!sort || (tab === 'all' && search !== 'Ash')) await pending.promise
+        await route.fulfill({
+            json: { result: { ...props, activeTab: tab, search, sort } },
+        })
+    })
+    await page.getByRole('searchbox').fill('Ash')
+    await page.getByRole('button', { name: 'Name', exact: true }).click()
+    await expect(
+        page.getByRole('columnheader', { name: 'Name' }),
+    ).toHaveAttribute('aria-sort', 'ascending')
+    await expect(page.getByText('Search: Ash')).toBeVisible()
+    await page.getByRole('searchbox').fill('Oak')
+    await page.getByRole('button', { name: 'Recent' }).click()
+    pending.resolve()
+    await expect(page).toHaveURL('http://filament.test/?tab=recent')
+    await expect(page.getByText('Search: Oak')).toBeVisible()
 })
 
 test('list tabs restore the linked records when history contains the initial table', async (context) => {
@@ -1201,6 +1402,13 @@ test('list tabs restore the linked records when history contains the initial tab
 test('list tabs drop only settings the destination list rejects', async (context) => {
     const props = {
         ...table.props,
+        searchable: true,
+        search: 'Elm',
+        columnSearches: { name: 'Oak', status: 'open' },
+        columns: table.props.columns.map((column) => ({
+            ...column,
+            individuallySearchable: true,
+        })),
         activeTab: 'all',
         tabs: [
             { key: 'all', label: 'All' },
@@ -1227,7 +1435,11 @@ test('list tabs drop only settings the destination list rejects', async (context
             ? 'sort'
             : selection.filters.cost
               ? 'filters.cost.until'
-              : null
+              : selection.search
+                ? 'search'
+                : selection.columnSearches.status
+                  ? 'columnSearches.status'
+                  : null
         if (field)
             return route.fulfill({
                 status: 422,
@@ -1242,6 +1454,8 @@ test('list tabs drop only settings the destination list rejects', async (context
                     sort: null,
                     direction: 'asc',
                     sorts: undefined,
+                    search: selection.search,
+                    columnSearches: selection.columnSearches,
                     appliedFilters: selection.filters,
                     activeTab: 'recent',
                 },
@@ -1258,7 +1472,7 @@ test('list tabs drop only settings the destination list rejects', async (context
     await page.getByRole('button', { name: 'Recent' }).click()
     await expect(page).toHaveURL('http://filament.test/?tab=recent')
     await expect(sort).toHaveCount(0)
-    expect(requests).toHaveLength(4)
+    expect(requests).toHaveLength(6)
     for (const request of requests.slice(0, 2)) {
         expect(request.sort).toBe('lastActivity')
         expect(request.direction).toBe('desc')
@@ -1267,6 +1481,7 @@ test('list tabs drop only settings the destination list rejects', async (context
         tab: 'recent',
         page: 1,
         perPage: 1,
+        columnSearches: { name: 'Oak' },
         filters: { name: 'Oak' },
         sort: null,
         direction: 'asc',
@@ -1274,12 +1489,36 @@ test('list tabs drop only settings the destination list rejects', async (context
 })
 
 test('embedded tables translate their own controls without changing records or siblings', async (context) => {
-    const props = { nodes: [table], url: '/_schemas/resources/projects' }
+    const projects = {
+        ...table,
+        props: {
+            ...table.props,
+            searchable: true,
+            search: '123-ABC',
+            columnSearches: { name: '456-DEF' },
+            columns: [
+                {
+                    ...table.props.columns[0],
+                    label: 'اسم',
+                    individuallySearchable: true,
+                },
+                table.props.columns[1],
+            ],
+        },
+    }
+    const props = { nodes: [projects], url: '/_schemas/resources/projects' }
     const localization = {
         locale: 'ar_EG',
         direction: 'rtl',
         translations: {
             'filament-tables::table.actions.open.label': 'فتح السجل',
+            'filament-tables::table.fields.search.label': 'بحث',
+            'filament-tables::table.fields.search.column_label':
+                'بحث في :column',
+            'filament-tables::table.fields.search.placeholder': 'اكتب للبحث',
+            'filament-tables::table.fields.search.indicator': 'البحث: :search',
+            'filament-tables::table.fields.search.remove_label':
+                'إزالة البحث: :indicator',
             'filament::components/pagination.actions.next.label': 'التالي',
             'filament::components/pagination.overview':
                 '{1} عرض نتيجة واحدة|{2} عرض نتيجتين|[3,10] عرض :first إلى :last من :total نتائج|[11,*] عرض :first إلى :last من :total نتيجة',
@@ -1292,6 +1531,28 @@ test('embedded tables translate their own controls without changing records or s
         { type: 'embedded', key: 'second', props },
     ])
     const arabic = page.locator('[lang="ar-EG"][dir="rtl"]')
+    await expect(
+        arabic.getByRole('searchbox', { name: 'بحث', exact: true }),
+    ).toHaveValue('123-ABC')
+    await expect(
+        arabic.getByRole('searchbox', { name: 'بحث في اسم' }),
+    ).toHaveAttribute('placeholder', 'اكتب للبحث')
+    for (const [indicator, text, value] of [
+        ['123-ABC', 'البحث: 123-ABC', '123-ABC'],
+        ['اسم: 456-DEF', 'اسم: 456-DEF', '456-DEF'],
+    ]) {
+        const button = arabic.getByRole('button', {
+            name: `إزالة البحث: ${indicator}`,
+        })
+        await expect(button).toHaveText(text)
+        await expect(button.getByText(value, { exact: true })).toHaveCSS(
+            'direction',
+            'ltr',
+        )
+    }
+    await expect(
+        page.getByRole('button', { name: 'Remove search: 123-ABC' }),
+    ).toHaveCount(1)
     await expect(arabic.getByRole('button', { name: 'التالي' })).toBeEnabled()
     await expect(arabic).toContainText('عرض 1 إلى 1 من 3 نتائج')
     await expect(page.getByRole('button', { name: 'Next' })).toHaveCount(1)
@@ -2082,6 +2343,117 @@ test('refreshing a realtime summary preserves a sibling table’s page and draft
     await name.press('Escape')
     await page.getByRole('button', { name: 'Next' }).click()
     await expect.poll(() => reads).toEqual([2, 3])
+})
+
+test('searches reset the page, survive sorting and clear independently of filters', async (context) => {
+    const searchable = structuredClone(table)
+    const props = searchable.props
+    Object.assign(props, {
+        searchable: true,
+        searchPlaceholder: 'Find projects',
+        searchDebounce: 20,
+        sorts: [{ name: 'lastActivity', label: 'Last activity' }],
+        sort: 'lastActivity',
+        direction: 'desc',
+        page: 2,
+        appliedFilters: { status: 'open' },
+    })
+    props.columns[0].individuallySearchable = true
+    const calls = []
+    const page = await schemaPage(
+        context,
+        [searchable],
+        ({ arguments: selection }) => {
+            calls.push(selection)
+            return {
+                result: {
+                    ...props,
+                    ...selection,
+                    filters: props.filters,
+                    records: selection.columnSearches ? [] : props.records,
+                },
+            }
+        },
+    )
+    const search = page.getByPlaceholder('Find projects')
+    await search.fill('Oak ')
+    await expect(page.getByText('Search: Oak')).toBeVisible()
+    await expect(search).toHaveValue('Oak ')
+    await search.pressSequentially('tree')
+    await expect(page.getByText('Search: Oak tree')).toBeVisible()
+    expect(calls[0]).toMatchObject({
+        page: 1,
+        search: 'Oak',
+        sort: 'lastActivity',
+        direction: 'desc',
+        filters: { status: 'open' },
+    })
+    const name = page.getByRole('searchbox', { name: 'Search Name' })
+    await name.fill('Elm')
+    await expect(page.getByText('No matching projects')).toBeVisible()
+    await checkAccessibility(page)
+    await page.getByRole('button', { name: 'Name', exact: true }).click()
+    await expect(
+        page.getByRole('columnheader', { name: 'Name' }),
+    ).toHaveAttribute('aria-sort', 'ascending')
+    expect(calls.at(-1)).toMatchObject({
+        search: 'Oak tree',
+        columnSearches: { name: 'Elm' },
+    })
+    await page.getByRole('button', { name: 'Remove search: Name: Elm' }).click()
+    await expect(name).toHaveValue('')
+    await expect(search).toHaveValue('Oak tree')
+    await page.getByRole('button', { name: 'Remove search: Oak tree' }).click()
+    await expect(search).toHaveValue('')
+    await expect(search).toBeFocused()
+    expect(calls.at(-1)).toEqual({
+        page: 1,
+        perPage: 1,
+        sort: 'name',
+        direction: 'asc',
+        filters: { status: 'open' },
+    })
+})
+
+test('search on blur keeps typing during a slow read and submits on Enter', async (context) => {
+    const props = {
+        ...table.props,
+        searchable: true,
+        searchOnBlur: true,
+        searchDebounce: 0,
+        filters: [],
+    }
+    const page = await schemaPage(context, [{ ...table, props }])
+    const pending = []
+    await page.route('http://filament.test/', (route) => {
+        pending.push(route)
+    })
+    const search = page.getByRole('searchbox')
+    await search.fill('O')
+    await search.press('Enter')
+    await expect.poll(() => pending.length).toBe(1)
+    await expect(search).toHaveValue('O')
+    await search.pressSequentially('ak')
+    await pending[0].fulfill({ json: { result: { ...props, search: 'O' } } })
+    await expect(page.getByText('Search: O')).toBeVisible()
+    await expect(search).toHaveValue('Oak')
+    expect(pending).toHaveLength(1)
+    await search.blur()
+    await expect
+        .poll(() => pending[1]?.request().postDataJSON().arguments.search)
+        .toBe('Oak')
+    await pending[1].fulfill({ status: 503 })
+    await expect(
+        page.getByText('Could not load records. Try again.'),
+    ).toBeVisible()
+    await expect(page.getByText('Search: O')).toBeVisible()
+    await expect(search).toHaveValue('Oak')
+    await search.press('Enter')
+    await expect
+        .poll(() => pending[2]?.request().postDataJSON().arguments.search)
+        .toBe('Oak')
+    await pending[2].fulfill({ json: { result: { ...props, search: 'Oak' } } })
+    await expect(page.getByText('Search: Oak')).toBeVisible()
 })
 
 test('sorting, pagination and opening a record use the displayed selection, not draft filters', async (context) => {

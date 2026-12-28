@@ -23,14 +23,17 @@ var tableSelectionToken = regexp.MustCompile(`^[a-zA-Z0-9]{40}$`)
 // Only scalar identities and applied state survive a request. Never cache the
 // resource, a builder, a model or the callback that authorized a target.
 type tableSelection struct {
-	Filters       string
-	Columns       map[string]string
-	Mode          PaginationMode
-	Page, PerPage int
-	Cursor        string
-	Targets       map[string]string
-	All           bool
-	Excluded      map[string]bool
+	Filters        string
+	Columns        map[string]string
+	Search         string
+	ColumnSearches map[string]string
+	SearchTargets  map[string]selectionSearchTargets
+	Mode           PaginationMode
+	Page, PerPage  int
+	Cursor         string
+	Targets        map[string]string
+	All            bool
+	Excluded       map[string]bool
 }
 
 type selectionRules struct {
@@ -38,6 +41,33 @@ type selectionRules struct {
 	scope, token    string
 	maximum         int
 	pageOnly, clear bool
+	changed         bool
+}
+
+type selectionSearchTargets struct {
+	Columns []string
+	Queries []string
+}
+
+func (targets searchTargets) selectionTargets() selectionSearchTargets {
+	captured := selectionSearchTargets{Columns: targets.columns}
+	for _, alternative := range targets.queries {
+		captured.Queries = append(captured.Queries, alternative.column)
+	}
+
+	return captured
+}
+
+func (s *resolvedList) selectionSearchTargets() map[string]selectionSearchTargets {
+	targets := map[string]selectionSearchTargets{}
+	if s.options.Search != nil {
+		targets[""] = s.search.global.selectionTargets()
+	}
+	for name := range s.options.ColumnSearches {
+		targets[name] = s.search.individual[name].selectionTargets()
+	}
+
+	return targets
 }
 
 func (s *tableSelection) valid() bool {
@@ -65,8 +95,25 @@ func (s *tableSelection) valid() bool {
 	return s.Mode == PaginationModeDefault || s.Mode == PaginationModeSimple || s.Mode == PaginationModeCursor
 }
 
-// Retaining keys across edits to a filter does not authorize a remapped filter.
+func (s *resolvedList) matchesSearchTargets(expected map[string]selectionSearchTargets) bool {
+	for name, captured := range expected {
+		targets, allowed := s.search.individual[name]
+		if name == "" {
+			targets, allowed = s.search.global, s.search.enabled
+		}
+		if !allowed || !slices.Equal(captured.Columns, targets.columns) || !slices.Equal(captured.Queries, targets.selectionTargets().Queries) {
+			return false
+		}
+	}
+
+	return true
+}
+
+// Keeping keys across edits doesn't authorize remapped filters or unavailable searches.
 func (s *tableSelection) matchesColumns(list *resolvedList) bool {
+	if !list.matchesSearchTargets(s.SearchTargets) {
+		return false
+	}
 	matched := 0
 	for _, filter := range list.filters {
 		if column, captured := s.Columns[filter.Name()]; captured && column == filter.Column() {
@@ -123,7 +170,11 @@ func (t *Table) restoreSelection(ctx *Context, list *resolvedList, arguments tab
 	}
 	options := list.options
 	snapshot = tableSelection{Filters: string(filters), Mode: list.mode, Page: options.Page, PerPage: options.PerPage, Cursor: options.Cursor,
+		ColumnSearches: options.ColumnSearches, SearchTargets: list.selectionSearchTargets(),
 		Columns: map[string]string{}, Targets: map[string]string{}, Excluded: map[string]bool{}}
+	if options.Search != nil {
+		snapshot.Search = *options.Search
+	}
 	for name, condition := range list.activeFilters {
 		snapshot.Columns[name] = condition.column
 	}
@@ -150,15 +201,17 @@ func (t *Table) restoreSelection(ctx *Context, list *resolvedList, arguments tab
 	if !stored.matchesColumns(list) {
 		return rules, snapshot, nil
 	}
-	if stored.Filters != snapshot.Filters {
+	if stored.Filters != snapshot.Filters || stored.Search != snapshot.Search || !maps.Equal(stored.ColumnSearches, snapshot.ColumnSearches) {
 		if rules.clear {
 			return rules, snapshot, nil
 		}
-		// The original keys no longer represent all matches of the displayed filters.
+		// The original keys no longer represent all matches of the displayed query.
 		stored.All, stored.Excluded = false, map[string]bool{}
-		if arguments.Select != nil {
-			maps.Copy(stored.Columns, snapshot.Columns)
-		}
+		stored.Filters, stored.Search, stored.ColumnSearches = snapshot.Filters, snapshot.Search, snapshot.ColumnSearches
+		maps.Copy(stored.Columns, snapshot.Columns)
+		maps.Copy(snapshot.SearchTargets, stored.SearchTargets)
+		stored.SearchTargets = snapshot.SearchTargets
+		rules.changed = true
 	}
 	rules.token = *arguments.Selection
 	if arguments.SelectAll != nil || (rules.maximum == 1 && arguments.Select != nil) {
@@ -208,7 +261,7 @@ func (t *Table) selectionControls(ctx *Context, arguments tableArguments, page *
 		if err := snapshot.checkLimit(ctx, rules.maximum); err != nil {
 			return err
 		}
-		if changed {
+		if changed || rules.changed {
 			// Each mutation forks a new token. A late response cannot overwrite a newer selection.
 			rules.token = str.Random(40)
 			if err := cache.Put(ctx, rules.scope+rules.token, snapshot, time.Hour); err != nil {

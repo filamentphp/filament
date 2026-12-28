@@ -1,0 +1,255 @@
+package filament
+
+import (
+	"context"
+	"encoding/csv"
+	"errors"
+	"maps"
+	"slices"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"go.laravel.com/db"
+	"go.laravel.com/model"
+)
+
+const maxSearchTermLength = 1000
+
+type searchQuery[T any] = func(ctx context.Context, query *model.Builder[T], search string) *model.Builder[T]
+
+type searchTargets struct {
+	columns []string
+	queries []searchAlternative
+}
+
+type searchAlternative struct {
+	column string
+	query  any
+}
+
+type listSearch struct {
+	enabled         bool
+	global          searchTargets
+	individual      map[string]searchTargets
+	split           func(context.Context) (bool, error)
+	splitIndividual map[string]func(context.Context) (bool, error)
+	using           any
+}
+
+func (s *resolvedList) resolveSearch(ctx context.Context, read listRead) error {
+	options := &s.options
+	options.SearchColumns, options.SearchWords, options.ColumnSearchWords = nil, nil, nil
+	if read.table == nil && !read.describe && options.Search == nil && len(options.ColumnSearches) == 0 {
+		return nil
+	}
+	search := &s.search
+	search.individual = map[string]searchTargets{}
+	if read.table != nil {
+		if err := read.table.searchTargets(ctx, search, read); err != nil {
+			return err
+		}
+	} else if err := s.definition.searchTargets(ctx, search, s.fields, read.searchable); err != nil {
+		return err
+	}
+	options.SearchColumns = slices.Clone(search.global.columns)
+	if options.Search == nil && len(options.ColumnSearches) == 0 {
+		return nil
+	}
+	split := true
+	var err error
+	if search.split != nil {
+		split, err = search.split(ctx)
+		if err != nil {
+			return err
+		}
+	}
+	if options.Search != nil {
+		if !search.enabled || !validSearchTerm(*options.Search) {
+			return InvalidSelection("search")
+		}
+		term := strings.TrimFunc(*options.Search, searchSpace)
+		options.Search = nil
+		if term != "" {
+			options.Search = &term
+			options.SearchWords = searchWords(term, split)
+		}
+	}
+	requested := options.ColumnSearches
+	options.ColumnSearches = map[string]string{}
+	options.ColumnSearchWords = map[string][]string{}
+	for _, name := range slices.Sorted(maps.Keys(requested)) {
+		if _, allowed := search.individual[name]; !allowed || !validSearchTerm(requested[name]) {
+			return InvalidSelection("columnSearches." + name)
+		}
+		term := strings.TrimFunc(requested[name], searchSpace)
+		if term == "" {
+			continue
+		}
+		individual := split
+		if override := search.splitIndividual[name]; override != nil {
+			individual, err = override(ctx)
+			if err != nil {
+				return err
+			}
+		}
+		options.ColumnSearches[name] = term
+		options.ColumnSearchWords[name] = searchWords(term, individual)
+	}
+
+	return nil
+}
+
+func (r *RecordList) searchTargets(ctx context.Context, search *listSearch, fields map[string]resourceField, allowed []string) error {
+	available := func(name string) bool {
+		field, ok := fields[name]
+
+		return ok && field.related == nil && !strings.Contains(name, ".")
+	}
+	for _, name := range r.individual {
+		if available(name) {
+			search.individual[name] = searchTargets{columns: []string{name}}
+		}
+	}
+	columns := r.searchable
+	if columns == nil {
+		columns = orderedFields(fields)
+	}
+	for _, name := range columns {
+		if !available(name) || allowed != nil && !slices.Contains(allowed, name) {
+			continue
+		}
+		if r.searchable == nil {
+			searchable, err := fields[name].attribute.IsSearchable(ctx)
+			if err != nil {
+				return err
+			}
+			if !searchable {
+				continue
+			}
+		}
+		search.global.columns = append(search.global.columns, name)
+	}
+	search.enabled = len(search.global.columns) > 0
+	search.split, search.using = r.splitSearchTerms, r.searchUsing
+
+	return nil
+}
+
+func columnSearches(input any) (map[string]string, error) {
+	values, ok := input.(map[string]any)
+	if !ok {
+		return nil, InvalidSelection("columnSearches")
+	}
+	terms := make(map[string]string, len(values))
+	for name, value := range values {
+		term, ok := value.(string)
+		if !ok {
+			return nil, InvalidSelection("columnSearches." + name)
+		}
+		terms[name] = term
+	}
+
+	return terms, nil
+}
+
+func validSearchTerm(term string) bool {
+	return utf8.ValidString(term) && !strings.ContainsRune(term, 0) && utf8.RuneCountInString(term) <= maxSearchTermLength
+}
+
+func searchSpace(character rune) bool {
+	return unicode.IsSpace(character) || character == '\u3164' || character == '\u1160'
+}
+
+func searchWords(term string, split bool) []string {
+	if !split {
+		return []string{term}
+	}
+	// Space-delimited CSV keeps double-quoted phrases together.
+	reader := csv.NewReader(strings.NewReader(strings.Join(strings.FieldsFunc(term, searchSpace), " ")))
+	reader.Comma, reader.LazyQuotes = ' ', true
+	words, err := reader.Read()
+	words = slices.DeleteFunc(words, func(word string) bool { return strings.TrimSpace(word) == "" })
+	if err != nil || len(words) > 50 {
+		return []string{term}
+	}
+
+	return words
+}
+
+var postgresSearchEscape = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+
+func (s *resolvedList) applySearch[T any](ctx context.Context, query *model.Builder[T], key string) (*model.Builder[T], error) {
+	if s.options.Search == nil && len(s.options.ColumnSearches) == 0 {
+		return query, nil
+	}
+	postgres := db.From(ctx).Dialect() == db.Postgres
+	source := query
+	match := func(words []string, targets searchTargets) error {
+		var sourceSQL string
+		if len(targets.queries) > 0 {
+			var err error
+			sourceSQL, _, err = source.Reorder().Select(key).ToSQL(ctx)
+			if err != nil {
+				return err
+			}
+		}
+		for _, word := range words {
+			var alternatives []*db.Query
+			for _, alternative := range targets.queries {
+				modify, ok := alternative.query.(searchQuery[T])
+				if !ok {
+					return errors.New("filament: a search query must use the list model")
+				}
+				matches := source.Scope(func(builder *model.Builder[T]) *model.Builder[T] {
+					return modify(ctx, builder, word)
+				}).Reorder().Select(key)
+				// Scope appends predicates. Compare SQL only: inherited time bindings can change on each read.
+				sql, _, err := matches.ToSQL(ctx)
+				if err != nil {
+					return err
+				}
+				if sql != sourceSQL {
+					alternatives = append(alternatives, matches)
+				}
+			}
+			query = query.WhereGroup(func(group *model.Builder[T]) *model.Builder[T] {
+				// On PostgreSQL only WhereLike casts non-text columns to text.
+				if postgres {
+					pattern := "%" + postgresSearchEscape.Replace(word) + "%"
+					for _, name := range targets.columns {
+						group = group.OrWhereLike(name, pattern, false)
+					}
+				} else {
+					for _, name := range targets.columns {
+						group = group.OrWhereGroup(func(match *model.Builder[T]) *model.Builder[T] {
+							return match.WhereContains(name, word)
+						})
+					}
+				}
+				for _, matches := range alternatives {
+					group = group.OrWhereGroup(func(match *model.Builder[T]) *model.Builder[T] {
+						return match.WhereIn(key, matches)
+					})
+				}
+
+				return group
+			})
+		}
+
+		return nil
+	}
+	for _, name := range slices.Sorted(maps.Keys(s.options.ColumnSearchWords)) {
+		if err := match(s.options.ColumnSearchWords[name], s.search.individual[name]); err != nil {
+			return query, err
+		}
+	}
+	if s.options.Search != nil && s.search.using != nil {
+		err := match([]string{*s.options.Search}, searchTargets{queries: []searchAlternative{{query: s.search.using}}})
+
+		return query, err
+	}
+	err := match(s.options.SearchWords, s.search.global)
+
+	return query, err
+}

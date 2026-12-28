@@ -56,7 +56,7 @@ impl<A> Attribute<A> {
         self
     }
 
-    /// Includes this readable attribute in API list searches, overriding the variant's setting.
+    /// Includes this readable attribute in global list searches, overriding the variant's setting.
     #[must_use]
     pub fn searchable(mut self, condition: impl Into<Rule<A, bool>>) -> Self {
         self.searchable = Some(Arc::new(condition.into()));

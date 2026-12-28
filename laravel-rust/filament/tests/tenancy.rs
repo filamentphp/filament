@@ -3692,6 +3692,82 @@ async fn column_sorts_receive_the_filtered_tenant_query_and_cannot_widen_it() ->
 }
 
 #[laravel::test]
+async fn search_callbacks_receive_the_tenant_scope_and_cannot_replace_it() -> laravel::Result<()> {
+    let observed = Arc::new(Mutex::new(Vec::new()));
+    let before_sort = Arc::new(Mutex::new(None));
+    let captured = observed.clone();
+    let search = move |_: &User, query: Builder<Project>, term: &str| {
+        captured.lock().unwrap().push((term.to_owned(), query));
+        Project::query().filter(db::any([Project::id.eq(11), Project::sponsor_id.eq(1)]))
+    };
+    let projects = || {
+        let search = search.clone();
+        let before_sort = before_sort.clone();
+        Resource::<_, User>::new(Project::query).table(move |table| {
+            let before_sort = before_sort.clone();
+            table
+                .columns([TextColumn::new(Project::sponsor_id)
+                    .searchable_query(search.clone())
+                    .searchable_is_individual(true)
+                    .sortable_query(move |_, query: Builder<Project>, direction| {
+                        *before_sort.lock().unwrap() = Some(query);
+                        Project::query().order_by(Project::id.expr().order(direction))
+                    })])
+                .search_using(search.clone())
+                .default_sort(Project::sponsor_id)
+        })
+    };
+    let projects_list = projects();
+    let shared = projects().slug("catalogue").scope_to_tenant(false);
+    let page = Page::new("projects").content([projects_list.get_table(), shared.get_table()]);
+    let app = app([panel().resources([projects_list, shared]).pages([page])]);
+    app.scope(seed_projects).await?;
+    for (tenant, table, expected, matches) in [
+        ("north", "projects", vec![11, 13], vec!["11"]),
+        ("south", "projects", vec![12], vec!["12"]),
+        ("north", "catalogue", vec![11, 12, 13], vec!["11", "12"]),
+    ] {
+        let url = methods_url(&app, &format!("/app/{tenant}/projects")).await;
+        let arguments = json!({"search":" full phrase ","columnSearches":{"sponsor_id":"one two"}});
+        let response = app
+            .post(&url)
+            .acting_as(&member())
+            .json(common::call(table, "getRecords", arguments, json!({})))
+            .await
+            .assert_ok()
+            .assert_json_path("result.total", matches.len())
+            .json();
+        let keys: Vec<_> = response["result"]["records"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|record| record["key"].as_str().unwrap())
+            .collect();
+        assert_eq!(keys, matches);
+        let query = before_sort.lock().unwrap().take().unwrap();
+        let searched = app
+            .scope(async || query.order_by(Project::id).pluck(Project::id).await)
+            .await?;
+        assert!(searched.iter().map(u64::to_string).eq(matches));
+        let calls = std::mem::take(&mut *observed.lock().unwrap());
+        assert_eq!(
+            calls
+                .iter()
+                .map(|(term, _)| term.as_str())
+                .collect::<Vec<_>>(),
+            ["one", "two", "full phrase"]
+        );
+        for (_, scoped) in calls {
+            let ids = app
+                .scope(async || scoped.order_by(Project::id.asc()).pluck(Project::id).await)
+                .await?;
+            assert_eq!(ids, expected);
+        }
+    }
+    Ok(())
+}
+
+#[laravel::test]
 async fn query_builder_operators_receive_the_current_tenants_projects() -> laravel::Result<()> {
     let observed = Arc::new(Mutex::new(Vec::new()));
     let captured = observed.clone();

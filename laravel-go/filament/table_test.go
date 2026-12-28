@@ -107,7 +107,7 @@ func TestTableRemembersAppliedColumnsByTenantEvenWhenASlugIsReused(t *testing.T)
 }
 
 func TestTableQueriesFilterSortAndPageEligibleModelsWithoutChangingTheBuilder(t *testing.T) {
-	var cases []struct {
+	type tableCase struct {
 		Mode           filament.PaginationMode
 		HasMore        bool
 		PreviousCursor any
@@ -119,8 +119,9 @@ func TestTableQueriesFilterSortAndPageEligibleModelsWithoutChangingTheBuilder(t 
 		ErrorField     string
 		Indicators     []string
 	}
+	var cases, searches []tableCase
 	var fixture struct{ Projects []db.Values }
-	for path, target := range map[string]any{"query-table.json": &cases, "reads.json": &fixture} {
+	for path, target := range map[string]any{"query-table.json": &cases, "list-search.json": &searches, "reads.json": &fixture} {
 		data, err := os.ReadFile("../../conformance/" + path)
 		if err != nil {
 			t.Fatal(err)
@@ -134,7 +135,12 @@ func TestTableQueriesFilterSortAndPageEligibleModelsWithoutChangingTheBuilder(t 
 	for _, source := range []string{"fixed", "contextual"} {
 		t.Run(source, func(t *testing.T) {
 			table := tables.NewTable().
-				Columns(tables.NewTextColumn("name").Sortable(true), tables.NewTextColumn("status").Sortable([]string{"status", "budget"}), tables.NewTextColumn("organization_id")).
+				Columns(
+					tables.NewTextColumn("name").Sortable(true).Searchable(true).SearchableIsIndividual(true),
+					tables.NewTextColumn("status").Sortable([]string{"status", "budget"}).Searchable(true),
+					tables.NewTextColumn("organization_id"),
+				).
+				Searchable([]string{"budget"}).
 				SortQuery("status_then_name", func(_ context.Context, query *model.Builder[project], direction db.Direction) *model.Builder[project] {
 					return query.OrderByDirection("status", direction).OrderByDirection("name", direction)
 				}).
@@ -187,9 +193,12 @@ func TestTableQueriesFilterSortAndPageEligibleModelsWithoutChangingTheBuilder(t 
 				t.Fatal(err)
 			}
 
-			for _, test := range cases {
+			for _, test := range slices.Concat(cases, searches) {
 				table.PaginationMode(test.Mode)
 				response := client.PostJSON(methodsURL, call("table", "getRecords", test.Arguments, nil))
+				if test.ErrorField != "" && test.Status == 0 {
+					test.Status = 422
+				}
 				if test.Status != 0 {
 					response.AssertStatus(test.Status)
 					if test.ErrorField != "" {

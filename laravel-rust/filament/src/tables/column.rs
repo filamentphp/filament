@@ -14,6 +14,7 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 
 use super::editable_column::EditableColumn;
+use super::search::ColumnSearch;
 use super::text_column::TextSettings;
 use crate::expression::blank;
 use crate::forms::{CallbackFuture, SelectOption};
@@ -96,6 +97,8 @@ pub struct Column<A = Context> {
     pub(crate) cell: Cell,
     pub(crate) sortable: Option<Arc<Rule<A, bool>>>,
     pub(crate) sort: Option<Arc<Sort<A>>>,
+    pub(super) search: Option<ColumnSearch<A>>,
+    pub(super) split_individual_search_terms: Option<Arc<Rule<A, bool>>>,
 }
 
 impl<A> Column<A> {
@@ -131,6 +134,8 @@ impl<A> Column<A> {
             },
             sortable: None,
             sort: None,
+            search: None,
+            split_individual_search_terms: None,
         }
     }
 
@@ -550,6 +555,47 @@ macro_rules! column_builders {
                 condition: impl $crate::tables::IntoSortable<A, Kind>,
             ) -> Self {
                 self.column = self.column.sortable(condition);
+                self
+            }
+
+            /// Enables search or chooses alternative fields to match.
+            #[must_use]
+            pub fn searchable<Kind>(
+                mut self,
+                condition: impl $crate::tables::IntoSearchable<A, Kind>,
+            ) -> Self {
+                self.column = self.column.searchable(condition);
+                self
+            }
+
+            /// Adds an individual search input for this column.
+            #[must_use]
+            pub fn searchable_is_individual(mut self, condition: bool) -> Self {
+                self.column = self.column.searchable_is_individual(condition);
+                self
+            }
+
+            /// Includes this column in global searches.
+            #[must_use]
+            pub fn searchable_is_global(mut self, condition: bool) -> Self {
+                self.column = self.column.searchable_is_global(condition);
+                self
+            }
+
+            /// Overrides word splitting for this column's individual search only.
+            #[must_use]
+            pub fn split_individual_search_terms(
+                mut self,
+                condition: impl Into<$crate::resources::Rule<A, bool>>,
+            ) -> Self {
+                self.column = self.column.split_individual_search_terms(condition);
+                self
+            }
+
+            /// Restores the table's word splitting setting.
+            #[must_use]
+            pub fn without_split_individual_search_terms(mut self) -> Self {
+                self.column = self.column.without_split_individual_search_terms();
                 self
             }
 

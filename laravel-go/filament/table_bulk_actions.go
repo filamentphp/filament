@@ -149,7 +149,7 @@ func (t *Table) SelectCurrentPageOnly[V bool | func(*Context) (bool, error)](con
 	return t
 }
 
-// DeselectAllRecordsWhenFiltered clears the selection when the applied filters change.
+// DeselectAllRecordsWhenFiltered clears the selection when applied filters or searches change.
 func (t *Table) DeselectAllRecordsWhenFiltered[V bool | func(*Context) (bool, error)](condition V) *Table {
 	t.clearWhenFiltered = NewProp[bool](condition)
 
@@ -277,34 +277,48 @@ func resolveTableSelection[T any](ctx *Context) (*Resource[T], *RecordSelection[
 		return nil, nil, err
 	}
 	name := table.listName(list.tab)
-	// Earlier writes may have changed the list, a filter's destination or its allowed values.
+	// Earlier writes may have changed the list, filter choices or permission to search.
 	filters := func(ctx context.Context) (*resolvedList, error) {
 		current := &resolvedList{definition: source.listDefinition(name), tab: list.tab}
 		if current.definition == nil {
 			return nil, InvalidSelection("list")
 		}
-		if len(list.activeFilters) == 0 && len(snapshot.Columns) == 0 {
-			return current, nil
-		}
-		// Validate the original input, not the value converted for the database.
 		current.fields = list.fields
-		current.options.Filters = cloneValue(list.appliedFilters).(map[string]any)
 		read := listRead{table: table, describe: true, activeFilters: map[string]listCondition{}, checkModel: checkFilterModels[T]}
-		if err := list.definition.resolveFilters(ctx, current, read); err != nil {
-			return nil, err
+		if len(snapshot.SearchTargets) > 0 {
+			transaction := here.Clone()
+			transaction.Context = ctx
+			projection, err := source.tableFields(transaction, &read, source.tableOnly(name, current.definition))
+			if err != nil {
+				return nil, err
+			}
+			current.fields = projection.public
+			current.options.Search, current.options.ColumnSearches = list.options.Search, list.options.ColumnSearches
+			if err := current.resolveSearch(ctx, read); err != nil {
+				return nil, err
+			}
+		}
+		if len(list.activeFilters) > 0 || len(snapshot.Columns) > 0 {
+			// Validate the original input, not the value converted for the database.
+			current.options.Filters = cloneValue(list.appliedFilters).(map[string]any)
+			if err := list.definition.resolveFilters(ctx, current, read); err != nil {
+				return nil, err
+			}
 		}
 		if !reflect.DeepEqual(read.activeFilters, list.activeFilters) || !snapshot.matchesColumns(current) {
 			return nil, InvalidSelection("filters")
 		}
 		if !settings.clear && !settings.pageOnly {
-			// Keep exact keys across filter edits, but never relax the list or tab.
+			// Keep exact keys across filter and search edits, but never relax the list or tab.
 			current.conditions, current.active = nil, nil
+			current.options.Search, current.options.ColumnSearches = nil, nil
 		}
 
 		return current, nil
 	}
 	selection := &RecordSelection[T]{resource: source.Resource, owner: settings.owner, targets: snapshot.Targets,
-		request: ListOptions{List: name, Filters: list.options.Filters}, tableFilters: filters, selectable: source.selectable}
+		searchTargets: snapshot.SearchTargets,
+		request:       ListOptions{List: name, Filters: list.options.Filters}, tableFilters: filters, selectable: source.selectable}
 
 	return source.Resource, selection, nil
 }

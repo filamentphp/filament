@@ -70,6 +70,17 @@ macro_rules! column_database_builders {
                 self
             }
 
+            /// Matches this column with a custom query for each search word.
+            #[must_use]
+            pub fn searchable_query<M: $crate::__private::laravel::model::Model>(
+                mut self,
+                modify: impl Fn(&A, $crate::__private::laravel::db::Builder<M>, &str)
+                    -> $crate::__private::laravel::db::Builder<M> + Send + Sync + 'static,
+            ) -> Self {
+                self.column = self.column.searchable_query(modify);
+                self
+            }
+
             /// Removes the aggregate and restores the column's ordinary binding.
             #[must_use]
             pub fn without_aggregate(mut self) -> Self {

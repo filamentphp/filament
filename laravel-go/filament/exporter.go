@@ -20,6 +20,9 @@ import (
 type exportInput struct {
 	Component, List, Tab string
 	Filters              map[string]any
+	Search               *string
+	ColumnSearches       map[string]string
+	SearchTargets        map[string]selectionSearchTargets
 	Sort, Direction      *string
 	Targets              map[string]string
 	Format               ExportFormat
@@ -78,7 +81,7 @@ func (r *Resource[T]) resolveExport(ctx *Context, settings *exportSettings, stor
 		}
 	}
 	here := tree.contextFor(ctx, index, ctx.State)
-	if settings.bulk {
+	if settings.bulk && stored == nil {
 		clear, err := table.clearWhenFiltered.Resolve(here)
 		if err != nil {
 			return nil, err
@@ -88,8 +91,9 @@ func (r *Resource[T]) resolveExport(ctx *Context, settings *exportSettings, stor
 			return nil, err
 		}
 		if !clear && !pageOnly {
-			// Retained selections can span several different filter values.
+			// Retained keys may span several searches and filters.
 			arguments.Filters = map[string]any{}
+			arguments.Search, arguments.ColumnSearches = nil, nil
 		}
 	}
 	tab, err := table.activeTab(here, arguments.Tab)
@@ -100,6 +104,9 @@ func (r *Resource[T]) resolveExport(ctx *Context, settings *exportSettings, stor
 	if err != nil {
 		return nil, err
 	}
+	if stored != nil {
+		options.Search, options.ColumnSearches = stored.Search, stored.ColumnSearches
+	}
 	_, list, err := table.load(here, options, listRead{table: table, tab: tab, controls: true, sortColumns: table.columns, unpaginated: true})
 	if err != nil {
 		return nil, err
@@ -108,15 +115,21 @@ func (r *Resource[T]) resolveExport(ctx *Context, settings *exportSettings, stor
 	if !ok || source.Resource != r {
 		return nil, auth.DenyAsNotFound()
 	}
-	input := exportInput{Component: component, List: table.listName(tab), Filters: list.appliedFilters, Sort: arguments.Sort, Direction: arguments.Direction}
+	input := exportInput{
+		Component: component, List: table.listName(tab), Filters: list.appliedFilters,
+		Search: list.options.Search, ColumnSearches: list.options.ColumnSearches,
+		Sort: arguments.Sort, Direction: arguments.Direction,
+	}
 	if tab != nil {
 		input.Tab = tab.key
 	}
 	if stored != nil {
-		if input.List != stored.List || input.Tab != stored.Tab {
+		if input.List != stored.List || input.Tab != stored.Tab || !list.matchesSearchTargets(stored.SearchTargets) {
 			return nil, auth.DenyAsNotFound()
 		}
 		input = *stored
+	} else if !settings.bulk {
+		input.SearchTargets = list.selectionSearchTargets()
 	}
 	export := &resolvedExport[T]{settings: settings, input: input, source: source}
 	var only []string
@@ -271,6 +284,7 @@ func (e *resolvedExport[T]) prepare(ctx *Context, data map[string]any) error {
 			return auth.DenyAsNotFound()
 		}
 		input.Targets = selection.targets
+		input.SearchTargets = selection.searchTargets
 	}
 	format, _ := data["format"].(string)
 	input.Format = ExportFormat(format)

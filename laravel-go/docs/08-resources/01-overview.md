@@ -406,7 +406,7 @@ By default, you receive all readable attributes. Use `projects.Find(ctx, 42, "na
 
 ## Listing records
 
-`projects.Paginate(ctx)` returns the first page without any list configuration. Pass `ListOptions` to select a named list, apply filters or change the order and page size:
+`projects.Paginate(ctx)` returns the first page without any list configuration. Pass `ListOptions` to select a named list, apply filters and searches or change the order and page size:
 
 ```go
 import (
@@ -426,11 +426,13 @@ func ActiveProjects(ctx context.Context, projects filament.ResourceReader) (*fil
 }
 ```
 
+To apply the [searches configured on the list](api#choosing-which-attributes-to-search), set `Search` and `ColumnSearches`, for example `filament.ListOptions{Search: new("London"), ColumnSearches: map[string]string{"number": "123"}}`.
+
 Use `page.Items()` for the records. `page.Total()` returns `(total, true)` for counted pagination and `(0, false)` otherwise. `page.CurrentPage()` returns `(number, true)` for counted and simple pagination, and `(0, false)` for cursor pagination.
 
-With simple pagination, use `page.HasMorePages()` instead of `page.Total()`. With cursor pagination, if `cursor := page.NextCursor()` or `page.PreviousCursor()` is non-nil, set `options.Cursor = *cursor` instead of `Page`, keeping the same list, filters, sort and page size. A `nil` cursor means there's no page in that direction.
+With simple pagination, use `page.HasMorePages()` instead of `page.Total()`. With cursor pagination, if `cursor := page.NextCursor()` or `page.PreviousCursor()` is non-nil, set `options.Cursor = *cursor` instead of `Page`, keeping the same list, filters, general and individual searches, sort and page size. A `nil` cursor means there's no page in that direction.
 
-Use `errors.AsType[filament.InvalidSelection](err)` to identify an invalid `page`, `perPage`, `cursor`, `sort`, `direction` or `filters.{name}` separately from a configuration or callback error.
+Use `errors.AsType[filament.InvalidSelection](err)` to identify an invalid `page`, `perPage`, `cursor`, `sort`, `direction`, `filters.{name}`, `search` or `columnSearches.{name}` separately from a configuration or callback error.
 
 ## Reading records outside a request
 

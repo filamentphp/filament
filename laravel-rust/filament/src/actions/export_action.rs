@@ -21,7 +21,7 @@ use crate::expression::state;
 use crate::forms::{Checkbox, Radio, SelectOption, TextInput, get_path};
 use crate::localization;
 use crate::props::Prop;
-use crate::resources::{DisplayPlan, ListQuery, Resource, Targets, matches_keys};
+use crate::resources::{Destinations, DisplayPlan, ListQuery, Resource, Targets, matches_keys};
 use crate::schemas::{
     Breakpoint, Component, Fieldset, Flex, Method, Modal, ModalConfiguration, Responsive,
 };
@@ -301,6 +301,7 @@ struct Input<K> {
     headers: BTreeMap<String, String>,
     options: Data,
     targets: Option<Targets<K>>,
+    destinations: Destinations,
     limits: FileLimits,
 }
 
@@ -401,8 +402,9 @@ impl<M: Model + Serialize, const BULK: bool> Export<M, BULK> {
     ) -> laravel::Result<Resolved<M, A>> {
         let request = context.table.as_ref().or_abort(404)?;
         let visible_only = self.visible.resolve(context).await?;
-        let (query, table, visible, layers, only) =
-            request.export_query(resource, user, BULK, visible_only).await?;
+        let (query, table, visible, layers, only) = request
+            .export_query(resource, user, BULK, visible_only)
+            .await?;
         let columns = DisplayPlan::export_columns(
             context,
             resource,
@@ -584,14 +586,18 @@ impl<M: Model + Serialize, const BULK: bool> Export<M, BULK> {
     ) -> laravel::Result<()> {
         let user = context.request().user::<A>().await?.or_abort(401)?;
         let resolved = self.resolve(context, resource, &user).await?;
-        let targets = if BULK {
+        let (targets, destinations) = if BULK {
             let (_, _, selection) = Table::<A>::resolve_selection::<M>(context).await?;
-            Some(Targets {
+            let targets = Targets {
                 connection: selection.connection,
                 keys: selection.targets,
-            })
+            };
+            (Some(targets), selection.destinations)
         } else {
-            None
+            let mut destinations = Destinations::default();
+            let list = &resolved.query.list;
+            destinations.include(list, &list.selection_values());
+            (None, destinations)
         };
         let format = serde_json::from_value(data.remove("format").unwrap_or_default())
             .ok()
@@ -651,6 +657,7 @@ impl<M: Model + Serialize, const BULK: bool> Export<M, BULK> {
             format,
             headers,
             targets,
+            destinations,
             options: data,
             limits,
         };
@@ -674,6 +681,7 @@ impl<M: Model + Serialize, const BULK: bool> Export<M, BULK> {
             || !resolved.formats.contains(&input.format)
             || BULK != input.targets.is_some()
             || resolved.table != request.input
+            || !resolved.query.list.keeps_destinations(&input.destinations)
             || input.limits.size == 0
         {
             return Err(laravel::abort(403));
@@ -711,7 +719,9 @@ impl<M: Model + Serialize, const BULK: bool> Export<M, BULK> {
             .collect();
         writer.write(0, headings)?;
         let mut rows = 0;
-        let mut chunks = plan.apply(query)?.chunk(input.limits.size.try_into()?);
+        let mut chunks = plan
+            .apply_aggregates(query)?
+            .chunk(input.limits.size.try_into()?);
         while let Some(chunk) = chunks.try_next().await? {
             let mut allowed = Vec::new();
             for model in chunk {

@@ -153,7 +153,7 @@ func TestResourceTablesLoadOnlyRequestedColumnsAndRelationshipsForThePage(t *tes
 	for _, test := range cases.Pages {
 		t.Run(fmt.Sprintf("size=%d/organization=%t/tasks=%t", test.Size, test.Organization, test.Tasks), func(t *testing.T) {
 			projects := displayProjects().Table(tables.NewTable().Columns(
-				tables.NewTextColumn("name"),
+				tables.NewTextColumn("name").Toggleable(true).Sortable(true).Searchable(true).SearchableIsIndividual(true),
 				tables.NewTextColumn("organization.name").Toggleable(true).ToggledHiddenByDefault(!test.Organization),
 				tables.NewTextColumn("tasks_count").Counts("tasks").Toggleable(true).ToggledHiddenByDefault(!test.Tasks),
 				tables.NewTextColumn("budget").Toggleable(true).ToggledHiddenByDefault(true),
@@ -173,6 +173,15 @@ func TestResourceTablesLoadOnlyRequestedColumnsAndRelationshipsForThePage(t *tes
 			}
 			if strings.Contains(queries[1], "organization_id") != test.Organization || strings.Contains(queries[1], "display_tasks") != test.Tasks || strings.Contains(queries[1], "budget") || test.Organization && strings.Contains(queries[2], "email") {
 				t.Fatalf("unexpected selected columns: %v", queries)
+			}
+			client.PostJSON(editPage, call("projects", "getRecords", map[string]any{
+				"columnManager": map[string]any{"reordered": false, "columns": []map[string]any{{"name": "name", "visible": false}}},
+				"search":        "A", "columnSearches": map[string]string{"name": "sh"}, "sort": "name",
+			}, nil)).AssertOK().AssertJSONPath("result.search", "A").AssertJSONPath("result.columnSearches.name", "sh").
+				AssertJSONPath("result.sort", "name").AssertJSONPath("result.sorts.0.name", "name").
+				AssertJSONPath("result.total", 1).AssertJSONPath("result.records.0.key", "2")
+			if displayScans["Oak"]+displayScans["Ash"] != test.Size {
+				t.Fatalf("searching and sorting by a hidden column loaded its values: %v", displayScans)
 			}
 			page, err := projects.Paginate(client.Context())
 			if err != nil || len(page.Items()[0].Attributes) != 2 || page.Items()[0].Attributes["budget"] != int64(60) || page.Items()[0].Attributes["name"] != displayName("Oak") {

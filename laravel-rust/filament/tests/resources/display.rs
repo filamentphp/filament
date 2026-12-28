@@ -506,8 +506,15 @@ async fn column_preferences_preserve_allowed_inputs_and_cannot_restore_unreadabl
         ])
         .table(|table| {
             table.columns([
-                TextColumn::new("name").sortable(true).toggleable(true),
-                TextColumn::new("budget").toggleable(true),
+                TextColumn::new("name")
+                    .sortable(true)
+                    .toggleable(true)
+                    .searchable(true)
+                    .searchable_is_individual(true),
+                TextColumn::new("budget")
+                    .toggleable(true)
+                    .searchable(true)
+                    .searchable_is_individual(true),
                 TextColumn::new("summary").requires(["budget"]).state(
                     |_, record: Record<String>| async move {
                         assert!(!record.attributes.contains_key("budget"));
@@ -515,12 +522,13 @@ async fn column_preferences_preserve_allowed_inputs_and_cannot_restore_unreadabl
                         Ok(record.attributes["name"].clone())
                     },
                 ),
-                TextColumn::new("details").requires(["status"]).state(
-                    |_, record: Record<String>| async move {
+                TextColumn::new("details")
+                    .searchable("status")
+                    .requires(["status"])
+                    .state(|_, record: Record<String>| async move {
                         assert!(record.attributes.contains_key("name"));
                         Ok(record.attributes["status"].clone())
-                    },
-                ),
+                    }),
             ])
         });
     let page = Page::new("settings").content([projects.get_table().key("table")]);
@@ -547,20 +555,31 @@ async fn column_preferences_preserve_allowed_inputs_and_cannot_restore_unreadabl
         .assert_json_path("result.columnManager.reordered", false)
         .assert_json_path("result.records.0.cells.0.props.state", "Oak")
         .assert_json_path("result.records.0.cells.1.props.state", "open");
-    app.post(common::PAGE)
-        .acting_as(&user)
-        .with_cookies_from(&session)
-        .json(common::call(
-            "table",
-            "getRecords",
-            json!({"sort":"name"}),
-            json!({}),
-        ))
+    let read = |arguments| {
+        app.post(common::PAGE)
+            .acting_as(&user)
+            .with_cookies_from(&session)
+            .json(common::call("table", "getRecords", arguments, json!({})))
+    };
+    read(json!({"sort":"name", "search":"Ash open", "columnSearches":{"name":"sh"}}))
         .await
         .assert_ok()
         .assert_dont_see("budget")
+        .assert_json_path("result.search", "Ash open")
+        .assert_json_path("result.columnSearches.name", "sh")
+        .assert_json_path("result.sort", "name")
         .assert_json_path("result.sorts", json!([{"name":"name","label":"Name"}]))
-        .assert_json_path("result.columns.0.name", "summary");
+        .assert_json_path("result.columns.0.name", "summary")
+        .assert_json_path("result.records.0.cells.0.props.state", "Ash")
+        .assert_json_path("result.records.0.cells.1.props.state", "open");
+    read(json!({"columnSearches":{"name":"missing"}}))
+        .await
+        .assert_ok()
+        .assert_json_path("result.total", 0);
+    read(json!({"columnSearches":{"budget":"60"}}))
+        .await
+        .assert_status(422)
+        .assert_invalid(&["arguments.columnSearches.budget"]);
 }
 
 #[model(table = "projects")]

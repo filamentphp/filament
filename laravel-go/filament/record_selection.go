@@ -14,13 +14,14 @@ import (
 
 // RecordSelection freezes the permitted keys and read identifiers on the server.
 type RecordSelection[T any] struct {
-	resource     *Resource[T]
-	owner        selectionOwner
-	request      ListOptions
-	filters      map[string]listCondition
-	targets      map[string]string
-	tableFilters func(context.Context) (*resolvedList, error)
-	selectable   func(context.Context, T) (bool, error)
+	resource      *Resource[T]
+	owner         selectionOwner
+	request       ListOptions
+	filters       map[string]listCondition
+	targets       map[string]string
+	searchTargets map[string]selectionSearchTargets
+	tableFilters  func(context.Context) (*resolvedList, error)
+	selectable    func(context.Context, T) (bool, error)
 }
 
 type selectionOwner struct {

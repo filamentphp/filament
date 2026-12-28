@@ -28,6 +28,7 @@ use Filament\Schemas\Components\Flex;
 use Filament\Schemas\Components\Modal;
 use Filament\Tables\Table;
 use Filament\Tables\TableQuery;
+use Filament\Tables\TableSelection;
 use Filament\VerticalAlignment;
 use Filament\Width;
 use Illuminate\Auth\Access\Response;
@@ -205,7 +206,7 @@ class ExportAction extends FileAction
             abort(404);
         }
 
-        return array_intersect_key($state, array_flip(['component', 'filters', 'sort', 'direction', 'tab', 'columnState']));
+        return array_intersect_key($state, array_flip(['component', 'filters', 'search', 'columnSearches', 'sort', 'direction', 'tab', 'columnState']));
     }
 
     /**
@@ -288,7 +289,7 @@ class ExportAction extends FileAction
 
         $options = array_filter(Arr::except($data, ['format', 'columnMap']), is_string(...), ARRAY_FILTER_USE_KEY);
         $options = array_replace($options, $this->evaluate($this->exportOptions, $context));
-        $records = $this instanceof ExportBulkAction ? $table->resolveSelection($context)[1] : null;
+        [, $records, $snapshot] = $this instanceof ExportBulkAction ? $table->resolveSelection($context) : [null, null, null];
         [$exporter, $columns, $source, $formats, $visible] = $this->resolveExport($context, $table, $state, $options, $records);
         $query = $source->query;
         $targets = $records?->targets($this->resource());
@@ -337,8 +338,9 @@ class ExportAction extends FileAction
             ...FileAccess::capture($context),
             'component' => $context->wireRequest->component ?? abort(404),
             'tenant' => $context->request->route()?->originalParameter('tenant'),
-            'table' => json_encode([...Arr::except($state, 'columnState'), 'tab' => $source->tab, 'filters' => $source->selection->appliedFilters], JSON_THROW_ON_ERROR),
+            'table' => json_encode([...Arr::except($state, ['columnState', 'search', 'columnSearches']), ...$source->selection->appliedSearch(), 'tab' => $source->tab, 'filters' => $source->selection->appliedFilters], JSON_THROW_ON_ERROR),
             'list' => $source->listName,
+            'searchTargets' => $snapshot->searchTargets ?? TableSelection::searchTargets($source->selection),
             'targets' => $targets,
             'format' => $format,
             'headers' => $headers,
@@ -402,6 +404,7 @@ class ExportAction extends FileAction
         [$exporter, $columns, $source, $formats] = $this->resolveExport($context, $context->getTable(), array_filter($state, is_string(...), ARRAY_FILTER_USE_KEY), $options);
         $headers = array_filter(array_replace($columns, array_intersect_key($headers, $columns)), is_string(...));
         abort_unless($headers && isset($formats[$format]) && $source->listName === $list && $source->tab === $state['tab'], 403);
+        abort_unless(is_array($payload['searchTargets']) && TableSelection::allowsSearch($source->selection, $payload['searchTargets']), 403);
         $query = $source->query;
 
         if (is_array($targets)) {

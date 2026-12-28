@@ -13,6 +13,7 @@ use serde_json::Value;
 
 use super::filters::TextFilter;
 use super::record_list::{ListQuery, ResolvedList};
+use super::search;
 use super::{AttributeName, Record, RecordCheck, Resource, invalid_selection};
 use crate::Context;
 use crate::forms::{BoxFuture, CallbackFuture};
@@ -20,16 +21,68 @@ use crate::panel::{CurrentPanel, tenancy::Verified};
 use crate::tables::{PaginationMode, TableRequest};
 
 type Filters = Vec<(AttributeName<String>, Value)>;
-pub(crate) type FilterValues = BTreeMap<String, (Option<String>, Value)>;
-/// The attribute each named filter compares, or `None` for a filter with its own query.
-pub(crate) type Destinations = BTreeMap<String, Option<String>>;
 pub(crate) type Selectable =
     Arc<dyn Fn(Context, Record<String>) -> CallbackFuture<bool> + Send + Sync>;
 
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+pub(crate) struct SelectionValues {
+    filters: BTreeMap<String, (Option<String>, Value)>,
+    pub(crate) search: Option<String>,
+    pub(crate) column_searches: BTreeMap<String, String>,
+}
+
+#[derive(PartialEq, Serialize, Deserialize)]
+struct SearchTargets {
+    columns: Vec<String>,
+    queries: Vec<Option<String>>,
+}
+
+impl<A> From<&search::Targets<A>> for SearchTargets {
+    fn from(targets: &search::Targets<A>) -> Self {
+        Self {
+            columns: targets
+                .columns
+                .iter()
+                .map(|&name| name.to_owned())
+                .collect(),
+            queries: targets
+                .queries
+                .iter()
+                .map(|(name, _)| name.map(str::to_owned))
+                .collect(),
+        }
+    }
+}
+
+#[derive(Default, Serialize, Deserialize)]
+pub(crate) struct Destinations {
+    filters: BTreeMap<String, Option<String>>,
+    global: Option<SearchTargets>,
+    individual: BTreeMap<String, SearchTargets>,
+}
+
+impl Destinations {
+    pub(crate) fn include<A>(&mut self, list: &ResolvedList<A>, values: &SelectionValues) {
+        for (name, (attribute, _)) in &values.filters {
+            self.filters.insert(name.clone(), attribute.clone());
+        }
+        if values.search.is_some() {
+            self.global = Some((&list.search.global).into());
+        }
+        for name in values.column_searches.keys() {
+            self.individual.insert(
+                name.clone(),
+                (&list.search.individual[name.as_str()]).into(),
+            );
+        }
+    }
+}
+
 impl<A> ResolvedList<A> {
     // Bind each resolved option and its destination, not just the caller's string key.
-    pub(crate) fn selection_values(&self) -> FilterValues {
-        self.filters
+    pub(crate) fn selection_values(&self) -> SelectionValues {
+        let filters = self
+            .filters
             .iter()
             .filter_map(|filter| {
                 let name = filter.name();
@@ -40,12 +93,24 @@ impl<A> ResolvedList<A> {
                     .map(str::to_owned);
                 Some((name.to_owned(), (attribute, value.clone())))
             })
-            .collect()
+            .collect();
+        SelectionValues {
+            filters,
+            search: self.search.search.clone(),
+            column_searches: self.search.column_searches.clone(),
+        }
     }
 
-    // A captured filter binds its keys while it isn't applied too, so compare every definition.
+    // A captured filter or search binds its keys even after the user removes it.
     pub(crate) fn keeps_destinations(&self, captured: &Destinations) -> bool {
-        captured.iter().all(|(name, attribute)| {
+        captured.global.as_ref().is_none_or(|targets| {
+            self.search.enabled && *targets == SearchTargets::from(&self.search.global)
+        }) && captured.individual.iter().all(|(name, targets)| {
+            self.search
+                .individual
+                .get(name.as_str())
+                .is_some_and(|current| *targets == SearchTargets::from(current))
+        }) && captured.filters.iter().all(|(name, attribute)| {
             self.filters.iter().any(|filter| {
                 filter.name() == name
                     && filter.comparison().map(TextFilter::attribute_name) == attribute.as_deref()
@@ -140,10 +205,10 @@ pub struct RecordSelection<M: Model, A: Authenticatable> {
     pub(crate) connection: Option<String>,
     list: Option<String>,
     filters: Filters,
-    values: FilterValues,
-    destinations: Destinations,
+    values: SelectionValues,
+    pub(crate) destinations: Destinations,
     table: Option<Arc<TableRequest>>,
-    /// Whether a table keeps these keys after its applied filters stop matching them.
+    /// Whether a table keeps keys that no longer match its applied filters or searches.
     retained: bool,
     selectable: Option<(Context, Selectable)>,
     pub(crate) targets: BTreeMap<String, (M::Key, Option<String>)>,
@@ -203,7 +268,7 @@ impl<M: Model + Serialize, A: Authenticatable> RecordSelection<M, A> {
                 return Err(invalid_selection("filters"));
             }
             request
-                .selection_query(resource, access, &self.filters)
+                .selection_query(resource, access, &self.filters, &self.values)
                 .await?
         } else {
             resource
@@ -220,7 +285,7 @@ impl<M: Model + Serialize, A: Authenticatable> RecordSelection<M, A> {
             return Err(invalid_selection("filters"));
         }
         if self.retained {
-            // The applied filters still identify the request, but retained keys may not match them.
+            // Retained keys need not match the current filters or searches, once authorized.
             query.without_filters()?;
         }
         Ok(query)
@@ -402,7 +467,7 @@ impl<'a, M: Model + Serialize, A: Authenticatable, const ALL: bool> IntoFuture
                 list: self.list,
                 filters: self.filters,
                 values: prepared.list.selection_values(),
-                destinations: Destinations::new(),
+                destinations: Destinations::default(),
                 table: None,
                 retained: false,
                 selectable: None,

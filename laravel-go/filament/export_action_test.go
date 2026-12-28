@@ -109,7 +109,10 @@ type exportFixture struct {
 
 func newExportFixture(t *testing.T, action *actions.Action) *exportFixture {
 	t.Helper()
-	orders := filament.NewResource[exportOrder]().Table(tables.NewTable().Columns(tables.NewTextColumn("number").Sortable(true), tables.NewTextColumn("status")).
+	orders := filament.NewResource[exportOrder]().Table(tables.NewTable().Columns(
+		tables.NewTextColumn("number").Sortable(true).Searchable(true),
+		tables.NewTextColumn("status").SearchableIsIndividual(true).SearchableIsGlobal(false),
+	).
 		Filters([]filament.ListFilter{filters.NewSelectFilter("status").Options([]forms.SelectOption{forms.NewSelectOption("sent", "Shipped"), forms.NewSelectOption("draft", "Draft")})}).
 		DeselectAllRecordsWhenFiltered(false).Paginated(1))
 
@@ -493,6 +496,39 @@ func (f *exportFixture) assertExport(t *testing.T, want [][]string) {
 	assertJSONEqual(t, rows, want)
 }
 
+func TestExportActionReappliesGlobalAndColumnSearchesWhenWriting(t *testing.T) {
+	fixture := newExportFixture(t, actions.NewExportAction().MaxRows(1))
+	fixture.Table = map[string]any{"component": "orders", "search": " A-01 ", "columnSearches": map[string]string{"status": "sent"}}
+	result := fixture.start(t, "export")
+	if err := model.Create(fixture.client.Context(), &exportOrder{ID: 5, Number: "A-01", Status: "draft"}); err != nil {
+		t.Fatal(err)
+	}
+	fixture.process(t)
+	fixture.client.PostJSON(editPage, result).AssertOK().AssertJSONPath("result.data.rows", 1)
+	rows, err := csv.NewReader(strings.NewReader(strings.TrimPrefix(fixture.download(t, "csv"), "\ufeff"))).ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertJSONEqual(t, rows, fixture.CSV[:2])
+}
+
+func TestExportBulkActionRechecksSearchAccessForRetainedKeysInTheWorker(t *testing.T) {
+	allowed := true
+	orders := filament.NewResource[exportOrder]().Table(tables.NewTable().DeselectAllRecordsWhenFiltered(false).Columns(
+		tables.NewTextColumn("number").Searchable(func(context.Context) (bool, error) { return allowed, nil }),
+		tables.NewTextColumn("status").Searchable(true),
+	))
+	fixture := newOrderExportFixture(t, orders, actions.NewExportAction().Exporter(orderExporter{}))
+	selection := fixture.client.PostJSON(editPage, call("orders", "getRecords", map[string]any{"search": "A-01", "selectAll": true}, nil)).
+		AssertOK().AssertJSONPath("result.recordSelection.count", 1).JSON[selectionResponse]().Result.RecordSelection
+	fixture.Table = map[string]any{"component": "orders", "selection": selection.Token}
+	result := fixture.start(t, "exportSelected")
+	allowed = false
+	fixture.process(t)
+	fixture.client.PostJSON(editPage, result).AssertOK().AssertJSONPath("result.outcome", "failure")
+	fixture.client.AssertDatabaseCount("filament_notifications", 0)
+}
+
 func TestExportBulkActionFreezesKeysAndReadIdentifiersAfterExclusions(t *testing.T) {
 	fixture := newExportFixture(t, actions.NewExportAction())
 	client := fixture.client
@@ -502,7 +538,10 @@ func TestExportBulkActionFreezesKeysAndReadIdentifiersAfterExclusions(t *testing
 	fixture.jobs.AssertNothingPushed()
 	selection := client.PostJSON(editPage, call("orders", "getRecords", map[string]any{"selectAll": true}, nil)).AssertOK().AssertJSONPath("result.recordSelection.count", 3).JSON[selectionResponse]().Result.RecordSelection
 	selection = client.PostJSON(editPage, call("orders", "getRecords", map[string]any{"selection": selection.Token, "deselect": []string{"1"}}, nil)).AssertOK().AssertJSONPath("result.recordSelection.excluded", 1).JSON[selectionResponse]().Result.RecordSelection
-	fixture.Table = map[string]any{"component": "orders", "selection": selection.Token, "filters": map[string]any{"status": "draft"}}
+	fixture.Table = map[string]any{
+		"component": "orders", "selection": selection.Token, "filters": map[string]any{"status": "draft"},
+		"search": "C-02", "columnSearches": map[string]string{"status": "draft"},
+	}
 	result := fixture.start(t, "exportSelected")
 	if _, err := db.Table("export_orders").WhereEq("id", 2).Update(client.Context(), db.Values{"number": "Changed"}); err != nil {
 		t.Fatal(err)

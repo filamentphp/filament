@@ -36,7 +36,7 @@ This example allows every caller to read every project in the model's query. Wit
 
 If you [define record attributes](attributes#using-attributes-on-a-resource) in a cloneable enum, import `laravel::Enum` and call `.attributes(ProjectAttribute::VARIANTS)` to use every variant in declaration order.
 
-The resource uses each variant's [view decision](attributes#restricting-access-to-an-attribute) and `sortable()` setting. The API also uses `searchable()` for [list searches](api#searching-and-sorting-by-attribute), and `description()` and fixed options in [OpenAPI](api#describing-an-attribute).
+The resource uses each variant's [view decision](attributes#restricting-access-to-an-attribute), `sortable()` setting and `searchable()` setting for [list searches](api#searching-and-sorting-by-attribute). The API also uses `description()` and fixed options in [OpenAPI](api#describing-an-attribute).
 
 ## Inferring attributes from a table
 
@@ -241,7 +241,7 @@ fn project_list<A>() -> RecordList<A> {
 }
 ```
 
-The callback receives the caller, the filtered query and the direction. Only change the ordering and offer the sort only to callers who may infer the values it uses.
+The callback receives the caller, the query after searches and filters, and the direction. Only change the ordering and offer the sort only to callers who may infer the values it uses.
 
 Cursor pagination supports a single database column plus the primary key. It excludes named sorts, custom queries and multi-column sorts and rejects them as defaults.
 
@@ -358,7 +358,9 @@ async fn read_projects(
 
 `paginate()` returns a `RecordPage` starting at the beginning of the list. Use `page.items()` for the records and `page.has_more_pages()` to check for a next page. Only counted pages return `Some(total)` from `page.total()`.
 
-With cursor pagination, `page.current_page()` returns `None`. Pass a value from `page.next_cursor()` or `page.previous_cursor()` to `projects.paginate(&user).cursor(cursor).await?` with the same list, filters, sort and page size. Omit `cursor()` to start again.
+With cursor pagination, `page.current_page()` returns `None`. Pass a value from `page.next_cursor()` or `page.previous_cursor()` to `projects.paginate(&user).cursor(cursor).await?` with the same list, global and individual searches, filters, sort and page size. Omit `cursor()` to start again.
+
+To apply the [searches configured on the list](api#choosing-which-attributes-to-search), use `search()` and `column_search()`, for example `orders.paginate(&user).search("London").column_search("number", "123").await?`. `column_search()` also accepts a model column.
 
 On a read/write split, `paginate()` uses the model connection's read routing. To read from the writer for both operations, use Laravel's `use_write_connection_when_reading(true)` on the connection for that scope. A builder's `use_write_connection()` doesn't carry over to pagination.
 

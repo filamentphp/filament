@@ -106,6 +106,7 @@ export const iconAliases = {
     'tables::column-manager.move-down': 'heroicon-m-chevron-down',
     'tables::column-manager.move-up': 'heroicon-m-chevron-up',
     'tables::empty-state': 'heroicon-o-inbox',
+    'tables::search-field': 'heroicon-m-magnifying-glass',
     'tables::header-cell.sort-asc-button': 'heroicon-m-chevron-up',
     'tables::header-cell.sort-button': 'heroicon-m-chevron-down',
     'tables::header-cell.sort-desc-button': 'heroicon-m-chevron-down',

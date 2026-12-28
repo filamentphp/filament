@@ -158,7 +158,7 @@ Use [filters](filters) to display a checkbox or custom form with `NewFilter()`, 
 
 Users can open **Filters** and choose **Apply filters** to update the table. They can remove an applied filter from the toolbar or choose **Reset** to return to the default filters.
 
-When the table or its surrounding layout refreshes, Filament keeps the current position, page size, sort, applied filters and unfinished filter edits. If the current page disappears, counted pagination loads the last remaining page; simple and cursor pagination return to the first page without counting. If the server rejects the table settings, Filament restores the initial settings.
+When the table or its surrounding layout refreshes, Filament keeps the current position, page size, searches, sort, applied filters and unfinished filter edits. If the current page disappears, counted pagination loads the last remaining page; simple and cursor pagination return to the first page without counting. If the server rejects the table settings, Filament restores the initial settings.
 
 If you embed `filters.TextFilter` or `filters.SelectFilter`, override `ResolveValue()` to validate or convert the caller's value. Whenever a default or named list amends inherited filters, implement `Clone() filament.ListFilter` on your custom filter to return a copy of the same concrete type, not the embedded filter.
 
@@ -177,7 +177,7 @@ tables.NewTextColumn("status").
 	Sortable([]string{"status", "name"})
 ```
 
-You may also use `SortableQuery()` to change the ordering of the filtered query:
+You may also use `SortableQuery()` to change the ordering after Filament applies the filters and searches:
 
 ```go
 import (
@@ -238,6 +238,141 @@ tables.NewTable().
 <DynamicSetting language="go" methods="PaginationMode()" expressions="none" />
 
 Pass `filament.PaginationModeDefault` to `PaginationMode()` to count records or use `WithoutPaginationMode()` to clear the current setting and restore the [inherited mode](../resources/overview#choosing-a-pagination-mode).
+
+## Searching records
+
+Use `Searchable(true)` on a column to include it in the table search. Add `SearchableIsIndividual(true)` to display a search field below its heading. Use `SearchableIsGlobal(false)` to search that column only from its own field:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/tables"
+
+tables.NewTable().
+	Columns(
+		tables.NewTextColumn("number").
+			Searchable(true).
+			SearchableIsIndividual(true),
+		tables.NewTextColumn("city").
+			Searchable(true),
+		tables.NewTextColumn("status").
+			Searchable(true).
+			SearchableIsIndividual(true).
+			SearchableIsGlobal(false),
+	)
+```
+
+<DynamicSetting language="go" methods="Searchable()" expressions="none" />
+
+Each search must match, along with any filters. Changing a search returns to the first page in the current order. The table keeps searches when you change pages or refresh it. Users can remove each search separately in the toolbar.
+
+Configure [API searches](../resources/api#searching-and-sorting-by-attribute) separately. To prevent searches from revealing a hidden value, [deny access to its attribute](../resources/attributes#restricting-access-to-an-attribute) without a record too. Table searches check this decision even for a column built with a name, without changing how the column displays or sorts.
+
+### Searching other database columns
+
+Built-in searches match readable columns on the model. They don't search relationships or aggregates.
+
+Pass a column name or a slice to search different values from the one displayed. Use `Searchable()` on the table to include additional columns without displaying them:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/tables"
+
+tables.NewTable().
+	Columns(
+		tables.NewTextColumn("name").
+			Searchable([]string{"first_name", "last_name"}),
+	).
+	Searchable([]string{"email"})
+```
+
+Use `Searchable(false)` on the table to disable the general search while keeping individual searches.
+
+### Searching for a phrase
+
+Each word must match at least one of the searchable values. Users may quote a phrase, such as `"New York"`. `%` and `_` match literally. Each field accepts up to 1,000 characters. With more than 50 words, Filament matches the entire search as one phrase.
+
+Use `SplitSearchTerms(false)` to always match the whole phrase. Individual searches inherit this setting unless you use `SplitIndividualSearchTerms()` on the column:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/tables"
+
+tables.NewTable().
+	Columns(
+		tables.NewTextColumn("name").
+			Searchable(true).
+			SearchableIsIndividual(true).
+			SplitIndividualSearchTerms(true),
+	).
+	SplitSearchTerms(false)
+```
+
+<DynamicSetting language="go" methods="SplitSearchTerms() SplitIndividualSearchTerms()" expressions="none" />
+
+### Customizing the search query
+
+Use `SearchableQuery()` to match each word differently for one column. You may also call `SearchableQuery()` on the table to add another way to match each word:
+
+```go
+import (
+	"context"
+
+	"github.com/filamentphp/filament-laravel-go/tables"
+	"go.laravel.com/model"
+)
+
+type Order struct {
+	ID int64
+	Number string
+}
+
+tables.NewTextColumn("number").
+	SearchableQuery[Order](func(ctx context.Context, query *model.Builder[Order], search string) *model.Builder[Order] {
+		return query.WhereEq("number", search)
+	})
+```
+
+To replace the entire general search, use `SearchUsing()`. It receives the unsplit search, leaving individual searches and filters in place. For example, with a full-text index on `description`:
+
+```go
+import (
+	"context"
+
+	"github.com/filamentphp/filament-laravel-go/tables"
+	"go.laravel.com/db"
+	"go.laravel.com/model"
+)
+
+type Order struct {
+	ID int64
+	Description string
+}
+
+tables.NewTable().
+	Searchable(true).
+	SearchUsing[Order](func(ctx context.Context, query *model.Builder[Order], search string) *model.Builder[Order] {
+		return query.WhereFullText(db.FullText{Columns: []string{"description"}, Terms: search})
+	})
+```
+
+Only search values the user may access in your custom query.
+
+### Customizing the search input
+
+Use `SearchPlaceholder()` to change the general search placeholder. `SearchDebounce()` changes the delay after typing from 500 milliseconds:
+
+```go
+import (
+	"time"
+
+	"github.com/filamentphp/filament-laravel-go/tables"
+)
+
+tables.NewTable().
+	SearchPlaceholder("Search orders").
+	SearchDebounce(750 * time.Millisecond)
+```
+
+Use `SearchOnBlur(true)` to wait until the user leaves a field instead. Pressing Enter searches immediately.
+
+<DynamicSetting language="go" methods="SearchPlaceholder() SearchDebounce() SearchOnBlur()" expressions="none" />
 
 ## Refreshing live lists
 
@@ -534,7 +669,7 @@ Authorize access independently at the destination URL. Use `WithoutRecordURL()` 
 
 ## Displaying records from a query
 
-Pass a Laravel model builder to `Query()` to display records without registering a resource. Restrict the query to records the caller may see. Filament applies the table's filters, sorting and pagination to that selection:
+Pass a Laravel model builder to `Query()` to display records without registering a resource. Restrict the query to records the caller may see. Filament applies the table's filters, searches, sorting and pagination to that selection:
 
 ```go
 import (
@@ -556,6 +691,7 @@ tables.NewTable().
 		WhereEq("is_public", true)).
 	Columns(
 		tables.NewTextColumn("name").
+			Searchable(true).
 			Sortable(true),
 		tables.NewTextColumn("status"),
 	).
@@ -615,7 +751,9 @@ tables.NewTable().
 	})
 ```
 
-Apply `options.Filters`, `options.Sort` and `options.Direction` before returning records. For example, `Sort("status_then_name")` passes `status_then_name` as `options.Sort` when selected. Filament doesn't run sort queries for `Records()`.
+Apply `options.Filters` and any searches before sorting and paginating. Use `options.Search` and `options.ColumnSearches` for the trimmed inputs, or `options.SearchWords` and `options.ColumnSearchWords` for the terms after splitting. `ColumnSearches` and `ColumnSearchWords` use the column names as keys. `options.SearchColumns` lists the general search's named targets.
+
+Order the matches using `options.Sort` and `options.Direction`. For example, `Sort("status_then_name")` passes `status_then_name` as `options.Sort` when selected. Filament doesn't run search or sort queries for `Records()`.
 
 If you set `Paginated()` or `PaginationPageOptions()`, apply `options.Page` and `options.PerPage` too and return `(*pagination.Paginator[filament.Record], error)` from `go.laravel.com/pagination` with the total before pagination.
 

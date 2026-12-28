@@ -13,13 +13,14 @@ use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 use super::{
-    Endpoint, MAX_SEARCH_LENGTH, MEDIA_TYPE, action_path, action_results_path,
-    is_json_api_attribute, is_json_api_member,
+    Endpoint, MEDIA_TYPE, action_path, action_results_path, is_json_api_attribute,
+    is_json_api_member,
 };
 use crate::actions::{Action, Description, Exposed, REQUEST_ID_PATTERN};
 use crate::forms::SelectOption;
 use crate::props::Prop;
 use crate::resources::filters::{BaseFilter, Filter, SelectFilter};
+use crate::resources::search::MAX_SEARCH_LENGTH;
 use crate::resources::{Registration, ResolvedList, Resource, SelectedField};
 use crate::tables::PaginationMode;
 use crate::{Attribute, Context};
@@ -172,15 +173,17 @@ pub(super) async fn paths<M: Model + Serialize, A: Send + Sync + 'static>(
                 query
                     .authorize_fields(&mut list, &mut fields, context, mode)
                     .await?;
+                query
+                    .resolve_search(&layers, &mut list, &fields, context, None)
+                    .await?;
                 (operation, Some((list, mode)), fields)
             }
         };
         let properties = properties(&fields).await?;
         let mode = list.as_ref().map(|(_, mode)| *mode);
-        let parameters =
-            parameters(&path, slug, &properties, list, &fields, access, context).await?;
         let mut item = json!({"get": {"operationId": format!("{panel}.{slug}.{operation}")}});
-        item["get"]["parameters"] = Value::Array(parameters);
+        item["get"]["parameters"] =
+            parameters(&path, slug, &properties, list, &fields, access, context).await?;
         item["get"]["responses"] = responses(slug, &properties, mode);
         paths.insert(path, item);
     }
@@ -484,7 +487,7 @@ async fn parameters<M: Model, A>(
     fields: &[SelectedField<M>],
     access: &A,
     context: &Context,
-) -> laravel::Result<Vec<Value>> {
+) -> laravel::Result<Value> {
     let mut parameters = path_parameters(path);
     if !properties.is_empty() {
         parameters.push(json!({
@@ -494,12 +497,16 @@ async fn parameters<M: Model, A>(
         }));
     }
     let Some((list, mode)) = list else {
-        return Ok(parameters);
+        return Ok(Value::Array(parameters));
     };
-    if !list.searchable(fields, access, context).await?.is_empty() {
-        parameters.push(json!({
-            "name": "searchTerm", "in": "query", "schema": {"type": "string", "maxLength": MAX_SEARCH_LENGTH},
-        }));
+    let search = |name: &str| json!({"name": name, "in": "query", "schema": {"type": "string", "maxLength": MAX_SEARCH_LENGTH}});
+    if list.search.enabled {
+        parameters.push(search("searchTerm"));
+    }
+    for name in list.search.individual.keys() {
+        if is_json_api_member(name) {
+            parameters.push(search(&format!("columnSearches[{name}]")));
+        }
     }
     for filter in list.filters {
         let name = filter.name();
@@ -577,7 +584,7 @@ async fn parameters<M: Model, A>(
         parameters.push(json!({"name": "sort", "in": "query", "schema": schema}));
     }
     page_parameters(&mut parameters, &list.sizes, list.size, mode);
-    Ok(parameters)
+    Ok(Value::Array(parameters))
 }
 
 fn page_parameters(

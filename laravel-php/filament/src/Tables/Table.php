@@ -33,6 +33,7 @@ use Filament\Schemas\Slot;
 use Filament\Subject\SubjectScope;
 use Filament\Tables\Columns\Column;
 use Filament\Tables\Columns\EditableColumn;
+use Filament\Tables\Concerns\CanSearchRecords;
 use Filament\Tables\Concerns\HasBulkActions;
 use Filament\Tables\Concerns\HasRecordActions;
 use Filament\Tables\Enums\PaginationMode;
@@ -47,6 +48,7 @@ use Throwable;
 
 class Table extends Component
 {
+    use CanSearchRecords;
     use HasBulkActions;
     use HasRecordActions;
     use ReadsModels;
@@ -574,15 +576,14 @@ class Table extends Component
         [$filters, $sort, $direction, $page, $perPage, $cursor, $activeTab] = $this->selectionInput($context, $arguments);
 
         try {
-            $useDefaults = ! array_key_exists('filters', $arguments);
-            [$rows, $pagination, $selection, $models, $resource, $query, $manager] = $this->loadRecords($context, $filters, $sort, $direction, $page, $perPage, $opening, $useDefaults, $cursor, $activeTab, $withSubjects, $rendering ? $arguments : null);
+            [$rows, $pagination, $selection, $models, $resource, $query, $manager] = $this->loadRecords($context, $filters, $sort, $direction, $page, $perPage, $opening, $cursor, $activeTab, $withSubjects, $arguments, $rendering);
 
             if (! $opening && ! $keyed && ($rows === []) && (($page > 1) || ($cursor !== null))) {
                 $lastPage = is_int($pagination['total'] ?? null) ? max(1, (int) ceil($pagination['total'] / $selection->perPage)) : 1;
 
                 if (($cursor !== null) || ($page > $lastPage)) {
                     $cursor = null;
-                    [$rows, $pagination, $selection, $models, $resource, $query, $manager] = $this->loadRecords($context, $filters, $sort, $direction, $lastPage, $perPage, $opening, $useDefaults, null, $activeTab, $withSubjects, $rendering ? $arguments : null);
+                    [$rows, $pagination, $selection, $models, $resource, $query, $manager] = $this->loadRecords($context, $filters, $sort, $direction, $lastPage, $perPage, $opening, null, $activeTab, $withSubjects, $arguments, $rendering);
                 }
             }
         } catch (InvalidSelection $exception) {
@@ -732,6 +733,7 @@ class Table extends Component
         }
 
         [$controls, $checkboxes] = $this->toolbarActions === [] ? [[], []] : $this->selectionControls($context, $arguments, $records, $pagination, $selection, $resource, $query, $activeTab);
+        $search = $selection->search;
 
         $tabs = [];
 
@@ -745,8 +747,13 @@ class Table extends Component
             ...$manager->props === null ? [] : ['columnManager' => $manager->props],
             'columns' => array_map(static fn (Column $column): array => [
                 'name' => $column->getName(), 'label' => $manager->labels[$column->getName()], 'sortable' => in_array($column->getName(), $selection->sorts, true),
+                ...isset($search->individual[$column->getName()]) ? ['individuallySearchable' => true] : [],
             ], $columns),
             ...($schema !== null ? $this->recordActionsProps($context) : []),
+            ...$search?->enabled ? ['searchable' => true, 'searchPlaceholder' => $this->getSearchPlaceholder($context)] : [],
+            ...($search?->enabled || $search?->individual) ? ['searchDebounce' => $this->getSearchDebounce($context), 'searchOnBlur' => $this->isSearchOnBlur($context)] : [],
+            ...($search?->search !== null) ? ['search' => $search->search] : [],
+            ...$search?->columnSearches ? ['columnSearches' => (object) $search->columnSearches] : [],
             'records' => array_map(fn (Record $record): array => [
                 ...$this->renderRecord($context, $record, $selection, $columns, $subjects[$record->key] ?? null, $schema, isset($readOnly[$record->key])),
                 ...($checkboxes[$record->key] ?? []),
@@ -825,7 +832,7 @@ class Table extends Component
         $listName = $tab === null ? $this->listName : $tab->getList();
 
         try {
-            [$query, $selection, $source, $list, $registeredTable] = $this->resolveQuery($context, $filters, $sort, $direction, 1, null, ! array_key_exists('filters', $state), $tab);
+            [$query, $selection, $source, $list, $registeredTable] = $this->resolveQuery($context, $filters, $sort, $direction, 1, null, $state, $tab);
 
             if ($source !== $resource || $list === null || $registeredTable === null) {
                 abort(404);
@@ -847,9 +854,10 @@ class Table extends Component
 
     /**
      * @param  array<string, mixed>  $filters
+     * @param  array<array-key, mixed>  $arguments
      * @return array{Builder<Model>, ListSelection, ?\Filament\Resources\Resource, ?RecordList, ?Table, array<string, Attribute>}
      */
-    private function resolveQuery(Context $context, array $filters, ?string $sort, string $direction, int $page, ?int $perPage, bool $useDefaults, ?ListTab $tab): array
+    private function resolveQuery(Context $context, array $filters, ?string $sort, string $direction, int $page, ?int $perPage, array $arguments, ?ListTab $tab): array
     {
         $list = $this->defaults === null ? RecordList::make() : clone $this->defaults;
         $listName = $tab === null ? $this->listName : $tab->getList();
@@ -878,7 +886,7 @@ class Table extends Component
             throw new LogicException('A table query must return an Eloquent builder.');
         }
 
-        $prepared = $list->prepareFilters($filters, $context, $useDefaults);
+        $prepared = $list->prepareFilters($filters, $context, ! array_key_exists('filters', $arguments));
         $query = $getQuery($prepared->withTrashed);
         $model = $query->getModel();
 
@@ -888,36 +896,40 @@ class Table extends Component
         }
 
         $bound = $this->getBoundAttributes();
+        $requested = $this->withSearchColumns($bound);
         $declared = [];
-        $attributes = $registeredTable !== null
-            ? $resource->readableTableAttributes($model, $registeredTable, $registeredList, $bound, [], $declared)
-            : $this->visibleAttributes($model, $bound);
+        $readable = $registeredTable !== null
+            ? $resource->readableTableAttributes($model, $registeredTable, $registeredList, $requested, [], $declared)
+            : $this->visibleAttributes($model, $requested);
+        $attributes = array_intersect_key($bound, $readable);
 
         if (($only = $list->getOnly()) !== null) {
             $attributes = array_intersect_key($attributes, array_flip($only));
         }
 
         $selection = $list->select($attributes, $prepared, $sort, $direction, $page, $perPage, table: $this, tableContext: $context, model: $model, declared: $declared);
+        $searchable = array_diff_key($readable, array_diff_key($bound, $selection->attributes));
+        $selection->search = $this->resolveSearch($context, $selection->attributes, $searchable, $arguments);
 
         return [$query, $selection, $resource, $registeredList, $registeredTable, $bound];
     }
 
     /**
      * @param  array<string, mixed>  $filters
-     * @param  array<array-key, mixed> | null  $arguments
+     * @param  array<array-key, mixed>  $arguments
      * @return array{list<Record>, array<string, mixed>, ListSelection, array<array-key, Model>, ?\Filament\Resources\Resource, ?Builder<Model>, ?ColumnManager}
      */
-    private function loadRecords(Context $context, array $filters, ?string $sort, string $direction, int $page, ?int $perPage, bool $opening, bool $useDefaults, ?string $cursor, ?string $activeTab, bool $withSubjects, ?array $arguments): array
+    private function loadRecords(Context $context, array $filters, ?string $sort, string $direction, int $page, ?int $perPage, bool $opening, ?string $cursor, ?string $activeTab, bool $withSubjects, array $arguments, bool $rendering): array
     {
         $tab = $this->tabs[$activeTab] ?? null;
         $listName = $tab === null ? $this->listName : $tab->getList();
         $scope = ['table', request()->path(), $this->resourceSlug, $listName, $context->getComponentDefinitionPath(), $context->getContainer(), $activeTab];
 
         if ($this->query !== null) {
-            [$query, $selection, $resource, $registeredList, $registeredTable, $bound] = $this->resolveQuery($context, $filters, $sort, $direction, $page, $perPage, $useDefaults, $tab);
+            [$query, $selection, $resource, $registeredList, $registeredTable, $bound] = $this->resolveQuery($context, $filters, $sort, $direction, $page, $perPage, $arguments, $tab);
             $model = $query->getModel();
             $inputs = clone $selection;
-            $manager = $arguments === null ? null : app(ColumnManager::class, compact('context', 'selection', 'arguments') + ['table' => $this]);
+            $manager = $rendering ? app(ColumnManager::class, compact('context', 'selection', 'arguments') + ['table' => $this]) : null;
 
             if ($manager !== null) {
                 $needed = $manager->visible;
@@ -1019,11 +1031,17 @@ class Table extends Component
             $list->paginated([10])->paginationMode(PaginationMode::Default);
         }
 
-        $selection = $list->select($this->getBoundAttributes(), $filters, $sort, $direction, $page, $perPage, table: $this, tableContext: $context, useDefaults: $useDefaults);
-        $manager = $arguments === null ? null : app(ColumnManager::class, compact('context', 'selection', 'arguments') + ['table' => $this]);
+        $selection = $list->select($this->getBoundAttributes(), $filters, $sort, $direction, $page, $perPage, table: $this, tableContext: $context, useDefaults: ! array_key_exists('filters', $arguments));
+        $search = $selection->search = $this->resolveSearch($context, $selection->attributes, [], $arguments);
+        $manager = $rendering ? app(ColumnManager::class, compact('context', 'selection', 'arguments') + ['table' => $this]) : null;
         $position = $selection->resolveCursor($scope, $page, $cursor);
         $results = $context->evaluate($this->records, $this, [
             'filters' => $selection->values,
+            'search' => $search->search,
+            'columnSearches' => $search->columnSearches,
+            'searchWords' => $search->searchWords,
+            'columnSearchWords' => $search->columnSearchWords,
+            'searchColumns' => array_values(array_filter($search->global, is_string(...))),
             'sort' => [$selection->sort, $selection->direction],
             'sortColumn' => $selection->sort,
             'sortDirection' => $selection->direction,

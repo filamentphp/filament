@@ -57,11 +57,15 @@ pub fn page(projects: &Resource<Project, Session>) -> Page {
         Table::new()
             .key("recent")
             .columns((
-                TextColumn::new("name").sortable(true),
+                TextColumn::new("name").sortable(true).searchable(true),
                 StatusColumn::new("status").toggleable(true),
-                TextColumn::new("team").toggleable(true),
+                TextColumn::new("team")
+                    .toggleable(true)
+                    .searchable(true)
+                    .searchable_is_individual(true),
             ))
             .reorderable_columns(true)
+            .search_placeholder("Search projects and teams")
             .filters(
                 [SelectFilter::new("status").options([("open", "Open"), ("closed", "Closed")])],
             )
@@ -105,6 +109,19 @@ async fn load_projects(
 ) -> laravel::Result<Paginator<Record<String>>> {
     let mut projects = PROJECTS
         .into_iter()
+        .filter(|(_, name, _, team)| {
+            let name = name.to_lowercase();
+            let team = team.to_lowercase();
+            options.search_words.iter().all(|word| {
+                let word = word.to_lowercase();
+                name.contains(&word) || team.contains(&word)
+            }) && options
+                .column_search_words
+                .get("team")
+                .into_iter()
+                .flatten()
+                .all(|word| team.contains(&word.to_lowercase()))
+        })
         .filter(|(_, _, status, _)| {
             options
                 .filters

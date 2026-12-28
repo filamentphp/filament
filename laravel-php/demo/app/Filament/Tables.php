@@ -52,15 +52,24 @@ class Tables extends Page
                 return $project === null ? 'Select a project to edit it.' : 'Selected project: ' . $project['name'];
             }),
             Table::make()->key('recent')
-                ->columns([TextColumn::make('name')->sortable(), StatusColumn::make('status')->toggleable(), TextColumn::make('team')->toggleable()])
+                ->columns([TextColumn::make('name')->sortable()->searchable(), StatusColumn::make('status')->toggleable(), TextColumn::make('team')->toggleable()->searchable(isIndividual: true)])
                 ->reorderableColumns()
+                ->searchPlaceholder('Search projects and teams')
                 ->filters([SelectFilter::make('status')->options(['open' => 'Open', 'closed' => 'Closed'])])
                 ->sort('team_then_name')
                 ->defaultSort('name')
                 ->paginated([5, 10, 25])
                 ->defaultPaginationPageOption(5)
-                ->records(static function (Request $request, array $filters, string $sortColumn, string $sortDirection, int $page, int $recordsPerPage): LengthAwarePaginator {
+                ->records(static function (Request $request, array $filters, array $searchWords, array $columnSearchWords, string $sortColumn, string $sortDirection, int $page, int $recordsPerPage): LengthAwarePaginator {
                     $projects = collect(array_replace_recursive(self::PROJECTS, $request->session()->get('project-edits', [])));
+
+                    foreach ($searchWords as $word) {
+                        $projects = $projects->filter(static fn (array $project): bool => stripos($project['name'], $word) !== false || stripos($project['team'], $word) !== false);
+                    }
+
+                    foreach ($columnSearchWords['team'] ?? [] as $word) {
+                        $projects = $projects->filter(static fn (array $project): bool => stripos($project['team'], $word) !== false);
+                    }
 
                     if (isset($filters['status'])) {
                         $projects = $projects->where('status', $filters['status']);

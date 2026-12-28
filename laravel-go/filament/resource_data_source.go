@@ -115,11 +115,7 @@ func (r *Resource[T]) readData(ctx context.Context, source DataSource, request d
 	read.offered = offered
 	read.declared = declared
 	read.optionRead = request.options || request.optionLabels != nil
-	options := ListOptions{List: request.list, Filters: request.filters, Sort: request.sort, Direction: request.direction, Page: request.page, PerPage: request.perPage, Cursor: request.cursor}
-	if request.options || request.optionLabels != nil {
-		options = ListOptions{List: request.list, Page: request.page}
-	}
-	selection, err := r.resolveList(ctx, read, options)
+	selection, err := r.resolveList(ctx, read, request.listOptions())
 	if err != nil {
 		return nil, err
 	}
@@ -161,11 +157,11 @@ func (r *Resource[T]) readData(ctx context.Context, source DataSource, request d
 	}
 
 	if request.options {
-		if request.search != nil {
+		if request.optionSearch != nil {
 			if title == "" {
 				return dataOptionsResponse{Options: []dataOption{}}, nil
 			}
-			query = query.WhereContains(offered[title].Column, *request.search)
+			query = query.WhereContains(offered[title].Column, *request.optionSearch)
 		}
 		if title != "" {
 			query = query.OrderBy(offered[title].Column)

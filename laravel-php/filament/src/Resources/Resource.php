@@ -722,7 +722,7 @@ class Resource
             return $this->visibleAttributes($model, $requested);
         }
 
-        return array_intersect_key($requested, $this->readableDisplayAttributes($model, array_keys($requested), $declared));
+        return $this->readableDisplayAttributes($model, array_keys($requested), $declared);
     }
 
     public function configureTable(Table $table): Table
@@ -1045,6 +1045,7 @@ class Resource
 
     /**
      * @param  array<string, mixed>  $filters
+     * @param  array<string, string>  $columnSearches
      * @return LengthAwarePaginator<int, Record> | Paginator<int, Record> | CursorPaginator<int, Record>
      */
     public function paginate(
@@ -1055,14 +1056,17 @@ class Resource
         int $page = 1,
         ?int $perPage = null,
         ?string $cursor = null,
+        ?string $search = null,
+        array $columnSearches = [],
     ): LengthAwarePaginator | Paginator | CursorPaginator {
-        [$query, $selection] = $this->listQuery($list, $filters, $sort, $direction, $page, $perPage);
+        [$query, $selection] = $this->listQuery($list, $filters, $sort, $direction, $page, $perPage, search: $search, columnSearches: $columnSearches);
 
         return $this->paginateQuery($query, $selection, $page, false, $cursor, ['resource', $this->getSlug(), $list]);
     }
 
     /**
      * @param  array<string, mixed>  $filters
+     * @param  array<string, string>  $columnSearches
      * @return LengthAwarePaginator<int, Record> | Paginator<int, Record> | CursorPaginator<int, Record>
      *
      * @internal
@@ -1077,14 +1081,11 @@ class Resource
         ?int $perPage = null,
         ?string $searchTerm = null,
         ?string $cursor = null,
+        array $columnSearches = [],
     ): LengthAwarePaginator | Paginator | CursorPaginator {
-        [$query, $selection] = $this->withoutTableDefaults(fn (): array => $this->listQuery($list, $filters, $sort, $direction, $page, $perPage, $api));
+        [$query, $selection] = $this->withoutTableDefaults(fn (): array => $this->listQuery($list, $filters, $sort, $direction, $page, $perPage, $api, search: $searchTerm, columnSearches: $columnSearches));
 
-        if ($searchTerm !== null) {
-            $this->applyApiSearch($query, $selection, $searchTerm);
-        }
-
-        return $this->paginateQuery($query, $selection, $page, true, $cursor, ['api', $this->getSlug(), $list, $searchTerm]);
+        return $this->paginateQuery($query, $selection, $page, true, $cursor, ['api', $this->getSlug(), $list]);
     }
 
     /**
@@ -1126,9 +1127,10 @@ class Resource
      * @param  array<string, mixed>  $filters
      * @param  array<string, Attribute> | null  $attributes
      * @param  array<string, true>  $declared
+     * @param  array<string, string>  $columnSearches
      * @return array{Builder<Model>, ListSelection}
      */
-    private function listQuery(?string $list, array $filters, ?string $sort = null, string $direction = 'asc', int $page = 1, ?int $perPage = null, Api | DataSource | null $reads = null, ?array $attributes = null, array $declared = [], bool $forOptions = false): array
+    private function listQuery(?string $list, array $filters, ?string $sort = null, string $direction = 'asc', int $page = 1, ?int $perPage = null, Api | DataSource | null $reads = null, ?array $attributes = null, array $declared = [], ?string $search = null, array $columnSearches = [], bool $forOptions = false): array
     {
         $this->authorizeViewAny();
 
@@ -1156,7 +1158,7 @@ class Resource
                 }
             }
 
-            $selection = $definition->select($attributes, $prepared, $sort, $direction, $page, $perPage, $reads?->getOnly(), table: $table, model: $model, fromApi: $reads instanceof Api, declared: $declared);
+            $selection = $definition->select($attributes, $prepared, $sort, $direction, $page, $perPage, $reads?->getOnly(), table: $table, model: $model, fromApi: $reads instanceof Api, declared: $declared, search: $search, columnSearches: $columnSearches);
 
             return [$query, $selection];
         } finally {

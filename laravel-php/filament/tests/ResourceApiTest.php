@@ -581,6 +581,24 @@ it('searches for literal phrases and limits the number and length of terms', fun
     $search("oak\0")->assertBadRequest();
 });
 
+it('offers only the list’s allowed searches independently of the selected response fields', function (): void {
+    $projects = Resource::make(ApiProject::class)->slug('projects')->attributes(ApiProjectAttribute::class)
+        ->list(RecordList::make()->searchable(['status'])->individuallySearchable(['name', 'budget']))
+        ->api(Api::make()->only(['name', 'status']));
+    Panel::make('staff')->openApi()->resources([$projects])->register();
+    $this->actingAs(new GenericUser(['id' => 1]));
+    $this->get('/api/staff/projects?searchTerm=oak')->assertOk()->assertJsonPath('meta.total', 0);
+    $this->get('/api/staff/projects?searchTerm=open&columnSearches[name]=elm&fields[projects]=status')
+        ->assertOk()->assertJsonPath('meta.total', 1)->assertJsonPath('data.0.attributes', ['status' => 'open']);
+    expect($projects->paginate(search: 'open', columnSearches: ['name' => 'elm'])->total())->toBe(1)
+        ->and($projects->paginate(search: 'closed', columnSearches: ['name' => 'elm'])->total())->toBe(0);
+    foreach (['columnSearches[status]=open', 'columnSearches[budget]=60', 'columnSearches[name]=oak&columnSearches[name]=elm', 'columnSearches[name]=' . str_repeat('a', 1001)] as $invalid) {
+        $this->get('/api/staff/projects?' . $invalid)->assertBadRequest();
+    }
+    $parameters = $this->get('/api/staff/openapi.json')->assertOk()->json('paths./api/staff/projects.get.parameters');
+    expect(array_column($parameters, 'name'))->toContain('searchTerm', 'columnSearches[name]')->not->toContain('columnSearches[budget]', 'columnSearches[status]');
+});
+
 it('keeps custom lookups and manual search settings when replacing the enum', function (): void {
     $projects = new class(ApiProject::class) extends Resource
     {
@@ -785,6 +803,7 @@ it('describes and validates cursors for the requested API list independently of 
         ->table(Table::make()->columns([TextColumn::make('name')->sortable(), TextColumn::make('status')])
             ->paginationMode(PaginationMode::Simple))
         ->lists(['recent' => RecordList::make()->paginated([2, 5])->paginationMode(PaginationMode::Cursor)
+            ->individuallySearchable(['status'])
             ->filters([SelectFilter::make('status')->options(['open' => 'Open', 'closed' => 'Closed'])])])
         ->api(Api::make()->lists(['recent']));
     Panel::make('staff')->openApi()->resources([$projects])->register();
@@ -803,6 +822,9 @@ it('describes and validates cursors for the requested API list independently of 
     $this->get("{$url}&page[cursor]={$cursor}")->assertOk()->assertJsonPath('data.0.id', '1')->assertJsonPath('data.1.id', '5');
     $this->get("{$path}?sort=name&page[cursor]={$cursor}")->assertBadRequest();
     $this->get("{$url}&searchTerm=Oak&page[cursor]={$cursor}")->assertBadRequest()->assertJsonPath('errors.0.source.parameter', 'page[cursor]');
+    $this->get("{$url}&columnSearches[status]=open&page[cursor]={$cursor}")->assertBadRequest()->assertJsonPath('errors.0.source.parameter', 'page[cursor]');
+    $next = $this->get("{$url}&columnSearches[status]=open")->assertOk()->json('meta.nextCursor');
+    $this->get("{$url}&columnSearches[status]=open&page[cursor]={$next}")->assertOk()->assertJsonPath('data.0.id', '1');
     $this->get("{$url}&page[size]=5&page[cursor]={$cursor}")->assertBadRequest();
     $this->actingAs(new GenericUser(['id' => 2]))->get("{$url}&page[cursor]={$cursor}")->assertBadRequest();
 });

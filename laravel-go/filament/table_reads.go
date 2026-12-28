@@ -62,72 +62,128 @@ func readColumns(key string, fields map[string]resourceField) []string {
 	return columns
 }
 
-func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[T], list *RecordList, only []string, read listRead, request ListOptions) (*RecordPage, *resolvedList, error) {
+type tableProjection struct {
+	public      map[string]resourceField
+	bound       map[string]bool
+	aggregates  map[string]*columnAggregate
+	related     []string
+	definitions attributeDefinitions
+	only        []string
+}
+
+func (r *Resource[T]) tableFields(ctx *Context, read *listRead, only []string) (*tableProjection, error) {
 	table := read.table
 	requested := map[string]*Attribute{}
-	bound := map[string]bool{}
-	inputs := map[string][]string{}
-	aggregates := map[string]*columnAggregate{}
+	projection := &tableProjection{bound: map[string]bool{}, aggregates: map[string]*columnAggregate{}, only: only}
 	for attribute := range table.bindings {
-		bound[attribute.name] = true
+		projection.bound[attribute.name] = true
 		if table.defaults.only == nil || slices.Contains(table.defaults.only, attribute.name) {
 			requested[attribute.name] = attribute
 		}
 	}
-	var definitions attributeDefinitions
-	if resource != nil && resource.attributes != nil {
-		attributes, err := resource.attributes(ctx)
+	if r != nil && r.attributes != nil {
+		attributes, err := r.attributes(ctx)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		read.declared = map[string]bool{}
-		definitions, err = resolveAttributeGroups(ctx, attributes, read.declared)
+		projection.definitions, err = resolveAttributeGroups(ctx, attributes, read.declared)
+		if err != nil {
+			return nil, err
+		}
+	}
+	// Search all authorized bindings before projecting the visible cells.
+	read.searchFields = map[string]bool{}
+	for _, column := range table.columns {
+		settings := column.columnBase()
+		if settings.aggregate != nil {
+			projection.aggregates[settings.name] = settings.aggregate
+		}
+		if settings.search.enabled != nil && settings.bound() {
+			read.searchFields[settings.name] = true
+		}
+		if settings.search.query == nil {
+			for _, name := range settings.search.columns {
+				read.searchFields[name] = true
+			}
+		}
+	}
+	for _, name := range table.search.extra.columns {
+		read.searchFields[name] = true
+	}
+	for name := range read.searchFields {
+		if !projection.bound[name] && !strings.Contains(name, ".") && projection.aggregates[name] == nil {
+			requested[name] = NewAttribute(name)
+		}
+	}
+	fields, denied, err := projection.resolveFields(ctx, r, requested, read.searchFields)
+	if err != nil {
+		return nil, err
+	}
+	read.denied = denied
+	maps.DeleteFunc(read.searchFields, func(name string, _ bool) bool {
+		_, readable := fields[name]
+
+		return !readable
+	})
+	// Search-only inputs must not become sortable, filterable or visible to cells.
+	maps.DeleteFunc(fields, func(name string, _ resourceField) bool { return !projection.bound[name] })
+	projection.public = fields
+
+	return projection, nil
+}
+
+func (p *tableProjection) resolveFields[T any](ctx *Context, resource *Resource[T], requested map[string]*Attribute, searchFields map[string]bool) (map[string]resourceField, map[string]bool, error) {
+	if len(requested) == 0 {
+		return map[string]resourceField{}, nil, nil
+	}
+	names := intersectAllowed(slices.Sorted(maps.Keys(requested)), p.only)
+	if resource != nil && resource.attributes != nil {
+		allowed, err := p.definitions.readable(ctx, names)
 		if err != nil {
 			return nil, nil, err
 		}
-	}
-	var related []string
-	resolveFields := func(requested map[string]*Attribute) (map[string]resourceField, map[string]bool, error) {
-		if len(requested) == 0 {
-			return map[string]resourceField{}, nil, nil
-		}
-		names := intersectAllowed(slices.Sorted(maps.Keys(requested)), only)
-		if read.declared != nil {
-			allowed, err := definitions.readable(ctx, names)
-			if err != nil {
-				return nil, nil, err
+		names = nil
+		for _, attribute := range allowed {
+			names = append(names, attribute.name)
+			if attribute.options != nil && requested[attribute.name].options == nil {
+				column := *requested[attribute.name]
+				column.options = attribute.options
+				requested[attribute.name] = &column
 			}
-			names = nil
-			for _, attribute := range allowed {
-				names = append(names, attribute.name)
-				if attribute.options != nil && requested[attribute.name].options == nil {
-					column := *requested[attribute.name]
-					column.options = attribute.options
-					requested[attribute.name] = &column
+			// Resource checks narrow search without changing the column's display or sorting.
+			if searchFields[attribute.name] {
+				searchFields[attribute.name], err = resourceAllowed(attribute.ViewAuthorization(ctx, nil))
+				if err != nil {
+					return nil, nil, err
 				}
 			}
 		}
-		var attributes []*Attribute
-		for _, name := range names {
-			if aggregates[name] != nil || strings.Contains(name, ".") {
-				related = append(related, name)
-			} else {
-				attributes = append(attributes, requested[name])
-			}
-		}
-		attributes, denied, err := viewableWithoutRecord(ctx, attributes)
-		if err != nil {
-			return nil, nil, err
-		}
-		fields, err := resource.modelFields(ctx, attributes)
-
-		return fields, denied, err
 	}
-	public, denied, err := resolveFields(requested)
+	var attributes []*Attribute
+	for _, name := range names {
+		if p.aggregates[name] != nil || strings.Contains(name, ".") {
+			p.related = append(p.related, name)
+		} else {
+			attributes = append(attributes, requested[name])
+		}
+	}
+	attributes, denied, err := viewableWithoutRecord(ctx, attributes)
 	if err != nil {
 		return nil, nil, err
 	}
-	read.denied = denied
+	fields, err := resource.modelFields(ctx, attributes)
+
+	return fields, denied, err
+}
+
+func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[T], list *RecordList, only []string, read listRead, request ListOptions) (*RecordPage, *resolvedList, error) {
+	table := read.table
+	projection, err := resource.tableFields(ctx, &read, only)
+	if err != nil {
+		return nil, nil, err
+	}
+	public := projection.public
 	read.checkModel = checkFilterModels[T]
 	read.modelColumn = persistenceColumn[T]
 	selection, err := read.resolveTable(ctx, &table.defaults, request, public)
@@ -136,11 +192,7 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 	}
 	fields := public
 	if manager := selection.columns; manager != nil {
-		for _, column := range table.columns {
-			if settings := column.columnBase(); settings.aggregate != nil {
-				aggregates[settings.name] = settings.aggregate
-			}
-		}
+		selection.inputs = map[string][]string{}
 		private := map[string]*Attribute{}
 		fields = map[string]resourceField{}
 		for _, column := range manager.visible {
@@ -163,21 +215,21 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 				if strings.TrimSpace(name) == "" {
 					return nil, nil, errors.New("filament: Requires needs non-empty attribute names")
 				}
-				if !bound[name] {
+				if !projection.bound[name] {
 					private[name] = NewAttribute(name)
-					inputs[settings.name] = append(inputs[settings.name], name)
+					selection.inputs[settings.name] = append(selection.inputs[settings.name], name)
 				}
 			}
 		}
 		if len(private) > 0 {
-			additional, _, err := resolveFields(private)
+			additional, _, err := projection.resolveFields(ctx, resource, private, nil)
 			if err != nil {
 				return nil, nil, err
 			}
 			maps.Copy(fields, additional)
 		}
 	}
-	selection.inputs = inputs
+	related, aggregates := projection.related, projection.aggregates
 	selection.source = selection.tableCursorSource(ctx, read)
 	selection.standaloneQuery = resource == nil
 	key, _ := modelKey[T]()

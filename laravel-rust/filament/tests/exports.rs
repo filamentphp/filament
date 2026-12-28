@@ -136,8 +136,12 @@ fn export_app(restricted: bool) -> laravel::Result<Application> {
         .table(|table| {
             table
                 .columns([
-                    TextColumn::new(Order::number).sortable(true),
-                    TextColumn::new(Order::status),
+                    TextColumn::new(Order::number)
+                        .sortable(true)
+                        .searchable(|user: &User| user.email == "one@example.com"),
+                    TextColumn::new(Order::status)
+                        .searchable_is_individual(true)
+                        .searchable_is_global(false),
                 ])
                 .filters([SelectFilter::new(Order::status)
                     .options([("sent", "Shipped"), ("draft", "Draft")])])
@@ -587,7 +591,42 @@ async fn the_worker_and_download_authorize_the_original_query_and_keep_its_scope
 }
 
 #[laravel::test]
-async fn selected_exports_freeze_exclusions_and_versions_without_reapplying_filters()
+async fn queued_exports_reapply_global_and_column_searches_to_current_records()
+-> laravel::Result<()> {
+    let app = app()?;
+    app.scope(async || {
+        let (mut fixture, user) = seed().await?;
+        fixture["table"] = json!({
+            "component":"orders", "search":" 0 ", "columnSearches":{"status":" sent "}
+        });
+        app.post(PAGE)
+            .acting_as(&user)
+            .json(submit(&fixture, "export"))
+            .await
+            .assert_ok()
+            .assert_json_path("result.outcome", "accepted");
+        db::table("orders")
+            .filter(col("id").eq(1))
+            .update(values! {number:"Replaced"})
+            .await?;
+        work(&app).await?;
+        let csv = app
+            .get(link().await?)
+            .acting_as(&user)
+            .await
+            .assert_ok()
+            .text();
+        assert_eq!(
+            csv.lines().skip(1).collect::<Vec<_>>(),
+            ["a-01,Shipped,'=1+1,2,#4"]
+        );
+        Ok(())
+    })
+    .await
+}
+
+#[laravel::test]
+async fn selected_exports_freeze_exclusions_and_versions_without_reapplying_filters_or_searches()
 -> laravel::Result<()> {
     let app = app()?;
     app.scope(async || {
@@ -605,6 +644,8 @@ async fn selected_exports_freeze_exclusions_and_versions_without_reapplying_filt
             read(json!({"selection":all["result"]["recordSelection"]["token"], "deselect":["1"]}))
                 .await;
         fixture["table"]["selection"] = selected["result"]["recordSelection"]["token"].clone();
+        fixture["table"]["search"] = json!("A-01");
+        fixture["table"]["columnSearches"] = json!({"status":"sent"});
         app.post(PAGE)
             .acting_as(&user)
             .json(submit(&fixture, "exportSelected"))
@@ -630,6 +671,49 @@ async fn selected_exports_freeze_exclusions_and_versions_without_reapplying_filt
             ["c-02,Draft,draft,0,#2"]
         );
         Ok::<_, laravel::Error>(())
+    })
+    .await
+}
+
+#[laravel::test]
+async fn a_queued_selected_export_rechecks_a_search_removed_after_selecting() -> laravel::Result<()>
+{
+    let app = app()?;
+    app.scope(async || {
+        let (mut fixture, user) = seed().await?;
+        let selected = app
+            .post(PAGE)
+            .acting_as(&user)
+            .json(common::call(
+                "orders",
+                "getRecords",
+                json!({"search":"A-01", "selectAll":true}),
+                json!({}),
+            ))
+            .await
+            .assert_ok()
+            .json();
+        fixture["table"]["selection"] = selected["result"]["recordSelection"]["token"].clone();
+        app.post(PAGE)
+            .acting_as(&user)
+            .json(submit(&fixture, "exportSelected"))
+            .await
+            .assert_ok()
+            .assert_json_path("result.outcome", "accepted");
+        db::table("users")
+            .filter(col("id").eq(1))
+            .update(values! {email:"changed@example.com"})
+            .await?;
+        work(&app).await?;
+        assert_eq!(db::table("filament_notifications").count().await?, 0);
+        assert_eq!(
+            db::table("filament_action_receipts")
+                .value::<String>("outcome")
+                .await?
+                .as_deref(),
+            Some("failure")
+        );
+        Ok(())
     })
     .await
 }

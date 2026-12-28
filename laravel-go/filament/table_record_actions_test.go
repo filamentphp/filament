@@ -41,7 +41,7 @@ func TestTableRecordActionsRecheckTheRegisteredListPageAndPoliciesAgainstTheFres
 			return query.WhereEq("organization_id", 7)
 		}).AuthorizeResourceUsing(func(context.Context) error { return auth.Allow(allowed) }).
 		AuthorizeRecordUsing(func(_ context.Context, record *project) error { return auth.Allow(record.Status != "closed") }).
-		Table(tables.NewTable().Columns(tables.NewTextColumn("name").Sortable(true), tables.NewTextColumn("status")).
+		Table(tables.NewTable().Columns(tables.NewTextColumn("name").Sortable(true).Searchable(true).SearchableIsIndividual(true), tables.NewTextColumn("status")).
 			Filters([]filament.ListFilter{filters.NewTextFilter("status")}).Paginated(2).
 			RecordActions(inspect).RecordAction(func(ctx *filament.Context) (string, error) {
 			record, err := ctx.Subject[project]()
@@ -89,6 +89,10 @@ func TestTableRecordActionsRecheckTheRegisteredListPageAndPoliciesAgainstTheFres
 	client.PostJSON(methodsURL, run("5", map[string]any{"page": 2})).AssertOK()
 	client.PostJSON(methodsURL, run("8", map[string]any{"page": 4})).AssertNotFound()
 	client.PostJSON(methodsURL, run("1", map[string]any{"filters": map[string]string{"status": "closed"}})).AssertNotFound()
+	for _, selection := range []map[string]any{{"search": "Oak"}, {"columnSearches": map[string]string{"name": "Oak"}}} {
+		client.PostJSON(methodsURL, run("1", selection)).AssertNotFound()
+		client.PostJSON(methodsURL, run("5", selection)).AssertOK()
+	}
 	client.PostJSON(methodsURL, run("1", map[string]any{"sort": "name", "direction": "desc"})).AssertNotFound()
 	update(db.Values{"budget": 10})
 	client.PostJSON(methodsURL, run("1", nil)).AssertNotFound()

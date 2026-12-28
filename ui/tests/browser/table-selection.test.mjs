@@ -406,6 +406,8 @@ test('a filtered export sends the applied table state without the bulk selection
     })
     const example = fixture({ actions: [archive, filtered] })
     example.node.props.appliedFilters = { name: 'oak' }
+    const searches = { search: 'Oak', columnSearches: { name: 'oak/2' } }
+    Object.assign(example.node.props, searches)
     const page = await schemaPage(context, [example.node], (request) => {
         if (request.method === 'applySurface') {
             example.requests.push(request)
@@ -413,7 +415,9 @@ test('a filtered export sends the applied table state without the bulk selection
                 result: { result: null, outcome: 'accepted', requestId: 'export-1' },
             }
         }
-        return example.respond(request)
+        const response = example.respond(request)
+        if (request.method === 'getRecords') Object.assign(response.result, searches)
+        return response
     })
     const first = page.getByRole('checkbox', {
         name: `Select record ${keys[0]}`,
@@ -432,9 +436,57 @@ test('a filtered export sends the applied table state without the bulk selection
         expect(request.table).toMatchObject({
             component: 'projects',
             filters: { name: 'oak' },
+            ...searches,
         })
         expect(request.table).not.toHaveProperty('selection')
     }
+})
+
+test('selection and bulk actions use applied searches even after a failed edit', async (context) => {
+    const example = fixture()
+    const searches = { search: 'Oak', columnSearches: { name: 'oak/2' } }
+    const props = {
+        ...searches,
+        searchable: true,
+        searchOnBlur: true,
+        columns: [
+            { ...example.node.props.columns[0], individuallySearchable: true },
+        ],
+    }
+    Object.assign(example.node.props, props)
+    const page = await schemaPage(context, [example.node], (request) => {
+        const response = example.respond(request)
+        if (request.method === 'getRecords')
+            Object.assign(response.result, props)
+        return response
+    })
+    await page.getByRole('button', { name: 'Select all matching' }).click()
+    await expect(
+        page.getByRole('button', { name: 'Bulk actions' }),
+    ).toBeVisible()
+    expect(example.requests.at(-1).arguments).toMatchObject({
+        ...searches,
+        selectAll: true,
+    })
+    const search = page.getByRole('searchbox', { name: 'Search', exact: true })
+    await page.route(
+        'http://filament.test/',
+        (route) => route.fulfill({ status: 500 }),
+        { times: 1 },
+    )
+    await search.fill('Pine')
+    await search.press('Enter')
+    await page.getByRole('button', { name: 'Dismiss notification' }).click()
+    await expect(search).toHaveValue('Pine')
+    await page.getByRole('button', { name: 'Bulk actions' }).click()
+    await page.getByRole('menuitem', { name: 'Archive selected' }).click()
+    await expect(page.locator('.fi-ta-bulk-results')).toBeVisible()
+    expect(
+        example.requests.find((request) => request.method === 'action').table,
+    ).toMatchObject({
+        ...searches,
+        selection: 'snapshot-1',
+    })
 })
 
 test('only visible bulk actions enable selection and empty bulk groups disappear without hiding ordinary actions', async (context) => {

@@ -27,6 +27,7 @@ use url::form_urlencoded;
 use super::column::Cell;
 use super::editable_column::{EditableColumn, Row, after_save_error};
 use super::record_actions::{RecordActionSchema, RecordActions};
+use super::search::TableSearch;
 use super::{Column, Direction, IntoColumns, PaginationMode};
 use crate::forms::{BoxFuture, CallbackFuture, Form};
 #[cfg(feature = "database")]
@@ -35,6 +36,7 @@ use crate::props::{Prop, default_label};
 use crate::resources::filters::{BaseFilter, Filters, SelectFilter};
 #[cfg(feature = "database")]
 use crate::resources::pages::{ListTab, ListTabs};
+use crate::resources::search::{ListSearch, column_searches};
 #[cfg(feature = "database")]
 use crate::resources::{
     Attribute, Attributes, DisplayPlan, DisplaySource, ListQuery, ListSource, Paginate, RecordPage,
@@ -55,11 +57,21 @@ pub(crate) use selection::TableRequest;
 #[cfg(feature = "database")]
 use selection::{Changes, Controls, SelectionSettings};
 
-/// The effective filters, ordering and page to load from a standalone source.
+/// The effective filters, searches, ordering and page to load from a standalone source.
 #[derive(Clone, Debug)]
 pub struct ListOptions {
     /// Only validated, nonempty filters.
     pub filters: Map<String, Value>,
+    /// The trimmed global input, before splitting.
+    pub search: Option<String>,
+    /// Trimmed inputs by individually searchable column name.
+    pub column_searches: BTreeMap<String, String>,
+    /// Global words or quoted phrases to match, or one term when splitting is off.
+    pub search_words: Vec<String>,
+    /// Individual words or phrases to match by column name.
+    pub column_search_words: BTreeMap<String, Vec<String>>,
+    /// The fields to search globally, excluding custom queries.
+    pub search_columns: Vec<&'static str>,
     /// The requested field or named order, or the table's default.
     pub sort: Option<String>,
     /// The direction for the sort and primary-key tie-breaker.
@@ -75,27 +87,50 @@ pub struct ListOptions {
 }
 
 impl ListOptions {
+    pub(crate) fn new<A>(
+        search: &ListSearch<A>,
+        filters: Map<String, Value>,
+        sort: Option<String>,
+        direction: Direction,
+        pagination_mode: PaginationMode,
+        page: u64,
+        per_page: u64,
+    ) -> Self {
+        Self {
+            filters,
+            sort,
+            direction,
+            pagination_mode,
+            page,
+            per_page,
+            cursor: None,
+            search: search.search.clone(),
+            column_searches: search.column_searches.clone(),
+            search_words: search.search_words.clone(),
+            column_search_words: search.column_search_words.clone(),
+            search_columns: search.global.columns.clone(),
+        }
+    }
+
     pub(crate) async fn resolve_cursor(
         &mut self,
         context: &Context,
         source: Value,
+        cursor: Option<&str>,
     ) -> laravel::Result<CursorScope> {
-        let (scope, cursor) = CursorScope::resolve(
-            context,
-            self.pagination_mode,
-            self.page,
-            self.cursor.as_deref(),
-            || {
+        let (scope, cursor) =
+            CursorScope::resolve(context, self.pagination_mode, self.page, cursor, || {
                 json!([
                     source,
                     self.filters,
+                    self.search,
+                    self.column_searches,
                     self.sort,
                     matches!(self.direction, Direction::Desc),
                     self.per_page
                 ])
-            },
-        )
-        .await?;
+            })
+            .await?;
         self.cursor = cursor;
         Ok(scope)
     }
@@ -263,6 +298,7 @@ pub struct Table<A = Context> {
     defer_column_manager: Prop<bool>,
     persist_columns_in_session: Prop<bool>,
     pub(crate) columns: Vec<Column<A>>,
+    pub(super) search: TableSearch<A>,
     pub(crate) defaults: RecordList<A>,
     #[cfg(feature = "database")]
     pub(crate) attributes: Attributes<A>,
@@ -277,7 +313,7 @@ pub struct Table<A = Context> {
     #[cfg(feature = "database")]
     query: Option<LoadQuery<A>>,
     pub(crate) access: Option<ResolveAccess<A>>,
-    records: Option<Load>,
+    pub(super) records: Option<Load>,
     url: Option<RecordUrl>,
     pub(super) record_actions: RecordActions,
     empty_state: EmptyStateSettings,
@@ -303,6 +339,7 @@ impl<A> Table<A> {
             defer_column_manager: true.into(),
             persist_columns_in_session: true.into(),
             columns: Vec::new(),
+            search: TableSearch::default(),
             defaults: RecordList::new(),
             #[cfg(feature = "database")]
             attributes: Vec::<Attribute<A>>::new().into(),
@@ -877,18 +914,10 @@ impl<A> Table<A> {
             }
         }
 
-        // Rules and orders can target a column by name alone. Check its case too.
-        let has_builder = list
-            .filters
-            .iter()
-            .any(|filter| matches!(filter, BaseFilter::QueryBuilder(_)));
+        // Searches, filters and sorts can target a column by name alone.
         for column in &self.columns {
-            let name = column.cell.name.name;
-            let default = list.sort.is_some_and(|sort| sort.name == name);
-            if (column.cell.is_editable() || has_builder || default || list.sortable.contains(name))
-                && !column.cell.can_view_column().await?
-            {
-                fields.remove(name);
+            if !column.cell.can_view_column().await? {
+                fields.remove(column.cell.name.name);
                 list.deny_column(column);
             }
         }
@@ -939,9 +968,7 @@ impl<A> Table<A> {
         if arguments.opening_url {
             return Err(laravel::abort(404));
         }
-        display
-            .render(context, &*caller, arguments, selection)
-            .await
+        display.render(context, &caller, arguments, selection).await
     }
 
     async fn resolve_record(
@@ -1074,7 +1101,14 @@ impl<A> Table<A> {
         };
         list.resolve_filters(access, filters.unwrap_or_default(), context, true, defaults)
             .await?;
-        let filters = list.values.clone();
+        list.search = self
+            .resolve_search(access, None, &list.hidden_columns)
+            .await?;
+        list.search.resolve(
+            access,
+            arguments.search()?,
+            &column_searches(arguments.column_searches.as_ref())?,
+        )?;
         let sort = arguments
             .sort
             .clone()
@@ -1084,22 +1118,24 @@ impl<A> Table<A> {
         } else {
             list.direction
         };
-        let mut options = ListOptions {
-            filters,
-            pagination_mode: mode,
-            page: arguments.page,
-            cursor: arguments.cursor.clone(),
-            per_page: list.size,
+        let mut options = ListOptions::new(
+            &list.search,
+            list.values.clone(),
             sort,
             direction,
-        };
+            mode,
+            arguments.page,
+            list.size,
+        );
         let source = json!([
             "table",
             context.request().uri().path(),
             context.surface_path.as_ref(),
             context.component_key.as_deref()
         ]);
-        let scope = options.resolve_cursor(context, source).await?;
+        let scope = options
+            .resolve_cursor(context, source, arguments.cursor.as_deref())
+            .await?;
         let manager = ColumnManager::resolve(context, self, &list, arguments).await?;
         let fetch = async |options| {
             let mut records = load(context.clone(), options).await?;
@@ -1124,6 +1160,11 @@ impl<A> Table<A> {
             options.page = page;
             options.cursor = None;
             records = fetch(options).await?;
+        }
+        for name in &list.hidden_columns {
+            for record in &mut records.rows {
+                record.attributes.remove(*name);
+            }
         }
         Ok(Selection {
             records,
@@ -1155,9 +1196,8 @@ impl<A> Table<A> {
         } else {
             self.named.as_deref()
         };
-        let cells = Display::new(self).cells;
         let layers = self.layers(named);
-        let mut plan = DisplayPlan::new(context, resource.as_ref(), access, &layers, &cells)?;
+        let mut plan = DisplayPlan::new(context, resource.as_ref(), access, self, &layers).await?;
         let defaults = arguments.filters.is_none();
         let paginate = |page, cursor: Option<&str>| -> laravel::Result<_> {
             let mut query = Paginate::new(
@@ -1189,7 +1229,7 @@ impl<A> Table<A> {
                 resource.as_ref(),
                 access,
                 &layers,
-                &cells,
+                &Display::new(self).cells,
                 &manager.visible,
                 !self.selection.actions.is_empty() && self.selection.check.is_some(),
             )
@@ -1456,6 +1496,8 @@ struct Arguments {
     column_state: Option<Value>,
     #[serde(deserialize_with = "applied_filters")]
     filters: Option<Map<String, Value>>,
+    search: Option<Value>,
+    column_searches: Option<Value>,
     sort: Option<String>,
     direction: String,
     page: u64,
@@ -1476,13 +1518,22 @@ struct Arguments {
 
 impl Arguments {
     #[cfg(feature = "database")]
-    fn apply<'a, M: Model, A>(&self, mut query: Paginate<'a, M, A>) -> laravel::Result<Paginate<'a, M, A>> {
+    fn apply<'a, M: Model, A>(
+        &self,
+        mut query: Paginate<'a, M, A>,
+    ) -> laravel::Result<Paginate<'a, M, A>> {
         query = query.direction(self.direction()?);
         if let Some(sort) = &self.sort {
             query = query.sort(sort);
         }
         for (name, value) in self.filters.iter().flatten() {
             query = query.filter(name, value.clone());
+        }
+        if let Some(term) = self.search()? {
+            query = query.search(term);
+        }
+        for (name, term) in column_searches(self.column_searches.as_ref())? {
+            query = query.column_search(name, term);
         }
         Ok(query)
     }
@@ -1509,6 +1560,13 @@ impl Arguments {
             .iter()
             .find(|(name, _)| name == key)
             .or_abort(404)
+    }
+
+    fn search(&self) -> laravel::Result<Option<&str>> {
+        self.search
+            .as_ref()
+            .map(|value| value.as_str().ok_or_else(|| invalid_selection("search")))
+            .transpose()
     }
 
     /// The last remaining page when a list read past its end, as after rows were removed.
@@ -1551,6 +1609,8 @@ impl Default for Arguments {
             column_manager: None,
             column_state: None,
             filters: None,
+            search: None,
+            column_searches: None,
             sort: None,
             direction: "asc".to_owned(),
             page: 1,
@@ -1631,21 +1691,23 @@ impl<A> Selection<A> {
     }
 }
 
-struct Display<'a> {
+struct Display<'a, A> {
     #[cfg(feature = "database")]
     tabs: Option<&'a ListTabs>,
     cells: Vec<&'a Cell>,
     actions: &'a RecordActions,
+    search: &'a TableSearch<A>,
     url: &'a RecordUrl,
 }
 
-impl<'a> Display<'a> {
-    fn new<A>(table: &'a Table<A>) -> Self {
+impl<'a, A> Display<'a, A> {
+    fn new(table: &'a Table<A>) -> Self {
         Self {
             #[cfg(feature = "database")]
             tabs: table.tabs.as_ref(),
             cells: table.columns.iter().map(|column| &column.cell).collect(),
             actions: &table.record_actions,
+            search: &table.search,
             url: table.url.as_ref().unwrap_or(&RecordUrl::Disabled),
         }
     }
@@ -1662,7 +1724,7 @@ impl<'a> Display<'a> {
         Ok(Value::String(url))
     }
 
-    async fn render_rows<A>(
+    async fn render_rows(
         &self,
         context: &Context,
         selection: &Selection<A>,
@@ -1683,7 +1745,7 @@ impl<'a> Display<'a> {
         Ok(rows)
     }
 
-    async fn render_record<A>(
+    async fn render_record(
         &self,
         context: &Context,
         selection: &Selection<A>,
@@ -1739,7 +1801,7 @@ impl<'a> Display<'a> {
         Ok(result)
     }
 
-    async fn render<A>(
+    async fn render(
         &self,
         context: &Context,
         access: &A,
@@ -1822,6 +1884,9 @@ impl<'a> Display<'a> {
             result["cursor"] = Value::String(cursor);
         }
         self.append_sorts(&mut result, &list, &manager);
+        self.search
+            .render(context, access, &list.search, &mut result)
+            .await?;
         if !list.forms.is_empty() {
             result["filterForms"] = Value::Object(list.forms);
         }
@@ -1840,7 +1905,7 @@ impl<'a> Display<'a> {
         Ok(result)
     }
 
-    fn append_sorts<A>(&self, result: &mut Value, list: &ResolvedList<A>, manager: &ColumnManager) {
+    fn append_sorts(&self, result: &mut Value, list: &ResolvedList<A>, manager: &ColumnManager) {
         let sorts: Vec<_> = list
             .custom_sorts
             .iter()

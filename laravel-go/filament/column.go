@@ -42,8 +42,18 @@ type columnSettings struct {
 	requires               Prop[[]string]
 	aggregate              *columnAggregate
 	sortQuery              any
+	search                 columnSearch
+	splitIndividual        func(context.Context) (bool, error)
 
 	attributeCase HasAttribute
+}
+
+type columnSearch struct {
+	enabled    func(context.Context) (bool, error)
+	columns    []string
+	query      any
+	individual bool
+	global     bool
 }
 
 type columnAggregate struct {
@@ -122,6 +132,60 @@ func (c *ColumnBase[Self]) SortableQuery[T any](query func(ctx context.Context, 
 		panic("filament: SortableQuery takes a callback, not nil")
 	}
 	c.settings.sortQuery = query
+
+	return c.self
+}
+
+// Searchable searches this column globally by default, optionally using other model fields.
+func (c *ColumnBase[Self]) Searchable[V bool | func(context.Context) (bool, error) | string | []string](condition V) Self {
+	search := columnSearch{global: true, enabled: resourceSetting[bool](true)}
+	switch value := any(condition).(type) {
+	case string:
+		search.columns = []string{value}
+	case []string:
+		search.columns = append([]string{}, value...)
+	default:
+		search.enabled = resourceSetting[bool](condition)
+	}
+	c.settings.search = search
+
+	return c.self
+}
+
+// SearchableQuery matches each term with a grouped alternative instead of matching fields.
+func (c *ColumnBase[Self]) SearchableQuery[T any](query searchQuery[T]) Self {
+	if query == nil {
+		panic("filament: SearchableQuery takes a callback, not nil")
+	}
+	c.searchSettings().query = query
+
+	return c.self
+}
+
+// SearchableIsIndividual offers a separate search input for this column.
+func (c *ColumnBase[Self]) SearchableIsIndividual(condition bool) Self {
+	c.searchSettings().individual = condition
+
+	return c.self
+}
+
+// SearchableIsGlobal controls whether global searches include this searchable column.
+func (c *ColumnBase[Self]) SearchableIsGlobal(condition bool) Self {
+	c.searchSettings().global = condition
+
+	return c.self
+}
+
+// SplitIndividualSearchTerms overrides the table's term splitting for this input only.
+func (c *ColumnBase[Self]) SplitIndividualSearchTerms[V bool | func(context.Context) (bool, error)](condition V) Self {
+	c.settings.splitIndividual = resourceSetting[bool](condition)
+
+	return c.self
+}
+
+// WithoutSplitIndividualSearchTerms restores the table's term splitting.
+func (c *ColumnBase[Self]) WithoutSplitIndividualSearchTerms() Self {
+	c.settings.splitIndividual = nil
 
 	return c.self
 }
@@ -223,6 +287,14 @@ func (c *ColumnBase[Self]) FormatStateUsing(format func(ctx *Context, state any)
 func (c *ColumnBase[Self]) Props(*Context, any) (map[string]any, error) { return nil, nil }
 
 func (c *ColumnBase[Self]) columnBase() *columnSettings { return &c.settings }
+
+func (c *ColumnBase[Self]) searchSettings() *columnSearch {
+	if c.settings.search.enabled == nil {
+		c.Searchable(true)
+	}
+
+	return &c.settings.search
+}
 
 // fromAttribute copies the label and sortability as Label and Sortable would,
 // and gives the resource attribute the column binds the case's decisions.

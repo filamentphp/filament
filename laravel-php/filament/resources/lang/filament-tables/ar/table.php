@@ -82,6 +82,13 @@ return [
         'bulk_select_record' => [
             'label' => 'تحديد السجل :key',
         ],
+        'search' => [
+            'column_label' => 'بحث في :column',
+            'indicator' => 'البحث: :search',
+            'label' => 'بحث',
+            'placeholder' => 'بحث',
+            'remove_label' => 'إزالة البحث: :indicator',
+        ],
     ],
     'filters' => [
         'actions' => [

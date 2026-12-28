@@ -387,6 +387,8 @@ trait ReadsModels
             ($scope ?? $query)->where($query->qualifyColumn($attribute), '=', $value);
         }
 
+        $selection->search?->apply($scope ?? $query);
+
         if (isset($scope)) {
             $filtered = $this->modelQuery($scope, $selection->paginationMode);
             $this->restrictQuery($filtered, $query, $selection->paginationMode);

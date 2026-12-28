@@ -247,6 +247,8 @@ export interface DataListRequest {
     attributes?: string[]
     /** A filter's value, or its form's fields, as a table sends them. */
     filters?: Record<string, FormValue>
+    search?: string
+    columnSearches?: Record<string, string>
     sort?: string
     /** Only with `sort`. */
     direction?: 'asc' | 'desc'
@@ -1262,7 +1264,19 @@ export type TableProps = Pagination & {
         deferred: boolean
         persists: boolean
     }
-    columns: { name: string; label: string; sortable: boolean }[]
+    columns: {
+        name: string
+        label: string
+        sortable: boolean
+        individuallySearchable?: boolean
+    }[]
+    searchable?: boolean
+    searchPlaceholder?: string
+    /** @asType integer */
+    searchDebounce?: number
+    searchOnBlur?: boolean
+    search?: string
+    columnSearches?: Record<string, string>
     /** Each record keeps its exact key and one cell per column, in column order. */
     records: {
         key: string

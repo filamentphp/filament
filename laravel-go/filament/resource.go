@@ -368,10 +368,6 @@ func (r *Resource[T]) GetTableForList(name string) *Table {
 			return nil, nil, errors.New("filament: unknown resource list")
 		}
 
-		var only []string
-		if resource.list != nil && resource.list.only != nil || resource.lists[listName] != nil && resource.lists[listName].only != nil {
-			only = list.only
-		}
 		if read.tab != nil {
 			selected := *read.table
 			selected.defaults = *selected.defaults.withDefaults(list)
@@ -379,10 +375,18 @@ func (r *Resource[T]) GetTableForList(name string) *Table {
 			read.table = &selected
 		}
 
-		return tablePage(ctx, nil, resource, list, only, read, request)
+		return tablePage(ctx, nil, resource, list, resource.tableOnly(listName, list), read, request)
 	}
 
 	return table
+}
+
+func (r *Resource[T]) tableOnly(name string, list *RecordList) []string {
+	if r.list != nil && r.list.only != nil || r.lists[name] != nil && r.lists[name].only != nil {
+		return list.only
+	}
+
+	return nil
 }
 
 func (r *RecordList) modifiersForTab(tab *ListTab) []any {
@@ -540,12 +544,6 @@ func (r *Resource[T]) paginate(ctx context.Context, read listRead, options ...Li
 	query, err := r.query(ctx, nil, selection.definition.modifiers, selection.mode)
 	if err != nil {
 		return nil, nil, err
-	}
-	if read.searchTerm != nil {
-		query, err = selection.search(ctx, query, *read.searchTerm)
-		if err != nil {
-			return nil, nil, err
-		}
 	}
 
 	return paginateModels(ctx, query, r.key, selection, r)

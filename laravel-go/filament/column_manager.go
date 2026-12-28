@@ -28,7 +28,7 @@ type columnChoice struct {
 	Visible *bool   `json:"visible"`
 }
 
-// Validate filters and sorts against the full authorized selection, independently
+// Validate filters, searches and sorts against the full authorized selection, independently
 // of which columns the user has chosen to display.
 func (r listRead) resolveTable(ctx *Context, defaults *RecordList, request ListOptions, fields map[string]resourceField) (*resolvedList, error) {
 	selection, err := defaults.resolve(ctx, request, fields, r)
@@ -118,7 +118,11 @@ func (t *Table) resolveColumns(ctx *Context, selection *resolvedList, arguments 
 			_, editable := column.(editableColumn)
 			manager.hasEditable = manager.hasEditable || editable
 			manager.visible = append(manager.visible, column)
-			manager.headers = append(manager.headers, map[string]any{"name": name, "label": label, "sortable": selection.sortable[name]})
+			header := map[string]any{"name": name, "label": label, "sortable": selection.sortable[name]}
+			if _, ok := selection.search.individual[name]; ok {
+				header["individuallySearchable"] = true
+			}
+			manager.headers = append(manager.headers, header)
 		} else if arguments.Sort != nil && *arguments.Sort == name && selection.sortable[name] {
 			manager.hiddenSort = map[string]string{"name": name, "label": label}
 		}

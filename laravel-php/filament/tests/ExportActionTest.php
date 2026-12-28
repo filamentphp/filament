@@ -132,7 +132,7 @@ beforeEach(function (): void {
     $this->action = ExportAction::make()->exporter(OrderExporter::class)->fileDisk('reports')->chunkSize(1)->maxRows(3);
     $this->orders = Resource::make(Order::class)->relationships(['items'])
         ->authorizeRecordUsing(static fn (Order $record): bool => $record->id !== 3)
-        ->table(Table::make()->columns([TextColumn::make('number')->sortable(), TextColumn::make('status')])
+        ->table(Table::make()->columns([TextColumn::make('number')->sortable()->searchable(), TextColumn::make('status')->searchable(isIndividual: true, isGlobal: false)])
             ->filters([SelectFilter::make('status')->options(['sent' => 'Shipped', 'draft' => 'Draft'])])->paginated([1]));
     $this->register = function (bool $clear = true, array $middleware = [], ?string $list = null): void {
         $this->orders->actions([$this->action, ExportBulkAction::make()->exporter(OrderExporter::class)->fileDisk('reports')]);
@@ -172,6 +172,18 @@ it('exports the filtered table in chunks through a tracked action', function (st
     expect($rows)->toBe($this->cases[$format]);
 })->with(['csv', 'xlsx']);
 
+it('keeps both applied searches when the export runs on the queue', function (): void {
+    ($this->register)();
+    $this->requestBody['table']['filters'] = [];
+    $this->requestBody['table']['search'] = 'A-';
+    $this->requestBody['table']['columnSearches'] = ['status' => 'sent'];
+    DB::table('orders')->insert(['id' => 5, 'number' => 'A-05', 'status' => 'draft']);
+    $this->postJson('/staff/reports', $this->requestBody)->assertOk()->assertJsonPath('result.outcome', 'accepted');
+    Queue::pop()->fire();
+    $csv = $this->disk->get($this->disk->allFiles()[0]);
+    expect($csv)->toContain('a-01')->not->toContain('a-05', 'b-03');
+});
+
 it('lets the submit button inherit a custom export trigger color', function (): void {
     $this->action->modal(static fn (Modal $modal): Modal => $modal->heading('Download orders'))->color('success');
     ($this->register)();
@@ -206,7 +218,7 @@ it('freezes selected keys and read identifiers after exclusions and queues one j
     expect($selection['count'])->toBe(3);
     $selection = $this->postJson('/staff/reports', $read(['filters' => [], 'selection' => $selection['token'], 'deselect' => ['1']]))->assertOk()->json('result.recordSelection');
     expect($selection['excluded'])->toBe(1);
-    $this->requestBody['table'] = ['component' => 'orders', 'filters' => ['status' => 'draft'], 'selection' => $selection['token']];
+    $this->requestBody['table'] = ['component' => 'orders', 'filters' => ['status' => 'draft'], 'search' => 'C-02', 'columnSearches' => ['status' => 'draft'], 'selection' => $selection['token']];
     $this->postJson('/staff/reports', $this->requestBody)->assertOk()->assertJsonPath('result.outcome', 'accepted');
     expect(Queue::size())->toBe(1);
     Cache::flush();
@@ -216,6 +228,25 @@ it('freezes selected keys and read identifiers after exclusions and queues one j
     $file = $this->disk->get($this->disk->allFiles()[0]);
     expect(array_map(static fn (string $line): array => str_getcsv($line, escape: ''), explode("\n", trim(substr($file, 3)))))
         ->toBe(array_slice($this->cases['csv'], 0, 2));
+});
+
+it('rechecks search permission before exporting retained keys after the search was cleared', function (): void {
+    $allowed = true;
+    $this->orders->table(Table::make()->columns([
+        TextColumn::make('number')->searchable(static function () use (&$allowed): bool {
+            return $allowed;
+        }),
+        TextColumn::make('status')->searchable(),
+    ]));
+    ($this->register)(false);
+    $selection = $this->postJson('/staff/reports', ['component' => 'orders', 'method' => 'getRecords', 'arguments' => ['search' => 'A-01', 'selectAll' => true]])
+        ->assertOk()->assertJsonPath('result.recordSelection.count', 1)->json('result.recordSelection.token');
+    $this->requestBody['component'] = 'orders.toolbarActions.exportSelected';
+    $this->requestBody['table'] = ['component' => 'orders', 'selection' => $selection];
+    $this->postJson('/staff/reports', $this->requestBody)->assertOk()->assertJsonPath('result.outcome', 'accepted');
+    $allowed = false;
+    Queue::pop()->fire();
+    expect($this->disk->allFiles())->toBe([])->and(DB::table('notifications')->count())->toBe(0);
 });
 
 it('exports selected deleted records but skips those restored since selection', function (): void {

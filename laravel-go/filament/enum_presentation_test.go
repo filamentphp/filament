@@ -262,7 +262,7 @@ func TestEnumPresentationInfersModelChoicesAndKeepsStoredFilterAndSubmissionKeys
 	var submitted updateStatus
 	client := newPage(t,
 		tables.NewTable().Query[shippingProject](model.Query[shippingProject]()).
-			Columns(tables.NewTextColumnFromAttribute(status).Sortable(true)).
+			Columns(tables.NewTextColumnFromAttribute(status).Sortable(true).Searchable(true)).
 			Filters([]filament.ListFilter{filters.NewSelectFilterFromAttribute(status)}),
 		forms.NewForm("form").Subject(filament.NewSubject[shippingProject]()).
 			Schema([]filament.Component{forms.NewRadioFromAttribute(status), infolists.NewTextEntryFromAttribute(status).State("sent").Key("preview")}).
@@ -285,6 +285,11 @@ func TestEnumPresentationInfersModelChoicesAndKeepsStoredFilterAndSubmissionKeys
 	arguments := map[string]any{"filters": map[string]any{"status": "sent"}, "sort": "status", "direction": "asc", "page": 1, "perPage": 10}
 	client.PostJSON(methodsURL, call("table", "getRecords", arguments, nil)).AssertOK().
 		AssertJSONPath("result.records.0.cells.0.props.state", "Shipped").AssertJSONPath("result.total", 1)
+	arguments["search"] = "sent"
+	client.PostJSON(methodsURL, call("table", "getRecords", arguments, nil)).AssertOK().AssertJSONPath("result.total", 1)
+	arguments["search"] = "Shipped"
+	client.PostJSON(methodsURL, call("table", "getRecords", arguments, nil)).AssertOK().AssertJSONPath("result.total", 0)
+	delete(arguments, "search")
 	arguments["filters"] = map[string]any{"status": "Shipped"}
 	client.PostJSON(methodsURL, call("table", "getRecords", arguments, nil)).AssertStatus(422)
 	assertSubmitted(t, submit(client, map[string]any{"status": "sent"}))

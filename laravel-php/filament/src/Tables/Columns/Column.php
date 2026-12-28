@@ -39,6 +39,20 @@ abstract class Column
     /** @var non-empty-list<string> | Closure | null */
     protected array | Closure | null $sortQuery = null;
 
+    protected bool | Closure $isSearchable = false;
+
+    protected bool $isGloballySearchable = false;
+
+    protected bool $isIndividuallySearchable = false;
+
+    /** @var list<string> | null */
+    protected ?array $searchColumns = null;
+
+    protected ?Closure $searchQuery = null;
+
+    /** @var bool | Closure(mixed ...): (bool | null) | null */
+    protected bool | Closure | null $shouldSplitIndividualSearchTerms = null;
+
     /** @var string | Expression<string | null> | Closure(mixed ...): (string | null) | null */
     protected string | Expression | Closure | null $label = null;
 
@@ -229,6 +243,56 @@ abstract class Column
         }
 
         return false;
+    }
+
+    /** @param bool | list<string> | string | Closure $condition */
+    public function searchable(bool | array | string | Closure $condition = true, ?Closure $query = null, bool $isIndividual = false, bool $isGlobal = true): static
+    {
+        $this->searchColumns = is_array($condition) || is_string($condition) ? (array) $condition : null;
+        $this->isSearchable = is_bool($condition) || $condition instanceof Closure ? $condition : true;
+        $this->searchQuery = $query;
+        $this->isIndividuallySearchable = $isIndividual;
+        $this->isGloballySearchable = $isGlobal;
+
+        return $this;
+    }
+
+    public function isSearchable(Context $context): bool
+    {
+        return $context->evaluate($this->isSearchable, parameters: ['column' => $this]) === true;
+    }
+
+    public function isGloballySearchable(Context $context): bool
+    {
+        return $this->isGloballySearchable && $this->isSearchable($context);
+    }
+
+    public function isIndividuallySearchable(Context $context): bool
+    {
+        return $this->isIndividuallySearchable && $this->isSearchable($context);
+    }
+
+    /** @return list<string> */
+    public function getSearchColumns(): array
+    {
+        return $this->searchColumns ?? ($this->getAttribute() === null ? [] : [$this->getName()]);
+    }
+
+    public function getSearchQuery(): ?Closure
+    {
+        return $this->searchQuery;
+    }
+
+    public function splitIndividualSearchTerms(bool | Closure | null $condition = true): static
+    {
+        $this->shouldSplitIndividualSearchTerms = $condition;
+
+        return $this;
+    }
+
+    public function shouldSplitIndividualSearchTerms(Context $context): ?bool
+    {
+        return $context->evaluate($this->shouldSplitIndividualSearchTerms, parameters: ['column' => $this]);
     }
 
     /** @param bool | list<string> | Closure $condition */

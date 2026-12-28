@@ -316,8 +316,14 @@ class OpenApiController
             $parameters[] = ['name' => "filter[{$filter->getName()}]", 'in' => 'query', 'schema' => $schema];
         }
 
-        if ($selection->getSearchableAttributes() !== []) {
+        if ($selection->search?->enabled) {
             $parameters[] = ['name' => 'searchTerm', 'in' => 'query', 'schema' => ['type' => 'string', 'maxLength' => 1000]];
+        }
+
+        foreach (array_keys($selection->search->individual ?? []) as $name) {
+            if (JsonApi::isMember($name)) {
+                $parameters[] = ['name' => "columnSearches[{$name}]", 'in' => 'query', 'schema' => ['type' => 'string', 'maxLength' => 1000]];
+            }
         }
 
         $sorts = [];

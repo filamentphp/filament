@@ -42,6 +42,16 @@ class RecordList
     protected array | Closure | null $filters = null;
 
     /** @var list<string> | null */
+    protected ?array $searchable = null;
+
+    /** @var list<string> | null */
+    protected ?array $individuallySearchable = null;
+
+    protected bool | Closure | null $shouldSplitSearchTerms = null;
+
+    protected ?Closure $searchUsing = null;
+
+    /** @var list<string> | null */
     protected ?array $sorts = null;
 
     /** @var array<string, Closure | null> */
@@ -133,6 +143,87 @@ class RecordList
     public function getSortQueries(): array
     {
         return $this->sortQueries + ($this->defaults?->getSortQueries() ?? []);
+    }
+
+    /** @param list<string> | null $attributes */
+    public function searchable(?array $attributes): static
+    {
+        $this->searchable = $attributes;
+
+        return $this;
+    }
+
+    /** @return list<string> | null */
+    public function getSearchableAttributes(): ?array
+    {
+        return $this->searchable ?? $this->defaults?->getSearchableAttributes();
+    }
+
+    /** @param list<string> | null $attributes */
+    public function individuallySearchable(?array $attributes): static
+    {
+        $this->individuallySearchable = $attributes;
+
+        return $this;
+    }
+
+    /** @return list<string> */
+    public function getIndividuallySearchableAttributes(): array
+    {
+        return $this->individuallySearchable ?? $this->defaults?->getIndividuallySearchableAttributes() ?? [];
+    }
+
+    public function splitSearchTerms(bool | Closure $condition = true): static
+    {
+        $this->shouldSplitSearchTerms = $condition;
+
+        return $this;
+    }
+
+    public function shouldSplitSearchTerms(): bool
+    {
+        return $this->shouldSplitSearchTerms instanceof Closure
+            ? $this->evaluate($this->shouldSplitSearchTerms) === true
+            : ($this->shouldSplitSearchTerms ?? $this->defaults?->shouldSplitSearchTerms() ?? true);
+    }
+
+    public function searchUsing(?Closure $searchUsing): static
+    {
+        $this->searchUsing = $searchUsing;
+
+        return $this;
+    }
+
+    protected function getSearchUsing(): ?Closure
+    {
+        return $this->searchUsing ?? $this->defaults?->getSearchUsing();
+    }
+
+    /** @param array<string, Attribute> $attributes */
+    private function resolveSearch(array $attributes): ListSearch
+    {
+        $available = array_filter($attributes, static fn (Attribute $attribute): bool => ! str_contains($attribute->getName(), '.'));
+        $source = $this->isNarrowed ? $this->defaults : $this;
+        $names = $source?->getSearchableAttributes();
+        $individual = $this->getIndividuallySearchableAttributes();
+        $using = $this->getSearchUsing();
+
+        $global = $names === null
+            ? array_keys(array_filter($available, static fn (Attribute $attribute): bool => $attribute->isSearchable()))
+            : array_intersect($names, array_keys($available));
+
+        if ($this->isNarrowed && $source !== null) {
+            $global = array_intersect($global, $this->searchable ?? $global);
+            $individual = array_intersect($individual, $source->getIndividuallySearchableAttributes());
+        }
+
+        $targets = [];
+
+        foreach (array_intersect($individual, array_keys($available)) as $name) {
+            $targets[$name] = [$name];
+        }
+
+        return new ListSearch(array_values($global), $targets, $global !== [], $this->shouldSplitSearchTerms(), using: $using === null ? null : fn (Builder $query, string $search) => $this->evaluate($using, ['query' => $query, 'search' => $search]));
     }
 
     /** @param list<string> | null $sorts */
@@ -498,6 +589,7 @@ class RecordList
      * @param  array<string, mixed> | ListFilters  $filters
      * @param  list<string> | null  $only
      * @param  array<string, true>  $declared
+     * @param  array<string, string>  $columnSearches
      *
      * @internal
      */
@@ -516,6 +608,8 @@ class RecordList
         ?Model $model = null,
         bool $fromApi = false,
         array $declared = [],
+        ?string $search = null,
+        array $columnSearches = [],
     ): ListSelection {
         $options = $this->validatePageOptions($this->getPaginationPageOptions());
         $perPage = $this->resolvePageSize($options, $perPage);
@@ -699,6 +793,10 @@ class RecordList
         if (($query = $queries[$sort] ?? null) !== null) {
             $column = $columns[$sort] ?? null;
             $selection->sortQuery = is_array($query) ? $query : fn (Builder $builder) => $this->evaluate($query, ['query' => $builder, 'direction' => $direction, 'column' => $column, 'table' => $table]);
+        }
+
+        if (($search !== null) || $columnSearches || ($describe && $fromApi)) {
+            $selection->search = $this->resolveSearch($attributes)->resolve($search, $columnSearches, $fromApi ? 'searchTerm' : 'search');
         }
 
         return $selection;

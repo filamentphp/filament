@@ -97,9 +97,11 @@ impl ColumnManager {
             };
             let sortable = list.sortable.contains(name);
             if visible {
-                manager
-                    .columns
-                    .push(json!({"name": name, "label": label, "sortable": sortable}));
+                let mut column = json!({"name": name, "label": label, "sortable": sortable});
+                if list.search.individual.contains_key(name) {
+                    column["individuallySearchable"] = true.into();
+                }
+                manager.columns.push(column);
                 manager.visible.push(index);
                 manager.has_visible_editable_columns |= cell.is_editable();
             } else if sortable && arguments.sort.as_deref() == Some(name) {

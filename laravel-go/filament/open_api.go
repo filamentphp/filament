@@ -454,12 +454,13 @@ func openAPIParameters(ctx context.Context, path, slug string, names, sorts []st
 		}
 		query("filter["+filter.Name()+"]", schema)
 	}
-	searchable, err := selection.searchableAttributes(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if len(searchable) > 0 {
+	if selection.search.enabled {
 		query("searchTerm", map[string]any{"type": "string", "maxLength": maxSearchTermLength})
+	}
+	for _, name := range slices.Sorted(maps.Keys(selection.search.individual)) {
+		if isJSONAPIMember(name) {
+			query("columnSearches["+name+"]", map[string]any{"type": "string", "maxLength": maxSearchTermLength})
+		}
 	}
 	if len(sorts) > 0 {
 		schema := map[string]any{"type": "string", "enum": sorts}

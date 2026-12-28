@@ -6808,6 +6808,9 @@
                                     },
                                     "sortable": {
                                         "type": "boolean"
+                                    },
+                                    "individuallySearchable": {
+                                        "type": "boolean"
                                     }
                                 },
                                 "required": [
@@ -6816,6 +6819,27 @@
                                     "sortable"
                                 ],
                                 "additionalProperties": false
+                            }
+                        },
+                        "searchable": {
+                            "type": "boolean"
+                        },
+                        "searchPlaceholder": {
+                            "type": "string"
+                        },
+                        "searchDebounce": {
+                            "type": "integer"
+                        },
+                        "searchOnBlur": {
+                            "type": "boolean"
+                        },
+                        "search": {
+                            "type": "string"
+                        },
+                        "columnSearches": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
                             }
                         },
                         "records": {
@@ -7162,6 +7186,9 @@
                                     },
                                     "sortable": {
                                         "type": "boolean"
+                                    },
+                                    "individuallySearchable": {
+                                        "type": "boolean"
                                     }
                                 },
                                 "required": [
@@ -7170,6 +7197,27 @@
                                     "sortable"
                                 ],
                                 "additionalProperties": false
+                            }
+                        },
+                        "searchable": {
+                            "type": "boolean"
+                        },
+                        "searchPlaceholder": {
+                            "type": "string"
+                        },
+                        "searchDebounce": {
+                            "type": "integer"
+                        },
+                        "searchOnBlur": {
+                            "type": "boolean"
+                        },
+                        "search": {
+                            "type": "string"
+                        },
+                        "columnSearches": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
                             }
                         },
                         "records": {
@@ -7516,6 +7564,9 @@
                                     },
                                     "sortable": {
                                         "type": "boolean"
+                                    },
+                                    "individuallySearchable": {
+                                        "type": "boolean"
                                     }
                                 },
                                 "required": [
@@ -7524,6 +7575,27 @@
                                     "sortable"
                                 ],
                                 "additionalProperties": false
+                            }
+                        },
+                        "searchable": {
+                            "type": "boolean"
+                        },
+                        "searchPlaceholder": {
+                            "type": "string"
+                        },
+                        "searchDebounce": {
+                            "type": "integer"
+                        },
+                        "searchOnBlur": {
+                            "type": "boolean"
+                        },
+                        "search": {
+                            "type": "string"
+                        },
+                        "columnSearches": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
                             }
                         },
                         "records": {
@@ -11319,6 +11391,15 @@
                         "$ref": "#/definitions/FormValue"
                     },
                     "description": "A filter's value, or its form's fields, as a table sends them."
+                },
+                "search": {
+                    "type": "string"
+                },
+                "columnSearches": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
                 },
                 "sort": {
                     "type": "string"

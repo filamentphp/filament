@@ -20,6 +20,7 @@ mod reads;
 mod record_list;
 #[cfg(feature = "database")]
 mod record_selection;
+pub(crate) mod search;
 
 use std::fmt;
 #[cfg(feature = "database")]
@@ -99,7 +100,7 @@ pub(crate) use record_list::{ListLayers, ResolvedList, Sort};
 pub(crate) use record_list::{ListQuery, ListSource};
 #[cfg(feature = "database")]
 pub(crate) use record_selection::{
-    Destinations, FilterValues, Selectable, Targets, selection_limit,
+    Destinations, Selectable, SelectionValues, Targets, selection_limit,
 };
 #[cfg(feature = "database")]
 pub use record_selection::{RecordSelection, SelectRecords};

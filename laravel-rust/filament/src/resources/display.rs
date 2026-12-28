@@ -23,7 +23,7 @@ use crate::persistence::model::{ColumnBinding, RelationshipSubject};
 use crate::props::Prop;
 use crate::schemas::Inner;
 use crate::subject::Instance;
-use crate::tables::{Cell, ResolveAccess};
+use crate::tables::{Cell, ResolveAccess, Table};
 use crate::tree::{Tree, lock};
 use crate::{Context, Subject};
 
@@ -363,11 +363,12 @@ pub(crate) struct DisplayPlan<'a, M: Model> {
     pub(super) declared: BTreeSet<&'static str>,
     pub(crate) visible: BTreeSet<&'static str>,
     pub(super) projected: Option<BTreeSet<&'static str>>,
+    pub(super) searchable: BTreeSet<&'static str>,
     pub(crate) inputs: BTreeMap<&'static str, Vec<AttributeName>>,
     pub(super) private: Vec<SelectedField<M>>,
     relationships: Relationships<M>,
     paths: Vec<(&'static str, &'static str, &'static str)>,
-    /// The definitions of related paths, checked against the root record.
+    /// Check search targets without a record and related paths against the root record.
     cases: BTreeMap<&'static str, Arc<crate::Attribute>>,
     aggregates: Vec<(&'static str, &'a Aggregate)>,
 }
@@ -470,18 +471,19 @@ impl<'a, M: Model + Serialize> DisplayPlan<'a, M> {
         Ok(records)
     }
 
-    pub(crate) fn new<A>(
+    pub(crate) async fn new<A>(
         context: &'a Context,
         registered: Option<&DisplaySource<'_, M, A>>,
         access: &A,
+        table: &Table<A>,
         layers: &ListLayers<'_, A>,
-        cells: &[&'a Cell],
     ) -> laravel::Result<Self> {
         let mut plan = Self {
             context,
             declared: BTreeSet::new(),
             visible: BTreeSet::new(),
             projected: None,
+            searchable: BTreeSet::new(),
             inputs: BTreeMap::new(),
             private: Vec::new(),
             relationships: Relationships(BTreeMap::new()),
@@ -490,14 +492,36 @@ impl<'a, M: Model + Serialize> DisplayPlan<'a, M> {
             aggregates: Vec::new(),
         };
         let mut requested = BTreeMap::new();
-        for cell in cells {
+        for column in &table.columns {
+            let cell = &column.cell;
             cell.name.resolve::<M>()?;
             if cell.bound() && layers.allows(cell.name.name, false) {
                 requested.insert(cell.name.name, cell.name);
+                plan.visible.insert(cell.name.name);
             }
         }
-        for field in plan.readable(registered, access, requested, &BTreeMap::new())? {
-            plan.visible.insert(field.name);
+        for field in table.search_columns() {
+            let name = field.resolve::<M>()?;
+            if !name.contains('.') && !table.has_aggregate(name) && layers.allows(name, true) {
+                requested.entry(field.name).or_insert(field);
+                plan.searchable.insert(field.name);
+            }
+        }
+        let allowed: BTreeSet<_> = plan
+            .readable(registered, access, requested, &BTreeMap::new())?
+            .into_iter()
+            .map(|field| field.name)
+            .collect();
+        plan.visible.retain(|name| allowed.contains(name));
+        plan.searchable.retain(|name| allowed.contains(name));
+        for (name, case) in &plan.cases {
+            if !case
+                .view_authorization_response(None::<&M>)
+                .await?
+                .allowed()
+            {
+                plan.searchable.remove(name);
+            }
         }
         Ok(plan)
     }
@@ -517,30 +541,26 @@ impl<'a, M: Model + Serialize> DisplayPlan<'a, M> {
         if let Some(table) = resource.and_then(|resource| resource.readable_attributes().1) {
             requested.retain(|name, _| aggregates.contains_key(name) || !table.has_aggregate(name));
         }
-        let names: Vec<_> = requested.into_values().collect();
-        let names = if let Some(attributes) =
-            resource.and_then(|resource| resource.attributes.as_ref())
-        {
-            let mut readable = Vec::new();
-            self.declared =
-                Attributes::readable::<M>(Some(attributes), access, Some(&names), |attribute| {
-                    let field = attribute.field;
-                    if let Some(case) = &attribute.case
-                        && field.name.contains('.')
-                    {
-                        self.cases.insert(field.name, Arc::clone(case));
-                    }
-                    readable.push(field);
-                    Ok(())
-                })?;
-            readable
-        } else {
-            names
+        let requested = requested.into_values().collect::<Vec<_>>();
+        let Some(attributes) = resource.and_then(|resource| resource.attributes.as_ref()) else {
+            return Ok(requested);
         };
+        let mut names = Vec::new();
+        self.declared =
+            Attributes::readable::<M>(Some(attributes), access, Some(&requested), |attribute| {
+                let field = attribute.field;
+                names.push(field);
+                if let Some(case) = &attribute.case
+                    && (field.name.contains('.') || self.searchable.contains(field.name))
+                {
+                    self.cases.insert(field.name, Arc::clone(case));
+                }
+                Ok(())
+            })?;
         Ok(names)
     }
 
-    // Filter and sort validation uses all authorized bindings. Resolve extra inputs only
+    // Filters, sorts and searches use all authorized bindings. Resolve extra inputs only
     // after the manager has selected the columns that will actually render.
     pub(crate) async fn project_columns<A>(
         &mut self,
@@ -634,6 +654,7 @@ impl<'a, M: Model + Serialize> DisplayPlan<'a, M> {
             declared: BTreeSet::new(),
             visible,
             projected: None,
+            searchable: BTreeSet::new(),
             inputs: BTreeMap::new(),
             private: Vec::new(),
             relationships,
@@ -664,7 +685,25 @@ impl<'a, M: Model + Serialize> DisplayPlan<'a, M> {
         Ok(plan)
     }
 
-    pub(crate) fn apply(&self, mut query: Builder<M>) -> laravel::Result<Builder<M>> {
+    pub(super) fn select_fields(
+        &self,
+        attributes: &mut Vec<SelectedField<M>>,
+        required: &[&'static str],
+    ) -> laravel::Result<BTreeSet<&'static str>> {
+        // Check serialization of extra targets without exposing them to cells or record URLs.
+        let mut search_only = BTreeSet::new();
+        for &name in required {
+            if self.searchable.contains(name)
+                && !attributes.iter().any(|field| field.column.field == name)
+            {
+                attributes.push(SelectedField::new(name.into())?);
+                search_only.insert(name);
+            }
+        }
+        Ok(search_only)
+    }
+
+    pub(crate) fn apply_aggregates(&self, mut query: Builder<M>) -> laravel::Result<Builder<M>> {
         let mut summaries = BTreeSet::new();
         for (_, aggregate) in &self.aggregates {
             let with = aggregate

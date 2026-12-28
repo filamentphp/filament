@@ -368,6 +368,27 @@ func TestCheckboxColumnsRemoveRecordsThatLeaveTheSelectedTabAndRejectStaleKeys(t
 	client.PostJSON("/admin/projects", request).AssertNotFound()
 }
 
+func TestCheckboxColumnsRecheckAppliedSearchesBeforeAndAfterSaving(t *testing.T) {
+	active := tables.NewCheckboxColumn("active").SearchableQuery[project](func(_ context.Context, query *model.Builder[project], search string) *model.Builder[project] {
+		return query.WhereEq("active", search == "active")
+	}).SearchableIsIndividual(true).SearchableIsGlobal(false)
+	client := newPage(t, tables.NewTable().Query[project](model.Query[project]()).Columns(tables.NewTextColumn("name").Searchable(true), active))
+	if err := db.Table("projects").Insert(client.Context(), inactiveProject(7, "Travel"), inactiveProject(8, "Rent")); err != nil {
+		t.Fatal(err)
+	}
+	save := func(key string) map[string]any {
+		return call("table", "updateTableColumnState", map[string]any{
+			"key": key, "column": "active", "input": true,
+			"search": "Travel", "columnSearches": map[string]string{"active": "inactive"},
+		}, nil)
+	}
+	client.PostJSON(methodsURL, save("8")).AssertNotFound()
+	client.PostJSON(methodsURL, save("7")).AssertOK().AssertJSONPath("result", map[string]any{"record": nil})
+	client.PostJSON(methodsURL, save("7")).AssertNotFound()
+	client.AssertDatabaseHas("projects", db.Values{"id": 7, "active": true})
+	client.AssertDatabaseHas("projects", db.Values{"id": 8, "active": false})
+}
+
 func TestCheckboxColumnsValidateAndSaveOnlyRecordsStillInTheStandaloneQuery(t *testing.T) {
 	client := newPage(t, tables.NewTable().Query[project](model.Query[project]().WhereEq("active", false)).
 		Columns(tables.NewCheckboxColumn("active")))

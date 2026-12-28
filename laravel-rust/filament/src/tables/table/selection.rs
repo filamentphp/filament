@@ -9,14 +9,14 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-use super::{Arguments, Caller, ColumnManager, Display, SelectedRecords, Table};
+use super::{Arguments, Caller, ColumnManager, SelectedRecords, Table};
 use crate::Context;
 use crate::actions::ActionGroupItem;
 use crate::panel::tenancy::Verified;
 use crate::props::Prop;
 use crate::resources::{
-    AttributeName, Destinations, DisplayPlan, FilterValues, ListLayers, ListQuery, ListSource,
-    Paginate, Record, RecordPage, RecordSelection, ResolvedList, Resource, Selectable, Targets,
+    AttributeName, Destinations, DisplayPlan, ListLayers, ListQuery, ListSource, Paginate, Record,
+    RecordPage, RecordSelection, ResolvedList, Resource, Selectable, SelectionValues, Targets,
     invalid_selection, selection_limit,
 };
 use crate::schemas::Component;
@@ -64,13 +64,26 @@ impl TableRequest {
         let context = &self.context;
         resource.authorize_view_any(access).await?;
         let mut input = self.input.clone();
-        input.retain(|name, _| matches!(name.as_str(), "tab" | "sort" | "direction" | "filters" | "columnState"));
+        input.retain(|name, _| {
+            matches!(
+                name.as_str(),
+                "tab"
+                    | "sort"
+                    | "direction"
+                    | "filters"
+                    | "search"
+                    | "columnSearches"
+                    | "columnState"
+            )
+        });
         if selected
             && !table.selection.clear.resolve(context).await?
             && !table.selection.page_only.resolve(context).await?
         {
-            // A retained selection can span several different filter values.
+            // A retained selection can span several different filters and searches.
             input.insert("filters".to_owned(), json!({}));
+            input.remove("search");
+            input.remove("columnSearches");
         }
         let mut arguments: Arguments =
             serde_json::from_value(Value::Object(input)).map_err(|_| laravel::abort(422))?;
@@ -85,13 +98,8 @@ impl TableRequest {
         } else {
             table.named.as_deref()
         };
-        let plan = DisplayPlan::new(
-            context,
-            Some(&display),
-            access,
-            &table.layers(named),
-            &Display::new(table).cells,
-        )?;
+        let layers = table.layers(named);
+        let plan = DisplayPlan::new(context, Some(&display), access, table, &layers).await?;
         let source = ListSource::Query {
             table,
             query: Box::new(source),
@@ -112,6 +120,15 @@ impl TableRequest {
             "filters".to_owned(),
             Value::Object(query.list.applied.clone()),
         );
+        if let Some(search) = &query.list.search.search {
+            state.insert("search".to_owned(), search.clone().into());
+        }
+        if !query.list.search.column_searches.is_empty() {
+            state.insert(
+                "columnSearches".to_owned(),
+                json!(query.list.search.column_searches),
+            );
+        }
         state.insert(
             "list".to_owned(),
             json!(tab.map_or(list.as_deref(), |(_, list)| list)),
@@ -120,13 +137,17 @@ impl TableRequest {
             state.insert("tab".to_owned(), key.into());
         }
         let manager = ColumnManager::resolve(context, table, &query.list, &arguments).await?;
-        let visible = manager.visible.iter().map(|&index| table.columns[index].cell.name.name).collect();
+        let visible = manager
+            .visible
+            .iter()
+            .map(|&index| table.columns[index].cell.name.name)
+            .collect();
         // A server default need not be a sort the user can request.
         if let Some(sort) = arguments.sort {
             state.insert("sort".to_owned(), sort.into());
             state.insert("direction".to_owned(), arguments.direction.into());
         }
-        Ok((query, state, visible, table.layers(named), only))
+        Ok((query, state, visible, layers, only))
     }
 
     pub(crate) async fn selectable<M: Model + Serialize, A: Authenticatable>(
@@ -147,6 +168,7 @@ impl TableRequest {
         resource: &Resource<M, A>,
         access: &A,
         filters: &[(AttributeName<String>, Value)],
+        values: &SelectionValues,
     ) -> laravel::Result<ListQuery<M, A>> {
         resource.authorize_view_any(access).await?;
         let table = self.table.downcast_ref::<Table<A>>().or_abort(404)?;
@@ -169,9 +191,10 @@ impl TableRequest {
             &self.context,
             Some(&display),
             access,
+            table,
             &table.layers(named),
-            &Display::new(table).cells,
-        )?;
+        )
+        .await?;
         let source = ListSource::Query {
             table,
             query: Box::new(source),
@@ -183,6 +206,12 @@ impl TableRequest {
             .with_mode(mode);
         for (name, value) in filters {
             read = read.filter(name.clone(), value.clone());
+        }
+        if let Some(term) = &values.search {
+            read = read.search(term);
+        }
+        for (name, term) in &values.column_searches {
+            read = read.column_search(name, term);
         }
         read.prepare(Some(&plan)).await
     }
@@ -281,7 +310,7 @@ impl<A> Table<A> {
         self
     }
 
-    /// Clears the selection when applied filters change, by default.
+    /// Clears the selection when applied filters or searches change, by default.
     ///
     /// # Panics
     /// Panics for a form expression. Use a fixed flag or a context callback.
@@ -339,7 +368,7 @@ impl<A> Table<A> {
                 cursor: arguments.cursor.clone(),
                 size: page.per_page(),
             },
-            filters: query.list.selection_values(),
+            values: query.list.selection_values(),
         })
     }
 
@@ -391,7 +420,7 @@ impl<A> Table<A> {
             .map(|row| (available.keys.contains_key(&row.key.to_string()), false))
             .collect();
         if all {
-            snapshot = Some(scope.capture(available, true));
+            snapshot = Some(scope.capture(available, true, &query.list));
         } else if updates {
             if scope.maximum == Some(1) && changes.select.is_some() {
                 snapshot = None;
@@ -403,9 +432,10 @@ impl<A> Table<A> {
                         keys: BTreeMap::new(),
                     },
                     false,
+                    &query.list,
                 )
             });
-            snapshot.change(changes, available, &scope)?;
+            snapshot.change(changes, available)?;
         }
         let mut summary = None;
         if let Some(mut snapshot) = snapshot {
@@ -492,7 +522,7 @@ impl<A: Authenticatable> Table<A> {
             Arc::clone(request),
             &query.list,
             snapshot.destinations,
-            // Keeping the original keys drops only the displayed filters after they are
+            // Keeping the original keys drops only the displayed filters and searches after they are
             // checked, never a resource, list or tenant restriction.
             !(scope.clear || scope.page_only),
             snapshot.targets,
@@ -535,7 +565,7 @@ struct SelectionScope {
     page_only: bool,
     clear: bool,
     position: Position,
-    filters: FilterValues,
+    values: SelectionValues,
 }
 
 impl SelectionScope {
@@ -543,19 +573,12 @@ impl SelectionScope {
         format!("filament:table-selection:{}:{token}", self.binding)
     }
 
-    fn destinations(&self) -> impl Iterator<Item = (&String, &Option<String>)> {
-        self.filters
-            .iter()
-            .map(|(name, (attribute, _))| (name, attribute))
-    }
-
-    fn capture<K>(&self, targets: Targets<K>, all: bool) -> Snapshot<K> {
+    fn capture<K, A>(&self, targets: Targets<K>, all: bool, list: &ResolvedList<A>) -> Snapshot<K> {
+        let mut destinations = Destinations::default();
+        destinations.include(list, &self.values);
         Snapshot {
-            filters: self.filters.clone(),
-            destinations: self
-                .destinations()
-                .map(|(name, attribute)| (name.clone(), attribute.clone()))
-                .collect(),
+            values: self.values.clone(),
+            destinations,
             position: self.position.clone(),
             targets,
             all,
@@ -588,20 +611,22 @@ impl SelectionScope {
         if self.page_only && (snapshot.all || self.position != snapshot.position) {
             return Ok(None);
         }
-        // Keeping keys across user edits does not allow a filter to change its destination,
-        // even after the user removes it.
+        // Keeping keys across user edits never restores access to a revoked search or filter.
         if !list.keeps_destinations(&snapshot.destinations) {
             return Ok(None);
         }
-        if snapshot.filters != self.filters {
+        if snapshot.values != self.values {
             if self.clear {
                 return Ok(None);
             }
-            // The original keys no longer represent all matches of the displayed filters.
+            // The original keys no longer represent all matches of the displayed inputs.
+            snapshot.values.clone_from(&self.values);
+            snapshot.destinations.include(list, &self.values);
             snapshot.all = false;
             snapshot.excluded.clear();
+        } else {
+            snapshot.token = Some(token.to_owned());
         }
-        snapshot.token = Some(token.to_owned());
         Ok(Some(snapshot))
     }
 
@@ -632,8 +657,8 @@ impl SelectionScope {
 
 #[derive(Serialize, Deserialize)]
 struct Snapshot<K> {
-    filters: FilterValues,
-    // The attribute each filter compared when the keys under it were captured or added.
+    values: SelectionValues,
+    // The targets each filter and search compared when keys were captured or added.
     destinations: Destinations,
     position: Position,
     targets: Targets<K>,
@@ -644,20 +669,11 @@ struct Snapshot<K> {
 }
 
 impl<K> Snapshot<K> {
-    fn change(
-        &mut self,
-        changes: &Changes,
-        mut available: Targets<K>,
-        scope: &SelectionScope,
-    ) -> laravel::Result<()> {
+    fn change(&mut self, changes: &Changes, mut available: Targets<K>) -> laravel::Result<()> {
         self.token = None;
         if let Some(keys) = &changes.select {
             if available.connection != self.targets.connection {
                 return Err(invalid_selection("selection"));
-            }
-            // Keys added after a retained filter edit also depend on the filters active now.
-            for (name, attribute) in scope.destinations() {
-                self.destinations.insert(name.clone(), attribute.clone());
             }
             for key in keys.iter().collect::<BTreeSet<_>>() {
                 let target = available

@@ -277,7 +277,7 @@ Table::make()
 
 ### Keeping selected records when filtering
 
-Applying different filters clears the selection by default. To keep the same records, including those outside the new results, use `deselectAllRecordsWhenFiltered(false)`:
+Changing the filters, general search or an individual column search clears the selection by default. To keep the same records, including those outside the new results, use `deselectAllRecordsWhenFiltered(false)`:
 
 ```php
 use Filament\Tables\Table;

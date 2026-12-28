@@ -434,6 +434,8 @@ export function ProjectBrowser({
 }
 ```
 
+For a table bound to a searchable list, set `searchable: true` and `searchPlaceholder: 'Search projects'` in its props. Set `individuallySearchable: true` on each column with its own search. Use `searchDebounce` in milliseconds or `searchOnBlur: true` to control when the table sends `search` and `columnSearches` to the data source.
+
 Place selects in a `form` and give them their absolute key, such as `assignment.project` inside the form keyed `assignment`. A `table` shows each value as text. Use `readData()` for any other read, such as one record for an infolist. It throws a `MethodError` with the status when the source rejects the request:
 
 ```tsx
