@@ -40,6 +40,7 @@ class Refund
 {
     public ?RuntimeException $exception = null;
 
+    /** @param array<string, mixed> $data */
     public function __invoke(Order $record, array $data, string $receiptId): Order
     {
         $record->increment('refunded', $data['amount']);

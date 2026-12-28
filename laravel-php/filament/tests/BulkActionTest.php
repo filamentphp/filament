@@ -48,6 +48,7 @@ class Project extends Model
 
 class ArchiveProject
 {
+    /** @param array<string, mixed> $data */
     public function __invoke(Project $project, array $data): void
     {
         if ($project->id === 4) {

@@ -80,11 +80,16 @@ beforeEach(function (): void {
         ->actions([EditAction::make()]);
 });
 
+/** @return array<string, mixed> */
 function openProject(): array
 {
     return ['component' => 'edit', 'method' => 'prepareSurface', 'arguments' => ['surface' => 'modal']];
 }
 
+/**
+ * @param  array<string, mixed>  $extra
+ * @return array<string, mixed>
+ */
 function saveProject(string $baseline, string $name, array $extra = []): array
 {
     return [

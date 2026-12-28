@@ -196,16 +196,22 @@ function registerPersistenceForm(Form $form): void
     Panel::make('admin')->pages([Page::make('persistence')->content([$form])])->register();
 }
 
+/** @return array<string, mixed> */
 function loadPersistenceForm(): array
 {
     return test()->get('/admin/persistence', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.props');
 }
 
+/**
+ * @param  array<string, mixed>  $form
+ * @return array<string, mixed>
+ */
 function persistenceEdit(array $form): array
 {
     return ['component' => 'form', 'method' => 'submit', 'editBaseline' => $form['editBaseline']];
 }
 
+/** @return array<string, mixed> */
 function preparePersistenceEditor(): array
 {
     return test()->postJson('/admin/persistence', [

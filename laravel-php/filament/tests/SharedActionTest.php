@@ -96,6 +96,7 @@ class ResolvePanelUser
 
 class RenameProject
 {
+    /** @param array<string, mixed> $data */
     public function __invoke(Project $project, array $data, Factory $validator, User $user): Project
     {
         if (! $user->editor) {
@@ -120,6 +121,10 @@ class RenameProject
 
 class EchoInput
 {
+    /**
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
     public function __invoke(Project $record, array $data): array
     {
         return $data;
@@ -144,6 +149,7 @@ class ArchiveProject
 
 class SyncCatalogue
 {
+    /** @param array<string, mixed> $data */
     public function __invoke(array $data, User $user): int
     {
         return $user->organization + ($data['offset'] ?? 0);
@@ -152,6 +158,7 @@ class SyncCatalogue
 
 class CompareMembers
 {
+    /** @return list<mixed> */
     public function __invoke(Member $record, Organization $organization, Member $user): array
     {
         return [$record->getKey(), $organization->getKey(), $user->getKey()];

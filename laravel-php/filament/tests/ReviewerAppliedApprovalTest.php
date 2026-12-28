@@ -62,6 +62,7 @@ class RestorableProduct extends Product
 
 class CorrectProduct
 {
+    /** @param array<string, mixed> $data */
     public function __invoke(Product $product, array $data, Member $user, Action $action): void
     {
         abort_unless($user->role === 'manager', 403);
@@ -167,6 +168,7 @@ beforeEach(function (): void {
     ]);
 });
 
+/** @param ?array<string, mixed> $state */
 function requestCorrection(object $test, ?array $state = null): string
 {
     $test->actingAs($test->support);
@@ -178,6 +180,7 @@ function requestCorrection(object $test, ?array $state = null): string
     return ($test->entries)()[0]['id'];
 }
 
+/** @return array<string, mixed> */
 function reviewForm(object $test, string $id): array
 {
     return ($test->review)($id)->assertOk()->json('result.schema.0.props');
