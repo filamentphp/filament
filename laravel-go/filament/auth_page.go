@@ -117,17 +117,19 @@ func (p *Panel) newAuthPage(brand, path, title string, body Component) AuthPage 
 }
 
 func (p *Panel) newAuthFormPage(brand, path, title string, fields ...Component) AuthFormPage {
-	prefix := "filament-panels::auth/pages/" + map[string]string{
-		"login": "login", "register": "register", "profile": "edit-profile",
-		requestPath: "password-reset/request-password-reset", resetPath: "password-reset/reset-password",
-	}[path]
+	form := NewForm("form").SubmitDirectly(true).Schema(fields)
+	account := p.newAuthPage(brand, path, title, form)
+	page := AuthFormPage{AuthPage: account, Form: form}
+	prefix, _, found := strings.Cut(title, ".")
+	if !found {
+		return page
+	}
+
 	for _, component := range fields {
 		if field, ok := component.(Field); ok {
 			field.base().label = NewProp[string](translated(prefix + ".form." + field.base().name + ".label"))
 		}
 	}
-	form := NewForm("form").SubmitDirectly(true).Schema(fields)
-	account := p.newAuthPage(brand, path, title, form)
 	action := map[string]string{"login": "authenticate", "register": "register", "profile": "save", requestPath: "request", resetPath: "reset"}[path]
 	form.SubmitActionLabel(func(ctx *Context) (string, error) {
 		if (path == "login" || path == "register") && account.page.title != "" {
@@ -137,7 +139,7 @@ func (p *Panel) newAuthFormPage(brand, path, title string, fields ...Component) 
 		return localization.Get(ctx, prefix+".form.actions."+action+".label"), nil
 	})
 
-	return AuthFormPage{AuthPage: account, Form: form}
+	return page
 }
 
 func (a *PanelLogin[U]) loginAction() *Action {
