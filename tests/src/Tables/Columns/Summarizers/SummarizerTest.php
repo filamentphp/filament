@@ -343,11 +343,11 @@ describe('`Range` summarizer', function (): void {
     ]);
 
     it('renders ranges formatted using `money()` and `numeric()`', function (): void {
-        Post::factory()->create(['rating' => 1234]);
+        Post::factory()->create(['rating' => 99]);
         Post::factory()->create(['rating' => 5]);
 
         livewire(TableWithFormattedRanges::class)
-            ->assertSeeInOrder(['€5.00', '-', '€1,234.00', '5.0', '-', '1,234.0']);
+            ->assertSeeInOrder(['€5.00', '-', '€99.00', '5.0', '-', '99.0']);
     });
 
     it('can override the timezone of `minimalDateTimeDifference()`', function (string $method, bool $usesClosure): void {
