@@ -292,38 +292,40 @@ func TestPaginationModesTablesEchoOnlySuppliedCursorsAndRecoverEmptyPagesWithout
 
 func TestPaginationModesTablesKeepAppliedSearchesWhenPagingAndOpeningRecords(t *testing.T) {
 	for _, mode := range []filament.PaginationMode{filament.PaginationModeSimple, filament.PaginationModeCursor} {
-		table := tables.NewTable().Query[project](model.Query[project]()).
-			Columns(tables.NewTextColumn("name").Searchable(true), tables.NewTextColumn("status").SearchableIsIndividual(true).SearchableIsGlobal(false)).
-			Paginated(1).PaginationMode(mode).RecordURL("/projects")
-		client := newPage(t, table)
-		for _, row := range []project{
-			{ID: 1, Name: "Ash", Status: "open"},
-			{ID: 2, Name: "Oak", Status: "closed"},
-			{ID: 3, Name: "Oak", Status: "open"},
-			{ID: 4, Name: "Olive", Status: "open"},
-		} {
-			if err := model.Create(client.Context(), &row); err != nil {
-				t.Fatal(err)
+		t.Run(string(mode), func(t *testing.T) {
+			table := tables.NewTable().Query[project](model.Query[project]()).
+				Columns(tables.NewTextColumn("name").Searchable(true), tables.NewTextColumn("status").SearchableIsIndividual(true).SearchableIsGlobal(false)).
+				Paginated(1).PaginationMode(mode).RecordURL("/projects")
+			client := newPage(t, table)
+			for _, row := range []project{
+				{ID: 1, Name: "Ash", Status: "open"},
+				{ID: 2, Name: "Oak", Status: "closed"},
+				{ID: 3, Name: "Oak", Status: "open"},
+				{ID: 4, Name: "Olive", Status: "open"},
+			} {
+				if err := model.Create(client.Context(), &row); err != nil {
+					t.Fatal(err)
+				}
 			}
-		}
-		arguments := map[string]any{"search": " O ", "columnSearches": map[string]string{"status": " pen "}}
-		first := client.PostJSON(methodsURL, call("table", "getRecords", arguments, nil)).AssertOK().
-			AssertJSONPath("result.records.0.key", "3").JSON[map[string]any]()["result"].(map[string]any)
-		arguments = map[string]any{"search": first["search"], "columnSearches": first["columnSearches"]}
-		if mode == filament.PaginationModeCursor {
-			arguments["cursor"] = first["nextCursor"]
-		} else {
-			arguments["page"] = 2
-		}
-		client.PostJSON(methodsURL, call("table", "getRecords", arguments, nil)).AssertOK().
-			AssertJSONCount("result.records", 1).AssertJSONPath("result.records.0.key", "4").
-			AssertJSONPath("result.search", "O").AssertJSONPath("result.columnSearches.status", "pen")
-		arguments["key"] = "4"
-		client.PostJSON(methodsURL, call("table", "openRecord", arguments, nil)).AssertOK().AssertJSONPath("result", "/projects")
-		if mode == filament.PaginationModeCursor {
-			arguments["columnSearches"] = map[string]string{"status": "open"}
-			client.PostJSON(methodsURL, call("table", "openRecord", arguments, nil)).AssertUnprocessable().AssertInvalid("arguments.cursor")
-		}
+			arguments := map[string]any{"search": " O ", "columnSearches": map[string]string{"status": " pen "}}
+			first := client.PostJSON(methodsURL, call("table", "getRecords", arguments, nil)).AssertOK().
+				AssertJSONPath("result.records.0.key", "3").JSON[map[string]any]()["result"].(map[string]any)
+			arguments = map[string]any{"search": first["search"], "columnSearches": first["columnSearches"]}
+			if mode == filament.PaginationModeCursor {
+				arguments["cursor"] = first["nextCursor"]
+			} else {
+				arguments["page"] = 2
+			}
+			client.PostJSON(methodsURL, call("table", "getRecords", arguments, nil)).AssertOK().
+				AssertJSONCount("result.records", 1).AssertJSONPath("result.records.0.key", "4").
+				AssertJSONPath("result.search", "O").AssertJSONPath("result.columnSearches.status", "pen")
+			arguments["key"] = "4"
+			client.PostJSON(methodsURL, call("table", "openRecord", arguments, nil)).AssertOK().AssertJSONPath("result", "/projects")
+			if mode == filament.PaginationModeCursor {
+				arguments["columnSearches"] = map[string]string{"status": "open"}
+				client.PostJSON(methodsURL, call("table", "openRecord", arguments, nil)).AssertUnprocessable().AssertInvalid("arguments.cursor")
+			}
+		})
 	}
 }
 
