@@ -7,7 +7,6 @@ use Filament\Support\Services\RelationshipOrderer;
 use Illuminate\Contracts\Database\Query\Expression;
 use Illuminate\Database\Connection;
 use Illuminate\Database\Eloquent\Builder as EloquentBuilder;
-use Illuminate\Database\Eloquent\Relations\HasOneOrManyThrough;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Str;
@@ -110,15 +109,15 @@ trait InteractsWithTableQuery
 
                         return $query->{"{$whereClause}Has"}(
                             $relationshipName,
-                            function (EloquentBuilder $query) use ($relatedTable, $relationship, $search, $searchColumn, $isSearchForcedCaseInsensitive): EloquentBuilder {
+                            function (EloquentBuilder $query) use ($relatedTable, $search, $searchColumn, $isSearchForcedCaseInsensitive): EloquentBuilder {
                                 /** @var Connection $databaseConnection */
                                 $databaseConnection = $query->getConnection();
 
                                 $searchColumn = $this->getJsonSafeColumnName($searchColumn, $relatedTable);
 
-                                // The intermediate table is joined, and it can have a column with the same name.
+                                // The relationship query can join an intermediate or pivot table with the same column.
                                 // Columns that are passed to `searchable()` may belong to that table instead.
-                                if (($relationship instanceof HasOneOrManyThrough) && ($this->searchColumns === null)) {
+                                if ($this->searchColumns === null) {
                                     $searchColumn = $query->qualifyColumn($searchColumn);
                                 }
 
