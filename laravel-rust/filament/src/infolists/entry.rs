@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 
+use super::icon_entry::IconSettings;
 use super::key_value_entry::KeyValueSettings;
 use super::text_entry::{DateFormat, TextSettings};
 use super::{Presentation, subject_value};
@@ -72,6 +73,7 @@ impl Entry {
                 open_url_in_new_tab: false.into(),
                 tooltip_date: None,
                 text: None,
+                icon: None,
                 key_value: None,
                 lazy_loaded_state: None,
                 lazy_loaded_state_group: None,
@@ -133,8 +135,7 @@ impl Entry {
     ///
     /// # Errors
     ///
-    /// Returns any callback error, or an error if the state isn't a scalar or null, or for a
-    /// text entry, a list of them.
+    /// Returns any callback error, or an error if the state doesn't fit the entry.
     pub async fn resolve_state(&self, context: &Context) -> laravel::Result<Value> {
         if let Some(condition) = self.settings.lazy_condition()
             && condition.resolve(context).await?
@@ -351,16 +352,23 @@ impl Entry {
         Arc::make_mut(self.settings.key_value.get_or_insert_default())
     }
 
+    pub(super) fn icon_mut(&mut self) -> &mut IconSettings {
+        Arc::make_mut(self.settings.icon.get_or_insert_default())
+    }
+
     pub(super) fn text_mut(&mut self) -> &mut TextSettings {
         Arc::make_mut(self.settings.text.get_or_insert_default())
     }
 
-    pub(super) fn into_text_component(mut self) -> Component {
-        let text = self.settings.text.get_or_insert_default();
+    pub(super) fn into_list_component(mut self) -> Component {
         // A fixed schema checks the problem at startup, a dynamic one when it renders.
         let problem = match self.settings.state {
             State::Invalid(problem) => Some(problem),
-            _ => text.expression_problem(),
+            _ => self
+                .settings
+                .text
+                .as_deref()
+                .and_then(TextSettings::expression_problem),
         };
         if let Some(problem) = problem {
             self.component.props = NodeProps::Invalid(problem);
@@ -380,8 +388,12 @@ impl Entry {
             && settings.lazy_condition().is_none()
             && settings
                 .text
-                .as_ref()
-                .is_some_and(|text| text.supports_local_items());
+                .as_deref()
+                .is_none_or(TextSettings::supports_local_items)
+            && settings
+                .icon
+                .as_deref()
+                .is_none_or(IconSettings::supports_local_items);
         self.into()
     }
 }
@@ -480,7 +492,7 @@ macro_rules! entry_builders {
     ($type:ty) => {
         $crate::component_builders!($type);
         $crate::entry_builders!(@settings $type,
-            /// Overrides the schema's source with a scalar or null. The browser follows expressions unless the default is a callback.
+            /// Overrides the schema's source. Text and icon entries also accept a list of scalars.
             state: $crate::__private::serde_json::Value,
             /// Supplies a fallback for missing, null or blank state. A callback keeps state updates server-side.
             default: $crate::__private::serde_json::Value,
@@ -633,8 +645,7 @@ macro_rules! entry_builders {
             ///
             /// # Errors
             ///
-            /// Returns any callback error, or an error if the state isn't a scalar or null, or for a
-            /// text entry, a list of them.
+            /// Returns any callback error, or an error if the state doesn't fit the entry.
             pub async fn resolve_state(
                 &self,
                 context: &$crate::Context,
@@ -761,6 +772,7 @@ pub(super) struct Settings {
     pub(super) url: Prop<String>,
     pub(super) open_url_in_new_tab: Prop<bool>,
     text: Option<Arc<TextSettings>>,
+    icon: Option<Arc<IconSettings>>,
     key_value: Option<Arc<KeyValueSettings>>,
     lazy_loaded_state: Option<Prop<bool>>,
     lazy_loaded_state_group: Option<LazyLoadedStateGroup>,
@@ -849,12 +861,7 @@ impl Settings {
                     "a local preview needs a matching field in the item template",
                 ));
             }
-            // Form state shows only scalars, as the browser does.
-            if self.text.is_some() && (source.0.is_array() || source.0.is_object()) {
-                (Value::Null, source.1)
-            } else {
-                source
-            }
+            source
         } else if context.entry_scope.local_items.is_some() {
             return Err(laravel::Error::msg(
                 "an example item cannot read an entry from a subject",
@@ -876,9 +883,6 @@ impl Settings {
                 state = Value::Null;
             }
         }
-        if self.text.is_none() && self.key_value.is_none() {
-            ensure_scalar(&state)?;
-        }
 
         Ok(ResolvedState {
             state,
@@ -887,12 +891,27 @@ impl Settings {
         })
     }
 
-    async fn normalize(&self, state: Value, context: &Context) -> laravel::Result<Value> {
-        match (&self.text, &self.key_value) {
-            (Some(text), _) => text.normalize(state, context).await,
-            (None, Some(_)) => KeyValueSettings::normalize(state),
-            (None, None) => Ok(state),
+    async fn normalize(&self, mut state: Value, context: &Context) -> laravel::Result<Value> {
+        if self.key_value.is_some() {
+            return KeyValueSettings::normalize(state);
         }
+        if let Some(text) = &self.text {
+            state = text.split(state, context).await?;
+        }
+
+        // A keyed object usually represents a record. Only a flat list can display its values.
+        if (self.text.is_some() || self.icon.is_some())
+            && let Value::Array(items) = &mut state
+        {
+            items.iter().try_for_each(ensure_scalar)?;
+            items.retain(|item| !blank(item));
+            if items.is_empty() {
+                return Ok(Value::Null);
+            }
+        } else {
+            ensure_scalar(&state)?;
+        }
+        Ok(state)
     }
 
     fn state_expression(
@@ -943,11 +962,16 @@ impl Settings {
         let state = Arc::new(state);
         context.entry_state = Some(Arc::clone(&state));
 
-        // Text formatted on the server can't follow the state in the browser.
-        let displays_state = self.key_value.is_none()
-            && self.text.as_ref().is_none_or(|text| {
-                text.can_display_state_in_browser() && self.enum_options().is_empty()
-            });
+        // Server-formatted values can't follow the state in the browser.
+        let displays_state = if let Some(text) = &self.text {
+            text.can_display_state_in_browser() && self.enum_options().is_empty()
+        } else if self.icon.is_some() {
+            !state.is_array()
+                && !self.default.value().is_some_and(Value::is_array)
+                && self.enum_options().is_empty()
+        } else {
+            self.key_value.is_none()
+        };
         if displays_state
             && let Some((mut source, mut fallback)) =
                 self.state_expression(source, context.container_levels(), state_path, used_default)
@@ -966,10 +990,15 @@ impl Settings {
             .await?
             .prop("alignment", &self.alignment, context)
             .await?;
-        if let Some(tooltip) = &self.empty_tooltip {
+        if let Some(tooltip) = &self.empty_tooltip
+            && (self.icon.is_none() || !state.is_array())
+        {
             props = props
                 .prop_map("emptyTooltip", tooltip, context, non_empty)
                 .await?;
+        }
+        if let Some(icon) = &self.icon {
+            return icon.props(props, context, self).await;
         }
         if let Some(text) = &self.text {
             return text.props(props, context, &state, self).await;
@@ -1155,7 +1184,13 @@ fn normalize_results(node: &mut Node) -> laravel::Result<()> {
     Ok(())
 }
 
-pub(super) fn blank(value: &Value) -> bool {
+pub(super) fn item_context(context: &Context, value: &Value) -> Context {
+    let mut context = context.clone();
+    context.entry_state = Some(Arc::new(value.clone()));
+    context
+}
+
+fn blank(value: &Value) -> bool {
     value.is_null() || value.as_str().is_some_and(|text| text.trim().is_empty())
 }
 

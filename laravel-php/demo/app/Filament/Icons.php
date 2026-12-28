@@ -8,6 +8,7 @@ use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\Form;
 use Filament\Heroicon;
 use Filament\IconSize;
+use Filament\Infolists\Components\IconEntry;
 use Filament\Page;
 use Filament\Schema;
 use Filament\Schemas\Components\Icon;
@@ -40,6 +41,15 @@ class Icons extends Page
                         ->tooltip('Release notes missing'),
                     Icon::make(Heroicon::XCircle)->color(Color::Danger)->size(IconSize::Large)
                         ->tooltip('Deployment blocked'),
+                ])),
+            Section::make('Order status')
+                ->schema(Schema::make()->columns(4)->components([
+                    IconEntry::make('paid')->state(true)->boolean(),
+                    IconEntry::make('shipped')->state(false)->boolean(),
+                    IconEntry::make('delivered')->boolean()->placeholder('Not checked'),
+                    IconEntry::make('checks')->state([true, false, true])
+                        ->trueIcon(Heroicon::CheckBadge)->falseIcon(Heroicon::Clock)->falseColor(Color::Warning)
+                        ->tooltip(static fn (bool $state): string => $state ? 'Passed' : 'Pending'),
                 ])),
             Section::make('Review status')
                 ->description('Approve the changes to update the icon and its tooltip.')

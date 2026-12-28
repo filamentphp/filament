@@ -2,6 +2,8 @@
 
 namespace Filament\Subject;
 
+use Illuminate\Database\Eloquent\Model;
+
 /** @internal */
 class SubjectScope
 {
@@ -12,10 +14,12 @@ class SubjectScope
     /**
      * @param  class-string | null  $type
      * @param  array<array-key, mixed> | object | null  $instance
+     * @param  class-string<Model> | null  $displayModel
      */
     public function __construct(
         public ?string $type,
         public array | object | null $instance,
         public ?self $parent = null,
+        public ?string $displayModel = null,
     ) {}
 }

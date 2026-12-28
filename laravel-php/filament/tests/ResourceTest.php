@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Filament\Contracts\HasLabel;
 use Filament\Forms\Components\TextInput;
+use Filament\Infolists\Components\IconEntry;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Page;
 use Filament\Panel;
@@ -1682,6 +1683,27 @@ it('plans only the table requested by `filament:load`', function (): void {
     $this->postJson('/admin/overview', ['component' => 'projects', 'method' => 'filament:load'])->assertOk()
         ->assertJsonPath('result.props.records.0.cells.1.props.state', true);
     expect(DB::getQueryLog())->toHaveCount(2);
+});
+
+it('keeps a projected boolean cast without exposing the model to entry callbacks', function (): void {
+    $model = new class extends Project
+    {
+        protected $table = 'projects';
+
+        protected $casts = ['active' => 'bool'];
+    };
+    $projects = Resource::make($model::class)->slug('projects')->attributes([Attribute::make('active')]);
+    Panel::make('admin')->resources([$projects])->pages([Page::make('overview')->content([
+        IconEntry::make('active')->subject($projects->getRecordSubject(1))
+            ->tooltip(static fn (array $subject): string => implode(',', array_keys($subject))),
+    ])])->register();
+
+    DB::enableQueryLog();
+    $this->get('/admin/overview', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.props.boolean', true)
+        ->assertJsonPath('props.page.schema.0.props.state', true)
+        ->assertJsonPath('props.page.schema.0.props.tooltip', 'active');
+    expect(DB::getQueryLog())->toHaveCount(1);
 });
 
 it('keeps display relationships and counts out of ordinary resource reads', function (): void {

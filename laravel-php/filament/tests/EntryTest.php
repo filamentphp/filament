@@ -8,6 +8,7 @@ use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\FormState;
 use Filament\Infolists\Components\Entry;
+use Filament\Infolists\Components\IconEntry;
 use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Page;
@@ -35,6 +36,46 @@ it('only accepts custom slot positions on custom entries', function (): void {
     };
 
     expect($entry->slot('header', $fields)->getSlots()[0]->getSchema()->getComponents())->toBe($fields);
+});
+
+it('uses each repeated model’s boolean cast and leaves untyped values alone', function (): void {
+    $member = new class extends Model
+    {
+        protected $casts = ['active' => 'boolean'];
+    };
+    $member->active = 0;
+    $member->name = 'Ada';
+    $members = RepeatableEntry::make('members')->schema([
+        IconEntry::make('active')->tooltip(static fn (bool $state, Model $subject, array $parentSubject): string => $parentSubject['name'] . ': ' . $subject->name . ($state ? ' active' : ' inactive')),
+        IconEntry::make('active')->boolean(false),
+    ]);
+    $schema = Schema::make()->subject(['name' => 'Design', 'members' => [$member]])->components([
+        $members,
+        IconEntry::make('active')->state(false),
+    ]);
+    $nodes = Schema::render($schema, new Context(Request::create('/')));
+    $entries = $nodes[0]['schema'][0]['schema'];
+
+    expect($entries[0]['props']->state)->toBeFalse()
+        ->and($entries[0]['props']->boolean)->toBeTrue()
+        ->and($entries[0]['props']->tooltip)->toBe('Design: Ada inactive')
+        ->and($entries[1]['props']->boolean)->toBeFalse()
+        ->and($nodes[1]['props']->boolean)->toBeFalse();
+});
+
+it('replaces both boolean settings together and evaluates only the selected fallbacks', function (): void {
+    $unused = static fn (): never => throw new RuntimeException('Unused fallback');
+    $entry = IconEntry::make('active')->state('0')
+        ->true($unused, $unused)
+        ->false($unused, $unused)
+        ->boolean(false)
+        ->false(color: 'warning');
+    $context = new Context(Request::create('/'));
+
+    expect($entry->getProps($context))->toMatchArray(['boolean' => true, 'falseIcon' => null, 'falseColor' => 'warning']);
+
+    $entry->state(true)->icon('heroicon-star')->color('primary');
+    expect($entry->getProps($context))->toMatchArray(['icon' => 'heroicon-star', 'color' => 'primary']);
 });
 
 it('resolves the value and its default once and injects the result into isolated presentation callbacks', function (): void {

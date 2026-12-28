@@ -77,6 +77,8 @@ type subjectScope struct {
 	subjectType reflect.Type
 	instance    any
 	parent      *subjectScope
+	// A projected resource keeps its declared column types, but exposes only the scoped map.
+	modelType reflect.Type
 	// Resolver refreshes keep the scope; only explicit subject replacement changes its revision.
 	revision   uint64
 	resolution uint64

@@ -3,6 +3,7 @@
 namespace Filament\Subject;
 
 use Closure;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Arr;
 
 /** @internal */
@@ -22,10 +23,12 @@ class DisplaySubject
     /**
      * @param  Closure(list<string>|null): array<string, mixed>  $read
      * @param  (Closure(): (object | null)) | null  $record
+     * @param  class-string<Model> | null  $model
      */
     public function __construct(
         private readonly Closure $read,
         private readonly ?Closure $record = null,
+        public readonly ?string $model = null,
     ) {}
 
     /** The record for access checks, which never reaches the browser. */

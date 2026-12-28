@@ -1,0 +1,117 @@
+{
+    "description": "Icon entries keep false distinct from empty, apply defaults, use enum presentation, and resolve boolean overrides and status callbacks separately for each item.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/icon-entries",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "type": "icon-entry",
+                                    "props": {
+                                        "$etc": true,
+                                        "label": "Approved",
+                                        "state": false,
+                                        "boolean": true,
+                                        "wrap": true,
+                                        "listWithLineBreaks": false
+                                    }
+                                },
+                                {
+                                    "type": "icon-entry",
+                                    "props": {
+                                        "$etc": true,
+                                        "state": null,
+                                        "placeholder": "Unknown",
+                                        "emptyTooltip": "Not checked"
+                                    }
+                                },
+                                {
+                                    "type": "icon-entry",
+                                    "props": {
+                                        "$etc": true,
+                                        "state": false,
+                                        "boolean": true,
+                                        "falseIcon": "heroicon-clock",
+                                        "falseColor": "warning"
+                                    }
+                                },
+                                {
+                                    "type": "icon-entry",
+                                    "props": {
+                                        "$etc": true,
+                                        "state": "Shipped",
+                                        "icon": "heroicon-truck",
+                                        "color": "success",
+                                        "size": "xl"
+                                    }
+                                },
+                                {
+                                    "type": "icon-entry",
+                                    "props": {
+                                        "$etc": true,
+                                        "state": null,
+                                        "wrap": false,
+                                        "listWithLineBreaks": true,
+                                        "items": [
+                                            {
+                                                "$etc": true,
+                                                "state": true,
+                                                "boolean": true,
+                                                "trueIcon": "heroicon-check-badge",
+                                                "trueColor": "info"
+                                            },
+                                            {
+                                                "$etc": true,
+                                                "state": false,
+                                                "boolean": true,
+                                                "falseIcon": false
+                                            }
+                                        ]
+                                    }
+                                },
+                                {
+                                    "type": "icon-entry",
+                                    "props": {
+                                        "$etc": true,
+                                        "state": null,
+                                        "items": [
+                                            {
+                                                "$etc": true,
+                                                "state": "sent",
+                                                "icon": "heroicon-truck",
+                                                "color": "success",
+                                                "size": "lg",
+                                                "tooltip": "Sent",
+                                                "url": "/orders/sent"
+                                            },
+                                            {
+                                                "$etc": true,
+                                                "state": "pending",
+                                                "icon": "heroicon-clock",
+                                                "color": "warning",
+                                                "size": "sm",
+                                                "tooltip": "Pending",
+                                                "url": "/orders/pending"
+                                            }
+                                        ]
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        }
+    ]
+}

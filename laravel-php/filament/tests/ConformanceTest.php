@@ -43,6 +43,7 @@ use Filament\History\Tracking;
 use Filament\IconPosition;
 use Filament\IconSize;
 use Filament\Infolists\Components\Entry;
+use Filament\Infolists\Components\IconEntry;
 use Filament\Infolists\Components\KeyValueEntry;
 use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Infolists\Components\TextEntry;
@@ -1051,6 +1052,7 @@ class ConformanceFixture
             static::customColors(),
             static::entriesPage(),
             static::textEntriesPage(),
+            static::iconEntriesPage(),
             static::repeatableEntriesPage(),
             static::keyValueEntriesPage(),
             static::keyValuePage(),
@@ -1328,6 +1330,24 @@ class ConformanceFixture
                 ]),
             ]),
         ]);
+    }
+
+    protected static function iconEntriesPage(): Page
+    {
+        return Page::make('icon-entries')->content(Schema::make()->subject(['approved' => false])->components([
+            IconEntry::make('approved')->boolean()->default(true),
+            IconEntry::make('archived')->boolean()->placeholder('Unknown')->emptyTooltip('Not checked'),
+            IconEntry::make('published')->default(false)->falseIcon(Heroicon::Clock)->falseColor('warning'),
+            IconEntry::make('status')->state(ShippingStatus::Shipped)->size(IconSize::ExtraLarge),
+            IconEntry::make('checks')->state([true, null, false])->trueIcon(Heroicon::CheckBadge)->trueColor('info')
+                ->falseIcon(false)->wrap(false)->listWithLineBreaks(),
+            IconEntry::make('stages')->state(['sent', 'pending'])
+                ->icon(static fn (string $state): Heroicon => $state === 'sent' ? Heroicon::Truck : Heroicon::Clock)
+                ->color(static fn (string $state): string => $state === 'sent' ? 'success' : 'warning')
+                ->size(static fn (string $state): IconSize => $state === 'sent' ? IconSize::Large : IconSize::Small)
+                ->tooltip(static fn (string $state): string => ucfirst($state))
+                ->url(static fn (string $state): string => '/orders/' . $state),
+        ]));
     }
 
     protected static function keyValueEntriesPage(): Page

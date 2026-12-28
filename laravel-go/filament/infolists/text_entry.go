@@ -18,7 +18,6 @@ import (
 
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/internal/enums"
-	"github.com/filamentphp/filament-laravel-go/internal/fields"
 	"github.com/filamentphp/filament-laravel-go/internal/slots"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 )
@@ -27,7 +26,7 @@ import (
 // adding a form field. Without server formatting, the browser displays the
 // state itself and can follow a state expression.
 type TextEntry struct {
-	filament.EntryBase[*TextEntry]
+	listEntry[*TextEntry]
 
 	formatState           func(ctx *filament.Context, state any) (any, error)
 	timezone              filament.Prop[string]
@@ -46,7 +45,6 @@ type TextEntry struct {
 	html                  filament.Prop[bool]
 	markdown              filament.Prop[bool]
 	prose                 filament.Prop[bool]
-	style                 enums.Style
 	iconColor             filament.Prop[filament.Color]
 	iconPosition          filament.Prop[filament.IconPosition]
 	badge                 filament.Prop[bool]
@@ -54,11 +52,9 @@ type TextEntry struct {
 	weight                filament.Prop[filament.FontWeight]
 	fontFamily            filament.Prop[filament.FontFamily]
 	lineClamp             filament.Prop[int]
-	wrap                  filament.Prop[bool]
 	copyable              filament.Prop[bool]
 	copyableState         filament.Prop[string]
 	copyMessage           filament.Prop[string]
-	listWithLineBreaks    filament.Prop[bool]
 	bulleted              filament.Prop[bool]
 	listLimit             filament.Prop[int]
 	expandableLimitedList filament.Prop[bool]
@@ -120,11 +116,10 @@ var dateLayouts = []string{time.DateTime, time.DateOnly, time.RFC3339Nano}
 func NewTextEntry(name string) *TextEntry {
 	entry := &TextEntry{
 		iconPosition:      filament.NewProp[filament.IconPosition](filament.IconPositionBefore),
-		wrap:              filament.NewProp[bool](true),
 		characterLimitEnd: filament.NewProp[string]("..."),
 		wordLimitEnd:      filament.NewProp[string]("..."),
 	}
-	entry.EntryBase = filament.NewEntryBase(entry, name)
+	entry.listEntry = newListEntry(entry, name)
 
 	return entry
 }
@@ -496,34 +491,6 @@ func (e *TextEntry) Prose[V bool | func(ctx *filament.Context) (bool, error) | f
 	return e
 }
 
-// Color sets the text color. For a list, the callback runs for each item.
-func (e *TextEntry) Color[V filament.Color | func(ctx *filament.Context) (filament.Color, error) | filament.Expression[filament.Color]](color V) *TextEntry {
-	e.style.Color, e.style.WithoutColor = filament.NewProp[filament.Color](color), false
-
-	return e
-}
-
-// WithoutColor suppresses the enum's color.
-func (e *TextEntry) WithoutColor() *TextEntry {
-	e.style.Color, e.style.WithoutColor = filament.Prop[filament.Color]{}, true
-
-	return e
-}
-
-// Icon sets an icon beside the value. For a list, the callback runs for each item.
-func (e *TextEntry) Icon[V string | func(ctx *filament.Context) (string, error) | filament.Expression[string]](icon V) *TextEntry {
-	e.style.Icon, e.style.WithoutIcon = filament.NewProp[string](icon), false
-
-	return e
-}
-
-// WithoutIcon suppresses the enum's icon.
-func (e *TextEntry) WithoutIcon() *TextEntry {
-	e.style.Icon, e.style.WithoutIcon = filament.Prop[string]{}, true
-
-	return e
-}
-
 // IconColor sets the icon's color. For a list, the callback runs for each item.
 func (e *TextEntry) IconColor[V filament.Color | func(ctx *filament.Context) (filament.Color, error) | filament.Expression[filament.Color]](color V) *TextEntry {
 	e.iconColor = filament.NewProp[filament.Color](color)
@@ -573,13 +540,6 @@ func (e *TextEntry) LineClamp[V int | func(ctx *filament.Context) (int, error)](
 	return e
 }
 
-// Wrap sets whether long text wraps, true by default.
-func (e *TextEntry) Wrap[V bool | func(ctx *filament.Context) (bool, error) | filament.Expression[bool]](wrap V) *TextEntry {
-	e.wrap = filament.NewProp[bool](wrap)
-
-	return e
-}
-
 // Copyable lets the user copy each value to the clipboard.
 func (e *TextEntry) Copyable[V bool | func(ctx *filament.Context) (bool, error) | filament.Expression[bool]](copyable V) *TextEntry {
 	e.copyable = filament.NewProp[bool](copyable)
@@ -598,13 +558,6 @@ func (e *TextEntry) CopyableState[V string | func(ctx *filament.Context) (string
 // CopyMessage sets the message shown after copying, "Copied" by default. Blank text restores it.
 func (e *TextEntry) CopyMessage[V string | func(ctx *filament.Context) (string, error) | filament.Expression[string]](message V) *TextEntry {
 	e.copyMessage = filament.NewProp[string](message)
-
-	return e
-}
-
-// ListWithLineBreaks puts each item of a list on its own line.
-func (e *TextEntry) ListWithLineBreaks[V bool | func(ctx *filament.Context) (bool, error) | filament.Expression[bool]](lineBreaks V) *TextEntry {
-	e.listWithLineBreaks = filament.NewProp[bool](lineBreaks)
 
 	return e
 }
@@ -680,25 +633,13 @@ func (e *TextEntry) NormalizeEntryState(ctx *filament.Context, state any) (any, 
 		}
 	}
 
-	list := reflect.ValueOf(state)
-	if list.Kind() != reflect.Slice && list.Kind() != reflect.Array {
-		return e.normalizeItem(state)
-	}
-	items := make([]any, 0, list.Len())
-	for index := range list.Len() {
-		item, err := e.normalizeItem(list.Index(index).Interface())
-		if err != nil {
-			return nil, err
+	return normalizeList(state, func(item any) (any, error) {
+		if _, isTime := item.(time.Time); isTime {
+			return item, nil
 		}
-		if item != nil {
-			items = append(items, item)
-		}
-	}
-	if len(items) == 0 {
-		return nil, nil
-	}
 
-	return items, nil
+		return e.normalizeScalar(item)
+	})
 }
 
 // Render returns the entry with its state and presentation settings.
@@ -728,32 +669,13 @@ type textEntryItem struct {
 	Tooltip       any    `json:"tooltip"`
 }
 
-func enumFallback[T ~string](setting filament.Prop[T], fallback func() T) (filament.Prop[T], error) {
-	expression, ok := fields.PropExpression(setting).(filament.Expression[T])
-	if !ok {
-		return setting, nil
-	}
-	err := fields.MapExpressionResults(&expression, func(result any) (any, error) {
-		if result.(T) == "" {
-			return fallback(), nil
-		}
-
-		return result, nil
-	})
-
-	return filament.NewProp[T](expression), err
-}
-
 // addValueProps adds the text settings, leaving out those at the browser's default.
 func (e *TextEntry) addValueProps(ctx *filament.Context, state any, props map[string]any) error {
 	list, isList := state.([]any)
-	var options []filament.SelectOption
-	if attribute := e.AttributeCase(); attribute != nil {
-		options = fields.DisplayOptions(attribute.Attribute(), ctx.SubjectType()).([]filament.SelectOption)
-		// The browser can't format a newly selected enum from its stored key.
-		if state == nil && slices.ContainsFunc(options, enums.IsOption) {
-			props["state"] = nil
-		}
+	options := e.displayOptions(ctx)
+	// The browser can't format a newly selected enum from its stored key.
+	if state == nil && slices.ContainsFunc(options, enums.IsOption) {
+		props["state"] = nil
 	}
 	value, label := enums.Resolve(ctx, state, options)
 	html, err := e.html.Resolve(ctx)
@@ -769,24 +691,10 @@ func (e *TextEntry) addValueProps(ctx *filament.Context, state any, props map[st
 		// Each item resolves its own link, tooltip, color and icon.
 		props["tooltip"], props["url"] = nil, nil
 	} else {
-		style := e.style
-		if source, ok := value.(filament.HasColor); ok {
-			if style.Color, err = enumFallback(style.Color, source.Color); err != nil {
-				return err
-			}
-		}
-		if source, ok := value.(filament.HasIcon); ok {
-			if style.Icon, err = enumFallback(style.Icon, source.Icon); err != nil {
-				return err
-			}
-		}
-		color, icon, err := style.Resolve(ctx, value, "text entry")
-		if err != nil {
+		if _, _, err := e.styleProps(ctx, props, value, "text entry"); err != nil {
 			return err
 		}
-		props["color"] = filament.OptionalProp(color, style.Color, "")
-		props["icon"] = filament.OptionalProp(icon, style.Icon, "")
-		if err := optionalColor(ctx, props, "iconColor", e.iconColor); err != nil {
+		if err := optionalColor(ctx, props, "iconColor", e.iconColor, "text entry"); err != nil {
 			return err
 		}
 	}
@@ -922,7 +830,7 @@ func (e *TextEntry) listItem(ctx *filament.Context, value any, formatted bool, o
 	if err != nil {
 		return item, err
 	}
-	if err := validateColor(ctx, iconColor); err != nil {
+	if err := validateColor(ctx, iconColor, "text entry"); err != nil {
 		return item, err
 	}
 
@@ -1010,42 +918,6 @@ func (e *TextEntry) shorten(ctx *filament.Context, text string) (string, error) 
 	}
 
 	return text, nil
-}
-
-func (e *TextEntry) normalizeItem(state any) (any, error) {
-	state = enums.Indirect(state)
-	switch value := state.(type) {
-	case nil, time.Time:
-		return value, nil
-	case json.Number:
-		// Reject what the browser couldn't decode or hold, as for scalar entries.
-		if number, err := value.Float64(); err == nil && json.Valid([]byte(value)) && !math.IsInf(number, 0) {
-			return value, nil
-		}
-
-		return nil, fmt.Errorf("filament: text entry %q requires a valid number, got %q", e.EntryName(), value)
-	}
-
-	item := reflect.ValueOf(state)
-	switch item.Kind() {
-	case reflect.String:
-		if strings.TrimSpace(item.String()) == "" {
-			return nil, nil
-		}
-
-		return state, nil
-	case reflect.Float32, reflect.Float64:
-		if math.IsInf(item.Float(), 0) || math.IsNaN(item.Float()) {
-			break
-		}
-
-		return state, nil
-	case reflect.Bool, reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
-		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
-		return state, nil
-	}
-
-	return nil, fmt.Errorf("filament: text entry %q requires text, a finite number, a bool, a time, a list of them or nil, got %T", e.EntryName(), state)
 }
 
 func (e *TextEntry) dateFormatter(formats *dateFormats, kind dateKind) func(ctx *filament.Context, state any) (any, error) {
@@ -1243,35 +1115,6 @@ func stringify(value any) (string, error) {
 	}
 
 	return "", fmt.Errorf("filament: a formatted entry value must be text, a number, a bool, a time or nil, got %T", value)
-}
-
-// optional resolves setting into props, left out at the browser's default.
-func optional[T comparable](ctx *filament.Context, props map[string]any, name string, setting filament.Prop[T], fallback T) (T, error) {
-	value, err := setting.Resolve(ctx)
-	if err != nil {
-		return value, err
-	}
-	props[name] = filament.OptionalProp(value, setting, fallback)
-
-	return value, nil
-}
-
-func optionalColor(ctx *filament.Context, props map[string]any, name string, setting filament.Prop[filament.Color]) error {
-	color, err := optional(ctx, props, name, setting, "")
-	if err != nil {
-		return err
-	}
-
-	return validateColor(ctx, color)
-}
-
-func validateColor(ctx *filament.Context, color filament.Color) error {
-	if color == "" {
-		return nil
-	}
-	_, err := filament.ColorProp(ctx, filament.NewProp[filament.Color](color), "text entry")
-
-	return err
 }
 
 func choice[T ~string](ctx *filament.Context, props map[string]any, name string, setting filament.Prop[T], fallback T, description string, allowed ...T) error {

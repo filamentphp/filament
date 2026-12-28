@@ -15,6 +15,7 @@ use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\SelectOption;
+use Filament\Infolists\Components\IconEntry;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Page;
 use Filament\Panel;
@@ -220,6 +221,12 @@ it('lets each component override or suppress enum defaults without changing call
     $props = $entry->getProps($context);
     expect($props['color'])->toBe('success')->and($props)->not->toHaveKey('icon');
 
+    $icon = IconEntry::fromAttribute(OrderAttribute::Status)->state(AttributeStatus::Paid)
+        ->true('heroicon-star', 'warning')
+        ->color(static fn (AttributeStatus $state): string => $state === AttributeStatus::Paid ? 'info' : 'gray');
+    expect($icon->getProps($context))->toMatchArray(['state' => 'Settled', 'icon' => 'heroicon-check', 'color' => 'info']);
+    expect($icon->icon(false)->color(false)->getProps($context))->toMatchArray(['icon' => null, 'color' => null, 'trueIcon' => 'heroicon-star', 'trueColor' => 'warning']);
+
     $column = TextColumn::fromAttribute(OrderAttribute::Status)
         ->formatStateUsing(static fn (AttributeStatus $state): string => strtoupper($state->value))
         ->color(static fn (AttributeStatus $state): ?string => $state === AttributeStatus::Paid ? 'warning' : null)
@@ -293,6 +300,19 @@ enum InvoiceAttribute: string implements HasAttribute
         };
     }
 }
+
+it('uses the attribute type and label for an icon entry without changing its state', function (): void {
+    $invoice = new class
+    {
+        public ?bool $status = false;
+    };
+    $entry = IconEntry::fromAttribute(InvoiceAttribute::Status)->subject($invoice);
+    $props = Filament\Schema::render([$entry], new Context(Request::create('/')))[0]['props'];
+
+    expect($props->label)->toBe('Payment status')
+        ->and($props->boolean)->toBeTrue()
+        ->and($props->state)->toBeFalse();
+});
 
 it('builds fields, columns, entries and filters from an attribute and overrides it for one component', function (): void {
     $expected = json_decode(file_get_contents(__DIR__ . '/../../../conformance/attribute-components.json'), true, flags: JSON_THROW_ON_ERROR);

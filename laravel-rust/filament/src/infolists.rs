@@ -1,10 +1,11 @@
 //! Infolists: read-only entries in ordinary [schemas](crate::Schema).
 //!
-//! Use [`TextEntry`] for plain text, [`KeyValueEntry`] for named values, [`RepeatableEntry`] for
-//! collections, or build a custom entry with [`Entry::custom`] and
+//! Use [`TextEntry`] for plain text, [`IconEntry`] for icons, [`KeyValueEntry`] for named values,
+//! [`RepeatableEntry`] for collections, or build a custom entry with [`Entry::custom`] and
 //! [`entry_builders!`](crate::entry_builders).
 
 mod entry;
+mod icon_entry;
 mod key_value_entry;
 mod repeatable_entry;
 mod text_entry;
@@ -23,9 +24,60 @@ pub use entry::Entry;
 #[cfg(feature = "database")]
 pub(crate) use entry::{DisplaySubject, ReadDisplay};
 pub(crate) use entry::{LazyLoadedState, LoadedState};
+pub use icon_entry::IconEntry;
 pub use key_value_entry::KeyValueEntry;
 pub use repeatable_entry::{RepeatableEntry, RepeatableState};
 pub use text_entry::{FormattedState, TextEntry};
+
+/// Settings shared by entries that display one or more individually styled values.
+macro_rules! list_builders {
+    ($owner:ty, $settings:ident) => {
+        impl $owner {
+            /// Sets the color of each value. A callback reads the value with [`Context::entry_state`].
+            #[must_use]
+            pub fn color(mut self, color: impl Into<Prop<Color>>) -> Self {
+                self.component.$settings().style.color = Some(color.into().optional());
+                self
+            }
+
+            /// Removes the color, including one supplied by an enum.
+            #[must_use]
+            pub fn without_color(mut self) -> Self {
+                self.component.$settings().style.color = Some(Prop::fixed(None));
+                self
+            }
+
+            /// Sets the icon of each value. A callback reads the value with [`Context::entry_state`].
+            #[must_use]
+            pub fn icon(mut self, icon: impl Into<Prop<String>>) -> Self {
+                self.component.$settings().style.icon = Some(icon.into().optional());
+                self
+            }
+
+            /// Removes the icon, including one supplied by an enum.
+            #[must_use]
+            pub fn without_icon(mut self) -> Self {
+                self.component.$settings().style.icon = Some(Prop::fixed(None));
+                self
+            }
+
+            /// Sets whether the values wrap. Defaults to `true`.
+            #[must_use]
+            pub fn wrap(mut self, wrap: impl Into<Prop<bool>>) -> Self {
+                self.component.$settings().wrap = wrap.into();
+                self
+            }
+
+            /// Sets whether each value of a list sits on its own line.
+            #[must_use]
+            pub fn list_with_line_breaks(mut self, enabled: impl Into<Prop<bool>>) -> Self {
+                self.component.$settings().list_with_line_breaks = enabled.into();
+                self
+            }
+        }
+    };
+}
+use list_builders;
 
 /// Adds the label-wrapper setters entries share to `$owner`, which keeps them in the
 /// [`Presentation`] at `$field`.

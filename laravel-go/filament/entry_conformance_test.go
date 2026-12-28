@@ -71,6 +71,45 @@ func textEntriesConformancePage() *filament.Page {
 	})))
 }
 
+func iconEntriesConformancePage() *filament.Page {
+	return filament.NewPage("icon-entries").Content(filament.NewSchema(
+		infolists.NewIconEntry("approved").Boolean(true).Default(true),
+		infolists.NewIconEntry("archived").Boolean(true).Placeholder("Unknown").EmptyTooltip("Not checked"),
+		infolists.NewIconEntry("published").Default(false).FalseIcon(filament.HeroiconClock).FalseColor(filament.ColorWarning),
+		infolists.NewIconEntry("status").State(shipped).Size(filament.IconSizeExtraLarge),
+		infolists.NewIconEntry("checks").State([]any{true, nil, false}).TrueIcon(filament.HeroiconCheckBadge).TrueColor(filament.ColorInfo).
+			WithoutFalseIcon().Wrap(false).ListWithLineBreaks(true),
+		infolists.NewIconEntry("stages").State([]string{"sent", "pending"}).
+			Icon(func(ctx *filament.Context) (string, error) {
+				if ctx.EntryState() == "sent" {
+					return filament.HeroiconTruck, nil
+				}
+
+				return filament.HeroiconClock, nil
+			}).
+			Color(func(ctx *filament.Context) (filament.Color, error) {
+				if ctx.EntryState() == "sent" {
+					return filament.ColorSuccess, nil
+				}
+
+				return filament.ColorWarning, nil
+			}).
+			Size(func(ctx *filament.Context) (filament.IconSize, error) {
+				if ctx.EntryState() == "sent" {
+					return filament.IconSizeLarge, nil
+				}
+
+				return filament.IconSizeSmall, nil
+			}).
+			Tooltip(func(ctx *filament.Context) (string, error) {
+				state := ctx.EntryState().(string)
+
+				return strings.ToUpper(state[:1]) + state[1:], nil
+			}).
+			URL(func(ctx *filament.Context) (string, error) { return "/orders/" + ctx.EntryState().(string), nil }),
+	).Subject(filament.NewMapSubject(map[string]any{"approved": false})))
+}
+
 func keyValueEntriesConformancePage() *filament.Page {
 	return filament.NewPage("key-value-entries").Content(filament.NewSchema(
 		infolists.NewKeyValueEntry("meta"),

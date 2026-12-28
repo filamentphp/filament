@@ -14,18 +14,7 @@ use filament::{Color, Context, HtmlString, Page, Panel, Schema, Subject};
 use laravel::testing::prelude::*;
 use serde_json::Value;
 
-use common::PAGE;
-
-async fn render(entries: impl Into<Schema>) -> Value {
-    let page = Page::new("settings").content(Schema::new(entries));
-    common::app([Panel::new("admin").pages([page])])
-        .get(PAGE)
-        .header("X-Inertia", "true")
-        .await
-        .assert_ok()
-        .json()["props"]["page"]["schema"]
-        .clone()
-}
+use common::{PAGE, render_entries as render};
 
 async fn texts(entries: Vec<TextEntry>) -> Vec<Value> {
     render(entries)

@@ -27,7 +27,7 @@ Follow the [installation guide](docs/01-introduction/02-installation.md) to add 
 - [Discussions](docs/03-schemas/10-discussions.md) for conversations on pages and records
 - [Collaboration center](docs/03-schemas/11-collaboration-center.md) for joined and followed discussions, unread messages and mentions
 - [Record history](docs/03-schemas/11-record-history.md) for tracking changes and optionally restoring retained previous values through a shared action
-- [Infolists](docs/05-infolists/01-overview.md) with text entries, [key-value entries](docs/05-infolists/05-key-value-entry.md) and [repeatable entries](docs/05-infolists/03-repeatable-entry.md)
+- [Infolists](docs/05-infolists/01-overview.md) with text entries, [icon entries](docs/05-infolists/06-icon-entry.md), [key-value entries](docs/05-infolists/05-key-value-entry.md) and [repeatable entries](docs/05-infolists/03-repeatable-entry.md)
 - [Actions](docs/06-actions/01-overview.md), [modals](docs/06-actions/02-modals.md), [action groups](docs/06-actions/03-grouping-actions.md), and prebuilt [create](docs/06-actions/04-create.md), [edit](docs/06-actions/05-edit.md) and [delete](docs/06-actions/07-delete.md) actions
 - [Shared actions](docs/06-actions/01-overview.md#sharing-an-action-across-interfaces) on panels and resources, callable from a schema or without a page
 - [Bulk actions](docs/06-actions/01-overview.md#running-an-action-on-selected-records) for selected resource records with a separate transaction and result for each key

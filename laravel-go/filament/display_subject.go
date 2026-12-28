@@ -4,13 +4,15 @@ import (
 	"context"
 	"maps"
 	"net/http"
+	"reflect"
 	"slices"
 
 	"go.laravel.com/web"
 )
 
 type displaySubject struct {
-	load func(*Context, []string) (map[string]any, error)
+	modelType reflect.Type
+	load      func(*Context, []string) (map[string]any, error)
 	// record finds the record for attribute checks. It never reaches the browser.
 	record    func(*Context) (any, error)
 	requested map[*entry][]string
@@ -57,6 +59,7 @@ func (r *Resource[T]) GetRecordSubject(key any) *Subject {
 			return record, nil
 		}
 		subject := &displaySubject{requested: map[*entry][]string{}, metadata: map[*entry][]string{}, pending: []string{}, values: map[string]any{}, seen: map[string]bool{}}
+		subject.modelType = reflect.TypeFor[T]()
 		subject.record = func(ctx *Context) (any, error) {
 			found, err := find(ctx)
 			if err != nil {

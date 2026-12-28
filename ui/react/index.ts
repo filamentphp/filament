@@ -43,6 +43,7 @@ export type {
     HeadingLevel,
     HiddenSchemaComponent,
     HistoryRecoveryPreview,
+    IconEntryProps,
     IconSize,
     KeyValueEntryProps,
     KeyValueFieldProps,
@@ -180,6 +181,7 @@ export { TextColumn } from './table'
 export { Text } from './text'
 export { SchemaIcon } from './schema-icon'
 export { Entry, EntryLayout } from './infolists/entry'
+export { IconEntry } from './infolists/icon-entry'
 export { KeyValueEntry } from './infolists/key-value-entry'
 export { RepeatableEntry } from './infolists/repeatable-entry'
 export { RepeatableTable, RepeatableTableCells } from './repeatable-table'

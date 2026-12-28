@@ -336,6 +336,7 @@ export interface SchemaComponentProps {
     'footer-action': { form: string; action: string }
     'action-group': ActionGroupProps
     'text-entry': TextEntryProps
+    'icon-entry': IconEntryProps
     'repeatable-entry': RepeatableEntryProps
     'repeatable-item': Record<string, never>
     'key-value-entry': KeyValueEntryProps
@@ -1044,6 +1045,28 @@ export interface EntryProps extends EntryLabelProps {
     emptyTooltip?: string | null
     url: string | null
     openUrlInNewTab: boolean
+}
+
+/** One status. An explicit icon or color takes precedence over the boolean defaults. */
+export interface IconEntryItem {
+    state: EntryProps['state']
+    tooltip: string | null
+    url: string | null
+    icon?: string | null
+    color?: Color | null
+    size?: IconSize | null
+    boolean?: boolean
+    trueIcon?: string | false | null
+    falseIcon?: string | false | null
+    trueColor?: Color | null
+    falseColor?: Color | null
+}
+
+/** A single status, or a list of independently styled statuses with a null state. */
+export interface IconEntryProps extends EntryProps, IconEntryItem {
+    items?: IconEntryItem[]
+    wrap?: boolean
+    listWithLineBreaks?: boolean
 }
 
 /**

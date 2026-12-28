@@ -293,7 +293,7 @@ func readDisplay(here *Context, entry *entry, component Component) error {
 	if err != nil {
 		return err
 	}
-	here.subject = &subjectScope{subjectType: reflect.TypeFor[map[string]any](), instance: &values, parent: here.subject.parent}
+	here.subject = &subjectScope{subjectType: reflect.TypeFor[map[string]any](), instance: &values, parent: here.subject.parent, modelType: source.modelType}
 
 	return nil
 }
