@@ -116,8 +116,10 @@ impl ActionForm {
         index: Prop<String>,
     ) -> Form {
         let action = Arc::make_mut(form.action.as_mut().expect("bound create form"));
-        action.claim =
-            Some(|context, id, data| Box::pin(Attempt::<A, M>::create(context, id, data)));
+        action.claim = Some(|context, id, data| {
+            // tenantquery:allow create: Claim the scoped action receipt before saving the form.
+            Box::pin(Attempt::<A, M>::create(context, id, data))
+        });
         action.redirect.get_or_insert_with(|| index.clone());
         let cancel = Action::new("cancel")
             .label(Prop::translated(

@@ -131,7 +131,7 @@ impl<C: MakesHttpRequests> TestPage<'_, C> {
                     "incomplete submission response"
                 );
             }
-            let action = table.and_then(|table| table.refresh(method, &result));
+            let action = table.and_then(|table| table.refresh_selection(method, &result));
             let mut selections =
                 writer.map_or_else(Map::new, |form| form.apply(method, &mut result));
             // The action's selection supersedes a refresh queued by the enclosing form.

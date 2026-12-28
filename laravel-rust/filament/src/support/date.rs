@@ -133,6 +133,7 @@ fn localized<M: DataMarker>(
     attributes: &DataMarkerAttributes,
 ) -> Option<DataPayload<M>> {
     let response = provider
+        // tenantquery:allow load: Read ICU locale data, not a model relationship.
         .load(DataRequest {
             id: DataIdentifierBorrowed::for_marker_attributes_and_locale(
                 attributes,

@@ -68,7 +68,7 @@ struct Table<'a> {
 }
 
 impl<'a> Table<'a> {
-    fn find(scope: &'a Scope, selected: Option<&str>) -> Option<Self> {
+    fn in_scope(scope: &'a Scope, selected: Option<&str>) -> Option<Self> {
         let nodes =
             components(&scope.schema, None).chain(scope.forms.iter().flat_map(Form::components));
         let mut tables = nodes.filter_map(|component| {
@@ -196,7 +196,7 @@ pub(super) struct TableAction {
 
 impl TableAction {
     pub fn is_current(&self, scope: &Scope) -> bool {
-        let Some(table) = Table::find(scope, Some(&self.component)) else {
+        let Some(table) = Table::in_scope(scope, Some(&self.component)) else {
             return false;
         };
         match &self.record {
@@ -224,7 +224,7 @@ impl TableAction {
         table
     }
 
-    pub fn refresh(&self, method: &str, response: &Value) -> Option<(String, Value)> {
+    pub fn refresh_selection(&self, method: &str, response: &Value) -> Option<(String, Value)> {
         let action = match method {
             "action" => response,
             "applySurface" => &response["result"],
@@ -274,7 +274,8 @@ impl<C: MakesHttpRequests> TestPage<'_, C> {
         if let Some(status) = self.failed_status {
             panic!("the last request failed with HTTP {status}");
         }
-        Table::find(&self.scope, self.scope.table_key.as_deref()).expect("no visible table found")
+        Table::in_scope(&self.scope, self.scope.table_key.as_deref())
+            .expect("no visible table found")
     }
 
     pub(super) fn table_action_source(
@@ -852,7 +853,7 @@ impl<C: MakesHttpRequests> TestPage<'_, C> {
                 .mounted
                 .get(depth)
                 .map_or(&self.scope, |dialog| &dialog.owner);
-            let Some(table) = Table::find(scope, Some(&key)) else {
+            let Some(table) = Table::in_scope(scope, Some(&key)) else {
                 continue;
             };
             let owner = table.form.map(|form| form.key.clone());

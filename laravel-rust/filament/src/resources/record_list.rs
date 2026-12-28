@@ -87,7 +87,7 @@ pub(crate) enum Sort<A> {
 
 #[cfg(feature = "database")]
 impl<A> Sort<A> {
-    pub(crate) fn query<M: Model>(
+    pub(crate) fn by_query<M: Model>(
         order: impl Fn(&A, Builder<M>, Direction) -> Builder<M> + Send + Sync + 'static,
     ) -> Self {
         Self::Query(Box::new(move |access, query, direction| {
@@ -202,7 +202,7 @@ impl<A> RecordList<A> {
         name: &'static str,
         order: impl Fn(&A, Builder<M>, Direction) -> Builder<M> + Send + Sync + 'static,
     ) -> Self {
-        self.named_sort(name, Sort::query(order))
+        self.named_sort(name, Sort::by_query(order))
     }
 
     fn named_sort(mut self, name: &'static str, sort: Sort<A>) -> Self {

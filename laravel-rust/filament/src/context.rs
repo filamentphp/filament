@@ -335,6 +335,7 @@ impl Context {
         )]
         let mut request = Request::from_http(Default::default());
         request.extensions_mut().insert(AuthCache::default());
+        // tenantquery:allow insert: Set the caller in the request extensions.
         RequestUser::insert(request.extensions_mut(), access.clone());
         let panel = if let Some(tenant) = Verified::current() {
             if !(tenant.allows)(access, &*tenant.model).await? {

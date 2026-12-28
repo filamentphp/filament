@@ -207,7 +207,7 @@ impl<A> Column<A> {
         mut self,
         order: impl Fn(&A, Builder<M>, super::Direction) -> Builder<M> + Send + Sync + 'static,
     ) -> Self {
-        self.sort = Some(Arc::new(Sort::query(order)));
+        self.sort = Some(Arc::new(Sort::by_query(order)));
         self
     }
 

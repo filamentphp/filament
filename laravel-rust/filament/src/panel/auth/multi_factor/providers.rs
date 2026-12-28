@@ -73,6 +73,7 @@ async fn native<User: TwoFactorAuthenticatable>(
         // `verify()` consumes the code without updating the guard's cached user. Use its
         // returned credentials for Laravel's compare-and-swap on the following write.
         parts.extensions.insert(AuthCache::default());
+        // tenantquery:allow insert: Set the user in the request extensions.
         RequestUser::insert(&mut parts.extensions, user.clone());
     }
     let factor = parts.extract::<TwoFactor<User>>().await?;
