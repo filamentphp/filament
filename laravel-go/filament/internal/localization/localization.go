@@ -20,8 +20,10 @@ import (
 //go:embed lang/*.json dates/*.json browser.json
 var files embed.FS
 
-var english = readCatalog("en")
-var browser = readBrowser()
+var (
+	english = readCatalog("en")
+	browser = readBrowser()
+)
 
 // Translations registers Filament's catalogues once even when an application has several panels.
 type Translations struct{}

@@ -4,8 +4,20 @@
             "name": "explicit selection across pages and named sorts",
             "steps": [
                 { "arguments": { "select": ["1", "2"] }, "count": 2 },
-                { "arguments": { "sort": "newest", "page": 3, "select": ["4"] }, "count": 3, "selected": ["4"] },
-                { "arguments": { "page": 1, "deselect": ["2"] }, "count": 2, "selected": ["1"] }
+                {
+                    "arguments": {
+                        "sort": "newest",
+                        "page": 3,
+                        "select": ["4"]
+                    },
+                    "count": 3,
+                    "selected": ["4"]
+                },
+                {
+                    "arguments": { "page": 1, "deselect": ["2"] },
+                    "count": 2,
+                    "selected": ["1"]
+                }
             ],
             "results": [
                 { "key": "1", "status": "completed" },
@@ -17,8 +29,20 @@
             "mode": "simple",
             "steps": [
                 { "arguments": { "selectAll": true }, "count": 7, "all": true },
-                { "arguments": { "page": 2, "deselect": ["4"] }, "count": 6, "all": true, "excluded": 1, "selected": [] },
-                { "arguments": {}, "count": 6, "all": true, "excluded": 1, "selected": ["1", "2"] }
+                {
+                    "arguments": { "page": 2, "deselect": ["4"] },
+                    "count": 6,
+                    "all": true,
+                    "excluded": 1,
+                    "selected": []
+                },
+                {
+                    "arguments": {},
+                    "count": 6,
+                    "all": true,
+                    "excluded": 1,
+                    "selected": ["1", "2"]
+                }
             ],
             "results": [
                 { "key": "1", "status": "completed" },
@@ -33,21 +57,53 @@
             "name": "clear on filter change",
             "steps": [
                 { "arguments": { "select": ["1"] }, "count": 1 },
-                { "arguments": { "filters": { "status": "closed" } }, "count": 0 }
+                {
+                    "arguments": { "filters": { "status": "closed" } },
+                    "count": 0
+                }
             ]
         },
         {
             "name": "select all matching searches before paging and clear on a changed column search",
             "steps": [
-                { "arguments": { "filters": {}, "search": " e ", "columnSearches": { "status": " op " }, "selectAll": true }, "count": 7, "all": true },
-                { "arguments": { "filters": {}, "search": "e", "columnSearches": { "status": "op" }, "page": 2 }, "count": 7, "all": true, "selected": ["4"] },
-                { "arguments": { "filters": {}, "search": "e", "columnSearches": { "status": "open" } }, "count": 0 }
+                {
+                    "arguments": {
+                        "filters": {},
+                        "search": " e ",
+                        "columnSearches": { "status": " op " },
+                        "selectAll": true
+                    },
+                    "count": 7,
+                    "all": true
+                },
+                {
+                    "arguments": {
+                        "filters": {},
+                        "search": "e",
+                        "columnSearches": { "status": "op" },
+                        "page": 2
+                    },
+                    "count": 7,
+                    "all": true,
+                    "selected": ["4"]
+                },
+                {
+                    "arguments": {
+                        "filters": {},
+                        "search": "e",
+                        "columnSearches": { "status": "open" }
+                    },
+                    "count": 0
+                }
             ]
         },
         {
             "name": "clear when the global search is removed",
             "steps": [
-                { "arguments": { "search": "open", "select": ["1"] }, "count": 1 },
+                {
+                    "arguments": { "search": "open", "select": ["1"] },
+                    "count": 1
+                },
                 { "arguments": {}, "count": 0 }
             ]
         },
@@ -55,15 +111,39 @@
             "name": "keep only frozen matches across searches",
             "keep": true,
             "steps": [
-                { "arguments": { "filters": {}, "search": "open", "selectAll": true }, "count": 7, "all": true },
-                { "arguments": { "filters": {}, "search": "closed" }, "count": 7, "selected": [] },
-                { "arguments": { "filters": {}, "search": "open" }, "count": 7, "selected": ["1", "2"] }
+                {
+                    "arguments": {
+                        "filters": {},
+                        "search": "open",
+                        "selectAll": true
+                    },
+                    "count": 7,
+                    "all": true
+                },
+                {
+                    "arguments": { "filters": {}, "search": "closed" },
+                    "count": 7,
+                    "selected": []
+                },
+                {
+                    "arguments": { "filters": {}, "search": "open" },
+                    "count": 7,
+                    "selected": ["1", "2"]
+                }
             ]
         },
         {
             "name": "recheck the applied search before writing",
             "steps": [
-                { "arguments": { "filters": {}, "search": "closed", "selectAll": true }, "count": 1, "all": true }
+                {
+                    "arguments": {
+                        "filters": {},
+                        "search": "closed",
+                        "selectAll": true
+                    },
+                    "count": 1,
+                    "all": true
+                }
             ],
             "results": [{ "key": "9", "status": "rejected" }]
         },
@@ -72,7 +152,11 @@
             "keep": true,
             "steps": [
                 { "arguments": { "select": ["1"] }, "count": 1 },
-                { "arguments": { "filters": { "status": "closed" } }, "count": 1, "selected": [] }
+                {
+                    "arguments": { "filters": { "status": "closed" } },
+                    "count": 1,
+                    "selected": []
+                }
             ],
             "results": [{ "key": "1", "status": "completed" }]
         },
@@ -90,7 +174,11 @@
             "maximum": 1,
             "steps": [
                 { "arguments": { "select": ["2"] }, "count": 1 },
-                { "arguments": { "select": ["1"] }, "count": 1, "selected": ["1"] }
+                {
+                    "arguments": { "select": ["1"] },
+                    "count": 1,
+                    "selected": ["1"]
+                }
             ],
             "results": [{ "key": "1", "status": "completed" }]
         },
@@ -98,9 +186,17 @@
             "name": "disabled rows and cap",
             "maximum": 2,
             "steps": [
-                { "arguments": { "selectAll": true }, "status": 422, "message": "Select at most 2 records." },
+                {
+                    "arguments": { "selectAll": true },
+                    "status": 422,
+                    "message": "Select at most 2 records."
+                },
                 { "arguments": { "select": ["1", "2"] }, "count": 2 },
-                { "arguments": { "page": 2, "select": ["4"] }, "status": 422, "message": "Select at most 2 records." },
+                {
+                    "arguments": { "page": 2, "select": ["4"] },
+                    "status": 422,
+                    "message": "Select at most 2 records."
+                },
                 { "arguments": { "page": 2, "deselect": ["2"] }, "count": 1 },
                 { "arguments": { "page": 2, "select": ["3"] }, "status": 422 }
             ]

@@ -568,8 +568,9 @@ func TestInspectionReportsAPIListCallbacksWithoutRunningThem(t *testing.T) {
 	projects := filament.NewResource[project]().
 		Attributes([]filament.ResourceAttribute{filament.NewAttribute("name")}).
 		List(filament.NewRecordList().DefaultSort(func(context.Context) (string, error) { panic("DefaultSort ran") })).
-		Lists(map[string]*filament.RecordList{"active": filament.NewRecordList().
-			DefaultSortDirection(func(context.Context) (db.Direction, error) { panic("DefaultSortDirection ran") }),
+		Lists(map[string]*filament.RecordList{
+			"active": filament.NewRecordList().
+				DefaultSortDirection(func(context.Context) (db.Direction, error) { panic("DefaultSortDirection ran") }),
 		}).
 		API(func(api *filament.API) {
 			api.Lists("active").

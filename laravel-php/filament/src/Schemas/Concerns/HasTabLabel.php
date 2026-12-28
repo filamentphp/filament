@@ -16,7 +16,9 @@ trait HasTabLabel
     protected bool | Expression | Closure $isLabelHidden = false;
 
     /** @param string | Htmlable | Expression<string | null> | Closure(mixed ...): (string | Htmlable | null) | null $label */
-    public function __construct(protected string | Htmlable | Expression | Closure | null $label = null) {}
+    public function __construct(
+        protected string | Htmlable | Expression | Closure | null $label = null,
+    ) {}
 
     /** @param string | Htmlable | Expression<string | null> | Closure | null $label */
     public static function make(string | Htmlable | Expression | Closure | null $label = null): static

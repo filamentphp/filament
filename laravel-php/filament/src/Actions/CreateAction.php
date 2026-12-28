@@ -141,9 +141,11 @@ class CreateAction extends ResourceAction
         }
 
         $values = $bindings = [];
+
         foreach ($this->fillForm as $path => $value) {
             if ($value instanceof Operand) {
                 $expression = $value->toArray();
+
                 if (! array_key_exists('value', $expression)) {
                     $bindings[$path] = $value;
 
@@ -223,6 +225,7 @@ class CreateAction extends ResourceAction
         $form = $this->makeForm($this->key ?? static::getDefaultName())->submitActionLabel(static fn (): string => Localization::get($submitLabelKey));
 
         $fill = $this->fillCreateForm($form);
+
         if ($fill instanceof Closure) {
             $form->fillUsing(fn (Context $context): array => $this->evaluate($fill, $context));
         }

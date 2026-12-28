@@ -101,8 +101,10 @@ func discussionClient(t *testing.T, discussion *collaboration.Discussion[panelUs
 
 // discussionMigration creates the discussion tables before each test's transaction starts, since MySQL commits a
 // transaction that creates a table.
-var discussionMigration = db.Migration{Name: "2026_12_23_000001_create_discussion_tables", Run: collaboration.CreateTables}
-var discussionOriginsMigration = db.Migration{Name: "2026_12_26_000000_create_filament_discussion_origins", Run: collaboration.AddOrigins}
+var (
+	discussionMigration        = db.Migration{Name: "2026_12_23_000001_create_discussion_tables", Run: collaboration.CreateTables}
+	discussionOriginsMigration = db.Migration{Name: "2026_12_26_000000_create_filament_discussion_origins", Run: collaboration.AddOrigins}
+)
 
 func seedDiscussion(t *testing.T, client *laraveltest.Client) {
 	t.Helper()

@@ -26,8 +26,10 @@ type User struct {
 	UpdatedAt       time.Time                                   `json:"updated_at"`
 }
 
-var _ auth.MustVerifyEmail = User{}
-var _ auth.TwoFactorAuthenticatable = User{}
+var (
+	_ auth.MustVerifyEmail          = User{}
+	_ auth.TwoFactorAuthenticatable = User{}
+)
 
 func (u User) TwoFactorAccount() string { return u.Email }
 

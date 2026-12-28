@@ -439,9 +439,7 @@ class ModelPersistence
 
         try {
             return $this->transaction($context, $connection, function () use ($context, $record, $submit): array {
-                $fresh = $this->editResource === null
-                    ? $context->newQuery($record)->whereKey($record->getKey())->lockForUpdate()->firstOrFail()
-                    : $this->editResource->resolveActionRecord($this->recordKey($record), $this->editResource->scopedQuery(), lock: true);
+                $fresh = $this->editResource?->resolveActionRecord($this->recordKey($record), $this->editResource->scopedQuery(), lock: true) ?? $context->newQuery($record)->whereKey($record->getKey())->lockForUpdate()->firstOrFail();
                 $writing = $context->writingSubjects();
                 $writing->replaceSubject($fresh);
                 $writing->publishSubjects();

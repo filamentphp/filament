@@ -69,8 +69,12 @@ func admin(ctx context.Context) error {
 	type brief struct{ project, summary string }
 	projects := map[string][]brief{
 		"north": {
-			{"Website redesign", "Refresh the marketing site"}, {"Mobile app", ""}, {"Customer portal", "Self-service billing and support"},
-			{"Data warehouse", ""}, {"Brand guidelines", "One voice across every channel"}, {"Partner API", ""},
+			{"Website redesign", "Refresh the marketing site"},
+			{"Mobile app", ""},
+			{"Customer portal", "Self-service billing and support"},
+			{"Data warehouse", ""},
+			{"Brand guidelines", "One voice across every channel"},
+			{"Partner API", ""},
 		},
 		"south": {{"Office move", "Relocate the team in March"}, {"Hiring plan", ""}},
 	}

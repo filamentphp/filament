@@ -76,7 +76,10 @@ export function reconcileValues(
                     fieldCounts.set(name, (fieldCounts.get(name) ?? 0) + 1)
                 }
                 const identity = [...parent, keys[index]!]
-                const convert = getComponent(component.type, panel)?.convertValue
+                const convert = getComponent(
+                    component.type,
+                    panel,
+                )?.convertValue
                 if (convert) {
                     const props = componentProps(component, shown)
                     if (typeof props.name === 'string') {

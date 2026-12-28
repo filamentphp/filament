@@ -31,9 +31,9 @@ class ListSearch
         public array $global,
         public array $individual,
         public bool $enabled,
-        private bool $split,
+        private readonly bool $split,
         private array $splitIndividual = [],
-        private ?Closure $using = null,
+        private readonly ?Closure $using = null,
     ) {}
 
     public function resolve(mixed $search, mixed $columnSearches, string $field = 'search'): self

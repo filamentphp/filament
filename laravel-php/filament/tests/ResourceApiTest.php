@@ -592,6 +592,7 @@ it('offers only the list’s allowed searches independently of the selected resp
         ->assertOk()->assertJsonPath('meta.total', 1)->assertJsonPath('data.0.attributes', ['status' => 'open']);
     expect($projects->paginate(search: 'open', columnSearches: ['name' => 'elm'])->total())->toBe(1)
         ->and($projects->paginate(search: 'closed', columnSearches: ['name' => 'elm'])->total())->toBe(0);
+
     foreach (['columnSearches[status]=open', 'columnSearches[budget]=60', 'columnSearches[name]=oak&columnSearches[name]=elm', 'columnSearches[name]=' . str_repeat('a', 1001)] as $invalid) {
         $this->get('/api/staff/projects?' . $invalid)->assertBadRequest();
     }

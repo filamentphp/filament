@@ -30,8 +30,8 @@ class Authentication
     private array $enabled;
 
     public function __construct(
-        private Panel $panel,
-        private Request $request,
+        private readonly Panel $panel,
+        private readonly Request $request,
         private Authenticatable $user,
     ) {
         $this->key = "filament.{$panel->getId()}.multiFactor";

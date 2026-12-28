@@ -238,7 +238,7 @@ it('requires a fresh edit baseline after restoring the same project without chan
 
 it('prefers an explicit persistence generation over the resource generation', function (): void {
     $this->projects->generationUsing(static fn (): int => 0);
-    $context = (new Context(request(), new FormState))->withSubjectScope(new SubjectScope(Project::class, Project::sole()));
+    $context = new Context(request(), new FormState)->withSubjectScope(new SubjectScope(Project::class, Project::sole()));
     $mapping = ModelPersistence::make()->generationUsing(static fn (Project $subject): string => $subject->owner)->forResourceEdit($this->projects);
 
     expect($mapping->getGeneration($context))->toBe('North')

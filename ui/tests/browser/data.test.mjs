@@ -194,12 +194,17 @@ test('a browser-built table replaces its numbered placeholder with the source’
 
     await next.click()
     await expect(next).toHaveCount(0)
-    await page.getByRole('searchbox', { name: 'Search', exact: true }).fill('Oak')
+    await page
+        .getByRole('searchbox', { name: 'Search', exact: true })
+        .fill('Oak')
     await expect(next).toBeVisible()
     expect(requests.at(-1)).toEqual({ ...requests[2], search: 'Oak' })
     await next.click()
     await expect(next).toHaveCount(0)
-    expect(requests.at(-1)).toMatchObject({ search: 'Oak', cursor: 'after-elm' })
+    expect(requests.at(-1)).toMatchObject({
+        search: 'Oak',
+        cursor: 'after-elm',
+    })
     await page.getByRole('searchbox', { name: 'Search Name' }).fill('ak')
     await expect(next).toBeVisible()
     expect(requests.at(-1)).toEqual({

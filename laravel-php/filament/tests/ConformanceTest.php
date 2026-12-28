@@ -103,6 +103,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Foundation\Auth\User;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -124,7 +125,7 @@ class ConformanceLocale
 class ConformanceTimelineSource implements TimelineSource
 {
     public function __construct(
-        private string $key,
+        private readonly string $key,
     ) {}
 
     public function getKey(): string
@@ -697,8 +698,11 @@ class ConformanceFixture
                 Table::make()->key('tasks')->subjectKey('tasks.7')->realtime()
                     ->columns([TextColumn::make('name')])
                     ->paginated([1])
-                    ->records(static fn (int $page): \Illuminate\Pagination\LengthAwarePaginator => new \Illuminate\Pagination\LengthAwarePaginator(
-                        $page === 1 ? ['a' => ['name' => 'Review']] : [], 1, 1, $page,
+                    ->records(static fn (int $page): LengthAwarePaginator => new LengthAwarePaginator(
+                        $page === 1 ? ['a' => ['name' => 'Review']] : [],
+                        1,
+                        1,
+                        $page,
                     )),
             ]),
             Page::make('timeline')->content([

@@ -61,7 +61,7 @@ class AuthenticatePanel
             Inertia::encryptHistory();
 
             if (! $verification && ! $prompt) {
-                $screen = (new Authentication($panel, $request, $user))->requiredScreen();
+                $screen = new Authentication($panel, $request, $user)->requiredScreen();
 
                 if ($setup) {
                     abort_unless($screen === 'setup', 403);

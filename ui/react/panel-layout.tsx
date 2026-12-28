@@ -137,8 +137,12 @@ export function PanelLayout({ panel, page, children }: PanelLayoutProps) {
                                 }
                                 aria-label={
                                     collapsed
-                                        ? t('filament-panels::layout.actions.sidebar.expand.label')
-                                        : t('filament-panels::layout.actions.sidebar.collapse.label')
+                                        ? t(
+                                              'filament-panels::layout.actions.sidebar.expand.label',
+                                          )
+                                        : t(
+                                              'filament-panels::layout.actions.sidebar.collapse.label',
+                                          )
                                 }
                                 aria-expanded={!collapsed}
                                 aria-controls="fi-main-sidebar"

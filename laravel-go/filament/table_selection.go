@@ -169,9 +169,11 @@ func (t *Table) restoreSelection(ctx *Context, list *resolvedList, arguments tab
 		return rules, snapshot, err
 	}
 	options := list.options
-	snapshot = tableSelection{Filters: string(filters), Mode: list.mode, Page: options.Page, PerPage: options.PerPage, Cursor: options.Cursor,
+	snapshot = tableSelection{
+		Filters: string(filters), Mode: list.mode, Page: options.Page, PerPage: options.PerPage, Cursor: options.Cursor,
 		ColumnSearches: options.ColumnSearches, SearchTargets: list.selectionSearchTargets(),
-		Columns: map[string]string{}, Targets: map[string]string{}, Excluded: map[string]bool{}}
+		Columns: map[string]string{}, Targets: map[string]string{}, Excluded: map[string]bool{},
+	}
 	if options.Search != nil {
 		snapshot.Search = *options.Search
 	}

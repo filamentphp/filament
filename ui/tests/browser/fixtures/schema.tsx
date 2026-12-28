@@ -244,9 +244,8 @@ registerComponents({
     ),
 })
 
-const agent = window.exampleSchema.find(({ type }) => type === 'agent')?.props as
-    | AgentProps
-    | undefined
+const agent = window.exampleSchema.find(({ type }) => type === 'agent')
+    ?.props as AgentProps | undefined
 
 const example = (
     <Notifications>

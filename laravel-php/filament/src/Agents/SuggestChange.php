@@ -15,7 +15,7 @@ class SuggestChange implements Tool
     /** @param array<string, array<string, string|null>> $targets */
     public function __construct(
         private array $targets,
-        private bool $edit = false,
+        private readonly bool $edit = false,
     ) {}
 
     public function name(): string

@@ -16,7 +16,7 @@ class ActionInterrupted extends RuntimeException
         public string $outcome,
         public bool $rollBack,
         string $message = '',
-        private ?string $requestId = null,
+        private readonly ?string $requestId = null,
     ) {
         parent::__construct($message);
     }

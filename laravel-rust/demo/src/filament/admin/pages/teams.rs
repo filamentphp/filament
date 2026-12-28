@@ -266,11 +266,7 @@ fn members() -> Repeater {
         .max_items_for_processing(20)
         .add_action(|action: Action| action.icon(Heroicon::Plus))
         .add_between_action(|action: Action| action.label("Insert member").icon(Heroicon::Plus))
-        .delete_action(|action: Action| {
-            action
-                .label("Remove")
-                .modal(removal_confirmation())
-        })
+        .delete_action(|action: Action| action.label("Remove").modal(removal_confirmation()))
         .table([
             TableColumn::new("Member").mark_as_required(true),
             TableColumn::new("Role").mark_as_required(true),

@@ -142,9 +142,11 @@ func newAgentClient(t *testing.T, panel *filament.Panel) *laraveltest.Client {
 	t.Helper()
 	client := laraveltest.New(t, laravel.Options{
 		Packages: []laravel.Package{panel},
-		Migrations: []db.Migration{userMigration, resourceMigration, tenancyMigration,
+		Migrations: []db.Migration{
+			userMigration, resourceMigration, tenancyMigration,
 			{Name: "2026_12_26_000000_create_ai_tables", Run: ai.CreateTables},
-			{Name: "2026_12_26_000001_create_filament_agent_conversations", Run: agents.CreateTables}},
+			{Name: "2026_12_26_000001_create_filament_agent_conversations", Run: agents.CreateTables},
+		},
 		Middleware: func(stack *laravel.Middleware, _ *config.Config) { stack.Web.Append(inertia.Middleware{}) },
 		Views:      fstest.MapFS{"app.html": {Data: []byte(rootView)}},
 		Drivers:    []db.Driver{sqlite.Driver},
@@ -700,8 +702,15 @@ func TestAgentReadsOnlyAppliedTableControlsAndChosenRecordsAndRechecksControlsOn
 			"tables": map[string]any{table: snapshot},
 		}
 	}
-	for _, invalid := range []any{nil, []string{"desc"}, map[string]any{"filter:table:name": 1}, map[string]any{"sort:table:name": nil},
-		map[string]string{"filter:table:name": strings.Repeat("x", 8001)}, map[string]string{"filter:table:cost:amount": "11"}, map[string]string{"sort:table:budget": "asc"}} {
+	for _, invalid := range []any{
+		nil,
+		[]string{"desc"},
+		map[string]any{"filter:table:name": 1},
+		map[string]any{"sort:table:name": nil},
+		map[string]string{"filter:table:name": strings.Repeat("x", 8001)},
+		map[string]string{"filter:table:cost:amount": "11"},
+		map[string]string{"sort:table:budget": "asc"},
+	} {
 		page.ask("send", turn(invalid)).AssertStatus(422)
 	}
 	controls := map[string]string{"filter:table:name": "Atlas", "sort:table:name": "desc"}
@@ -879,8 +888,7 @@ func TestAgentRechecksPageAccessBeforeReadsAndDistinguishesPolicyFailuresFromDen
 }
 
 func TestAgentSeparatesPrivateHistoryFromSharedAnswersAndRechecksTheFixedAudience(t *testing.T) {
-	var app *agentApp
-	app = newAgentApp(t, func(projects *filament.Resource[project]) {
+	var app *agentApp = newAgentApp(t, func(projects *filament.Resource[project]) {
 		projects.Agent(agents.NewAgent(projectAssistant).
 			AuthorizeUsing(func(_ *filament.Context, participant *panelUser) error {
 				return auth.Allow(participant.Name != "Revoked")
@@ -1118,11 +1126,15 @@ func TestAgentBindsSourcesAndDraftsToThePageQueryAndFormSubject(t *testing.T) {
 		t.Fatal("two query records share an agent source or draft choice")
 	}
 	key := first.agent.Source.Choices[0].Key
-	id := result(first.ask("send", map[string]any{"source": first.agent.Source.Key, "question": "What name have I entered?",
-		"choices": []any{key}, "draft": map[string]any{key: "Atlas UK"}})).Result.ID
+	id := result(first.ask("send", map[string]any{
+		"source": first.agent.Source.Key, "question": "What name have I entered?",
+		"choices": []any{key}, "draft": map[string]any{key: "Atlas UK"},
+	})).Result.ID
 	// The first record's draft can't be retargeted from the second record's page.
-	second.ask("send", map[string]any{"id": id, "revision": 1, "source": second.agent.Source.Key, "question": "Continue",
-		"choices": []any{key}, "draft": map[string]any{key: "Orion"}}).AssertStatus(422)
+	second.ask("send", map[string]any{
+		"id": id, "revision": 1, "source": second.agent.Source.Key, "question": "Continue",
+		"choices": []any{key}, "draft": map[string]any{key: "Orion"},
+	}).AssertStatus(422)
 	home := app.visit(alice, "home")
 	result(home.ask("open", map[string]any{"id": id}))
 	// The same route and query now resolve another record.

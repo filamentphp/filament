@@ -316,9 +316,11 @@ func resolveTableSelection[T any](ctx *Context) (*Resource[T], *RecordSelection[
 
 		return current, nil
 	}
-	selection := &RecordSelection[T]{resource: source.Resource, owner: settings.owner, targets: snapshot.Targets,
+	selection := &RecordSelection[T]{
+		resource: source.Resource, owner: settings.owner, targets: snapshot.Targets,
 		searchTargets: snapshot.SearchTargets,
-		request:       ListOptions{List: name, Filters: list.options.Filters}, tableFilters: filters, selectable: source.selectable}
+		request:       ListOptions{List: name, Filters: list.options.Filters}, tableFilters: filters, selectable: source.selectable,
+	}
 
 	return source.Resource, selection, nil
 }

@@ -64,11 +64,11 @@ class Tables extends Page
                     $projects = collect(array_replace_recursive(self::PROJECTS, $request->session()->get('project-edits', [])));
 
                     foreach ($searchWords as $word) {
-                        $projects = $projects->filter(static fn (array $project): bool => stripos($project['name'], $word) !== false || stripos($project['team'], $word) !== false);
+                        $projects = $projects->filter(static fn (array $project): bool => stripos($project['name'], (string) $word) !== false || stripos($project['team'], (string) $word) !== false);
                     }
 
                     foreach ($columnSearchWords['team'] ?? [] as $word) {
-                        $projects = $projects->filter(static fn (array $project): bool => stripos($project['team'], $word) !== false);
+                        $projects = $projects->filter(static fn (array $project): bool => stripos($project['team'], (string) $word) !== false);
                     }
 
                     if (isset($filters['status'])) {

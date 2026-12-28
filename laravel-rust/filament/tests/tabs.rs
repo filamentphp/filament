@@ -187,17 +187,20 @@ async fn deferred_badges_keep_their_scoped_expression_bindings() {
 
 #[laravel::test]
 async fn custom_component_methods_can_return_badge_props_with_scoped_expressions() {
-    let summary = CustomComponent::new("summary", ())
-        .key("summary")
-        .method("getBadge", |context, _: IgnoredAny| async move {
+    let summary = CustomComponent::new("summary", ()).key("summary").method(
+        "getBadge",
+        |context, _: IgnoredAny| async move {
             let badge: Prop<i32> = when(state("name").is_filled(), 1, 0).into();
             let props = Props::new().prop("badge", &badge, &context).await?;
             Ok(props.into_prepared())
-        });
-    let app = common::form_app(Form::new("settings").schema([Section::new("Account")
-        .key("account")
-        .state_path("account")
-        .schema((TextInput::new("name"), summary))]));
+        },
+    );
+    let app = common::form_app(
+        Form::new("settings").schema([Section::new("Account")
+            .key("account")
+            .state_path("account")
+            .schema((TextInput::new("name"), summary))]),
+    );
     let response = app
         .post(PAGE)
         .json(json!({

@@ -30,7 +30,7 @@ class ColumnManager
 
     /** @param array<array-key, mixed> $arguments */
     public function __construct(
-        private Context $context,
+        private readonly Context $context,
         Table $table,
         ListSelection $selection,
         array $arguments,

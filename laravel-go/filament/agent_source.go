@@ -433,6 +433,7 @@ func (s *agentSource) addDraft(ctx context.Context, here *Context, resolved *tre
 			if err != nil {
 				return err
 			}
+
 			continue
 		}
 		fieldContext := formTree.contextFor(bound, field, state)

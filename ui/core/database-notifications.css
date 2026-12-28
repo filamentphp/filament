@@ -17,7 +17,8 @@
     }
 }
 
-.fi-modal-header:has(+ .fi-no-database) .fi-modal-header-content:has(> .fi-modal-header-after-ctn) {
+.fi-modal-header:has(+ .fi-no-database)
+    .fi-modal-header-content:has(> .fi-modal-header-after-ctn) {
     grid-template-columns: minmax(0, max-content) auto;
 
     & .fi-modal-header-after-ctn {

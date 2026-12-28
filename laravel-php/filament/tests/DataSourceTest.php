@@ -338,6 +338,7 @@ it('describes the allowed list searches before a service reads records', functio
         })->register();
     $this->actingAs(new GenericUser(['id' => 2]));
     $this->postJson('/_data/places', ['search' => 'New "South Wales"', 'columnSearches' => ['region' => 'a b']])->assertOk()->assertJsonPath('total', 0);
+
     foreach ([['columnSearches' => ['name' => 'a']], ['columnSearches' => []], ['options' => [], 'search' => 'abc'], ['key' => 'fr', 'columnSearches' => ['region' => 'a']]] as $invalid) {
         $this->postJson('/_data/places', $invalid)->assertUnprocessable();
     }

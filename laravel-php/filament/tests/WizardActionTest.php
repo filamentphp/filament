@@ -110,6 +110,7 @@ it('prefills existing repeater fields before choosing the first step without rep
     $dialog = $this->postJson('/admin/projects', ['component' => 'create', 'method' => 'prepareSurface', 'arguments' => ['surface' => 'modal']])
         ->assertOk()->json('result');
     $page = $this->get('/admin/new', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0');
+
     foreach ([$dialog['schema'][0], $page] as $form) {
         expect($form['props']['state'])->toMatchArray(['members' => ['0', '1'], 'members.0.name' => 'Atlas', 'members.1.name' => 'Guest'])
             ->and($form['schema'][0]['props']['startStep'])->toBe(2);

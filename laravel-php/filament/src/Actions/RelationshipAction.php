@@ -242,7 +242,7 @@ abstract class RelationshipAction extends ResourceAction
 
         if ($tenant instanceof Model) {
             if ($this->resource()->isScopedToTenant()) {
-                (new TenantOwnership($tenant, $this->resource()->getTenantOwnershipRelationshipName()))->check($parameters['ownerRecord']);
+                new TenantOwnership($tenant, $this->resource()->getTenantOwnershipRelationshipName())->check($parameters['ownerRecord']);
             }
 
             $ownership = Panel::fromRequest($context->request)->getTenantOwnershipForModel($parameters['relationship']->getRelated()::class, $context->request);

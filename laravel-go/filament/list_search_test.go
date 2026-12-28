@@ -227,8 +227,11 @@ func TestStandaloneListSearchKeepsOptionTitleMatchingSeparate(t *testing.T) {
 		t.Fatalf("option search received list settings: %+v", received)
 	}
 	for _, body := range []map[string]any{
-		{"columnSearches": map[string]string{"name": "a"}}, {"columnSearches": []string{}}, {"search": nil},
-		{"options": map[string]any{}, "search": "abc"}, {"key": "fr", "columnSearches": map[string]string{"region": "a"}},
+		{"columnSearches": map[string]string{"name": "a"}},
+		{"columnSearches": []string{}},
+		{"search": nil},
+		{"options": map[string]any{}, "search": "abc"},
+		{"key": "fr", "columnSearches": map[string]string{"region": "a"}},
 	} {
 		client.PostJSON(path, body).AssertStatus(422)
 	}

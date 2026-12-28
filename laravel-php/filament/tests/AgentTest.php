@@ -112,7 +112,7 @@ class ProjectSummary implements Tool
     public static array $reads = [];
 
     public function __construct(
-        private Context $context,
+        private readonly Context $context,
     ) {}
 
     public function name(): string

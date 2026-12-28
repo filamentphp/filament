@@ -869,7 +869,11 @@ function TableRow({
     showActions: boolean
     open: () => void
     beginSave: () => () => void
-    replace: (row: TableProps['records'][number] | null, announce?: string, reload?: boolean) => void
+    replace: (
+        row: TableProps['records'][number] | null,
+        announce?: string,
+        reload?: boolean,
+    ) => void
     refresh: (recordsUpdated: boolean) => void
 }) {
     const t = useTranslations()
@@ -914,7 +918,10 @@ function TableRow({
     }
     const labelSuffix =
         title && title !== key
-            ? t('filament-tables::table.record_actions.for_title', { title, key })
+            ? t('filament-tables::table.record_actions.for_title', {
+                  title,
+                  key,
+              })
             : t('filament-tables::table.record_actions.for_record', { key })
     const reordering = 'reordering' in table && table.reordering === true
     const label = table.hasRecordUrl
@@ -1002,10 +1009,13 @@ function TableRow({
                                     save,
                                     edit,
                                     busy: busy || loading,
-                                    label: t('filament-tables::table.columns.editable.label', {
-                                        column: heading || name,
-                                        record: labelSuffix,
-                                    }),
+                                    label: t(
+                                        'filament-tables::table.columns.editable.label',
+                                        {
+                                            column: heading || name,
+                                            record: labelSuffix,
+                                        },
+                                    ),
                                 }}
                             >
                                 <Schema schema={[cell]} unwrapped />
@@ -1286,14 +1296,11 @@ export function Table({
             completionRefresh.current = false
             const pending = deferred.current
             deferred.current = null
-            void requestRecords(
-                pending?.next ?? wanted.current ?? selection,
-                {
-                    reloading: !pending && !completed,
-                    change: pending?.mutation,
-                    activeTab,
-                },
-            )
+            void requestRecords(pending?.next ?? wanted.current ?? selection, {
+                reloading: !pending && !completed,
+                change: pending?.mutation,
+                activeTab,
+            })
         }
     })
 
@@ -1552,7 +1559,8 @@ export function Table({
             onApplied?: (filters: Filters) => void
         } = {},
     ) {
-        const mutation = change && !('columnManager' in change) ? change : undefined
+        const mutation =
+            change && !('columnManager' in change) ? change : undefined
         if (
             key === undefined &&
             refreshHolds.current &&
@@ -1852,14 +1860,20 @@ export function Table({
         }
     }
 
-    function load(change: Partial<Selection>, onApplied?: (filters: Filters) => void) {
-        void requestRecords({
-            // Blur can start a search just before a sort or tab click.
-            ...(searching ? pending : selection),
-            cursor: undefined,
-            page: page === undefined ? undefined : 1,
-            ...change,
-        }, { onApplied })
+    function load(
+        change: Partial<Selection>,
+        onApplied?: (filters: Filters) => void,
+    ) {
+        void requestRecords(
+            {
+                // Blur can start a search just before a sort or tab click.
+                ...(searching ? pending : selection),
+                cursor: undefined,
+                page: page === undefined ? undefined : 1,
+                ...change,
+            },
+            { onApplied },
+        )
     }
 
     function applySearch(value: string, name?: string) {
@@ -1885,12 +1899,18 @@ export function Table({
         const column = columns.find((column) => column.name === name)
         searches.push({
             name,
-            label: column?.label || table.columnManager?.columns.find((item) => item.name === name)?.label || name,
+            label:
+                column?.label ||
+                table.columnManager?.columns.find((item) => item.name === name)
+                    ?.label ||
+                name,
             value,
             // Only mounted fields can queue a change during a cell save.
             remove: column?.individuallySearchable
                 ? () => clearers.current.get(name)?.()
-                : saves > 0 ? undefined : () => applySearch('', name),
+                : saves > 0
+                  ? undefined
+                  : () => applySearch('', name),
         })
     }
 
@@ -2178,10 +2198,17 @@ export function Table({
                             : current.records.filter((item) => item !== record),
                     }
                 })
-                if (label) setAnnouncement({
-                    message: t('filament-tables::table.columns.editable.saved_for', { label }),
-                })
-                if (reload || (!row && (table.paginationPageOptions.length || selected)))
+                if (label)
+                    setAnnouncement({
+                        message: t(
+                            'filament-tables::table.columns.editable.saved_for',
+                            { label },
+                        ),
+                    })
+                if (
+                    reload ||
+                    (!row && (table.paginationPageOptions.length || selected))
+                )
                     queued.current = true
                 if (table.tabs) setBadgeVersion((version) => version + 1)
             }}
@@ -2355,7 +2382,9 @@ export function Table({
                                         manager={table.columnManager}
                                         loading={loading || saves > 0}
                                         apply={(columnManager) =>
-                                            requestRecords(selection, { change: { columnManager } })
+                                            requestRecords(selection, {
+                                                change: { columnManager },
+                                            })
                                         }
                                     />
                                 )

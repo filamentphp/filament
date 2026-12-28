@@ -612,7 +612,7 @@ class Resource
             foreach (array_keys($attributes) as $path) {
                 $name = Str::before($path, '.');
 
-                if ($name !== $path && method_exists($record, $name) && in_array((string) (new ReflectionMethod($record, $name))->getReturnType(), [HasMany::class, BelongsToMany::class], true)) {
+                if ($name !== $path && method_exists($record, $name) && in_array((string) new ReflectionMethod($record, $name)->getReturnType(), [HasMany::class, BelongsToMany::class], true)) {
                     unset($attributes[$path]);
                 }
             }

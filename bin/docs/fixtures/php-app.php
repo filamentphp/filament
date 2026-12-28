@@ -1,8 +1,10 @@
 <?php
 
 namespace App\Models {
+    use Illuminate\Database\Eloquent\Collection;
     use Illuminate\Database\Eloquent\Model;
     use Illuminate\Database\Eloquent\Relations\HasMany;
+    use Illuminate\Notifications\Notifiable;
 
     /**
      * @property string $name
@@ -10,7 +12,7 @@ namespace App\Models {
      */
     class User extends \Illuminate\Foundation\Auth\User
     {
-        use \Illuminate\Notifications\Notifiable;
+        use Notifiable;
 
         /** @return HasMany<Post, $this> */
         public function posts(): HasMany
@@ -30,7 +32,7 @@ namespace App\Models {
 
     /**
      * @property string $name
-     * @property-read \Illuminate\Database\Eloquent\Collection<int, User> $members
+     * @property-read Collection<int, User> $members
      */
     class Project extends Model {}
 
@@ -86,6 +88,7 @@ namespace App\Ai\Tools {
 
 namespace App\Actions {
     use App\Models\Order;
+    use App\Models\Product;
     use App\Models\User;
 
     interface RefundOrder
@@ -95,7 +98,7 @@ namespace App\Actions {
 
     interface CorrectProduct
     {
-        public function __invoke(\App\Models\Product $record, array $data, User $user): void;
+        public function __invoke(Product $record, array $data, User $user): void;
     }
 }
 
@@ -194,18 +197,24 @@ namespace App\Http\Middleware {
 }
 
 namespace Acme\Billing {
+    use App\Models\Order;
+
     class InvoiceResource extends \Filament\Resources\Resource
     {
-        protected ?string $model = \App\Models\Order::class;
+        protected ?string $model = Order::class;
     }
 }
 
 namespace Acme\Billing\Pages {
-    class Revenue extends \Filament\Page {}
+    use Filament\Page;
+
+    class Revenue extends Page {}
 }
 
 namespace Acme\Billing\Forms {
-    class AmountInput extends \Filament\Forms\Components\Field
+    use Filament\Forms\Components\Field;
+
+    class AmountInput extends Field
     {
         public function currency(string | \Closure $currency): static
         {

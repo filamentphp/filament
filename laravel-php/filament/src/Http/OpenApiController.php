@@ -462,12 +462,14 @@ class OpenApiController
 
         if ($approval !== null) {
             $properties['approvalId'] = ['type' => 'string', 'format' => 'uuid'];
+
             if (! $approval->hasDirectRunAuthorization()) {
                 $required[] = 'approvalId';
             }
         }
 
         $meta = ['type' => 'object', 'required' => $required, 'additionalProperties' => false, 'properties' => $properties];
+
         if ($action->isReadIdentifierRequired() && $approval?->hasDirectRunAuthorization()) {
             $meta['anyOf'] = [['required' => ['approvalId']], ['required' => ['readIdentifier']]];
         }

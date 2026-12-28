@@ -125,7 +125,11 @@ export const Outcomes: Story = {
     parameters: {
         server: async ({ component }: MethodRequest) =>
             component === 'actions.refuse'
-                ? { result: null, outcome: 'failure', message: 'Order not saved.' }
+                ? {
+                      result: null,
+                      outcome: 'failure',
+                      message: 'Order not saved.',
+                  }
                 : component === 'actions.partial'
                   ? {
                         result: null,
@@ -318,9 +322,14 @@ export const BackgroundWork: Story = {
         },
     },
     render: () => (
-        <SchemaStory layout={inline} schema={[methodButton('Sync projects', 'sync', {
-            action: { method: 'action', writing: true },
-        })]} />
+        <SchemaStory
+            layout={inline}
+            schema={[
+                methodButton('Sync projects', 'sync', {
+                    action: { method: 'action', writing: true },
+                }),
+            ]}
+        />
     ),
 }
 

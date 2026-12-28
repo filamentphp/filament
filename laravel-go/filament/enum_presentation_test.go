@@ -18,6 +18,7 @@ type localizedStatus string
 
 func (localizedStatus) String() string { return "Display only" }
 func (localizedStatus) Label() string  { panic("used a static label instead of the request locale") }
+
 func (localizedStatus) Description() string {
 	panic("used a static description instead of the request locale")
 }
@@ -234,8 +235,11 @@ func TestEnumPresentationPreservesRawItemsAndAppliesOverridesIndependently(t *te
 	client.Get(editPage).AssertOK().
 		AssertPropMissing("page.schema.0.props.records.0.cells.0.props.badge").
 		AssertProp("page.schema.0.props.records.0.cells.0.props.items", []map[string]any{
-			{"state": "Awaiting pickup"}, {"state": "Shipped", "color": "warning", "icon": "heroicon-truck"},
-			{"state": false}, {"state": 0}, {"state": "Ready to ship"},
+			{"state": "Awaiting pickup"},
+			{"state": "Shipped", "color": "warning", "icon": "heroicon-truck"},
+			{"state": false},
+			{"state": 0},
+			{"state": "Ready to ship"},
 		}).
 		AssertProp("page.schema.0.props.records.0.cells.1.props", map[string]any{"state": "Awaiting pickup"}).
 		AssertProp("page.schema.1.props.items.1.text", "Shipped").

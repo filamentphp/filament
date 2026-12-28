@@ -166,8 +166,13 @@ func TestWizardNavigationUsesVisibleStepsInTheTargetRepeaterItem(t *testing.T) {
 		step  string
 		index any
 	}{
-		{"form.members.a.wizard.name", 0}, {key + ".review", 1}, {key + ".name", -1},
-		{key + ".name", 1}, {key + ".name", "0"}, {key + ".name", 0.5}, {key + ".name", nil},
+		{"form.members.a.wizard.name", 0},
+		{key + ".review", 1},
+		{key + ".name", -1},
+		{key + ".name", 1},
+		{key + ".name", "0"},
+		{key + ".name", 0.5},
+		{key + ".name", nil},
 	} {
 		arguments := map[string]any{"currentStepIndex": test.index, "currentStepKey": test.step}
 		client.PostJSON(methodsURL, call(key+".nextAction.next", "action", arguments, state)).AssertOK().

@@ -1,10 +1,4 @@
-import {
-    dataMethods,
-    readData,
-    Schema,
-    type SchemaComponent,
-    type SchemaComponentProps,
-} from '@filament-hq/ui/react';
+import { dataMethods, readData, Schema, type SchemaComponent, type SchemaComponentProps } from '@filament-hq/ui/react';
 import { useEffect, useMemo, useState } from 'react';
 
 interface ProjectViewsProps {
@@ -91,7 +85,17 @@ function section(heading: string, description: string, schema: SchemaComponent[]
 function entry(label: string, state: string | null): SchemaComponent {
     return {
         type: 'text-entry',
-        props: { label, state, hiddenLabel: false, inlineLabel: false, alignment: 'start', tooltip: null, url: null, openUrlInNewTab: false, placeholder: '—' },
+        props: {
+            label,
+            state,
+            hiddenLabel: false,
+            inlineLabel: false,
+            alignment: 'start',
+            tooltip: null,
+            url: null,
+            openUrlInNewTab: false,
+            placeholder: '—',
+        },
     };
 }
 
@@ -103,18 +107,29 @@ export function ProjectViews({ projects, countries }: ProjectViewsProps) {
         const controller = new AbortController();
 
         void (async () => {
-            const page = await readData(projects, { attributes: [], sort: 'created_at', direction: 'desc', perPage: 5 }, controller.signal);
+            const page = await readData(
+                projects,
+                { attributes: [], sort: 'created_at', direction: 'desc', perPage: 5 },
+                controller.signal,
+            );
             const key = page.records[0]?.key;
 
             if (key === undefined) return;
 
-            const { record } = await readData(projects, { key, attributes: ['name', 'created_at', 'brief.summary'] }, controller.signal);
+            const { record } = await readData(
+                projects,
+                { key, attributes: ['name', 'created_at', 'brief.summary'] },
+                controller.signal,
+            );
             const created = record.attributes.created_at;
 
             setNewest([
                 entry('Project', typeof record.attributes.name === 'string' ? record.attributes.name : null),
                 entry('Created', typeof created === 'string' ? new Date(created).toLocaleDateString() : null),
-                entry('Brief', typeof record.attributes['brief.summary'] === 'string' ? record.attributes['brief.summary'] : null),
+                entry(
+                    'Brief',
+                    typeof record.attributes['brief.summary'] === 'string' ? record.attributes['brief.summary'] : null,
+                ),
             ]);
         })().catch(() => undefined);
 
@@ -125,7 +140,9 @@ export function ProjectViews({ projects, countries }: ProjectViewsProps) {
         () => [
             section('Newest project', 'An infolist built from one record request.', newest),
             section('All projects', 'A table that requests only its columns as you sort and page.', [projectsTable]),
-            section('Pickers', 'Only projects with a brief can be chosen. Countries come from a standalone source.', [assignment]),
+            section('Pickers', 'Only projects with a brief can be chosen. Countries come from a standalone source.', [
+                assignment,
+            ]),
         ],
         [newest],
     );

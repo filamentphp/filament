@@ -43,8 +43,10 @@ type panelUser struct {
 	TwoFactor       *crypt.Encrypted[auth.TwoFactorCredentials] `json:"-"`
 }
 
-var _ auth.MustVerifyEmail = panelUser{}
-var _ auth.TwoFactorAuthenticatable = panelUser{}
+var (
+	_ auth.MustVerifyEmail          = panelUser{}
+	_ auth.TwoFactorAuthenticatable = panelUser{}
+)
 
 func (u panelUser) TwoFactorAccount() string { return u.Email }
 

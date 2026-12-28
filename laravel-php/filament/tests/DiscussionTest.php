@@ -62,12 +62,12 @@ class RenamedProject extends Project
 function discussionContext(Member $member, int $tenant = 1, int $record = 42, string $page = 'projects'): Context
 {
     $request = Request::create('/projects');
-    $route = (new Route('GET', 'projects', []))->defaults('filamentPage', $page)->defaults('filamentPanel', 'staff')->bind($request);
+    $route = new Route('GET', 'projects', [])->defaults('filamentPage', $page)->defaults('filamentPanel', 'staff')->bind($request);
     $request->setRouteResolver(static fn () => $route);
     $request->setUserResolver(static fn () => $member);
     $request->attributes->set('filament.tenant', (new Organization)->newFromBuilder(['id' => $tenant]));
 
-    return (new Context($request))->withSubjectScope(new SubjectScope(Project::class, (new Project)->newFromBuilder(['id' => $record])));
+    return new Context($request)->withSubjectScope(new SubjectScope(Project::class, (new Project)->newFromBuilder(['id' => $record])));
 }
 
 beforeEach(function (): void {
@@ -221,11 +221,9 @@ it('finds older messages after a follow only in the original tenant', function (
             'arguments' => ['scope' => $page['schema'][0]['props']['sources'][0]['props']['scope']] + $arguments,
         ])->assertOk();
     };
-    $unread = function (string $tenant) use ($open) {
-        return $this->postJson($open($tenant, 'center')['methodsUrl'], [
-            'component' => 'collaborationCenter', 'method' => 'getDiscussions', 'arguments' => ['tab' => 'unread', 'page' => 1],
-        ])->assertOk()->assertJsonCount(1, 'result.items')->assertJsonPath('result.counts.unread', 1);
-    };
+    $unread = (fn (string $tenant) => $this->postJson($open($tenant, 'center')['methodsUrl'], [
+        'component' => 'collaborationCenter', 'method' => 'getDiscussions', 'arguments' => ['tab' => 'unread', 'page' => 1],
+    ])->assertOk()->assertJsonCount(1, 'result.items')->assertJsonPath('result.counts.unread', 1));
 
     $this->actingAs($this->alice->refresh());
     $call('north', 'post', ['body' => 'Before the migration']);

@@ -244,8 +244,16 @@ func TestResourceAPISearchTreatsPhrasesWildcardsAndZeroLiterallyAndLimitsTheNumb
 		term  string
 		total int
 	}{
-		{"", 6}, {"  0  ", 2}, {`"oak   avenue"`, 1}, {"oak\tavenue", 2},
-		{"%", 1}, {"_", 1}, {`\`, 1}, {strings.Repeat("x ", 50), 2}, {"  " + phrase + "  ", 1}, {strings.Repeat("é", 1000), 0},
+		{"", 6},
+		{"  0  ", 2},
+		{`"oak   avenue"`, 1},
+		{"oak\tavenue", 2},
+		{"%", 1},
+		{"_", 1},
+		{`\`, 1},
+		{strings.Repeat("x ", 50), 2},
+		{"  " + phrase + "  ", 1},
+		{strings.Repeat("é", 1000), 0},
 	} {
 		client.Get(path+url.QueryEscape(test.term)).AssertOK().AssertJSONPath("meta.total", test.total)
 	}

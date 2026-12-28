@@ -31,8 +31,8 @@ class ListFilters
         public array $definitions,
         public array $comparisons,
         public array $input,
-        private ?Context $tableContext,
-        private bool $useDefaults,
+        private readonly ?Context $tableContext,
+        private readonly bool $useDefaults,
     ) {}
 
     public function resolve(Filter $filter): void

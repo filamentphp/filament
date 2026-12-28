@@ -69,7 +69,7 @@ class Recovery
 
         $fields = $action->prepareForRecovery();
         $current = array_intersect_key($record->getRawOriginal(), $fields);
-        $context = (new Context($context->request, new FormState($current)))->withSubjectScope(new SubjectScope($record::class, $record));
+        $context = new Context($context->request, new FormState($current))->withSubjectScope(new SubjectScope($record::class, $record));
 
         $recovery = new self($context, $resource, $record, $key, $action, $fields, $current, $action->isReadIdentifierRequired() ? $resource->getReadIdentifier($record) : null);
         // Deciding a request needn't grant permission to write its full action input.

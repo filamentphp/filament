@@ -36,7 +36,7 @@ use Throwable;
 /** @internal */
 class Tree
 {
-    private bool $protectsEditorsByDefault;
+    private readonly bool $protectsEditorsByDefault;
 
     /** @var list<ResolvedComponent> */
     public array $entries = [];
@@ -525,7 +525,7 @@ class Tree
         }
 
         $here = $here->withSubjectScope(new SubjectScope($record === null ? null : $record::class, $record, $here->getSubjectScope()));
-        $entry = (new self($actions, $here, $state, $root, parent: $owner))->find($key);
+        $entry = new self($actions, $here, $state, $root, parent: $owner)->find($key);
 
         if ($record === null && (! $entry?->component instanceof ResourceAction || ! $entry->component->hasResultAuthorization() || ($entry->component->getRegistration()[0] ?? null) !== $owner->component->getResourceSlug())) {
             return null;

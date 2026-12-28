@@ -232,7 +232,8 @@ func TestViewActionShowsOnlyReadableRelatedRowsAndAuthorizedLinkedOptions(t *tes
 	client := newClient(t, filament.NewPanel("app").Resources(posts)).ActingAs(&projectUser{ID: 7})
 	options.seed(t, client)
 	for _, post := range []choicePost{
-		{ID: 1, Title: "Draft"}, {ID: 2, Title: "Other"},
+		{ID: 1, Title: "Draft"},
+		{ID: 2, Title: "Other"},
 		{ID: 47311, Title: "First", ParentID: new(int64(1)), AuthorID: new(int64(98321))},
 		{ID: 47312, Title: "Second", ParentID: new(int64(1))},
 		{ID: 47313, Title: "Filtered", ParentID: new(int64(1))},

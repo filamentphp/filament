@@ -24,9 +24,9 @@ class PresenceSession
     private array $forms = [];
 
     public function __construct(
-        private Context $context,
-        private Tree $page,
-        private FormState $state,
+        private readonly Context $context,
+        private readonly Tree $page,
+        private readonly FormState $state,
     ) {}
 
     /** @param array<string, mixed> $arguments */
@@ -75,6 +75,7 @@ class PresenceSession
 
             // Keep a departed tab until its last in-flight heartbeat has expired.
             $existing = $members[$session] ?? null;
+
             if (! ($existing['left'] ?? false)) {
                 $changed = $changed || ($existing === null ? ! $leave : $leave || $existing['focus'] !== $member['focus']);
                 $members[$session] = $member + ['expires' => $now + 30, 'left' => $leave];
@@ -150,6 +151,7 @@ class PresenceSession
             if ($entry->path !== $focus['path'] || $entry->component->getType() === 'hidden' || $entry->isHidden($context, $state)) {
                 continue;
             }
+
             // A repeated item's position can refer to a different row in another session.
             if (array_any($entry->getStateAncestors(), static fn (ResolvedComponent $ancestor): bool => $ancestor->isCollectionField())) {
                 return null;

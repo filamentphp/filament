@@ -437,7 +437,7 @@ class Page
         $form = $request instanceof UploadRequest ? $request->form : ($request['form'] ?? null);
 
         if (is_array($request) && $request['method'] === 'filament:presence') {
-            return ['result' => (new PresenceSession($context, $tree, $state))->handle($component, $form, $request['arguments'])];
+            return ['result' => new PresenceSession($context, $tree, $state)->handle($component, $form, $request['arguments'])];
         }
 
         if (is_array($request) && in_array($request['method'], ['filament:authorizeRealtime', 'filament:refreshSubject'], true)) {

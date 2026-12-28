@@ -5,7 +5,14 @@
         { "id": 3, "number": "D-04", "status": "sent", "notes": "denied" },
         { "id": 4, "number": "A-01", "status": "sent", "notes": "=1+1" }
     ],
-    "table": { "component": "orders", "filters": { "status": "sent" }, "sort": "number", "direction": "asc", "page": 2, "perPage": 1 },
+    "table": {
+        "component": "orders",
+        "filters": { "status": "sent" },
+        "sort": "number",
+        "direction": "asc",
+        "page": 2,
+        "perPage": 1
+    },
     "state": {
         "format": "csv",
         "columnMap.number.isEnabled": true,

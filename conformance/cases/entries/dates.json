@@ -22,7 +22,12 @@
                                         "$etc": true,
                                         "state": null,
                                         "tooltip": "فبراير 2026 20:30",
-                                        "items": [{ "$etc": true, "text": "فبراير 28, 2026" }]
+                                        "items": [
+                                            {
+                                                "$etc": true,
+                                                "text": "فبراير 28, 2026"
+                                            }
+                                        ]
                                     }
                                 },
                                 {
@@ -30,7 +35,9 @@
                                     "props": {
                                         "$etc": true,
                                         "tooltip": "السبت 28 فبراير 2026",
-                                        "items": [{ "$etc": true, "text": "20:30:45" }]
+                                        "items": [
+                                            { "$etc": true, "text": "20:30:45" }
+                                        ]
                                     }
                                 },
                                 {
@@ -38,7 +45,12 @@
                                     "props": {
                                         "$etc": true,
                                         "tooltip": "20:30",
-                                        "items": [{ "$etc": true, "text": "28 فبراير 2026 20:30" }]
+                                        "items": [
+                                            {
+                                                "$etc": true,
+                                                "text": "28 فبراير 2026 20:30"
+                                            }
+                                        ]
                                     }
                                 },
                                 { "$etc": true }
@@ -69,7 +81,12 @@
                                         "$etc": true,
                                         "state": null,
                                         "tooltip": "February 2026 20:30",
-                                        "items": [{ "$etc": true, "text": "Feb 28, 2026" }]
+                                        "items": [
+                                            {
+                                                "$etc": true,
+                                                "text": "Feb 28, 2026"
+                                            }
+                                        ]
                                     }
                                 },
                                 {
@@ -77,7 +94,9 @@
                                     "props": {
                                         "$etc": true,
                                         "tooltip": "Saturday 28 February 2026",
-                                        "items": [{ "$etc": true, "text": "20:30:45" }]
+                                        "items": [
+                                            { "$etc": true, "text": "20:30:45" }
+                                        ]
                                     }
                                 },
                                 {
@@ -85,7 +104,12 @@
                                     "props": {
                                         "$etc": true,
                                         "tooltip": "20:30",
-                                        "items": [{ "$etc": true, "text": "28 February 2026 20:30" }]
+                                        "items": [
+                                            {
+                                                "$etc": true,
+                                                "text": "28 February 2026 20:30"
+                                            }
+                                        ]
                                     }
                                 },
                                 {
@@ -93,7 +117,12 @@
                                     "props": {
                                         "$etc": true,
                                         "tooltip": "2 days ago",
-                                        "items": [{ "$etc": true, "text": "2 days ago" }]
+                                        "items": [
+                                            {
+                                                "$etc": true,
+                                                "text": "2 days ago"
+                                            }
+                                        ]
                                     }
                                 }
                             ]

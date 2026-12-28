@@ -48,16 +48,16 @@ class Conversations
         }
     }
 
-    private string $directory;
+    private readonly string $directory;
 
-    private string $owner;
+    private readonly string $owner;
 
-    private ?AgentSource $current;
+    private readonly ?AgentSource $current;
 
     public function __construct(
-        private Context $context,
+        private readonly Context $context,
         Page $page,
-        private Authenticatable $user,
+        private readonly Authenticatable $user,
     ) {
         $this->directory = MessageStore::directory($context);
         $this->owner = hash('sha256', Audience::identity($user));
@@ -82,7 +82,7 @@ class Conversations
 
             if (isset($this->current->participants[$this->owner]) && count($this->current->participants) > 1) {
                 $props['source']['audience'] = [
-                    'key' => hash_hmac('sha256', implode(array_keys($this->current->participants)), Crypt::getKey()),
+                    'key' => hash_hmac('sha256', implode('', array_keys($this->current->participants)), Crypt::getKey()),
                     'names' => array_values(array_map(Audience::displayName(...), array_diff_key($this->current->participants, [$this->owner => true]))),
                 ];
             }

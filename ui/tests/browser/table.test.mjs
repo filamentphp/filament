@@ -599,7 +599,12 @@ test('an editable cell saves independently, restores rejected input and refreshe
         (request) => {
             requests.push(request)
             if (requests.length === 1) return pending.promise
-            return { result: { columns: ['name', 'approved'], record: report('r7', 'Travel reviewed', true) } }
+            return {
+                result: {
+                    columns: ['name', 'approved'],
+                    record: report('r7', 'Travel reviewed', true),
+                },
+            }
         },
     )
     const checkbox = page.getByRole('checkbox', {
@@ -712,7 +717,9 @@ test('an editable first cell leaves the row button alone and stays disabled in a
     await expect(controls).toHaveCount(1)
     await expect(controls).toBeDisabled()
     await expect(
-        page.getByRole('status').filter({ hasText: 'Approved for Travel (r7): Saved' }),
+        page
+            .getByRole('status')
+            .filter({ hasText: 'Approved for Travel (r7): Saved' }),
     ).toHaveCount(1)
     expect(methods).toEqual(['updateTableColumnState'])
 })
@@ -773,7 +780,12 @@ test('editable rows finish saving before the latest requested page loads', async
     await page.getByRole('checkbox', { name: /Supplies/ }).click()
     await page.getByRole('button', { name: 'Next' }).click()
     await page.getByRole('navigation').getByText('3', { exact: true }).click()
-    supplies.resolve({ result: { columns: ['name', 'approved'], record: report('r2', 'Reviewed', true) } })
+    supplies.resolve({
+        result: {
+            columns: ['name', 'approved'],
+            record: report('r2', 'Reviewed', true),
+        },
+    })
     await expect(page.getByRole('checkbox', { name: /Reviewed/ })).toBeChecked()
     await expect(
         page.getByRole('checkbox', { name: /Travel/ }),
@@ -782,7 +794,12 @@ test('editable rows finish saving before the latest requested page loads', async
         'updateTableColumnState',
         'updateTableColumnState',
     ])
-    travel.resolve({ result: { columns: ['name', 'approved'], record: report('r1', 'Travel', true) } })
+    travel.resolve({
+        result: {
+            columns: ['name', 'approved'],
+            record: report('r1', 'Travel', true),
+        },
+    })
     await expect(page.getByText('Equipment')).toBeVisible()
     expect(requests.slice(2)).toMatchObject([
         { method: 'getRecords', arguments: { page: 3 } },
@@ -818,7 +835,9 @@ test('searches entered during an editable cell save apply together after the wri
         }
     })
     await page.getByRole('checkbox', { name: /Travel/ }).click()
-    const hidden = page.getByRole('button', { name: 'Remove search: department: Sales' })
+    const hidden = page.getByRole('button', {
+        name: 'Remove search: department: Sales',
+    })
     await expect(hidden).toBeDisabled()
     const search = page.getByRole('searchbox', { name: 'Search', exact: true })
     const name = page.getByRole('searchbox', { name: 'Search Name' })
@@ -896,13 +915,24 @@ test('an editable row leaving a filtered page refills it and a later edit supers
     )
     await page.getByRole('checkbox', { name: /Travel/ }).click()
     await expect.poll(() => reads.length).toBe(1)
-    await expect(page.getByRole('row').filter({ hasText: 'Travel' })).toHaveCount(0)
-    await expect(page.getByRole('status').filter({ hasText: 'Approved for Travel (r3): Saved' })).toHaveCount(1)
+    await expect(
+        page.getByRole('row').filter({ hasText: 'Travel' }),
+    ).toHaveCount(0)
+    await expect(
+        page
+            .getByRole('status')
+            .filter({ hasText: 'Approved for Travel (r3): Saved' }),
+    ).toHaveCount(1)
     const checkbox = page.getByRole('checkbox', { name: /Supplies/ })
     await checkbox.click()
     await expect(checkbox).toHaveAttribute('aria-busy', 'true')
     stale.resolve({ result: refreshed })
-    saving.resolve({ result: { columns: ['name', 'approved'], record: report('r4', 'Supplies', true) } })
+    saving.resolve({
+        result: {
+            columns: ['name', 'approved'],
+            record: report('r4', 'Supplies', true),
+        },
+    })
     await expect(page.getByText('Equipment')).toBeVisible()
     await expect(checkbox).toBeChecked()
     await expect(page.getByText('Showing 3 to 4 of 4 results')).toBeVisible()
@@ -923,32 +953,58 @@ test('editable cells reload changed headings and announce a save when the contro
         records: [report('r7', 'Travel')],
         paginationPageOptions: [],
     }
-    const columns = [reportColumns[0], { ...approved, name: 'paid', label: 'Paid' }]
+    const columns = [
+        reportColumns[0],
+        { ...approved, name: 'paid', label: 'Paid' },
+    ]
     const methods = []
-    const page = await schemaPage(context, [{ ...table, props }], ({ method, arguments: args }) => {
-        methods.push(method)
-        const record = report('r7', 'Travel', true)
-        if (method === 'getRecords') return { result: { ...props, columns, records: [record] } }
-        if (args.column === 'paid') record.cells[1] = { type: 'checkbox-column', hidden: true, props: {} }
-        return { result: { columns: ['name', 'paid'], record } }
-    }, (page) => page.addInitScript(() => {
-        window.exampleLocalization = {
-            locale: 'ar',
-            direction: 'rtl',
-            translations: {
-                'filament-tables::table.record_actions.for_title': 'للسجل :title (:key)',
-                'filament-tables::table.columns.editable.label': ':column :record',
-                'filament-tables::table.columns.editable.saved_for': 'تم حفظ :label',
-            },
-        }
-    }))
+    const page = await schemaPage(
+        context,
+        [{ ...table, props }],
+        ({ method, arguments: args }) => {
+            methods.push(method)
+            const record = report('r7', 'Travel', true)
+            if (method === 'getRecords')
+                return { result: { ...props, columns, records: [record] } }
+            if (args.column === 'paid')
+                record.cells[1] = {
+                    type: 'checkbox-column',
+                    hidden: true,
+                    props: {},
+                }
+            return { result: { columns: ['name', 'paid'], record } }
+        },
+        (page) =>
+            page.addInitScript(() => {
+                window.exampleLocalization = {
+                    locale: 'ar',
+                    direction: 'rtl',
+                    translations: {
+                        'filament-tables::table.record_actions.for_title':
+                            'للسجل :title (:key)',
+                        'filament-tables::table.columns.editable.label':
+                            ':column :record',
+                        'filament-tables::table.columns.editable.saved_for':
+                            'تم حفظ :label',
+                    },
+                }
+            }),
+    )
     await page.getByRole('checkbox', { name: /Approved للسجل Travel/ }).click()
     const paid = page.getByRole('checkbox', { name: /Paid للسجل Travel/ })
     await expect(paid).toBeChecked()
     await paid.click()
     await expect(paid).toHaveCount(0)
-    await expect(page.getByRole('status').filter({ hasText: 'تم حفظ Paid للسجل Travel (r7)' })).toHaveCount(1)
-    expect(methods).toEqual(['updateTableColumnState', 'getRecords', 'updateTableColumnState'])
+    await expect(
+        page
+            .getByRole('status')
+            .filter({ hasText: 'تم حفظ Paid للسجل Travel (r7)' }),
+    ).toHaveCount(1)
+    expect(methods).toEqual([
+        'updateTableColumnState',
+        'getRecords',
+        'updateTableColumnState',
+    ])
 })
 
 test('editable rows with uncertain saves or lost access stay locked until refreshed', async (context) => {

@@ -26,6 +26,7 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
+use LogicException;
 use RuntimeException;
 
 use function Filament\Testing\page;
@@ -87,6 +88,7 @@ it('runs mutation, replacement write and after hook once and rolls back a reject
         ->using(static fn (array $data, string $model) => $model::forceCreate([...$data, 'status' => 'new']))
         ->after(static function (Project $record) use (&$seen): void {
             $seen[] = $record->name;
+
             if ($record->name === 'Reject!') {
                 throw new ActionFailed('Write rejected.');
             }
@@ -134,7 +136,7 @@ it('rejects `submitDirectly()` on the create page form', function (): void {
         }
     };
     $this->projects->pages(['create' => $page]);
-    expect(fn () => Panel::make('studio')->resources([$this->projects])->register())->toThrow(\LogicException::class, 'submitDirectly()');
+    expect(fn () => Panel::make('studio')->resources([$this->projects])->register())->toThrow(LogicException::class, 'submitDirectly()');
 });
 
 it('keeps the moved file if the create page fails after commit', function (string $failure): void {
@@ -266,7 +268,7 @@ it('projects retained repeater values onto visible non-password field paths', fu
 })->with(['callback' => true, 'listed fields' => false]);
 
 it('rejects `requiresConfirmation()` because a create action always opens its form', function (): void {
-    expect(fn () => CreateAction::make()->requiresConfirmation())->toThrow(\LogicException::class, 'Create actions always open their form');
+    expect(fn () => CreateAction::make()->requiresConfirmation())->toThrow(LogicException::class, 'Create actions always open their form');
 });
 
 it('shows and accepts `createAnother()` from an expression', function (): void {
@@ -301,7 +303,7 @@ it('fills a create modal from the surrounding draft', function (bool $callback):
 it('recovers a retryable create without writing the project twice', function (): void {
     (require __DIR__ . '/../database/migrations/2026_12_21_000000_create_filament_action_receipts_table.php')->up();
     $this->projects->actions([CreateAction::make()->retryable()->authorizeResultUsing(static fn (?string $key): bool => $key === null)]);
-    expect(fn () => $this->projects->getAction('create')->getForm())->toThrow(\LogicException::class, 'Retryable create actions require a modal or slide-over.');
+    expect(fn () => $this->projects->getAction('create')->getForm())->toThrow(LogicException::class, 'Retryable create actions require a modal or slide-over.');
     Panel::make('studio')->resources([$this->projects])->pages([
         Page::make('projects')->content([$this->projects->getAction('create')]),
     ])->register();
@@ -335,6 +337,7 @@ it('keeps a rejected draft open and resets only after a successful create', func
         Page::make('projects')->content([$this->projects->getAction('create')]),
     ])->register();
     $this->get('/studio/projects', ['X-Inertia' => 'true'])->assertJsonPath('props.page.schema.0.props.label', $fixture['label']);
+
     foreach ($fixture['cases'] as $case) {
         $response = $this->postJson('/studio/projects', submitProject($case['name'], $case['another'] ?? false))->assertOk();
         match ($case['outcome']) {
@@ -344,6 +347,7 @@ it('keeps a rejected draft open and resets only after a successful create', func
             'success' => $response->assertJsonPath('notifications.0.title', $fixture['notification'])->assertJsonPath('notifications.0.status', 'success')
                 ->assertJsonPath('result.actionSuccess.redirectUrl', ($case['another'] ?? false) ? null : '/studio/projects'),
         };
+
         if ($case['another'] ?? false) {
             $response->assertJsonPath('result.actionSuccess.preserve', ['owner' => 'North']);
         }

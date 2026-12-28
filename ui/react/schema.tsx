@@ -653,8 +653,7 @@ function prepareSchema(schema: SchemaComponent[], panel?: string) {
         if (!component.hidden) {
             const render = getComponent(component.type, panel)
             for (const child of component.schema ?? []) {
-                if (child.type !== 'slot' || render?.ownsSlots)
-                    body.push(child)
+                if (child.type !== 'slot' || render?.ownsSlots) body.push(child)
                 else if (!child.hidden && typeof child.props.slot === 'string')
                     slots.push({ name: child.props.slot, schema: [child] })
             }
@@ -1060,7 +1059,10 @@ function PageSchema(props: SchemaProps) {
                     )
                 }
             }
-            if (current.schema && !getComponent(current.type, panel)?.ownsSurfaces) {
+            if (
+                current.schema &&
+                !getComponent(current.type, panel)?.ownsSurfaces
+            ) {
                 const children = resolve(current.schema, sequence)
                 if (children !== current.schema)
                     current = { ...current, schema: children }

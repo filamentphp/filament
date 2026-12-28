@@ -232,9 +232,24 @@ type Story = StoryObj<typeof meta>
 export const Default: Story = {}
 
 const reports = [
-    { key: '1042', name: 'Client visit', owner: 'Ada Lovelace', amount: '$148.20' },
-    { key: '1043', name: 'Office supplies', owner: 'Grace Hopper', amount: '$72.00' },
-    { key: '1044', name: 'Train tickets', owner: 'Alan Turing', amount: '$86.50' },
+    {
+        key: '1042',
+        name: 'Client visit',
+        owner: 'Ada Lovelace',
+        amount: '$148.20',
+    },
+    {
+        key: '1043',
+        name: 'Office supplies',
+        owner: 'Grace Hopper',
+        amount: '$72.00',
+    },
+    {
+        key: '1044',
+        name: 'Train tickets',
+        owner: 'Alan Turing',
+        amount: '$86.50',
+    },
 ]
 
 function reportRow(report: (typeof reports)[number], approved: boolean) {
@@ -244,7 +259,10 @@ function reportRow(report: (typeof reports)[number], approved: boolean) {
             component('text-column', { state: report.name }),
             component('text-column', { state: report.owner }),
             component('text-column', { state: report.amount }),
-            component('checkbox-column', { state: approved, disabled: report.key === '1043' }),
+            component('checkbox-column', {
+                state: approved,
+                disabled: report.key === '1043',
+            }),
         ],
     }
 }
@@ -255,22 +273,57 @@ export const CheckboxColumn: Story = {
         server: (({ arguments: { key, input } }) => {
             const report = reports.find((item) => item.key === key)
             if (!report || key === '1044') {
-                return { result: null, errors: { approved: 'Attach a receipt before approval.' } }
+                return {
+                    result: null,
+                    errors: { approved: 'Attach a receipt before approval.' },
+                }
             }
-            return { result: { columns: ['name', 'owner', 'amount', 'approved'], record: reportRow(report, input === true) } }
+            return {
+                result: {
+                    columns: ['name', 'owner', 'amount', 'approved'],
+                    record: reportRow(report, input === true),
+                },
+            }
         }) satisfies Server,
     },
-    render: () => <SchemaStory wide schema={[table({
-        columns: [
-            { name: 'name', label: 'Expense report', sortable: false },
-            { name: 'owner', label: 'Submitted by', sortable: false },
-            { name: 'amount', label: 'Amount', sortable: false },
-            { name: 'approved', label: 'Approved', sortable: false },
-        ],
-        records: reports.map((report) => reportRow(report, report.key === '1043')),
-        filters: [], sort: null, direction: 'asc', page: 1, perPage: 10,
-        paginationPageOptions: [], total: reports.length, hasRecordUrl: false,
-    })]} />,
+    render: () => (
+        <SchemaStory
+            wide
+            schema={[
+                table({
+                    columns: [
+                        {
+                            name: 'name',
+                            label: 'Expense report',
+                            sortable: false,
+                        },
+                        {
+                            name: 'owner',
+                            label: 'Submitted by',
+                            sortable: false,
+                        },
+                        { name: 'amount', label: 'Amount', sortable: false },
+                        {
+                            name: 'approved',
+                            label: 'Approved',
+                            sortable: false,
+                        },
+                    ],
+                    records: reports.map((report) =>
+                        reportRow(report, report.key === '1043'),
+                    ),
+                    filters: [],
+                    sort: null,
+                    direction: 'asc',
+                    page: 1,
+                    perPage: 10,
+                    paginationPageOptions: [],
+                    total: reports.length,
+                    hasRecordUrl: false,
+                }),
+            ]}
+        />
+    ),
 }
 
 const orderStatuses = [

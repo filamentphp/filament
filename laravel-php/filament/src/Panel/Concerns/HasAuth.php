@@ -388,7 +388,7 @@ trait HasAuth
             return redirect($this->authUrl('verifyEmail'));
         }
 
-        if ($user instanceof Authenticatable && ($screen = (new Authentication($this, $request, $user))->requiredScreen())) {
+        if ($user instanceof Authenticatable && ($screen = new Authentication($this, $request, $user)->requiredScreen())) {
             return redirect($this->authUrl($screen));
         }
 

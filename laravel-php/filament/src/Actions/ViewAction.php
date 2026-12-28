@@ -148,7 +148,7 @@ class ViewAction extends ResourceAction
             if ($useForm === null) {
                 // Resolve dynamic layouts with their own subjects, visibility and state paths.
                 $surface = $context->forSurface('modal');
-                $useForm = (new Tree((clone $schema)->subject($source), $surface, $surface->state))->fields() !== [];
+                $useForm = new Tree((clone $schema)->subject($source), $surface, $surface->state)->fields() !== [];
             }
 
             if (! $useForm) {

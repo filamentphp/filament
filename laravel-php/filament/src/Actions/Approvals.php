@@ -83,7 +83,7 @@ class Approvals implements ProvidesSurfaces, TimelineSource
         $current = $approval->values($record);
         $changes = array_intersect_key($snapshot['input'], $current);
         abort_if(count($changes) !== count($snapshot['input']), 409);
-        $explanation = $this->explanation($arguments);
+        $explanation = static::explanation($arguments);
 
         // Compare changed fields against the requester's baseline. Preserve later edits to the others.
         return $form->openFrom(array_replace($current, array_intersect_key($snapshot['original'] ?? [], $changes)), array_replace($current, $changes))
@@ -302,7 +302,7 @@ class Approvals implements ProvidesSurfaces, TimelineSource
         }
 
         [, $request] = $this->find($context, $arguments);
-        $request->{$decision}($this->explanation($arguments));
+        $request->{$decision}(static::explanation($arguments));
 
         return null;
     }

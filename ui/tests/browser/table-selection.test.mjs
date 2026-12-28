@@ -412,11 +412,16 @@ test('a filtered export sends the applied table state without the bulk selection
         if (request.method === 'applySurface') {
             example.requests.push(request)
             return {
-                result: { result: null, outcome: 'accepted', requestId: 'export-1' },
+                result: {
+                    result: null,
+                    outcome: 'accepted',
+                    requestId: 'export-1',
+                },
             }
         }
         const response = example.respond(request)
-        if (request.method === 'getRecords') Object.assign(response.result, searches)
+        if (request.method === 'getRecords')
+            Object.assign(response.result, searches)
         return response
     })
     const first = page.getByRole('checkbox', {
@@ -429,7 +434,9 @@ test('a filtered export sends the applied table state without the bulk selection
     const dialog = page.getByRole('dialog')
     await dialog.getByLabel('Member name').fill('Project')
     await dialog.getByRole('button', { name: 'Apply' }).click()
-    await expect(page.getByRole('listitem', { name: 'Accepted', includeHidden: true })).toBeVisible()
+    await expect(
+        page.getByRole('listitem', { name: 'Accepted', includeHidden: true }),
+    ).toBeVisible()
     await expect(first).toBeChecked()
     for (const method of ['prepareSurface', 'applySurface']) {
         const request = example.requests.find((item) => item.method === method)

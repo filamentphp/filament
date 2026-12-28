@@ -20,6 +20,7 @@ use Filament\Schemas\Method;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Enums\PaginationMode;
 use Filament\Tables\Table;
+use Illuminate\Auth\GenericUser;
 use Illuminate\Pagination\Cursor;
 use Illuminate\Pagination\CursorPaginator;
 use Illuminate\Pagination\LengthAwarePaginator;
@@ -126,7 +127,7 @@ it('remembers applied columns only for the same user and table and reconciles th
         ->persistColumnsInSession(static fn (): bool => ! request()->hasHeader('X-Temporary'))
         ->records(static fn (): array => [['name' => 'Oak', 'status' => 'Open', 'team' => 'Design']]);
     Panel::make('admin')->pages([Page::make('overview')->content([$table('first'), $table('second')])])->register();
-    $first = new Illuminate\Auth\GenericUser(['id' => 1]);
+    $first = new GenericUser(['id' => 1]);
     $this->actingAs($first);
     $request = ['component' => 'first', 'method' => 'getRecords'];
     $state = ['reordered' => true, 'columns' => [['name' => 'team', 'visible' => true], ['name' => 'status', 'visible' => false]]];
@@ -140,7 +141,7 @@ it('remembers applied columns only for the same user and table and reconciles th
     $visit(['X-Temporary' => '1'])->assertJsonPath('props.page.schema.0.props.columns.*.name', ['name', 'status', 'team']);
     $this->postJson('/admin/overview', $request + ['arguments' => ['columnState' => ['reordered' => false, 'columns' => [['name' => 'team', 'visible' => false]]]]], ['X-Temporary' => '1'])
         ->assertOk()->assertJsonPath('result.columns.*.name', ['name', 'status']);
-    $this->actingAs(new Illuminate\Auth\GenericUser(['id' => 2]));
+    $this->actingAs(new GenericUser(['id' => 2]));
     $visit()->assertJsonPath('props.page.schema.0.props.columns.*.name', ['name', 'status', 'team']);
     $this->actingAs($first);
     $this->postJson('/admin/overview', $request)->assertJsonPath('result.columns.*.name', ['team', 'name']);
@@ -325,7 +326,7 @@ it('passes only validated provider cursors to custom `records()`', function (): 
         ->assertUnprocessable()->assertJsonValidationErrors('arguments.cursor');
     $this->postJson('/admin/overview', $read + ['arguments' => ['cursor' => $cursor]])->assertOk()
         ->assertJsonPath('result.records.0.key', '5')->assertJsonPath('result.nextCursor', null);
-    $this->postJson('/admin/overview', $read + ['arguments' => ['cursor' => (new Cursor(['id' => 3]))->encode()]])
+    $this->postJson('/admin/overview', $read + ['arguments' => ['cursor' => new Cursor(['id' => 3])->encode()]])
         ->assertUnprocessable()->assertJsonValidationErrors('arguments.cursor');
 });
 

@@ -921,7 +921,7 @@ it('gives a column sort the scoped query and keeps only its ordering', function 
             $response = $this->postJson($url, ['component' => $component, 'method' => 'getRecords'])->assertOk();
             expect($seen)->toBe($expected);
             $response->assertJsonPath('result.total', count($expected))
-                ->assertJsonPath('result.records.*.key', $component === 'catalogue' ? ['13', '11', '12'] : array_map('strval', array_reverse($keys)));
+                ->assertJsonPath('result.records.*.key', $component === 'catalogue' ? ['13', '11', '12'] : array_map(strval(...), array_reverse($keys)));
         }
     }
 });

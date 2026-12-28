@@ -50,7 +50,13 @@ export type AgentTableChange = {
 }
 
 export type AgentSuggestion = { component: string; label: string } & (
-    | { kind: 'draft'; choice: string; field: string; original: string | null; value: string }
+    | {
+          kind: 'draft'
+          choice: string
+          field: string
+          original: string | null
+          value: string
+      }
     | AgentTableChange
 )
 
@@ -77,7 +83,10 @@ export interface AgentConversation {
     messages: {
         question?: string
         answer: string
-        coverage: (Pick<AgentContextChoice, 'kind' | 'label' | 'component'> & { title: string; ran?: boolean })[]
+        coverage: (Pick<AgentContextChoice, 'kind' | 'label' | 'component'> & {
+            title: string
+            ran?: boolean
+        })[]
         suggestions?: AgentSuggestion[]
     }[]
 }

@@ -8,9 +8,9 @@ use stdClass;
 /** @internal */
 class DataRequest
 {
-    private const MAX_ATTRIBUTES = 100;
+    private const int MAX_ATTRIBUTES = 100;
 
-    private const MAX_TEXT = 255;
+    private const int MAX_TEXT = 255;
 
     /**
      * @param  list<string> | null  $attributes
@@ -290,12 +290,6 @@ class DataRequest
             return false;
         }
 
-        foreach ($names as $name) {
-            if (! is_string($name) || ! preg_match('/\A[a-zA-Z_][a-zA-Z0-9_]*(?:\.[a-zA-Z_][a-zA-Z0-9_]*)?\z/', $name)) {
-                return false;
-            }
-        }
-
-        return true;
+        return array_all($names, fn ($name) => ! (! is_string($name) || ! preg_match('/\A[a-zA-Z_][a-zA-Z0-9_]*(?:\.[a-zA-Z_][a-zA-Z0-9_]*)?\z/', $name)));
     }
 }

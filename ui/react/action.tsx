@@ -758,7 +758,12 @@ export function Action({
                 failed: () => failed(false),
                 failure: failureNotice ?? undefined,
                 action:
-                    action || safeUrl || submit || refresh || close || scope.onPress
+                    action ||
+                    safeUrl ||
+                    submit ||
+                    refresh ||
+                    close ||
+                    scope.onPress
                         ? (signal, confirmation, submitArguments) =>
                               execute(
                                   signal,

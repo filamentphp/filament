@@ -57,8 +57,10 @@ func (d dataRequest) listOptions() ListOptions {
 		return ListOptions{List: d.list, Page: d.page}
 	}
 
-	return ListOptions{List: d.list, Filters: d.filters, Search: d.search, ColumnSearches: d.columnSearches,
-		Sort: d.sort, Direction: d.direction, Page: d.page, PerPage: d.perPage, Cursor: d.cursor}
+	return ListOptions{
+		List: d.list, Filters: d.filters, Search: d.search, ColumnSearches: d.columnSearches,
+		Sort: d.sort, Direction: d.direction, Page: d.page, PerPage: d.perPage, Cursor: d.cursor,
+	}
 }
 
 // serveData answers a data request with the read's result, or the input it rejects.

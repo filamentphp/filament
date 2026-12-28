@@ -328,7 +328,7 @@
     }
 
     & .fi-ta-actions {
-        @apply relative z-1 flex items-center gap-fi-action;
+        @apply gap-fi-action relative z-1 flex items-center;
 
         &.fi-align-center {
             @apply justify-center;

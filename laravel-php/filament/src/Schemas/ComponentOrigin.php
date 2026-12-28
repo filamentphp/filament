@@ -223,7 +223,7 @@ class ComponentOrigin
                 }
             }
 
-            $matcher = new CompiledUrlMatcher((new CompiledUrlMatcherDumper($routes))->getCompiledRoutes(), new RequestContext);
+            $matcher = new CompiledUrlMatcher(new CompiledUrlMatcherDumper($routes)->getCompiledRoutes(), new RequestContext);
             $request->attributes->set('filament.originMatcher', $matcher);
         }
 
