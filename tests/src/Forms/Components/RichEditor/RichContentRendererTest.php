@@ -1169,6 +1169,98 @@ describe('merge tag output', function (): void {
     });
 });
 
+describe('inline content in `toText()`', function (): void {
+    it('keeps inline content on the same line', function (string $html, string $text): void {
+        expect(RichContentRenderer::make($html)->toText())->toBe($text);
+    })->with([
+        'bold' => ['<p>Hello <strong>world</strong>!</p>', 'Hello world!'],
+        'link' => ['<p>Read <a href="https://example.com">the docs</a> first.</p>', 'Read the docs first.'],
+        'heading' => ['<h2>Hello <em>world</em></h2>', 'Hello world'],
+        'image' => ['<p>Before<img src="https://example.com/image.png"> after</p>', 'Before after'],
+    ]);
+
+    it('renders a hard break as a single line break', function (): void {
+        expect(RichContentRenderer::make('<p>First line<br>Second line</p>')->toText())
+            ->toBe("First line\nSecond line");
+    });
+
+    it('still separates blocks', function (): void {
+        $html = '<p>Hello <strong>world</strong></p><ul><li><p>First <em>item</em></p></li><li><p>Second</p></li></ul>';
+
+        expect(RichContentRenderer::make($html)->toText())
+            ->toBe("Hello world\n\nFirst item\n\nSecond");
+    });
+
+    it('renders mentions inline', function (array $attributes, string $text): void {
+        $renderer = RichContentRenderer::make([
+            'type' => 'doc',
+            'content' => [
+                ['type' => 'paragraph', 'content' => [
+                    ['type' => 'text', 'text' => 'Hello '],
+                    ['type' => 'mention', 'attrs' => $attributes],
+                    ['type' => 'text', 'text' => '!'],
+                ]],
+            ],
+        ])->mentions([
+            MentionProvider::make('@')->items(['1' => 'Jane Doe']),
+        ]);
+
+        expect($renderer->toText())->toBe($text);
+    })->with([
+        'label from the provider' => [['id' => '1', 'char' => '@'], 'Hello @Jane Doe!'],
+        'stored label' => [['id' => '2', 'label' => 'design', 'char' => '#'], 'Hello #design!'],
+        'no label' => [['id' => '3', 'char' => '@'], 'Hello @3!'],
+    ]);
+
+    it('renders mentions inline without mention providers', function (): void {
+        $renderer = RichContentRenderer::make([
+            'type' => 'doc',
+            'content' => [
+                ['type' => 'paragraph', 'content' => [
+                    ['type' => 'mention', 'attrs' => ['id' => '1', 'label' => 'Jane Doe', 'char' => '@']],
+                    ['type' => 'text', 'text' => ' and '],
+                    ['type' => 'mention', 'attrs' => ['id' => '2', 'char' => '@']],
+                    ['type' => 'text', 'text' => '!'],
+                ]],
+            ],
+        ]);
+
+        expect($renderer->toText())->toBe('@Jane Doe and !');
+    });
+
+    it('does not resolve mention URLs', function (): void {
+        $renderer = RichContentRenderer::make([
+            'type' => 'doc',
+            'content' => [
+                ['type' => 'paragraph', 'content' => [
+                    ['type' => 'mention', 'attrs' => ['id' => '1', 'char' => '@']],
+                ]],
+            ],
+        ])->mentions([
+            MentionProvider::make('@')
+                ->items(['1' => 'Jane Doe'])
+                ->url(static fn () => throw new RuntimeException('The URL should not be resolved.')),
+        ]);
+
+        expect($renderer->toText())->toBe('@Jane Doe');
+    });
+
+    it('ignores text nodes without text', function (): void {
+        $renderer = RichContentRenderer::make([
+            'type' => 'doc',
+            'content' => [
+                ['type' => 'paragraph', 'content' => [
+                    ['type' => 'text', 'text' => 'Hello '],
+                    ['type' => 'text'],
+                    ['type' => 'text', 'text' => 'world'],
+                ]],
+            ],
+        ]);
+
+        expect($renderer->toText())->toBe('Hello world');
+    });
+});
+
 describe('mentions', function (): void {
     it('renders mentions as `<span>` elements with `data-type="mention"`', function (): void {
         $renderer = RichContentRenderer::make([

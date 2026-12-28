@@ -1128,13 +1128,19 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
         });
 
         $this->createOptionUsing(static function (Select $component, array $data, Schema $schema) {
-            $record = $component->getRelationship()->newModelInstance();
+            $relationship = $component->getRelationship();
+
+            $record = $relationship->newModelInstance();
             $record->fill($data);
             $record->save();
 
             $schema->model($record)->saveRelationships();
 
-            return $record->getKey();
+            return $record->getAttribute(match (true) {
+                $relationship instanceof BelongsTo => $relationship->getOwnerKeyName(),
+                $relationship instanceof BelongsToMany => $relationship->getRelatedKeyName(),
+                default => $record->getKeyName(),
+            });
         });
 
         $this->fillEditOptionActionFormUsing(static function (Select $component): ?array {

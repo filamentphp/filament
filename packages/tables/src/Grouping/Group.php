@@ -444,7 +444,7 @@ class Group extends Component
                 fn (EloquentBuilder $query) => $query
                     ->whereHas(
                         $relationshipName,
-                        fn (EloquentBuilder $query): EloquentBuilder => $this->applyDefaultScopeToQuery($query, $this->getRelationshipAttribute(), $key),
+                        fn (EloquentBuilder $query): EloquentBuilder => $this->applyDefaultScopeToQuery($query, $query->qualifyColumn($this->getRelationshipAttribute()), $key),
                     )
                     ->when(blank($key), fn (EloquentBuilder $query) => $query->orWhereDoesntHave($relationshipName)),
             );

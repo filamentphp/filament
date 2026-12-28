@@ -306,24 +306,32 @@ class RichContentRenderer implements Htmlable
         });
     }
 
+    protected function convertInlineNodesToText(Editor $editor): void
+    {
+        $mentionExtension = app(MentionExtension::class);
+
+        $editor->descendants(static function (object &$node) use ($mentionExtension): void {
+            $text = match ($node->type) {
+                'hardBreak' => "\n",
+                'image' => '',
+                'mention' => $mentionExtension->renderText($node),
+                default => null,
+            };
+
+            if ($text === null) {
+                return;
+            }
+
+            $node->type = 'text';
+            $node->text = $text;
+            unset($node->content);
+        });
+    }
+
     protected function flattenMergeTagsForText(Editor $editor): void
     {
         $editor->descendants(function (object &$node): void {
             if (! isset($node->content) || ! is_array($node->content)) {
-                return;
-            }
-
-            $hasMergeTags = false;
-
-            foreach ($node->content as $child) {
-                if (in_array($child->type, ['mergeTag', 'rawHtmlMergeTag'])) {
-                    $hasMergeTags = true;
-
-                    break;
-                }
-            }
-
-            if (! $hasMergeTags) {
                 return;
             }
 
@@ -334,7 +342,7 @@ class RichContentRenderer implements Htmlable
                     $last = end($merged);
 
                     if ($last && $last->type === 'text' && $textNode->type === 'text') {
-                        $last->text .= $textNode->text;
+                        $last->text = ($last->text ?? '') . ($textNode->text ?? '');
                     } else {
                         $merged[] = $textNode;
                     }
@@ -373,6 +381,33 @@ class RichContentRenderer implements Htmlable
     }
 
     protected function processMentions(Editor $editor): void
+    {
+        $this->processMentionLabels($editor);
+
+        if (blank($this->mentionProviders)) {
+            return;
+        }
+
+        $editor->descendants(function (object &$node): void {
+            if ($node->type !== 'mention') {
+                return;
+            }
+
+            $id = $node->attrs->id ?? null;
+
+            if (blank($id)) {
+                return;
+            }
+
+            $url = $this->getMentionProvider($node->attrs->char ?? '@')?->getUrl((string) $id, $node->attrs->label);
+
+            if ($url) {
+                $node->attrs->href = $url;
+            }
+        });
+    }
+
+    protected function processMentionLabels(Editor $editor): void
     {
         $editor->descendants(function (object &$node): void {
             if ($node->type === 'mention') {
@@ -433,14 +468,7 @@ class RichContentRenderer implements Htmlable
                 return;
             }
 
-            $label = $labelsByTriggerCharacter[$triggerCharacter][(string) $id] ?? $node->attrs->label ?? (string) $id;
-            $node->attrs->label = $label;
-
-            $url = $provider->getUrl((string) $id, $label);
-
-            if ($url) {
-                $node->attrs->href = $url;
-            }
+            $node->attrs->label = $labelsByTriggerCharacter[$triggerCharacter][(string) $id] ?? $node->attrs->label ?? (string) $id;
         });
     }
 
@@ -648,6 +676,8 @@ class RichContentRenderer implements Htmlable
         $editor = $this->getEditor();
 
         $this->processMergeTags($editor);
+        $this->processMentionLabels($editor);
+        $this->convertInlineNodesToText($editor);
         $this->flattenMergeTagsForText($editor);
 
         return $editor->getText();

@@ -2261,6 +2261,49 @@ describe('relationship columns', function (): void {
             ->assertCanNotSeeTableRecords($nonMatchingUsers);
     });
 
+    it('can search records with `HasOneThrough` relationship when the intermediate table has the same column', function (bool $isColumnSearchable): void {
+        $matchingAuthor = User::factory()
+            ->for(Team::factory()->state(['name' => 'Laravel']))
+            ->create(['name' => 'Symfony']);
+        $matchingPost = Post::factory()->for($matchingAuthor, 'author')->create();
+
+        $nonMatchingAuthor = User::factory()
+            ->for(Team::factory()->state(['name' => 'Symfony']))
+            ->create(['name' => 'Laravel']);
+        $nonMatchingPost = Post::factory()->for($nonMatchingAuthor, 'author')->create();
+
+        PostsTableWithHasOneThroughSearch::$isColumnSearchable = $isColumnSearchable;
+
+        livewire(PostsTableWithHasOneThroughSearch::class)
+            ->searchTable('Laravel')
+            ->assertCanSeeTableRecords([$matchingPost])
+            ->assertCanNotSeeTableRecords([$nonMatchingPost]);
+    })->with([
+        'searchable column' => true,
+        'searchable table' => false,
+    ]);
+
+    it('can search records with `BelongsToMany` relationship when the pivot table has the same column', function (bool $isColumnSearchable): void {
+        $matchingTeam = Team::factory()->create();
+        $nonMatchingTeam = Team::factory()->create();
+
+        $nonMatchingUser = User::factory()->create();
+        $nonMatchingUser->teams()->attach($nonMatchingTeam);
+
+        $matchingUser = User::factory()->create();
+        $matchingUser->teams()->attach($matchingTeam);
+
+        UsersTableWithBelongsToManySearch::$isColumnSearchable = $isColumnSearchable;
+
+        livewire(UsersTableWithBelongsToManySearch::class)
+            ->searchTable((string) $matchingTeam->getKey())
+            ->assertCanSeeTableRecords([$matchingUser])
+            ->assertCanNotSeeTableRecords([$nonMatchingUser]);
+    })->with([
+        'searchable column' => true,
+        'searchable table' => false,
+    ]);
+
     it('can sort records with `BelongsTo` -> `HasOneThrough` relationship', function (): void {
         $themes = ['alpha', 'beta', 'gamma', 'delta', 'epsilon'];
 
@@ -2754,5 +2797,37 @@ class RenderColumnsWithRelatedRecords extends Component implements HasActions, H
     public function render(): View
     {
         return view('livewire.table');
+    }
+}
+
+class PostsTableWithHasOneThroughSearch extends PostsTable
+{
+    public static bool $isColumnSearchable = true;
+
+    public function table(Table $table): Table
+    {
+        return $table
+            ->query(Post::query())
+            ->columns([
+                TextColumn::make('teamThroughAuthor.name')
+                    ->searchable(static::$isColumnSearchable),
+            ])
+            ->searchable(static::$isColumnSearchable ? true : ['teamThroughAuthor.name']);
+    }
+}
+
+class UsersTableWithBelongsToManySearch extends UsersTable
+{
+    public static bool $isColumnSearchable = true;
+
+    public function table(Table $table): Table
+    {
+        return $table
+            ->query(User::query())
+            ->columns([
+                TextColumn::make('teams.id')
+                    ->searchable(static::$isColumnSearchable),
+            ])
+            ->searchable(static::$isColumnSearchable ? true : ['teams.id']);
     }
 }
