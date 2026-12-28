@@ -114,7 +114,7 @@ Application::configure()
     })
 ```
 
-`records()` receives the `Context` and `DataSourceOptions`. `options.list` holds the validated filters, sort, page, cursor and page size. `options.search` holds an option search and `options.keys` lists the records a lookup needs.
+`records()` receives the `Context` and `DataSourceOptions`. `options.list` holds the validated searches, filters, sort, page, cursor and page size. `options.search` holds an option search and `options.keys` lists the records a lookup needs.
 
 By default, return every matching record as a `Vec` or a `Paginator` for the requested page. If you set a [pagination mode](overview#choosing-a-pagination-mode) on the source's list, return the [matching paginator](../tables/overview#supplying-your-own-records) for list requests.
 
@@ -123,6 +123,18 @@ Use `options.list.pagination_mode` to distinguish a cursor list from a select's 
 For a named sort, pass the name to `sort()`. Your callback receives the name in `options.list.sort` and applies the ordering before pagination.
 
 An attribute's `authorize_view()` callback receives each row as a `filament::resources::Record<String>` from `context.subject()`, or `None` before the read. When the same enum also describes a `Country` model, check `context.subject::<Country>()` as well.
+
+## Searching a list
+
+Configure [searchable attributes](api#choosing-which-attributes-to-search) on the list. Send `search` for a general search and `columnSearches` for individual searches, even when you don't request those values in `attributes`:
+
+```json
+{ "search": "London", "columnSearches": { "number": "123" } }
+```
+
+For a standalone source, apply the searches in `records()` before counting or paging. `options.list.search` and `options.list.column_searches` hold the trimmed inputs. Use `options.list.search_columns` for the allowed general search attributes, and `options.list.search_words` and `options.list.column_search_words` for the split terms. Individual inputs and terms are keyed by attribute name.
+
+An option request uses `options.search` to match the title instead. It supplies `DataSourceOptions::search` without list search terms.
 
 ## Sending a data request
 
@@ -135,8 +147,8 @@ Send a JSON object with `Content-Type: application/json`. Use the [React data he
 | `{"list": "briefed", "options": {"search": "oak", "page": 1}}` | `{"options": [{"value": "3", "label": "Oak"}], "hasMore": false}` |
 | `{"optionLabels": ["3", "8"]}` | `{"optionLabels": {"3": "Oak"}}` |
 
-Send `{}` for the first page of the default list. Leave out `attributes` to receive every value the source offers. Options are labelled by the record title, and `search` matches it.
+Send `{}` for the first page of the default list. Leave out `attributes` to receive every value the source offers. Options are labelled by the record title, and `options.search` matches it.
 
-Simple pagination returns `hasMore` instead of `total`. Cursor pagination returns `previousCursor` and `nextCursor` instead of `page` and `total`. Send a non-null cursor as `cursor` with the same list, filters, sort and page size.
+Simple pagination returns `hasMore` instead of `total`. Cursor pagination returns `previousCursor` and `nextCursor` instead of `page` and `total`. Send a non-null cursor as `cursor` with the same list, `search`, `columnSearches`, filters, sort and page size.
 
 An unknown input, or a value the list doesn't offer, returns 422 with `{"message": "Invalid data request.", "parameter": "sort"}`. A guest receives 401. A user who can't access the resource receives 403 for a list, and 404 for a record, as does an unknown list or record.

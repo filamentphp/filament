@@ -10,6 +10,7 @@ use filament::{
     Alignment, Color, Context, FontFamily, FontWeight, Heroicon, HtmlString, IconPosition,
     IconSize, Page, Schema, TextSize,
 };
+use jiff::Timestamp;
 use laravel::str::Str;
 use serde_json::{Value, json};
 
@@ -238,6 +239,32 @@ pub(super) fn text() -> Page {
     }));
 
     Page::new("text-entries").content(schema)
+}
+
+pub(super) fn dates() -> Page {
+    let at = || TextEntry::new("at").timezone("America/New_York");
+    let schema = Schema::new([
+        at().key("date")
+            .date()
+            .date_time_tooltip()
+            .date_time_tooltip_format("%B %Y %H:%M"),
+        at().key("time")
+            .time()
+            .date_tooltip()
+            .date_tooltip_format("%A %-d %B %Y"),
+        at().key("combined")
+            .date_time()
+            .date_time_format("%-d %B %Y %H:%M")
+            .time_tooltip()
+            .time_tooltip_format("%H:%M"),
+        TextEntry::new("earlier")
+            .state(|_| async { Ok(json!(Timestamp::now().as_second() - 49 * 3600)) })
+            .since()
+            .since_tooltip(),
+    ])
+    .subject(json!({ "at": "2026-03-01T01:30:45Z" }));
+
+    Page::new("date-entries").content(schema)
 }
 
 pub(super) fn icon() -> Page {

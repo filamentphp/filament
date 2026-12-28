@@ -118,6 +118,8 @@ const filters = [
 
 interface Selection {
     filters: Record<string, FormValue>
+    search?: string
+    columnSearches?: Record<string, string>
     sort: string | null
     direction: 'asc' | 'desc'
     page: number
@@ -229,6 +231,101 @@ type Story = StoryObj<typeof meta>
 /** Sorting, filters and pagination request pages from the story's in-memory server. */
 export const Default: Story = {}
 
+const reports = [
+    {
+        key: '1042',
+        name: 'Client visit',
+        owner: 'Ada Lovelace',
+        amount: '$148.20',
+    },
+    {
+        key: '1043',
+        name: 'Office supplies',
+        owner: 'Grace Hopper',
+        amount: '$72.00',
+    },
+    {
+        key: '1044',
+        name: 'Train tickets',
+        owner: 'Alan Turing',
+        amount: '$86.50',
+    },
+]
+
+function reportRow(report: (typeof reports)[number], approved: boolean) {
+    return {
+        key: report.key,
+        cells: [
+            component('text-column', { state: report.name }),
+            component('text-column', { state: report.owner }),
+            component('text-column', { state: report.amount }),
+            component('checkbox-column', {
+                state: approved,
+                disabled: report.key === '1043',
+            }),
+        ],
+    }
+}
+
+/** The second report is locked. The last needs a receipt before approval. */
+export const CheckboxColumn: Story = {
+    parameters: {
+        server: (({ arguments: { key, input } }) => {
+            const report = reports.find((item) => item.key === key)
+            if (!report || key === '1044') {
+                return {
+                    result: null,
+                    errors: { approved: 'Attach a receipt before approval.' },
+                }
+            }
+            return {
+                result: {
+                    columns: ['name', 'owner', 'amount', 'approved'],
+                    record: reportRow(report, input === true),
+                },
+            }
+        }) satisfies Server,
+    },
+    render: () => (
+        <SchemaStory
+            wide
+            schema={[
+                table({
+                    columns: [
+                        {
+                            name: 'name',
+                            label: 'Expense report',
+                            sortable: false,
+                        },
+                        {
+                            name: 'owner',
+                            label: 'Submitted by',
+                            sortable: false,
+                        },
+                        { name: 'amount', label: 'Amount', sortable: false },
+                        {
+                            name: 'approved',
+                            label: 'Approved',
+                            sortable: false,
+                        },
+                    ],
+                    records: reports.map((report) =>
+                        reportRow(report, report.key === '1043'),
+                    ),
+                    filters: [],
+                    sort: null,
+                    direction: 'asc',
+                    page: 1,
+                    perPage: 10,
+                    paginationPageOptions: [],
+                    total: reports.length,
+                    hasRecordUrl: false,
+                }),
+            ]}
+        />
+    ),
+}
+
 const orderStatuses = [
     {
         value: 'pending',
@@ -244,7 +341,34 @@ const orderStatuses = [
     },
 ]
 
-function orders(status?: FormValue): TableProps {
+interface OrderSelection extends Selection {
+    columnManager?: {
+        columns: { name: string; visible: boolean | null }[]
+        reordered: boolean
+    } | null
+    columnState?: OrderSelection['columnManager']
+}
+
+function orders(selection?: OrderSelection): TableProps {
+    const status = selection?.filters?.status
+    const choices =
+        selection?.columnManager === undefined
+            ? selection?.columnState
+            : selection.columnManager
+    const labels = ['Order', 'Status', 'History']
+    const columns = (
+        choices?.columns ??
+        labels.map((label) => ({
+            name: label.toLowerCase(),
+            visible: label !== 'History',
+        }))
+    ).map(({ name, visible }) => ({
+        name,
+        visible: visible ?? name !== 'history',
+        label: labels.find((label) => label.toLowerCase() === name)!,
+        toggleable: name !== 'order',
+    }))
+    const shown = columns.filter((column) => column.visible)
     const records = orderStatuses
         .map(({ value, label, color, icon }, index) => ({
             key: value,
@@ -272,12 +396,22 @@ function orders(status?: FormValue): TableProps {
 
     return {
         ...firstPage,
-        columns: ['Order', 'Status', 'History'].map((label) => ({
-            name: label.toLowerCase(),
+        columnManager: {
+            columns,
+            reordered: choices?.reordered ?? false,
+            reorderable: true,
+            deferred: true,
+            persists: false,
+        },
+        columns: shown.map(({ name, label }) => ({
+            name,
             label,
             sortable: false,
         })),
-        records,
+        records: records.map(({ key, cells }) => ({
+            key,
+            cells: shown.map(({ label }) => cells[labels.indexOf(label)]),
+        })),
         filters: [
             select('status', 'Status', {
                 options: orderStatuses,
@@ -293,7 +427,7 @@ function orders(status?: FormValue): TableProps {
 export const OrderStatuses: Story = {
     parameters: {
         server: (({ arguments: selection }) => ({
-            result: orders((selection as unknown as Selection).filters.status),
+            result: orders(selection as unknown as OrderSelection),
         })) satisfies Server,
     },
     render: () => {
@@ -491,6 +625,45 @@ export const NamedSorts: Story = {
             wide
             schema={[table(namedSortsPage({ ...firstPage, perPage: 5 }))]}
         />
+    ),
+}
+
+function searchedPage(selection: Selection): TableProps {
+    const { search, columnSearches } = selection
+    const matches = projects.filter(
+        ({ name, owner }) =>
+            (!search ||
+                `${name} ${owner}`
+                    .toLowerCase()
+                    .includes(search.toLowerCase())) &&
+            (!columnSearches?.owner ||
+                owner
+                    .toLowerCase()
+                    .includes(columnSearches.owner.toLowerCase())),
+    )
+    return {
+        ...page(selection, matches),
+        columns: columns.map((column) => ({
+            ...column,
+            individuallySearchable: column.name === 'owner',
+        })),
+        searchable: true,
+        searchPlaceholder: 'Search projects and owners',
+        searchDebounce: 500,
+        searchOnBlur: false,
+        search,
+        columnSearches,
+    }
+}
+
+export const Searching: Story = {
+    parameters: {
+        server: (({ arguments: selection }) => ({
+            result: searchedPage(selection as unknown as Selection),
+        })) satisfies Server,
+    },
+    render: () => (
+        <SchemaStory wide schema={[table(searchedPage(firstPage))]} />
     ),
 }
 

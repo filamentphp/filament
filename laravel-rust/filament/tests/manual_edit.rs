@@ -102,7 +102,7 @@ async fn refresh_actions_address_only_protected_forms_in_their_own_surface() {
     let form = editor(&project).submit_using(|_, _: Value| async { Ok(()) });
     let refresh = Action::new("refresh").refresh();
     let named = Action::new("refresh").refresh_form("settings");
-    for invalid in [
+    for invalid in vec![
         refresh.clone(),
         named.clone().submit(),
         Action::new("quit").close().refresh_form("settings"),

@@ -149,6 +149,13 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
         Box::pin(async { Ok(true) })
     }
 
+    /// Whether the draft accepts text suggestions, or `None` if it cannot be shared.
+    #[cfg(feature = "agents")]
+    #[doc(hidden)]
+    fn agent_draft<'a>(&'a self, context: &'a Context) -> BoxFuture<'a, Option<bool>> {
+        Box::pin(async move { Ok(self.can_preserve_value(context).await?.then_some(false)) })
+    }
+
     /// Whether the browser can reuse this field's rendering across collection items.
     /// Opt in only when rendering (including slots and item settings) needs no application
     /// callbacks or server data, and all changing settings use browser expressions.

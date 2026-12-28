@@ -324,16 +324,56 @@ macro_rules! save_action_methods {
         /// Overrides the resource's schema for this action.
         #[must_use]
         pub fn schema(mut self, schema: impl Into<Schema>) -> Self {
-            Arc::make_mut(&mut self.action);
-            self.schema = Some(schema.into());
+            self.action = Arc::new(
+                (*self.action)
+                    .clone()
+                    .form_schema(Prop::fixed(schema.into())),
+            );
             self
         }
 
         /// Restores the resource's form schema.
         #[must_use]
         pub fn without_schema(mut self) -> Self {
-            Arc::make_mut(&mut self.action);
-            self.schema = None;
+            self.action = Arc::new((*self.action).clone().without_schema());
+            self
+        }
+
+        /// Replaces the resource schema with a wizard for the dialog and full page.
+        #[must_use]
+        pub fn steps<Kind>(mut self, steps: impl Into<WizardSteps<Kind>>) -> Self {
+            self.action = Arc::new((*self.action).clone().steps(steps));
+            self
+        }
+
+        /// Starts the wizard at this one-based position among visible steps.
+        #[must_use]
+        pub fn start_on_step(mut self, step: impl Into<Prop<usize>>) -> Self {
+            self.action = Arc::new((*self.action).clone().start_on_step(step));
+            self
+        }
+
+        /// Allows free navigation without skipping final validation.
+        #[must_use]
+        pub fn skippable_steps(mut self, condition: impl Into<Prop<bool>>) -> Self {
+            self.action = Arc::new((*self.action).clone().skippable_steps(condition));
+            self
+        }
+
+        /// Customizes the wizard after applying the action's settings.
+        #[must_use]
+        pub fn modify_wizard_using(
+            mut self,
+            modify: impl Fn(Wizard) -> Wizard + Send + Sync + 'static,
+        ) -> Self {
+            self.action = Arc::new((*self.action).clone().modify_wizard_using(modify));
+            self
+        }
+
+        /// Removes the wizard customization without changing its steps or other settings.
+        #[must_use]
+        pub fn without_modify_wizard_using(mut self) -> Self {
+            self.action = Arc::new((*self.action).clone().without_modify_wizard_using());
             self
         }
 
@@ -463,8 +503,15 @@ macro_rules! save_action_methods {
         }
 
         fn form(&self, key: &str, schema: Schema, mapping: ModelPersistence<M>) -> Form {
+            let schema = match self.action.action_schema() {
+                Some(schema) => schema
+                    .value()
+                    .expect("a save form has a fixed root schema")
+                    .clone(),
+                None => schema,
+            };
             let mut form = Form::new(key)
-                .schema(self.schema.clone().unwrap_or(schema))
+                .schema(schema)
                 .without_success_notification()
                 .persistence(mapping);
             form.action = Some(Arc::new(self.form.clone()));

@@ -132,14 +132,18 @@ use filament::infolists::TextEntry;
 
 TextEntry::new("created_at")
     .date_time()
-    .date_time_format("%b %-d, %Y %H:%M")
+    .date_time_format("%-d %B %Y %H:%M")
 ```
 
-Dates display in English. There are no locale-dependent formats.
+#### Localizing dates and times
+
+Dates, times, relative text and tooltips use Laravel's locale for the current request. You may set it in middleware with `laravel::lang::set_locale("fr")`. Unsupported locales fall back to English.
+
+The locale translates month, weekday and AM/PM names without changing your format or time zone.
 
 #### Relative date formatting
 
-You may use `since()` to format the state relative to now in English, such as “2 days ago”:
+You may use `since()` to format the state relative to now, such as “2 days ago”:
 
 ```rust
 use filament::infolists::TextEntry;

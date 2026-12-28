@@ -4,6 +4,7 @@ use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Actor;
 use Filament\Alignment;
+use Filament\Auth\MultiFactor\App\AppAuthentication;
 use Filament\Auth\Pages\Login;
 use Filament\Breakpoint;
 use Filament\Collaboration\Discussion;
@@ -79,6 +80,8 @@ use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\Timeline;
 use Filament\Schemas\Components\UnorderedList;
+use Filament\Schemas\Components\Wizard;
+use Filament\Schemas\Components\Wizard\Step;
 use Filament\Schemas\Contracts\TimelineSource;
 use Filament\Schemas\HeadingLevel;
 use Filament\Schemas\Method;
@@ -87,7 +90,9 @@ use Filament\Schemas\TimelinePage;
 use Filament\SimplePage;
 use Filament\Size;
 use Filament\SlideOverPosition;
+use Filament\Support\Exceptions\Halt;
 use Filament\Support\State\LazyLoadedStateGroup;
+use Filament\Tables\Columns\CheckboxColumn;
 use Filament\Tables\Columns\Column;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
@@ -97,18 +102,31 @@ use Filament\Width;
 use Illuminate\Auth\Access\Response;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Foundation\Auth\User;
+use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\HtmlString;
+use Illuminate\Support\Traits\Localizable;
 use Illuminate\Validation\ValidationException;
 use Opis\JsonSchema\Validator;
+
+class ConformanceLocale
+{
+    use Localizable;
+
+    public function handle(Request $request, Closure $next): mixed
+    {
+        return $this->withLocale($request->headers->get('X-Locale'), static fn () => $next($request));
+    }
+}
 
 class ConformanceTimelineSource implements TimelineSource
 {
     public function __construct(
-        private string $key,
+        private readonly string $key,
     ) {}
 
     public function getKey(): string
@@ -207,6 +225,7 @@ it('passes the shared HTTP contract', function (string $name): void {
         ]),
     ])->register();
     Panel::make('staff')->errorNotifications(false)->brandName('Staff')->login()->canAccessPanel(true)->register();
+    Panel::make('secure')->canAccessPanel(true)->multiFactorAuthentication(static fn () => AppAuthentication::make()->recoverable(), isRequired: true)->register();
     Panel::make('projects')->errorNotifications(false)->brandName('Projects')->login(ConformanceLogin::class)->canAccessPanel(true)->profile()->revealablePasswords(false)->register();
     Panel::make('plugins')->errorNotifications(false)->plugin(ConformancePlugin::make()->currency('GBP'))->pages([Page::make('overview')])->register();
     $contract = json_decode(file_get_contents(__DIR__ . '/../../../conformance/contract.schema.json'), flags: JSON_THROW_ON_ERROR);
@@ -470,7 +489,7 @@ class ConformanceFixture
             ->metadataRateLimit(2);
         $restricted = Upload::make('restricted')->scopeUsing(static fn (): null => null)->acceptedFileTypes(['image/png'])->maxSize(1);
 
-        return Panel::make('admin')->errorNotifications(false)->resources([
+        return Panel::make('admin')->middleware([ConformanceLocale::class])->errorNotifications(false)->resources([
             Resource::make(ConformanceEloquentPost::class)->slug('posts')->attributes([
                 Attribute::make('title')->readable(static fn (): bool => ! request()->hasHeader('X-Hide-Title')),
                 Attribute::make('owner'),
@@ -571,6 +590,46 @@ class ConformanceFixture
                         ->emptyState(EmptyState::make('No sales')->footer([Action::make('import')->action(static fn (): string => 'Imported')])),
                 ]),
             ]),
+            Page::make('wizard')->registerNavigation(false)->content([
+                Form::make('editor')->schema([
+                    Wizard::make([
+                        Step::make('Project')->key('project')->description('Name your project')->icon('folder')->completedIcon('check')->columns(2)
+                            ->schema(static fn (Context $context): array => [
+                                TextInput::make('name')->required(),
+                                ...($context->get('mode') === '7' ? [
+                                    TextInput::make('code')->required(),
+                                    TextInput::make('region')->required()->default('West'),
+                                ] : []),
+                            ])
+                            ->beforeValidation(static function (Context $context): void {
+                                if ($context->get('mode') === 'paused') {
+                                    throw new Halt;
+                                }
+
+                                if ($context->get('mode') === 'verify') {
+                                    $context->set('mode', 7);
+                                }
+                            })
+                            ->afterValidation(static function (Context $context): void {
+                                if ($context->get('name') === 'Reserved') {
+                                    throw new Halt;
+                                }
+
+                                $context->set('mode', 'checked');
+                            }),
+                        Step::make('Access')->key('access')->schema(Schema::make()->lazyLoaded()->components([
+                            TextInput::make('owner')->required(),
+                        ])),
+                    ])->key('setup')->startOnStep(2)->persistStepInQueryString('stage')
+                        ->skippable(static fn (Context $context): bool => $context->get('mode') === 'draft')
+                        ->nextAction(static fn (Action $action): Action => $action->label('Continue')),
+                    TextInput::make('mode')->required(),
+                ]),
+                Action::make('invite')->steps([
+                    Step::make('Contact')->key('contact')->schema([TextInput::make('email')->required()]),
+                    Step::make('Access')->key('access')->schema([TextInput::make('role')->required()]),
+                ])->action(static fn (): string => 'Invited'),
+            ]),
             Page::make('lazy-entries')->registerNavigation(false)->content([
                 TextEntry::make('health')->lazyLoadedState(group: $metrics, key: 'score')->badge(),
                 TextEntry::make('flag')->lazyLoadedState(group: $metrics),
@@ -640,8 +699,11 @@ class ConformanceFixture
                 Table::make()->key('tasks')->subjectKey('tasks.7')->realtime()
                     ->columns([TextColumn::make('name')])
                     ->paginated([1])
-                    ->records(static fn (int $page): \Illuminate\Pagination\LengthAwarePaginator => new \Illuminate\Pagination\LengthAwarePaginator(
-                        $page === 1 ? ['a' => ['name' => 'Review']] : [], 1, 1, $page,
+                    ->records(static fn (int $page): LengthAwarePaginator => new LengthAwarePaginator(
+                        $page === 1 ? ['a' => ['name' => 'Review']] : [],
+                        1,
+                        1,
+                        $page,
                     )),
             ]),
             Page::make('timeline')->content([
@@ -657,7 +719,8 @@ class ConformanceFixture
             ]),
             Page::make('enum-presentation')->content([
                 Table::make()->key('orders')
-                    ->columns([TextColumn::make('status')->badge(), TextColumn::make('history')])
+                    ->columns([TextColumn::make('status')->badge()->toggleable()->sortable(), TextColumn::make('history'), TextColumn::make('reference')->state('A42')->toggleable(isToggledHiddenByDefault: true)])
+                    ->reorderableColumns()
                     ->filters([SelectFilter::make('status')->options(ShippingStatus::class)])
                     ->records(static fn (array $filters): array => array_filter([
                         'first' => ['status' => ShippingStatus::AwaitingPickup, 'history' => [ShippingStatus::AwaitingPickup]],
@@ -689,6 +752,7 @@ class ConformanceFixture
                     ], position: 'before_columns')
                     ->recordAction('edit'),
             ]),
+            static::approvalPage(),
             Page::make('tables')->content([
                 Table::make()->key('recent')
                     ->columns([
@@ -1073,7 +1137,7 @@ class ConformanceFixture
                 }),
                 Form::make('order')->schema([
                     TextInput::make('email'),
-                    Action::make('check')->action(static function (): void {
+                    Action::make('check')->action(static function (): never {
                         throw ValidationException::withMessages([
                             'email' => 'Choose a recipient.',
                             'delivery' => 'Check delivery.',
@@ -1086,6 +1150,12 @@ class ConformanceFixture
             static::customColors(),
             static::entriesPage(),
             static::textEntriesPage(),
+            Page::make('date-entries')->content(Schema::make()->subject(['at' => '2026-03-01T01:30:45Z'])->components([
+                TextEntry::make('at')->key('date')->timezone('America/New_York')->date()->dateTimeTooltip('F Y H:i'),
+                TextEntry::make('at')->key('time')->timezone('America/New_York')->time()->dateTooltip('l j F Y'),
+                TextEntry::make('at')->key('combined')->timezone('America/New_York')->dateTime('j F Y H:i')->timeTooltip('H:i'),
+                TextEntry::make('earlier')->state(static fn () => now()->subHours(49))->since()->sinceTooltip(),
+            ])),
             static::iconEntriesPage(),
             static::repeatableEntriesPage(),
             static::keyValueEntriesPage(),
@@ -1101,6 +1171,34 @@ class ConformanceFixture
             static::tabsPage(),
             static::fieldWrapperPage(),
             static::entryWrapperPage(),
+        ]);
+    }
+
+    protected static function approvalPage(): Page
+    {
+        $reports = new ArrayObject([
+            'r7' => ['name' => 'Travel', 'approved' => false],
+            'r9' => ['name' => 'Supplies', 'approved' => true],
+        ]);
+
+        return Page::make('approvals')->content([
+            Table::make()->key('reports')
+                ->columns([
+                    TextColumn::make('name'),
+                    CheckboxColumn::make('approved')
+                        ->disabled(static fn (bool $state): bool => $state)
+                        ->rules(['accepted'])
+                        ->beforeStateUpdated(static function (Record $record) use ($reports): void {
+                            $reports[$record->key]['name'] .= ' reviewed';
+                        })
+                        ->updateStateUsing(static function (Record $record, bool $state) use ($reports): void {
+                            $reports[$record->key]['approved'] = $state;
+                        })
+                        ->afterStateUpdated(static function (Record $record) use ($reports): void {
+                            $reports[$record->key]['name'] .= ' and saved';
+                        }),
+                ])
+                ->records(static fn (): array => $reports->getArrayCopy()),
         ]);
     }
 
@@ -2014,7 +2112,7 @@ class ConformanceFixture
             Checkbox::make('consent')->accepted()->same('strict')->accepted($strict)->inline($strict),
             Checkbox::make('locked')->default(Expression::value(true)->isTrue())->disabled()
                 ->inlineLabel(static fn (): bool => true)
-                ->inline(static fn (): bool => throw new LogicException('An inline label overrides the checkbox layout.')),
+                ->inline(static fn (): never => throw new LogicException('An inline label overrides the checkbox layout.')),
             Repeater::make('members')->defaultItems(0)->schema([
                 Checkbox::make('lead')->fixIndistinctState(false)->declined(Expression::state('active')->is(false))->fixIndistinctState()
                     ->afterStateUpdated(static function (Context $context): void {
@@ -2915,7 +3013,7 @@ class ConformanceFixture
                 Repeater::make('emails')->defaultItems(0)->simple(TextInput::make('contact.email')),
                 Repeater::make('rows')->defaultItems(0)->simple(Repeater::make('meta.cells')->defaultItems(0)->simple(TextInput::make('value.cell'))),
                 Repeater::make('contacts')->defaultItems(0)->simple(TextInput::make('obsolete'))->schema(static fn (): array => [TextInput::make('email')]),
-                Repeater::make('tags')->defaultItems(0)->schema(static fn (): array => throw new RuntimeException('The replaced schema callback ran.'))->simple(TextInput::make('tag')),
+                Repeater::make('tags')->defaultItems(0)->schema(static fn (): never => throw new RuntimeException('The replaced schema callback ran.'))->simple(TextInput::make('tag')),
             ])->fillUsing(static fn (): array => [
                 'emails' => ['first@example.com', 'second@example.com'],
                 'rows' => [['north', 'east'], ['south']],
@@ -2925,6 +3023,10 @@ class ConformanceFixture
         ]);
     }
 
+    /**
+     * @param  list<Component>  $components
+     * @param  ?array<string, mixed>  $initial
+     */
     protected static function recordingForm(string $key, array $components, ?array $initial = null): Form
     {
         $received = null;

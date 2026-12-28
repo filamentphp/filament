@@ -1,4 +1,6 @@
 import {
+    type AgentProps,
+    AgentScope,
     Badge,
     Entry,
     type EntryProps,
@@ -25,7 +27,7 @@ import {
     useSchemaVisibility,
 } from '@filament-hq/ui/react'
 import '@filament-hq/ui/theme.css'
-import { type ReactNode, useMemo, useState } from 'react'
+import { type ReactNode, StrictMode, useMemo, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 
 import {
@@ -242,17 +244,30 @@ registerComponents({
     ),
 })
 
-createRoot(document.getElementById('root')!).render(
+const agent = window.exampleSchema.find(({ type }) => type === 'agent')
+    ?.props as AgentProps | undefined
+
+const example = (
     <Notifications>
         <MethodsUrlContext.Provider value="/">
             <main>
                 <h1>Workspace settings</h1>
-                <Schema
-                    schema={window.exampleSchema}
-                    localization={window.exampleLocalization}
-                    layout={{ columns: { lg: 2 } }}
-                />
+                <AgentScope agent={agent} methodsUrl="/">
+                    <Schema
+                        schema={window.exampleSchema}
+                        localization={window.exampleLocalization}
+                        layout={{ columns: { lg: 2 } }}
+                    />
+                </AgentScope>
             </main>
         </MethodsUrlContext.Provider>
-    </Notifications>,
+    </Notifications>
+)
+
+createRoot(document.getElementById('root')!).render(
+    document.body.hasAttribute('data-strict') ? (
+        <StrictMode>{example}</StrictMode>
+    ) : (
+        example
+    ),
 )

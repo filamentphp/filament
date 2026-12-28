@@ -137,11 +137,16 @@ impl IntoFuture for Inspect {
 /// The user that an inspection resolves settings for, without its type.
 #[derive(Clone)]
 pub(crate) struct Caller {
-    user: Arc<dyn Any + Send + Sync>,
+    pub(crate) user: Arc<dyn Any + Send + Sync>,
     act_as: fn(&(dyn Any + Send + Sync), &mut Extensions),
 }
 
 impl Caller {
+    pub(crate) fn restore(&self, request: &mut Request) {
+        request.extensions_mut().insert(AuthCache::default());
+        (self.act_as)(&*self.user, request.extensions_mut());
+    }
+
     pub(crate) fn new<U: Authenticatable>(user: U) -> Self {
         Self {
             user: Arc::new(user),
@@ -178,8 +183,7 @@ impl Inspector {
         )]
         let mut request = Request::from_http(Default::default());
         // Each inspection must use its own caller, not the surrounding request's cached user.
-        request.extensions_mut().insert(AuthCache::default());
-        (caller.act_as)(&*caller.user, request.extensions_mut());
+        caller.restore(&mut request);
         Some(Context::new(request, Arc::clone(&self.panel)).with_state(Arc::clone(&self.state)))
     }
 

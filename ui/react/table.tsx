@@ -5,6 +5,7 @@ import {
     CollapsiblePanel,
     CollapsibleTrigger,
 } from '@ui-sdk/react/collapsible'
+import { Input } from '@ui-sdk/react/input'
 import {
     Popover,
     PopoverContent,
@@ -14,8 +15,11 @@ import {
 import {
     Fragment,
     type ReactNode,
+    type Ref,
+    type RefObject,
     useContext,
     useId,
+    useImperativeHandle,
     useLayoutEffect,
     useMemo,
     useRef,
@@ -24,6 +28,7 @@ import {
 
 import type {
     ActionProps,
+    AgentTableChange,
     BulkActionResult,
     FieldProps,
     FormValue,
@@ -35,12 +40,25 @@ import type {
 } from '../core/contract'
 import { ownValue } from '../core/object'
 import { ButtonScope } from './action'
+import { type AgentTable, AgentWorkspaceContext } from './agent-context'
+import {
+    describeFilter,
+    describeSort,
+    filterControl,
+    sortChoices,
+} from './agent-table'
 import { Badge } from './badge'
 import { Button } from './button'
-import { callMethod, MethodsUrlContext } from './call-method'
+import {
+    callMethod,
+    EmbeddedSchemaContext,
+    MethodsUrlContext,
+} from './call-method'
 import { CheckboxMark } from './checkbox'
+import { ColumnManager, columnState, type ColumnState } from './column-manager'
 import { useComponentColor } from './colors'
 import { useComponentMethod } from './component-methods'
+import { CellContext, useEditableRow } from './editable-column'
 import {
     ErrorNotificationsContext,
     notifyRequestFailure,
@@ -50,6 +68,7 @@ import { hasValidationErrors, refused } from './form-updates'
 import { Icon } from './icon'
 import { isSafeUrl } from './infolists/entry'
 import { withAttributes } from './input-attributes'
+import { inputClassName, InputWrapper } from './input-wrapper'
 import { LocalFields } from './local-fields'
 import { isMethodResponse, MethodError } from './method-error'
 import { OptionLabel } from './option-label'
@@ -63,7 +82,10 @@ import {
 } from './schema'
 import { componentProps, fieldNames, shownValues } from './schema-values'
 import { flattenOptions, plainLabel, Select, toSingle } from './select'
-import { MethodTransportContext } from './surface-context'
+import {
+    MethodTransportContext,
+    SurfaceActivityContext,
+} from './surface-context'
 import { ListTabs } from './tabs'
 import { textColors } from './text'
 import { useTranslations, type Translate, withDetails } from './translations'
@@ -117,11 +139,15 @@ export function TextColumn({
 }
 
 type Filters = Record<string, FormValue>
-type Selection = Pick<TableProps, 'cursor' | 'sort' | 'direction'> & {
+type Selection = Pick<
+    TableProps,
+    'cursor' | 'sort' | 'direction' | 'search' | 'columnSearches'
+> & {
     page?: number
     perPage?: number
     tab?: string
     selection?: string
+    columnState?: ColumnState
     /** Omitted filters ask the server for the table's defaults. */
     filters?: Filters
 }
@@ -203,10 +229,22 @@ function bulkFeedback(response: MethodResponse, t: Translate): MethodResponse {
 
 const emptyFilters: Filters = {}
 
-function fields(value: FormValue | undefined): Filters {
+function fields(values: Filters, name?: string): Filters {
+    if (name === undefined) return values
+    const value = ownValue(values, name)
     return value && typeof value === 'object' && !Array.isArray(value)
         ? value
         : emptyFilters
+}
+
+function setFilter(
+    values: Filters,
+    field: string,
+    value: FormValue,
+    name?: string,
+) {
+    const next = { ...fields(values, name), [field]: value }
+    return name === undefined ? next : { ...values, [name]: next }
 }
 
 function removeFilter(values: Filters, name: string, field: string | null) {
@@ -214,7 +252,7 @@ function removeFilter(values: Filters, name: string, field: string | null) {
     if (field === null) {
         delete next[name]
     } else {
-        const remaining = { ...fields(ownValue(values, name)) }
+        const remaining = { ...fields(values, name) }
         delete remaining[field]
         if (Object.keys(remaining).length) next[name] = remaining
         else delete next[name]
@@ -222,8 +260,134 @@ function removeFilter(values: Filters, name: string, field: string | null) {
     return next
 }
 
-function TableFilters({
+function withColumnSearch(
+    searches: Selection['columnSearches'],
+    name: string,
+    value: string,
+) {
+    const next = { ...searches, [name]: value }
+    if (!value) delete next[name]
+    return Object.keys(next).length ? next : undefined
+}
+
+function SearchField({
+    table,
+    column,
+    loading,
+    apply,
+    clearers,
+}: {
+    table: TableProps
+    column?: TableProps['columns'][number]
+    loading: boolean
+    apply: (value: string) => boolean
+    clearers: RefObject<Map<string, () => void>>
+}) {
+    const t = useTranslations()
+    const applied =
+        (column
+            ? ownValue(table.columnSearches ?? {}, column.name)
+            : table.search) ?? ''
+    const [draft, setDraft] = useState<string>()
+    const [phase, setPhase] = useState<'editing' | 'ready' | 'sent'>('editing')
+    const [composing, setComposing] = useState(false)
+    const affix = { prefixIcon: 'tables::search-field', inlinePrefix: true }
+
+    useLayoutEffect(() => {
+        if (
+            draft === undefined ||
+            table.searchOnBlur ||
+            composing ||
+            phase !== 'editing'
+        )
+            return
+        const timer = setTimeout(
+            () => setPhase('ready'),
+            table.searchDebounce ?? 500,
+        )
+        return () => clearTimeout(timer)
+    }, [draft, table.searchOnBlur, table.searchDebounce, composing, phase])
+
+    // A previous read may finish while the user is still typing.
+    useLayoutEffect(() => {
+        if (phase === 'editing' || loading || composing || draft === undefined)
+            return
+        if (draft.trim() !== applied) {
+            if (phase === 'ready' && apply(draft.trim())) setPhase('sent')
+            return
+        }
+        // A trailing space may be the start of the next word.
+        if (draft !== applied) return
+        setPhase('editing')
+        setDraft(undefined)
+    }, [phase, loading, composing, draft, applied, apply])
+
+    return (
+        <InputWrapper className="fi-ta-search-field" {...affix}>
+            <Input
+                type="search"
+                ref={(input) => {
+                    const name = column?.name ?? ''
+                    if (!input) return
+                    clearers.current.set(name, () => {
+                        input.focus()
+                        setDraft('')
+                        setPhase('ready')
+                    })
+                    return () => {
+                        clearers.current.delete(name)
+                    }
+                }}
+                size={1}
+                form=""
+                className={inputClassName(affix)}
+                aria-label={
+                    column
+                        ? t(
+                              'filament-tables::table.fields.search.column_label',
+                              { column: column.label },
+                          )
+                        : t('filament-tables::table.fields.search.label')
+                }
+                placeholder={
+                    (!column ? table.searchPlaceholder : undefined) ??
+                    t('filament-tables::table.fields.search.placeholder')
+                }
+                maxLength={1000}
+                value={draft ?? applied}
+                onValueChange={(value) => {
+                    setPhase('editing')
+                    setDraft(value)
+                }}
+                onCompositionStart={() => setComposing(true)}
+                onCompositionEnd={() => setComposing(false)}
+                onBlur={() => {
+                    setDraft((value) => value?.trim())
+                    if (table.searchOnBlur && (phase === 'editing' || !loading))
+                        setPhase('ready')
+                }}
+                onKeyDown={(event) => {
+                    if (event.key !== 'Enter' || event.nativeEvent.isComposing)
+                        return
+                    event.preventDefault()
+                    if (phase === 'editing' || !loading) setPhase('ready')
+                }}
+            />
+        </InputWrapper>
+    )
+}
+
+interface FilterDraft {
+    values: Filters
+    setValues: (update: (values: Filters) => Filters) => void
+}
+
+function TableToolbar({
+    ref,
     componentKey,
+    searchField,
+    columnManager,
+    searches,
     schema,
     forms = {},
     drafts,
@@ -235,7 +399,16 @@ function TableFilters({
     apply,
     reset,
 }: {
+    ref: Ref<FilterDraft>
     componentKey: string
+    searchField: ReactNode
+    columnManager: ReactNode
+    searches: {
+        name: string
+        label?: string
+        value: string
+        remove?: () => void
+    }[]
     schema: SchemaComponent[]
     forms: TableProps['filterForms']
     drafts: TableProps['filterDrafts']
@@ -258,13 +431,14 @@ function TableFilters({
         setValues({ ...drafts, ...applied })
     }
     const shown = shownValues(values, fieldNames(schema))
+    useImperativeHandle(ref, () => ({ values, setValues }))
 
     useLayoutEffect(() => {
         if (errors) setOpen(true)
     }, [errors])
 
     function renderFields(components: SchemaComponent[], name?: string) {
-        const data = name ? fields(ownValue(values, name)) : values
+        const data = fields(values, name)
         const prefix = name
             ? `arguments.filters.${name}.`
             : 'arguments.filters.'
@@ -279,15 +453,7 @@ function TableFilters({
                 errorPrefix={prefix}
                 setValue={(field, value) => {
                     setValues((current) =>
-                        name
-                            ? {
-                                  ...current,
-                                  [name]: {
-                                      ...fields(ownValue(current, name)),
-                                      [field]: value,
-                                  },
-                              }
-                            : { ...current, [field]: value },
+                        setFilter(current, field, value, name),
                     )
                     return undefined
                 }}
@@ -307,7 +473,7 @@ function TableFilters({
         const next = { ...shown }
         for (const [name, components] of Object.entries(forms)) {
             const data = shownValues(
-                fields(ownValue(values, name)),
+                fields(values, name),
                 fieldNames(components),
             )
             if (
@@ -354,97 +520,130 @@ function TableFilters({
     const order = [...fieldNames(schema), ...Object.keys(forms)]
     badges.sort((a, b) => order.indexOf(a.filter) - order.indexOf(b.filter))
 
+    const activeConditions = (badges.length > 0 || searches.length > 0) && (
+        <div className="fi-ta-filter-indicators">
+            {searches.map(({ name, label, value, remove }) => (
+                <Button
+                    key={name}
+                    variant="badge"
+                    aria-label={t(
+                        'filament-tables::table.fields.search.remove_label',
+                        { indicator: name ? `${label}: ${value}` : value },
+                    )}
+                    disabled={loading || !remove}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={remove}
+                >
+                    <bdi className="fi-ta-search-indicator">
+                        {name ? (
+                            <>
+                                {label}: <bdi>{value}</bdi>
+                            </>
+                        ) : (
+                            withDetails(
+                                t(
+                                    'filament-tables::table.fields.search.indicator',
+                                ),
+                                { search: value },
+                            )
+                        )}
+                    </bdi>
+                    <Icon alias="badge.delete-button" size="sm" fallback="×" />
+                </Button>
+            ))}
+            {badges.map(
+                ({ filter, label, removable, removeField, color }, index) =>
+                    removable ? (
+                        <Button
+                            key={`${filter}:${removeField}:${index}`}
+                            variant="badge"
+                            color={color ?? undefined}
+                            aria-label={t(
+                                'filament-tables::table.filters.actions.remove.indicator_label',
+                                { indicator: label },
+                            )}
+                            disabled={loading}
+                            onClick={() => remove(filter, removeField)}
+                        >
+                            <bdi>{label}</bdi>
+                            <Icon
+                                alias="badge.delete-button"
+                                size="sm"
+                                fallback="×"
+                            />
+                        </Button>
+                    ) : (
+                        <Badge
+                            key={`${filter}:${removeField}:${index}`}
+                            color={color ?? 'primary'}
+                        >
+                            <bdi>{label}</bdi>
+                        </Badge>
+                    ),
+            )}
+        </div>
+    )
+
     return (
         <>
-            {badges.length > 0 && (
-                <div className="fi-ta-filter-indicators">
-                    {badges.map(
-                        (
-                            { filter, label, removable, removeField, color },
-                            index,
-                        ) =>
-                            removable ? (
+            {!searchField && activeConditions}
+            {searchField}
+            {(schema.length > 0 || Object.keys(forms).length > 0) && (
+                <Popover open={open} onOpenChange={setOpen}>
+                    <PopoverTrigger
+                        ref={trigger}
+                        disabled={loading}
+                        focusableWhenDisabled
+                        render={<Button color="gray" />}
+                    >
+                        <Icon alias="tables::actions.filter" size="sm" />
+                        {t('filament-tables::table.actions.filter.label')}
+                    </PopoverTrigger>
+                    <PopoverContent
+                        className="fi-ta-filters-dropdown"
+                        keepMounted
+                        align="end"
+                        sideOffset={8}
+                        collisionPadding={12}
+                    >
+                        <div className="fi-ta-filters">
+                            <PopoverTitle className="fi-ta-filters-heading">
+                                {t('filament-tables::table.filters.heading')}
+                            </PopoverTitle>
+                            {schema.length > 0 && renderFields(schema)}
+                            {Object.entries(forms).map(([name, components]) =>
+                                renderFields(components, name),
+                            )}
+                            <div className="fi-ta-filters-actions-ctn">
                                 <Button
-                                    key={`${filter}:${removeField}:${index}`}
-                                    variant="badge"
-                                    color={color ?? undefined}
-                                    aria-label={t(
-                                        'filament-tables::table.filters.actions.remove.indicator_label',
-                                        { indicator: label },
-                                    )}
+                                    color="gray"
                                     disabled={loading}
-                                    onClick={() => remove(filter, removeField)}
+                                    focusableWhenDisabled
+                                    onClick={() => {
+                                        setOpen(false)
+                                        reset()
+                                    }}
                                 >
-                                    <bdi>{label}</bdi>
-                                    <Icon
-                                        alias="badge.delete-button"
-                                        size="sm"
-                                        fallback="×"
-                                    />
+                                    {t(
+                                        'filament-tables::table.filters.actions.reset.label',
+                                    )}
                                 </Button>
-                            ) : (
-                                <Badge
-                                    key={`${filter}:${removeField}:${index}`}
-                                    color={color ?? 'primary'}
+                                <Button
+                                    disabled={loading}
+                                    focusableWhenDisabled
+                                    onClick={applyDraft}
                                 >
-                                    <bdi>{label}</bdi>
-                                </Badge>
-                            ),
-                    )}
-                </div>
-            )}
-            <Popover open={open} onOpenChange={setOpen}>
-                <PopoverTrigger
-                    ref={trigger}
-                    disabled={loading}
-                    focusableWhenDisabled
-                    render={<Button color="gray" />}
-                >
-                    <Icon alias="tables::actions.filter" size="sm" />
-                    {t('filament-tables::table.actions.filter.label')}
-                </PopoverTrigger>
-                <PopoverContent
-                    className="fi-ta-filters-dropdown"
-                    keepMounted
-                    align="end"
-                    sideOffset={8}
-                    collisionPadding={12}
-                >
-                    <div className="fi-ta-filters">
-                        <PopoverTitle className="fi-ta-filters-heading">
-                            {t('filament-tables::table.filters.heading')}
-                        </PopoverTitle>
-                        {schema.length > 0 && renderFields(schema)}
-                        {Object.entries(forms).map(([name, components]) =>
-                            renderFields(components, name),
-                        )}
-                        <div className="fi-ta-filters-actions-ctn">
-                            <Button
-                                color="gray"
-                                disabled={loading}
-                                focusableWhenDisabled
-                                onClick={() => {
-                                    setOpen(false)
-                                    reset()
-                                }}
-                            >
-                                {t(
-                                    'filament-tables::table.filters.actions.reset.label',
-                                )}
-                            </Button>
-                            <Button
-                                disabled={loading}
-                                focusableWhenDisabled
-                                onClick={applyDraft}
-                            >
-                                {t(
-                                    'filament-tables::table.filters.actions.apply.label',
-                                )}
-                            </Button>
+                                    {t(
+                                        'filament-tables::table.filters.actions.apply.label',
+                                    )}
+                                </Button>
+                            </div>
                         </div>
-                    </div>
-                </PopoverContent>
-            </Popover>
+                    </PopoverContent>
+                </Popover>
+            )}
+            {columnManager}
+            {searchField && activeConditions}
         </>
     )
 }
@@ -458,10 +657,10 @@ function TableSorting({
     loading: boolean
     load: (change: Partial<Selection>) => void
 }) {
-    const { sorts = [], columns, sort, direction } = table
+    const { sort, direction } = table
     const t = useTranslations()
     const sortBy = t('filament-tables::table.sorting.fields.column.label')
-    const choices = [...sorts, ...columns.filter((column) => column.sortable)]
+    const choices = sortChoices(table)
     const selectProps = {
         wrapper: { hiddenLabel: true },
         extraInputAttributes: { form: '' },
@@ -656,6 +855,8 @@ function TableRow({
     before,
     showActions,
     open,
+    beginSave,
+    replace,
     refresh,
 }: {
     componentKey: string
@@ -667,10 +868,24 @@ function TableRow({
     before: boolean
     showActions: boolean
     open: () => void
+    beginSave: () => () => void
+    replace: (
+        row: TableProps['records'][number] | null,
+        announce?: string,
+        reload?: boolean,
+    ) => void
     refresh: (recordsUpdated: boolean) => void
 }) {
     const t = useTranslations()
     const { key, cells, recordActions, recordAction } = record
+    const { busy, edit, save } = useEditableRow(
+        componentKey,
+        record,
+        table.columns,
+        selection,
+        beginSave,
+        replace,
+    )
     const id = useId()
     const trigger = useRef<((element: HTMLElement) => void) | null>(null)
     const [focused, setFocused] = useState(false)
@@ -692,12 +907,22 @@ function TableRow({
             }
         }
     }
-    const first = cells[0]
-    const state =
-        first?.type === 'text-column' && isVisible(first)
-            ? componentProps(first, values).state
-            : undefined
-    const title = typeof state === 'string' && state.trim()
+    let title
+    for (const cell of cells) {
+        if (cell.type !== 'text-column' || !isVisible(cell)) continue
+        const { state } = componentProps(cell, values)
+        if (typeof state === 'string' && state.trim()) {
+            title = state.trim()
+            break
+        }
+    }
+    const labelSuffix =
+        title && title !== key
+            ? t('filament-tables::table.record_actions.for_title', {
+                  title,
+                  key,
+              })
+            : t('filament-tables::table.record_actions.for_record', { key })
     const reordering = 'reordering' in table && table.reordering === true
     const label = table.hasRecordUrl
         ? t('filament-tables::table.actions.open.label')
@@ -714,16 +939,7 @@ function TableRow({
                     alternateTrigger: trigger,
                     shortcutsDisabled: !focused,
                     dropdownPlacement: before ? 'bottom-start' : 'bottom-end',
-                    labelSuffix:
-                        title && title !== key
-                            ? t(
-                                  'filament-tables::table.record_actions.for_title',
-                                  { title, key },
-                              )
-                            : t(
-                                  'filament-tables::table.record_actions.for_record',
-                                  { key },
-                              ),
+                    labelSuffix,
                     color: 'primary',
                     busy: loading,
                 }}
@@ -752,14 +968,24 @@ function TableRow({
             {table.recordActionsPosition === 'before_cells' && actionCell}
             {selectionCell}
             {table.recordActionsPosition === 'before_columns' && actionCell}
-            {table.columns.map(({ name }, index) => {
-                const cell = <Schema schema={[cells[index]]} unwrapped />
+            {table.columns.map(({ name, label: heading }, index) => {
+                const cell = cells[index]
+                const cellId =
+                    clickable && index === 0 && cell.type !== 'checkbox-column'
+                        ? `${id}-cell`
+                        : undefined
                 return (
                     <td key={name} className="fi-ta-cell">
                         {clickable && index === 0 && (
                             <ButtonRoot
                                 className="fi-ta-col"
-                                aria-labelledby={`${id}-open ${id}-cell ${id}-key`}
+                                aria-labelledby={[
+                                    `${id}-open`,
+                                    cellId,
+                                    `${id}-key`,
+                                ]
+                                    .filter(Boolean)
+                                    .join(' ')}
                                 disabled={loading}
                                 focusableWhenDisabled
                                 onClick={(event) =>
@@ -776,15 +1002,24 @@ function TableRow({
                                 </span>
                             </ButtonRoot>
                         )}
-                        <div
-                            className="fi-ta-col"
-                            id={
-                                clickable && index === 0
-                                    ? `${id}-cell`
-                                    : undefined
-                            }
-                        >
-                            {cell}
+                        <div className="fi-ta-col" id={cellId}>
+                            <CellContext
+                                value={{
+                                    name,
+                                    save,
+                                    edit,
+                                    busy: busy || loading,
+                                    label: t(
+                                        'filament-tables::table.columns.editable.label',
+                                        {
+                                            column: heading || name,
+                                            record: labelSuffix,
+                                        },
+                                    ),
+                                }}
+                            >
+                                <Schema schema={[cell]} unwrapped />
+                            </CellContext>
                         </div>
                         {!showActions && index === 0 && actions}
                     </td>
@@ -810,6 +1045,10 @@ export function Table({
     const { read } = useComponentMethod(componentKey)
     const errorNotifications = useContext(ErrorNotificationsContext)
     const form = useContext(FormContext)
+    const workspace = useContext(AgentWorkspaceContext)
+    const embedded = useContext(EmbeddedSchemaContext)
+    const surface = useContext(SurfaceActivityContext)
+    const draft = useRef<FilterDraft>(null)
     const isVisible = useSchemaVisibility()
     const [loaded, setLoaded] = useState<TableProps | null>(null)
     const [filters, setFilters] = useState(
@@ -818,9 +1057,8 @@ export function Table({
     const [filterErrors, setFilterErrors] = useState<MethodError['errors']>()
     const [filterResets, setFilterResets] = useState(0)
     const [badgeVersion, setBadgeVersion] = useState(0)
-    const [status, setStatus] = useState('')
     const [announcement, setAnnouncement] = useState<
-        { bulk: string } | { selection: string }
+        { bulk: string } | { message: string }
     >()
     const [selectionError, setSelectionError] = useState('')
     const [outcomes, setOutcomes] = useState<{
@@ -835,19 +1073,26 @@ export function Table({
     const rangeAnchor = useRef<string | null>(null)
     const methodsUrl = useContext(MethodsUrlContext)
     const inheritedTransport = useContext(MethodTransportContext)
+    const clearers = useRef(new Map<string, () => void>())
+    const [pending, setPending] = useState<Selection | 'openRecord'>()
     const [stale, setStale] = useState<Selection>()
     const refuseRefresh = useContext(RefuseRefreshContext)
     const request = useRef<AbortController | null>(null)
     const selectionMutation = useRef(false)
     const refreshing = useRef(false)
     const automaticRead = useRef(false)
-    const bulkHolds = useRef(0)
+    const refreshHolds = useRef(0)
+    const [saves, setSaves] = useState(0)
+    const deferred = useRef<{
+        next: Selection
+        mutation?: SelectionChange
+    } | null>(null)
     const completionRefresh = useRef(false)
-    const resumeRefresh = useRef<() => void>(() => {})
+    const resumeRefresh = useRef<(activeTab?: string) => void>(() => {})
     const queued = useRef(false)
     const wanted = useRef<Selection | null>(null)
     const shownKey = useRef(componentKey)
-    const loading = !!status || actionPending
+    const loading = !!pending || actionPending
     const table = loaded ?? initial
     const emptyState = (form ? schema : (table.emptyState ?? schema)).filter(
         (node) => node.type !== 'slot' || node.props.slot === 'emptyState',
@@ -928,6 +1173,7 @@ export function Table({
         () => () => {
             request.current?.abort()
             request.current = null
+            deferred.current = null
             refreshing.current = queued.current = false
             automaticRead.current = completionRefresh.current = false
         },
@@ -943,7 +1189,7 @@ export function Table({
         if (
             refreshing.current ||
             (shownKey.current === componentKey &&
-                (bulkHolds.current > 0 ||
+                (refreshHolds.current > 0 ||
                     (request.current && selectionMutation.current)))
         ) {
             queued.current = true
@@ -961,7 +1207,8 @@ export function Table({
         }
         shownKey.current = componentKey
         setStale(undefined)
-        setStatus('')
+        // Restarting a user read must not enable the previous page's controls.
+        if (pending === 'openRecord') setPending(undefined)
 
         // Inertia can restore the original records under a URL changed by a tab switch.
         if (!selection && initial.tabs) {
@@ -984,6 +1231,11 @@ export function Table({
         if (
             selection &&
             (selection.selection ||
+                selection.columnState ||
+                selection.search ||
+                selection.columnSearches ||
+                initial.search ||
+                initial.columnSearches ||
                 Object.keys(selection.filters ?? emptyFilters).length ||
                 Object.keys(initial.appliedFilters ?? {}).length ||
                 selection.page !==
@@ -994,7 +1246,7 @@ export function Table({
                 selection.sort !== initial.sort ||
                 selection.direction !== initial.direction)
         ) {
-            void requestRecords(selection, undefined, true)
+            void requestRecords(selection, { reloading: true })
         } else {
             showInitial()
         }
@@ -1002,26 +1254,38 @@ export function Table({
 
     const { cursor, perPage, sort, direction, columns, records } = table
     const page = 'page' in table ? table.page : undefined
+    const { search, columnSearches } = table
+    const columnSearchKey = JSON.stringify(columnSearches)
     useLayoutEffect(() => {
         rangeAnchor.current = null
-    }, [page, cursor, perPage, table.activeTab])
+    }, [page, cursor, perPage, table.activeTab, search, columnSearchKey])
+    const searching =
+        pending &&
+        pending !== 'openRecord' &&
+        pending.tab === table.activeTab &&
+        pending.sort === sort &&
+        pending.direction === direction &&
+        (pending.search !== search || pending.columnSearches !== columnSearches)
     const displayed = {
         filters,
+        search,
+        columnSearches,
         sort,
         direction,
         page,
         cursor,
         perPage,
         tab: table.activeTab,
+        columnState: columnState(table.columnManager),
     }
     const selection = {
         ...displayed,
         ...(token && { selection: token }),
     }
     useLayoutEffect(() => {
-        resumeRefresh.current = () => {
+        resumeRefresh.current = (activeTab) => {
             if (
-                bulkHolds.current ||
+                refreshHolds.current ||
                 !queued.current ||
                 request.current ||
                 !current.current.active
@@ -1030,29 +1294,33 @@ export function Table({
             queued.current = false
             const completed = completionRefresh.current
             completionRefresh.current = false
-            void requestRecords(
-                wanted.current ?? selection,
-                undefined,
-                !completed,
-            )
+            const pending = deferred.current
+            deferred.current = null
+            void requestRecords(pending?.next ?? wanted.current ?? selection, {
+                reloading: !pending && !completed,
+                change: pending?.mutation,
+                activeTab,
+            })
         }
     })
 
-    function beginBulkActivity() {
-        bulkHolds.current++
+    function holdRefresh(reason: 'bulk' | 'save' = 'bulk') {
+        refreshHolds.current++
+        if (reason === 'save') setSaves((count) => count + 1)
         setLoaded((loaded) => loaded ?? table)
         if (automaticRead.current && request.current) {
             request.current.abort()
             request.current = null
             automaticRead.current = refreshing.current = false
             queued.current = true
-            setStatus('')
+            setPending(undefined)
         }
         let released = false
         return () => {
             if (released) return
             released = true
-            bulkHolds.current--
+            refreshHolds.current--
+            if (reason === 'save') setSaves((count) => count - 1)
             queueMicrotask(() => resumeRefresh.current())
         }
     }
@@ -1073,16 +1341,23 @@ export function Table({
     const actionTransport = useMemo<FormTransport>(
         () => async (methodRequest, signal, mode, repeat, unsavedDraft) => {
             const owner = bulkComponent(toolbar, methodRequest.component)
+            const transportRequest = {
+                ...methodRequest,
+                table: {
+                    component: componentKey,
+                    ...(owner ? selection : displayed),
+                },
+            }
             if (!owner)
                 return inheritedTransport
                     ? inheritedTransport(
-                          methodRequest,
+                          transportRequest,
                           signal,
                           mode,
                           repeat,
                           unsavedDraft,
                       )
-                    : callMethod(methodsUrl, methodRequest, signal)
+                    : callMethod(methodsUrl, transportRequest, signal)
             const isCurrent = () =>
                 current.current.active &&
                 current.current.componentKey === componentKey &&
@@ -1093,16 +1368,6 @@ export function Table({
                         'filament-tables::table.selection_indicator.errors.changed',
                     ),
                 )
-            const transportRequest = {
-                ...methodRequest,
-                ...(token && {
-                    table: {
-                        component: componentKey,
-                        ...selection,
-                        selection: token,
-                    },
-                }),
-            }
             const writing =
                 mode === 'write' || methodRequest.method === 'applySurface'
             const surface =
@@ -1117,7 +1382,7 @@ export function Table({
                 surface.key === methodRequest.arguments.key &&
                 submitted?.component === surface.applyForm &&
                 submitted?.method === 'submit'
-            const release = writing ? beginBulkActivity() : undefined
+            const release = writing ? holdRefresh() : undefined
             if (writing) setActionPending(true)
             try {
                 let response = await (inheritedTransport
@@ -1273,23 +1538,51 @@ export function Table({
 
     function showInitial() {
         wanted.current = null
+        setPending(undefined)
         setLoaded(null)
         setFilters(initial.appliedFilters ?? emptyFilters)
     }
 
     async function requestRecords(
         next: Selection,
-        key?: string,
-        reloading = false,
-        mutation?: SelectionChange,
+        {
+            key,
+            reloading = false,
+            change,
+            activeTab = table.activeTab,
+            onApplied,
+        }: {
+            key?: string
+            reloading?: boolean
+            change?: SelectionChange | { columnManager: ColumnState | null }
+            activeTab?: string
+            onApplied?: (filters: Filters) => void
+        } = {},
     ) {
-        if (reloading && bulkHolds.current) {
+        const mutation =
+            change && !('columnManager' in change) ? change : undefined
+        if (
+            key === undefined &&
+            refreshHolds.current &&
+            (reloading || saves > 0)
+        ) {
             queued.current = true
+            // A user choice supersedes an automatic refresh, not the other way round.
+            if (!reloading) {
+                deferred.current = { next, mutation }
+                if (mutation) setPending(next)
+            }
             return
         }
         const interrupted = refreshing.current
+        const refreshOnFailure = queued.current
+        const switching = key === undefined && next.tab !== activeTab
         if (request.current) {
-            if (!interrupted || reloading) return
+            if (reloading) return
+            const sorting = next.sort !== sort || next.direction !== direction
+            if (searching && (switching || sorting)) {
+                wanted.current = selection
+            } else if (!interrupted) return
             request.current.abort()
             queued.current = false
         }
@@ -1298,7 +1591,7 @@ export function Table({
         automaticRead.current = reloading
         // A failed tab or filter change must leave the last accepted selection intact.
         selectionMutation.current =
-            key === undefined && !reloading && !!(mutation || token)
+            key === undefined && !reloading && !!(change || token)
         refreshing.current = reloading && !form
         const { signal } = controller
         const finishSlotRead =
@@ -1308,15 +1601,8 @@ export function Table({
         const previous = wanted.current
         if (key === undefined) wanted.current = next
         if (!refreshing.current)
-            setStatus(
-                key === undefined
-                    ? 'filament-tables::table.loading'
-                    : 'filament-tables::table.opening',
-            )
+            setPending(key === undefined ? next : 'openRecord')
         setFilterErrors(undefined)
-
-        const switching =
-            key === undefined && next.tab !== table.activeTab && !reloading
 
         async function readPage() {
             if (key !== undefined)
@@ -1330,7 +1616,7 @@ export function Table({
                 try {
                     return await read(
                         'getRecords',
-                        { ...next, ...mutation },
+                        { ...next, ...change },
                         readSignal,
                     )
                 } catch (error) {
@@ -1349,6 +1635,27 @@ export function Table({
                             next.perPage !== undefined
                         ) {
                             next = { ...next, perPage: undefined }
+                        } else if (
+                            field === 'arguments.search' &&
+                            next.search
+                        ) {
+                            next = { ...next, search: undefined }
+                        } else if (
+                            field.startsWith('arguments.columnSearches.')
+                        ) {
+                            const name = field.slice(
+                                'arguments.columnSearches.'.length,
+                            )
+                            if (!Object.hasOwn(next.columnSearches ?? {}, name))
+                                continue
+                            next = {
+                                ...next,
+                                columnSearches: withColumnSearch(
+                                    next.columnSearches,
+                                    name,
+                                    '',
+                                ),
+                            }
                         } else if (field.startsWith('arguments.filters.')) {
                             const path = field.slice(
                                 'arguments.filters.'.length,
@@ -1381,27 +1688,39 @@ export function Table({
                 const page = result as TableProps
                 if (
                     page.activeTab !== undefined &&
-                    page.activeTab !== table.activeTab
+                    page.activeTab !== activeTab
                 ) {
+                    activeTab = page.activeTab
                     const url = new URL(window.location.href)
-                    url.searchParams.set('tab', page.activeTab)
+                    url.searchParams.set('tab', activeTab)
                     window.history.replaceState(window.history.state, '', url)
                 }
                 slot = page.emptyState?.[0]
                 const applied =
                     page.appliedFilters ?? next.filters ?? emptyFilters
-                wanted.current = {
-                    ...next,
-                    page: 'page' in page ? page.page : undefined,
-                    cursor: page.cursor,
-                    perPage: page.perPage,
-                    tab: page.activeTab,
-                    filters: applied,
-                    selection: page.recordSelection?.token,
-                }
+                // A queued poll can restore a page that briefly disappeared.
+                // Always accept a new selection token or a corrected tab first.
+                if (!queued.current || !reloading || switching)
+                    wanted.current = {
+                        ...next,
+                        page: 'page' in page ? page.page : undefined,
+                        cursor: page.cursor,
+                        perPage: page.perPage,
+                        tab: page.activeTab,
+                        filters: applied,
+                        search: page.search,
+                        columnSearches: page.columnSearches,
+                        columnState: columnState(page.columnManager),
+                        selection: page.recordSelection?.token,
+                    }
+                else
+                    wanted.current = {
+                        ...next,
+                        selection: page.recordSelection?.token,
+                    }
                 if (token && !page.recordSelection)
                     setAnnouncement((previous) => ({
-                        selection:
+                        message:
                             previous && 'bulk' in previous
                                 ? t(
                                       'filament-tables::table.bulk_actions.finished_and_cleared',
@@ -1439,7 +1758,7 @@ export function Table({
                                   )
                     }
                     setAnnouncement({
-                        selection: t(
+                        message: t(
                             'filament-tables::table.selection_indicator.announcements.changed',
                             {
                                 change,
@@ -1459,11 +1778,13 @@ export function Table({
                 setFilters(applied)
                 if (!next.filters || switching)
                     setFilterResets((count) => count + 1)
+                onApplied?.(applied)
             } else {
                 if (typeof result !== 'string' || !isSafeUrl(result))
                     throw new Error()
                 window.location.assign(result)
             }
+            return true
         } catch (error) {
             if (signal.aborted) return
             if (
@@ -1489,6 +1810,8 @@ export function Table({
             if (reloading) showInitial()
             else {
                 wanted.current = previous
+                // A superseded search may have been waiting to refresh a completed row action.
+                queued.current ||= refreshOnFailure
                 if (interrupted && previous) setStale(previous)
             }
             if (
@@ -1531,20 +1854,182 @@ export function Table({
                 selectionMutation.current = false
                 automaticRead.current = false
                 refreshing.current = false
-                setStatus('')
-                resumeRefresh.current()
+                setPending(undefined)
+                resumeRefresh.current(activeTab)
             }
         }
     }
 
-    function load(change: Partial<Selection>) {
-        void requestRecords({
-            ...selection,
-            cursor: undefined,
-            page: page === undefined ? undefined : 1,
-            ...change,
+    function load(
+        change: Partial<Selection>,
+        onApplied?: (filters: Filters) => void,
+    ) {
+        void requestRecords(
+            {
+                // Blur can start a search just before a sort or tab click.
+                ...(searching ? pending : selection),
+                cursor: undefined,
+                page: page === undefined ? undefined : 1,
+                ...change,
+            },
+            { onApplied },
+        )
+    }
+
+    function applySearch(value: string, name?: string) {
+        if (saves > 0 || (request.current && !refreshing.current)) return false
+        if (name === undefined) {
+            load({ search: value || undefined })
+        } else {
+            load({
+                columnSearches: withColumnSearch(columnSearches, name, value),
+            })
+        }
+        return true
+    }
+
+    const searches = []
+    if (search)
+        searches.push({
+            name: '',
+            value: search,
+            remove: () => clearers.current.get('')?.(),
+        })
+    for (const [name, value] of Object.entries(columnSearches ?? {})) {
+        const column = columns.find((column) => column.name === name)
+        searches.push({
+            name,
+            label:
+                column?.label ||
+                table.columnManager?.columns.find((item) => item.name === name)
+                    ?.label ||
+                name,
+            value,
+            // Only mounted fields can queue a change during a cell save.
+            remove: column?.individuallySearchable
+                ? () => clearers.current.get(name)?.()
+                : saves > 0
+                  ? undefined
+                  : () => applySearch('', name),
         })
     }
+
+    function applySuggestedFilter({ field, filter, value }: AgentTableChange) {
+        const next =
+            value === ''
+                ? removeFilter(
+                      filters,
+                      filter ?? field,
+                      filter === undefined ? null : field,
+                  )
+                : setFilter(filters, field, value, filter)
+        const readValue = (values: Filters) =>
+            ownValue(fields(values, filter), field) ?? null
+
+        load({ filters: next }, (applied) => {
+            // Keep unrelated edits and any change made while the records were loading.
+            draft.current?.setValues((values) =>
+                (readValue(values) ?? '') === (readValue(filters) ?? '')
+                    ? setFilter(values, field, readValue(applied), filter)
+                    : values,
+            )
+        })
+    }
+
+    useLayoutEffect(() => {
+        if (!workspace || form || embedded || surface) return
+
+        const available = () =>
+            workspace.tables.get(componentKey) === target &&
+            root.current?.checkVisibility({
+                visibilityProperty: true,
+            }) &&
+            !target.isLoading()
+
+        const review = (change: AgentTableChange) => {
+            if (!available()) return
+            const { kind, field, filter, value } = change
+            if (kind === 'sort') {
+                if (
+                    filter !== undefined ||
+                    (value !== 'asc' && value !== 'desc')
+                )
+                    return
+                const description = describeSort(t, table, field, value)
+                if (!description) return
+                return {
+                    description,
+                    apply: () => load({ sort: field, direction: value }),
+                }
+            }
+
+            if (
+                kind !== 'filter' ||
+                typeof value !== 'string' ||
+                !draft.current
+            )
+                return
+            const schema =
+                filter === undefined
+                    ? table.filters
+                    : ownValue(table.filterForms ?? {}, filter)
+            if (!schema) return
+            const description = describeFilter(
+                t,
+                change,
+                schema,
+                fields(filters, filter),
+                fields(draft.current.values, filter),
+            )
+            if (!description) return
+            return { description, apply: () => applySuggestedFilter(change) }
+        }
+
+        const target: AgentTable = {
+            isLoading: () =>
+                refreshHolds.current > 0 ||
+                (!!request.current && !refreshing.current),
+            read: () => {
+                if (!available()) return
+                const controls: Record<string, string> = {}
+                if (
+                    sort &&
+                    sortChoices(table).some(({ name }) => name === sort)
+                )
+                    controls[`sort:${componentKey}:${sort}`] = direction
+
+                for (const [filter, schema] of Object.entries({
+                    ...table.filterForms,
+                    '': table.filters,
+                })) {
+                    const applied = fields(filters, filter || undefined)
+                    const shown = shownValues(applied, fieldNames(schema))
+                    for (const node of schema) {
+                        const name = filterControl(node, shown)?.name
+                        if (typeof name !== 'string') continue
+                        const value = ownValue(applied, name)
+                        if (typeof value === 'string' && value !== '')
+                            controls[
+                                `filter:${componentKey}:${filter ? `${filter}:` : ''}${name}`
+                            ] = value
+                    }
+                }
+                return controls
+            },
+            describe: (change) => review(change)?.description,
+            apply: (change) => {
+                const proposal = review(change)
+                if (!proposal) return false
+                proposal.apply()
+                return true
+            },
+        }
+        workspace.tables.set(componentKey, target)
+        return () => {
+            if (workspace.tables.get(componentKey) === target)
+                workspace.tables.delete(componentKey)
+        }
+    })
 
     const headings = columns.map(({ name, label, sortable }) => {
         const order = sort === name ? direction : null
@@ -1570,7 +2055,7 @@ export function Table({
                 {sortable ? (
                     <ButtonRoot
                         className="fi-ta-header-cell-sort-btn"
-                        disabled={loading}
+                        disabled={loading && !searching}
                         pendingAnnouncement={t('filament::loading.label')}
                         focusableWhenDisabled
                         onClick={nextSort}
@@ -1602,12 +2087,9 @@ export function Table({
                 ),
             )
         if (!keys.length) return
-        void requestRecords(
-            selection,
-            undefined,
-            false,
-            checked ? { select: keys } : { deselect: keys },
-        )
+        void requestRecords(selection, {
+            change: checked ? { select: keys } : { deselect: keys },
+        })
     }
 
     function selectionCell({
@@ -1701,7 +2183,35 @@ export function Table({
             selectionCell={selectionCell(record)}
             before={before}
             showActions={showActions}
-            open={() => void requestRecords(selection, record.key)}
+            open={() => void requestRecords(selection, { key: record.key })}
+            beginSave={() => holdRefresh('save')}
+            replace={(row, label, reload) => {
+                setLoaded((previous) => {
+                    const current = previous ?? initial
+                    if (!current.records.includes(record)) return previous
+                    return {
+                        ...current,
+                        records: row
+                            ? current.records.map((item) =>
+                                  item === record ? row : item,
+                              )
+                            : current.records.filter((item) => item !== record),
+                    }
+                })
+                if (label)
+                    setAnnouncement({
+                        message: t(
+                            'filament-tables::table.columns.editable.saved_for',
+                            { label },
+                        ),
+                    })
+                if (
+                    reload ||
+                    (!row && (table.paginationPageOptions.length || selected))
+                )
+                    queued.current = true
+                if (table.tabs) setBadgeVersion((version) => version + 1)
+            }}
             refresh={(recordsUpdated) => {
                 if (table.tabs) setBadgeVersion((version) => version + 1)
                 if (recordsUpdated) return
@@ -1709,17 +2219,19 @@ export function Table({
                     queued.current = true
                     wanted.current ??= selection
                 } else
-                    void requestRecords(
-                        wanted.current ?? selection,
-                        undefined,
-                        true,
-                    )
+                    void requestRecords(wanted.current ?? selection, {
+                        reloading: true,
+                    })
             }}
         />
     ))
 
     const retryRead =
-        retry ?? (stale && (() => requestRecords(stale, undefined, true)))
+        retry ??
+        (stale &&
+            (async () => {
+                await requestRecords(stale, { reloading: true })
+            }))
     const hasFilters = table.filters.length > 0 || !!table.filterForms
     const hasSorts = !!table.sorts?.length
     const slots = visibleActions(toolbar).filter(isVisible)
@@ -1731,12 +2243,13 @@ export function Table({
                     forComponent: (key) =>
                         bulkComponent(toolbar, key)
                             ? {
+                                  disabled: loading || saves > 0,
                                   lifetime: token,
                                   submissionScope: token,
                                   isCurrent: () =>
                                       current.current.active &&
                                       current.current.token === token,
-                                  beginSurface: beginBulkActivity,
+                                  beginSurface: holdRefresh,
                               }
                             : {},
                 }}
@@ -1774,13 +2287,19 @@ export function Table({
                     tabs={table.tabs}
                     activeTab={table.activeTab}
                     badgeVersion={badgeVersion}
-                    loading={loading}
+                    loading={loading && !searching}
                     select={(tab) => load({ tab, selection: undefined })}
                 />
             )}
             <div className="fi-ta-ctn">
                 {retryRead && <RefreshNotice retry={retryRead} />}
-                {(selectable || toolbarActions || hasSorts || hasFilters) && (
+                {(selectable ||
+                    toolbarActions ||
+                    hasSorts ||
+                    hasFilters ||
+                    table.columnManager ||
+                    table.searchable ||
+                    searches.length > 0) && (
                     <div className="fi-ta-header-toolbar">
                         {selectable && (
                             <div className="fi-ta-selection-indicator">
@@ -1806,12 +2325,11 @@ export function Table({
                                                 disabled={loading}
                                                 focusableWhenDisabled
                                                 onClick={() =>
-                                                    requestRecords(
-                                                        selection,
-                                                        undefined,
-                                                        false,
-                                                        { selectAll: true },
-                                                    )
+                                                    requestRecords(selection, {
+                                                        change: {
+                                                            selectAll: true,
+                                                        },
+                                                    })
                                                 }
                                             >
                                                 {t(
@@ -1848,26 +2366,50 @@ export function Table({
                         {hasSorts && (
                             <TableSorting
                                 table={table}
-                                loading={loading}
+                                loading={loading && !searching}
                                 load={load}
                             />
                         )}
-                        {hasFilters && (
-                            <TableFilters
-                                key={componentKey}
-                                componentKey={componentKey}
-                                schema={table.filters}
-                                forms={table.filterForms}
-                                drafts={table.filterDrafts}
-                                indicators={table.filterIndicators}
-                                errors={filterErrors}
-                                applied={filters}
-                                resetVersion={filterResets}
-                                loading={loading}
-                                apply={(filters) => load({ filters })}
-                                reset={() => load({ filters: undefined })}
-                            />
-                        )}
+                        <TableToolbar
+                            ref={draft}
+                            key={componentKey}
+                            componentKey={componentKey}
+                            searches={searches}
+                            columnManager={
+                                table.columnManager && (
+                                    <ColumnManager
+                                        key={`columns:${componentKey}:${table.columnManager.deferred}`}
+                                        manager={table.columnManager}
+                                        loading={loading || saves > 0}
+                                        apply={(columnManager) =>
+                                            requestRecords(selection, {
+                                                change: { columnManager },
+                                            })
+                                        }
+                                    />
+                                )
+                            }
+                            searchField={
+                                table.searchable && (
+                                    <SearchField
+                                        table={table}
+                                        loading={loading}
+                                        apply={applySearch}
+                                        clearers={clearers}
+                                    />
+                                )
+                            }
+                            schema={table.filters}
+                            forms={table.filterForms}
+                            drafts={table.filterDrafts}
+                            indicators={table.filterIndicators}
+                            errors={filterErrors}
+                            applied={filters}
+                            resetVersion={filterResets}
+                            loading={loading}
+                            apply={(filters) => load({ filters })}
+                            reset={() => load({ filters: undefined })}
+                        />
                     </div>
                 )}
                 <div
@@ -1884,7 +2426,7 @@ export function Table({
                                       summary: announcement.bulk,
                                   },
                               )
-                            : announcement.selection)}
+                            : announcement.message)}
                 </div>
                 <div className="fi-ta-selection-error" role="alert">
                     {selectionError}
@@ -1968,7 +2510,13 @@ export function Table({
                     </Collapsible>
                 )}
                 <div className="fi-ta-table-loading-ctn" role="status">
-                    {status && <span className="fi-sr-only">{t(status)}</span>}
+                    {pending && (
+                        <span className="fi-sr-only">
+                            {pending === 'openRecord'
+                                ? t('filament-tables::table.opening')
+                                : t('filament-tables::table.loading')}
+                        </span>
+                    )}
                 </div>
                 <div className="fi-ta-content-ctn" aria-busy={loading}>
                     <table className="fi-ta-table" aria-label={componentKey}>
@@ -2020,6 +2568,37 @@ export function Table({
                                 {headings}
                                 {!before && actionsHeading}
                             </tr>
+                            {columns.some(
+                                (column) => column.individuallySearchable,
+                            ) && (
+                                <tr className="fi-ta-individual-search-row">
+                                    {before && showActions && <td />}
+                                    {selectable && <td />}
+                                    {columns.map((column) => (
+                                        <td
+                                            key={column.name}
+                                            className="fi-ta-individual-search-cell"
+                                        >
+                                            {column.individuallySearchable && (
+                                                <SearchField
+                                                    key={componentKey}
+                                                    table={table}
+                                                    column={column}
+                                                    loading={loading}
+                                                    clearers={clearers}
+                                                    apply={(value) =>
+                                                        applySearch(
+                                                            value,
+                                                            column.name,
+                                                        )
+                                                    }
+                                                />
+                                            )}
+                                        </td>
+                                    ))}
+                                    {!before && showActions && <td />}
+                                </tr>
+                            )}
                         </thead>
                         <tbody className="fi-ta-records">{rows}</tbody>
                     </table>

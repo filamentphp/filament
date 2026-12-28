@@ -52,8 +52,8 @@ class Recovery
         private readonly Model $record,
         private readonly int | string $key,
         private readonly Action $action,
-        private array $fields,
-        private array $current,
+        private readonly array $fields,
+        private readonly array $current,
         private readonly ?string $identifier,
     ) {}
 
@@ -69,7 +69,7 @@ class Recovery
 
         $fields = $action->prepareForRecovery();
         $current = array_intersect_key($record->getRawOriginal(), $fields);
-        $context = (new Context($context->request, new FormState($current)))->withSubjectScope(new SubjectScope($record::class, $record));
+        $context = new Context($context->request, new FormState($current))->withSubjectScope(new SubjectScope($record::class, $record));
 
         $recovery = new self($context, $resource, $record, $key, $action, $fields, $current, $action->isReadIdentifierRequired() ? $resource->getReadIdentifier($record) : null);
         // Deciding a request needn't grant permission to write its full action input.
@@ -223,9 +223,14 @@ class Recovery
             abort_unless($approval->canRequest($this->record, $this->key, $this->approvalInput($approval->isAppliedByReviewer() ? $changes : array_replace($this->current, $changes))), 404);
         }
 
+        $generation = $this->resource->getGeneration($this->record);
+
         return [
             'fields' => array_values($this->changes),
-            'token' => hash_hmac('sha256', serialize([$this->scope, $this->id, $this->changes, $this->identifier, $this->mode, $this->approvalId]), Crypt::getKey()),
+            'token' => hash_hmac('sha256', serialize([
+                $this->scope, $this->id, $this->changes, $this->identifier, $this->mode, $this->approvalId,
+                ...($generation === null ? [] : [$generation]),
+            ]), Crypt::getKey()),
             ...($this->mode === null ? [] : ['approval' => $this->mode]),
         ];
     }
@@ -300,7 +305,7 @@ class Recovery
                 $snapshot['fingerprint'] = $this->inputFingerprint($data);
             }
             $rounds = $approval->rounds();
-            $target = ApprovalRounds::target($this->record);
+            $target = ApprovalRounds::target($this->record, $this->resource);
             $rounds->request($snapshot, $target, $rounds->openFor($target));
 
             return ['requested' => true];

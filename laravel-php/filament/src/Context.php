@@ -5,6 +5,8 @@ namespace Filament;
 use ArrayObject;
 use Closure;
 use Filament\Actions\ActionTrigger;
+use Filament\Actions\Exports\ExportColumn;
+use Filament\Actions\Exports\Exporter;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Item;
 use Filament\Forms\FormState;
@@ -143,6 +145,13 @@ class Context
 
     /** @var Closure(string, bool): array<array-key, mixed> | null */
     protected ?Closure $itemStateResolver = null;
+
+    /**
+     * @internal
+     *
+     * @var Closure(string): void | null
+     */
+    public ?Closure $schemaValidator = null;
 
     /** @var list<array<array-key, mixed>> */
     protected array $ancestorDrafts = [];
@@ -345,6 +354,29 @@ class Context
         }
 
         throw new LogicException('A bulk action needs a table.');
+    }
+
+    public function validateSchema(string $key): void
+    {
+        if ($this->schemaValidator === null) {
+            throw new LogicException('Validating a schema requires a writing method inside a form.');
+        }
+
+        ($this->schemaValidator)($key);
+    }
+
+    /**
+     * @internal
+     *
+     * @return list<ResolvedComponent>
+     */
+    public function getChildComponents(): array
+    {
+        if ($this->entryFields === null || $this->resolvedComponent === null) {
+            throw new LogicException('Reading children requires a resolved component.');
+        }
+
+        return $this->entryFields->childrenOf($this->resolvedComponent);
     }
 
     /**
@@ -837,7 +869,7 @@ class Context
         $objects = [$this, $this->request, $this->state];
 
         foreach ($parameters as $object) {
-            if (($object instanceof Record) || ($object instanceof Column) || ($object instanceof EmptyState) || ($object instanceof ListTab) || ($object instanceof Schema) || ($object instanceof ActionTrigger)) {
+            if (($object instanceof Record) || ($object instanceof Column) || ($object instanceof ExportColumn) || ($object instanceof Exporter) || ($object instanceof EmptyState) || ($object instanceof ListTab) || ($object instanceof Schema) || ($object instanceof ActionTrigger)) {
                 $objects[] = $object;
             }
         }

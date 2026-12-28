@@ -8,6 +8,7 @@ import {
     useComponentMethod,
     useField,
     useSurface,
+    useWizard,
     type FormValue,
 } from '@filament-hq/ui/react'
 import '@filament-hq/ui/theme.css'
@@ -114,6 +115,15 @@ function SurfaceWriter({
     )
 }
 
+function StepLink({ target }: { target: string }) {
+    const { goToStep, getCurrentStepIndex } = useWizard()
+    return (
+        <button type="button" onClick={() => goToStep(target)}>
+            Jump from {getCurrentStepIndex()}
+        </button>
+    )
+}
+
 function RepresentationField({ name }: { name: string }) {
     const field = useField({ name, live: null })
     return <output aria-label={name}>{JSON.stringify(field.value)}</output>
@@ -215,6 +225,7 @@ registerComponents({
         disabled?: boolean
     }) => <CustomValidationField {...props} />,
     'custom-action': (_props, { key }) => <CustomAction componentKey={key} />,
+    'step-link': (props: { target: string }) => <StepLink {...props} />,
     conditional: (_props, { children }) => (
         <ConditionalLayout>{children}</ConditionalLayout>
     ),

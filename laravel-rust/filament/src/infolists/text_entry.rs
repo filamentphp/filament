@@ -14,6 +14,7 @@ use crate::forms::{CallbackFuture, SelectOption};
 use crate::has_label::{TextStyle, option_for};
 use crate::props::{Prop, Props, non_empty};
 use crate::schemas::{Component, ComponentSchema, CustomComponent};
+use crate::support::date;
 use crate::{
     Attributes, Color, Context, FontFamily, FontWeight, HtmlString, IconPosition, TextSize,
 };
@@ -206,7 +207,7 @@ impl TextEntry {
         self
     }
 
-    /// Describes dates relative to now in English, such as "2 days ago".
+    /// Describes dates relative to now in the request's locale, such as "2 days ago".
     #[must_use]
     pub fn since(mut self) -> Self {
         self.text().format = Some(Format::Date(DateFormat::Since));
@@ -1114,7 +1115,7 @@ impl TextSettings {
         context: &Context,
         state: &Value,
     ) -> laravel::Result<Option<String>> {
-        let Some(moment) = format::moment(state) else {
+        let Some(moment) = date::moment(state) else {
             return Ok(None);
         };
         let timezone = self
@@ -1124,7 +1125,13 @@ impl TextSettings {
             .unwrap_or_else(|| "UTC".to_owned());
         let pattern = formats.pattern(date, context).await?;
 
-        format::date(moment, &timezone, pattern.as_deref()).map(Some)
+        date::date(
+            moment,
+            &timezone,
+            pattern.as_deref(),
+            &laravel::lang::locale(),
+        )
+        .map(Some)
     }
 
     async fn apply(

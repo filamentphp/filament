@@ -11,8 +11,10 @@ use filament::forms::{Form, TextInput};
 use filament::infolists::{RepeatableEntry, TextEntry};
 use filament::schemas::{CustomComponent, Responsive};
 use filament::{Color, Context, HtmlString, Page, Panel, Schema, Subject};
+use jiff::Timestamp;
 use laravel::testing::prelude::*;
 use serde_json::Value;
+use tokio::task;
 
 use common::{PAGE, render_entries as render};
 
@@ -429,6 +431,162 @@ async fn dates_parse_rfc_3339_strings_and_timestamps_in_the_entry_timezone() {
             "1 week from now",
         ]
     );
+}
+
+#[laravel::test]
+async fn date_callbacks_keep_jiff_literals_and_offsets_while_names_follow_the_request() {
+    let page = Page::new("settings").content([
+        TextEntry::new("at")
+            .state("2026-03-01T01:30:45Z")
+            .timezone(|context: Context| async move {
+                assert_eq!(context.entry_state(), "2026-03-01T01:30:45Z");
+                task::yield_now().await;
+                Ok("America/New_York".to_owned())
+            })
+            .time()
+            .time_format(|_| async { Ok("%-I:%M %p %:z %Q".to_owned()) })
+            .date_tooltip()
+            .date_tooltip_format(|_| async { Ok("Saturday %%B %a %h %^B %F".to_owned()) }),
+        TextEntry::new("later")
+            .state(json!(Timestamp::now().as_second() + 25 * 3600))
+            .since(),
+    ]);
+    let app = common::app([Panel::new("admin")
+        .middleware(common::request_locale)
+        .pages([page])]);
+
+    app.get(PAGE)
+        .header("X-Locale", "ja")
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals(
+            "page.schema.0.props.items.0.text",
+            "8:30 午後 -05:00 America/New_York",
+        );
+    app.get(PAGE)
+        .header("X-Locale", "fr-FR")
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals(
+            "page.schema.0.props.tooltip",
+            "Saturday %B sam. févr. FÉVRIER 2026-02-28",
+        )
+        .equals("page.schema.1.props.items.0.text", "dans 1 jour");
+
+    app.get(PAGE)
+        .header("X-Locale", "ar_EG")
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals(
+            "page.schema.0.props.items.0.text",
+            "8:30 م -05:00 America/New_York",
+        )
+        .equals("page.schema.1.props.items.0.text", "خلال يوم واحد");
+
+    for locale in [None, Some("en_US"), Some("unknown"), Some("zz_ZZ")] {
+        let mut request = app.get(PAGE);
+        if let Some(locale) = locale {
+            request = request.header("X-Locale", locale);
+        }
+        request
+            .await
+            .assert_ok()
+            .assert_inertia()
+            .equals(
+                "page.schema.0.props.items.0.text",
+                "8:30 PM -05:00 America/New_York",
+            )
+            .equals(
+                "page.schema.0.props.tooltip",
+                "Saturday %B Sat Feb FEBRUARY 2026-02-28",
+            )
+            .equals("page.schema.1.props.items.0.text", "1 day from now");
+    }
+
+    let (japanese, french) = tokio::join!(
+        async { app.get(PAGE).header("X-Locale", "ja").await },
+        async { app.get(PAGE).header("X-Locale", "fr").await },
+    );
+    japanese.assert_ok().assert_inertia().equals(
+        "page.schema.0.props.items.0.text",
+        "8:30 午後 -05:00 America/New_York",
+    );
+    french.assert_ok().assert_inertia().equals(
+        "page.schema.0.props.tooltip",
+        "Saturday %B sam. févr. FÉVRIER 2026-02-28",
+    );
+}
+
+#[laravel::test]
+async fn localized_dates_keep_native_numeric_directives_and_textual_flags() {
+    let numeric = "%_d|%-I:%M|%.3f|%:z|%Q";
+    let at = || {
+        TextEntry::new("at")
+            .state("2026-03-01T01:30:45.123456789Z")
+            .timezone("America/New_York")
+            .date()
+    };
+    let page = Page::new("settings").content([
+        at().date_format(numeric),
+        at().date_format("%A|%h|%^B|%#B|%p|%P|%#p"),
+        at().date_format("%c|%r|Saturday %%B %%%B"),
+        TextEntry::new("ancient")
+            .state("0000-01-01T00:00:00Z")
+            .date()
+            .date_format("%^A %F"),
+        TextEntry::new("month")
+            .state("2026-03-02T12:00:00Z")
+            .date()
+            .date_format("%F | %b %Y | %-d %b"),
+    ]);
+    let app = common::app([Panel::new("admin")
+        .middleware(common::request_locale)
+        .pages([page])]);
+    let english = app.get(PAGE).header("X-Inertia", "true").await;
+    english.assert_ok();
+    let french = app
+        .get(PAGE)
+        .header("X-Inertia", "true")
+        .header("X-Locale", "fr_FR")
+        .await;
+    french.assert_ok();
+    let english = &english.json()["props"]["page"]["schema"];
+    let french = &french.json()["props"]["page"]["schema"];
+    assert_eq!(
+        french[0]["props"]["items"][0]["text"],
+        english[0]["props"]["items"][0]["text"]
+    );
+    assert_eq!(
+        french[1]["props"]["items"][0]["text"],
+        "samedi|févr.|FÉVRIER|février|PM|pm|pm"
+    );
+    assert_eq!(
+        english[2]["props"]["items"][0]["text"],
+        "2026 M02 28, Sat 20:30:45|8:30:45 PM|Saturday %B %February"
+    );
+    assert_eq!(
+        french[2]["props"]["items"][0]["text"],
+        "2026 M02 28, sam. 20:30:45|8:30:45 PM|Saturday %B %février"
+    );
+    assert_eq!(french[3]["props"]["items"][0]["text"], "SAMEDI 0000-01-01");
+    app.get(PAGE)
+        .header("X-Locale", "ru")
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals(
+            "page.schema.4.props.items.0.text",
+            "2026-03-02 | март 2026 | 2 мар.",
+        );
+    app.get(PAGE)
+        .header("X-Locale", "tr_TR")
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals("page.schema.3.props.items.0.text", "CUMARTESİ 0000-01-01");
 }
 
 #[laravel::test]

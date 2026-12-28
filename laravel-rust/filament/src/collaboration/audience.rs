@@ -12,6 +12,7 @@ use crate::Context;
 use crate::forms::CallbackFuture;
 use crate::panel::auth::{allows_participant, digest};
 use crate::panel::tenancy::Verified;
+use crate::schemas::presence::Participants;
 
 #[derive(Clone)]
 pub(crate) struct PageSlug(pub(crate) String);
@@ -23,6 +24,20 @@ pub(crate) type Policy<User> = Arc<dyn Fn(Context, User) -> CallbackFuture<Acces
 pub(crate) type Target = fn(&Context, &str) -> laravel::Result<Option<Value>>;
 
 pub(crate) const PAGE_TARGET: Target = |_, slug| Ok(Some(json!(["page", slug])));
+
+pub(crate) fn resource_participants<'a>(
+    context: &'a Context,
+    name: Option<&str>,
+) -> Option<&'a Arc<dyn Participants>> {
+    let model = context.subject_type()?;
+    let name = name.map(str::to_owned);
+    context
+        .panel
+        .resources
+        .iter()
+        .filter(|resource| resource.model == model)
+        .find_map(|resource| resource.participants.get(&name))
+}
 
 pub(crate) fn record_target<M: Model>(
     context: &Context,
@@ -96,16 +111,41 @@ pub(crate) struct Audience<User> {
 impl<User: Model + Authenticatable<Id = <User as Model>::Key>> Audience<User> {
     pub(crate) fn resolve(
         context: &Context,
-        target: Target,
-        policy: &Policy<User>,
+        record: Option<Target>,
+        policy: Option<&Policy<User>>,
         name: Option<&str>,
     ) -> laravel::Result<Option<Self>> {
+        if record.is_none() && policy.is_none() {
+            return Err(laravel::Error::msg(
+                "a page audience requires authorize_using()",
+            ));
+        }
         let request = context.request();
         let Some(page) = request.extension::<PageSlug>() else {
             return Ok(None);
         };
-        let Some(target) = target(context, &page.0)? else {
+        let Some(target) = record.unwrap_or(PAGE_TARGET)(context, &page.0)? else {
             return Ok(None);
+        };
+        let shared = record.and_then(|_| resource_participants(context, name));
+        let policy = match (shared, policy) {
+            (Some(_), Some(_)) => {
+                return Err(laravel::Error::msg(
+                    "this record audience already has a participant check; remove authorize_using() or use a separate name()",
+                ));
+            }
+            (Some(shared), None) => {
+                shared
+                    .policy()
+                    .downcast_ref::<Policy<User>>()
+                    .ok_or_else(|| {
+                        laravel::Error::msg(
+                            "the registered record audience requires a different user type",
+                        )
+                    })?
+            }
+            (None, Some(policy)) => policy,
+            (None, None) => return Ok(None),
         };
         let tenant = request.extension::<Verified>();
         if context.panel.has_tenancy() && tenant.is_none() {

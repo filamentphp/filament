@@ -39,6 +39,9 @@ type Page struct {
 	embedded             bool
 
 	errorNotifications errorNotifications
+	protectsEditors    bool
+	agent              agentRegistration
+	agentContext       *AgentContext
 }
 
 type pageNavigation struct {
@@ -328,7 +331,7 @@ func (p *Page) pageSchema() *Schema {
 }
 
 func (p *Page) tree(ctx context.Context, state *FormState) (*tree, error) {
-	return resolveTree(p.pageSchema(), nil, resolveMode{live: true, page: true, ctx: ctx, state: state})
+	return resolveTree(p.pageSchema(), nil, resolveMode{live: true, page: true, protectsEditors: p.protectsEditors, ctx: ctx, state: state})
 }
 
 func (p *Page) props(ctx context.Context, url string) (pageProps, error) {
@@ -412,6 +415,7 @@ type methodResponse struct {
 	Completion         *completion                `json:"completion,omitempty"`
 	Result             any                        `json:"result"`
 	State              map[string]any             `json:"state,omitzero"`
+	ValidatedPaths     []string                   `json:"validatedPaths,omitzero"`
 	EditBaseline       string                     `json:"editBaseline,omitempty"`
 	*submissionErrors
 	Conflict  *editConflict       `json:"conflict,omitempty"`

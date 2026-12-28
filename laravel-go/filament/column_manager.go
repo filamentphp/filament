@@ -1,0 +1,242 @@
+package filament
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	"go.laravel.com/auth"
+)
+
+type columnManager struct {
+	visible     []Column
+	hasEditable bool
+	headers     []map[string]any
+	hiddenSort  map[string]string
+	props       map[string]any
+	sessionKey  string
+	preferences *columnPreferences
+}
+
+type columnPreferences struct {
+	Reordered *bool          `json:"reordered"`
+	Columns   []columnChoice `json:"columns"`
+}
+
+type columnChoice struct {
+	Name    *string `json:"name"`
+	Visible *bool   `json:"visible"`
+}
+
+// Validate filters, searches and sorts against the full authorized selection, independently
+// of which columns the user has chosen to display.
+func (r listRead) resolveTable(ctx *Context, defaults *RecordList, request ListOptions, fields map[string]resourceField) (*resolvedList, error) {
+	selection, err := defaults.resolve(ctx, request, fields, r)
+	if err != nil || r.arguments == nil {
+		return selection, err
+	}
+	selection.columns, err = r.table.resolveColumns(ctx, selection, r.arguments, r.controlsOnly)
+
+	return selection, err
+}
+
+func (t *Table) resolveColumns(ctx *Context, selection *resolvedList, arguments *tableArguments, controlsOnly bool) (*columnManager, error) {
+	manager := &columnManager{headers: make([]map[string]any, 0, len(t.columns))}
+	columns := map[string]Column{}
+	toggleable := map[string]bool{}
+	var names []string
+	var enabled bool
+	for _, column := range t.columns {
+		readable, err := selection.columnVisible(ctx, column)
+		if err != nil {
+			return nil, err
+		}
+		if !readable {
+			continue
+		}
+		settings := column.columnBase()
+		allowed, err := settings.toggleable.Resolve(ctx)
+		if err != nil {
+			return nil, err
+		}
+		enabled = enabled || allowed
+		names = append(names, settings.name)
+		columns[settings.name], toggleable[settings.name] = column, allowed
+	}
+	reorderable, err := t.reorderableColumns.Resolve(ctx)
+	if err != nil {
+		return nil, err
+	}
+	enabled = enabled || reorderable
+	if t.columnManager != nil {
+		enabled, err = t.columnManager.Resolve(ctx)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	var choices map[string]*bool
+	var reordered bool
+	if enabled {
+		state, err := manager.load(ctx, t, arguments)
+		if err != nil {
+			return nil, err
+		}
+		if state != nil {
+			names, choices, err = state.reconcile(names, columns, reorderable)
+			if err != nil {
+				return nil, err
+			}
+			reordered = reorderable && *state.Reordered
+			if arguments.ColumnManager != nil && manager.sessionKey != "" {
+				manager.preferences = &columnPreferences{Reordered: &reordered}
+			}
+		}
+	}
+
+	var items []map[string]any
+	for _, name := range names {
+		column := columns[name]
+		settings := column.columnBase()
+		label, err := settings.label.Resolve(ctx)
+		if err != nil {
+			return nil, err
+		}
+		visible := true
+		if toggleable[name] {
+			if choice := choices[name]; choice != nil {
+				visible = *choice
+			} else {
+				hidden, err := settings.toggledHiddenByDefault.Resolve(ctx)
+				if err != nil {
+					return nil, err
+				}
+				visible = !hidden
+			}
+		}
+		if visible {
+			_, editable := column.(editableColumn)
+			manager.hasEditable = manager.hasEditable || editable
+			manager.visible = append(manager.visible, column)
+		}
+		// A sort can outlive the visible column, and controls-only reads have no current sort.
+		if visible || controlsOnly {
+			header := map[string]any{"name": name, "label": label, "sortable": selection.sortable[name]}
+			if _, ok := selection.search.individual[name]; ok {
+				header["individuallySearchable"] = true
+			}
+			manager.headers = append(manager.headers, header)
+		} else if arguments.Sort != nil && *arguments.Sort == name && selection.sortable[name] {
+			manager.hiddenSort = map[string]string{"name": name, "label": label}
+		}
+		if !enabled {
+			continue
+		}
+		if strings.TrimSpace(label) == "" {
+			if reorderable {
+				return nil, fmt.Errorf("filament: reorderable column %q needs a label", name)
+			}
+
+			continue
+		}
+		items = append(items, map[string]any{"name": name, "label": label, "toggleable": toggleable[name], "visible": visible})
+		if preferences := manager.preferences; preferences != nil {
+			choice := columnChoice{Name: &name}
+			if toggleable[name] {
+				choice.Visible = &visible
+			}
+			preferences.Columns = append(preferences.Columns, choice)
+		}
+	}
+	if len(items) > 0 {
+		deferred, err := t.deferColumnManager.Resolve(ctx)
+		if err != nil {
+			return nil, err
+		}
+		manager.props = map[string]any{
+			"columns": items, "reorderable": reorderable, "reordered": reordered,
+			"deferred": deferred, "persists": manager.sessionKey != "",
+		}
+	}
+
+	return manager, nil
+}
+
+// Repeated names keep their first position and last visibility choice. New
+// columns follow the user's order only after an explicit reorder.
+func (p *columnPreferences) reconcile(names []string, columns map[string]Column, reorderable bool) ([]string, map[string]*bool, error) {
+	if p.Reordered == nil || p.Columns == nil {
+		return nil, nil, InvalidSelection("columnManager")
+	}
+	reordered := reorderable && *p.Reordered
+	choices := map[string]*bool{}
+	var order []string
+	for _, item := range p.Columns {
+		if item.Name == nil {
+			return nil, nil, InvalidSelection("columnManager")
+		}
+		name := *item.Name
+		if columns[name] == nil {
+			continue
+		}
+		if _, seen := choices[name]; reordered && !seen {
+			order = append(order, name)
+		}
+		choices[name] = item.Visible
+	}
+	if !reordered {
+		return names, choices, nil
+	}
+	for _, name := range names {
+		if _, seen := choices[name]; !seen {
+			order = append(order, name)
+		}
+	}
+
+	return order, choices, nil
+}
+
+func (m *columnManager) load(ctx *Context, table *Table, arguments *tableArguments) (*columnPreferences, error) {
+	persist, err := table.persistColumnsInSession.Resolve(ctx)
+	if err != nil {
+		return nil, err
+	}
+	raw := arguments.ColumnManager
+	if request := ctx.Request(); persist && request != nil && request.HasSession() {
+		panel, tenant, err := recordScope(ctx)
+		if err != nil {
+			return nil, err
+		}
+		memo := memoOf(ctx)
+		identity := []any{
+			panel, tenant, fmt.Sprintf("%T", memo.panel.auth), auth.ID(ctx),
+			request.Route().URI, memo.surfacePath, ctx.where.surfaceOwnerKey(), table.GetKey(),
+		}
+		m.sessionKey = "filament.tables." + fingerprint(identity) + ".columns"
+		if raw == nil {
+			state, _ := request.Session().Value[*columnPreferences](m.sessionKey)
+
+			return state, nil
+		}
+	} else if raw == nil {
+		raw = arguments.ColumnState
+	}
+	var state *columnPreferences
+	if raw != nil && json.Unmarshal(raw, &state) != nil {
+		return nil, InvalidSelection("columnManager")
+	}
+
+	return state, nil
+}
+
+func (m *columnManager) persist(ctx *Context) {
+	if m.sessionKey == "" {
+		return
+	}
+	session := ctx.Request().Session()
+	if m.preferences == nil || m.props == nil {
+		session.Forget(m.sessionKey)
+	} else {
+		session.Put(m.sessionKey, m.preferences)
+	}
+}

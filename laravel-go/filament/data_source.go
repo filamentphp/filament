@@ -31,6 +31,7 @@ type DataSource struct {
 type DataSourceOptions struct {
 	ListOptions
 	// Search is the text an option search matches, or nil outside one.
+	// List searches use ListOptions.Search instead.
 	Search *string
 	// Keys lists the records a lookup needs, or nil for every record.
 	Keys []string
@@ -241,11 +242,7 @@ func (s *DataSource) read(ctx context.Context, request dataRequest) (any, error)
 	if s.list != nil && s.list.only != nil {
 		maps.DeleteFunc(offered, func(name string, _ resourceField) bool { return !slices.Contains(s.list.only, name) })
 	}
-	options := ListOptions{Filters: request.filters, Sort: request.sort, Direction: request.direction, Page: request.page, PerPage: request.perPage, Cursor: request.cursor}
-	if request.options || request.optionLabels != nil {
-		options = ListOptions{Page: request.page}
-	}
-	selection, err := list.resolve(ctx, options, offered, read)
+	selection, err := list.resolve(ctx, request.listOptions(), offered, read)
 	if err != nil {
 		return nil, err
 	}
@@ -265,7 +262,7 @@ func (s *DataSource) read(ctx context.Context, request dataRequest) (any, error)
 		return dataLabels(page.items, title), nil
 	}
 
-	if request.options && request.search != nil && title == "" {
+	if request.optionSearch != nil && title == "" {
 		return dataOptionsResponse{Options: []dataOption{}}, nil
 	}
 	names, err := request.selectAttributes(orderedFields(selection.fields))
@@ -275,11 +272,11 @@ func (s *DataSource) read(ctx context.Context, request dataRequest) (any, error)
 	if err := selection.resolveCursor(ctx, []any{"source", s.name}); err != nil {
 		return nil, err
 	}
-	options = selection.options
+	options := DataSourceOptions{ListOptions: selection.options, Search: request.optionSearch}
 	if request.options {
 		selection = nil
 	}
-	page, err := s.fetch(ctx, offered, DataSourceOptions{ListOptions: options, Search: request.search}, selection)
+	page, err := s.fetch(ctx, offered, options, selection)
 	if err != nil {
 		return nil, err
 	}

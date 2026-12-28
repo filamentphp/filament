@@ -212,8 +212,12 @@ trait AssertsActions
         foreach ($path as $index => $target) {
             $button = $buttons[$offset + $index];
             $scope = $target->getSchemaComponent();
+            $record = $target->getTable();
+            $key = (is_bool($record) || $record === null) ? null : $this->tableRecordKey($record);
 
             if (! in_array($target->getName(), [$button['name'], $button['key']], true) || ! $target->checkArguments($button['arguments'])
+                || ($key !== ($button['table']['key'] ?? null))
+                || ($target->isBulk() !== ($button['props']['bulk'] ?? false))
                 || ($target->getSchema() !== null && $target->getSchema() !== $button['form'])
                 || ($scope === true && $button['form'] === null)
                 || (is_string($scope) && ! str_starts_with($button['key'], "{$scope}.") && ! str_starts_with($button['key'], "{$button['form']}.{$scope}."))) {

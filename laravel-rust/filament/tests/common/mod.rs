@@ -14,7 +14,9 @@ use filament::{Context, Page, Panel, Schema};
 use laravel::Application;
 use laravel::foundation::ApplicationBuilder;
 use laravel::http::middleware::{ConvertEmptyStringsToNull, TrimStrings};
+use laravel::http::{Next, Request, Response, middleware};
 use laravel::inertia::{self, RootPage};
+use laravel::lang;
 use laravel::testing::{MakesHttpRequests, TestResponse};
 use laravel::view::Html;
 use serde_json::{Value, json};
@@ -70,6 +72,14 @@ pub fn without_test_transaction(
 /// An app that serves `panels`. Its first request boots it.
 pub fn app(panels: impl IntoIterator<Item = Panel> + 'static) -> Application {
     configure(panels).create()
+}
+
+#[middleware]
+pub async fn request_locale(request: Request, next: Next) -> laravel::Result<Response> {
+    if let Some(locale) = request.header("X-Locale") {
+        lang::set_locale(locale);
+    }
+    Ok(next.run(request).await)
 }
 
 /// The view data that a first visit's root view received.

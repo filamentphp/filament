@@ -13,6 +13,8 @@ use laravel::{db::Builder, model::Model};
 use serde::Serialize;
 use serde_json::{Map, Value};
 
+use super::editable_column::EditableColumn;
+use super::search::ColumnSearch;
 use super::text_column::TextSettings;
 use crate::expression::blank;
 use crate::forms::{CallbackFuture, SelectOption};
@@ -27,8 +29,13 @@ use crate::{Attribute, Attributes, Context};
 type Compute = Box<dyn Fn(Context, Record<String>) -> CallbackFuture<Value> + Send + Sync>;
 type Transform = Box<dyn Fn(Context, Value) -> CallbackFuture<Value> + Send + Sync>;
 
+enum State {
+    Fixed(Value),
+    Using(Compute),
+}
+
 /// A fixed cell value or a calculation on a projected record. `Kind` is inferred.
-pub struct ColumnState<Kind>(Compute, PhantomData<fn() -> Kind>);
+pub struct ColumnState<Kind>(State, PhantomData<fn() -> Kind>);
 
 impl<Kind> fmt::Debug for ColumnState<Kind> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -40,14 +47,7 @@ impl<Kind> fmt::Debug for ColumnState<Kind> {
 
 impl<T: Into<Value>> From<T> for ColumnState<()> {
     fn from(value: T) -> Self {
-        let value = value.into();
-        Self(
-            Box::new(move |_, _| {
-                let value = value.clone();
-                Box::pin(async move { Ok(value) })
-            }),
-            PhantomData,
-        )
+        Self(State::Fixed(value.into()), PhantomData)
     }
 }
 
@@ -58,7 +58,9 @@ where
 {
     fn from(compute: F) -> Self {
         Self(
-            Box::new(move |context, record| Box::pin(compute(context, record))),
+            State::Using(Box::new(move |context, record| {
+                Box::pin(compute(context, record))
+            })),
             PhantomData,
         )
     }
@@ -95,6 +97,8 @@ pub struct Column<A = Context> {
     pub(crate) cell: Cell,
     pub(crate) sortable: Option<Arc<Rule<A, bool>>>,
     pub(crate) sort: Option<Arc<Sort<A>>>,
+    pub(super) search: Option<ColumnSearch<A>>,
+    pub(super) split_individual_search_terms: Option<Arc<Rule<A, bool>>>,
 }
 
 impl<A> Column<A> {
@@ -116,6 +120,8 @@ impl<A> Column<A> {
                 name,
                 kind,
                 label: label.into(),
+                toggleable: false.into(),
+                toggled_hidden_by_default: false.into(),
                 state: None,
                 requirements: None,
                 #[cfg(feature = "database")]
@@ -123,10 +129,13 @@ impl<A> Column<A> {
                 format: None,
                 props: None,
                 text: None,
+                editable: None,
                 attribute_case: None,
             },
             sortable: None,
             sort: None,
+            search: None,
+            split_individual_search_terms: None,
         }
     }
 
@@ -138,7 +147,10 @@ impl<A> Column<A> {
     /// Panics for a blank type or label.
     #[must_use]
     pub fn custom_from_attribute(case: impl Attributes, kind: impl Into<String>) -> Self {
-        let attribute = case.attribute();
+        Self::with_attribute(case.attribute(), kind)
+    }
+
+    pub(super) fn with_attribute(attribute: Attribute, kind: impl Into<String>) -> Self {
         let mut column = Self::custom(attribute.column_name(), kind);
         if let Some(label) = &attribute.label {
             column = column.label(label.clone());
@@ -162,6 +174,20 @@ impl<A> Column<A> {
     #[must_use]
     pub fn label(mut self, label: impl Into<Prop<String>>) -> Self {
         self.cell.label = label.into();
+        self
+    }
+
+    /// Allows users to show or hide the column. Resets its default to visible.
+    #[must_use]
+    pub fn toggleable(mut self, condition: impl Into<Prop<bool>>) -> Self {
+        self.cell.toggleable = condition.into();
+        self.toggled_hidden_by_default(false)
+    }
+
+    /// Hides a toggleable column until the user chooses to show it.
+    #[must_use]
+    pub fn toggled_hidden_by_default(mut self, condition: impl Into<Prop<bool>>) -> Self {
+        self.cell.toggled_hidden_by_default = condition.into();
         self
     }
 
@@ -256,17 +282,48 @@ pub(crate) struct Cell {
     pub name: AttributeName,
     pub(super) attribute_case: Option<Arc<Attribute>>,
     pub(super) text: Option<Box<TextSettings>>,
+    pub(super) editable: Option<Box<EditableColumn>>,
+    pub(super) toggleable: Prop<bool>,
+    pub(super) toggled_hidden_by_default: Prop<bool>,
     pub requirements: Option<Prop<Vec<AttributeName>>>,
     #[cfg(feature = "database")]
     pub aggregate: Option<Aggregate>,
-    kind: String,
-    label: Prop<String>,
-    state: Option<Compute>,
-    format: Option<Transform>,
+    pub(super) kind: String,
+    pub(super) label: Prop<String>,
+    state: Option<State>,
+    pub format: Option<Transform>,
     props: Option<Transform>,
 }
 
 impl Cell {
+    pub(crate) fn is_editable(&self) -> bool {
+        self.editable.is_some()
+    }
+
+    pub(crate) async fn can_view_column(&self) -> laravel::Result<bool> {
+        match &self.attribute_case {
+            Some(attribute) => Ok(attribute
+                .view_authorization_response(None::<&()>)
+                .await?
+                .allowed()),
+            None => Ok(true),
+        }
+    }
+
+    pub(super) async fn can_read(
+        &self,
+        context: &Context,
+        record: &Record<String>,
+    ) -> laravel::Result<bool> {
+        if self.bound() && !record.attributes.contains_key(self.name.name) {
+            return Ok(false);
+        }
+        match &self.attribute_case {
+            Some(attribute) => Ok(attribute.view_access(context).await?.allowed()),
+            None => Ok(true),
+        }
+    }
+
     pub fn bound(&self) -> bool {
         #[cfg(feature = "database")]
         if self.related() {
@@ -278,6 +335,11 @@ impl Cell {
     #[cfg(feature = "database")]
     pub fn related(&self) -> bool {
         self.aggregate.is_some() || self.state.is_none() && self.name.name.contains('.')
+    }
+
+    #[cfg(feature = "database")]
+    pub fn needs_bound_attributes(&self) -> bool {
+        matches!(self.state, Some(State::Using(_)))
     }
 
     #[cfg(feature = "database")]
@@ -306,22 +368,24 @@ impl Cell {
         visible: Option<&BTreeSet<&str>>,
         options: &[SelectOption],
     ) -> laravel::Result<Node> {
-        let state = if let Some(compute) = &self.state {
-            let mut record = record.clone();
-            if let Some(visible) = visible {
-                record.attributes.retain(|name, _| {
-                    visible.contains(name.as_str())
-                        || inputs
-                            .is_some_and(|inputs| inputs.iter().any(|input| input.name == name))
-                });
+        let state = match &self.state {
+            Some(State::Fixed(value)) => value.clone(),
+            Some(State::Using(compute)) => {
+                let mut record = record.clone();
+                if let Some(visible) = visible {
+                    record.attributes.retain(|name, _| {
+                        visible.contains(name.as_str())
+                            || inputs
+                                .is_some_and(|inputs| inputs.iter().any(|input| input.name == name))
+                    });
+                }
+                compute(context.clone(), record).await?
             }
-            compute(context.clone(), record).await?
-        } else {
-            record
+            None => record
                 .attributes
                 .get(self.name.name)
                 .cloned()
-                .unwrap_or_default()
+                .unwrap_or_default(),
         };
         let badge = match self.text.as_ref().and_then(|text| text.badge.as_ref()) {
             Some(condition) if condition.is_local() => condition.resolve(context).await?,
@@ -425,6 +489,15 @@ fn column_context(context: &Context, state: &Value) -> Context {
 #[macro_export]
 macro_rules! column_builders {
     ($type:ident) => {
+        $crate::column_builders!(@methods $type);
+
+        impl<A> From<$type<A>> for $crate::tables::Column<A> {
+            fn from(column: $type<A>) -> Self {
+                column.column
+            }
+        }
+    };
+    (@methods $type:ident) => {
         $crate::column_database_builders!($type);
         impl<A> $type<A> {
             /// Selects extra readable fields for this calculation only.
@@ -458,6 +531,23 @@ macro_rules! column_builders {
                 self
             }
 
+            /// Allows users to show or hide the column. Resets its default to visible.
+            #[must_use]
+            pub fn toggleable(mut self, condition: impl Into<$crate::props::Prop<bool>>) -> Self {
+                self.column = self.column.toggleable(condition);
+                self
+            }
+
+            /// Hides a toggleable column until the user chooses to show it.
+            #[must_use]
+            pub fn toggled_hidden_by_default(
+                mut self,
+                condition: impl Into<$crate::props::Prop<bool>>,
+            ) -> Self {
+                self.column = self.column.toggled_hidden_by_default(condition);
+                self
+            }
+
             /// Allows sorting by the bound attribute or an ordered list of fields.
             #[must_use]
             pub fn sortable<Kind>(
@@ -465,6 +555,47 @@ macro_rules! column_builders {
                 condition: impl $crate::tables::IntoSortable<A, Kind>,
             ) -> Self {
                 self.column = self.column.sortable(condition);
+                self
+            }
+
+            /// Enables search or chooses alternative fields to match.
+            #[must_use]
+            pub fn searchable<Kind>(
+                mut self,
+                condition: impl $crate::tables::IntoSearchable<A, Kind>,
+            ) -> Self {
+                self.column = self.column.searchable(condition);
+                self
+            }
+
+            /// Adds an individual search input for this column.
+            #[must_use]
+            pub fn searchable_is_individual(mut self, condition: bool) -> Self {
+                self.column = self.column.searchable_is_individual(condition);
+                self
+            }
+
+            /// Includes this column in global searches.
+            #[must_use]
+            pub fn searchable_is_global(mut self, condition: bool) -> Self {
+                self.column = self.column.searchable_is_global(condition);
+                self
+            }
+
+            /// Overrides word splitting for this column's individual search only.
+            #[must_use]
+            pub fn split_individual_search_terms(
+                mut self,
+                condition: impl Into<$crate::resources::Rule<A, bool>>,
+            ) -> Self {
+                self.column = self.column.split_individual_search_terms(condition);
+                self
+            }
+
+            /// Restores the table's word splitting setting.
+            #[must_use]
+            pub fn without_split_individual_search_terms(mut self) -> Self {
+                self.column = self.column.without_split_individual_search_terms();
                 self
             }
 
@@ -497,12 +628,6 @@ macro_rules! column_builders {
             {
                 self.column = self.column.format_state_using(format);
                 self
-            }
-        }
-
-        impl<A> From<$type<A>> for $crate::tables::Column<A> {
-            fn from(column: $type<A>) -> Self {
-                column.column
             }
         }
     };

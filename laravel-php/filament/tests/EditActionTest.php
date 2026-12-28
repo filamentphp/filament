@@ -5,20 +5,25 @@ namespace Editing;
 use Filament\Actions\ActionFailed;
 use Filament\Actions\Approval;
 use Filament\Actions\EditAction;
+use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\FormState;
 use Filament\Forms\Get;
 use Filament\Notifications\Notification;
 use Filament\Page;
 use Filament\Panel;
+use Filament\Persistence\ModelPersistence;
 use Filament\Resources\Attribute;
 use Filament\Resources\Resource;
 use Filament\Schema;
 use Filament\Schemas\Components\Modal;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Wizard\Step;
+use Filament\Subject\SubjectScope;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -28,6 +33,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Lang;
 use Illuminate\Validation\ValidationException;
@@ -53,6 +59,13 @@ class Project extends Model
     }
 }
 
+class RestorableProject extends Project
+{
+    use SoftDeletes;
+
+    protected $table = 'projects';
+}
+
 class Brief extends Model
 {
     public $timestamps = false;
@@ -67,11 +80,16 @@ beforeEach(function (): void {
         ->actions([EditAction::make()]);
 });
 
+/** @return array<string, mixed> */
 function openProject(): array
 {
     return ['component' => 'edit', 'method' => 'prepareSurface', 'arguments' => ['surface' => 'modal']];
 }
 
+/**
+ * @param  array<string, mixed>  $extra
+ * @return array<string, mixed>
+ */
 function saveProject(string $baseline, string $name, array $extra = []): array
 {
     return [
@@ -195,6 +213,67 @@ it('resolves edit labels and save feedback in the request locale after registrat
 
     app()->setLocale('en');
     $this->postJson('/studio/projects', openProject())->assertOk()->assertJsonPath('result.heading', 'Edit Horizon');
+});
+
+it('requires a fresh edit baseline after restoring the same project without changing its fields', function (): void {
+    DB::statement('alter table projects add deleted_at datetime');
+    DB::statement('alter table projects add generation integer default 0');
+    RestorableProject::restoring(static function (RestorableProject $project): void {
+        $project->generation++;
+    });
+    $projects = Resource::make(RestorableProject::class)
+        ->generationUsing(static fn (RestorableProject $record): int => $record->generation)
+        ->actions([EditAction::make()->schema([TextInput::make('name')])]);
+    Panel::make('studio')->resources([$projects])->pages([
+        Page::make('projects')->content([$projects->getAction('edit')->subject(RestorableProject::sole())]),
+    ])->register();
+    $open = fn (): string => $this->postJson('/studio/projects', openProject())->assertOk()->json('result.schema.0.props.editBaseline');
+    $baseline = $open();
+    $project = RestorableProject::sole();
+    $project->delete();
+    $this->postJson('/studio/projects', saveProject($baseline, 'Deleted'))->assertNotFound();
+    $project->restore();
+
+    $this->postJson('/studio/projects', saveProject($baseline, 'Stale'))->assertOk()
+        ->assertJsonPath('result.conflict.reason', 'reload')->assertJsonMissingPath('notifications');
+    expect(Project::sole()->name)->toBe('Atlas');
+    $this->postJson('/studio/projects', saveProject($open(), 'Fresh'))->assertOk()->assertJsonPath('result.completion.close', true);
+    expect(Project::sole()->name)->toBe('Fresh');
+});
+
+it('prefers an explicit persistence generation over the resource generation', function (): void {
+    $this->projects->generationUsing(static fn (): int => 0);
+    $context = new Context(request(), new FormState)->withSubjectScope(new SubjectScope(Project::class, Project::sole()));
+    $mapping = ModelPersistence::make()->generationUsing(static fn (Project $subject): string => $subject->owner)->forResourceEdit($this->projects);
+
+    expect($mapping->getGeneration($context))->toBe('North')
+        ->and($mapping->generationUsing(null)->getGeneration($context))->toBe(0);
+});
+
+it('validates a wizard step without saving or replacing the edit baseline', function (): void {
+    $this->projects->actions([EditAction::make()->steps([
+        Step::make('Project')->key('project')->schema([TextInput::make('name')->required()]),
+        Step::make('Owner')->schema([TextInput::make('owner')->required()]),
+    ])]);
+    Panel::make('studio')->resources([$this->projects])->pages([
+        Page::make('projects')->content([$this->projects->getAction('edit')->subject($this->project)]),
+    ])->register();
+    $baseline = $this->postJson('/studio/projects', openProject())->assertOk()
+        ->assertJsonPath('result.schema.0.props.state.owner', 'North')->json('result.schema.0.props.editBaseline');
+
+    $this->postJson('/studio/projects', [
+        'component' => 'edit', 'method' => 'surface',
+        'arguments' => ['surface' => 'modal', 'key' => 'modal', 'request' => [
+            'component' => 'form.wizard.nextAction.next', 'method' => 'action', 'editBaseline' => $baseline,
+            'state' => ['name' => 'Meridian', 'owner' => ''],
+            'arguments' => ['currentStepIndex' => 0, 'currentStepKey' => 'form.wizard.project'],
+        ]],
+    ])->assertOk()->assertJsonPath('result.result', true)->assertJsonPath('result.validatedPaths', ['name']);
+    expect(Project::sole()->name)->toBe('Atlas');
+
+    Project::query()->update(['owner' => 'South']);
+    $this->postJson('/studio/projects', saveProject($baseline, 'Meridian', ['owner' => 'West']))->assertOk()
+        ->assertJsonPath('result.conflict.fields.0.saved', 'South');
 });
 
 it('rejects a required approval rather than saving outside its approval round', function (): void {
@@ -348,7 +427,7 @@ it('saves the parent before its relationships and rolls both back on failure', f
 
             return $record;
         })
-        ->after(static function (Project $record): void {
+        ->after(static function (Project $record): never {
             expect($record->brief()->sole()->summary)->toBe('Updated');
 
             throw new ActionFailed('Unable to update project.');

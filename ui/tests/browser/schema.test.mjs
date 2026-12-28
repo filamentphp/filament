@@ -1484,9 +1484,12 @@ test('normal, compact and zero gaps scale on both axes with the theme layout den
         }, density)
         for (const [gap, size] of gaps) {
             const section = page.getByRole('region', { name: gap ?? 'Normal' })
-            const first = await section.getByText('First').boundingBox()
-            const second = await section.getByText('Second').boundingBox()
-            const third = await section.getByText('Third').boundingBox()
+            const cells = section.locator('.fi-sc-text')
+            const first = await cells.filter({ hasText: 'First' }).boundingBox()
+            const second = await cells
+                .filter({ hasText: 'Second' })
+                .boundingBox()
+            const third = await cells.filter({ hasText: 'Third' }).boundingBox()
             expect(second.x - first.x - first.width).toBe(size * density)
             expect(third.y - first.y - first.height).toBe(size * density)
         }

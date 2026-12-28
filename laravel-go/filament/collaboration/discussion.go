@@ -16,7 +16,6 @@ import (
 
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/internal/audience"
-	"github.com/filamentphp/filament-laravel-go/internal/collaboration"
 	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"github.com/filamentphp/filament-laravel-go/internal/subjects"
 )
@@ -195,6 +194,7 @@ func (d *Discussion[U]) request(run func(*conversation[U], *filament.Context, ma
 
 type conversation[U auth.Authenticatable] struct {
 	discussion                      *Discussion[U]
+	authorize                       func(*filament.Context, *U) error
 	participant                     *U
 	store                           messageStore
 	scope                           string
@@ -202,8 +202,8 @@ type conversation[U auth.Authenticatable] struct {
 }
 
 func (d *Discussion[U]) conversation(ctx *filament.Context) (*conversation[U], error) {
-	if d.authorize == nil {
-		return nil, errors.New("filament: a discussion requires AuthorizeUsing")
+	if !d.forRecord && d.authorize == nil {
+		return nil, errors.New("filament: a page discussion requires AuthorizeUsing")
 	}
 	if auth.ID(ctx) == "" {
 		return nil, nil
@@ -212,8 +212,12 @@ func (d *Discussion[U]) conversation(ctx *filament.Context) (*conversation[U], e
 	if err != nil || key == "" {
 		return nil, err
 	}
+	authorize, err := ctx.CollaborationAuthorization(d.forRecord, d.name, d.authorize)
+	if err != nil || authorize == nil {
+		return nil, err
+	}
 	identity := audience.Identity(*auth.User[U](ctx))
-	participant, err := collaboration.Participant(ctx, identity, d.authorize)
+	participant, err := ctx.CollaborationParticipant(identity, authorize)
 	if err != nil || participant == nil {
 		return nil, err
 	}
@@ -222,7 +226,7 @@ func (d *Discussion[U]) conversation(ctx *filament.Context) (*conversation[U], e
 		return nil, err
 	}
 	current := &conversation[U]{
-		discussion: d, participant: participant, scope: scope, replyable: true, resolvable: true,
+		discussion: d, authorize: authorize, participant: participant, scope: scope, replyable: true, resolvable: true,
 		store: messageStore{key: key, identity: identity, participant: fmt.Sprintf("%x", sha256.Sum256([]byte(identity)))},
 	}
 	if d.readOnly != nil {

@@ -41,9 +41,9 @@ A user who signs in to one panel can open any other panel that allows them, and 
 
 The built-in login form uses Laravel's limit of five password attempts per minute per email address and IP address or IPv6 `/64` network, shared across panels. A correct password clears this limit.
 
-If your users have enabled Laravel's two-factor authentication, register your application's `#[laravel::auth::page(two_factor_challenge)]` route. Return an Inertia page or an Inertia location response for a full-page visit.
+To let users set up a second factor and enter codes in Filament, enable [multi-factor authentication](multi-factor-authentication). Otherwise, the login page sends users with Laravel's two-factor authentication to your application's `#[laravel::auth::page(two_factor_challenge)]` route. Return an Inertia page or an Inertia location response for a full-page visit.
 
-Starting a challenge replaces Laravel's intended URL with the panel's login URL. After completing the challenge, use `Redirect::intended()` to return users to the panel and resume their original request.
+Starting an application challenge replaces Laravel's intended URL with the panel's login URL. After completing the challenge, use `Redirect::intended()` to return users to the panel and resume their original request.
 
 Serve the panel over HTTPS or localhost so Inertia can encrypt its browser history. If your application already has routes such as `/login` and `/logout`, give the panel its own path, such as `/account`, to avoid route conflicts.
 
@@ -62,7 +62,7 @@ Panel::new("projects")
     .can_access_panel::<User>(true)
 ```
 
-You may enable a [profile page](#enabling-a-profile-page) with your application's sign-in. The other account pages and the sign-out action require `login()`.
+You may enable a [profile page](#enabling-a-profile-page) and [multi-factor authentication](multi-factor-authentication) with your application's sign-in. The other account pages and the sign-out action require `login()`.
 
 Guests receive `401` and users denied access receive `403`. To redirect guests to your login page, add your [application's middleware](overview#protecting-a-panel).
 

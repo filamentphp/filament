@@ -30,6 +30,7 @@ import (
 	"go.laravel.com/config"
 	"go.laravel.com/db"
 	"go.laravel.com/event"
+	"go.laravel.com/lang"
 	"go.laravel.com/model"
 	"go.laravel.com/routing"
 	"go.laravel.com/validation"
@@ -126,6 +127,10 @@ func (s conformanceTimelineSource) Page(_ *filament.Context, cursor, focus *stri
 		NextCursor: next,
 		Props:      map[string]any{"label": s.Key()},
 	}, nil
+}
+
+func requestLocale(request *web.Request, next web.Next) *web.Response {
+	return next(request.WithContext(lang.WithLocale(request, request.Header.Get("X-Locale"))))
 }
 
 // conformanceFixture returns the fixture panel, which
@@ -635,7 +640,7 @@ func conformanceFixture() *filament.Panel {
 	restricted := filament.NewUpload("restricted").MaxSize(1).AcceptedFileTypes("image/png").
 		ScopeUsing(func(*filament.Context) (string, error) { return "", nil })
 
-	return filament.NewPanel("admin").Pages(
+	return filament.NewPanel("admin").Middleware(web.MiddlewareFunc(requestLocale)).Pages(
 		filament.NewPage("discussions").Content([]filament.Component{
 			schemas.NewTimeline().Sources([]filament.TimelineSource{
 				collaboration.ForPage[panelUser]().AuthorizeUsing(func(*filament.Context, *panelUser) error { return nil }),
@@ -754,10 +759,12 @@ func conformanceFixture() *filament.Panel {
 		outcomesConformancePage(),
 		entriesConformancePage(),
 		textEntriesConformancePage(),
+		dateEntriesConformancePage(),
 		iconEntriesConformancePage(),
 		repeatableEntriesConformancePage(),
 		keyValueEntriesConformancePage(),
 		keyValueConformancePage(),
+		approvalConformancePage(),
 		recordActionsConformancePage(),
 		tablesConformancePage(),
 		enumPresentationConformancePage(),
@@ -1098,6 +1105,7 @@ func conformanceFixture() *filament.Panel {
 		}),
 		filament.NewPage("validation").Content([]filament.Component{conformanceValidation()}),
 		filament.NewPage("validation-shortcuts").Content([]filament.Component{conformanceValidationShortcuts()}),
+		wizardConformancePage(),
 		filament.NewPage("lazy-entries").Content([]filament.Component{
 			infolists.NewTextEntry("health").LazyLoadedStateGroup(conformanceMetrics).LazyLoadedStateKey("score").Badge(true),
 			infolists.NewTextEntry("flag").LazyLoadedStateGroup(conformanceMetrics),
@@ -3662,6 +3670,10 @@ func TestEveryConformanceCasePasses(t *testing.T) {
 			}
 
 			staff := loginPanel("staff").CanAccessPanel(true).BrandName("Staff")
+			secure := filament.NewPanel("secure").Middleware(auth.Session[panelUser]{}).
+				CanAccessPanel[panelUser](true).
+				MultiFactorAuthentication(filament.NewAppAuthentication[panelUser]().Recoverable(true)).
+				RequiresMultiFactorAuthentication(true)
 			projects := loginPanel("projects").CanAccessPanel(true).Profile().BrandName("Projects").RevealablePasswords(false).LoginPage(func(page *filament.LoginPage) {
 				page.Form.Schema(filament.NewSchema(
 					page.Email.Label("Work email").HelperText("Use your company address."),
@@ -3714,7 +3726,7 @@ func TestEveryConformanceCasePasses(t *testing.T) {
 			} else {
 				updates.Observe[persistedArticle]()
 			}
-			client := newApp(t, true, panel, navigationConformancePanel(), sidebar, top, shopConformancePanel(), staff, projects, plugins, updates, changes, conformanceRoutes{}).WithoutRedirects()
+			client := newApp(t, true, panel, navigationConformancePanel(), sidebar, top, shopConformancePanel(), staff, secure, projects, plugins, updates, changes, conformanceRoutes{}).WithoutRedirects()
 			if isHistory {
 				if err := seedHistory(client.Context()); err != nil {
 					t.Fatal(err)

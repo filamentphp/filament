@@ -38,6 +38,8 @@ Filament checks resource access and the create policy when opening the modal and
 
 Use `schema()` on the action to supply a different fixed schema. Put dynamic fields in a section and use `fill_form()` to set initial values. Use `key()` to register a second create action under a different name.
 
+Use `steps()` instead of `schema()` to [split the form into steps](../schemas/wizards#using-a-wizard-to-create-a-record).
+
 ## Customizing data before saving
 
 Use `mutate_data_using()` to change validated data before the action saves it. Use `insert()` for mapped form values and `set()` with a typed column for server-controlled attributes outside the form:

@@ -9,7 +9,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/filamentphp/filament-laravel-go"
-	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/internal/fields"
 	"github.com/filamentphp/filament-laravel-go/internal/grid"
 	"github.com/filamentphp/filament-laravel-go/internal/localization"
@@ -170,9 +169,9 @@ func (r *Repeater) ExpandAllAction[V actionCustomizer](configure V) *Repeater {
 // ExtraItemActions adds actions to each item's header, shown as links: a
 // list, or a callback that runs in each item. An empty list or a nil
 // callback removes them.
-func (r *Repeater) ExtraItemActions[V []*actions.Action | func(ctx *filament.Context) ([]*actions.Action, error)](extra V) *Repeater {
+func (r *Repeater) ExtraItemActions[V []*filament.Action | func(ctx *filament.Context) ([]*filament.Action, error)](extra V) *Repeater {
 	switch extra := any(extra).(type) {
-	case []*actions.Action:
+	case []*filament.Action:
 		if len(extra) == 0 {
 			return r.ExtraItemActionsUsing(nil)
 		}
@@ -182,7 +181,7 @@ func (r *Repeater) ExtraItemActions[V []*actions.Action | func(ctx *filament.Con
 		}
 
 		return r.ExtraItemActionsUsing(func(*filament.Context) ([]filament.Component, error) { return components, nil })
-	case func(ctx *filament.Context) ([]*actions.Action, error):
+	case func(ctx *filament.Context) ([]*filament.Action, error):
 		if extra == nil {
 			return r.ExtraItemActionsUsing(nil)
 		}

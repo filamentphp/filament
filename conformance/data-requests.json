@@ -30,14 +30,20 @@
     "cases": [
         {
             "path": "/_data/countries",
-            "json": { "sort": "region_then_name", "direction": "desc", "attributes": ["name"] },
+            "json": {
+                "sort": "region_then_name",
+                "direction": "desc",
+                "attributes": ["name"]
+            },
             "status": 200,
             "response": {
                 "records": [
                     { "key": "it", "attributes": { "name": "Italy" } },
                     { "key": "fr", "attributes": { "name": "France" } }
                 ],
-                "page": 1, "perPage": 2, "total": 4
+                "page": 1,
+                "perPage": 2,
+                "total": 4
             }
         },
         {
@@ -56,7 +62,11 @@
         },
         {
             "path": "/admin/_data/projects",
-            "json": { "list": "cursor", "filters": { "status": "closed" }, "attributes": ["name"] },
+            "json": {
+                "list": "cursor",
+                "filters": { "status": "closed" },
+                "attributes": ["name"]
+            },
             "status": 200,
             "response": {
                 "records": [{ "key": "4", "attributes": { "name": "Fir" } }],

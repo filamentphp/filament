@@ -41,6 +41,18 @@ pub(crate) enum ErrorNotification {
 }
 
 impl ErrorNotifications {
+    #[cfg(feature = "database")]
+    pub(crate) fn inherit(&mut self, defaults: &Self) {
+        if self.enabled.is_none() {
+            self.enabled.clone_from(&defaults.enabled);
+        }
+        for (key, entry) in &defaults.entries {
+            self.entries
+                .entry(key.clone())
+                .or_insert_with(|| entry.clone());
+        }
+    }
+
     pub(crate) fn register(
         &mut self,
         status_code: Option<u16>,

@@ -60,6 +60,19 @@ async fn the_project_table_opens_the_selected_project(app: Application) {
         .equals("page.schema.1.props.records.0.key", "p1");
 
     app.post("/admin/tables")
+        .json(json!({"component":"recent", "method":"getRecords", "arguments":{"search":"Mobile checkout", "sort":"team_then_name"}}))
+        .await
+        .assert_ok()
+        .assert_json_path("result.total", 2)
+        .assert_json_path("result.records.0.key", "p9")
+        .assert_json_path("result.records.1.key", "p7");
+    app.post("/admin/tables")
+        .json(json!({"component":"recent", "method":"getRecords", "arguments":{"search":"Mobile checkout", "columnSearches":{"team":"platform"}}}))
+        .await
+        .assert_ok()
+        .assert_json_path("result.total", 1)
+        .assert_json_path("result.records.0.key", "p9");
+    app.post("/admin/tables")
         .json(json!({"component":"recent", "method":"openRecord", "arguments":{"filters":{"status":"open"},"page":2,"key":"p9"}}))
         .await
         .assert_ok()

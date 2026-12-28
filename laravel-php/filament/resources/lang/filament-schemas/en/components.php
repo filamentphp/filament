@@ -222,4 +222,22 @@ return [
             'unavailable' => 'Unavailable',
         ],
     ],
+    'wizard' => [
+        'actions' => [
+            'next_step' => [
+                'label' => 'Next',
+            ],
+            'previous_step' => [
+                'label' => 'Previous',
+            ],
+        ],
+        'header' => [
+            'step' => [
+                'statuses' => [
+                    'completed' => 'Completed',
+                    'upcoming' => 'Upcoming',
+                ],
+            ],
+        ],
+    ],
 ];

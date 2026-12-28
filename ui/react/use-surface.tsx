@@ -52,6 +52,7 @@ import {
     type OperationScope,
     OperationScopeContext,
 } from './operation-scope'
+import { PanelIdContext } from './panel-id'
 import { componentProps, reconcileValues } from './schema-values'
 import {
     MethodTransportContext,
@@ -114,6 +115,7 @@ function initializeContent(
     prepared: SurfaceContent,
     ownerValues: Record<string, FormValue>,
     t: Translate,
+    panel?: string,
 ): SurfaceContent {
     const content = structuredClone(prepared)
     const editable = (
@@ -181,6 +183,7 @@ function initializeContent(
                 baseline,
                 schema,
                 values,
+                panel,
                 paths,
             ).values
             const before = editable(schema, baseline)
@@ -302,6 +305,7 @@ export function SurfaceOwner({
 }) {
     const t = useTranslations()
     const parent = useContext(SurfaceOwnerContext)
+    const panel = useContext(PanelIdContext)
     const activity = useContext(SurfaceActivityContext)
     const targets = useContext(FormTargetsContext)
     const actions = targets?.actions
@@ -383,7 +387,7 @@ export function SurfaceOwner({
             content:
                 definition.content &&
                 !unavailableContent.has(definition.content)
-                    ? initializeContent(definition.content, values, t)
+                    ? initializeContent(definition.content, values, t, panel)
                     : null,
             restoreFocus: true,
             version: actions ? ++actions.version : 0,
@@ -443,6 +447,7 @@ function MountedSurface({
 }) {
     const t = useTranslations()
     const methods = useComponentMethod(componentKey)
+    const panel = useContext(PanelIdContext)
     const ownerForm = useContext(FormContext)
     const operation = componentScope(
         useContext(OperationScopeContext),
@@ -797,6 +802,7 @@ function MountedSurface({
                         prepared,
                         invocation.values,
                         latest.current.t,
+                        panel,
                     ),
                 )
             })
@@ -808,7 +814,7 @@ function MountedSurface({
                     setError(failureMessage(failure, latest.current.t))
             })
         return () => preparation.abort()
-    }, [attempt])
+    }, [attempt, panel])
 
     const transport = useMemo<FormTransport>(
         () =>

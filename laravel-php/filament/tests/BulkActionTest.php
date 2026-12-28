@@ -6,7 +6,9 @@ use Filament\Actions\Action;
 use Filament\Actions\ActionFailed;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\BulkAction;
+use Filament\Actions\Testing\TestAction;
 use Filament\Contracts\HasAttribute;
+use Filament\Forms\Components\Form;
 use Filament\Forms\Components\TextInput;
 use Filament\Page;
 use Filament\Panel;
@@ -32,8 +34,12 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Lang;
 use LogicException;
+use PHPUnit\Framework\AssertionFailedError;
 use RuntimeException;
+
+use function Filament\Testing\page;
 
 class Project extends Model
 {
@@ -42,6 +48,7 @@ class Project extends Model
 
 class ArchiveProject
 {
+    /** @param array<string, mixed> $data */
     public function __invoke(Project $project, array $data): void
     {
         if ($project->id === 4) {
@@ -54,7 +61,7 @@ class ArchiveProject
         $project->saveOrFail();
 
         if ($project->id === 9) {
-            DB::afterCommit(static fn () => throw new ActionFailed);
+            DB::afterCommit(static fn (): never => throw new ActionFailed);
         }
 
         if ($project->id === 5) {
@@ -86,9 +93,109 @@ beforeEach(function (): void {
     $this->data = ['status' => 'archived'];
 });
 
+it('calls grouped bulk actions on records selected across pages', function (string $locale, string $message, ?string $override = null): void {
+    app()->setLocale($locale);
+
+    if ($override !== null) {
+        Lang::addLines(['table.bulk_actions.feedback.incomplete' => $override], $locale, 'filament-tables');
+    }
+
+    $this->projects->table(Table::make()->columns([TextColumn::make('status')->searchable(isIndividual: true)])
+        ->recordActions([Action::make('inspect')->action(static fn (Project $record): int => $record->id)])
+        ->toolbarActions(ActionGroup::make('bulk')->actions([BulkAction::make('archive')])));
+    Panel::make('admin')->resources([$this->projects])->pages([Page::make('overview')->content([$this->projects->getTable()])])->register();
+
+    $archive = TestAction::make('archive')->table()->bulk();
+    page($this, '/admin/overview')
+        ->assertActionExists($archive)
+        ->assertActionHidden($archive)
+        ->assertActionDoesNotExist('archive')
+        ->filterTable('status', 'open')
+        ->searchTable('op')
+        ->nextTablePage()
+        ->selectTableRecords([3])
+        ->searchTableColumns(['status' => 'en'])
+        ->assertActionHidden($archive)
+        ->selectTableRecords([1])
+        ->nextTablePage()
+        ->callAction(TestAction::make('inspect')->table(3))
+        ->assertActionOutcome('success')
+        ->assertActionVisible($archive)
+        ->selectTableRecords([4])
+        ->assertActionVisible($archive)
+        ->callAction($archive)
+        ->assertActionOutcome('partialSuccess')
+        ->assertNotified($message)
+        ->assertActionHidden($archive)
+        ->assertCountTableRecords(7)
+        ->assertCanSeeTableRecords([4])
+        ->previousTablePage()
+        ->selectTableRecords([3])
+        ->callAction($archive)
+        ->assertActionOutcome('success');
+
+    expect(Project::where('status', 'archived')->orderBy('id')->pluck('id')->all())->toBe([1, 3]);
+})->with([
+    ['en', '1 of 2 records completed. Review the results by record before continuing.'],
+    ['ar', 'اكتمل الإجراء على 1 من أصل 2. راجع نتيجة كل سجل قبل المتابعة.'],
+    ['en', 'Archived 1 of 2', '{1} Unable to archive|[2,*] Archived :completed of :count'],
+    ['ar-EG', 'اكتمل 1 من 2', 'لا سجلات|سجل واحد|اكتمل :Completed من :COUNT|سجلات|سجلًا|سجل'],
+]);
+
+it('does not offer selection when the only bulk action is hidden', function (): void {
+    $this->projects->table(Table::make()->columns([TextColumn::make('status')])
+        ->toolbarActions([BulkAction::make('archive')->hidden()]));
+    Panel::make('admin')->resources([$this->projects])->pages([Page::make('overview')->content([$this->projects->getTable()])])->register();
+
+    $page = page($this, '/admin/overview')->assertActionHidden(TestAction::make('archive')->table()->bulk());
+    expect(fn () => $page->selectTableRecords([1]))->toThrow(AssertionFailedError::class);
+});
+
+it('keeps a bulk action dialog open only while its selection still exists', function (bool $keep): void {
+    $this->projects->table(Table::make()->columns([TextColumn::make('status')])
+        ->toolbarActions([BulkAction::make('archive')->schema([TextInput::make('status')->required()])
+            ->modal(static fn (Modal $modal) => $modal->closeAfterSubmit(false))->deselectRecordsAfterCompletion(! $keep)]));
+    Panel::make('admin')->resources([$this->projects])->pages([Page::make('overview')->content([
+        Form::make('edit')->schema([TextInput::make('note'), $this->projects->getTable()]),
+    ])])->register();
+
+    $archive = TestAction::make('archive')->table()->bulk();
+    $page = page($this, '/admin/overview')
+        ->fillForm(['note' => 'Draft'])
+        ->selectTableRecords([2])
+        ->selectTableRecords([])
+        ->selectTableRecords([Project::findOrFail(1)])
+        ->callAction($archive, data: ['status' => 'reviewed'])
+        ->assertActionOutcome('success');
+
+    if ($keep) {
+        $page->assertActionMounted($archive)->unmountAction()->assertActionVisible($archive);
+    } else {
+        $page->assertActionNotMounted()->assertActionHidden($archive);
+    }
+
+    $page
+        ->assertSchemaStateSet(['note' => 'Draft'])
+        ->assertTableColumnStateSet('status', 'reviewed', record: 1);
+})->with([true, false]);
+
+it('does not reload a table hidden by its own bulk action', function (): void {
+    $this->projects->table(Table::make()->columns([TextColumn::make('status')])
+        ->hidden(static fn (): bool => Project::where('status', 'archived')->exists())
+        ->toolbarActions([BulkAction::make('archive')]));
+    Panel::make('admin')->resources([$this->projects])->pages([Page::make('overview')->content([
+        Form::make('edit')->schema([$this->projects->getTable()]),
+    ])])->register();
+
+    page($this, '/admin/overview')->selectTableRecords([1])
+        ->callAction(TestAction::make('archive')->table()->bulk())
+        ->assertActionOutcome('success')
+        ->assertSchemaComponentHidden('projects');
+});
+
 it('shares table selection and bulk results', function (array $case): void {
     $keep = $case['keep'] ?? false;
-    $this->projects->table(Table::make()->columns([TextColumn::make('status')])
+    $this->projects->table(Table::make()->columns([TextColumn::make('status')->searchable(isIndividual: true)])
         ->sort('newest', query: static fn (Builder $query) => $query->orderByDesc('id'))
         ->toolbarActions(ActionGroup::make('bulk')->actions([
             BulkAction::make('archive')->deselectRecordsAfterCompletion(static fn (): bool => ! $keep),
@@ -139,7 +246,7 @@ it('shares table selection and bulk results', function (array $case): void {
         Project::whereKey(9)->update(['status' => 'open']);
         $this->postJson('/admin/overview', [
             'component' => 'projects.toolbarActions.bulk.archive', 'method' => 'action',
-            'table' => ['component' => 'projects', 'selection' => $token, 'filters' => $arguments['filters']],
+            'table' => ['component' => 'projects', 'selection' => $token, ...array_intersect_key($arguments, array_flip(['filters', 'search', 'columnSearches']))],
         ])->assertOk()->assertJsonPath('result.deselectRecordsAfterCompletion', ! $keep)->assertJsonPath('result.bulkResults', $case['results']);
     }
 })->with(static function (): iterable {
@@ -147,6 +254,27 @@ it('shares table selection and bulk results', function (array $case): void {
         yield $case['name'] => [$case];
     }
 });
+
+it('rechecks search permission before each write even after clearing a retained search', function (bool $keep): void {
+    $matches = static fn (Builder $query, string $search) => $query->where('status', $search);
+    $this->projects->list(RecordList::make()->paginated([5]))->table(Table::make()->columns([
+        TextColumn::make('status')->searchable(static fn (): bool => Project::findOrFail(1)->status === 'open', query: $matches, isIndividual: true),
+        TextColumn::make('summary')->state('Project')->searchable(static fn (): bool => Project::findOrFail(1)->status !== 'open', query: $matches),
+    ])->toolbarActions([BulkAction::make('archive')])->deselectAllRecordsWhenFiltered(! $keep));
+    Panel::make('admin')->resources([$this->projects])->pages([Page::make('overview')->content([$this->projects->getTable()])])->register();
+    $search = $keep ? ['columnSearches' => ['status' => 'open']] : ['search' => 'open'];
+    $token = $this->postJson('/admin/overview', [
+        'component' => 'projects', 'method' => 'getRecords', 'arguments' => $search + ['select' => ['1', '3']],
+    ])->assertOk()->json('result.recordSelection.token');
+    $this->postJson('/admin/overview', [
+        'component' => 'projects.toolbarActions.archive', 'method' => 'action',
+        'table' => ['component' => 'projects', 'selection' => $token] + ($keep ? [] : $search),
+    ])->assertOk()->assertJsonPath('result.bulkResults', [
+        ['key' => '1', 'status' => 'completed'],
+        ['key' => '3', 'status' => 'rejected'],
+    ]);
+    expect(Project::findOrFail(3)->status)->toBe('open');
+})->with([false, true]);
 
 it('binds a retained selection to the active tab and rechecks its list and query before writing', function (): void {
     $this->projects->table(Table::make()->columns([TextColumn::make('status')])

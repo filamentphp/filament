@@ -196,16 +196,22 @@ function registerPersistenceForm(Form $form): void
     Panel::make('admin')->pages([Page::make('persistence')->content([$form])])->register();
 }
 
+/** @return array<string, mixed> */
 function loadPersistenceForm(): array
 {
     return test()->get('/admin/persistence', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.props');
 }
 
+/**
+ * @param  array<string, mixed>  $form
+ * @return array<string, mixed>
+ */
 function persistenceEdit(array $form): array
 {
     return ['component' => 'form', 'method' => 'submit', 'editBaseline' => $form['editBaseline']];
 }
 
+/** @return array<string, mixed> */
 function preparePersistenceEditor(): array
 {
     return test()->postJson('/admin/persistence', [
@@ -2591,7 +2597,7 @@ it('does not revive excluded singular relationships injected by a collection tra
                     ->relationship(
                         'reply',
                         persistence: ModelPersistence::make()->authorizeUsing(static fn (Operation $operation): bool => $operation === Operation::Read),
-                        condition: static fn (): bool => throw new LogicException('An excluded relationship evaluated its condition.'),
+                        condition: static fn (): never => throw new LogicException('An excluded relationship evaluated its condition.'),
                     )
                     ->schema([TextInput::make('body')->submitted(false)]),
             ]),
@@ -2934,7 +2940,7 @@ it('uses the `relationship()` condition to skip creation, create, update and del
         default => false,
     };
     $section = Section::make('Metadata')->statePath('metadata')
-        ->relationship('metadata', condition: static fn (): bool => throw new LogicException('Replaced callback ran.'))
+        ->relationship('metadata', condition: static fn (): never => throw new LogicException('Replaced callback ran.'))
         ->relationship('metadata', condition: $condition)
         ->schema([TextInput::make('summary')->submitUsing(static fn (string $state): string => strtoupper($state))]);
     registerPersistenceForm(Form::make('form')->subject(static fn (): PersistedPost => $post->fresh())->persistence(postMapping())->schema([
@@ -2972,7 +2978,7 @@ it('replaces the complete `relationship()` configuration including omitted defau
         ->relationship(
             'metadata',
             persistence: ModelPersistence::make()->authorizeUsing(static fn (): bool => false),
-            condition: static fn (): bool => throw new LogicException('Replaced condition ran.'),
+            condition: static fn (): never => throw new LogicException('Replaced condition ran.'),
         )
         ->relationship('metadata')
         ->schema([TextInput::make('summary')]);
@@ -3013,7 +3019,7 @@ it('keeps excluded singular relationships unchanged and validates before applyin
         ->relationship(
             'metadata',
             persistence: ModelPersistence::make()->authorizeUsing(static fn (): bool => true),
-            condition: static fn (): bool => throw new LogicException('An excluded relationship evaluated its condition.'),
+            condition: static fn (): never => throw new LogicException('An excluded relationship evaluated its condition.'),
         )
         ->schema([$summary]);
     registerPersistenceForm(Form::make('form')->subject(static fn (): PersistedPost => $post->fresh())->persistence(postMapping())->schema([

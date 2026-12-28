@@ -17,7 +17,7 @@ class RecordSelection
      * @param  array<string, mixed>  $input
      * @param  array<string, scalar | array<array-key, mixed>>  $filters
      * @param  array<string, string>  $attributes
-     * @param  array<int|string, string|null>  $targets
+     * @param  array<int|string, array{?string, int|string|null}>  $targets
      * @param  (Closure(): Builder<Model>)|null  $tableQuery
      * @param  (Closure(Model): bool)|null  $selectable
      */
@@ -68,7 +68,7 @@ class RecordSelection
      * @param  Builder<Model>  $query
      * @param  list<int|string>  $keys
      * @param  (Closure(Model): bool)|null  $selectable
-     * @return array<int|string, string|null>
+     * @return array<int|string, array{?string, int|string|null}>
      *
      * @internal
      */
@@ -92,7 +92,7 @@ class RecordSelection
                     continue;
                 }
 
-                $targets[$key] = $resource->getReadIdentifier($record);
+                $targets[$key] = [$resource->getReadIdentifier($record), $resource->getGeneration($record)];
 
                 if ($maximum !== null && count($targets) > $maximum) {
                     break 2;
@@ -127,7 +127,7 @@ class RecordSelection
     }
 
     /**
-     * @return array<int|string, string|null>
+     * @return array<int|string, array{?string, int|string|null}>
      *
      * @internal
      */

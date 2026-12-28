@@ -14,13 +14,10 @@ class LazyLoadedStateGroup
     /** @var Closure(mixed ...): Values */
     protected Closure $getStateUsing;
 
-    /** @var string | Closure(mixed ...): string */
-    protected string | Closure $name;
-
-    public function __construct(string | Closure $name)
-    {
-        $this->name = $name;
-    }
+    public function __construct(
+        /** @var string | Closure(mixed ...): string */
+        protected string | Closure $name,
+    ) {}
 
     public static function make(string | Closure $name): static
     {

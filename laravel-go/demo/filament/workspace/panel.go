@@ -91,6 +91,7 @@ func Panel() *filament.Panel {
 		TopNavigation(true).
 		Login[models.User]().
 		CanAccessPanel(true).
+		MultiFactorAuthentication(filament.NewAppAuthentication[models.User]().Recoverable(true)).
 		LoginPage(func(page *filament.LoginPage) {
 			page.Email.HelperText("Demo: admin@example.com / password")
 		}).

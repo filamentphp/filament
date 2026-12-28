@@ -59,6 +59,36 @@ To add a navigation item and display the resource's table, [register a list page
 
 Signed-in users with access to the panel and resource can [embed the default table](../schemas/embedding) even without a list page or API. To opt out, call `embeddable(false)` on the table.
 
+## Configuring error notifications
+
+Use the [page error notification methods](../panels/overview#configuring-a-pages-error-notifications) on a resource to override the panel's defaults for its pages. A page may still override `errorNotifications()` or the notification for an individual status code:
+
+```php
+use App\Models\Project;
+use Filament\Resources\Resource;
+
+Resource::make(Project::class)
+    ->errorNotifications()
+    ->registerErrorNotification('Project not found', statusCode: 404)
+    ->hiddenErrorNotification(403);
+```
+
+On a resource class, you may also register notifications in `setUpErrorNotifications()`.
+
+## Protecting editors against conflicts
+
+Use `protectAgainstConflicts()` to check for [concurrent edits](../forms/persistence#resolving-concurrent-edits) by default on the resource's pages, including in modals. This applies to forms editing existing records with `ModelPersistence` and [manual editors](../forms/subjects#protecting-manual-edits) with a subject resolver, a subject key and both fill and submit callbacks:
+
+```php
+use App\Models\Project;
+use Filament\Resources\Resource;
+
+Resource::make(Project::class)
+    ->protectAgainstConflicts();
+```
+
+Direct submissions don't inherit protection. An explicit `protectAgainstConflicts(false)` or `protectAgainstConflicts()` on a form overrides the resource.
+
 ## Authorizing resource access
 
 Direct calls to a resource don't run panel middleware or check [`canAccessPanel()`](../panels/authentication). Check the caller's access before reading records outside the panel.
@@ -141,6 +171,41 @@ use Filament\Resources\Resource;
 Resource::make(Project::class)
     ->authorizeDeleteUsing(static fn (Project $record): bool => $record->getAttribute('status') === 'draft');
 ```
+
+### Checking restore and force delete access
+
+For models that use `SoftDeletes`, define `restore()` and `forceDelete()` separately on the model policy. As with `delete()`, a missing policy method allows the operation unless `Gate::before()` or a resource check denies it.
+
+Use `authorizeRestoreUsing()` and `authorizeForceDeleteUsing()` to restrict access further:
+
+```php
+use App\Models\Project;
+use App\Models\User;
+use Filament\Resources\Resource;
+
+Resource::make(Project::class)
+    ->authorizeRestoreUsing(static fn (User $user): bool => $user->can('manageProjects'))
+    ->authorizeForceDeleteUsing(static fn (User $user): bool => $user->can('administerProjects'));
+```
+
+For a record already in scope, call `canRestore()` or `canForceDelete()` with the record. Use `authorizeRestore()` or `authorizeForceDelete()` to throw on denial, or `getRestoreAuthorizationResponse()` or `getForceDeleteAuthorizationResponse()` to inspect the decision.
+
+### Opening deleted records
+
+By default, Eloquent excludes deleted records from queries, searches and relationships. To offer [restore and force delete actions](../actions/delete#handling-soft-deletes) on a record page, remove `SoftDeletingScope` from the record route query only:
+
+```php
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\SoftDeletingScope;
+
+public function getRecordRouteBindingEloquentQuery(): Builder
+{
+    return parent::getRecordRouteBindingEloquentQuery()
+        ->withoutGlobalScope(SoftDeletingScope::class);
+}
+```
+
+`resolveRecordRouteBinding()` returns a deleted record only if the user can view it and may either restore or permanently delete it. Use the [trashed filter](../tables/filters#filtering-soft-deletable-records) to include deleted records in a list.
 
 ## Restricting attributes
 
@@ -367,6 +432,8 @@ Pass `app('filament.panels.admin')` to `projectNames()` after [checking access](
 
 `find()` returns a `Record` containing the model's `key` and readable `attributes`, or `null` for a missing or unavailable record. Omit `only` to receive all readable attributes.
 
-By default, `paginate()` returns a Laravel length-aware paginator of records, starting on page 1. Omit `list` to use the default list. Filament throws `InvalidArgumentException` for unavailable lists, filters, sorts, page sizes and cursors.
+By default, `paginate()` returns a Laravel length-aware paginator of records, starting on page 1. Omit `list` to use the default list. Filament throws `InvalidArgumentException` for unavailable lists, filters, searches, sorts, page sizes and cursors.
 
 With simple pagination, use `$page->hasMorePages()` instead of `$page->total()`. With cursor pagination, pass `$page->nextCursor()?->encode()` or `$page->previousCursor()?->encode()` as `cursor:` instead of `page:`. A `null` cursor means there's no page in that direction.
+
+To apply the [searches configured on the list](api#choosing-which-attributes-to-search), pass `search` and `columnSearches`, for example `$orders->paginate(search: 'London', columnSearches: ['number' => '123'])`.

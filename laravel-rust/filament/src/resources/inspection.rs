@@ -399,6 +399,14 @@ impl<M: Model, A: 'static> Resource<M, A> {
 
     async fn policy_fact(&self, ability: ResourceAbility, inspector: &Inspector) -> Value {
         match ability {
+            ResourceAbility::View => {
+                decided(
+                    "authorize_record_using() callback",
+                    self.view.is_some(),
+                    None,
+                )
+                .await
+            }
             ResourceAbility::Create => {
                 let decision = match (&self.create, inspector.caller::<A>()) {
                     (Some(authorize), Some(caller)) => Some(authorize(caller)),
@@ -413,6 +421,9 @@ impl<M: Model, A: 'static> Resource<M, A> {
             }
             ResourceAbility::Edit => {
                 decided("authorize_edit_using() callback", self.edit.is_some(), None).await
+            }
+            ResourceAbility::Relationship => {
+                unknown("The parent view policy and authorize_option_using() check each selection.")
             }
             ResourceAbility::Delete => {
                 decided(

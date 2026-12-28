@@ -6,6 +6,7 @@ use Closure;
 use Filament\Context;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\Access\Response;
+use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Gate;
 use ReflectionMethod;
@@ -17,7 +18,12 @@ class ModelAuthorization
     /** @param class-string<Model> | Model $subject */
     public static function inspect(string $ability, string | Model $subject, ?Closure $callback): Response
     {
-        $user = Context::currentUser();
+        return self::inspectFor(Context::currentUser(), $ability, $subject, $callback);
+    }
+
+    /** @param class-string<Model> | Model $subject */
+    public static function inspectFor(?Authenticatable $user, string $ability, string | Model $subject, ?Closure $callback = null): Response
+    {
         $gate = Gate::forUser($user);
         $policy = $gate->getPolicyFor($subject);
 

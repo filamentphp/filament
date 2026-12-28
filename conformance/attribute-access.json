@@ -11,7 +11,12 @@
                 "message": ["contains", "startsWith", "endsWith", "equals"]
             },
             "reads": [
-                { "constraint": "message", "text": "Gift", "status": 200, "id": "1" },
+                {
+                    "constraint": "message",
+                    "text": "Gift",
+                    "status": 200,
+                    "id": "1"
+                },
                 { "constraint": "total", "text": "Gift", "status": 400 },
                 { "constraint": "amount", "text": "1250", "status": 400 },
                 { "constraint": "state", "text": "paid", "status": 400 }
@@ -26,8 +31,18 @@
                 "total": ["contains", "startsWith", "endsWith", "equals"]
             },
             "reads": [
-                { "constraint": "total", "text": "Gift", "status": 200, "id": "1" },
-                { "constraint": "amount", "text": "900", "status": 200, "id": "2" },
+                {
+                    "constraint": "total",
+                    "text": "Gift",
+                    "status": 200,
+                    "id": "1"
+                },
+                {
+                    "constraint": "amount",
+                    "text": "900",
+                    "status": 200,
+                    "id": "2"
+                },
                 { "constraint": "state", "text": "paid", "status": 400 }
             ]
         }
@@ -58,7 +73,12 @@
                 { "order": 2, "visible": false, "disabled": true }
             ],
             "submissions": [
-                { "order": 1, "total": 1, "error": "Only finance can change totals.", "stored": 1250 },
+                {
+                    "order": 1,
+                    "total": 1,
+                    "error": "Only finance can change totals.",
+                    "stored": 1250
+                },
                 { "order": 1, "total": null, "error": null, "stored": 1250 }
             ],
             "cells": [null, 1250],
@@ -77,7 +97,12 @@
                 { "order": 2, "visible": true, "disabled": true }
             ],
             "submissions": [
-                { "order": 2, "total": 1, "error": "Only finance can change totals.", "stored": 900 }
+                {
+                    "order": 2,
+                    "total": 1,
+                    "error": "Only finance can change totals.",
+                    "stored": 900
+                }
             ],
             "cells": [null, null],
             "records": [

@@ -14,6 +14,7 @@ type Subject struct {
 	resolverType reflect.Type
 	resolve      func(*Context) (any, error)
 	fixed        bool
+	view         *displaySubject
 }
 
 // NewSubject identifies a native type without constructing an instance.
@@ -79,6 +80,7 @@ type subjectScope struct {
 	parent             *subjectScope
 	resource           ResourceReader
 	explicitConnection bool
+	view               *displaySubject
 	// A projected resource keeps its declared column types, but exposes only the scoped map.
 	modelType reflect.Type
 	// Resolver refreshes keep the scope; only explicit subject replacement changes its revision.
@@ -139,7 +141,7 @@ func (s subjectSetting) context(ctx *Context, address string) (*Context, error) 
 	}
 
 	if scope == nil {
-		scope = &subjectScope{subjectType: configuration.subjectType, parent: ctx.subject}
+		scope = &subjectScope{subjectType: configuration.subjectType, parent: ctx.subject, view: configuration.view}
 	}
 	if configuration.resolve != nil {
 		resolving := newContext(ctx, ctx.State)

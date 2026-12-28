@@ -31,6 +31,8 @@ class ListSelection
 
     private string $cursorScope;
 
+    public ?ListSearch $search = null;
+
     /**
      * @param  array<string, Attribute>  $attributes
      * @param  array<string, BaseFilter>  $filters
@@ -63,6 +65,20 @@ class ListSelection
     public function filterAttributes(): array
     {
         return array_map(static fn (BaseFilter $filter): string => $filter->getAttribute(), $this->filters);
+    }
+
+    /** @return array{}|array{search: ?string, columnSearches: array<string, string>} */
+    public function appliedSearch(): array
+    {
+        $columns = $this->search->columnSearches ?? [];
+
+        if ($this->search?->search === null && ! $columns) {
+            return [];
+        }
+
+        ksort($columns);
+
+        return ['search' => $this->search?->search, 'columnSearches' => $columns];
     }
 
     /** @param Builder<Model> $query */
@@ -104,7 +120,7 @@ class ListSelection
             $source, request()->route('filamentPanel'), app(Context::class, ['request' => request()])->getTenantIdentity(),
             $user === null ? null : [$user::class, $user->getAuthIdentifier()],
             is_array($this->sortQuery) ? [$this->sort, $this->sortQuery[0]] : $this->sort,
-            $this->direction, $this->perPage, $filters,
+            $this->direction, $this->perPage, $filters, $this->appliedSearch(),
         ]));
 
         if ($cursor === null) {
@@ -184,12 +200,6 @@ class ListSelection
         }
 
         return self::pagination($results);
-    }
-
-    /** @return list<string> */
-    public function getSearchableAttributes(): array
-    {
-        return array_keys(array_filter($this->attributes, static fn (Attribute $attribute): bool => $attribute->isSearchable()));
     }
 
     public function recordFor(Record $record, ?string $column = null): Record

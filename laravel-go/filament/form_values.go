@@ -126,6 +126,11 @@ func (f *formSettings) fillMissing(ctx context.Context, key string, values *Form
 			} else {
 				value, fromItems = getPath(filledItems, entry.path)
 			}
+			if convert && f.saveAction != nil && f.saveAction.create != nil {
+				if fixed, exists := f.saveAction.fill[entry.path]; exists {
+					value, fromItems = fixed, true
+				}
+			}
 
 			var edits partialItems
 			var changed bool
@@ -136,7 +141,12 @@ func (f *formSettings) fillMissing(ctx context.Context, key string, values *Form
 			if changed || !ok && !slices.ContainsFunc(filledItemPaths, func(path string) bool {
 				return strings.HasPrefix(entry.path, path+".")
 			}) {
-				if source != nil {
+				if convert && entry.subject != nil && entry.subject.view != nil {
+					value, ok, err = resolved.viewFieldValue(ctx, index, values)
+					if err != nil {
+						return nil, err
+					}
+				} else if source != nil {
 					value, ok, err = source(entry.field, entry.path)
 					if err != nil {
 						return nil, err
@@ -211,7 +221,7 @@ func (f *formSettings) fillMissing(ctx context.Context, key string, values *Form
 				// Keep transformed child sources before reducing the parent to
 				// its keys, including defaults introduced after initial filling.
 				filledItems.Set(entry.path, cloneValue(value))
-				if f.persistence == nil || field.fillUsing != nil {
+				if (f.persistence == nil || field.fillUsing != nil) && (field.relationship == nil || entry.subject == nil || entry.subject.view == nil) {
 					filledItemPaths = append(filledItemPaths, entry.path)
 				}
 			}
@@ -1089,7 +1099,7 @@ func (f *formSettings) filledValues(ctx context.Context, key string) (map[string
 	if f.saveAction != nil {
 		fillUsing = f.saveAction.fillUsing
 		override := f.saveAction.fill != nil || fillUsing != nil
-		if f.persistence.load != nil && (override || f.saveAction.save.mutateRecord != nil) {
+		if f.persistence.load != nil && (override || f.saveAction.mutateRecordDataUsing != nil) {
 			// An override replaces the draft, not the evidence for conflict checks.
 			values, err := f.persistence.load(newContext(ctx, nil))
 			if err != nil || !override {

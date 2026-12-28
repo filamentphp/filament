@@ -347,7 +347,6 @@ func (h *RecordHistory[T]) recover(ctx *Context, arguments recoveryArguments) (a
 
 		return nil, nil
 	})
-
 	if err != nil {
 		return nil, err
 	}

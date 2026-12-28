@@ -10,7 +10,8 @@ import (
 // TestAction selects a rendered action and optionally supplies its mount arguments.
 type TestAction struct {
 	name, component, schema string
-	inForm                  bool
+	inForm, table, bulk     bool
+	record                  any
 	arguments               map[string]any
 	check                   func(map[string]any) bool
 }
@@ -32,6 +33,28 @@ func (a *TestAction) SchemaComponent[V string | bool](component V, schema ...str
 	if len(schema) == 1 {
 		a.schema = schema[0]
 	}
+
+	return a
+}
+
+// Table scopes the action to the current table's toolbar or to a row on the
+// current page, identified by its model, record or key.
+func (a *TestAction) Table(record ...any) *TestAction {
+	if len(record) > 1 {
+		panic("filamenttest: expected at most one table record")
+	}
+	a.table = true
+	a.record = nil
+	if len(record) == 1 {
+		a.record = record[0]
+	}
+
+	return a
+}
+
+// Bulk targets a bulk action rather than a regular action with the same name.
+func (a *TestAction) Bulk() *TestAction {
+	a.bulk = true
 
 	return a
 }
@@ -60,6 +83,7 @@ type button struct {
 	*node
 	name      string
 	form      *form
+	table     map[string]any
 	arguments map[string]any
 	modal     *modal
 }
@@ -93,7 +117,11 @@ func (p *TestPage) actionPath(target any, arguments map[string]any) []*TestActio
 		context, _ := target["context"].(map[string]any)
 		component, _ := context["schemaComponent"].(string)
 		values, _ := target["arguments"].(map[string]any)
-		path = []*TestAction{NewTestAction(name).SchemaComponent(component).Arguments(values)}
+		action := NewTestAction(name).SchemaComponent(component).Arguments(values)
+		action.record = context["recordKey"]
+		action.table = context["table"] == true || action.record != nil
+		action.bulk = context["bulk"] == true
+		path = []*TestAction{action}
 	default:
 		p.fail("expected an action name, TestAction or nested path, got %T", target)
 	}
@@ -104,6 +132,9 @@ func (p *TestPage) actionPath(target any, arguments map[string]any) []*TestActio
 	for index, step := range path {
 		if step == nil || step.name == "" {
 			p.fail("missing action name at position %d", index)
+		}
+		if step.bulk && step.record != nil {
+			p.fail("a bulk action cannot target one record")
 		}
 		if _, ok := arguments[step.name].(map[string]any); ok && len(path) > 1 {
 			keyed = true
@@ -123,8 +154,13 @@ func (p *TestPage) actionPath(target any, arguments map[string]any) []*TestActio
 	return path
 }
 
-func (a *TestAction) matches(key, name string, current *form) bool {
+func (a *TestAction) matches(component *node, name string, current *form) bool {
+	key := component.Key
 	if a.name != key && a.name != name {
+		return false
+	}
+	// A server-hidden toolbar button retains its key but not its bulk flag.
+	if a.bulk != (component.Props["bulk"] == true) && (!component.Hidden || len(component.Props) != 0) {
 		return false
 	}
 	if current == nil {
@@ -147,14 +183,33 @@ func (p *TestPage) findAction(target *TestAction) *button {
 	if p.methodsURL == "" {
 		p.fail("no rendered page for %q (HTTP %d)", p.url, p.Response.Status)
 	}
-	var matches []*button
-	for _, current := range append([]*form{nil}, slices.Collect(maps.Values(p.forms))...) {
-		schema := p.schema
-		var state map[string]any
-		if current != nil {
-			schema, state = current.Schema, current.shown()
+	var table *renderedTable
+	var selection map[string]any
+	sources := []*form{nil}
+	if target.table || target.bulk {
+		table = p.currentTable()
+		sources = []*form{table.owner}
+		if target.bulk || target.record != nil {
+			// The enclosing form may replace this table before the action finishes.
+			selection = tableSelection(table.Props)
+			selection["component"] = table.Key
+			if target.record != nil {
+				selection["key"] = p.tableRecordKey(target.record)
+				delete(selection, "selection")
+			}
 		}
-		for component := range components(schema, state, false) {
+	} else {
+		sources = slices.AppendSeq(sources, maps.Values(p.forms))
+	}
+	var matches []*button
+	for _, current := range sources {
+		nodes := components(p.schema, nil, false)
+		if table != nil {
+			nodes = p.tableActions(table, selection["key"])
+		} else if current != nil {
+			nodes = components(current.Schema, current.shown(), false)
+		}
+		for component := range nodes {
 			if component.Type != "button" || component.Key == "" {
 				continue
 			}
@@ -162,14 +217,17 @@ func (p *TestPage) findAction(target *TestAction) *button {
 			if name == "" {
 				name = component.Key[strings.LastIndexByte(component.Key, '.')+1:]
 			}
-			if !target.matches(component.Key, name, current) {
+			if !target.matches(component, name, current) {
 				continue
+			}
+			if target.bulk && selection["selection"] == nil {
+				component.Hidden = true
 			}
 			defaults, _ := component.Props["arguments"].(map[string]any)
 			arguments := map[string]any{}
 			maps.Copy(arguments, defaults)
 			maps.Copy(arguments, target.arguments)
-			found := &button{node: component, name: name, form: current, arguments: arguments, modal: component.Surfaces["modal"]}
+			found := &button{node: component, name: name, form: current, table: selection, arguments: arguments, modal: component.Surfaces["modal"]}
 			if component.Key == target.name {
 				return found
 			}

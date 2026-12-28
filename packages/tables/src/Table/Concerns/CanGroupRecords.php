@@ -529,7 +529,7 @@ trait CanGroupRecords
                     ($recordActionsPosition === RecordActionsPosition::BeforeColumns) ||
                     (
                         ($recordActionsPosition === RecordActionsPosition::BeforeCells) &&
-                        (! ($this->isRenderSelectionEnabled() && ($this->getRecordCheckboxPosition() === RecordCheckboxPosition::BeforeCells)))
+                        (! $this->isRenderSelectionEnabled() || $this->getRecordCheckboxPosition() !== RecordCheckboxPosition::BeforeCells)
                     )
                 ) {
                     $groupHeaderColspan++;

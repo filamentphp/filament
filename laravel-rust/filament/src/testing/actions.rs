@@ -8,17 +8,29 @@ use serde_json::{Value, json};
 
 use super::form::validation_errors;
 use super::schema::resolve;
+use super::table::TableAction;
 use super::{Mode, Scope, TestPage};
 use crate::actions::ParentActions;
 pub(super) use result::ActionResult;
 pub use target::{ActionPath, SchemaComponent, TestAction};
+
+pub(super) type SubmissionKey = (String, Option<String>);
 
 #[derive(Debug, Clone)]
 pub(super) struct Identity {
     pub name: String,
     pub key: String,
     pub form: Option<String>,
+    pub table: Option<TableAction>,
+    pub bulk: bool,
     pub arguments: Value,
+}
+
+impl Identity {
+    fn submission_key(&self) -> SubmissionKey {
+        let selection = self.table.as_ref().and_then(TableAction::token);
+        (self.key.clone(), selection.map(str::to_owned))
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -30,6 +42,10 @@ pub(super) struct Button {
 }
 
 impl Button {
+    pub fn owner(&self) -> (Option<&str>, Option<&TableAction>) {
+        (self.identity.form.as_deref(), self.identity.table.as_ref())
+    }
+
     fn submits(&self) -> bool {
         self.props["submit"] == true || self.props["submit"].is_string()
     }
@@ -132,7 +148,7 @@ impl<C: MakesHttpRequests> TestPage<'_, C> {
         let identity = &button.identity;
         self.send(
             self.mounted.len(),
-            identity.form.as_deref(),
+            button.owner(),
             &identity.key,
             "prepareSurface",
             json!({"surface":"modal", "key":key, "mount":identity.arguments}),
@@ -147,8 +163,8 @@ impl<C: MakesHttpRequests> TestPage<'_, C> {
         }
         let path = self.mounted[..depth]
             .iter()
-            .map(|mounted| mounted.button.identity.key.clone())
-            .chain(std::iter::once(button.identity.key.clone()))
+            .map(|mounted| mounted.button.identity.submission_key())
+            .chain(std::iter::once(button.identity.submission_key()))
             .collect::<Vec<_>>();
         assert!(
             !self.blocked.contains(&path),
@@ -162,7 +178,7 @@ impl<C: MakesHttpRequests> TestPage<'_, C> {
             let Some(validation) = self
                 .send(
                     self.mounted.len(),
-                    identity.form.as_deref(),
+                    button.owner(),
                     &identity.key,
                     "validateParentForm",
                     json!({}),
@@ -291,8 +307,15 @@ impl<C: MakesHttpRequests> TestPage<'_, C> {
                 }
                 return self;
             }
-            self.send(depth, Some(&key), &key, "submit", arguments, Mode::Write)
-                .await
+            self.send(
+                depth,
+                (Some(&key), None),
+                &key,
+                "submit",
+                arguments,
+                Mode::Write,
+            )
+            .await
         } else {
             assert!(
                 data.is_none_or(|data| data == json!({})),
@@ -321,7 +344,7 @@ impl<C: MakesHttpRequests> TestPage<'_, C> {
         };
         self.send(
             depth,
-            identity.form.as_deref(),
+            button.owner(),
             action["component"].as_str().unwrap_or(&identity.key),
             action["method"].as_str().unwrap_or("action"),
             button.submission_arguments(arguments),

@@ -148,8 +148,12 @@ class DataSource
         $list = $this->applyToList($this->getList(), null);
         $declared = array_fill_keys(array_keys($offered), true);
 
-        if ($list->hasExplicitOnly()) {
-            $offered = array_intersect_key($offered, array_flip($list->getOnly() ?? array_keys($offered)));
+        if (($sourceOnly = $list->getSourceOnly()) !== null) {
+            $offered = array_intersect_key($offered, array_flip($sourceOnly));
+        }
+
+        if (($listOnly = $list->getOnly()) !== null) {
+            $offered = array_intersect_key($offered, array_flip($listOnly));
         }
 
         $only = $this->getOnly();
@@ -183,10 +187,10 @@ class DataSource
         }
 
         $sort = $request->hasOptions ? null : $request->sort;
-        $selection = $list->select($offered, $request->hasOptions ? [] : $request->filters, $sort, $request->direction, $request->page, $request->hasOptions ? null : $request->perPage, $this->getOnly(), declared: $declared);
+        $selection = $list->select($offered, $request->hasOptions ? [] : $request->filters, $sort, $request->direction, $request->page, $request->hasOptions ? null : $request->perPage, $this->getOnly(), declared: $declared, search: $request->hasOptions ? null : $request->search, columnSearches: $request->columnSearches);
         $attributes = $request->selectAttributes($selection->attributes);
 
-        [$rows, $pagination] = $this->fetch($offered, $request->page, $selection->perPage, $selection->values, $selection->sort, $selection->direction, $request->search, selection: $request->hasOptions ? null : $selection, cursor: $request->cursor);
+        [$rows, $pagination] = $this->fetch($offered, $request->page, $selection->perPage, $selection, $request);
 
         if ($request->hasOptions) {
             return [
@@ -217,21 +221,25 @@ class DataSource
      * Each row keeps only the offered values the caller may view for it.
      *
      * @param  array<string, Attribute>  $offered
-     * @param  array<string, scalar | array<array-key, mixed>>  $filters
      * @param  list<string> | null  $keys
      * @return array{array<int | string, array<string, mixed>>, array<string, mixed>}
      */
-    private function fetch(array $offered, int $page, int $recordsPerPage, array $filters = [], ?string $sortColumn = null, string $sortDirection = 'asc', ?string $search = null, ?array $keys = null, ?ListSelection $selection = null, ?string $cursor = null): array
+    private function fetch(array $offered, int $page, int $recordsPerPage, ?ListSelection $selection = null, ?DataRequest $request = null, ?array $keys = null): array
     {
-        $position = $selection?->resolveCursor(['source', $this->name], $page, $cursor);
+        $position = $selection?->resolveCursor(['source', $this->name], $page, $request?->cursor);
         $results = $this->evaluate($this->records ?? throw new LogicException('A standalone data source needs `records()`.'), [
-            'filters' => $filters,
-            'sortColumn' => $sortColumn,
-            'sortDirection' => $sortDirection,
+            'filters' => $selection->values ?? [],
+            'sortColumn' => $selection?->sort,
+            'sortDirection' => $selection->direction ?? 'asc',
             'page' => $position?->encode() ?? $page,
             'paginationMode' => $selection->paginationMode ?? PaginationMode::Simple,
             'recordsPerPage' => $recordsPerPage,
-            'search' => $search,
+            'search' => $request?->hasOptions ? $request->search : null,
+            'listSearch' => $selection?->search?->search,
+            'columnSearches' => $selection->search->columnSearches ?? [],
+            'searchWords' => $selection->search->searchWords ?? [],
+            'columnSearchWords' => $selection->search->columnSearchWords ?? [],
+            'searchColumns' => $selection->search->global ?? [],
             'keys' => $keys,
         ]);
 
@@ -259,7 +267,7 @@ class DataSource
             $rows[$key] = array_filter($row, static fn (string $name): bool => isset($offered[$name]) && $offered[$name]->canViewAttribute($row), ARRAY_FILTER_USE_KEY);
         }
 
-        if (($selection !== null) && ($results instanceof Paginator || $results instanceof CursorPaginator || $selection->paginationMode !== PaginationMode::Default)) {
+        if (($selection !== null) && (! $request?->hasOptions) && ($results instanceof Paginator || $results instanceof CursorPaginator || $selection->paginationMode !== PaginationMode::Default)) {
             return [$rows, $selection->customPagination($results)];
         }
 

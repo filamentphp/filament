@@ -22,7 +22,7 @@ class Realtime
     /** @var array<class-string<Model>, true> */
     protected array $models = [];
 
-    /** @var array<class-string<Model>, list<array{Panel, Resource}>> */
+    /** @var array<class-string<Model>, list<array{Panel, resource}>> */
     protected array $resources = [];
 
     /** @var Closure(mixed ...): string | null */
@@ -77,15 +77,18 @@ class Realtime
     private function signalChange(Model | string $subject, ?string $event = null): void
     {
         $channels = [$this->channel($subject)];
+
         if ($subject instanceof Model) {
             foreach ($this->resources[$subject::class] ?? [] as [$panel, $resource]) {
                 $column = $resource->getListTenantColumn($panel);
+
                 if ($column === false) {
                     continue;
                 }
 
                 if ($column === null) {
                     $channels[] = $this->listChannel($subject, null, null);
+
                     continue;
                 }
 
@@ -161,16 +164,20 @@ class Realtime
             $panel = Panel::fromRequest($context->request);
             $resource = $panel->getResource($slug);
             $resource->authorizeViewAny();
+
             if ($key === null) {
                 $column = $resource->getListTenantColumn($panel);
+
                 if ($column === false) {
                     throw new LogicException('Automatic list updates require a direct tenant relationship to its primary key. Use an explicit subject key instead.');
                 }
 
                 $owner = null;
+
                 if ($column !== null) {
                     $tenant = $context->request->attributes->get('filament.tenant');
                     $id = $tenant instanceof Model ? $tenant->getKey() : null;
+
                     if (! is_int($id) && ! is_string($id)) {
                         abort(403);
                     }

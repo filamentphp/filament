@@ -2,15 +2,54 @@ package filament
 
 import (
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"reflect"
+	"strings"
 
 	"go.laravel.com/auth"
+	"go.laravel.com/db"
 	"go.laravel.com/model"
 
+	"github.com/filamentphp/filament-laravel-go/internal/audience"
 	"github.com/filamentphp/filament-laravel-go/internal/keys"
 	"github.com/filamentphp/filament-laravel-go/internal/subjects"
 )
+
+// CollaborationParticipant is internal to Filament components. It reloads and
+// checks a participant. A missing check admits nobody.
+func (c *Context) CollaborationParticipant[U auth.Authenticatable](identity string, authorize func(*Context, *U) error) (*U, error) {
+	if authorize == nil {
+		return nil, nil
+	}
+	_, id, ok := strings.Cut(identity, ":")
+	if !ok || id == "" {
+		return nil, nil
+	}
+	query, err := c.NewQuery[U]()
+	if err != nil {
+		return nil, err
+	}
+	user, err := query.Find(c, id)
+	if db.IsNotFound(err) {
+		return nil, nil
+	}
+	if err != nil || audience.Identity(user) != identity {
+		return nil, err
+	}
+	if allowed, err := c.AllowsParticipant(&user); err != nil || !allowed {
+		return nil, err
+	}
+	if err := authorize(c.Clone(), &user); err != nil {
+		if _, denied := errors.AsType[*auth.Denial](err); denied {
+			return nil, nil
+		}
+
+		return nil, err
+	}
+
+	return &user, nil
+}
 
 // CollaborationScope identifies the page or model in the current panel and tenant.
 // An empty scope means there is no shared target.

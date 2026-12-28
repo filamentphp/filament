@@ -32,6 +32,17 @@ func presenceFor(ctx *Context, audience presence.Audience[Context]) (*presenceSe
 	if err != nil || key == "" {
 		return nil, err
 	}
+	if audience.ForRecord {
+		if registered := ctx.registeredParticipantCheck(audience.Name); registered != nil {
+			if audience.Participant != nil {
+				return nil, errRegisteredParticipantCheck
+			}
+			audience.Participant = registered.participant
+		}
+	}
+	if audience.Participant == nil {
+		return nil, nil
+	}
 	page, err := ctx.CollaborationScope(false, "")
 	if err != nil {
 		return nil, err

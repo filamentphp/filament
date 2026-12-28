@@ -29,18 +29,20 @@ import { evaluate } from '../core/expression'
 import { ownValue, validationMessages } from '../core/object'
 import { Action } from './action'
 import { ActionGroup } from './action-group'
+import { Agent } from './agent'
 import { Button } from './button'
 import { EmbeddedSchemaContext, MethodsUrlContext } from './call-method'
 import { Callout } from './callout'
 import { Center } from './center'
 import { Chart, ChartPlot } from './chart'
 import { CheckboxField } from './checkbox'
+import { CheckboxColumn } from './checkbox-column'
 import { CollaborationCenter } from './collaboration-center'
 import { useComponentTransport } from './component-methods'
 import {
     type ComponentRenderer,
     type ComponentRendererContext,
-    components,
+    getComponent,
     registerBuiltIns,
     retryRefresh,
     visibleWhenEmbedded,
@@ -62,12 +64,14 @@ import { IconEntry } from './infolists/icon-entry'
 import { KeyValueEntry } from './infolists/key-value-entry'
 import { RepeatableEntry } from './infolists/repeatable-entry'
 import { TextEntry } from './infolists/text-entry'
+import { MultiFactorAuthentication } from './multi-factor-authentication'
 import { OperationScopeContext } from './operation-scope'
 import {
     createLazyGroups,
     LazyContent,
     LazyGroupsContext,
 } from './lazy-content'
+import { PanelIdContext } from './panel-id'
 import { nextRefreshSequence, poll } from './poll'
 import { RadioField } from './radio'
 import { denied, subscribeToSubject } from './realtime'
@@ -93,6 +97,7 @@ import { TranslationProvider, useTranslations } from './translations'
 import { UnorderedList } from './unordered-list'
 import { canCloneFiles } from './upload-queue'
 import { type SurfaceAnchor, SurfaceOwner, SurfaceTrigger } from './use-surface'
+import { Wizard, WizardStep } from './wizard'
 
 // These controls require a server-managed draft, not just local field state.
 function SyncedField({ children }: { children: ReactNode }) {
@@ -161,6 +166,20 @@ export const builtInRenderers: {
         )) satisfies ComponentRenderer<SchemaComponentProps['section']>,
         { layoutOnly: true },
     ),
+    wizard: Object.assign(
+        ((props, { schema, layout }) => (
+            <Wizard {...props} schema={schema} layout={layout} />
+        )) satisfies ComponentRenderer<SchemaComponentProps['wizard']>,
+        { layoutOnly: true, ownsSlots: true },
+    ),
+    'wizard-step': Object.assign(
+        ((props, { children, key }) => (
+            <WizardStep {...props} componentKey={key}>
+                {children}
+            </WizardStep>
+        )) satisfies ComponentRenderer<SchemaComponentProps['wizard-step']>,
+        { layoutOnly: true },
+    ),
     'simple-header': Object.assign(
         (
             props: SchemaComponentProps['simple-header'],
@@ -190,6 +209,9 @@ export const builtInRenderers: {
     ),
     'chart-plot': (props) => <ChartPlot {...props} />,
     text: (props: SchemaComponentProps['text']) => <Text {...props} />,
+    'multi-factor-authentication': (props, { key }) => (
+        <MultiFactorAuthentication {...props} component={key} />
+    ),
     timeline: (props: SchemaComponentProps['timeline'], { key }) => (
         <Timeline {...props} component={key} />
     ),
@@ -256,6 +278,7 @@ export const builtInRenderers: {
         { ownsSlots: true, [retryRefresh]: true },
     ),
     'text-column': (props) => <TextColumn {...props} />,
+    'checkbox-column': (props) => <CheckboxColumn {...props} />,
     inbox: (props, { schema, layout }) => (
         <Inbox {...props} schema={schema} layout={layout} />
     ),
@@ -265,6 +288,7 @@ export const builtInRenderers: {
     'collaboration-center': (props, { key }) => (
         <CollaborationCenter {...props} component={key} />
     ),
+    agent: (props) => <Agent {...props} />,
     'unordered-list': Object.assign(
         (
             props: SchemaComponentProps['unordered-list'],
@@ -514,12 +538,13 @@ export function ItemIds({
     children: ReactNode
 }) {
     const parent = useContext(IdScope)
+    const panel = useContext(PanelIdContext)
     const suffix = useId()
     const ids = useMemo(() => {
         const local = new Map(parent)
         function collect(nodes: SchemaComponent[]) {
             for (const node of nodes) {
-                if (node.hidden || components.get(node.type)?.scopesIds)
+                if (node.hidden || getComponent(node.type, panel)?.scopesIds)
                     continue
                 const props = node.props as Partial<
                     Record<(typeof targets)[number], ExtraAttributes>
@@ -534,7 +559,7 @@ export function ItemIds({
         }
         if (schema) collect(schema)
         return local
-    }, [schema, parent, suffix])
+    }, [schema, parent, suffix, panel])
 
     return <IdScope.Provider value={ids}>{children}</IdScope.Provider>
 }
@@ -590,7 +615,7 @@ const separatedLayouts = new WeakMap<
 
 // A registration must survive its last visible sibling leaving a menu, list or
 // disclosure. Keep it in the nearest state scope, outside the layout it opens from.
-function prepareSchema(schema: SchemaComponent[]) {
+function prepareSchema(schema: SchemaComponent[], panel?: string) {
     const inherited = separatedLayouts.get(schema)
     const anchors = inherited ?? new Map<Node, SurfaceAnchor>()
     const registrations: {
@@ -604,8 +629,7 @@ function prepareSchema(schema: SchemaComponent[]) {
         let remaining: SchemaComponent[] | undefined
         for (const [index, node] of nodes.entries()) {
             if (node.hidden) continue
-            const render = components.get(node.type) as
-                ComponentRenderer<unknown> | undefined
+            const render = getComponent(node.type, panel)
             if (render?.isRegistration?.(node.props)) {
                 registrations.push({ node, parents: [...parents], render })
                 remaining ??= nodes.slice()
@@ -636,16 +660,13 @@ function prepareSchema(schema: SchemaComponent[]) {
         const body: SchemaComponent[] = []
         const slots: { name: string; schema: [Node] }[] = []
         if (!component.hidden) {
+            const render = getComponent(component.type, panel)
             for (const child of component.schema ?? []) {
-                if (
-                    child.type !== 'slot' ||
-                    components.get(component.type)?.ownsSlots
-                )
-                    body.push(child)
+                if (child.type !== 'slot' || render?.ownsSlots) body.push(child)
                 else if (!child.hidden && typeof child.props.slot === 'string')
                     slots.push({ name: child.props.slot, schema: [child] })
             }
-            if (components.get(component.type)?.layoutOnly) {
+            if (render?.layoutOnly) {
                 separatedLayouts.set(body, anchors)
                 for (const slot of slots)
                     separatedLayouts.set(slot.schema, anchors)
@@ -687,6 +708,7 @@ export function gridStyle(
 export function useSchemaVisibility() {
     const values = useFieldState()?.shownValues ?? noValues
     const embedded = useContext(EmbeddedSchemaContext)
+    const panel = useContext(PanelIdContext)
 
     return function isVisible(node: SchemaComponent): node is Node {
         if (
@@ -695,8 +717,7 @@ export function useSchemaVisibility() {
         )
             return false
         if (unavailableSubject in node || node.lazyLoaded) return true
-        const render = components.get(node.type) as
-            ComponentRenderer<unknown> | undefined
+        const render = getComponent(node.type, panel)
         if (
             embedded &&
             render?.[visibleWhenEmbedded] &&
@@ -839,6 +860,7 @@ function EmbeddedSchema({ methodsUrl, ...props }: SchemaProps) {
 function PageSchema(props: SchemaProps) {
     const url = useContext(MethodsUrlContext)
     const browser = useContext(BrowserMethodsContext)
+    const panel = useContext(PanelIdContext)
     const form = useContext(FormContext)
     const values = form?.shownValues ?? noValues
     const [anchors] = useState(() => new Map<string, Set<HTMLElement>>())
@@ -1046,7 +1068,10 @@ function PageSchema(props: SchemaProps) {
                     )
                 }
             }
-            if (current.schema && !components.get(current.type)?.ownsSurfaces) {
+            if (
+                current.schema &&
+                !getComponent(current.type, panel)?.ownsSurfaces
+            ) {
                 const children = resolve(current.schema, sequence)
                 if (children !== current.schema)
                     current = { ...current, schema: children }
@@ -1080,6 +1105,7 @@ function refreshAnchor(
     node: SchemaComponent,
     anchors: Map<string, Set<HTMLElement>>,
     values: Record<string, FormValue>,
+    panel?: string,
 ) {
     const keys: string[] = []
     function visit(node: SchemaComponent) {
@@ -1089,7 +1115,7 @@ function refreshAnchor(
         )
             return
         if (node.key && node.pollingInterval) keys.push(node.key)
-        if (!components.get(node.type)?.ownsSurfaces)
+        if (!getComponent(node.type, panel)?.ownsSurfaces)
             node.schema?.forEach(visit)
     }
     visit(node)
@@ -1131,14 +1157,15 @@ function SchemaContent({
     const values = form?.shownValues ?? noValues
     const isVisible = useSchemaVisibility()
     const resolveProps = useSchemaProps()
+    const panel = useContext(PanelIdContext)
     const scope = useContext(OperationScopeContext)
     const anchors = useContext(RefreshAnchorsContext)
     const Root = list ?? 'div'
     const Item = list ? 'li' : 'div'
 
     const { items, registrations } = useMemo(
-        () => prepareSchema(schema),
-        [schema],
+        () => prepareSchema(schema, panel),
+        [schema, panel],
     )
     const actionsOnly =
         !layout?.columns &&
@@ -1155,8 +1182,7 @@ function SchemaContent({
                 loading in component
                     ? (_props, context) =>
                           (component as Node)[loading]!(context)
-                    : (components.get(component.type) as
-                          ComponentRenderer<unknown> | undefined)
+                    : getComponent(component.type, panel)
 
             // The server may send a `type` that nothing registered.
             if (!render) {
@@ -1166,7 +1192,7 @@ function SchemaContent({
             }
 
             // An omitted empty body still needs a visible ancestor from which to start polling.
-            const marker = refreshAnchor(component, anchors, values)
+            const marker = refreshAnchor(component, anchors, values, panel)
 
             if (!isVisible(component) || (list && component.type === 'slot'))
                 return marker && <Fragment key={key}>{marker}</Fragment>

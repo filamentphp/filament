@@ -284,14 +284,19 @@ func (t *tree) displayRows(ctx *Context, ownerIndex int, component DisplayItemCo
 
 // readDisplay scopes a resource record to the attributes the entry reads.
 func readDisplay(here *Context, entry *entry, component Component) error {
-	source, ok := here.subjectInstance().(*displaySubject)
+	source := here.subject.display()
 	reader, reads := component.(displayReader)
-	if !ok || !reads {
+	if source == nil || !reads {
 		return nil
 	}
 	values, err := source.read(here, entry, reader)
 	if err != nil {
 		return err
+	}
+	if here.subject.view != nil {
+		here.where.displayValues = values
+
+		return nil
 	}
 	here.subject = &subjectScope{subjectType: reflect.TypeFor[map[string]any](), instance: &values, parent: here.subject.parent, modelType: source.modelType}
 

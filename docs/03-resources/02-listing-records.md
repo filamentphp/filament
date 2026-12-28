@@ -147,6 +147,18 @@ public function getDefaultActiveTab(): string | int | null
 }
 ```
 
+### Persisting the active tab in the user's session
+
+To remember the user's last selected tab when they return to the List page, set the `$persistsActiveTabInSession` property on the page:
+
+```php
+protected bool $persistsActiveTabInSession = true;
+```
+
+A valid `tab` query parameter takes precedence and becomes the new selection. Otherwise, Filament restores the last selected tab. If there is no saved selection or `getTabs()` no longer returns that tab, Filament uses `getDefaultActiveTab()`.
+
+If you use [tenancy](../users/tenancy), Filament remembers the selected tab separately for each tenant.
+
 ### Excluding the tab query when resolving records
 
 When a user interacts with a table record (e.g., clicking an action button), Filament resolves that record from the database. While a valid tab is active, its query is applied when resolving the record.

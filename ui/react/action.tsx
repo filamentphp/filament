@@ -68,6 +68,9 @@ import { withTooltip } from './tooltip'
 interface ButtonScope {
     inertia?: boolean
     formSubmitter?: RefObject<HTMLElement | null>
+    validationRoot?: RefObject<HTMLElement | null>
+    /** The local operation for a button without a server action. */
+    onPress?: () => void
     edit?: () => ItemEdit
     /** A drag handle invokes its action on drop instead of on click. */
     drop?: Ref<(items: string[]) => void>
@@ -522,6 +525,7 @@ export function Action({
                 if (!action) {
                     if (refresh && !(await refresh.run()))
                         return { result: null, outcome: 'halt' }
+                    scope.onPress?.()
                     return { result: null }
                 }
                 const methodArguments = invocationArguments(
@@ -538,6 +542,7 @@ export function Action({
                                 retryable,
                                 signal: executionSignal,
                                 menuTrigger: group?.trigger(),
+                                validationRoot: scope.validationRoot,
                                 edit: scope.edit?.(),
                                 appendTo,
                                 canStart: () => {
@@ -753,7 +758,12 @@ export function Action({
                 failed: () => failed(false),
                 failure: failureNotice ?? undefined,
                 action:
-                    action || safeUrl || submit || refresh || close
+                    action ||
+                    safeUrl ||
+                    submit ||
+                    refresh ||
+                    close ||
+                    scope.onPress
                         ? (signal, confirmation, submitArguments) =>
                               execute(
                                   signal,

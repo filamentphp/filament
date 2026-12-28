@@ -18,6 +18,10 @@ filament.NewPage("collaboration-center").
 	})
 ```
 
+## Resuming agent conversations
+
+When you enable an [agent](../02-panels/10-agents.md), **Conversations** lists private conversations and shared answers you can still access. Opening a conversation keeps its original page and record, even if you've navigated elsewhere.
+
 ## Finding discussions
 
 **Joined** lists discussions you've posted in or replied to. **Following** lists discussions you follow, even if you haven't posted. Both open the latest message when there is one.
@@ -32,4 +36,4 @@ Run the [discussion migrations](10-discussions.md#adding-a-discussion-to-a-page)
 
 Keep the page route, timeline key and discussion name stable. The center can only link to timelines that open directly from the page URL, so it excludes messages posted in modals and repeater items.
 
-Each time the center loads a tab or page, Filament checks `AuthorizeUsing()` for each discussion location. Only accessible discussions contribute to previews, counts and links.
+Each time the center loads discussions, Filament runs the component's or resource's [participant check](10-discussions.md#sharing-a-participant-check) for each location. Only accessible discussions contribute to previews, counts and links.

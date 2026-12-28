@@ -21,7 +21,9 @@ use crate::actions::Action;
 use crate::expression::state;
 use crate::forms::{Hidden, TextInput};
 use crate::notifications::Notification;
-use crate::panel::auth::{AccountPost, PROFILE, PROMPT, PanelAuth, Profile, email_change};
+use crate::panel::auth::{
+    AccountPost, PROFILE, PROMPT, PanelAuth, Profile, email_change, multi_factor,
+};
 use crate::panel::{Host, continuation, dispatch, method_middleware, validation_redirect};
 use crate::persistence::{ModelPersistence, Operation};
 use crate::props::Prop;
@@ -277,29 +279,38 @@ impl<User: Authenticatable + Model> ProfileColumns<User> {
                     .url(panel.path.clone()),
             )
         };
-        accounts
-            .pages
-            .profile
-            .build_form(PROFILE, back, fields, |mut form| {
-                let original_email = Hidden::new("original_email")
-                    .label(Prop::translated(
-                        "filament-panels::auth/pages/edit-profile.form.original_email.label",
-                    ))
-                    .default(move |context: Context| async move {
-                        let user = context.request().user::<User>().await?.or_abort(401)?;
-                        Ok(Value::String(address.get(&user).clone()))
-                    })
-                    .disabled(true)
-                    .submitted(false);
-                Arc::make_mut(&mut form.schema.components).push(original_email.into());
-                form.subject(Subject::of::<User>().resolve_using(|context| async move {
-                    context.request().user::<User>().await?.or_abort(401)
-                }))
-                .persistence(self.persistence())
-                .submit_action(|action: Action| {
-                    action.key_bindings(["mod+s"]).reset_form_after_submit([])
+        let mut profile = accounts.pages.profile.clone();
+        if profile.content.is_none() && accounts.multi_factor.enabled() {
+            let simple = profile.simple;
+            profile = profile.content(move |header, form| {
+                super::default_content(
+                    simple,
+                    header,
+                    form,
+                    Some(multi_factor::multi_factor_authentication_section::<User>()),
+                )
+            });
+        }
+        profile.build_form(PROFILE, back, fields, |mut form| {
+            let original_email = Hidden::new("original_email")
+                .label(Prop::translated(
+                    "filament-panels::auth/pages/edit-profile.form.original_email.label",
+                ))
+                .default(move |context: Context| async move {
+                    let user = context.request().user::<User>().await?.or_abort(401)?;
+                    Ok(Value::String(address.get(&user).clone()))
                 })
+                .disabled(true)
+                .submitted(false);
+            Arc::make_mut(&mut form.schema.components).push(original_email.into());
+            form.subject(Subject::of::<User>().resolve_using(|context| async move {
+                context.request().user::<User>().await?.or_abort(401)
+            }))
+            .persistence(self.persistence())
+            .submit_action(|action: Action| {
+                action.key_bindings(["mod+s"]).reset_form_after_submit([])
             })
+        })
     }
 
     fn persistence(&self) -> ModelPersistence<User> {
@@ -564,6 +575,12 @@ async fn submit_profile<User: Authenticatable + Model>(
     request.extensions_mut().insert(Arc::clone(&changes));
     let context = Context::for_page(request, Arc::clone(&handler.panel), page).await?;
     match dispatch(page, &context, Host::Page(Some("form"))).await {
+        Ok(Some(mut response)) if handler.accounts.multi_factor.enabled() => {
+            response
+                .headers_mut()
+                .insert("cache-control", "no-store".parse()?);
+            return Ok(response);
+        }
         Ok(Some(response)) => return Ok(response),
         Ok(None) => (),
         Err(error) => {

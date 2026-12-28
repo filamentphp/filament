@@ -22,7 +22,7 @@ use crate::{Attribute, Context};
 
 pub use entry::Entry;
 #[cfg(feature = "database")]
-pub(crate) use entry::{DisplaySubject, ReadDisplay};
+pub(crate) use entry::{DisplaySubject, OptionFilter, ReadDisplay, RelatedProjection};
 pub(crate) use entry::{LazyLoadedState, LoadedState};
 pub use icon_entry::IconEntry;
 pub use key_value_entry::KeyValueEntry;
@@ -355,6 +355,10 @@ fn subject_value<T>(
     path: &str,
     read: impl FnOnce(&Value) -> laravel::Result<T>,
 ) -> laravel::Result<T> {
+    #[cfg(feature = "database")]
+    if let Some(values) = context.view_item_values() {
+        return read(lookup(&values, path));
+    }
     if context.subject_type() == Some(TypeId::of::<Value>())
         && let Some(subject) = context.subject::<Value>()?
     {

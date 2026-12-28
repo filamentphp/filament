@@ -212,7 +212,7 @@ it('checks the current version, permission and query before any hook', function 
         ->readIdentifierUsing(static fn (Project $record): string => $record->status)
         ->authorizeDeleteUsing(static fn (Project $record): bool => $record->status === 'open')
         ->modifyQueryUsing(static fn (Builder $query) => $query->where('status', '!=', 'private'))
-        ->getAction('delete')->before(static fn () => throw new LogicException);
+        ->getAction('delete')->before(static fn (): never => throw new LogicException);
 
     Project::query()->update(['status' => 'closed']);
     expect(static fn () => $delete->run(1, readIdentifier: 'open'))->toThrow(StaleRecord::class)
@@ -270,7 +270,7 @@ it('treats a model veto as failure', function (): void {
 });
 
 it('does not claim a rollback when a listener fails after commit', function (): void {
-    $delete = $this->projects->getAction('delete')->after(static fn () => DB::afterCommit(static fn () => throw new ActionFailed));
+    $delete = $this->projects->getAction('delete')->after(static fn () => DB::afterCommit(static fn (): never => throw new ActionFailed));
     expect(static fn () => $delete->run(1))->toThrow(function (ActionInterrupted $exception): void {
         expect($exception->outcome)->toBe('unknown');
     })->and(Project::count())->toBe(0);

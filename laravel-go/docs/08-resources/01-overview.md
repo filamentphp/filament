@@ -62,6 +62,40 @@ To add a navigation item and display the resource's table, [register a list page
 
 Signed-in users with access to the panel and resource can [embed the default table](../schemas/embedding) even without a list page or API. To opt out, call `Embeddable(false)` on the table.
 
+## Configuring error notifications
+
+Use the [page error notification methods](../panels/overview#configuring-a-pages-error-notifications) on a resource to override the panel's defaults for its pages. A page may still override `ErrorNotifications()` or the notification for an individual status code:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+
+	"app/models"
+)
+
+filament.NewResource[models.Project]().
+	ErrorNotifications(true).
+	RegisterErrorNotificationFor(404, "Project not found", "").
+	HiddenErrorNotification(403)
+```
+
+## Protecting editors against conflicts
+
+Use `ProtectAgainstConflicts(true)` to check for [concurrent edits](../forms/persistence#resolving-concurrent-edits) by default on the resource's pages, including in modals. This applies to forms editing existing records with `ModelPersistence` and [manual editors](../forms/subjects#protecting-manual-edits) with a subject resolver, a subject key and both fill and submit callbacks:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+
+	"app/models"
+)
+
+filament.NewResource[models.Project]().
+	ProtectAgainstConflicts(true)
+```
+
+Direct submissions don't inherit protection. An explicit `ProtectAgainstConflicts(false)` or `ProtectAgainstConflicts(true)` on a form overrides the resource.
+
 ## Authorizing resource access
 
 Direct calls to a resource don't run panel middleware or check [`CanAccessPanel()`](../panels/authentication). Check the caller's access before reading records outside the panel.
@@ -406,7 +440,7 @@ By default, you receive all readable attributes. Use `projects.Find(ctx, 42, "na
 
 ## Listing records
 
-`projects.Paginate(ctx)` returns the first page without any list configuration. Pass `ListOptions` to select a named list, apply filters or change the order and page size:
+`projects.Paginate(ctx)` returns the first page without any list configuration. Pass `ListOptions` to select a named list, apply filters and searches or change the order and page size:
 
 ```go
 import (
@@ -426,11 +460,13 @@ func ActiveProjects(ctx context.Context, projects filament.ResourceReader) (*fil
 }
 ```
 
+To apply the [searches configured on the list](api#choosing-which-attributes-to-search), set `Search` and `ColumnSearches`, for example `filament.ListOptions{Search: new("London"), ColumnSearches: map[string]string{"number": "123"}}`.
+
 Use `page.Items()` for the records. `page.Total()` returns `(total, true)` for counted pagination and `(0, false)` otherwise. `page.CurrentPage()` returns `(number, true)` for counted and simple pagination, and `(0, false)` for cursor pagination.
 
-With simple pagination, use `page.HasMorePages()` instead of `page.Total()`. With cursor pagination, if `cursor := page.NextCursor()` or `page.PreviousCursor()` is non-nil, set `options.Cursor = *cursor` instead of `Page`, keeping the same list, filters, sort and page size. A `nil` cursor means there's no page in that direction.
+With simple pagination, use `page.HasMorePages()` instead of `page.Total()`. With cursor pagination, if `cursor := page.NextCursor()` or `page.PreviousCursor()` is non-nil, set `options.Cursor = *cursor` instead of `Page`, keeping the same list, filters, general and individual searches, sort and page size. A `nil` cursor means there's no page in that direction.
 
-Use `errors.AsType[filament.InvalidSelection](err)` to identify an invalid `page`, `perPage`, `cursor`, `sort`, `direction` or `filters.{name}` separately from a configuration or callback error.
+Use `errors.AsType[filament.InvalidSelection](err)` to identify an invalid `page`, `perPage`, `cursor`, `sort`, `direction`, `filters.{name}`, `search` or `columnSearches.{name}` separately from a configuration or callback error.
 
 ## Reading records outside a request
 

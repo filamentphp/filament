@@ -3,8 +3,10 @@
 
 mod actions;
 mod assertions;
+mod choice;
 mod form;
 mod schema;
+mod table;
 mod transport;
 
 use std::collections::HashSet;
@@ -17,10 +19,11 @@ use serde_json::{Map, Value, json};
 use url::Url;
 
 pub use actions::{ActionPath, SchemaComponent, TestAction};
-use actions::{ActionResult, Mounted};
+use actions::{ActionResult, Mounted, SubmissionKey};
 pub use assertions::TestNotification;
 use form::Form;
 use schema::{Component, components};
+pub use table::IntoColumnSearches;
 use transport::Mode;
 
 /// Makes all of a page's requests as `user`, including live updates and submissions.
@@ -43,7 +46,7 @@ pub async fn page<C: MakesHttpRequests>(client: &C, url: impl AsRef<str>) -> Tes
     TestPage::open(client, url, client.get(url)).await
 }
 
-/// A page visit and the current rendered state of its forms and action dialogs.
+/// A page visit and the current rendered state of its forms, tables and action dialogs.
 ///
 /// # Panics
 /// Assertions panic on a mismatch. Interactions panic if the target is ambiguous,
@@ -55,10 +58,10 @@ pub struct TestPage<'a, C> {
     client: &'a C,
     url: String,
     methods_url: String,
-    translations: Value,
+    localization: Value,
     scope: Scope,
     mounted: Vec<Mounted>,
-    blocked: HashSet<Vec<String>>,
+    blocked: HashSet<Vec<SubmissionKey>>,
     action: ActionResult,
     failed_status: Option<u16>,
 }
@@ -68,6 +71,7 @@ struct Scope {
     schema: Vec<Value>,
     forms: Vec<Form>,
     selected: Option<usize>,
+    table_key: Option<String>,
 }
 
 impl Scope {
@@ -80,6 +84,7 @@ impl Scope {
             schema,
             forms,
             selected: None,
+            table_key: None,
         }
     }
 
@@ -104,13 +109,10 @@ impl<'a, C: MakesHttpRequests> TestPage<'a, C> {
         let response = request.await;
         let mut schema = Vec::new();
         let mut methods_url = String::new();
-        let mut translations = Value::Null;
+        let mut localization = Value::Null;
         if response.status() == 200 {
             let inertia = response.assert_inertia();
-            translations = inertia
-                .prop("localization.translations")
-                .cloned()
-                .unwrap_or_default();
+            localization = inertia.prop("localization").cloned().unwrap_or_default();
             let page = inertia.prop("page").expect("Filament page");
             page["methodsUrl"]
                 .as_str()
@@ -133,7 +135,7 @@ impl<'a, C: MakesHttpRequests> TestPage<'a, C> {
             client,
             url: url.to_owned(),
             methods_url,
-            translations,
+            localization,
             scope: Scope::new(schema),
             mounted: Vec::new(),
             blocked: HashSet::new(),
@@ -529,7 +531,7 @@ impl<'a, C: MakesHttpRequests> TestPage<'a, C> {
         let form = self.scope.forms[index].key.clone();
         self.send(
             self.mounted.len(),
-            Some(&form),
+            (Some(&form), None),
             component.unwrap_or(&form),
             method,
             arguments,

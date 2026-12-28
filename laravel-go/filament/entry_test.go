@@ -7,6 +7,7 @@ import (
 	"math"
 	"net/http"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/filamentphp/filament-laravel-go"
@@ -14,8 +15,12 @@ import (
 	"github.com/filamentphp/filament-laravel-go/forms"
 	"github.com/filamentphp/filament-laravel-go/infolists"
 	"github.com/filamentphp/filament-laravel-go/schemas"
+	laravel "go.laravel.com"
+	"go.laravel.com/config"
 	"go.laravel.com/db"
+	"go.laravel.com/laraveltest"
 	"go.laravel.com/model"
+	"go.laravel.com/routing"
 	"go.laravel.com/web"
 )
 
@@ -1161,6 +1166,70 @@ func TestEntriesReadEachRelatedItemAndItsImmediateOwnerInsteadOfFormValues(t *te
 		AssertJSONPath("schema.1.schema.1.schema.3.props.state", "First").
 		AssertJSONPath("schema.1.schema.2.schema.1.props.state", nil).
 		AssertJSONPath("schema.1.schema.2.schema.3.props.state", nil)
+}
+
+func TestTextEntriesLocalizeOnlyNamesInGoLayoutsResolvedByCallbacks(t *testing.T) {
+	published := time.Date(2026, time.March, 2, 18, 4, 5, 123000000, time.UTC)
+	page := filament.NewPage("edit").Content([]filament.Component{
+		infolists.NewTextEntry("at").State(published).DateTime().
+			DateTimeFormat(func(ctx *filament.Context) (string, error) {
+				if ctx.EntryState() != published {
+					return "", errors.New("layout did not receive the original time")
+				}
+
+				return "Janpm / Month: March / Mon 2 January 2006 15:04:05.000 MST -07:00", nil
+			}).
+			Timezone(func(*filament.Context) (string, error) { return "America/New_York", nil }).
+			DateTooltip().DateTooltipFormat(func(*filament.Context) (string, error) { return "Monday 2 Jan", nil }),
+		infolists.NewTextEntry("soon").State(published.Add(time.Hour)).Since(),
+	})
+	client := newClient(t, filament.NewPanel("admin").Middleware(web.MiddlewareFunc(requestLocale)).Pages(page)).TravelTo(published)
+
+	for _, locale := range []string{"ar-EG", "ar-EG-u-ca-islamic"} {
+		client.WithHeader("X-Locale", locale).Get(editPage).AssertOK().
+			AssertProp("page.schema.0.props.items.0.text", "Janم / Month: March / الاثنين 2 مارس 2026 13:04:05.123 EST -05:00").
+			AssertProp("page.schema.0.props.tooltip", "الاثنين 2 مارس").
+			AssertProp("page.schema.1.props.items.0.text", "خلال ساعة واحدة")
+	}
+	client.WithHeader("X-Locale", "zz-ZZ").Get(editPage).AssertOK().
+		AssertProp("page.schema.0.props.tooltip", "Monday 2 Mar").
+		AssertProp("page.schema.1.props.items.0.text", "1 hour from now")
+}
+
+func TestTextEntriesLocalizeBothGoDayPeriodTokensForEachItem(t *testing.T) {
+	page := filament.NewPage("edit").Content([]filament.Component{
+		infolists.NewTextEntry("at").State([]string{"2026-03-02 08:30:00", "2026-03-02 20:30:00"}).
+			Time().TimeFormat("3:04 PM").TimeTooltip().TimeTooltipFormat("pm 03:04"),
+	})
+	client := newClient(t, filament.NewPanel("admin").Middleware(web.MiddlewareFunc(requestLocale)).Pages(page))
+	client.WithHeader("X-Locale", "ar").Get(editPage).AssertOK().
+		AssertProp("page.schema.0.props.items.0.text", "8:30 ص").
+		AssertProp("page.schema.0.props.items.0.tooltip", "ص 08:30").
+		AssertProp("page.schema.0.props.items.1.text", "8:30 م").
+		AssertProp("page.schema.0.props.items.1.tooltip", "م 08:30")
+}
+
+func TestTextEntriesUseRegionalDatesAndPluralFormsWithoutAPanel(t *testing.T) {
+	now := time.Date(2026, time.March, 2, 18, 0, 0, 0, time.UTC)
+	client := laraveltest.New(t, laravel.Options{
+		Register: filament.RegisterTranslations,
+		Translations: fstest.MapFS{"ru.json": {Data: []byte(`{
+			"filament::dates.standalone_short_months.3": "март",
+			"filament::dates.short_months.3": "мар."
+		}`)}},
+		Routes: laravel.Routes{Web: func(route *routing.Router, _ *config.Config) {
+			filament.NewSchema(
+				infolists.NewTextEntry("at").State(now.AddDate(0, 0, -2)).Since().DateTooltip().DateTooltipFormat("2 January PM"),
+				infolists.NewTextEntry("month").State(now).Date().DateFormat("2006-01-02 | Jan 2006 | 02 Jan"),
+			).Name("dates").Register(route.Middleware(web.MiddlewareFunc(requestLocale)))
+		}},
+	}, laraveltest.Env(map[string]string{"DATABASE_URL": ""})).TravelTo(now)
+
+	client.WithHeader("X-Locale", "ar-EG").GetJSON("/_schemas/dates").AssertOK().
+		AssertJSONPath("schema.0.props.tooltip", "28 فبراير م").
+		AssertJSONPath("schema.0.props.items.0.text", "قبل يومين")
+	client.WithHeader("X-Locale", "ru").GetJSON("/_schemas/dates").AssertOK().
+		AssertJSONPath("schema.1.props.items.0.text", "2026-03-02 | март 2026 | 02 мар.")
 }
 
 func TestTextEntriesFormatNativeTimesTimestampsAndRelativeDatesOnTheServer(t *testing.T) {

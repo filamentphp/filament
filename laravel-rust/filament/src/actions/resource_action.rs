@@ -7,6 +7,7 @@ use laravel::model::Model;
 
 use super::approval::ApprovalBinding;
 use super::handle::RecordBinding;
+use super::view_action::ViewForm;
 use super::{Action, HandlerKind, ResourceAbility};
 use crate::context::ActionStop;
 use crate::forms::BoxFuture;
@@ -23,8 +24,11 @@ pub(super) struct Prebuilt {
     authorized: Prop<Access>,
     subject: Option<Subject>,
     refresh_subject: bool,
+    pub(super) view: Option<ViewForm>,
+    pub(super) form_subject: Option<Subject>,
     pub(super) modal: Option<Modal>,
     pub(super) heading: Option<Prop<String>>,
+    pub(super) primary_submit_for_gray_trigger: bool,
     pub(super) redirect: Option<Prop<Option<String>>>,
     failure: &'static str,
 }
@@ -51,9 +55,9 @@ impl Prebuilt {
     async fn resolve_subject<M: Model, A: Authenticatable>(
         owner: &Resource<M, A>,
         context: &Context,
-        editing: bool,
+        refresh_subject: bool,
     ) -> laravel::Result<Option<M>> {
-        let key = if editing && context.subject_type().is_some() {
+        let key = if refresh_subject && context.subject_type().is_some() {
             if context.subject_type() != Some(TypeId::of::<M>()) {
                 return Ok(None);
             }
@@ -86,21 +90,28 @@ impl Prebuilt {
     pub(super) fn bind<M: Model, A: Authenticatable>(
         definition: &Arc<Action>,
         resource: &Resource<M, A>,
-        method: Method,
+        method: impl Into<Option<Method>>,
         policy: Policy<M, A>,
         failure: &'static str,
     ) -> laravel::Result<(Action, Self)> {
         resource.actions.require(definition)?;
         let resolve = Self::resolver(definition, resource);
-        let mut action = definition.bind(method, |_| true);
+        let method = method.into();
         let locked = definition.requires_record_lock;
-        let editing = matches!(
-            definition.handler_kind,
-            Some(
-                HandlerKind::BuiltIn(_, ResourceAbility::Edit)
-                    | HandlerKind::Using(ResourceAbility::Edit)
-            )
-        );
+        let existing = locked || method.is_none();
+        let refresh_subject = method.is_none()
+            || definition.is_edit()
+            || matches!(
+                definition.handler_kind,
+                Some(
+                    HandlerKind::BuiltIn(_, ResourceAbility::Relationship)
+                        | HandlerKind::Using(ResourceAbility::Relationship)
+                )
+            );
+        let mut action = match method {
+            Some(method) => definition.bind(method, |_| true),
+            None => definition.registered_placement(),
+        };
         // The lock binding runs the approved write, so only a locked action can require approval.
         if let Some(required) = definition.approval::<A, M>()? {
             if !locked {
@@ -111,21 +122,17 @@ impl Prebuilt {
             let binding = ApprovalBinding::new(Arc::clone(definition), resolve.clone(), required);
             action = action.with_approvals(binding);
         }
-        let mut subject = None;
-        if locked {
+        let subject = existing.then(|| {
             let source = resolve.clone();
-            subject =
-                Some(
-                    Subject::of::<M>()
-                        .for_resource(&resource.identity)
-                        .optional_resolve_using(move |context| {
-                            let owner = source(&context);
-                            async move {
-                                Self::resolve_subject(owner?.as_ref(), &context, editing).await
-                            }
-                        }),
-                );
-        }
+            Subject::of::<M>()
+                .for_resource(&resource.identity)
+                .optional_resolve_using(move |context| {
+                    let owner = source(&context);
+                    async move {
+                        Self::resolve_subject(owner?.as_ref(), &context, refresh_subject).await
+                    }
+                })
+        });
         let source = resolve.clone();
         let authorized = Prop::from(move |context: Context| {
             let owner = source(&context);
@@ -138,14 +145,14 @@ impl Prebuilt {
                 if !access.allowed() {
                     return Ok(access);
                 }
-                let record = if locked {
+                let record = if existing {
                     if context.subject_type() != Some(TypeId::of::<M>()) {
                         return Ok(Access::deny_with_status(404));
                     }
                     let Some(record) = context.subject::<M>()? else {
                         // Let a repeated submit reach the missing-record outcome, never the handler.
                         return Ok(Access::from(
-                            !editing
+                            !refresh_subject
                                 && context.request().method() == "POST"
                                 && page_key(&owner, &context).is_some(),
                         ));
@@ -167,9 +174,12 @@ impl Prebuilt {
             resource: Arc::clone(&resource.identity),
             authorized,
             subject,
-            refresh_subject: editing,
+            refresh_subject,
+            view: None,
+            form_subject: None,
             modal: None,
             heading: None,
+            primary_submit_for_gray_trigger: false,
             redirect: None,
             failure,
         };

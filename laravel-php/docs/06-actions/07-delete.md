@@ -34,6 +34,102 @@ Use `requiresConfirmation(false)` to skip confirmation.
 
 <DynamicSetting language="php" methods="requiresConfirmation()" expressions="browser" />
 
+## Handling soft deletes
+
+On a resource that [opens deleted records](../resources/overview#opening-deleted-records), register `RestoreAction` and `ForceDeleteAction` alongside `DeleteAction`. **Force delete permanently removes the record.**
+
+```php
+use App\Filament\Resources\Projects\ProjectResource;
+use App\Models\Project;
+use App\Models\User;
+use Filament\Actions\DeleteAction;
+use Filament\Actions\ForceDeleteAction;
+use Filament\Actions\RestoreAction;
+use Filament\Resources\Filters\TrashedFilter;
+use Filament\Resources\Pages\ListRecords;
+use Filament\Resources\Pages\Page;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Table;
+
+$projects = ProjectResource::make()
+    ->actions([
+        DeleteAction::make(),
+        RestoreAction::make(),
+        ForceDeleteAction::make(),
+    ]);
+
+$projects->table(Table::make()
+    ->columns([TextColumn::make('name')])
+    ->filters(static fn (User $user): array => $user->can('viewDeleted', Project::class)
+        ? [TrashedFilter::make()]
+        : [])
+    ->recordActions([
+        $projects->getAction('delete'),
+        $projects->getAction('restore'),
+        $projects->getAction('forceDelete'),
+    ]));
+
+$projects->pages([
+    'index' => ListRecords::route('/'),
+    'view' => Page::route('/{record}')
+        ->headerActions([
+            $projects->getAction('delete'),
+            $projects->getAction('restore'),
+            $projects->getAction('forceDelete'),
+        ]),
+]);
+```
+
+Active records show Delete. Use the [trashed filter](../tables/filters#filtering-soft-deletable-records) to show deleted records with Restore and Force delete, subject to [separate permissions](../resources/overview#checking-restore-and-force-delete-access). Each action asks for confirmation and checks the record and policy again before writing.
+
+Restoring refreshes the current record page. You may customize `successRedirectUrl()`, `successNotificationTitle()`, `using()`, `before()` and `after()` as for `DeleteAction`.
+
+To restore or permanently delete one record without a confirmation dialog, call `$projects->getAction('restore')->run($id)` or `$projects->getAction('forceDelete')->run($id)`. Neither action supports `runBulk()`.
+
+### Rejecting edits and approvals from before restoration
+
+Give the model a generation that changes on every restoration and stays the same on ordinary edits. For example, add an integer `generation` column that defaults to `0` and increment it in the model's `restoring` event:
+
+```php
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\SoftDeletes;
+
+/** @property int $generation */
+class Project extends Model
+{
+    use SoftDeletes;
+
+    protected static function booted(): void
+    {
+        static::restoring(static function (Project $project): void {
+            $project->generation++;
+        });
+    }
+}
+```
+
+Restore individual models so the event runs. If you restore records with a mass update, change their generation in the same update.
+
+Set `generationUsing()` on the same resource that registers the actions:
+
+```php
+use App\Filament\Resources\Projects\ProjectResource;
+use App\Models\Project;
+
+ProjectResource::make()
+    ->generationUsing(static fn (Project $record): int => $record->getAttribute('generation'));
+```
+
+<DynamicSetting language="php" methods="generationUsing()" expressions="none" />
+
+Users who opened an edit action before deletion must reload the restored record, even when all the fields match. Earlier proposals, approvals and recovery requests no longer apply.
+
+The generation also forms part of the resource's read identifier. Keep `readIdentifierUsing()` if you also need to detect ordinary updates.
+
+For a standalone form, use `protectAgainstConflicts()` on the form and [generationUsing() on its model persistence](../forms/persistence).
+
+Restoring a record doesn't restart background work. Pass the generation to [queued jobs](overview#reporting-the-result-from-a-job) and check it against the current record along with the requester's permissions before doing any work.
+
 ## Redirecting after deletion
 
 When you delete the current page's record, Filament redirects to the resource's list page or, if it has none, the panel home. Use `successRedirectUrl()` to choose a different destination:

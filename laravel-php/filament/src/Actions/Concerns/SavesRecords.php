@@ -129,7 +129,7 @@ trait SavesRecords
             throw new LogicException('Use `using()` to customize how the action saves the record.');
         }
 
-        $schema = $this->actionSchema ?? $this->resource()->getForm();
+        $schema = $this->getActionSchema() ?? $this->resource()->getForm();
 
         if (! $schema instanceof Schema) {
             throw new LogicException('The action needs a fixed schema. Put dynamic fields inside a section.');
@@ -160,7 +160,7 @@ trait SavesRecords
         $action->formReceipt = $receipt;
         $arguments = $context->getArguments();
         $another = $this->prepareRepeat($context);
-        $action->submission = app(SaveRecord::class, compact('source', 'tree', 'submitted'));
+        $action->submission = app(SaveRecord::class, ['source' => $source, 'tree' => $tree, 'submitted' => $submitted]);
 
         try {
             $result = $action->execute($context, $arguments, $context->state->all());
@@ -239,7 +239,7 @@ trait SavesRecords
         }
 
         $form = $this->makeForm('form')->submitActionUsing(function (Context $context, FormState $source, Tree $tree, array $submitted) use ($parameters, &$started): Model {
-            return $this->saveRecord($context, app(SaveRecord::class, compact('source', 'tree', 'submitted')), [...$parameters, 'data' => $context->state->all()], $started);
+            return $this->saveRecord($context, app(SaveRecord::class, ['source' => $source, 'tree' => $tree, 'submitted' => $submitted]), [...$parameters, 'data' => $context->state->all()], $started);
         });
 
         if ($this->checkedRecord !== null) {

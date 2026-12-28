@@ -293,12 +293,7 @@ func (a *Action) checkAPI() error {
 	return nil
 }
 
-func actionInput[T, Input any](ctx context.Context, record *T, action *Action, raw map[string]any) (Input, error) {
-	api := action.api
-	if api.inputUsing != nil {
-		return api.inputUsing.(func(context.Context, *T, map[string]any) (Input, error))(ctx, record, raw)
-	}
-	var input Input
+func (api *ActionAPI) mapInput(ctx context.Context, raw map[string]any) (map[string]any, error) {
 	mapped := map[string]any{}
 	for name, value := range raw {
 		field, ok := api.input[name]
@@ -307,9 +302,23 @@ func actionInput[T, Input any](ctx context.Context, record *T, action *Action, r
 			// An unexpected public name may coincide with a private field name.
 			invalid.Add("", localization.Get(ctx, "filament-actions::action.validation.unexpected_input"))
 
-			return input, &web.InputError{Fields: invalid}
+			return nil, &web.InputError{Fields: invalid}
 		}
 		mapped[field] = value
+	}
+
+	return mapped, nil
+}
+
+func actionInput[T, Input any](ctx context.Context, record *T, action *Action, raw map[string]any) (Input, error) {
+	api := action.api
+	if api.inputUsing != nil {
+		return api.inputUsing.(func(context.Context, *T, map[string]any) (Input, error))(ctx, record, raw)
+	}
+	var input Input
+	mapped, err := api.mapInput(ctx, raw)
+	if err != nil {
+		return input, err
 	}
 	if action.actionSchema == nil {
 		return input, nil
@@ -322,7 +331,7 @@ func actionInput[T, Input any](ctx context.Context, record *T, action *Action, r
 			input = values
 			return nil
 		})
-	err := form.submitOnce(ctx, "input", mapped)
+	err = form.submitOnce(ctx, "input", mapped)
 
 	return input, err
 }

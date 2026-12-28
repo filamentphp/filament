@@ -36,7 +36,7 @@ This example allows every caller to read every project in the model's query. Wit
 
 If you [define record attributes](attributes#using-attributes-on-a-resource) in a cloneable enum, import `laravel::Enum` and call `.attributes(ProjectAttribute::VARIANTS)` to use every variant in declaration order.
 
-The resource uses each variant's [view decision](attributes#restricting-access-to-an-attribute) and `sortable()` setting. The API also uses `searchable()` for [list searches](api#searching-and-sorting-by-attribute), and `description()` and fixed options in [OpenAPI](api#describing-an-attribute).
+The resource uses each variant's [view decision](attributes#restricting-access-to-an-attribute), `sortable()` setting and `searchable()` setting for [list searches](api#searching-and-sorting-by-attribute). The API also uses `description()` and fixed options in [OpenAPI](api#describing-an-attribute).
 
 ## Inferring attributes from a table
 
@@ -87,6 +87,36 @@ If you use [panel authentication](../panels/authentication) with `login::<User>(
 For a [tenant panel](../panels/tenancy#scoping-resource-reads), use `Panel<User, Organization>`. By default, its registered resources require a verified tenant request for lookups, lists and [record actions](../actions/overview#sharing-an-action-across-interfaces).
 
 Register the same `Arc` you pass to `for_subject()` on the tenant panel. Use a separate resource instance for a panel without tenancy unless the resource uses `scope_to_tenant(false)`.
+
+## Configuring error notifications
+
+Use the [page error notification methods](../panels/overview#configuring-a-pages-error-notifications) on a resource to override the panel's defaults for its pages. A page may still override `error_notifications()` or the notification for an individual status code:
+
+```rust
+use filament::resources::Resource;
+
+use crate::models::{Project, User};
+
+Resource::<_, User>::new(Project::query)
+    .error_notifications(true)
+    .register_error_notification_for(404, "Project not found", "")
+    .hidden_error_notification(403)
+```
+
+## Protecting editors against conflicts
+
+Use `protect_against_conflicts(true)` to check for [concurrent edits](../forms/persistence#resolving-concurrent-edits) by default on the resource's pages, including in modals. This applies to forms editing existing records with `ModelPersistence` and [manual editors](../forms/subjects#protecting-manual-edits) with a subject resolver, a subject key and both fill and submit callbacks:
+
+```rust
+use filament::resources::Resource;
+
+use crate::models::{Project, User};
+
+Resource::<_, User>::new(Project::query)
+    .protect_against_conflicts(true)
+```
+
+Direct submissions don't inherit protection. An explicit `protect_against_conflicts(false)` or `protect_against_conflicts(true)` on a form overrides the resource.
 
 ## Authorizing resource access
 
@@ -241,7 +271,7 @@ fn project_list<A>() -> RecordList<A> {
 }
 ```
 
-The callback receives the caller, the filtered query and the direction. Only change the ordering and offer the sort only to callers who may infer the values it uses.
+The callback receives the caller, the query after searches and filters, and the direction. Only change the ordering and offer the sort only to callers who may infer the values it uses.
 
 Cursor pagination supports a single database column plus the primary key. It excludes named sorts, custom queries and multi-column sorts and rejects them as defaults.
 
@@ -358,7 +388,9 @@ async fn read_projects(
 
 `paginate()` returns a `RecordPage` starting at the beginning of the list. Use `page.items()` for the records and `page.has_more_pages()` to check for a next page. Only counted pages return `Some(total)` from `page.total()`.
 
-With cursor pagination, `page.current_page()` returns `None`. Pass a value from `page.next_cursor()` or `page.previous_cursor()` to `projects.paginate(&user).cursor(cursor).await?` with the same list, filters, sort and page size. Omit `cursor()` to start again.
+With cursor pagination, `page.current_page()` returns `None`. Pass a value from `page.next_cursor()` or `page.previous_cursor()` to `projects.paginate(&user).cursor(cursor).await?` with the same list, global and individual searches, filters, sort and page size. Omit `cursor()` to start again.
+
+To apply the [searches configured on the list](api#choosing-which-attributes-to-search), use `search()` and `column_search()`, for example `orders.paginate(&user).search("London").column_search("number", "123").await?`. `column_search()` also accepts a model column.
 
 On a read/write split, `paginate()` uses the model connection's read routing. To read from the writer for both operations, use Laravel's `use_write_connection_when_reading(true)` on the connection for that scope. A builder's `use_write_connection()` doesn't carry over to pagination.
 

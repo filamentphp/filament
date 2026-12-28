@@ -441,11 +441,12 @@ func (a *Action) RequiresApproval(approval *Approval) *Action {
 // approvalInputLabel returns the label of the action form's field named name
 // at the top level of its input, if it has one.
 func (a *Action) approvalInputLabel(ctx *Context, name string) (string, bool, error) {
-	if a.actionSchema == nil || a.actionSchema.dynamic() {
+	schema := a.getActionSchema()
+	if schema == nil || schema.dynamic() {
 		return "", false, nil
 	}
 
-	return findApprovalInputLabel(ctx, a.actionSchema.value, name)
+	return findApprovalInputLabel(ctx, schema.value, name)
 }
 
 func findApprovalInputLabel(ctx *Context, schema *Schema, name string) (string, bool, error) {

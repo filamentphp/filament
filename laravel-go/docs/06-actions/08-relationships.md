@@ -1,0 +1,241 @@
+---
+title: Relationship actions
+---
+
+## Attaching and detaching records
+
+Use `actions.NewAttachAction()` and `actions.NewDetachAction()` to add and remove existing records on a `belongs_to_many` relationship. Register the actions on the parent resource and add them to a record page:
+
+```go
+import (
+	"app/models"
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"go.laravel.com/auth"
+)
+
+type Project struct {
+	ID      int64
+	OwnerID int64
+	Members []models.User `model:"belongs_to_many"`
+}
+
+var attach = actions.NewAttachAction().
+	Relationship[Project, models.User]("Members", "name").
+	AuthorizeOptionUsing(func(ctx *filament.Context, user *models.User) error {
+		return auth.Allow(auth.User[models.User](ctx).IsAdmin && user.HasVerifiedEmail())
+	})
+
+func Projects() (*filament.Resource[Project], error) {
+	projects := filament.NewResource[Project]().
+		Actions(
+			attach,
+			actions.NewDetachAction().
+				Relationship[Project, models.User]("Members", "name").
+				AuthorizeOptionUsing(func(ctx *filament.Context, user *models.User) error {
+					project, err := ctx.Subject[Project]()
+					if err != nil {
+						return err
+					}
+					return auth.Allow(auth.User[models.User](ctx).IsAdmin && user.ID != project.OwnerID)
+				}),
+		)
+
+	attachButton, err := actions.Lookup(projects, "attach")
+	if err != nil {
+		return nil, err
+	}
+	detachButton, err := actions.Lookup(projects, "detach")
+	if err != nil {
+		return nil, err
+	}
+
+	return projects.Pages(map[string]*filament.Page{
+		"view": filament.NewResourcePage("/{record}").
+			HeaderActions(attachButton, detachButton),
+	}), nil
+}
+```
+
+`Relationship()` takes the relationship field name and the column to show in the searchable select. Use `ctx.Subject[Project]()` to access the parent.
+
+Filament uses the relationship name to build the modal heading. To translate the name or use a different label, [customize the modal](modals#customizing-a-modal) with `Heading()`.
+
+The user must be able to view the parent project. Viewing a user doesn't grant permission to attach or detach them. Set `AuthorizeOptionUsing()` separately on each action.
+
+Filament checks each option before showing it and checks every selected record again when the action runs, including [shared actions](overview#sharing-an-action-across-interfaces) called outside the panel.
+
+If a change would remove the current tenant's ownership of the parent or a selected record, Filament rolls it back.
+
+Detaching removes only the link. It doesn't require permission to delete the user. If the user no longer belongs to the project, the action reports that the record is no longer related.
+
+## Associating and dissociating records
+
+Use `actions.NewAssociateAction()` and `actions.NewDissociateAction()` for a `has_many` relationship. Associating sets the foreign key on the related record. Dissociating sets it to `NULL`, so the column must be nullable:
+
+```go
+import (
+	"app/models"
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"go.laravel.com/auth"
+)
+
+type Project struct {
+	ID    int64
+	Tasks []Task `model:"has_many"`
+}
+
+type Task struct {
+	ID        int64
+	ProjectID *int64
+	Title     string
+}
+
+filament.NewResource[Project]().
+	Actions(
+		actions.NewAssociateAction().
+			Relationship[Project, Task]("Tasks", "title").
+			AuthorizeOptionUsing(func(ctx *filament.Context, task *Task) error {
+				return auth.Allow(auth.User[models.User](ctx).IsAdmin && task.ProjectID == nil)
+			}),
+		actions.NewDissociateAction().
+			Relationship[Project, Task]("Tasks", "title").
+			AuthorizeOptionUsing(func(ctx *filament.Context, task *Task) error {
+				return auth.Allow(auth.User[models.User](ctx).IsAdmin)
+			}),
+	)
+```
+
+A task may already belong to another project. Check whether the user may move it in `AuthorizeOptionUsing()`.
+
+## Selecting multiple records
+
+Use `Multiple(true)` to attach or associate several records at once. If any selection is invalid or a write fails, Filament rolls back the whole batch:
+
+```go
+import (
+	"app/models"
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"go.laravel.com/auth"
+)
+
+func canAttach(ctx *filament.Context, user *models.User) error {
+	return auth.Allow(auth.User[models.User](ctx).IsAdmin && user.HasVerifiedEmail())
+}
+
+actions.NewAttachAction().
+	Relationship[models.Project, models.User]("Members", "name").
+	AuthorizeOptionUsing(canAttach).
+	Multiple(true)
+```
+
+<DynamicSetting language="go" methods="Multiple()" expressions="none" />
+
+## Preloading the record select
+
+By default, the select loads results when the user searches. Call `PreloadRecordSelect(true)` on an attach or associate action to load the first page when the select opens.
+
+<DynamicSetting language="go" methods="PreloadRecordSelect()" expressions="none" />
+
+## Scoping the options
+
+When attaching, Filament checks the relationship scope with `NULL` join columns because the link doesn't exist yet. A scope that requires a specific join value excludes those options. If the new row's defaults don't satisfy the scope, Filament rolls back the attachment.
+
+Use `RecordSelectOptionsQuery()` to restrict the records available to attach or associate. The `search` argument is `nil` when resolving selected labels and checking a submission:
+
+```go
+import (
+	"app/models"
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"go.laravel.com/auth"
+	"go.laravel.com/model"
+)
+
+actions.NewAttachAction().
+	Relationship[models.Project, models.User]("Members", "name").
+	AuthorizeOptionUsing(func(ctx *filament.Context, user *models.User) error {
+		return auth.Allow(auth.User[models.User](ctx).IsAdmin)
+	}).
+	RecordSelectOptionsQuery(func(ctx *filament.Context, query *model.Builder[models.User], search *string) *model.Builder[models.User] {
+		return query.WhereNotNull("email_verified_at")
+	}).
+	PreloadRecordSelect(true)
+```
+
+## Searching multiple columns
+
+By default, Filament searches the title column and ignores case. Use `RecordSelectSearchColumns()` to search other columns, and `ForceSearchCaseInsensitive(false)` to follow your database's `LIKE` behavior:
+
+```go
+import (
+	"app/models"
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"go.laravel.com/auth"
+)
+
+actions.NewAttachAction().
+	Relationship[models.Project, models.User]("Members", "name").
+	AuthorizeOptionUsing(func(ctx *filament.Context, user *models.User) error {
+		return auth.Allow(auth.User[models.User](ctx).IsAdmin)
+	}).
+	RecordSelectSearchColumns([]string{"name", "email"}).
+	ForceSearchCaseInsensitive(false)
+```
+
+<DynamicSetting language="go" methods="RecordSelectSearchColumns() ForceSearchCaseInsensitive()" expressions="none" />
+
+## Customizing the record select
+
+Use `RecordTitleAttribute()` to change the title column, or `RecordTitle()` to build each label from a record. Use `RecordSelect()` to configure the [select](../forms/select). When supplying your own `Schema()`, include `attach.GetRecordSelect()` in it:
+
+```go
+import (
+	"app/models"
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"go.laravel.com/auth"
+)
+
+var attach = actions.NewAttachAction().
+	Relationship[models.Project, models.User]("Members", "name").
+	AuthorizeOptionUsing(func(ctx *filament.Context, user *models.User) error {
+		return auth.Allow(auth.User[models.User](ctx).IsAdmin)
+	}).
+	RecordTitle(func(ctx *filament.Context, user *models.User) (string, error) {
+		return user.Name + " (" + user.Email + ")", nil
+	}).
+	RecordSelect(func(selectField *forms.Select) {
+		selectField.OptionsLimit(20)
+	})
+
+attach.Schema(filament.NewSchema(attach.GetRecordSelect()))
+```
+
+<DynamicSetting language="go" methods="RecordTitleAttribute() RecordTitle()" expressions="none" />
+
+## Allowing duplicates
+
+By default, you can't attach the same record twice. To allow duplicates, call `AllowDuplicates(true)` on both actions and give the join table a unique integer `id` column. The detach action shows the title followed by `#id` and uses the join ID instead of the related record's ID to remove only the selected link.
+
+<DynamicSetting language="go" methods="AllowDuplicates()" expressions="none" />
+
+## Disabling the option to link another record
+
+Use `AttachAnother(false)` or `AssociateAnother(false)` to hide the button that saves the selection and resets the form for another submission.
+
+<DynamicSetting language="go" methods="AttachAnother() AssociateAnother()" expressions="none" />
+
+## Customizing the write
+
+Use `Using()` to replace the write for each authorized record. The callback receives `ctx *filament.Context` and the related model, such as `user *models.User`. Return an error to reject the batch.
+
+## Running a relationship action outside the panel
+
+Call `attach.RunRelationship(ctx, projects, projectID, map[string]any{"recordId": "42"})` on the registered action or the button returned by `actions.Lookup()`. Use `RunRelationshipWithReadIdentifier()` to check a previous read of the parent.
+
+To [expose the action over HTTP](../resources/api#exposing-a-record-action), call `API(true)` on the action and the resource. Send the selected key in `meta.input.recordId`. For `Multiple(true)`, pass a list of keys instead.

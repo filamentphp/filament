@@ -1,0 +1,345 @@
+use std::fmt;
+use std::future::Future;
+use std::sync::Arc;
+
+use laravel::OrAbort;
+use laravel::auth::Authenticatable;
+use laravel::model::Model;
+use serde::Serialize;
+use serde_json::{Map, Value};
+
+use super::action::{Fill, HandlerKind, ResourceAbility};
+use super::resource_action::Prebuilt;
+use super::{Action, FormFill, Placement, RegisteredAction};
+use crate::forms::{CallbackFuture, Form};
+use crate::infolists::{DisplaySubject, ReadDisplay};
+use crate::props::Prop;
+use crate::resources::Resource;
+use crate::schemas::{ComponentSchema, Inner, ModalConfiguration};
+use crate::tree;
+use crate::{Color, Context, Heroicon, Schema, Subject};
+
+type Data = Map<String, Value>;
+type Transform = Arc<dyn Fn(Context, Data) -> CallbackFuture<Data> + Send + Sync>;
+
+#[derive(Clone)]
+pub(super) struct ViewForm {
+    display: Arc<dyn Fn(Option<Fill>, Option<Transform>) -> Subject + Send + Sync>,
+    mutate: Option<Transform>,
+    schema: Schema,
+    form: bool,
+    record: Subject,
+    pub(super) edit: Option<Box<Action>>,
+}
+
+impl ViewForm {
+    pub(super) fn body(
+        self,
+        schema: Option<Prop<Schema>>,
+        fill: Option<Fill>,
+    ) -> Result<Prop<Schema>, &'static str> {
+        let form = schema.is_none() && self.form;
+        let schema = schema.unwrap_or_else(|| Prop::fixed(self.schema));
+        let display = (self.display)(fill, self.mutate);
+        let wrap = move |schema: Schema, fields: bool| {
+            if !fields {
+                return schema.subject(display.clone());
+            }
+            Schema::new([Form::new("form")
+                .subject(display.clone())
+                .disabled(true)
+                .without_success_notification()
+                .schema(schema)
+                .submit_action(false)])
+            .subject(self.record.clone())
+        };
+        if let Some(fixed) = schema.value() {
+            let fields = has_fields(fixed)?;
+            if form || fields.is_some() {
+                return Ok(Prop::fixed(wrap(
+                    fixed.clone(),
+                    form || fields == Some(true),
+                )));
+            }
+        }
+        // Resolve dynamic layouts in their actual scopes without running the data hooks twice.
+        let probe = (self.display)(None, None);
+        Ok(Prop::from(move |context: Context| {
+            let (wrap, schema, probe) = (wrap.clone(), schema.clone(), probe.clone());
+            async move {
+                let schema = schema.resolve(&context).await?;
+                let fields =
+                    if let Some(fields) = has_fields(&schema).map_err(laravel::Error::msg)? {
+                        fields
+                    } else {
+                        let tree =
+                            tree::root(&schema.clone().subject(probe), &context.mounted("modal"))
+                                .await?;
+                        if tree.entries.iter().any(|entry| entry.form().is_some()) {
+                            return Err(laravel::Error::msg(
+                                "a view action schema cannot contain a form",
+                            ));
+                        }
+                        tree.fields().next().is_some()
+                    };
+                Ok(wrap(schema, fields))
+            }
+        }))
+    }
+}
+
+// A callback may be the only source of fields. Leave known form schemas alone so their
+// callbacks run with the normal form state and relationship scopes.
+fn has_fields(schema: &Schema) -> Result<Option<bool>, &'static str> {
+    let mut dynamic = false;
+    let mut fields = false;
+    let mut components = schema.components.iter().collect::<Vec<_>>();
+    while let Some(component) = components.pop() {
+        match &*component.0 {
+            Inner::Form(_) => return Err("a view action schema cannot contain a form"),
+            Inner::Field(_) => fields = true,
+            Inner::Node(node) => {
+                components.extend(&node.slots);
+                if node.display_items.is_some() {
+                    continue;
+                }
+                match node.schema.value() {
+                    Some(schema) => components.extend(schema.components.iter()),
+                    None => dynamic = true,
+                }
+            }
+        }
+    }
+    Ok((fields || !dynamic).then_some(fields))
+}
+
+impl fmt::Debug for ViewForm {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("ViewForm")
+            .field("schema", &self.schema)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Displays a fresh resource record in a read-only modal.
+#[derive(Clone)]
+pub struct ViewAction {
+    action: Arc<Action>,
+    mutate: Option<Transform>,
+}
+
+impl ViewAction {
+    /// Creates the `view` action.
+    #[must_use]
+    pub fn new() -> Self {
+        let action = Action::new("view")
+            .label(Prop::translated("filament-actions::view.single.label"))
+            .color(Color::Gray)
+            .icon(|context: Context| async move {
+                Ok(if context.in_menu {
+                    Heroicon::Eye.as_str().to_owned()
+                } else {
+                    String::new()
+                })
+            })
+            .with_handler_kind(HandlerKind::BuiltIn(
+                "filament::actions::ViewAction",
+                ResourceAbility::View,
+            ));
+        Self {
+            action: Arc::new(action),
+            mutate: None,
+        }
+    }
+
+    /// Changes the registered action name.
+    #[must_use]
+    pub fn key(mut self, key: impl Into<String>) -> Self {
+        self.action = Arc::new((*self.action).clone().key(key));
+        self
+    }
+
+    /// Replaces the trigger label.
+    #[must_use]
+    pub fn label(mut self, label: impl Into<Prop<String>>) -> Self {
+        self.action = Arc::new((*self.action).clone().label(label));
+        self
+    }
+
+    /// Configures the dialog or slide-over.
+    #[must_use]
+    pub fn modal(mut self, modal: impl ModalConfiguration) -> Self {
+        self.action = Arc::new((*self.action).clone().modal(modal));
+        self
+    }
+
+    /// Overrides the resource's infolist or form with a fixed schema or an opening callback.
+    #[must_use]
+    pub fn schema<Kind>(mut self, schema: impl Into<ComponentSchema<Kind>>) -> Self {
+        Arc::make_mut(&mut self.action).schema = Some(schema.into().0);
+        self
+    }
+
+    /// Restores the resource's infolist or form.
+    #[must_use]
+    pub fn without_schema(mut self) -> Self {
+        Arc::make_mut(&mut self.action).schema = None;
+        self
+    }
+
+    /// Supplies display values instead of mutating the record data.
+    #[must_use]
+    pub fn fill_form<Kind>(mut self, fill: impl Into<FormFill<Kind>>) -> Self {
+        self.action = Arc::new((*self.action).clone().fill_form(fill));
+        self
+    }
+
+    /// Restores the record data and any configured mutation.
+    #[must_use]
+    pub fn without_fill_form(mut self) -> Self {
+        self.action = Arc::new((*self.action).clone().without_fill_form());
+        self
+    }
+
+    /// Changes readable values before displaying them, without changing the record.
+    #[must_use]
+    pub fn mutate_record_data_using<F, Fut>(mut self, mutate: F) -> Self
+    where
+        F: Fn(Context, Data) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<Data>> + Send + 'static,
+    {
+        Arc::make_mut(&mut self.action);
+        self.mutate = Some(Arc::new(move |context, data| {
+            Box::pin(mutate(context, data))
+        }));
+        self
+    }
+
+    /// Displays the original readable values again.
+    #[must_use]
+    pub fn without_mutate_record_data_using(mut self) -> Self {
+        Arc::make_mut(&mut self.action);
+        self.mutate = None;
+        self
+    }
+
+    /// Binds the action to a saved subject or the resource page's `{record}`.
+    ///
+    /// # Errors
+    /// Returns an error if this definition isn't registered on the resource.
+    pub fn for_subject<M: Model + Serialize, A: Authenticatable>(
+        &self,
+        resource: &Resource<M, A>,
+    ) -> laravel::Result<Action> {
+        let (mut action, mut defaults) = Prebuilt::bind(
+            &self.action,
+            resource,
+            None,
+            |owner, user, record| {
+                Box::pin(async move {
+                    owner
+                        .view_authorization_response(user, record.or_abort(404)?)
+                        .await
+                })
+            },
+            "filament-actions::view.single.notifications.failed.title",
+        )?;
+        let slug = resource.slug.clone();
+        defaults.heading = Some(Prop::from(move |context: Context| {
+            let slug = slug.clone();
+            async move {
+                context
+                    .resource::<M, A>(&slug)?
+                    .view_heading(&context)
+                    .await
+            }
+        }));
+
+        let slug = resource.slug.clone();
+        let display = Arc::new(move |fill: Option<Fill>, mutate: Option<Transform>| {
+            let slug = slug.clone();
+            Subject::of::<DisplaySubject>().resolve_using(move |context| {
+                let slug = slug.clone();
+                let mutate = mutate.clone();
+                let fill = fill.clone();
+                async move {
+                    let owner = context.mount_owner();
+                    let record = owner.subject::<M>()?.or_abort(404)?;
+                    let resource = owner.resource::<M, A>(&slug)?;
+                    let mut source = resource.view_subject(record);
+                    if fill.is_some() || mutate.is_some() {
+                        let Value::Object(data) = source.read(&owner, None).await? else {
+                            return Err(laravel::Error::msg("expected record attributes"));
+                        };
+                        source.replaces_data = fill.is_some();
+                        let mut changed = match (fill, mutate) {
+                            (Some(fill), _) => fill.view_data(&context).await?,
+                            (None, Some(mutate)) => mutate(owner.clone(), data.clone()).await?,
+                            (None, None) => unreachable!(),
+                        };
+                        source
+                            .retain_view_values(&owner, &mut changed, &data)
+                            .await?;
+                        source.values = Some(changed);
+                    }
+                    Ok(DisplaySubject(Box::new(source)))
+                }
+            })
+        });
+        let mut schema = resource.get_infolist();
+        let form = schema.components.is_empty();
+        if form {
+            schema = resource.get_form();
+        }
+        // The footer receives the original model, never the transformed display data.
+        let record = Subject::of::<M>().resolve_using(|context| async move {
+            Ok((*context.mount_owner().subject::<M>()?.or_abort(404)?).clone())
+        });
+        let edit = if resource
+            .actions
+            .definition("edit")
+            .is_some_and(|action| action.is_edit())
+        {
+            Some(Box::new(resource.action("edit")?))
+        } else {
+            None
+        };
+        defaults.view = Some(ViewForm {
+            display,
+            mutate: self.mutate.clone(),
+            schema,
+            form,
+            record,
+            edit,
+        });
+        action.prebuilt = Some(Box::new(defaults));
+        Ok(action)
+    }
+}
+
+impl Default for ViewAction {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<M: Model + Serialize, A: Authenticatable> RegisteredAction<Resource<M, A>> for ViewAction {
+    fn definition(&self) -> Arc<Action> {
+        Arc::clone(&self.action)
+    }
+
+    fn placement(&self) -> Option<Placement<Resource<M, A>>> {
+        let view = self.clone();
+        Some(Arc::new(move |resource| view.for_subject(resource)))
+    }
+}
+
+impl fmt::Debug for ViewAction {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("ViewAction")
+            .field("action", &self.action)
+            .finish_non_exhaustive()
+    }
+}

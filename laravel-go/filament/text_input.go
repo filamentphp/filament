@@ -183,6 +183,17 @@ func (t *TextInput) CanPreserveValue(ctx *Context) (bool, error) {
 	return inputType != InputTypePassword, err
 }
 
+// AgentDraft is internal to Filament components.
+func (t *TextInput) AgentDraft(ctx *Context) (share, suggest bool, err error) {
+	inputType, err := t.inputType.Resolve(ctx)
+	if err != nil || inputType == InputTypePassword {
+		return false, false, err
+	}
+	readOnly, err := t.readOnly.Resolve(ctx)
+
+	return !readOnly, !readOnly && !inputType.isNumber(), err
+}
+
 // Revealable shows a button that reveals and hides what the user types while
 // the input is an [InputTypePassword], which a disabled field disables: a
 // bool, a callback, or an [Expression] the browser follows. Revealing changes only what the

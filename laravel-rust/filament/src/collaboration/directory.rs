@@ -21,7 +21,7 @@ struct Origin {
     source: String,
 }
 
-fn directory(context: &Context) -> laravel::Result<String> {
+pub(crate) fn directory(context: &Context) -> laravel::Result<String> {
     let tenant = context.request().extension::<Verified>();
     Ok(digest(serde_json::to_vec(&(
         &context.panel.id,

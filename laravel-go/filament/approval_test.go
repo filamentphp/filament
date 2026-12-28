@@ -49,6 +49,15 @@ const (
 	reviewerID  int64 = 8
 )
 
+// MySQL commits the test transaction if the fixture creates these tables itself.
+var approvalMigration = db.Migration{Name: "2026_12_22_000002_create_approval_test_tables", Run: func(ctx context.Context) error {
+	if err := schema.Create(ctx, "approval_orders", func(table *schema.Blueprint) { table.ID(); table.BigInteger("refunded") }); err != nil {
+		return err
+	}
+
+	return schema.Create(ctx, "approval_users", func(table *schema.Blueprint) { table.ID(); table.String("name") })
+}}
+
 type approvalCase struct {
 	Target, OtherTarget    int64
 	Input, Revision        map[string]any
@@ -161,19 +170,12 @@ func (f *approvalFixture) init(t *testing.T, client *laraveltest.Client) {
 	f.approvalCase = approvalExample(t)
 	f.support, f.manager = map[int64]bool{requesterID: true}, map[int64]bool{reviewerID: true}
 	ctx := client.Context()
-	// The test app's migrations already create the receipts table.
-	if err := schema.Create(ctx, "approval_orders", func(table *schema.Blueprint) { table.ID(); table.BigInteger("refunded") }); err != nil {
-		t.Fatal(err)
-	}
 	for _, id := range []int64{f.Target, f.OtherTarget} {
 		if err := model.Create(ctx, &approvalOrder{ID: id}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	// A panel with a login shows the shared case's names for its stored users.
-	if err := schema.Create(ctx, "approval_users", func(table *schema.Blueprint) { table.ID(); table.String("name") }); err != nil {
-		t.Fatal(err)
-	}
 	requester, reviewer := &approvalUser{ID: requesterID, Name: f.Names.Requester}, &approvalUser{ID: reviewerID, Name: f.Names.Reviewer}
 	for _, user := range []*approvalUser{requester, reviewer} {
 		if err := model.Create(ctx, user); err != nil {
@@ -953,6 +955,9 @@ func TestApprovalsBindBulkKeysToTheirLogicalConnection(t *testing.T) {
 		},
 	})
 	if err := filament.ApprovalRoundsMigration().Run(client.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := approvalMigration.Run(client.Context()); err != nil {
 		t.Fatal(err)
 	}
 	f := newApprovalFixture(t, client)

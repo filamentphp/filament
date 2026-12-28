@@ -11,6 +11,20 @@ trait HasPages
     /** @var array<string, Page> */
     protected array $pages = [];
 
+    protected bool $shouldProtectAgainstConflicts = false;
+
+    public function protectAgainstConflicts(bool $condition = true): static
+    {
+        $this->shouldProtectAgainstConflicts = $condition;
+
+        return $this;
+    }
+
+    public function shouldProtectAgainstConflicts(): bool
+    {
+        return $this->shouldProtectAgainstConflicts;
+    }
+
     /** @param array<string, Page> $pages */
     public function pages(array $pages): static
     {

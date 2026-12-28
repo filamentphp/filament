@@ -8,6 +8,8 @@ use serde_json::{Map, Value};
 
 use crate::Context;
 use crate::forms::CallbackFuture;
+#[cfg(feature = "database")]
+use crate::infolists::DisplaySubject;
 use crate::tree::lock;
 
 pub(crate) type Instance = Arc<dyn Any + Send + Sync>;
@@ -165,6 +167,22 @@ impl Subject {
             Some(resolve) => resolve(context.clone()).await?,
             None => None,
         };
+        // A view uses its native model for callbacks, but fields and entries must load
+        // their values through the display reader, never directly from that model.
+        #[cfg(feature = "database")]
+        let (subject_type, instance, display) = match instance {
+            Some(instance)
+                if let Some(display) = instance.downcast_ref::<DisplaySubject>()
+                    && let Some((kind, record)) = display.0.view_record() =>
+            {
+                (
+                    kind,
+                    Some(record),
+                    instance.downcast::<DisplaySubject>().ok(),
+                )
+            }
+            instance => (subject_type, instance, None),
+        };
         let scope = scope.unwrap_or_else(|| {
             Arc::new(Scope {
                 subject_type,
@@ -177,6 +195,10 @@ impl Subject {
         {
             let mut current = lock(&scope.instance);
             current.value = instance;
+            #[cfg(feature = "database")]
+            {
+                current.display = display;
+            }
             current.resolution += 1;
         }
 
@@ -254,6 +276,10 @@ impl fmt::Debug for Scope {
 #[derive(Clone, Default)]
 struct InstanceState {
     value: Option<Instance>,
+    #[cfg(feature = "database")]
+    display: Option<Arc<DisplaySubject>>,
+    #[cfg(feature = "database")]
+    view_item: Option<Arc<Value>>,
     // Resolver refreshes keep the scope; only explicit subject replacement changes its revision.
     revision: u64,
     resolution: u64,
@@ -283,6 +309,30 @@ impl fmt::Debug for Pending {
 pub(crate) type Replacement = Arc<Pending>;
 
 impl Context {
+    #[cfg(feature = "database")]
+    pub(crate) fn view_display(&self) -> Option<Arc<DisplaySubject>> {
+        lock(&self.subject.as_ref()?.instance).display.clone()
+    }
+
+    #[cfg(feature = "database")]
+    pub(crate) fn view_item_values(&self) -> Option<Arc<Value>> {
+        lock(&self.subject.as_ref()?.instance).view_item.clone()
+    }
+
+    #[cfg(feature = "database")]
+    pub(crate) fn view_item(&self, record: Instance, values: Arc<Value>) -> Arc<Scope> {
+        Arc::new(Scope {
+            subject_type: record.as_ref().type_id(),
+            resource: None,
+            instance: Mutex::new(InstanceState {
+                value: Some(record),
+                view_item: Some(values),
+                ..InstanceState::default()
+            }),
+            parent: self.subject.clone(),
+        })
+    }
+
     #[cfg(feature = "database")]
     pub(crate) fn for_record<M: Send + Sync + 'static>(&self, instance: Option<M>) -> Self {
         self.for_instance(

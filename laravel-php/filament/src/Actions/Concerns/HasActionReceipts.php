@@ -7,6 +7,7 @@ use Filament\Actions\ActionReceipt;
 use Filament\Actions\ActionReceipts;
 use Filament\Actions\ApprovalConflict;
 use Filament\Actions\ApprovalRequest;
+use Filament\Actions\DeleteOrRestoreAction;
 use Filament\Actions\StaleRecord;
 use Filament\Context;
 use Filament\Localization;
@@ -103,8 +104,8 @@ trait HasActionReceipts
             abort(404);
         }
 
-        // An approval or receipt keeps only the key, so check the row's identity first.
-        if ($context->getResolvedComponent()?->isRecordAction()) {
+        // An approval or receipt keeps only the key, so check the bound record's identity first.
+        if ($this->requiresRecordLock || $context->getResolvedComponent()?->isRecordAction()) {
             $this->resolveHandlerRecord(null, $context);
         }
 
@@ -241,13 +242,7 @@ trait HasActionReceipts
             abort(404);
         }
 
-        $record = $this->authorizeReceipt($resource, $key, $requestId, null);
-
-        if ($row !== null) {
-            $subject = $row->getSubject();
-            // A deleted row can recover its outcome only when both lookups agree it is gone.
-            abort_unless($subject instanceof Model ? $subject->is($record) : $subject === null && $record === null, 404);
-        }
+        $record = $this->authorizeReceipt($resource, $key, $requestId, null, $row);
 
         $approval = $this->getApproval();
 
@@ -302,10 +297,11 @@ trait HasActionReceipts
     }
 
     /** @param array<array-key, mixed> | null $data */
-    private function authorizeReceipt(Resource $resource, int | string | null $key, string $requestId, ?array $data): ?Model
+    private function authorizeReceipt(Resource $resource, int | string | null $key, string $requestId, ?array $data, ?Context $row = null): ?Model
     {
         // Building the scoped query also verifies tenancy for recordless actions.
-        $query = $resource->scopedQuery();
+        $subject = $row?->getSubject();
+        $query = $resource->scopedQuery(withTrashed: $this->requiresTrashedRecord || ($this instanceof DeleteOrRestoreAction && $subject instanceof Model));
 
         if ($data !== null && $query->getConnection()->transactionLevel() !== 0) {
             throw new LogicException('Start a retryable action outside the resource transaction.');
@@ -313,6 +309,17 @@ trait HasActionReceipts
 
         $query->useWritePdo();
         $record = $key === null ? null : $query->whereKey($key)->first();
+
+        // A row can stay visible after deletion or restoration. Verify its identity before discarding its data.
+        if ($subject !== null) {
+            abort_unless($subject instanceof Model && $subject->is($record), 404);
+        }
+
+        if ($this instanceof DeleteOrRestoreAction && $record !== null && Resource::isRecordTrashed($record) !== $this->requiresTrashedRecord) {
+            $record = null;
+        }
+
+        abort_if($row !== null && $subject === null && $record !== null, 404);
 
         if ($this->approval !== null) {
             $resource->authorizeViewAny();

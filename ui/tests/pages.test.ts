@@ -26,12 +26,10 @@ interface PageObject {
 
 let visits: string[] = []
 
-// The resolver checks for `window`, and reloads with `window.location.assign()`.
-Object.assign(globalThis, {
-    window: {
-        location: { assign: (url: string) => visits.push(url) },
-    },
+const location = Object.assign(new URL('https://filament.test/'), {
+    assign: (url: string) => visits.push(url),
 })
+Object.assign(globalThis, { location, window: { location } })
 
 let instance = 0
 

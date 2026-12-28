@@ -10,6 +10,8 @@ use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Inspection;
 use Filament\Localization;
+use Filament\Panel;
+use Filament\Persistence\AfterSaveException;
 use Filament\Resources\Attribute;
 use Filament\Resources\Concerns\ReadsModels;
 use Filament\Resources\Filters\BaseFilter;
@@ -21,6 +23,7 @@ use Filament\Resources\ListSelection;
 use Filament\Resources\Pages\ListTab;
 use Filament\Resources\Record;
 use Filament\Resources\RecordList;
+use Filament\Resources\RecordSelection;
 use Filament\Resources\Resource;
 use Filament\Schema;
 use Filament\Schemas\Components\Component;
@@ -29,6 +32,8 @@ use Filament\Schemas\Method;
 use Filament\Schemas\Slot;
 use Filament\Subject\SubjectScope;
 use Filament\Tables\Columns\Column;
+use Filament\Tables\Columns\EditableColumn;
+use Filament\Tables\Concerns\CanSearchRecords;
 use Filament\Tables\Concerns\HasBulkActions;
 use Filament\Tables\Concerns\HasRecordActions;
 use Filament\Tables\Enums\PaginationMode;
@@ -39,9 +44,11 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use LogicException;
+use Throwable;
 
 class Table extends Component
 {
+    use CanSearchRecords;
     use HasBulkActions;
     use HasRecordActions;
     use ReadsModels;
@@ -70,6 +77,14 @@ class Table extends Component
     private ?string $pluralModelLabel = null;
 
     protected bool $isPaginated = false;
+
+    protected bool | Closure | null $hasColumnManager = null;
+
+    protected bool | Closure $hasReorderableColumns = false;
+
+    protected bool | Closure $hasDeferredColumnManager = true;
+
+    protected bool | Closure $persistsColumnsInSession = true;
 
     protected bool | Closure $isEmbeddable = true;
 
@@ -224,6 +239,68 @@ class Table extends Component
     public function getColumns(): ?array
     {
         return $this->tableColumns;
+    }
+
+    public function columnManager(bool | Closure | null $condition = true): static
+    {
+        $this->hasColumnManager = $condition;
+
+        return $this;
+    }
+
+    public function hasColumnManager(Context $context, ?bool $default = null): bool
+    {
+        return (bool) ($context->evaluate($this->hasColumnManager, $this) ?? $default ?? (
+            $this->hasReorderableColumns($context) || array_any($this->getColumns() ?? [], fn (Column $column): bool => $column->isToggleable($context, $this))
+        ));
+    }
+
+    public function reorderableColumns(bool | Closure $condition = true): static
+    {
+        $this->hasReorderableColumns = $condition;
+
+        return $this;
+    }
+
+    public function hasReorderableColumns(Context $context): bool
+    {
+        return $context->evaluateBoolean($this->hasReorderableColumns, $this);
+    }
+
+    public function deferColumnManager(bool | Closure $condition = true): static
+    {
+        $this->hasDeferredColumnManager = $condition;
+
+        return $this;
+    }
+
+    public function hasDeferredColumnManager(Context $context): bool
+    {
+        return $context->evaluateBoolean($this->hasDeferredColumnManager, $this);
+    }
+
+    public function persistColumnsInSession(bool | Closure $condition = true): static
+    {
+        $this->persistsColumnsInSession = $condition;
+
+        return $this;
+    }
+
+    public function persistsColumnsInSession(Context $context): bool
+    {
+        return $context->evaluateBoolean($this->persistsColumnsInSession, $this);
+    }
+
+    /** @internal */
+    public function getTableSessionKey(Context $context): string
+    {
+        $user = Context::currentUser();
+
+        return 'filament.tables.' . hash('sha256', serialize([
+            $context->request->route('filamentPanel'), $context->getTenantIdentity(),
+            $user === null ? null : [$user::class, $user->getAuthIdentifier()],
+            $context->request->route()?->uri(), $context->getComponentDefinitionPath(), $this->getKey(),
+        ]));
     }
 
     /** @param list<BaseFilter> | Closure $filters */
@@ -387,6 +464,7 @@ class Table extends Component
     {
         return [...parent::getMethods(),
             ...$this->tabs === [] ? [] : ['getTabBadges' => Method::make($this->getTabBadges(...))],
+            ...$this->hasEditableColumns() ? ['updateTableColumnState' => Method::isolated($this->updateTableColumnState(...))] : [],
             'getRecords' => Method::make(function (Context $context, array $arguments): array {
                 $result = $this->read($context, $arguments);
 
@@ -449,9 +527,9 @@ class Table extends Component
 
     /**
      * @param  array<array-key, mixed>  $arguments
-     * @return array{array<array-key, Record>, array<string, mixed>, ListSelection, array<array-key, SubjectScope>, ?\Filament\Resources\Resource, ?Builder<Model>, ?string}
+     * @return array{array<string, mixed>, ?string, string, int, ?int, ?string, ?string}
      */
-    private function selectedRecords(Context $context, array $arguments, bool $opening = false, bool $withSubjects = false): array
+    private function selectionInput(Context $context, array $arguments): array
     {
         $activeTab = null;
 
@@ -486,16 +564,26 @@ class Table extends Component
             }
         }
 
-        try {
-            $useDefaults = ! array_key_exists('filters', $arguments);
-            [$rows, $pagination, $selection, $models, $resource, $query] = $this->loadRecords($context, $filters, $sort, $direction, $page, $perPage, $opening, $useDefaults, $cursor, $activeTab, $withSubjects);
+        return [$filters, $sort, $direction, $page, $perPage, $cursor, $activeTab];
+    }
 
-            if (! $opening && ($rows === []) && (($page > 1) || ($cursor !== null))) {
+    /**
+     * @param  array<array-key, mixed>  $arguments
+     * @return array{array<array-key, Record>, array<string, mixed>, ListSelection, array<array-key, SubjectScope>, ?\Filament\Resources\Resource, ?Builder<Model>, ?string, array<array-key, SubjectScope>, ?ColumnManager}
+     */
+    private function selectedRecords(Context $context, array $arguments, bool $opening = false, bool $withSubjects = false, bool $keyed = false, bool $rendering = false, bool $controlsOnly = false): array
+    {
+        [$filters, $sort, $direction, $page, $perPage, $cursor, $activeTab] = $this->selectionInput($context, $arguments);
+
+        try {
+            [$rows, $pagination, $selection, $models, $resource, $query, $manager] = $this->loadRecords($context, $filters, $sort, $direction, $page, $perPage, $opening, $cursor, $activeTab, $withSubjects, $arguments, $rendering, $controlsOnly);
+
+            if (! $opening && ! $keyed && ! $controlsOnly && ($rows === []) && (($page > 1) || ($cursor !== null))) {
                 $lastPage = is_int($pagination['total'] ?? null) ? max(1, (int) ceil($pagination['total'] / $selection->perPage)) : 1;
 
                 if (($cursor !== null) || ($page > $lastPage)) {
                     $cursor = null;
-                    [$rows, $pagination, $selection, $models, $resource, $query] = $this->loadRecords($context, $filters, $sort, $direction, $lastPage, $perPage, $opening, $useDefaults, null, $activeTab, $withSubjects);
+                    [$rows, $pagination, $selection, $models, $resource, $query, $manager] = $this->loadRecords($context, $filters, $sort, $direction, $lastPage, $perPage, $opening, null, $activeTab, $withSubjects, $arguments, $rendering);
                 }
             }
         } catch (InvalidSelection $exception) {
@@ -504,6 +592,8 @@ class Table extends Component
 
         $records = [];
         $subjects = [];
+        $readOnly = [];
+        $withSubjects = $withSubjects || $manager?->hasEditableColumns;
 
         foreach ($rows as $row) {
             if (((string) $row->key === '') || isset($records[$row->key])) {
@@ -511,16 +601,32 @@ class Table extends Component
             }
             $records[$row->key] = $row;
 
-            if ($withSubjects && (! $opening || ((string) $row->key === ($arguments['key'] ?? null)))) {
+            if ($withSubjects && ((! $opening && ! $keyed) || ((string) $row->key === ($arguments['key'] ?? null)))) {
                 $record = $this->query === null ? $row : $models[$row->key];
 
                 if ($resource === null || ($record instanceof Model && $resource->canView($record))) {
                     $subjects[$row->key] = new SubjectScope($record::class, $record, $context->getSubjectScope(), $resource);
+
+                    if (! $opening && $record instanceof Model && Resource::isRecordTrashed($record)) {
+                        $readOnly[$row->key] = $subjects[$row->key];
+                    }
                 }
             }
         }
 
-        return [$records, [...$pagination, ...($cursor !== null ? ['cursor' => $cursor] : [])], $selection, $subjects, $resource, $query, $activeTab];
+        // A resource can share reads while the panel still limits form writes to the tenant's models.
+        if ($subjects && $resource && $manager?->hasEditableColumns && $context->getTenantIdentity() !== null) {
+            $panel = Panel::fromRequest($context->request);
+            $model = $resource->getModel();
+
+            if ((! $resource->isScopedToTenant() || $resource->getTenantOwnershipRelationshipName() !== $panel->getTenantOwnershipRelationshipName($model))
+                && $panel->getTenantOwnershipForModel($model, $context->request) !== null) {
+                $owned = $context->newQuery($model)->whereKey(array_keys($subjects))->toBase()->pluck(app($model)->getKeyName());
+                $readOnly += array_diff_key($subjects, $owned->flip()->all());
+            }
+        }
+
+        return [$records, [...$pagination, ...($cursor !== null ? ['cursor' => $cursor] : [])], $selection, $subjects, $resource, $query, $activeTab, $readOnly, $manager];
     }
 
     /**
@@ -544,24 +650,90 @@ class Table extends Component
         return $record instanceof Model || $record instanceof Record ? $record : null;
     }
 
+    private function hasEditableColumns(): bool
+    {
+        return array_any($this->getColumns() ?? [], static fn (Column $column): bool => $column instanceof EditableColumn);
+    }
+
+    /**
+     * @param  array<array-key, mixed>  $arguments
+     * @return array{columns?: list<string>, record: array<string, mixed> | null}
+     */
+    private function updateTableColumnState(Context $context, array $arguments): array
+    {
+        $key = $arguments['key'] ?? null;
+        $name = $arguments['column'] ?? null;
+
+        if (! is_string($key) || ! is_string($name) || ! array_key_exists('input', $arguments) || array_key_exists('selection', $arguments)) {
+            abort(404);
+        }
+
+        $column = $this->getColumns()[$name] ?? null;
+
+        if (! $column instanceof EditableColumn) {
+            abort(404);
+        }
+
+        unset($arguments['columnManager']);
+        [$records, , $selection, $subjects, , , , $readOnly, $manager] = $this->selectedRecords($context, $arguments, keyed: true, rendering: true);
+        $subject = $subjects[$key] ?? abort(404);
+        $here = $context->withSubjectScope($subject);
+        abort_unless(isset($manager->visible[$name]), 404);
+        $display = $selection->recordFor($records[$key], $name);
+        abort_if(isset($readOnly[$key]) || ! $column->canRead($here, $display), 404);
+
+        if ($subject->instance instanceof Model) {
+            $subject->resource?->authorizeEdit($subject->instance);
+        }
+        $column->updateState($here, $subject->resource, $display, $arguments['input']);
+
+        try {
+            [$records, $pagination, $selection, $subjects, $resource, $query, $activeTab, $readOnly, $manager] = $this->selectedRecords($context, $arguments, withSubjects: true, keyed: true, rendering: true);
+
+            if (! isset($subjects[$key])) {
+                return ['record' => null];
+            }
+
+            assert($manager instanceof ColumnManager);
+            $columns = array_values($manager->visible);
+            $actions = $this->getRecordActions();
+            [, $checkboxes] = $this->toolbarActions === [] ? [[], []] : $this->selectionControls($context, [], [$key => $records[$key]], $pagination, $selection, $resource, $query, $activeTab);
+
+            return [
+                'columns' => array_map(static fn (Column $column): string => $column->getName(), $columns),
+                'record' => [
+                    ...$this->renderRecord($context, $records[$key], $selection, $columns, $subjects[$key], $actions === [] ? null : Schema::from($actions), isset($readOnly[$key])),
+                    ...($checkboxes[$key] ?? []),
+                ],
+            ];
+        } catch (Throwable $exception) {
+            throw new AfterSaveException('The table row could not be refreshed after saving.', previous: $exception);
+        }
+    }
+
     /**
      * @param  array<array-key, mixed>  $arguments
      * @return array<string, mixed>
      */
-    private function read(Context $context, array $arguments): array
+    private function read(Context $context, array $arguments, bool $controlsOnly = false): array
     {
-        $actions = $this->getRecordActions();
+        $actions = $controlsOnly ? [] : $this->getRecordActions();
         $schema = $actions === [] ? null : Schema::from($actions);
-        [$records, $pagination, $selection, $subjects, $resource, $query, $activeTab] = $this->selectedRecords($context, $arguments, withSubjects: $schema !== null);
-        $columns = $this->getColumns();
+        [$records, $pagination, $selection, $subjects, $resource, $query, $activeTab, $readOnly, $manager] = $this->selectedRecords($context, $arguments, withSubjects: $schema !== null, rendering: true, controlsOnly: $controlsOnly);
+        assert($manager instanceof ColumnManager);
+        $columns = array_values($manager->visible);
+        $sorts = [];
 
-        if (! $columns) {
-            throw new LogicException('A table needs columns.');
+        foreach ($selection->sorts as $name) {
+            if (! isset($this->tableColumns[$name])) {
+                $sorts[] = ['name' => $name, 'label' => Str::ucfirst(str_replace(['-', '_'], ' ', Str::kebab($name)))];
+            } elseif (($controlsOnly || (($arguments['sort'] ?? null) === $name)) && ! isset($manager->visible[$name]) && isset($manager->labels[$name])) {
+                $sorts[] = ['name' => $name, 'label' => $manager->labels[$name]];
+            }
         }
 
-        $sorts = array_values(array_diff($selection->sorts, array_keys($columns)));
-        $columns = array_values(array_filter($columns, static fn (Column $column): bool => ($column->getAttribute() === null) || isset($selection->attributes[$column->getName()])));
-        [$controls, $checkboxes] = $this->toolbarActions === [] ? [[], []] : $this->selectionControls($context, $arguments, $records, $pagination, $selection, $resource, $query, $activeTab);
+        [$controls, $checkboxes] = $controlsOnly || ($this->toolbarActions === []) ? [[], []] : $this->selectionControls($context, $arguments, $records, $pagination, $selection, $resource, $query, $activeTab);
+        $search = $selection->search;
 
         $tabs = [];
 
@@ -569,117 +741,260 @@ class Table extends Component
             $tabs[] = $tab->getProps($context->inside(''), (string) $tabKey, fn (array $attributes): array => $this->evaluateAttributes($attributes, $context, ['tab' => $tab]));
         }
 
-        return [
+        $result = [
             ...$tabs === [] ? [] : ['tabs' => $tabs, 'activeTab' => $activeTab],
             ...$controls,
+            ...$manager->props === null ? [] : ['columnManager' => $manager->props],
             'columns' => array_map(static fn (Column $column): array => [
-                'name' => $column->getName(), 'label' => $column->getLabel($context), 'sortable' => in_array($column->getName(), $selection->sorts, true),
+                'name' => $column->getName(), 'label' => $manager->labels[$column->getName()], 'sortable' => in_array($column->getName(), $selection->sorts, true),
+                ...isset($search->individual[$column->getName()]) ? ['individuallySearchable' => true] : [],
             ], $columns),
             ...($schema !== null ? $this->recordActionsProps($context) : []),
+            ...$search?->enabled ? ['searchable' => true, 'searchPlaceholder' => $this->getSearchPlaceholder($context)] : [],
+            ...($search?->enabled || $search?->individual) ? ['searchDebounce' => $this->getSearchDebounce($context), 'searchOnBlur' => $this->isSearchOnBlur($context)] : [],
+            ...($search?->search !== null) ? ['search' => $search->search] : [],
+            ...$search?->columnSearches ? ['columnSearches' => (object) $search->columnSearches] : [],
             'records' => array_map(fn (Record $record): array => [
-                'key' => (string) $record->key,
+                ...$this->renderRecord($context, $record, $selection, $columns, $subjects[$record->key] ?? null, $schema, isset($readOnly[$record->key])),
                 ...($checkboxes[$record->key] ?? []),
-                'cells' => array_map(static fn (Column $column): array => $column->render($context, $selection->recordFor($record, $column->getName())), $columns),
-                ...($schema !== null && isset($subjects[$record->key]) ? $this->renderRecordActions($context, (string) $record->key, $subjects[$record->key], $schema) : []),
             ], array_values($records)),
             ...$this->renderFilters($context, $selection),
-            ...($sorts ? ['sorts' => array_map(static fn (string $name): array => [
-                'name' => $name, 'label' => Str::ucfirst(str_replace(['-', '_'], ' ', Str::kebab($name))),
-            ], $sorts)] : []),
+            ...($sorts ? ['sorts' => $sorts] : []),
             'sort' => $arguments['sort'] ?? null, 'direction' => $arguments['direction'] ?? 'asc',
             ...$pagination,
             'paginationPageOptions' => (($this->records !== null) && ! $this->isPaginated) ? [] : $selection->pageOptions,
             'hasRecordUrl' => $this->recordUrl !== null,
         ];
+
+        if (array_key_exists('columnManager', $arguments)) {
+            $manager->persist();
+        }
+
+        return $result;
+    }
+
+    /**
+     * @return array<string, mixed>
+     *
+     * @internal
+     */
+    public function getControls(Context $context): array
+    {
+        return $this->read($context, [], controlsOnly: true);
+    }
+
+    /**
+     * @param  list<Column>  $columns
+     * @return array<string, mixed>
+     */
+    private function renderRecord(Context $context, Record $record, ListSelection $selection, array $columns, ?SubjectScope $subject, ?Schema $actions, bool $readOnly): array
+    {
+        $cells = [];
+        $canEdit = null;
+
+        foreach ($columns as $column) {
+            $display = $selection->recordFor($record, $column->getName());
+
+            if (! $column instanceof EditableColumn) {
+                $cells[] = $column->render($context, $display);
+
+                continue;
+            }
+
+            $here = $context->withSubjectScope($subject);
+
+            if ($subject === null || ! $column->canRead($here, $display)) {
+                $cells[] = ['type' => $column->getType(), 'hidden' => true, 'props' => (object) []];
+
+                continue;
+            }
+
+            $owner = $context->getResolvedComponent();
+            $canEdit ??= ! $readOnly
+                && ! $owner?->tree->isDisabled
+                && ! ($owner?->isDisabled($context, $context->state) ?? $this->isDisabled($context))
+                && ($subject->resource === null || ($subject->instance instanceof Model && $subject->resource->canEdit($subject->instance)));
+            $cell = $column->render($here, $display);
+
+            if (! $canEdit) {
+                $cell['props']['disabled'] = true;
+            }
+            $cells[] = $cell;
+        }
+
+        return [
+            'key' => (string) $record->key,
+            'cells' => $cells,
+            ...($subject !== null && $actions !== null ? $this->renderRecordActions($context, (string) $record->key, $subject, $actions) : []),
+        ];
+    }
+
+    /**
+     * @internal
+     *
+     * @param  array<string, mixed>  $state
+     */
+    public function filteredQuery(Context $context, Resource $resource, array $state, bool $selected, ?RecordSelection $records = null, bool $visibleOnly = false): TableQuery
+    {
+        $context = $this->tableActionContext($context->forComponent($this), $state);
+        [$filters, $sort, $direction, , , , $activeTab] = $this->selectionInput($context, $state);
+        $tab = $this->tabs[$activeTab] ?? null;
+        $listName = $tab === null ? $this->listName : $tab->getList();
+
+        try {
+            [$query, $selection, $source, $list, $registeredTable] = $this->resolveQuery($context, $filters, $sort, $direction, 1, null, $state, $tab);
+
+            if ($source !== $resource || $list === null || $registeredTable === null) {
+                abort(404);
+            }
+
+            if ($records !== null) {
+                $query = $records->query($resource);
+            } elseif (! $selected || $context->evaluateBoolean($this->shouldDeselectAllRecordsWhenFiltered, $this) || $context->evaluateBoolean($this->selectsCurrentPageOnly, $this)) {
+                $this->applyListFilters($query, $selection, true);
+            }
+            $this->applyListOrder($query, $selection, $selection->direction);
+            $manager = $visibleOnly ? app(ColumnManager::class, compact('context', 'selection') + ['table' => $this, 'arguments' => $state]) : null;
+        } catch (InvalidSelection $exception) {
+            throw ValidationException::withMessages(['table.' . $exception->field => $exception->getMessage()]);
+        }
+
+        return new TableQuery($query, $selection, $registeredTable, $list, $listName, $activeTab, $selected ? $this->selectableRecord($context, $selection) : null, $manager);
     }
 
     /**
      * @param  array<string, mixed>  $filters
-     * @return array{list<Record>, array<string, mixed>, ListSelection, array<array-key, Model>, ?\Filament\Resources\Resource, ?Builder<Model>}
+     * @param  array<array-key, mixed>  $arguments
+     * @return array{Builder<Model>, ListSelection, ?\Filament\Resources\Resource, ?RecordList, ?Table, array<string, Attribute>}
      */
-    private function loadRecords(Context $context, array $filters, ?string $sort, string $direction, int $page, ?int $perPage, bool $opening, bool $useDefaults, ?string $cursor, ?string $activeTab, bool $withSubjects): array
+    private function resolveQuery(Context $context, array $filters, ?string $sort, string $direction, int $page, ?int $perPage, array $arguments, ?ListTab $tab): array
     {
         $list = $this->defaults === null ? RecordList::make() : clone $this->defaults;
+        $listName = $tab === null ? $this->listName : $tab->getList();
+        $source = $context->evaluate($this->query, $this);
+        $resource = $source instanceof Resource ? $source : null;
+        $resource?->authorizeViewAny();
+        $registeredTable = null;
+        $registeredList = null;
+
+        if ($resource !== null) {
+            [$registeredTable, $registeredList] = $resource->resolveTableList($listName);
+
+            if ($tab !== null) {
+                $list = $list->withDefaults($registeredList);
+            }
+        }
+
+        $mode = $list->getPaginationMode();
+        $list->paginationMode($mode);
+
+        if ($resource !== null) {
+            $getQuery = $resource->prepareListQuery($registeredList, $mode, $tab?->getModifyQueryUsing());
+        } elseif ($source instanceof Builder) {
+            $getQuery = fn (bool $withTrashed): Builder => $this->modelQuery($source, $mode, $withTrashed);
+        } else {
+            throw new LogicException('A table query must return an Eloquent builder.');
+        }
+
+        $prepared = $list->prepareFilters($filters, $context, ! array_key_exists('filters', $arguments));
+        $query = $getQuery($prepared->withTrashed);
+        $model = $query->getModel();
+
+        if ($resource === null) {
+            // Apply ownership outside the source's grouped conditions, including raw `OR` clauses.
+            $context->scopeToTenant($query);
+        }
+
+        $bound = $this->getBoundAttributes();
+        $requested = $this->withSearchColumns($bound);
+        $declared = [];
+        $readable = $registeredTable !== null
+            ? $resource->readableTableAttributes($model, $registeredTable, $registeredList, $requested, [], $declared)
+            : $this->visibleAttributes($model, $requested);
+        $attributes = array_intersect_key($bound, $readable);
+
+        if (($only = $list->getOnly()) !== null) {
+            $attributes = array_intersect_key($attributes, array_flip($only));
+        }
+
+        $selection = $list->select($attributes, $prepared, $sort, $direction, $page, $perPage, table: $this, tableContext: $context, model: $model, declared: $declared);
+        $searchable = array_diff_key($readable, array_diff_key($bound, $selection->attributes));
+        $selection->search = $this->resolveSearch($context, $selection->attributes, $searchable, $arguments);
+
+        return [$query, $selection, $resource, $registeredList, $registeredTable, $bound];
+    }
+
+    /**
+     * @param  array<string, mixed>  $filters
+     * @param  array<array-key, mixed>  $arguments
+     * @return array{list<Record>, array<string, mixed>, ListSelection, array<array-key, Model>, ?\Filament\Resources\Resource, ?Builder<Model>, ?ColumnManager}
+     */
+    private function loadRecords(Context $context, array $filters, ?string $sort, string $direction, int $page, ?int $perPage, bool $opening, ?string $cursor, ?string $activeTab, bool $withSubjects, array $arguments, bool $rendering, bool $controlsOnly = false): array
+    {
         $tab = $this->tabs[$activeTab] ?? null;
         $listName = $tab === null ? $this->listName : $tab->getList();
         $scope = ['table', request()->path(), $this->resourceSlug, $listName, $context->getComponentDefinitionPath(), $context->getContainer(), $activeTab];
 
         if ($this->query !== null) {
-            $source = $context->evaluate($this->query, $this);
-            $resource = $source instanceof Resource ? $source : null;
-            $resource?->authorizeViewAny();
-            $registeredTable = null;
-            $registeredList = null;
-
-            if ($resource !== null) {
-                [$registeredTable, $registeredList] = $resource->resolveTableList($listName);
-
-                if ($tab !== null) {
-                    $list = $list->withDefaults($registeredList);
-                }
-            }
-
-            $mode = $list->getPaginationMode();
-            $list->paginationMode($mode);
-
-            if ($resource !== null) {
-                $source = $resource->scopedQuery($registeredList, $mode, $tab?->getModifyQueryUsing());
-            }
-
-            if (! $source instanceof Builder) {
-                throw new LogicException('A table query must return an Eloquent builder.');
-            }
-
-            $query = $this->modelQuery(clone $source, $mode);
-
-            if ($resource === null) {
-                // Apply ownership outside the source's grouped conditions, including raw `OR` clauses.
-                $context->scopeToTenant($query);
-            }
-
-            $bound = $this->getBoundAttributes();
-            $requested = $bound;
-            $requirements = [];
-            $aggregates = [];
-
-            foreach ($opening ? [] : ($this->getColumns() ?? []) as $column) {
-                $paths = $column->getRequiredAttributes($context) ?? [];
-
-                if ($column->readsRelationship()) {
-                    $paths[] = $column->getName();
-                }
-
-                if (($aggregate = $column->getAggregate($context)) !== null) {
-                    $aggregates[$column->getName()] = $aggregate;
-                    $paths[] = $column->getName();
-                }
-
-                foreach ($paths as $name) {
-                    $requirements[$column->getName()][$name] = true;
-                    $requested[$name] ??= Attribute::make($name);
-                }
-            }
-
-            $declared = [];
-            $readable = $registeredTable !== null
-                ? $resource->readableTableAttributes($query->getModel(), $registeredTable, $requested, $aggregates, $declared)
-                : $this->visibleAttributes($query->getModel(), $requested);
-
-            if ($registeredList?->hasExplicitOnly() && ($only = $registeredList->getOnly()) !== null) {
-                $readable = array_intersect_key($readable, array_flip($only));
-            }
-
-            $attributes = array_intersect_key($readable, $bound);
-
-            if (($only = $list->getOnly()) !== null) {
-                $attributes = array_intersect_key($attributes, array_flip($only));
-            }
-
-            $selection = $list->select($attributes, $filters, $sort, $direction, $page, $perPage, table: $this, tableContext: $context, useDefaults: $useDefaults, model: $query->getModel(), declared: $declared);
-            $selection->columnInputs = $requirements;
+            [$query, $selection, $resource, $registeredList, $registeredTable, $bound] = $this->resolveQuery($context, $filters, $sort, $direction, $page, $perPage, $arguments, $tab);
+            $model = $query->getModel();
             $inputs = clone $selection;
-            $inputs->attributes += array_diff_key($this->viewableAttributes($readable), $bound);
-            $inputs->aggregates = array_intersect_key($aggregates, $inputs->attributes);
+            $manager = $rendering ? app(ColumnManager::class, compact('context', 'selection', 'arguments') + ['table' => $this]) : null;
+
+            if ($controlsOnly) {
+                return [[], [], $selection, [], null, null, $manager];
+            }
+
+            if ($manager !== null) {
+                $needed = $manager->visible;
+                $needsBoundAttributes = false;
+                $requested = [];
+                $aggregates = [];
+
+                foreach ($manager->visible as $name => $column) {
+                    $needsBoundAttributes = $needsBoundAttributes || $column->needsBoundAttributes();
+                    $paths = $column->getRequiredAttributes($context) ?? [];
+
+                    if ($column->readsRelationship() || $column->hasAggregate()) {
+                        $paths[] = $name;
+                    }
+
+                    foreach ($paths as $path) {
+                        $selection->columnInputs[$name][$path] = true;
+
+                        if (isset($bound[$path])) {
+                            $needed[$path] = $bound[$path];
+                        } else {
+                            $requested[$path] ??= Attribute::make($path);
+                        }
+                    }
+                }
+
+                if (! $needsBoundAttributes) {
+                    $inputs->attributes = array_intersect_key($inputs->attributes, $needed);
+                }
+
+                foreach (array_intersect_key($this->getColumns() ?? [], $requested) as $name => $column) {
+                    if (! $column->hasAggregate()) {
+                        continue;
+                    }
+
+                    if (($aggregate = $column->getAggregate($context)) === null) {
+                        unset($requested[$name]);
+                    } else {
+                        $aggregates[$name] = $aggregate;
+                    }
+                }
+
+                if ($requested) {
+                    $readable = $resource !== null && $registeredTable !== null && $registeredList !== null
+                        ? $resource->readableTableAttributes($model, $registeredTable, $registeredList, $requested, $aggregates)
+                        : $this->visibleAttributes($model, $requested);
+                    $inputs->attributes += $this->viewableAttributes($readable);
+                    $inputs->aggregates = array_intersect_key($aggregates, $inputs->attributes);
+                }
+            }
+
             $relationships = null;
 
             foreach ($inputs->attributes as $name => $attribute) {
@@ -701,7 +1016,7 @@ class Table extends Component
             $source = ! $opening && $resource !== null && $this->toolbarActions !== [] ? clone $query : null;
             $models = [];
 
-            if ($withSubjects) {
+            if ($withSubjects || $manager?->hasEditableColumns) {
                 // Keep the full models server-side before pagination projects them into display records.
                 if ($query->getQuery()->columns === null) {
                     $query->select($query->qualifyColumn('*'));
@@ -718,8 +1033,10 @@ class Table extends Component
 
             $results = $this->paginateFilteredQuery($query, $inputs, $page, $position);
 
-            return [array_values($results->items()), ListSelection::pagination($results), $selection, $models, $resource, $source];
+            return [array_values($results->items()), ListSelection::pagination($results), $selection, $models, $resource, $source, $manager];
         }
+
+        $list = $this->defaults === null ? RecordList::make() : clone $this->defaults;
 
         if (! $this->isPaginated) {
             if ($page !== 1) {
@@ -728,10 +1045,22 @@ class Table extends Component
             $list->paginated([10])->paginationMode(PaginationMode::Default);
         }
 
-        $selection = $list->select($this->getBoundAttributes(), $filters, $sort, $direction, $page, $perPage, table: $this, tableContext: $context, useDefaults: $useDefaults);
+        $selection = $list->select($this->getBoundAttributes(), $filters, $sort, $direction, $page, $perPage, table: $this, tableContext: $context, useDefaults: ! array_key_exists('filters', $arguments));
+        $search = $selection->search = $this->resolveSearch($context, $selection->attributes, [], $arguments);
+        $manager = $rendering ? app(ColumnManager::class, compact('context', 'selection', 'arguments') + ['table' => $this]) : null;
+
+        if ($controlsOnly) {
+            return [[], [], $selection, [], null, null, $manager];
+        }
+
         $position = $selection->resolveCursor($scope, $page, $cursor);
         $results = $context->evaluate($this->records, $this, [
             'filters' => $selection->values,
+            'search' => $search->search,
+            'columnSearches' => $search->columnSearches,
+            'searchWords' => $search->searchWords,
+            'columnSearchWords' => $search->columnSearchWords,
+            'searchColumns' => array_values(array_filter($search->global, is_string(...))),
             'sort' => [$selection->sort, $selection->direction],
             'sortColumn' => $selection->sort,
             'sortDirection' => $selection->direction,
@@ -763,7 +1092,7 @@ class Table extends Component
             $rows[] = app(Record::class, ['key' => $key, 'attributes' => $values]);
         }
 
-        return [$rows, $this->isPaginated ? $selection->customPagination($results) : ['page' => 1, 'perPage' => $selection->perPage, 'total' => count($rows)], $selection, [], null, null];
+        return [$rows, $this->isPaginated ? $selection->customPagination($results) : ['page' => 1, 'perPage' => $selection->perPage, 'total' => count($rows)], $selection, [], null, null, $manager];
     }
 
     /** @return array<string, mixed> */

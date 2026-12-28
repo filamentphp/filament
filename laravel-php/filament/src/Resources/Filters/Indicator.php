@@ -19,7 +19,9 @@ class Indicator
     protected string | Closure | null $color = null;
 
     /** @param string | Closure(mixed ...): string $label */
-    public function __construct(protected string | Closure $label) {}
+    public function __construct(
+        protected string | Closure $label,
+    ) {}
 
     public static function make(string | Closure $label): static
     {

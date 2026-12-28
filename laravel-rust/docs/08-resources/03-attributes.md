@@ -236,7 +236,9 @@ The callback reads the user from `context.request()`, the record with `context.s
 
 A field the caller may not view isn't sent to the browser. A field they may not update is disabled, and a request that changes it anyway fails with the denial's message as the field's error. An entry the caller may not view isn't sent either.
 
-A table column leaves out the value of each record the caller may not view. A table that loads its records with `records()` has no model to check, so only the decision without a record applies to it. When the decision denies access without a record, the table leaves out the column and its sorting, and lists leave out filters built from the attribute.
+A table column leaves out the value of each record the caller may not view. When the decision denies access without a record, the table leaves out the column and its sorting, and lists leave out filters built from the attribute.
+
+A [checkbox column](../tables/checkbox-column) also checks update access before enabling the checkbox and again before saving. With `records()`, its view and update checks can read the row with `context.subject::<Record<String>>()`. Read-only columns check access without a record for this source.
 
 The [resource API](api) checks the declared variant without a record before including it in reads, search, sorts, exact-match filters or OpenAPI. It also checks each record before returning the value. A denial for one record omits that value, not the record.
 

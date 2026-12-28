@@ -13,11 +13,13 @@ use Filament\Actions\RestoreBulkAction;
 use Filament\Actions\Testing\TestAction;
 use Filament\Actions\ViewAction;
 use Filament\Facades\Filament;
+use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Columns\ToggleColumn;
 use Filament\Tables\Table;
 use Filament\Tests\Fixtures\Models\Department;
 use Filament\Tests\Fixtures\Models\Post;
+use Filament\Tests\Fixtures\Models\Team;
 use Filament\Tests\Fixtures\Models\Ticket;
 use Filament\Tests\Fixtures\Models\TicketMessage;
 use Filament\Tests\Fixtures\Models\User;
@@ -36,6 +38,8 @@ use Filament\Tests\Fixtures\Resources\Tickets\Pages\ListTicketsWithRelationshipS
 use Filament\Tests\Fixtures\Resources\Tickets\TicketResource;
 use Filament\Tests\Fixtures\Resources\Users\UserResource;
 use Filament\Tests\Panels\Resources\TestCase;
+use Filament\Widgets\Concerns\InteractsWithPageTable;
+use Filament\Widgets\Widget;
 use Illuminate\Auth\Access\Response;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -210,6 +214,99 @@ it('uses no-panel filters without changing default queries or pagination updates
         ->assertSet('paginators.page', 1)
         ->assertCanSeeTableRecords([$draft])
         ->assertCanNotSeeTableRecords([$published]);
+});
+
+it('does not persist the active tab by default', function (): void {
+    $sessionKey = livewire(ListPostsWithTabs::class)->instance()->getActiveTabSessionKey();
+    session()->put($sessionKey, 'draft');
+
+    livewire(ListPostsWithTabs::class)
+        ->assertSet('activeTab', 'published')
+        ->set('activeTab', 'published');
+
+    expect(session()->get($sessionKey))->toBe('draft');
+});
+
+it('restores the active tab before configuring the table', function (): void {
+    $published = Post::factory()->create(['is_published' => true]);
+    $draft = Post::factory()->create(['is_published' => false]);
+
+    livewire(ListPostsWithPersistedTab::class)
+        ->call('setPage', 2)
+        ->set('activeTab', 'draft')
+        ->assertSet('paginators.page', 1);
+
+    livewire(ListPostsWithPersistedTab::class)
+        ->assertSet('activeTab', 'draft')
+        ->assertTableColumnVisible('draft')
+        ->assertCanSeeTableRecords([$draft])
+        ->assertCanNotSeeTableRecords([$published]);
+});
+
+it('only replaces the persisted tab with a valid selection', function (): void {
+    livewire(ListPostsWithPersistedTab::class)->set('activeTab', 'draft');
+
+    Livewire::withQueryParams(['tab' => '0.0'])->test(ListPostsWithPersistedTab::class)
+        ->assertSet('activeTab', 'draft');
+
+    Livewire::withQueryParams(['tab' => null])->test(ListPostsWithPersistedTab::class)
+        ->assertSet('activeTab', '', strict: true);
+
+    Livewire::withQueryParams(['tab' => '0'])->test(ListPostsWithPersistedTab::class)
+        ->assertSet('activeTab', '0')
+        ->set('activeTab', 'missing')
+        ->assertSet('activeTab', '0');
+
+    Livewire::withQueryParams([])->test(ListPostsWithPersistedTab::class)
+        ->assertSet('activeTab', '0');
+});
+
+it('can select and restore a tab with an empty key', function (): void {
+    livewire(ListPostsWithPersistedTab::class)
+        ->set('activeTab', 'draft')
+        ->set('activeTab', null)
+        ->assertSet('activeTab', null, strict: true);
+
+    livewire(ListPostsWithPersistedTab::class)->assertSet('activeTab', '', strict: true);
+});
+
+it('uses the current default when there is no valid persisted tab', function (): void {
+    $page = livewire(ListPostsWithPersistedTab::class)->assertSet('activeTab', 'published');
+
+    livewire(ListPostsWithPersistedTab::class, ['defaultTab' => 'draft'])->assertSet('activeTab', 'draft');
+
+    session()->put($page->instance()->getActiveTabSessionKey(), 'removed');
+
+    livewire(ListPostsWithPersistedTab::class)->assertSet('activeTab', 'published');
+});
+
+it('does not overwrite the persisted tab when a widget mounts the table page', function (): void {
+    Post::factory()->create(['is_published' => false]);
+    Post::factory(2)->create(['is_published' => true]);
+
+    livewire(ListPostsWithPersistedTab::class)->set('activeTab', 'draft');
+
+    request()->headers->set('X-Livewire', 'true');
+    request()->headers->set('Referer', PostResource::getUrl('index', ['tab' => 'published']));
+    $widget = app(PostTableWidget::class);
+    $widget->activeTab = 'draft';
+
+    expect($widget->getPostCount())->toBe(1);
+
+    livewire(ListPostsWithPersistedTab::class)->assertSet('activeTab', 'draft');
+});
+
+it('keeps the persisted active tab separate for each tenant', function (): void {
+    $tenant = Team::factory()->create();
+    Filament::setTenant($tenant, isQuiet: true);
+    livewire(ListPostsWithPersistedTab::class)->set('activeTab', 'draft');
+
+    Filament::setTenant(Team::factory()->create(), isQuiet: true);
+    livewire(ListPostsWithPersistedTab::class)->assertSet('activeTab', 'published');
+
+    Filament::setTenant($tenant, isQuiet: true);
+    livewire(ListPostsWithPersistedTab::class)->assertSet('activeTab', 'draft');
+    Filament::setTenant(null);
 });
 
 it('can render post titles', function (): void {
@@ -785,6 +882,46 @@ class ListPostsWithTabDependentColumn extends ListPostsWithTabs
                     ->state('Draft')
                     ->hidden(fn (): bool => $this->activeTab !== 'draft'),
             ]);
+    }
+}
+
+class ListPostsWithPersistedTab extends ListPostsWithTabs
+{
+    protected bool $persistsActiveTabInSession = true;
+
+    public string $defaultTab = 'published';
+
+    public function getTabs(): array
+    {
+        return ['' => Tab::make('All'), 0 => Tab::make('Uncategorized')] + parent::getTabs();
+    }
+
+    public function getDefaultActiveTab(): string | int | null
+    {
+        return $this->defaultTab;
+    }
+
+    public function table(Table $table): Table
+    {
+        return parent::table($table)
+            ->pushColumns([
+                TextColumn::make('draft')->hidden($this->activeTab !== 'draft'),
+            ]);
+    }
+}
+
+class PostTableWidget extends Widget
+{
+    use InteractsWithPageTable;
+
+    protected function getTablePage(): string
+    {
+        return ListPostsWithPersistedTab::class;
+    }
+
+    public function getPostCount(): int
+    {
+        return $this->getPageTableQuery()->count();
     }
 }
 

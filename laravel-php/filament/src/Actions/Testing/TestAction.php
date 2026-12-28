@@ -4,6 +4,8 @@ namespace Filament\Actions\Testing;
 
 use Closure;
 use Filament\Actions\Action;
+use Filament\Resources\Record;
+use Illuminate\Database\Eloquent\Model;
 
 class TestAction
 {
@@ -13,6 +15,10 @@ class TestAction
     protected string | bool | null $schemaComponent = null;
 
     protected ?string $schema = null;
+
+    protected Model | Record | int | string | bool | null $table = null;
+
+    protected bool $isBulk = false;
 
     public function __construct(
         protected string $name,
@@ -37,6 +43,30 @@ class TestAction
         $this->schema = $schema;
 
         return $this;
+    }
+
+    public function table(Model | Record | int | string | bool | null $record = true): static
+    {
+        $this->table = $record;
+
+        return $this;
+    }
+
+    public function getTable(): Model | Record | int | string | bool | null
+    {
+        return $this->table;
+    }
+
+    public function bulk(bool $condition = true): static
+    {
+        $this->isBulk = $condition;
+
+        return $this;
+    }
+
+    public function isBulk(): bool
+    {
+        return $this->isBulk;
     }
 
     public function getName(): string

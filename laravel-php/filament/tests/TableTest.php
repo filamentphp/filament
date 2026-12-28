@@ -20,6 +20,7 @@ use Filament\Schemas\Method;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Enums\PaginationMode;
 use Filament\Tables\Table;
+use Illuminate\Auth\GenericUser;
 use Illuminate\Pagination\Cursor;
 use Illuminate\Pagination\CursorPaginator;
 use Illuminate\Pagination\LengthAwarePaginator;
@@ -93,6 +94,59 @@ it('allows a record action to remove its own row from a table inside a form', fu
     ];
     $this->postJson('/admin/overview', $request)->assertOk()->assertJsonPath('result', 'Oak');
     $this->postJson('/admin/overview', $request)->assertNotFound();
+});
+
+it('passes the applied searches and split words to `records()`', function (): void {
+    $table = Table::make()->columns([
+        TextColumn::make('name')->searchable(isIndividual: true, isGlobal: false)->splitIndividualSearchTerms(),
+    ])->searchable()->splitSearchTerms(false)->records(static function (?string $search, array $columnSearches, array $searchWords, array $columnSearchWords): array {
+        expect($search)->toBe('Oak tree')->and($searchWords)->toBe(['Oak tree'])
+            ->and($columnSearches)->toBe(['name' => '0 "New York"'])
+            ->and($columnSearchWords)->toBe(['name' => ['0', 'New York']]);
+
+        return [];
+    });
+    Panel::make('admin')->pages([Page::make('overview')->content([$table])])->register();
+    $this->postJson('/admin/overview', ['component' => 'table', 'method' => 'getRecords', 'arguments' => [
+        'search' => '  Oak tree ', 'columnSearches' => ['name' => '0 "New York"', 'unknown' => 'x'],
+    ]])->assertUnprocessable();
+    $this->postJson('/admin/overview', ['component' => 'table', 'method' => 'getRecords', 'arguments' => [
+        'search' => '  Oak tree ', 'columnSearches' => ['name' => '0 "New York"'],
+    ]])->assertOk()->assertJsonPath('result.search', 'Oak tree')->assertJsonPath('result.columnSearches.name', '0 "New York"');
+});
+
+it('remembers applied columns only for the same user and table and reconciles the current definition', function (): void {
+    $table = static fn (string $key): Table => Table::make()->key($key)
+        ->columns([
+            TextColumn::make('name')->toggleable(static fn (): bool => request()->hasHeader('X-Optional'), isToggledHiddenByDefault: static fn (Table $table): bool => $table->getKey() === 'first'),
+            TextColumn::make('status')->toggleable(static fn (TextColumn $column, Table $table): bool => ($column->getName() === 'status') && ($table->getKey() === 'first') && ! request()->hasHeader('X-Fixed')),
+            TextColumn::make('team')->toggleable(isToggledHiddenByDefault: true)->toggleable(),
+        ])
+        ->reorderableColumns(static fn (Table $table): bool => $table->getKey() === 'first')
+        ->deferColumnManager(false)
+        ->persistColumnsInSession(static fn (): bool => ! request()->hasHeader('X-Temporary'))
+        ->records(static fn (): array => [['name' => 'Oak', 'status' => 'Open', 'team' => 'Design']]);
+    Panel::make('admin')->pages([Page::make('overview')->content([$table('first'), $table('second')])])->register();
+    $first = new GenericUser(['id' => 1]);
+    $this->actingAs($first);
+    $request = ['component' => 'first', 'method' => 'getRecords'];
+    $state = ['reordered' => true, 'columns' => [['name' => 'team', 'visible' => true], ['name' => 'status', 'visible' => false]]];
+    $this->postJson('/admin/overview', $request + ['arguments' => ['columnManager' => $state]])->assertOk()
+        ->assertJsonPath('result.columnManager.deferred', false)->assertJsonPath('result.columns.*.name', ['team', 'name']);
+    $visit = fn (array $headers = []) => $this->get('/admin/overview', ['X-Inertia' => 'true'] + $headers)->assertOk();
+    $visit()->assertJsonPath('props.page.schema.0.props.columns.*.name', ['team', 'name'])
+        ->assertJsonPath('props.page.schema.1.props.columns.*.name', ['name', 'status', 'team']);
+    $visit(['X-Fixed' => '1'])->assertJsonPath('props.page.schema.0.props.columns.*.name', ['team', 'status', 'name']);
+    $visit(['X-Optional' => '1'])->assertJsonPath('props.page.schema.0.props.columns.*.name', ['team']);
+    $visit(['X-Temporary' => '1'])->assertJsonPath('props.page.schema.0.props.columns.*.name', ['name', 'status', 'team']);
+    $this->postJson('/admin/overview', $request + ['arguments' => ['columnState' => ['reordered' => false, 'columns' => [['name' => 'team', 'visible' => false]]]]], ['X-Temporary' => '1'])
+        ->assertOk()->assertJsonPath('result.columns.*.name', ['name', 'status']);
+    $this->actingAs(new GenericUser(['id' => 2]));
+    $visit()->assertJsonPath('props.page.schema.0.props.columns.*.name', ['name', 'status', 'team']);
+    $this->actingAs($first);
+    $this->postJson('/admin/overview', $request)->assertJsonPath('result.columns.*.name', ['team', 'name']);
+    $this->postJson('/admin/overview', $request + ['arguments' => ['columnManager' => null]])->assertOk();
+    $visit()->assertJsonPath('props.page.schema.0.props.columns.*.name', ['name', 'status', 'team']);
 });
 
 it('refreshes a table or a parent containing it with `poll()`', function (bool $onParent): void {
@@ -272,13 +326,13 @@ it('passes only validated provider cursors to custom `records()`', function (): 
         ->assertUnprocessable()->assertJsonValidationErrors('arguments.cursor');
     $this->postJson('/admin/overview', $read + ['arguments' => ['cursor' => $cursor]])->assertOk()
         ->assertJsonPath('result.records.0.key', '5')->assertJsonPath('result.nextCursor', null);
-    $this->postJson('/admin/overview', $read + ['arguments' => ['cursor' => (new Cursor(['id' => 3]))->encode()]])
+    $this->postJson('/admin/overview', $read + ['arguments' => ['cursor' => new Cursor(['id' => 3])->encode()]])
         ->assertUnprocessable()->assertJsonValidationErrors('arguments.cursor');
 });
 
 it('passes the effective named order to `records()` without executing the query', function (): void {
     $table = Table::make()
-        ->columns([TextColumn::make('name')->sortable(query: static fn () => throw new LogicException)])
+        ->columns([TextColumn::make('name')->sortable(query: static fn (): never => throw new LogicException)])
         ->sort('urgent')->defaultSort('urgent', 'desc')
         ->records(static fn (string $sortColumn, string $sortDirection): array => [1 => ['name' => "{$sortColumn}:{$sortDirection}"]]);
     Panel::make('admin')->pages([Page::make('overview')->content([$table])])->register();

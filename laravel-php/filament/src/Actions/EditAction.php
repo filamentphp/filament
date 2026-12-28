@@ -12,10 +12,8 @@ use Filament\Inspection;
 use Filament\Localization;
 use Filament\Persistence\ModelPersistence;
 use Filament\Resources\Resource;
-use Filament\Subject\SubjectScope;
 use Illuminate\Auth\Access\Response;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\Eloquent\ModelNotFoundException;
 use LogicException;
 
 class EditAction extends ResourceAction
@@ -25,6 +23,8 @@ class EditAction extends ResourceAction
     protected const string SUCCESS_TITLE_KEY = 'filament-actions::edit.single.notifications.saved.title';
 
     protected bool $requiresRecordLock = true;
+
+    protected bool $refreshesRecord = true;
 
     protected ?Closure $mutateRecordDataUsing = null;
 
@@ -63,52 +63,11 @@ class EditAction extends ResourceAction
 
     protected function resourceAuthorizationResponse(Resource $resource, ?Model $record): Response
     {
-        if ($record === null || ! $resource->canView($record) || (method_exists($record, 'trashed') && $record->trashed())) {
+        if ($record === null || ! $resource->canView($record) || Resource::isRecordTrashed($record)) {
             return Response::denyAsNotFound(Localization::get('filament-actions::edit.single.unavailable'));
         }
 
         return $resource->getEditAuthorizationResponse($record);
-    }
-
-    public function bindSubjectContext(Context $context, string $address): Context
-    {
-        $bound = parent::bindSubjectContext($context, $address);
-
-        if ($this->subjectBinding === null && $context->getSubjectScope() === null) {
-            return $bound;
-        }
-
-        $resource = $this->resource();
-        $isRecordAction = $context->getResolvedComponent()?->isRecordAction();
-
-        if ($isRecordAction && $bound->getSubjectScope()?->resource === $resource) {
-            return $bound;
-        }
-
-        $model = $resource->getModel();
-        $record = $bound->getSubject();
-
-        if (! $record instanceof $model || ! $record->exists || ! Context::currentUser() || ! $resource->canViewAny()) {
-            return $bound->withSubjectScope(null);
-        }
-
-        $key = $record->getKey();
-
-        if (! is_int($key) && ! is_string($key)) {
-            return $bound->withSubjectScope(null);
-        }
-
-        try {
-            $fresh = $resource->resolveActionRecord($key);
-        } catch (ModelNotFoundException) {
-            return $bound->withSubjectScope(null);
-        }
-
-        if ($isRecordAction && ! $record->is($fresh)) {
-            return $bound->withSubjectScope(null);
-        }
-
-        return $bound->withSubjectScope(new SubjectScope($model, $fresh, $bound->getSubjectScope()?->parent));
     }
 
     protected function makeForm(string $key): Form
@@ -148,15 +107,8 @@ class EditAction extends ResourceAction
 
     protected function resolveSurfaces(): array
     {
-        $resource = $this->resource();
         $form = $this->makeForm('form')->submitAction(false);
-        $modal = $this->configuredModal()->withDefaultHeading(static function (Context $context) use ($resource): string {
-            $record = $context->getSubject();
-            $attribute = $resource->getRecordTitleAttribute();
-            $title = $record instanceof Model && $attribute !== null && $resource->canReadFormAttribute($record, $attribute) ? $record->getAttribute($attribute) : null;
-
-            return Localization::get('filament-actions::edit.single.modal.heading', ['label' => is_scalar($title) && filled($title) ? (string) $title : $resource->getTitleCaseModelLabel()]);
-        });
+        $modal = $this->configuredModal()->withDefaultHeading(fn (Context $context): string => Localization::get('filament-actions::edit.single.modal.heading', ['label' => $this->getRecordTitle($context)]));
 
         $bindings = is_array($this->fillForm) ? array_filter($this->fillForm, static fn (mixed $value): bool => $value instanceof Operand) : null;
 

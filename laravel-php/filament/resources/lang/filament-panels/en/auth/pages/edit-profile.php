@@ -32,6 +32,9 @@ return [
         ],
     ],
     'label' => 'Profile',
+    'multi_factor_authentication' => [
+        'label' => 'Two-factor authentication (2FA)',
+    ],
     'notifications' => [
         'email_change_verification_sent' => [
             'body' => 'A request to change your email address has been sent to :email. Please check your email to verify the change.',

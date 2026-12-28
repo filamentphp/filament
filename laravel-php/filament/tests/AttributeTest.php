@@ -163,7 +163,7 @@ it('uses the cast for display and filter choices while sorting and filtering by 
 
     Panel::make('admin')->pages([Page::make('orders')->content([
         Table::make()->query($order->newQuery())
-            ->columns([TextColumn::fromAttribute(OrderAttribute::Status)->sortable()->badge()])
+            ->columns([TextColumn::fromAttribute(OrderAttribute::Status)->sortable()->searchable()->badge()])
             ->filters([SelectFilter::fromAttribute(OrderAttribute::Status)])
             ->defaultSort('status'),
     ])])->register();
@@ -180,6 +180,10 @@ it('uses the cast for display and filter choices while sorting and filtering by 
         ->assertJsonPath('props.page.schema.0.props.filters.0.props.options.1.description', 'Paiement reçu');
     $this->postJson('/admin/orders', ['component' => 'table', 'method' => 'getRecords', 'arguments' => ['filters' => ['status' => 'paid']]])
         ->assertOk()->assertJsonPath('result.total', 1)->assertJsonPath('result.records.0.cells.0.props.state', 'Payé');
+    $this->postJson('/admin/orders', ['component' => 'table', 'method' => 'getRecords', 'arguments' => ['search' => 'paid']])
+        ->assertOk()->assertJsonPath('result.total', 1)->assertJsonPath('result.records.0.cells.0.props.state', 'Payé');
+    $this->postJson('/admin/orders', ['component' => 'table', 'method' => 'getRecords', 'arguments' => ['search' => 'Payé']])
+        ->assertOk()->assertJsonPath('result.total', 0);
 });
 
 it('only offers the enum choices permitted by a custom select filter', function (): void {

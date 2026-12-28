@@ -56,7 +56,7 @@ impl<A> Attribute<A> {
         self
     }
 
-    /// Includes this readable attribute in API list searches, overriding the variant's setting.
+    /// Includes this readable attribute in global list searches, overriding the variant's setting.
     #[must_use]
     pub fn searchable(mut self, condition: impl Into<Rule<A, bool>>) -> Self {
         self.searchable = Some(Arc::new(condition.into()));
@@ -294,7 +294,7 @@ impl<A> Attributes<A> {
 }
 
 impl<M: Model> SelectedField<M> {
-    pub(super) fn new(attribute: AttributeName) -> laravel::Result<Self> {
+    pub(super) fn new(attribute: AttributeName<&str>) -> laravel::Result<Self> {
         let name = attribute.resolve::<M>()?;
         let mut columns = M::META.columns.iter().filter(|column| column.field == name);
         let column = columns

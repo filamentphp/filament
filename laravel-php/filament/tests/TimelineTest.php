@@ -11,7 +11,7 @@ use Filament\Schemas\TimelinePage;
 class ProjectUpdates implements TimelineSource
 {
     public function __construct(
-        private string $key,
+        private readonly string $key,
     ) {}
 
     public function getKey(): string

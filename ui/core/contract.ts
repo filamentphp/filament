@@ -33,6 +33,64 @@ export interface DatabaseNotificationsProps {
     unreadCount: number
 }
 
+export interface AgentContextChoice {
+    key: string
+    kind: 'page' | 'record' | 'draft' | 'selection' | 'table' | 'tool'
+    field: string
+    component?: string
+    label: string
+    editable?: true
+}
+
+export type AgentTableChange = {
+    kind: 'filter' | 'sort'
+    field: string
+    filter?: string
+    value: string
+}
+
+export type AgentSuggestion = { component: string; label: string } & (
+    | {
+          kind: 'draft'
+          choice: string
+          field: string
+          original: string | null
+          value: string
+      }
+    | AgentTableChange
+)
+
+export interface AgentProps {
+    scope: string
+    source?: {
+        key: string
+        title: string
+        choices: AgentContextChoice[]
+        defaults?: string[]
+        audience?: { key: string; names: string[] }
+    }
+}
+
+export interface AgentConversation {
+    id: string
+    revision: number
+    title: string
+    origin: string
+    audience?: string[]
+    readOnly?: boolean
+    edits?: string[]
+    attached: (AgentContextChoice & { title: string })[]
+    messages: {
+        question?: string
+        answer: string
+        coverage: (Pick<AgentContextChoice, 'kind' | 'label' | 'component'> & {
+            title: string
+            ran?: boolean
+        })[]
+        suggestions?: AgentSuggestion[]
+    }[]
+}
+
 export interface DatabaseNotificationList {
     items: {
         id: string
@@ -51,6 +109,7 @@ export interface Panel {
     brandName: string
     notifications?: NotificationSettings
     databaseNotifications?: DatabaseNotificationsProps
+    agent?: AgentProps
     /** Actions in the top bar or below a simple page. */
     actions?: SchemaComponent[]
     /** Absent without tenancy or when the panel hides the menu. */
@@ -247,6 +306,8 @@ export interface DataListRequest {
     attributes?: string[]
     /** A filter's value, or its form's fields, as a table sends them. */
     filters?: Record<string, FormValue>
+    search?: string
+    columnSearches?: Record<string, string>
     sort?: string
     /** Only with `sort`. */
     direction?: 'asc' | 'desc'
@@ -326,10 +387,14 @@ export interface SchemaComponentProps {
     section: SectionProps
     chart: ChartProps
     'chart-plot': ChartPlotProps
+    wizard: WizardProps
+    'wizard-step': WizardStepProps
     inbox: InboxProps
     'inbox-item': InboxItemProps
     'collaboration-center': CollaborationCenterProps
+    agent: AgentProps
     'simple-header': SimpleHeaderProps
+    'multi-factor-authentication': MultiFactorAuthenticationProps
     callout: CalloutProps
     'empty-state': EmptyStateProps
     /** A named child schema. Its key and state scope include the slot name. */
@@ -353,6 +418,7 @@ export interface SchemaComponentProps {
     'key-value-entry': KeyValueEntryProps
     table: TableProps
     'text-column': TextColumnProps
+    'checkbox-column': CheckboxColumnProps
     'unordered-list': UnorderedListProps
     form: FormProps
     'text-input': TextInputFieldProps
@@ -604,6 +670,8 @@ export interface MethodResponse<Result = unknown> {
      * the form summary. A field can show a list of failed rules' messages.
      */
     errors?: Record<string, string | string[]>
+    /** Replace errors only at these state paths, even when validation succeeded. */
+    validatedPaths?: string[]
     /** Validation messages that cannot be assigned to a specific field. */
     formErrors?: string[]
     /** Nothing was saved. Only supplied comparisons may be displayed. */
@@ -707,6 +775,45 @@ export interface SimpleHeaderProps {
     heading: string
     logo?: string
     extraAttributes?: ExtraAttributes
+}
+
+/** An ordered sequence of steps, with previousAction, nextAction, cancelAction and submitAction slots. */
+export interface WizardProps {
+    label?: string | null
+    /** One-based position among the visible steps. Defaults to 1. */
+    startStep?: number
+    skippable?: boolean
+    stepQueryStringKey?: string | null
+    contained?: boolean
+    hiddenHeader?: boolean
+    /** The enclosing form or dialog supplies the cancel and submit actions. */
+    usesFormActions?: boolean
+    extraAttributes?: ExtraAttributes
+}
+
+export interface WizardStepProps {
+    label: string
+    hiddenLabel?: boolean
+    description?: string | null
+    icon?: string | null
+    completedIcon?: string | null
+    extraAttributes?: ExtraAttributes
+}
+
+export interface MultiFactorAuthenticationProps {
+    mode: 'profile' | 'setup' | 'challenge'
+    providers: { id: 'app' | 'email'; enabled: boolean; canDisable?: boolean }[]
+    recoverable: boolean
+    regenerableRecoveryCodes: boolean
+    revealablePasswords: boolean
+}
+
+/** Returned only by `authenticate`, never in page props. */
+export interface MultiFactorAuthenticationResult {
+    redirectUrl?: string
+    secret?: string
+    qrCode?: string
+    recoveryCodes?: string[]
 }
 
 /** Shared disclosure configuration for mounted, presentation-only collapsing. */
@@ -1228,7 +1335,31 @@ export type TableProps = Pagination & {
         /** `getTabBadges` returns the requested counts as display text keyed by tab. */
         hasBadge?: boolean
     }[]
-    columns: { name: string; label: string; sortable: boolean }[]
+    columnManager?: {
+        columns: {
+            name: string
+            label: string
+            toggleable: boolean
+            visible: boolean
+        }[]
+        reorderable: boolean
+        reordered: boolean
+        deferred: boolean
+        persists: boolean
+    }
+    columns: {
+        name: string
+        label: string
+        sortable: boolean
+        individuallySearchable?: boolean
+    }[]
+    searchable?: boolean
+    searchPlaceholder?: string
+    /** @asType integer */
+    searchDebounce?: number
+    searchOnBlur?: boolean
+    search?: string
+    columnSearches?: Record<string, string>
     /** Each record keeps its exact key and one cell per column, in column order. */
     records: {
         key: string
@@ -1280,6 +1411,17 @@ export type TableProps = Pagination & {
     /** On an empty `getRecords` response, the slot rendered against the current form state. */
     emptyState?: SchemaComponent[]
     hasRecordUrl: boolean
+}
+
+export interface EditableColumnProps {
+    disabled: boolean
+    tooltip?: string
+    extraAttributes?: ExtraAttributes
+    extraInputAttributes?: ExtraAttributes
+}
+
+export interface CheckboxColumnProps extends EditableColumnProps {
+    state: boolean
 }
 
 export interface TextColumnProps extends TextColumnItem {

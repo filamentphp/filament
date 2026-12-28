@@ -5,12 +5,15 @@ namespace Filament;
 use BackedEnum;
 use Closure;
 use Filament\Actions\ActionTrigger;
+use Filament\Agents\AgentContext;
+use Filament\Agents\Concerns\HasAgent;
 use Filament\Collaboration\PresenceSession;
 use Filament\Forms\Components\Form;
 use Filament\Forms\FormState;
 use Filament\Http\UploadRequest;
 use Filament\Pages\Concerns\HasErrorNotifications;
 use Filament\Resources\Concerns\EvaluatesResourceCallbacks;
+use Filament\Resources\Pages\Page as ResourcePage;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Flex;
 use Filament\Schemas\Tree;
@@ -24,10 +27,13 @@ use UnitEnum;
 class Page
 {
     use EvaluatesResourceCallbacks;
+    use HasAgent;
     use HasErrorNotifications;
 
     /** @var Response | (Closure(mixed ...): Response) | null */
     protected Response | Closure | null $accessAuthorization = null;
+
+    protected ?AgentContext $agentContext = null;
 
     protected ?string $title = null;
 
@@ -76,6 +82,23 @@ class Page
     public static function make(?string $slug = null): static
     {
         return app(static::class, ['slug' => $slug]);
+    }
+
+    public function agentContext(?AgentContext $context): static
+    {
+        $this->agentContext = $context;
+
+        return $this;
+    }
+
+    public function getAgentContext(): AgentContext
+    {
+        return $this->configureAgentContext(clone ($this->agentContext ?? AgentContext::make()));
+    }
+
+    public function configureAgentContext(AgentContext $context): AgentContext
+    {
+        return $context;
     }
 
     public function authorizeAccess(Response | Closure | null $authorization): static
@@ -368,6 +391,11 @@ class Page
     {
         $content = $this->getContent();
 
+        if ($this instanceof ResourcePage && $this->getResource()->shouldProtectAgainstConflicts()) {
+            $content = clone $content;
+            $content->protectsEditorsByDefault = true;
+        }
+
         if ($this->isSimple()) {
             return [$content, null];
         }
@@ -409,7 +437,7 @@ class Page
         $form = $request instanceof UploadRequest ? $request->form : ($request['form'] ?? null);
 
         if (is_array($request) && $request['method'] === 'filament:presence') {
-            return ['result' => (new PresenceSession($context, $tree, $state))->handle($component, $form, $request['arguments'])];
+            return ['result' => new PresenceSession($context, $tree, $state)->handle($component, $form, $request['arguments'])];
         }
 
         if (is_array($request) && in_array($request['method'], ['filament:authorizeRealtime', 'filament:refreshSubject'], true)) {

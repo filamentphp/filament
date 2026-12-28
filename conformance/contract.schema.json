@@ -183,6 +183,360 @@
             ],
             "additionalProperties": false
         },
+        "AgentContextChoice": {
+            "type": "object",
+            "properties": {
+                "key": {
+                    "type": "string"
+                },
+                "kind": {
+                    "type": "string",
+                    "enum": [
+                        "page",
+                        "record",
+                        "draft",
+                        "selection",
+                        "table",
+                        "tool"
+                    ]
+                },
+                "field": {
+                    "type": "string"
+                },
+                "component": {
+                    "type": "string"
+                },
+                "label": {
+                    "type": "string"
+                },
+                "editable": {
+                    "type": "boolean",
+                    "const": true
+                }
+            },
+            "required": [
+                "key",
+                "kind",
+                "field",
+                "label"
+            ],
+            "additionalProperties": false
+        },
+        "AgentTableChange": {
+            "type": "object",
+            "properties": {
+                "kind": {
+                    "type": "string",
+                    "enum": [
+                        "filter",
+                        "sort"
+                    ]
+                },
+                "field": {
+                    "type": "string"
+                },
+                "filter": {
+                    "type": "string"
+                },
+                "value": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "kind",
+                "field",
+                "value"
+            ],
+            "additionalProperties": false
+        },
+        "AgentSuggestion": {
+            "anyOf": [
+                {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "kind": {
+                            "type": "string",
+                            "const": "draft"
+                        },
+                        "choice": {
+                            "type": "string"
+                        },
+                        "field": {
+                            "type": "string"
+                        },
+                        "original": {
+                            "type": [
+                                "string",
+                                "null"
+                            ]
+                        },
+                        "value": {
+                            "type": "string"
+                        },
+                        "component": {
+                            "type": "string"
+                        },
+                        "label": {
+                            "type": "string"
+                        }
+                    },
+                    "required": [
+                        "choice",
+                        "component",
+                        "field",
+                        "kind",
+                        "label",
+                        "original",
+                        "value"
+                    ]
+                },
+                {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "kind": {
+                            "type": "string",
+                            "enum": [
+                                "filter",
+                                "sort"
+                            ]
+                        },
+                        "field": {
+                            "type": "string"
+                        },
+                        "filter": {
+                            "type": "string"
+                        },
+                        "value": {
+                            "type": "string"
+                        },
+                        "component": {
+                            "type": "string"
+                        },
+                        "label": {
+                            "type": "string"
+                        }
+                    },
+                    "required": [
+                        "component",
+                        "field",
+                        "kind",
+                        "label",
+                        "value"
+                    ]
+                }
+            ]
+        },
+        "AgentProps": {
+            "type": "object",
+            "properties": {
+                "scope": {
+                    "type": "string"
+                },
+                "source": {
+                    "type": "object",
+                    "properties": {
+                        "key": {
+                            "type": "string"
+                        },
+                        "title": {
+                            "type": "string"
+                        },
+                        "choices": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/AgentContextChoice"
+                            }
+                        },
+                        "defaults": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
+                        },
+                        "audience": {
+                            "type": "object",
+                            "properties": {
+                                "key": {
+                                    "type": "string"
+                                },
+                                "names": {
+                                    "type": "array",
+                                    "items": {
+                                        "type": "string"
+                                    }
+                                }
+                            },
+                            "required": [
+                                "key",
+                                "names"
+                            ],
+                            "additionalProperties": false
+                        }
+                    },
+                    "required": [
+                        "key",
+                        "title",
+                        "choices"
+                    ],
+                    "additionalProperties": false
+                }
+            },
+            "required": [
+                "scope"
+            ],
+            "additionalProperties": false
+        },
+        "AgentConversation": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string"
+                },
+                "revision": {
+                    "type": "number"
+                },
+                "title": {
+                    "type": "string"
+                },
+                "origin": {
+                    "type": "string"
+                },
+                "audience": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "readOnly": {
+                    "type": "boolean"
+                },
+                "edits": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "attached": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                            "title": {
+                                "type": "string"
+                            },
+                            "key": {
+                                "type": "string"
+                            },
+                            "kind": {
+                                "type": "string",
+                                "enum": [
+                                    "page",
+                                    "record",
+                                    "draft",
+                                    "selection",
+                                    "table",
+                                    "tool"
+                                ]
+                            },
+                            "field": {
+                                "type": "string"
+                            },
+                            "component": {
+                                "type": "string"
+                            },
+                            "label": {
+                                "type": "string"
+                            },
+                            "editable": {
+                                "type": "boolean",
+                                "const": true
+                            }
+                        },
+                        "required": [
+                            "field",
+                            "key",
+                            "kind",
+                            "label",
+                            "title"
+                        ]
+                    }
+                },
+                "messages": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "question": {
+                                "type": "string"
+                            },
+                            "answer": {
+                                "type": "string"
+                            },
+                            "coverage": {
+                                "type": "array",
+                                "items": {
+                                    "type": "object",
+                                    "additionalProperties": false,
+                                    "properties": {
+                                        "title": {
+                                            "type": "string"
+                                        },
+                                        "ran": {
+                                            "type": "boolean"
+                                        },
+                                        "kind": {
+                                            "type": "string",
+                                            "enum": [
+                                                "page",
+                                                "record",
+                                                "draft",
+                                                "selection",
+                                                "table",
+                                                "tool"
+                                            ]
+                                        },
+                                        "label": {
+                                            "type": "string"
+                                        },
+                                        "component": {
+                                            "type": "string"
+                                        }
+                                    },
+                                    "required": [
+                                        "kind",
+                                        "label",
+                                        "title"
+                                    ]
+                                }
+                            },
+                            "suggestions": {
+                                "type": "array",
+                                "items": {
+                                    "$ref": "#/definitions/AgentSuggestion"
+                                }
+                            }
+                        },
+                        "required": [
+                            "answer",
+                            "coverage"
+                        ],
+                        "additionalProperties": false
+                    }
+                }
+            },
+            "required": [
+                "id",
+                "revision",
+                "title",
+                "origin",
+                "attached",
+                "messages"
+            ],
+            "additionalProperties": false
+        },
         "DatabaseNotificationList": {
             "type": "object",
             "properties": {
@@ -244,6 +598,9 @@
                 },
                 "databaseNotifications": {
                     "$ref": "#/definitions/DatabaseNotificationsProps"
+                },
+                "agent": {
+                    "$ref": "#/definitions/AgentProps"
                 },
                 "actions": {
                     "type": "array",
@@ -866,6 +1223,146 @@
                     "properties": {
                         "type": {
                             "type": "string",
+                            "const": "wizard"
+                        },
+                        "key": {
+                            "type": "string",
+                            "description": "The absolute key that addresses the component's methods and partial renders: the keys of the keyed components around it and its own, such as `settings.billing.city`. A field's own key is its name unless it sets one."
+                        },
+                        "hidden": {
+                            "type": "boolean",
+                            "const": false
+                        },
+                        "realtime": {
+                            "$ref": "#/definitions/RealtimeSubscription"
+                        },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
+                        },
+                        "lazyLoaded": {
+                            "$ref": "#/definitions/LazyLoading"
+                        },
+                        "hiddenWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
+                        },
+                        "itemsFrom": {
+                            "type": "string",
+                            "description": "In an item template only, the absolute path of the collection being previewed."
+                        },
+                        "props": {
+                            "$ref": "#/definitions/WizardProps"
+                        },
+                        "expressions": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/Expression"
+                            },
+                            "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
+                        },
+                        "schema": {},
+                        "surfaces": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/ModalSurfaceDefinition"
+                            }
+                        },
+                        "schemaLayout": {
+                            "$ref": "#/definitions/SchemaLayout"
+                        },
+                        "columnSpan": {
+                            "$ref": "#/definitions/ColumnSpan"
+                        },
+                        "grow": {
+                            "type": "boolean",
+                            "description": "Whether this child grows in a flex layout. Defaults to true."
+                        },
+                        "growWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "A boolean expression controlling growth in the surrounding flex layout."
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "props"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
+                            "const": "wizard-step"
+                        },
+                        "key": {
+                            "type": "string",
+                            "description": "The absolute key that addresses the component's methods and partial renders: the keys of the keyed components around it and its own, such as `settings.billing.city`. A field's own key is its name unless it sets one."
+                        },
+                        "hidden": {
+                            "type": "boolean",
+                            "const": false
+                        },
+                        "realtime": {
+                            "$ref": "#/definitions/RealtimeSubscription"
+                        },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
+                        },
+                        "lazyLoaded": {
+                            "$ref": "#/definitions/LazyLoading"
+                        },
+                        "hiddenWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
+                        },
+                        "itemsFrom": {
+                            "type": "string",
+                            "description": "In an item template only, the absolute path of the collection being previewed."
+                        },
+                        "props": {
+                            "$ref": "#/definitions/WizardStepProps"
+                        },
+                        "expressions": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/Expression"
+                            },
+                            "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
+                        },
+                        "schema": {},
+                        "surfaces": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/ModalSurfaceDefinition"
+                            }
+                        },
+                        "schemaLayout": {
+                            "$ref": "#/definitions/SchemaLayout"
+                        },
+                        "columnSpan": {
+                            "$ref": "#/definitions/ColumnSpan"
+                        },
+                        "grow": {
+                            "type": "boolean",
+                            "description": "Whether this child grows in a flex layout. Defaults to true."
+                        },
+                        "growWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "A boolean expression controlling growth in the surrounding flex layout."
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "props"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
                             "const": "inbox"
                         },
                         "key": {
@@ -1076,6 +1573,76 @@
                     "properties": {
                         "type": {
                             "type": "string",
+                            "const": "agent"
+                        },
+                        "key": {
+                            "type": "string",
+                            "description": "The absolute key that addresses the component's methods and partial renders: the keys of the keyed components around it and its own, such as `settings.billing.city`. A field's own key is its name unless it sets one."
+                        },
+                        "hidden": {
+                            "type": "boolean",
+                            "const": false
+                        },
+                        "realtime": {
+                            "$ref": "#/definitions/RealtimeSubscription"
+                        },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
+                        },
+                        "lazyLoaded": {
+                            "$ref": "#/definitions/LazyLoading"
+                        },
+                        "hiddenWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
+                        },
+                        "itemsFrom": {
+                            "type": "string",
+                            "description": "In an item template only, the absolute path of the collection being previewed."
+                        },
+                        "props": {
+                            "$ref": "#/definitions/AgentProps"
+                        },
+                        "expressions": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/Expression"
+                            },
+                            "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
+                        },
+                        "schema": {},
+                        "surfaces": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/ModalSurfaceDefinition"
+                            }
+                        },
+                        "schemaLayout": {
+                            "$ref": "#/definitions/SchemaLayout"
+                        },
+                        "columnSpan": {
+                            "$ref": "#/definitions/ColumnSpan"
+                        },
+                        "grow": {
+                            "type": "boolean",
+                            "description": "Whether this child grows in a flex layout. Defaults to true."
+                        },
+                        "growWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "A boolean expression controlling growth in the surrounding flex layout."
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "props"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
                             "const": "simple-header"
                         },
                         "key": {
@@ -1105,6 +1672,76 @@
                         },
                         "props": {
                             "$ref": "#/definitions/SimpleHeaderProps"
+                        },
+                        "expressions": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/Expression"
+                            },
+                            "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
+                        },
+                        "schema": {},
+                        "surfaces": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/ModalSurfaceDefinition"
+                            }
+                        },
+                        "schemaLayout": {
+                            "$ref": "#/definitions/SchemaLayout"
+                        },
+                        "columnSpan": {
+                            "$ref": "#/definitions/ColumnSpan"
+                        },
+                        "grow": {
+                            "type": "boolean",
+                            "description": "Whether this child grows in a flex layout. Defaults to true."
+                        },
+                        "growWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "A boolean expression controlling growth in the surrounding flex layout."
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "props"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
+                            "const": "multi-factor-authentication"
+                        },
+                        "key": {
+                            "type": "string",
+                            "description": "The absolute key that addresses the component's methods and partial renders: the keys of the keyed components around it and its own, such as `settings.billing.city`. A field's own key is its name unless it sets one."
+                        },
+                        "hidden": {
+                            "type": "boolean",
+                            "const": false
+                        },
+                        "realtime": {
+                            "$ref": "#/definitions/RealtimeSubscription"
+                        },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
+                        },
+                        "lazyLoaded": {
+                            "$ref": "#/definitions/LazyLoading"
+                        },
+                        "hiddenWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
+                        },
+                        "itemsFrom": {
+                            "type": "string",
+                            "description": "In an item template only, the absolute path of the collection being previewed."
+                        },
+                        "props": {
+                            "$ref": "#/definitions/MultiFactorAuthenticationProps"
                         },
                         "expressions": {
                             "type": "object",
@@ -2399,6 +3036,76 @@
                         },
                         "props": {
                             "$ref": "#/definitions/TextColumnProps"
+                        },
+                        "expressions": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/Expression"
+                            },
+                            "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
+                        },
+                        "schema": {},
+                        "surfaces": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/ModalSurfaceDefinition"
+                            }
+                        },
+                        "schemaLayout": {
+                            "$ref": "#/definitions/SchemaLayout"
+                        },
+                        "columnSpan": {
+                            "$ref": "#/definitions/ColumnSpan"
+                        },
+                        "grow": {
+                            "type": "boolean",
+                            "description": "Whether this child grows in a flex layout. Defaults to true."
+                        },
+                        "growWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "A boolean expression controlling growth in the surrounding flex layout."
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "props"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
+                            "const": "checkbox-column"
+                        },
+                        "key": {
+                            "type": "string",
+                            "description": "The absolute key that addresses the component's methods and partial renders: the keys of the keyed components around it and its own, such as `settings.billing.city`. A field's own key is its name unless it sets one."
+                        },
+                        "hidden": {
+                            "type": "boolean",
+                            "const": false
+                        },
+                        "realtime": {
+                            "$ref": "#/definitions/RealtimeSubscription"
+                        },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
+                        },
+                        "lazyLoaded": {
+                            "$ref": "#/definitions/LazyLoading"
+                        },
+                        "hiddenWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
+                        },
+                        "itemsFrom": {
+                            "type": "string",
+                            "description": "In an item template only, the absolute path of the collection being previewed."
+                        },
+                        "props": {
+                            "$ref": "#/definitions/CheckboxColumnProps"
                         },
                         "expressions": {
                             "type": "object",
@@ -4689,6 +5396,81 @@
             ],
             "additionalProperties": false
         },
+        "WizardProps": {
+            "type": "object",
+            "properties": {
+                "label": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "startStep": {
+                    "type": "number",
+                    "description": "One-based position among the visible steps. Defaults to 1."
+                },
+                "skippable": {
+                    "type": "boolean"
+                },
+                "stepQueryStringKey": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "contained": {
+                    "type": "boolean"
+                },
+                "hiddenHeader": {
+                    "type": "boolean"
+                },
+                "usesFormActions": {
+                    "type": "boolean",
+                    "description": "The enclosing form or dialog supplies the cancel and submit actions."
+                },
+                "extraAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes"
+                }
+            },
+            "additionalProperties": false,
+            "description": "An ordered sequence of steps, with previousAction, nextAction, cancelAction and submitAction slots."
+        },
+        "WizardStepProps": {
+            "type": "object",
+            "properties": {
+                "label": {
+                    "type": "string"
+                },
+                "hiddenLabel": {
+                    "type": "boolean"
+                },
+                "description": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "icon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "completedIcon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "extraAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes"
+                }
+            },
+            "required": [
+                "label"
+            ],
+            "additionalProperties": false
+        },
         "InboxProps": {
             "type": "object",
             "properties": {
@@ -4844,6 +5626,62 @@
             ],
             "additionalProperties": false,
             "description": "A centered heading with optional logo text and a child schema for the subheading."
+        },
+        "MultiFactorAuthenticationProps": {
+            "type": "object",
+            "properties": {
+                "mode": {
+                    "type": "string",
+                    "enum": [
+                        "profile",
+                        "setup",
+                        "challenge"
+                    ]
+                },
+                "providers": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "id": {
+                                "type": "string",
+                                "enum": [
+                                    "app",
+                                    "email"
+                                ]
+                            },
+                            "enabled": {
+                                "type": "boolean"
+                            },
+                            "canDisable": {
+                                "type": "boolean"
+                            }
+                        },
+                        "required": [
+                            "id",
+                            "enabled"
+                        ],
+                        "additionalProperties": false
+                    }
+                },
+                "recoverable": {
+                    "type": "boolean"
+                },
+                "regenerableRecoveryCodes": {
+                    "type": "boolean"
+                },
+                "revealablePasswords": {
+                    "type": "boolean"
+                }
+            },
+            "required": [
+                "mode",
+                "providers",
+                "recoverable",
+                "regenerableRecoveryCodes",
+                "revealablePasswords"
+            ],
+            "additionalProperties": false
         },
         "CalloutProps": {
             "type": "object",
@@ -6717,6 +7555,58 @@
                                 "additionalProperties": false
                             }
                         },
+                        "columnManager": {
+                            "type": "object",
+                            "properties": {
+                                "columns": {
+                                    "type": "array",
+                                    "items": {
+                                        "type": "object",
+                                        "properties": {
+                                            "name": {
+                                                "type": "string"
+                                            },
+                                            "label": {
+                                                "type": "string"
+                                            },
+                                            "toggleable": {
+                                                "type": "boolean"
+                                            },
+                                            "visible": {
+                                                "type": "boolean"
+                                            }
+                                        },
+                                        "required": [
+                                            "name",
+                                            "label",
+                                            "toggleable",
+                                            "visible"
+                                        ],
+                                        "additionalProperties": false
+                                    }
+                                },
+                                "reorderable": {
+                                    "type": "boolean"
+                                },
+                                "reordered": {
+                                    "type": "boolean"
+                                },
+                                "deferred": {
+                                    "type": "boolean"
+                                },
+                                "persists": {
+                                    "type": "boolean"
+                                }
+                            },
+                            "required": [
+                                "columns",
+                                "reorderable",
+                                "reordered",
+                                "deferred",
+                                "persists"
+                            ],
+                            "additionalProperties": false
+                        },
                         "columns": {
                             "type": "array",
                             "items": {
@@ -6730,6 +7620,9 @@
                                     },
                                     "sortable": {
                                         "type": "boolean"
+                                    },
+                                    "individuallySearchable": {
+                                        "type": "boolean"
                                     }
                                 },
                                 "required": [
@@ -6738,6 +7631,27 @@
                                     "sortable"
                                 ],
                                 "additionalProperties": false
+                            }
+                        },
+                        "searchable": {
+                            "type": "boolean"
+                        },
+                        "searchPlaceholder": {
+                            "type": "string"
+                        },
+                        "searchDebounce": {
+                            "type": "integer"
+                        },
+                        "searchOnBlur": {
+                            "type": "boolean"
+                        },
+                        "search": {
+                            "type": "string"
+                        },
+                        "columnSearches": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
                             }
                         },
                         "records": {
@@ -7019,6 +7933,58 @@
                                 "additionalProperties": false
                             }
                         },
+                        "columnManager": {
+                            "type": "object",
+                            "properties": {
+                                "columns": {
+                                    "type": "array",
+                                    "items": {
+                                        "type": "object",
+                                        "properties": {
+                                            "name": {
+                                                "type": "string"
+                                            },
+                                            "label": {
+                                                "type": "string"
+                                            },
+                                            "toggleable": {
+                                                "type": "boolean"
+                                            },
+                                            "visible": {
+                                                "type": "boolean"
+                                            }
+                                        },
+                                        "required": [
+                                            "name",
+                                            "label",
+                                            "toggleable",
+                                            "visible"
+                                        ],
+                                        "additionalProperties": false
+                                    }
+                                },
+                                "reorderable": {
+                                    "type": "boolean"
+                                },
+                                "reordered": {
+                                    "type": "boolean"
+                                },
+                                "deferred": {
+                                    "type": "boolean"
+                                },
+                                "persists": {
+                                    "type": "boolean"
+                                }
+                            },
+                            "required": [
+                                "columns",
+                                "reorderable",
+                                "reordered",
+                                "deferred",
+                                "persists"
+                            ],
+                            "additionalProperties": false
+                        },
                         "columns": {
                             "type": "array",
                             "items": {
@@ -7032,6 +7998,9 @@
                                     },
                                     "sortable": {
                                         "type": "boolean"
+                                    },
+                                    "individuallySearchable": {
+                                        "type": "boolean"
                                     }
                                 },
                                 "required": [
@@ -7040,6 +8009,27 @@
                                     "sortable"
                                 ],
                                 "additionalProperties": false
+                            }
+                        },
+                        "searchable": {
+                            "type": "boolean"
+                        },
+                        "searchPlaceholder": {
+                            "type": "string"
+                        },
+                        "searchDebounce": {
+                            "type": "integer"
+                        },
+                        "searchOnBlur": {
+                            "type": "boolean"
+                        },
+                        "search": {
+                            "type": "string"
+                        },
+                        "columnSearches": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
                             }
                         },
                         "records": {
@@ -7321,6 +8311,58 @@
                                 "additionalProperties": false
                             }
                         },
+                        "columnManager": {
+                            "type": "object",
+                            "properties": {
+                                "columns": {
+                                    "type": "array",
+                                    "items": {
+                                        "type": "object",
+                                        "properties": {
+                                            "name": {
+                                                "type": "string"
+                                            },
+                                            "label": {
+                                                "type": "string"
+                                            },
+                                            "toggleable": {
+                                                "type": "boolean"
+                                            },
+                                            "visible": {
+                                                "type": "boolean"
+                                            }
+                                        },
+                                        "required": [
+                                            "name",
+                                            "label",
+                                            "toggleable",
+                                            "visible"
+                                        ],
+                                        "additionalProperties": false
+                                    }
+                                },
+                                "reorderable": {
+                                    "type": "boolean"
+                                },
+                                "reordered": {
+                                    "type": "boolean"
+                                },
+                                "deferred": {
+                                    "type": "boolean"
+                                },
+                                "persists": {
+                                    "type": "boolean"
+                                }
+                            },
+                            "required": [
+                                "columns",
+                                "reorderable",
+                                "reordered",
+                                "deferred",
+                                "persists"
+                            ],
+                            "additionalProperties": false
+                        },
                         "columns": {
                             "type": "array",
                             "items": {
@@ -7334,6 +8376,9 @@
                                     },
                                     "sortable": {
                                         "type": "boolean"
+                                    },
+                                    "individuallySearchable": {
+                                        "type": "boolean"
                                     }
                                 },
                                 "required": [
@@ -7342,6 +8387,27 @@
                                     "sortable"
                                 ],
                                 "additionalProperties": false
+                            }
+                        },
+                        "searchable": {
+                            "type": "boolean"
+                        },
+                        "searchPlaceholder": {
+                            "type": "string"
+                        },
+                        "searchDebounce": {
+                            "type": "integer"
+                        },
+                        "searchOnBlur": {
+                            "type": "boolean"
+                        },
+                        "search": {
+                            "type": "string"
+                        },
+                        "columnSearches": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
                             }
                         },
                         "records": {
@@ -7634,6 +8700,31 @@
                 }
             },
             "required": [
+                "state"
+            ],
+            "additionalProperties": false
+        },
+        "CheckboxColumnProps": {
+            "type": "object",
+            "properties": {
+                "disabled": {
+                    "type": "boolean"
+                },
+                "tooltip": {
+                    "type": "string"
+                },
+                "extraAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes"
+                },
+                "extraInputAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes"
+                },
+                "state": {
+                    "type": "boolean"
+                }
+            },
+            "required": [
+                "disabled",
                 "state"
             ],
             "additionalProperties": false
@@ -10402,10 +11493,14 @@
                             "section",
                             "chart",
                             "chart-plot",
+                            "wizard",
+                            "wizard-step",
                             "inbox",
                             "inbox-item",
                             "collaboration-center",
+                            "agent",
                             "simple-header",
+                            "multi-factor-authentication",
                             "callout",
                             "empty-state",
                             "slot",
@@ -10424,6 +11519,7 @@
                             "key-value-entry",
                             "table",
                             "text-column",
+                            "checkbox-column",
                             "unordered-list",
                             "form",
                             "text-input",
@@ -11110,6 +12206,15 @@
                     },
                     "description": "A filter's value, or its form's fields, as a table sends them."
                 },
+                "search": {
+                    "type": "string"
+                },
+                "columnSearches": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
                 "sort": {
                     "type": "string"
                 },
@@ -11379,6 +12484,12 @@
                 "chart-plot": {
                     "$ref": "#/definitions/ChartPlotProps"
                 },
+                "wizard": {
+                    "$ref": "#/definitions/WizardProps"
+                },
+                "wizard-step": {
+                    "$ref": "#/definitions/WizardStepProps"
+                },
                 "inbox": {
                     "$ref": "#/definitions/InboxProps"
                 },
@@ -11388,8 +12499,14 @@
                 "collaboration-center": {
                     "$ref": "#/definitions/CollaborationCenterProps"
                 },
+                "agent": {
+                    "$ref": "#/definitions/AgentProps"
+                },
                 "simple-header": {
                     "$ref": "#/definitions/SimpleHeaderProps"
+                },
+                "multi-factor-authentication": {
+                    "$ref": "#/definitions/MultiFactorAuthenticationProps"
                 },
                 "callout": {
                     "$ref": "#/definitions/CalloutProps"
@@ -11479,6 +12596,9 @@
                 "text-column": {
                     "$ref": "#/definitions/TextColumnProps"
                 },
+                "checkbox-column": {
+                    "$ref": "#/definitions/CheckboxColumnProps"
+                },
                 "unordered-list": {
                     "$ref": "#/definitions/UnorderedListProps"
                 },
@@ -11537,10 +12657,14 @@
                 "section",
                 "chart",
                 "chart-plot",
+                "wizard",
+                "wizard-step",
                 "inbox",
                 "inbox-item",
                 "collaboration-center",
+                "agent",
                 "simple-header",
+                "multi-factor-authentication",
                 "callout",
                 "empty-state",
                 "slot",
@@ -11559,6 +12683,7 @@
                 "key-value-entry",
                 "table",
                 "text-column",
+                "checkbox-column",
                 "unordered-list",
                 "form",
                 "text-input",
@@ -11670,6 +12795,28 @@
             },
             "additionalProperties": false
         },
+        "MultiFactorAuthenticationResult": {
+            "type": "object",
+            "properties": {
+                "redirectUrl": {
+                    "type": "string"
+                },
+                "secret": {
+                    "type": "string"
+                },
+                "qrCode": {
+                    "type": "string"
+                },
+                "recoveryCodes": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            },
+            "additionalProperties": false,
+            "description": "Returned only by `authenticate`, never in page props."
+        },
         "DisclosureProps": {
             "type": "object",
             "properties": {
@@ -11762,6 +12909,13 @@
                         ]
                     },
                     "description": "Validation messages from a form submission or action, keyed by field state path or form-relative group key. Unmatched keys appear only in the form summary. A field can show a list of failed rules' messages."
+                },
+                "validatedPaths": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "description": "Replace errors only at these state paths, even when validation succeeded."
                 },
                 "formErrors": {
                     "type": "array",
@@ -12193,6 +13347,27 @@
             "required": [
                 "bulkResults",
                 "deselectRecordsAfterCompletion"
+            ],
+            "additionalProperties": false
+        },
+        "EditableColumnProps": {
+            "type": "object",
+            "properties": {
+                "disabled": {
+                    "type": "boolean"
+                },
+                "tooltip": {
+                    "type": "string"
+                },
+                "extraAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes"
+                },
+                "extraInputAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes"
+                }
+            },
+            "required": [
+                "disabled"
             ],
             "additionalProperties": false
         },
@@ -12683,6 +13858,13 @@
                         ]
                     },
                     "description": "Validation messages from a form submission or action, keyed by field state path or form-relative group key. Unmatched keys appear only in the form summary. A field can show a list of failed rules' messages."
+                },
+                "validatedPaths": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "description": "Replace errors only at these state paths, even when validation succeeded."
                 },
                 "formErrors": {
                     "type": "array",

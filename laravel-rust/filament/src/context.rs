@@ -5,17 +5,21 @@ use std::fmt;
 use std::sync::Weak;
 use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 
+#[cfg(feature = "database")]
+use laravel::auth::Authenticatable;
 use laravel::http::Request;
 #[cfg(feature = "database")]
-use laravel_core::context::{Context as LaravelContext, Internals, RequestState};
+use laravel_http::auth::{AuthCache, RequestUser};
 use serde_json::{Map, Value, json};
 
 use crate::Panel;
 #[cfg(feature = "database")]
 use crate::actions::Pending;
-use crate::forms::{CallbackFuture, FormState, get_path, item_keys, relative};
+use crate::forms::{CallbackFuture, FormState, WritingForm, get_path, item_keys, relative};
 use crate::infolists::EntryScope;
 use crate::panel::Settings;
+#[cfg(feature = "database")]
+use crate::panel::tenancy::Verified;
 use crate::persistence::edit::EditSnapshot;
 use crate::schemas::Trigger;
 use crate::subject::{Replacement, Scope};
@@ -43,7 +47,7 @@ struct CurrentRequest(OnceLock<(Weak<Request>, Arc<Settings>)>);
 #[cfg(feature = "database")]
 impl CurrentRequest {
     fn slot() -> Option<Arc<Self>> {
-        LaravelContext::current().and_then(|context| context.request().map(RequestState::local))
+        crate::panel::panel_local()
     }
 }
 
@@ -143,23 +147,6 @@ pub(crate) struct ParentRepeater {
     pub(crate) outer: Option<Arc<ParentRepeater>>,
 }
 
-/// Works out the submitted data of the item at a state path, validating it when asked, for an
-/// action running in the item.
-#[derive(Clone)]
-pub(crate) struct ItemStateResolver(pub(crate) Arc<ResolveItemState>);
-
-/// Receives the item's state path and whether to validate it.
-pub(crate) type ResolveItemState =
-    dyn Fn(String, bool) -> CallbackFuture<Map<String, Value>> + Send + Sync;
-
-impl fmt::Debug for ItemStateResolver {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("ItemStateResolver")
-            .finish_non_exhaustive()
-    }
-}
-
 #[derive(Debug, Default)]
 pub(crate) struct BrowserPaths {
     pub(crate) fields: BTreeSet<String>,
@@ -231,6 +218,7 @@ impl ItemSelector {
 pub struct Context {
     pub(crate) panel: Arc<Settings>,
     pub(crate) component_key: Option<Arc<str>>,
+    pub(crate) table_definition_key: Option<Arc<str>>,
     #[cfg(feature = "database")]
     pub(crate) table: Option<Arc<TableRequest>>,
     pub(crate) record_action: Option<Arc<RecordActionRequest>>,
@@ -277,7 +265,7 @@ pub struct Context {
     pub(crate) later_updates: Option<Arc<HashSet<String>>>,
     item: Option<(String, usize)>,
     pub(crate) parent_repeater: Option<Arc<ParentRepeater>>,
-    pub(crate) item_state: Option<ItemStateResolver>,
+    pub(crate) writing_form: Option<Arc<WritingForm>>,
     /// The levels of the state path of the container around the component, which
     /// [`Context::get`] and [`Context::set`] read relative paths from.
     container: Arc<[String]>,
@@ -338,10 +326,34 @@ impl Context {
         Self::detached(Arc::new(request), Arc::clone(&DEFAULT_PANEL))
     }
 
+    #[cfg(feature = "database")]
+    pub(crate) async fn for_caller<A: Authenticatable>(access: &A) -> laravel::Result<Self> {
+        // Keep the verified tenant, but never inherit another caller's cached identity.
+        #[expect(
+            clippy::default_trait_access,
+            reason = "Laravel doesn't re-export the underlying HTTP request type"
+        )]
+        let mut request = Request::from_http(Default::default());
+        request.extensions_mut().insert(AuthCache::default());
+        RequestUser::insert(request.extensions_mut(), access.clone());
+        let panel = if let Some(tenant) = Verified::current() {
+            if !(tenant.allows)(access, &*tenant.model).await? {
+                return Err(laravel::abort(403));
+            }
+            let panel = Arc::clone(&tenant.panel);
+            request.extensions_mut().insert(tenant);
+            panel
+        } else {
+            Self::current().panel
+        };
+        Ok(Self::detached(Arc::new(request), panel))
+    }
+
     fn detached(request: Arc<Request>, panel: Arc<Settings>) -> Self {
         Self {
             panel,
             component_key: None,
+            table_definition_key: None,
             #[cfg(feature = "database")]
             table: None,
             record_action: None,
@@ -383,7 +395,7 @@ impl Context {
             later_updates: None,
             item: None,
             parent_repeater: None,
-            item_state: None,
+            writing_form: None,
             container: Arc::from([]),
             memo: Arc::default(),
             converts_for: None,
@@ -625,6 +637,7 @@ impl Context {
     pub(crate) fn with_state(&self, values: impl Into<Arc<Map<String, Value>>>) -> Self {
         Self {
             replacement: None,
+            writing_form: None,
             state: FormState::new(values),
             old: Value::Null,
             ..self.clone()
@@ -752,13 +765,37 @@ impl Context {
         &self,
         validate: bool,
     ) -> laravel::Result<Map<String, Value>> {
-        let (Some(repeater), Some(resolver)) = (self.parent_repeater.as_deref(), &self.item_state)
+        let (Some(repeater), Some(form)) = (self.parent_repeater.as_deref(), &self.writing_form)
         else {
             return Err(laravel::Error::msg(
                 "a repeater item's state is only available while an action inside the item runs",
             ));
         };
-        (resolver.0)(format!("{}.{}", repeater.path, repeater.item_key), validate).await
+        form.item(
+            &format!("{}.{}", repeater.path, repeater.item_key),
+            validate,
+        )
+        .await
+    }
+
+    /// Validates the fields inside a component without submitting. Choose its absolute key
+    /// on the server, or use `.` for the component that owns the writing method and
+    /// `./delivery` for its keyed child, including inside a repeater item. Propagate the
+    /// error to return the scoped field errors. Configure the method with
+    /// [`settle_updates(true)`](crate::schemas::Method::settle_updates) to run pending
+    /// container and form update hooks before validation.
+    ///
+    /// # Errors
+    /// Returns an error outside a writing method in a form, for a missing component, or when
+    /// validation fails.
+    pub async fn validate_schema(&self, key: &str) -> laravel::Result<()> {
+        self.writing_form
+            .as_ref()
+            .ok_or_else(|| {
+                laravel::Error::msg("validating a schema requires a writing method inside a form")
+            })?
+            .validate_schema(key)
+            .await
     }
 
     /// The same context for a direct child of a slot that gives its actions `action` and its
@@ -1007,6 +1044,8 @@ impl Context {
 
     /// The raw value in a text column's presentation callbacks. For a list, `badge()` receives
     /// the list, while `color()`, `icon()` and `format_state_using()` receive each item.
+    /// An editable column's `disabled()`, `authorize()`, tooltip and HTML attribute callbacks
+    /// receive its current displayed state, not the submitted value.
     /// Elsewhere this is `null`.
     #[must_use]
     pub fn column_state(&self) -> &Value {

@@ -1210,6 +1210,7 @@ type relationshipSetting struct {
 	err            error
 	parent         reflect.Type
 	name           string
+	viewRows       func(*Context) ([]any, error)
 	capture        func(*Context, *editSnapshot, string, string) error
 	checkMembers   func(*Context, string) error
 	build          func(string, []Component, [][]Component, []any, *Context, bool, bool, collectionGuards) any
@@ -1369,6 +1370,32 @@ func newRelationship[Parent, Related any](name string, persistence *ModelPersist
 		parent:  reflect.TypeFor[Parent](),
 		subject: subject,
 		name:    name,
+	}
+	// A display-only collection needs the same scoped records and read
+	// decisions, but no persistence mapping, write checks or record selectors.
+	setting.viewRows = func(ctx *Context) ([]any, error) {
+		if err := ownedRelationship[Parent, Related](name, "has_many"); err != nil {
+			return nil, err
+		}
+		parent, err := ctx.Subject[Parent]()
+		if err != nil || parent == nil {
+			return nil, err
+		}
+		local := *policy
+		local.orderColumn = setting.orderColumn
+		records, err := local.loadedRecords(ctx, parent, name, true)
+		if err != nil {
+			return nil, err
+		}
+		rows := make([]any, len(records))
+		for index := range records {
+			if err := local.authorizeRecord(recordContext(ctx, &records[index]), PersistenceOperationRead); err != nil {
+				return nil, err
+			}
+			rows[index] = &records[index]
+		}
+
+		return rows, nil
 	}
 	setting.capture = func(ctx *Context, snapshot *editSnapshot, path, relative string) error {
 		parent, _ := ctx.subjectInstance().(*Parent)

@@ -8,6 +8,9 @@ use Filament\Schemas\Components\Component;
 
 class Method
 {
+    /** @internal */
+    public bool $settlesUpdates = false;
+
     public function __construct(
         protected Closure $callback,
         protected bool $writes = false,
@@ -19,9 +22,12 @@ class Method
         return app(static::class, ['callback' => $callback]);
     }
 
-    public static function write(Closure $callback): static
+    public static function write(Closure $callback, bool $settleUpdates = false): static
     {
-        return app(static::class, ['callback' => $callback, 'writes' => true]);
+        $method = app(static::class, ['callback' => $callback, 'writes' => true]);
+        $method->settlesUpdates = $settleUpdates;
+
+        return $method;
     }
 
     /**

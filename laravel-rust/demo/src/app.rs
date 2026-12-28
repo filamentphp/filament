@@ -55,6 +55,7 @@ pub(crate) fn configure_panels(
         .with_routing(|routing, _| {
             routing.health("/up");
             routing.web(|route| {
+                route.get("/two-factor-challenge", account::challenge);
                 route
                     .get("/verify-email/{id}/{hash}", account::verify_email)
                     .middleware(Throttle::per_minute(6).bucket("verify-email"));

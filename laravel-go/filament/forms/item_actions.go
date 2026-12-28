@@ -8,7 +8,6 @@ import (
 	"slices"
 
 	"github.com/filamentphp/filament-laravel-go"
-	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/internal/fields"
 	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
@@ -35,7 +34,7 @@ type itemCollection interface {
 // actionCustomizer customizes a default button with a callback, or restores
 // the default with true.
 type actionCustomizer interface {
-	bool | func(*actions.Action) *actions.Action | func(ctx *filament.Context, action *actions.Action) (filament.Component, error)
+	bool | func(*filament.Action) *filament.Action | func(ctx *filament.Context, action *filament.Action) (filament.Component, error)
 }
 
 // invalidActions holds a problem for each button customizer given a value it
@@ -69,30 +68,30 @@ func customizeItemAction[V actionCustomizer](collection itemCollection, problems
 		if !configure {
 			invalid("is false: pass true to restore the default button, or hide it with a setting such as Deletable(false)")
 		}
-	case func(*actions.Action) *actions.Action:
+	case func(*filament.Action) *filament.Action:
 		if configure == nil {
 			invalid("callback is nil: pass true to restore the default button")
 
 			break
 		}
 		customize = func(_ context.Context, action any) (any, error) {
-			if replacement := configure(action.(*actions.Action)); replacement != nil {
+			if replacement := configure(action.(*filament.Action)); replacement != nil {
 				return replacement, nil
 			}
 
 			return nil, nil
 		}
-	case func(ctx *filament.Context, action *actions.Action) (filament.Component, error):
+	case func(ctx *filament.Context, action *filament.Action) (filament.Component, error):
 		if configure == nil {
 			invalid("callback is nil: pass true to restore the default button")
 
 			break
 		}
 		customize = func(ctx context.Context, action any) (any, error) {
-			return configure(ctx.(*filament.Context), action.(*actions.Action))
+			return configure(ctx.(*filament.Context), action.(*filament.Action))
 		}
 	}
-	fields.CollectionActionUsing(collection, operation, label, func() any { return actions.NewAction("button") }, customize)
+	fields.CollectionActionUsing(collection, operation, label, func() any { return filament.NewAction("button") }, customize)
 }
 
 // defaultItems is what a field with items starts with when the form has none.

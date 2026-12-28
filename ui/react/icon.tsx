@@ -1,4 +1,4 @@
-import { type ReactNode, useId, useSyncExternalStore } from 'react'
+import { type ReactNode, useContext, useId, useSyncExternalStore } from 'react'
 
 import type { IconSize } from '../core/contract'
 import { type IconAlias, iconAliases } from '../core/icon-aliases'
@@ -9,8 +9,10 @@ import {
     iconReplacements,
     type IconLoader,
     packageIconAliases,
+    panelIconReplacements,
 } from './custom-icons'
 import { names, packs, packSize, withoutMicro } from './heroicons'
+import { PanelIdContext } from './panel-id'
 
 // Both Vite and esbuild replace `process.env.NODE_ENV` without requiring Node types.
 declare const process: { env: { NODE_ENV: string } }
@@ -44,9 +46,12 @@ for (const [keys, load] of customIcons) {
 const dimensions = { c: 16, m: 20, s: 24, o: 24 }
 type Variant = keyof typeof dimensions
 
-// The icon each alias draws, after the app's replacements.
-function aliasedIcon(alias: string) {
+const panelAliases = new Map(panelIconReplacements)
+
+function aliasedIcon(alias: string, panel?: string) {
+    const overrides = panel === undefined ? undefined : panelAliases.get(panel)
     return (
+        (overrides && ownValue(overrides, alias)) ??
         ownValue(iconReplacements, alias) ??
         ownValue(packageIconAliases, alias) ??
         ownValue(iconAliases, alias)
@@ -58,9 +63,9 @@ export function isIconAlias(value?: string | null): value is IconAlias {
     return !!value && aliasedIcon(value) !== undefined
 }
 
-function resolve(value: string, size: IconProps['size']) {
+function resolve(value: string, size: IconProps['size'], panel?: string) {
     if (!value || typeof value !== 'string') return
-    const name = aliasedIcon(value) ?? value
+    const name = aliasedIcon(value, panel) ?? value
     const match = /^heroicon-(?:([cmso])-)?(.+)$/.exec(name)
     const key = match?.[2]
     const pack = key && heroicons.get(key)
@@ -137,8 +142,9 @@ export function Icon({
     fallback = null,
 }: IconProps) {
     const id = useId()
+    const panel = useContext(PanelIdContext)
     // A name from the server or a button's `icon` may also be an alias.
-    const icon = resolve(alias ?? name ?? '', size)
+    const icon = resolve(alias ?? name ?? '', size, panel)
     let pack
     if (icon && !icon.body) {
         pack = cache.get(icon.load)

@@ -43,6 +43,7 @@ impl<User> VerificationPanels<User> {
                 PanelAuth {
                     panel: Arc::new(panel),
                     accounts: Arc::new(accounts),
+                    api: false,
                 },
             );
     }
@@ -85,7 +86,7 @@ pub async fn verify_email<User: MustVerifyEmail>(
     };
     handler.accounts.authorize(&user)?;
     let verified = verification.verify().await?;
-    handler.redirect(request, &verified).map(Some)
+    handler.redirect(request, &verified).await.map(Some)
 }
 
 #[laravel::query]

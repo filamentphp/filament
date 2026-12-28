@@ -34,6 +34,7 @@ mod text;
 mod timeline;
 mod trigger;
 mod unordered_list;
+mod wizard;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
@@ -110,6 +111,7 @@ pub use trigger::TriggerChange;
 pub(crate) use trigger::Triggers;
 pub use trigger::{Trigger, TriggerConfiguration};
 pub use unordered_list::UnorderedList;
+pub use wizard::{Step, Wizard, WizardActionCustomizer, WizardSteps};
 
 // Optional settings must preserve explicit false values without sending defaults.
 macro_rules! optional_settings {
@@ -676,7 +678,7 @@ macro_rules! component_builders {
         }
     };
     (@display $type:ty) => {
-        $crate::component_builders!(@leaf $type);
+        $crate::component_builders!(@layout $type);
         impl $type {
             /// Sets the components inside this one: an array, a vector, or a closure that
             /// works them out from the [`Context`]($crate::Context), as
@@ -689,7 +691,11 @@ macro_rules! component_builders {
                 self.component = self.component.schema(components);
                 self
             }
-
+        }
+    };
+    (@layout $type:ty) => {
+        $crate::component_builders!(@leaf $type);
+        impl $type {
             /// Overrides the body schema's column counts, as
             /// [`CustomComponent::columns`]($crate::schemas::CustomComponent::columns) does.
             #[must_use]
@@ -875,6 +881,8 @@ pub struct CustomComponent {
     pub(crate) resource_reads: Arc<[(String, Option<String>)]>,
     #[cfg(feature = "database")]
     pub(crate) table: Option<Instance>,
+    #[cfg(feature = "agents")]
+    pub(crate) table_controls: Option<Arc<Prop<Value>>>,
     pub(crate) subject: Option<Subject>,
     pub(crate) kind: String,
     pub(crate) key: Option<String>,
@@ -904,6 +912,7 @@ pub struct CustomComponent {
     pub(crate) renders_disabled_state: bool,
     /// What only actions and action groups hold, behind one pointer so other components stay small.
     pub(crate) action: Option<Box<ActionNode>>,
+    step: Option<Box<wizard::ValidationHooks>>,
     /// The triggers a slot gives the actions and action groups directly inside it.
     pub(crate) default_triggers: Option<Box<(Trigger, Trigger)>>,
     upload: Option<Arc<Upload>>,
@@ -941,6 +950,8 @@ pub(crate) struct ActionNode {
     /// Only this resource's table can read a receipt after the row disappears.
     #[cfg(feature = "database")]
     pub(crate) result_resource: Option<Arc<str>>,
+    #[cfg(feature = "database")]
+    pub(crate) file: Option<crate::actions::files::FileAction>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -1050,6 +1061,8 @@ impl CustomComponent {
             resource_reads: Arc::default(),
             #[cfg(feature = "database")]
             table: None,
+            #[cfg(feature = "agents")]
+            table_controls: None,
             subject: None,
             kind: kind.into(),
             key: None,
@@ -1073,6 +1086,7 @@ impl CustomComponent {
             is_action: false,
             renders_disabled_state: false,
             action: None,
+            step: None,
             default_triggers: None,
             upload: None,
             after_state_updated: None,
@@ -1254,7 +1268,7 @@ impl CustomComponent {
         &self.slots
     }
 
-    /// The methods given to [`method()`](Self::method), by name.
+    /// The component's methods, by name.
     #[must_use]
     pub fn get_methods(&self) -> &BTreeMap<String, Method> {
         &self.methods
@@ -1584,6 +1598,20 @@ impl CustomComponent {
     #[must_use]
     pub fn state_path(mut self, path: impl Into<String>) -> Self {
         self.state_path = Some(path.into());
+        self
+    }
+
+    /// Replaces the component's methods, including any added with [`Self::method`] or
+    /// [`Self::write_method`]. Use this to configure a [`Method`] before registering it.
+    #[must_use]
+    pub fn methods(
+        mut self,
+        methods: impl IntoIterator<Item = (impl Into<String>, Method)>,
+    ) -> Self {
+        self.methods = methods
+            .into_iter()
+            .map(|(name, method)| (name.into(), method))
+            .collect();
         self
     }
 
@@ -1920,6 +1948,8 @@ pub struct Method {
     pub(crate) function: MethodFn,
     pub(crate) mode: MethodMode,
     pub(crate) validate_parent: bool,
+    /// Settle pending edits before the method validates a narrower scope itself.
+    pub(crate) settle_pending: bool,
 }
 
 impl Method {
@@ -1946,6 +1976,14 @@ impl Method {
         Fut: Future<Output = laravel::Result<R>> + Send + 'static,
     {
         Self::decoding(MethodMode::Write, method)
+    }
+
+    /// Runs pending container and form update hooks before this writing method and checks
+    /// access again. Use this before [`Context::validate_schema`] to validate the updated draft.
+    #[must_use]
+    pub fn settle_updates(mut self, enabled: bool) -> Self {
+        self.settle_pending = enabled;
+        self
     }
 
     fn decoding<A, R, F, Fut>(mode: MethodMode, method: F) -> Self
@@ -1993,6 +2031,7 @@ impl Method {
             function,
             mode,
             validate_parent: false,
+            settle_pending: false,
         }
     }
 

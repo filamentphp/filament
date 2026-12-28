@@ -1126,7 +1126,7 @@ async fn missing_paths_never_fall_back_to_the_owner_and_hidden_entries_skip_stat
 
 #[laravel::test]
 async fn only_canonical_indices_select_list_items_but_object_keys_are_literal() {
-    let schema = Schema::new([
+    let schema = Schema::new(vec![
         TextEntry::new("list.1"),
         TextEntry::new("list.01"),
         TextEntry::new("list.+1"),

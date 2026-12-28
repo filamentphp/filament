@@ -65,7 +65,7 @@ impl Surfaces {
         &self,
         key: Option<&str>,
         methods: &BTreeMap<String, Method>,
-        startup: bool,
+        mode: Mode<'_>,
     ) -> laravel::Result<()> {
         if self.is_empty() {
             return Ok(());
@@ -90,11 +90,11 @@ impl Surfaces {
                 return Err(laravel::Error::msg("a surface key cannot be empty"));
             }
             modal.validate_footer()?;
-            if startup {
+            if let Mode::Static(_) = mode {
                 let tree = Box::pin(modal.surface.tree(
                     modal.surface.schema.value().cloned().unwrap_or_default(),
                     modal.footer_schema(),
-                    Mode::Static,
+                    mode,
                 ))
                 .await?;
                 let problems = Box::pin(Page::tree_problems(&tree, None)).await?;
@@ -131,6 +131,7 @@ impl Surfaces {
         let surfaces = Arc::clone(&self.0);
         Some(Method {
             mode,
+            settle_pending: false,
             validate_parent: mode == MethodMode::Apply
                 && surfaces.values().any(|modal| {
                     modal
@@ -160,11 +161,18 @@ impl Surfaces {
                     if key.is_some_and(|key| key != surface.key.as_deref().unwrap_or(name)) {
                         return Err(laravel::abort(404));
                     }
-                    let mount = match arguments.remove("mount") {
+                    let mut mount = match arguments.remove("mount") {
                         None => Map::new(),
                         Some(Value::Object(mount)) => mount,
                         _ => return Err(invalid_arguments()),
                     };
+                    if surface.submit_another
+                        && arguments
+                            .get("request")
+                            .is_some_and(|request| request["arguments"]["another"] == true)
+                    {
+                        mount.insert("another".to_owned(), true.into());
+                    }
                     let owner = context.with_arguments(mount);
                     if prepare {
                         let mut content =
@@ -212,6 +220,7 @@ pub(crate) struct Surface {
     pub(crate) lazy: Option<bool>,
     pub(crate) close: bool,
     pub(crate) discard: bool,
+    pub(crate) submit_another: bool,
     pub(crate) apply: Option<(String, Method)>,
     pub(crate) fill: BTreeMap<String, BTreeMap<String, Operand>>,
 }
@@ -319,7 +328,7 @@ impl Surface {
         self.validate_tree(&tree)?;
         tree.validate_refresh_targets(
             match mode {
-                Mode::Static => None,
+                Mode::Static(_) => None,
                 Mode::Live { context, .. } => Some(context),
             },
             Some(self),
@@ -327,7 +336,7 @@ impl Surface {
 
         for (key, children) in bound {
             let index = tree.index_of(&key);
-            if matches!(mode, Mode::Static)
+            if matches!(mode, Mode::Static(_))
                 && index.is_none()
                 && !key.is_empty()
                 && (self.schema.value().is_none() || tree.may_be_dynamic(&key))
@@ -459,6 +468,7 @@ impl Default for Surface {
             lazy: None,
             close: true,
             discard: false,
+            submit_another: false,
             apply: None,
             fill: BTreeMap::new(),
         }

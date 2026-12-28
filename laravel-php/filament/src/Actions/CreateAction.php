@@ -6,6 +6,7 @@ use Closure;
 use Filament\Actions\Concerns\SavesRecords;
 use Filament\Context;
 use Filament\Expression;
+use Filament\Expression\Operand;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Form;
 use Filament\Forms\FormState;
@@ -132,6 +133,33 @@ class CreateAction extends ResourceAction
         return $this->url === null;
     }
 
+    /** @return array<string, Operand> | Closure(mixed ...): array<string, mixed> | null */
+    private function fillCreateForm(Form $form): array | Closure | null
+    {
+        if (! is_array($this->fillForm)) {
+            return $this->fillForm;
+        }
+
+        $values = $bindings = [];
+
+        foreach ($this->fillForm as $path => $value) {
+            if ($value instanceof Operand) {
+                $expression = $value->toArray();
+
+                if (! array_key_exists('value', $expression)) {
+                    $bindings[$path] = $value;
+
+                    continue;
+                }
+                $value = $expression['value'];
+            }
+            $values[$path] = $value;
+        }
+        $form->fillUsing(static fn (): array => $values);
+
+        return $bindings;
+    }
+
     protected function resolveSurfaces(): array
     {
         if (! $this->hasModal()) {
@@ -141,8 +169,9 @@ class CreateAction extends ResourceAction
         $resource = $this->resource();
         $form = $this->makeForm('form')->submitAction(false);
         $modal = $this->configuredModal()->withDefaultHeading(Localization::get('filament-actions::create.single.modal.heading', ['label' => $resource->getTitleCaseModelLabel()]));
+        $fill = $this->fillCreateForm($form);
 
-        return [...$this->surfaces, 'modal' => $modal->withSubmitForm($form, $this->getCreateAnotherAction(), Localization::get('filament-actions::create.single.modal.actions.create.label'), $this->fillForm)];
+        return [...$this->surfaces, 'modal' => $modal->withSubmitForm($form, $this->getCreateAnotherAction(), Localization::get('filament-actions::create.single.modal.actions.create.label'), $fill)];
     }
 
     public function getProps(Context $context): array
@@ -195,8 +224,10 @@ class CreateAction extends ResourceAction
     {
         $form = $this->makeForm($this->key ?? static::getDefaultName())->submitActionLabel(static fn (): string => Localization::get($submitLabelKey));
 
-        if ($this->fillForm !== null) {
-            $form->fillUsing(fn (Context $context): array => $this->evaluate($this->fillForm, $context) ?? []);
+        $fill = $this->fillCreateForm($form);
+
+        if ($fill instanceof Closure) {
+            $form->fillUsing(fn (Context $context): array => $this->evaluate($fill, $context));
         }
 
         $actions = array_values(array_filter([$this->getCreateAnotherAction(), $cancel]));

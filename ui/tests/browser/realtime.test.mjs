@@ -124,7 +124,10 @@ test('presence sends only focus and clears indicators on disconnection and lost 
                 ],
             }
         },
-        setup,
+        async (page) => {
+            await page.clock.install()
+            await setup(page)
+        },
     )
     await page.waitForFunction(() => window.grant?.auth === 'member')
     const signal = (event) =>
@@ -147,14 +150,16 @@ test('presence sends only focus and clears indicators on disconnection and lost 
     await signal('disconnected')
     await expect(indicator).toHaveCount(0)
     const before = requests.length
-    await page.clock.install()
     await title.focus()
     await page.clock.fastForward(11000)
-    await expect(page.getByText('Presence unavailable')).toBeVisible()
+    const warning = page
+        .getByRole('region', { name: 'Notifications' })
+        .getByText('Presence unavailable')
+    await expect(warning).toBeVisible()
     expect(requests).toHaveLength(before)
     await signal('pusher:subscription_succeeded')
     await expect(indicator).toContainText('Ada')
-    await expect(page.getByText('Presence unavailable')).toHaveCount(0)
+    await expect(warning).toHaveCount(0)
     const tab = requests.at(-1).arguments.tab
     await page.evaluate(() =>
         window.dispatchEvent(

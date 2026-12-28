@@ -131,7 +131,9 @@ func TestHooksReadAKeyValueMapAndTheSubmitHandlerReadsTheSubmittedList(t *testin
 	client.PostJSON(methodsURL, call("form", "submit", nil, state)).AssertOK()
 
 	expected := []any{
-		map[string]any{"a": "A"}, map[string]any{"b": "B"}, map[string]any{"c": "C"},
+		map[string]any{"a": "A"},
+		map[string]any{"b": "B"},
+		map[string]any{"c": "C"},
 		[]any{map[string]any{"key": "a", "value": "A"}},
 	}
 	if diff := gocmp.Diff(expected, read); diff != "" {

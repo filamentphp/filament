@@ -19,9 +19,10 @@ import (
 // item's. Rendering, method calls, hooks, validation and the startup checks
 // all walk it, so they agree on where every component is.
 type tree struct {
-	menuRoots   bool
-	entries     []entry
-	fillTargets map[string]map[string]any
+	protectsEditors bool
+	menuRoots       bool
+	entries         []entry
+	fillTargets     map[string]map[string]any
 	// Display rows resolve separately but preview fields from the original tree.
 	source *tree
 	// Separately resolved display rows inherit an automatic refresh's read-only boundary.
@@ -88,6 +89,7 @@ type entry struct {
 	// field, or nil.
 	component Component
 	field     *formField
+	localForm *formSettings
 	upload    *Upload
 	// item is a repeater item's key.
 	item string
@@ -125,11 +127,24 @@ type entry struct {
 }
 
 func (e *entry) form() *formSettings {
+	if e.localForm != nil {
+		return e.localForm
+	}
 	if form, ok := e.component.(formComponent); ok {
 		return form.formBase()
 	}
 
 	return nil
+}
+
+// Keep the declared component, including any custom builder, intact across resolutions.
+func (e *entry) editForm() *formSettings {
+	if e.localForm == nil {
+		local := *e.form()
+		e.localForm = &local
+	}
+
+	return e.localForm
 }
 
 func (e *entry) itemSchema() *Prop[*Schema] {
@@ -214,15 +229,16 @@ func (e *entry) kind() string {
 // holds its own values. dynamic is whether a [ComponentBase.Schema]
 // callback returned the components, which the startup checks couldn't check.
 type resolveMode struct {
-	live          bool
-	page          bool // Only the page schema can contain forms that submit directly.
-	recordActions bool // A reused action or group must not replace the row selected by the table.
-	modal         *modalSettings
-	direct        bool
-	dynamic       bool
-	ctx           context.Context
-	state         *FormState
-	entryScope    entryScope
+	protectsEditors bool
+	live            bool
+	page            bool // Only the page schema can contain forms that submit directly.
+	recordActions   bool // A reused action or group must not replace the row selected by the table.
+	modal           *modalSettings
+	direct          bool
+	dynamic         bool
+	ctx             context.Context
+	state           *FormState
+	entryScope      entryScope
 	// Descendants inherit this restriction until another form owns their state.
 	fieldRestriction error
 	// Only the persistent form and mapped relationships change the owner.
@@ -230,13 +246,42 @@ type resolveMode struct {
 	owner *subjectScope
 }
 
-func (m *resolveMode) bindRelationship(ctx *Context, relationship *relationshipSetting, address string) (*Context, error) {
+func (m *resolveMode) bindRelationship(ctx *Context, relationship *relationshipSetting, address string, collection bool) (*Context, error) {
+	if ctx.subject != nil && ctx.subject.view != nil {
+		if collection {
+			m.entryScope.subjectPath = ""
+			row := ctx.subject.view.rows[ctx.where.path]
+			if row == nil || row.subjectType != relationship.subject.subjectType || row.parent != ctx.subject {
+				row = &subjectScope{subjectType: relationship.subject.subjectType, parent: ctx.subject}
+			}
+			ctx.subject = row
+
+			return ctx, nil
+		}
+		m.entryScope.subjectPath = join(m.entryScope.subjectPath, relationship.name)
+		read, err := ctx.subject.view.relationship(ctx, relationship.name)
+		if err != nil {
+			return nil, err
+		}
+		if read == nil || read.many || read.model != relationship.subject.subjectType {
+			ctx.subject = &subjectScope{subjectType: relationship.subject.subjectType, parent: ctx.subject}
+
+			return ctx, nil
+		}
+	}
 	ctx.subject = cmp.Or(m.owner, ctx.subject)
 	bound, err := (subjectSetting{set: true, value: relationship.subject}).context(ctx, address+"/relationship")
 	if err != nil {
 		return nil, err
 	}
-	m.entryScope.subjectPath = ""
+	if ctx.subject != nil && ctx.subject.view != nil {
+		// Keep projecting values through the root resource, not the related model.
+		if bound.subject.instance != nil {
+			bound.subject.view = ctx.subject.view
+		}
+	} else {
+		m.entryScope.subjectPath = ""
+	}
 	if m.owner != nil {
 		m.owner = bound.subject
 	}
@@ -248,6 +293,7 @@ func (m *resolveMode) bindRelationship(ctx *Context, relationship *relationshipS
 // the levels keys.
 func resolveTree(schema *Schema, keys []string, mode resolveMode) (*tree, error) {
 	resolved := &tree{rootKeys: keys, flags: map[int]ownFlags{}, hiddenUsing: map[int]bool{}, stale: true}
+	resolved.protectsEditors = mode.protectsEditors
 
 	if err := resolved.settle(schema, keys, mode); err != nil {
 		return nil, err
@@ -688,7 +734,7 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 				ownKey = settings.ownKey()
 				if relationship != nil && (!setting.set || mode.owner != nil) {
 					source := at(mode.ctx, place, copyState(mode.state))
-					bound, err := mode.bindRelationship(source, relationship, strings.Join(keys, ".")+"/"+location+"/"+ownKey)
+					bound, err := mode.bindRelationship(source, relationship, strings.Join(keys, ".")+"/"+location+"/"+ownKey, false)
 					if err != nil {
 						return err
 					}
@@ -732,23 +778,20 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 			if form.submitDirectly && !mode.page {
 				return errors.New("filament: only page forms can use SubmitDirectly")
 			}
-			if form.submitDirectly && form.protectAgainstConflicts {
-				return errors.New("filament: ProtectAgainstConflicts cannot be combined with SubmitDirectly")
+			if form.protectAgainstConflicts {
+				if err := form.checkConflictProtection(); err != nil {
+					return err
+				}
+			} else if t.protectsEditors && !form.conflictProtectionSet && form.subject.value != nil &&
+				form.subject.value.resolve != nil && form.checkConflictProtection() == nil {
+				form = here.editForm()
+				form.protectAgainstConflicts = true
 			}
 			if form.submitDirectly && form.saveAction != nil && form.saveAction.retryable {
 				return errors.New("filament: a create page form requires a request ID and cannot use SubmitDirectly")
 			}
 			if !form.protectAgainstConflicts && (form.realtime.dynamic() || form.realtime.value) {
 				return errors.New("filament: real-time forms require ProtectAgainstConflicts")
-			}
-			if form.protectAgainstConflicts && form.persistence == nil {
-				subject := form.subject.value
-				if subject == nil || subject.resolve == nil || subject.fixed || form.subjectKey == nil || form.fillUsing == nil || (form.submitUsing == nil && !form.submittedByAction) {
-					return errors.New("filament: ProtectAgainstConflicts requires model persistence or a subject with ResolveUsing, SubjectKey, FillUsing and SubmitUsing")
-				}
-				if key, fixed := form.subjectKey.Value(); fixed && strings.TrimSpace(key) == "" {
-					return errors.New("filament: SubjectKey must not be blank")
-				}
 			}
 			if len(surfaces) > 0 && form.key == "" {
 				return errors.New("filament: a surface owner needs a key")
@@ -853,7 +896,7 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 					itemMode.owner = nil
 				} else if mode.live {
 					source := at(mode.ctx, where{container: fieldState, path: strings.Join(itemState, "."), entryScope: mode.entryScope}, mode.state)
-					bound, err := itemMode.bindRelationship(source, relationship, strings.Join(itemKeys, "."))
+					bound, err := itemMode.bindRelationship(source, relationship, strings.Join(itemKeys, "."), true)
 					if err != nil {
 						return err
 					}
@@ -1340,6 +1383,9 @@ func (t *tree) browserPaths(ctx context.Context, state *FormState) (*browserPath
 
 		entry := &t.entries[index]
 		shown.fields[entry.path] = true
+		if entry.subject != nil && entry.subject.view != nil {
+			continue // Display-only rows never need a persistence selector.
+		}
 		// A plain collection can share the path of a hidden collection
 		// without exposing the hidden collection's selectors.
 		if identity := entry.field.ItemIdentity(); identity != "" {

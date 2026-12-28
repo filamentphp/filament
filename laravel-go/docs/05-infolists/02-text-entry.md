@@ -144,14 +144,20 @@ import "github.com/filamentphp/filament-laravel-go/infolists"
 
 infolists.NewTextEntry("created_at").
 	DateTime().
-	DateTimeFormat("Jan 2, 2006 15:04")
+	DateTimeFormat("2 January 2006 15:04")
 ```
 
-Dates display in English. There are no locale-dependent formats.
+#### Localizing dates and times
+
+Dates, times, relative text and tooltips use [Laravel's locale for the current request](../panels/localization#choosing-a-language). Filament includes date translations for the same languages as the panel.
+
+The locale translates month, weekday and AM/PM names without changing your layout or time zone. If Laravel can't find a translation in the request or fallback locale, Filament uses English.
+
+Panels register the translations automatically. If you use [schemas without a panel](../schemas/embedding), set `Register: filament.RegisterTranslations` in `laravel.Options`.
 
 #### Relative date formatting
 
-You may use `Since()` to format the state relative to now in English, such as “2 days ago”:
+You may use `Since()` to format the state relative to now, such as “2 days ago”:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/infolists"

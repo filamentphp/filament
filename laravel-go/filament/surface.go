@@ -122,7 +122,13 @@ func (r *footerActionReference) Node() Node {
 
 func (m *modalSettings) resolve(schema *Schema, owner *Context, mode resolveMode) (*tree, error) {
 	body := schema.snapshot()
-	if m.hasActionForm {
+	if m.viewDetails != nil {
+		var err error
+		body, err = m.viewDetails(owner, body)
+		if err != nil {
+			return nil, err
+		}
+	} else if m.hasActionForm {
 		var fillUsing func(*Context) (any, error)
 		if m.fillUsing != nil && owner != nil {
 			fillUsing = func(*Context) (any, error) {
@@ -136,12 +142,14 @@ func (m *modalSettings) resolve(schema *Schema, owner *Context, mode resolveMode
 		if m.saveAction != nil {
 			button := *m.saveAction
 			button.fillUsing = fillUsing
-			if button.create != nil {
-				button.fill = nil // The browser applies all Create modal bindings.
-			}
-			form = button.saveForm("form", owner)
+			form = button.saveForm("form", owner, &m.schema)
 		} else {
 			form = NewForm("form").Schema(schema).FillUsing(fillUsing)
+			if m.actionSubject != nil && owner != nil {
+				subject := *m.actionSubject
+				subject.resolve = func(*Context) (any, error) { return owner.subjectInstance(), nil }
+				form.Subject(&subject)
+			}
 		}
 		body = NewSchema(form.SubmitAction(false))
 	}
@@ -171,6 +179,16 @@ func (m *modalSettings) resolve(schema *Schema, owner *Context, mode resolveMode
 	if err != nil {
 		return nil, err
 	}
+	// A section callback can introduce the first field only after its
+	// visibility and subject have resolved. Reuse the authorized projection.
+	if mode.live && m.viewDetails != nil && body.subject.value.view != nil && len(resolved.fields()) != 0 {
+		body = viewFormSchema(schema, body.subject.value)
+		body.components = append(body.components, footerSlot("footer", footer))
+		resolved, err = resolveTree(body, nil, mode)
+		if err != nil {
+			return nil, err
+		}
+	}
 
 	for _, key := range slices.Sorted(maps.Keys(bound)) {
 		index := resolved.indexOf(key)
@@ -182,11 +200,9 @@ func (m *modalSettings) resolve(schema *Schema, owner *Context, mode resolveMode
 			return nil, fmt.Errorf("filament: ParentForm must address a local form: %q", key)
 		}
 		projected := footerSlot("modalFooter", NewSchema(bound[key]...))
-		form := NewForm(key)
-		form.formSettings = *resolved.entries[index].form()
+		form := resolved.entries[index].editForm()
 		form.schema = form.schema.snapshot()
 		form.schema.components = append(form.schema.components, projected)
-		resolved.entries[index].component = form
 		// Live trees enter each form separately, but startup has already walked it.
 		if !mode.live {
 			if err := resolved.walk(NewSchema(projected), levels(key), nil, index, mode); err != nil {
@@ -244,7 +260,8 @@ func (m *modalSettings) mount(ctx *Context, name string, mount map[string]any) (
 	memo.owner = ctx
 	memo.surfacePath = append(slices.Clip(memoOf(ctx).surfacePath), ctx.where.surfaceOwnerKey(), name)
 	local.mount = mount
-	resolved, err := m.resolve(schema, &owner, resolveMode{live: true, ctx: local, state: local.State})
+	targets := memoOf(ctx).formTargets
+	resolved, err := m.resolve(schema, &owner, resolveMode{live: true, protectsEditors: targets != nil && targets.protectsEditors, ctx: local, state: local.State})
 	if err != nil {
 		return nil, nil, schemaLayout{}, err
 	}
@@ -253,6 +270,17 @@ func (m *modalSettings) mount(ctx *Context, name string, mount map[string]any) (
 	}
 	if index := resolved.indexOf(m.applyForm); m.apply != nil && (index < 0 || resolved.entries[index].form() == nil) {
 		return nil, nil, schemaLayout{}, errors.New("filament: ApplyUsing must address a local form")
+	}
+	if m.viewDetails != nil {
+		for index := range resolved.entries {
+			if form := resolved.entries[index].form(); form != nil {
+				if form.subject.value == nil || form.subject.value.view == nil {
+					return nil, nil, schemaLayout{}, errors.New("filament: a view action cannot contain a separate form")
+				}
+
+				return local, resolved, schemaLayout{}, nil
+			}
+		}
 	}
 	if m.hasActionForm {
 		return local, resolved, schemaLayout{}, nil

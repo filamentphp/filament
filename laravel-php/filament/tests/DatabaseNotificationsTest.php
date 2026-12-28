@@ -118,6 +118,7 @@ it('runs the shared notification lifecycle in one tenant without changing anothe
 
     foreach (json_decode(file_get_contents($fixtures . 'database-notifications.json'), true) as $case) {
         $arguments = ['scope' => $scope];
+
         if (isset($case['title'])) {
             $arguments['id'] = $items[$case['title']]['id'];
         }
@@ -125,6 +126,7 @@ it('runs the shared notification lifecycle in one tenant without changing anothe
             'component' => 'filament:databaseNotifications', 'method' => $case['method'], 'arguments' => $arguments,
         ])->assertOk()->assertJsonPath('result.unreadCount', $case['unreadCount'])->assertJsonCount($case['items'], 'result.items')->assertDontSee('South only');
         $items = collect($response->json('result.items'))->keyBy('content.title')->all();
+
         if (isset($case['read'])) {
             expect($items[$case['title']]['read'])->toBe($case['read']);
         }
@@ -190,12 +192,13 @@ it('rebuilds a nested source for the recipient and excludes revoked references f
     expect(request()->route('filamentPage'))->toBe('dashboard');
     $this->actingAs($this->other);
     request()->setUserResolver(fn () => $this->recipient);
-    expect((new DatabaseNotifications(app(Context::class), $this->recipient))->unreadCount())->toBe(1)
+    expect(new DatabaseNotifications(app(Context::class), $this->recipient)->unreadCount())->toBe(1)
         ->and(request()->user())->toBe($this->recipient);
     $this->actingAs($this->recipient);
     $owner->hidden();
     $call('getNotifications')->assertOk()->assertJsonCount(0, 'result.items')->assertJsonPath('result.unreadCount', 0);
     $owner->hidden(false);
+
     if ($location === 'form') {
         $source->hidden(static fn (Get $get): bool => $get('visibility') === 'private');
         $owner->fillUsing(static fn (): array => ['visibility' => 'private']);
@@ -203,9 +206,11 @@ it('rebuilds a nested source for the recipient and excludes revoked references f
         $owner->fillUsing(static fn (): array => ['visibility' => 'shared']);
         $call('getNotifications')->assertOk()->assertJsonPath('result.unreadCount', 1);
     }
+
     foreach ([400, 422, 503] as $status) {
-        $source->hidden(static fn () => abort($status));
+        $source->hidden(static fn (): never => abort($status));
         $response = $call('getNotifications');
+
         if ($status === 503) {
             $response->assertStatus(503);
         } else {

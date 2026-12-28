@@ -7,7 +7,6 @@ import (
 
 	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"go.laravel.com/auth"
-	"go.laravel.com/str"
 )
 
 // NewEditAction opens the resource's form to edit the current record.
@@ -42,17 +41,17 @@ func NewEditAction() *Action {
 	return action
 }
 
-// MutateRecordDataUsing changes mapped values before the fields are filled.
+// MutateRecordDataUsing changes the values shown by an edit or view action.
 func (a *Action) MutateRecordDataUsing(mutate func(*Context, map[string]any) (map[string]any, error)) *Action {
-	if a.resourceAction == nil || a.resourceAction.ability != abilityEdit {
-		panic("filament: MutateRecordDataUsing requires an edit action")
+	if a.resourceAction == nil || a.resourceAction.ability != abilityEdit && !a.isView() {
+		panic("filament: MutateRecordDataUsing requires an edit or view action")
 	}
-	a.saveSettings().mutateRecord = mutate
+	a.mutateRecordDataUsing = mutate
 
 	return a
 }
 
-// WithoutMutateRecordDataUsing restores the mapped values before filling the form.
+// WithoutMutateRecordDataUsing restores the original record values.
 func (a *Action) WithoutMutateRecordDataUsing() *Action {
 	return a.MutateRecordDataUsing(nil)
 }
@@ -63,10 +62,7 @@ func (r *Resource[T]) bindEdit(template *Action) registeredAction {
 	}
 
 	template.resourceAction.heading = NewProp[string](func(ctx *Context) (string, error) {
-		label := r.singularLabel()
-		if r.titleCaseModelLabel {
-			label = str.Title(label)
-		}
+		label := r.titleCaseSingularLabel()
 		if record, ok := ctx.subjectInstance().(*T); ok && record != nil && r.titleAttribute != "" {
 			allowed, err := r.canReadFormAttribute(ctx, r.titleAttribute)
 			if err != nil {
@@ -108,7 +104,8 @@ func (r *Resource[T]) canReadFormAttribute(ctx *Context, column string) (bool, e
 }
 
 func (a *ActionBase[Self]) bindActionSubject(ctx *Context, address string) (*Context, error) {
-	if ctx.subject == nil && a.subject.set || ctx.subject != nil && (a.resourceAction.ability != abilityEdit || ctx.subject.explicitConnection) {
+	refresh := a.resourceAction != nil && (a.resourceAction.ability == abilityEdit || a.resourceAction.ability == abilityRelationship || a.isView())
+	if ctx.subject == nil && a.subject.set || ctx.subject != nil && (!refresh || ctx.subject.explicitConnection) {
 		return ctx, nil
 	}
 	bound, err := (subjectSetting{set: true, value: a.pageSubject()}).context(ctx, address)

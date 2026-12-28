@@ -15,6 +15,7 @@ use serde_json::{Map, Value, json};
 
 use super::reads::{Reads, read_builders};
 use super::record_list::{DataListRequest, DataSelection};
+use super::search::ListSearch;
 use super::{
     Attribute, AttributeName, Attributes, DisplayPlan, ListLayers, Paginate, Pagination, Record,
     RecordList, Resource, SelectedField, project, request_user, valid_segment,
@@ -47,7 +48,7 @@ read_builders!(DataSource);
 /// What a standalone source's [`records()`](DataSource::records) loads for one read.
 #[derive(Debug)]
 pub struct DataSourceOptions {
-    /// The validated filters, sort and page. Options and lookups use [`PaginationMode::Simple`].
+    /// The validated filters, searches, sort and page. Options and lookups use [`PaginationMode::Simple`].
     pub list: ListOptions,
     /// The text an options request matches against the record title.
     pub search: Option<String>,
@@ -230,7 +231,7 @@ impl DataSource {
                 .collect();
             return Ok(json!({ "optionLabels": labels }));
         }
-        if request.has_options && request.search.is_some() && title.is_none() {
+        if request.has_options && request.option_search.is_some() && title.is_none() {
             return Ok(json!({ "options": [], "hasMore": false }));
         }
 
@@ -263,17 +264,32 @@ impl DataSource {
             .await?;
         let attributes = request.select_attributes(&selection.attributes)?;
         let per_page = selection.per_page;
-        let mut list = ListOptions {
-            filters: selection.filters,
-            sort: selection.sort,
-            direction: selection.direction,
-            pagination_mode: mode,
-            page: request.page,
+        let mut search = ListSearch::new(None);
+        if request.search.is_some() || !request.column_searches.is_empty() {
+            let fields = offered
+                .iter()
+                .filter(|(name, ..)| selection.attributes.contains(name))
+                .map(|(name, _, case)| (*name, Some(case.as_ref())));
+            search = layers
+                .search(context, context, fields, &BTreeMap::new())
+                .await?;
+            search.resolve(context, request.search.as_deref(), &request.column_searches)?;
+        }
+        let mut list = ListOptions::new(
+            &search,
+            selection.filters,
+            selection.sort,
+            selection.direction,
+            mode,
+            request.page,
             per_page,
-            cursor: request.cursor,
-        };
+        );
         let scope = list
-            .resolve_cursor(context, json!(["source", self.name]))
+            .resolve_cursor(
+                context,
+                json!(["source", self.name]),
+                request.cursor.as_deref(),
+            )
             .await?;
         let (rows, mut pagination) = self
             .fetch(
@@ -281,7 +297,7 @@ impl DataSource {
                 &offered,
                 DataSourceOptions {
                     list,
-                    search: request.search.clone(),
+                    search: request.option_search,
                     keys: None,
                 },
             )
@@ -486,6 +502,7 @@ impl<M: Model, A> Resource<M, A> {
                 let mut field = Attribute::new(attribute.field);
                 field.case.clone_from(&attribute.case);
                 field.sortable.clone_from(&attribute.sortable);
+                field.searchable.clone_from(&attribute.searchable);
                 fields.cases.push(field);
             }
             Ok(())
@@ -749,7 +766,7 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
         if request.has_options {
             self.authorize_view_any(access).await?;
             let title = listed_title(&paginate(None, None), title).await?;
-            if request.search.is_some() && title.is_none() {
+            if request.option_search.is_some() && title.is_none() {
                 return Ok(json!({ "options": [], "hasMore": false }));
             }
             let plan = DisplayPlan::data(
@@ -761,10 +778,13 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
                 related_cases,
                 |_| false,
             )?;
-            let (page, _, _) = paginate(None, title.map(|title| (title, request.search.clone())))
-                .page(request.page)
-                .read(Some(&plan))
-                .await?;
+            let (page, _, _) = paginate(
+                None,
+                title.map(|title| (title, request.option_search.clone())),
+            )
+            .page(request.page)
+            .read(Some(&plan))
+            .await?;
             let options: Vec<_> = page
                 .items()
                 .iter()
@@ -792,6 +812,12 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
         }
         for (name, value) in &request.filters {
             query = query.filter(name.clone(), value.clone());
+        }
+        if let Some(term) = &request.search {
+            query = query.search(term);
+        }
+        for (name, term) in &request.column_searches {
+            query = query.column_search(name, term);
         }
         let layers = query.layers()?;
         let mut related = Vec::new();
@@ -886,15 +912,15 @@ fn allows(only: Option<&[AttributeName]>, name: &str) -> bool {
 
 fn options(page: u64, per_page: u64, keys: Option<Vec<String>>) -> DataSourceOptions {
     DataSourceOptions {
-        list: ListOptions {
-            filters: Map::new(),
-            sort: None,
-            direction: Direction::Asc,
-            pagination_mode: PaginationMode::Simple,
+        list: ListOptions::new(
+            &ListSearch::<Context>::new(None),
+            Map::new(),
+            None,
+            Direction::Asc,
+            PaginationMode::Simple,
             page,
-            cursor: None,
             per_page,
-        },
+        ),
         search: None,
         keys,
     }

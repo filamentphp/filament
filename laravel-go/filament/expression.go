@@ -381,6 +381,7 @@ func (n *expressionNode) evaluate(ctx *Context) any {
 			// Expressions still return the browser's string keys, not typed constants.
 			return decodedJSON(resolveSelectOptions(ctx, options))
 		}
+
 		return n.value
 	case "eq":
 		return sameJSON(n.args[0].evaluate(ctx), n.args[1].evaluate(ctx))

@@ -83,7 +83,7 @@ class Approvals implements ProvidesSurfaces, TimelineSource
         $current = $approval->values($record);
         $changes = array_intersect_key($snapshot['input'], $current);
         abort_if(count($changes) !== count($snapshot['input']), 409);
-        $explanation = $this->explanation($arguments);
+        $explanation = static::explanation($arguments);
 
         // Compare changed fields against the requester's baseline. Preserve later edits to the others.
         return $form->openFrom(array_replace($current, array_intersect_key($snapshot['original'] ?? [], $changes)), array_replace($current, $changes))
@@ -115,7 +115,7 @@ class Approvals implements ProvidesSurfaces, TimelineSource
         foreach ($this->actions($resource) as $action) {
             $approval = $action->getApproval();
 
-            if ($approval === null) {
+            if ($approval === null || ! $approval->targetsRecord($record)) {
                 continue;
             }
 
@@ -302,7 +302,7 @@ class Approvals implements ProvidesSurfaces, TimelineSource
         }
 
         [, $request] = $this->find($context, $arguments);
-        $request->{$decision}($this->explanation($arguments));
+        $request->{$decision}(static::explanation($arguments));
 
         return null;
     }
@@ -352,7 +352,12 @@ class Approvals implements ProvidesSurfaces, TimelineSource
 
         foreach ($this->actions($resource) as $action) {
             $approval = $action->getApproval();
-            $row = $approval === null ? null : rescue(static fn (): stdClass => $approval->rounds()->get($id), report: false);
+
+            if ($approval === null || ! $approval->targetsRecord($record)) {
+                continue;
+            }
+
+            $row = rescue(static fn (): stdClass => $approval->rounds()->get($id), report: false);
 
             if ($row?->target === $target) {
                 return [$action, $approval->find($id), $key, $record];
@@ -379,14 +384,20 @@ class Approvals implements ProvidesSurfaces, TimelineSource
             return null;
         }
 
-        // The page may have loaded its subject outside the resource's query, so reload it through the scoped query once.
-        $scoped = rescue(static fn (): Model => $resource->resolveActionRecord($key), report: false);
+        $trashed = Resource::isRecordTrashed($record);
 
-        if (! $scoped instanceof Model || ! $scoped->is($record) || ! $resource->canView($scoped)) {
+        if ($trashed && ! array_any($this->actions($resource), static fn (Action $action): bool => $action->getApproval()?->targetsRecord($record) ?? false)) {
             return null;
         }
 
-        return [$resource, $scoped, (string) $key, ApprovalRounds::target($scoped)];
+        // The page may have loaded its subject outside the resource's query, so reload it through the scoped query once.
+        $scoped = rescue(static fn (): Model => $resource->resolveActionRecord($key, $trashed ? $resource->scopedQuery(withTrashed: true) : null), report: false);
+
+        if (! $scoped instanceof Model || ! $scoped->is($record) || $trashed !== Resource::isRecordTrashed($scoped) || ! $resource->canView($scoped)) {
+            return null;
+        }
+
+        return [$resource, $scoped, (string) $key, ApprovalRounds::target($scoped, $resource)];
     }
 
     /** @return list<Action> */

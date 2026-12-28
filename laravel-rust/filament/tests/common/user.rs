@@ -28,6 +28,8 @@ pub struct User {
     pub membership: String,
     #[default]
     pub newsletter: bool,
+    #[default]
+    pub email_authentication: bool,
     #[serde(skip)]
     pub password: PasswordHash,
     #[serde(skip)]

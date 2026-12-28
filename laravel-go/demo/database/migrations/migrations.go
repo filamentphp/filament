@@ -29,4 +29,5 @@ var All = []db.Migration{
 	filament.ApprovalRoundsMigration(),
 	{Name: "2026_12_23_000001_create_products", Run: createProducts},
 	{Name: "2026_12_26_000000_create_filament_discussion_origins", Run: collaboration.AddOrigins},
+	{Name: "2026_12_28_000001_add_two_factor_to_users", Run: addTwoFactorToUsers},
 }

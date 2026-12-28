@@ -93,6 +93,18 @@ For a named sort, pass the name to `sort()` without a query. Your callback recei
 
 An attribute's `authorizeView()` callback receives each row as an array `$record`, or `null` before the read. Type it `array | Country | null` when the same enum also describes a `Country` model.
 
+## Searching a list
+
+Configure [searchable attributes](api#choosing-which-attributes-to-search) on the list. Send `search` for a general search and `columnSearches` for individual searches, even when you don't request those values in `attributes`:
+
+```json
+{ "search": "London", "columnSearches": { "number": "123" } }
+```
+
+For a standalone source, apply the searches in `records()` before counting or paging. Request `$listSearch` and `$columnSearches` for the trimmed inputs, `$searchColumns` for the allowed general search attributes, and `$searchWords` and `$columnSearchWords` for the split terms. Individual inputs and terms are keyed by attribute name.
+
+An option request uses `options.search` to match the title instead. It supplies `$search` without list search terms.
+
 ## Sending a data request
 
 Send a JSON object with `Content-Type: application/json`. Use the [React data helpers](../../../ui/docs/02-pages-and-schemas.md#building-a-schema-in-the-browser) rather than calling the route yourself. Each request reads one thing:
@@ -104,8 +116,8 @@ Send a JSON object with `Content-Type: application/json`. Use the [React data he
 | `{"list": "briefed", "options": {"search": "oak", "page": 1}}` | `{"options": [{"value": "3", "label": "Oak"}], "hasMore": false}` |
 | `{"optionLabels": ["3", "8"]}` | `{"optionLabels": {"3": "Oak"}}` |
 
-Send `{}` for the first page of the default list. Leave out `attributes` to receive every value the source offers. Options are labelled by the record title, and `search` matches it.
+Send `{}` for the first page of the default list. Leave out `attributes` to receive every value the source offers. Options are labelled by the record title, and `options.search` matches it.
 
-Simple pagination returns `hasMore` instead of `total`. Cursor pagination returns `previousCursor` and `nextCursor` instead of `page` and `total`. Send a non-null cursor as `cursor` with the same list, filters, sort and page size.
+Simple pagination returns `hasMore` instead of `total`. Cursor pagination returns `previousCursor` and `nextCursor` instead of `page` and `total`. Send a non-null cursor as `cursor` with the same list, `search`, `columnSearches`, filters, sort and page size.
 
 An unknown input, or a value the list doesn't offer, returns 422 with `{"message": "Invalid data request.", "parameter": "sort"}`. A guest receives 401. A user who can't access the resource receives 403 for a list, and 404 for a record, as does an unknown list or record.

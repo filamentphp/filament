@@ -63,7 +63,8 @@ impl<M: Model, A: Sync> Paginate<'_, M, A> {
                     source,
                     M::META.name,
                     list.values,
-                    self.search_term,
+                    list.search.search,
+                    list.search.column_searches,
                     order,
                     matches!(list.direction, Direction::Desc),
                     list.size

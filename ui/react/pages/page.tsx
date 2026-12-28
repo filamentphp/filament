@@ -7,6 +7,7 @@ import type {
     Page as PageData,
     Panel,
 } from '../../core/contract'
+import { AgentScope } from '../agent'
 import { MethodsUrlContext } from '../call-method'
 import { DisclosureScope } from '../disclosure'
 import {
@@ -16,6 +17,8 @@ import {
 import { sendNotification } from '../notification-queue'
 import { createLazyGroups, LazyGroupsContext } from '../lazy-content'
 import { Notifications } from '../notifications'
+import { usePageNavigation } from '../page-navigation'
+import { PanelIdContext } from '../panel-id'
 import { PageHeader, PanelLayout } from '../panel-layout'
 import { PresenceScope } from '../presence'
 import { Schema } from '../schema'
@@ -44,6 +47,8 @@ export default function Page({ panel, page, localization }: PageProps) {
             else root.dir = dir
         }
     }, [localization.locale, localization.direction])
+
+    usePageNavigation(page)
 
     const scope = panel.databaseNotifications?.scope
     // Inertia skips the flash event when restoring a page from history.
@@ -92,7 +97,7 @@ export default function Page({ panel, page, localization }: PageProps) {
         />
     )
 
-    return (
+    const layout = (
         <TranslationProvider {...localization}>
             <Notifications {...panel.notifications} scope={scope}>
                 <ErrorNotificationsContext.Provider value={errorNotifications}>
@@ -123,5 +128,13 @@ export default function Page({ panel, page, localization }: PageProps) {
                 </ErrorNotificationsContext.Provider>
             </Notifications>
         </TranslationProvider>
+    )
+
+    return (
+        <PanelIdContext.Provider value={panel.id}>
+            <AgentScope agent={panel.agent} methodsUrl={page.methodsUrl}>
+                {layout}
+            </AgentScope>
+        </PanelIdContext.Provider>
     )
 }

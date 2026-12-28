@@ -8,6 +8,8 @@ use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 use crate::actions::ActionGroupItem;
+#[cfg(feature = "agents")]
+use crate::agents::{Agent, AgentContext, Registration, ResolveSource};
 use crate::context::ActionStop;
 use crate::error_notifications::{ErrorNotification, ErrorNotifications};
 use crate::forms::BoxFuture;
@@ -31,7 +33,10 @@ pub(crate) struct ResourcePage {
     pub(crate) slug: String,
     pub(crate) name: String,
     pub(crate) creating: bool,
+    pub(crate) protects_editors: bool,
     pub(crate) authorize: AuthorizePage,
+    #[cfg(feature = "agents")]
+    pub(crate) agent_source: ResolveSource,
 }
 
 #[derive(Clone, Debug)]
@@ -55,6 +60,10 @@ pub struct Page {
     header_key: Option<&'static str>,
     pub(crate) is_simple: bool,
     pub(crate) is_login: bool,
+    #[cfg(feature = "agents")]
+    pub(crate) agent: Registration,
+    #[cfg(feature = "agents")]
+    pub(crate) agent_context: Option<Arc<AgentContext>>,
     title: Option<PageTitle>,
     heading: Option<String>,
     subheading: Option<String>,
@@ -88,6 +97,10 @@ impl Page {
             header_key: None,
             is_simple: false,
             is_login: false,
+            #[cfg(feature = "agents")]
+            agent: Registration::Inherit,
+            #[cfg(feature = "agents")]
+            agent_context: None,
             title: None,
             heading: None,
             subheading: None,
@@ -155,6 +168,46 @@ impl Page {
     /// Returns a failure to evaluate the resource or page authorization.
     pub async fn can_access(&self, context: &Context) -> laravel::Result<bool> {
         Ok(self.access_authorization_response(context).await?.allowed())
+    }
+
+    /// Overrides the resource or panel agent for this page.
+    #[cfg(feature = "agents")]
+    #[must_use]
+    pub fn agent(mut self, agent: Agent<impl laravel::ai::Agent<Output = String> + Clone>) -> Self {
+        self.agent = Registration::Page(agent.register());
+        self
+    }
+
+    /// Disables new conversations, context sharing and access to conversations that used this page.
+    #[cfg(feature = "agents")]
+    #[must_use]
+    pub fn without_agent(mut self) -> Self {
+        self.agent = Registration::Disabled;
+        self
+    }
+
+    /// Restores the resource or panel default.
+    #[cfg(feature = "agents")]
+    #[must_use]
+    pub fn inherit_agent(mut self) -> Self {
+        self.agent = Registration::Inherit;
+        self
+    }
+
+    /// Offers these sources for explicit selection in private conversations.
+    #[cfg(feature = "agents")]
+    #[must_use]
+    pub fn agent_context(mut self, context: AgentContext) -> Self {
+        self.agent_context = Some(Arc::new(context));
+        self
+    }
+
+    /// Removes this page's context choices.
+    #[cfg(feature = "agents")]
+    #[must_use]
+    pub fn without_agent_context(mut self) -> Self {
+        self.agent_context = None;
+        self
     }
 
     /// Sets the page's title, which is also its heading and navigation label unless they're set.
@@ -441,6 +494,12 @@ impl Page {
             .navigation_group
             .or_else(|| defaults.navigation_group.clone());
         self.navigation_sort = self.navigation_sort.or(defaults.navigation_sort);
+        self.error_notifications
+            .inherit(&defaults.error_notifications);
+        #[cfg(feature = "agents")]
+        if matches!(self.agent, Registration::Inherit) {
+            self.agent.clone_from(&defaults.agent);
+        }
         self.resource = Some(resource);
         self
     }
@@ -542,7 +601,11 @@ impl Page {
     /// which a request or a partial render couldn't tell apart. Components that only a
     /// `schema()` callback returns aren't checked.
     pub(crate) async fn problems(&self, filesystems: &Filesystems) -> laravel::Result<Vec<String>> {
-        let tree = tree::resolve(&self.schema, &[], &[], Mode::Static).await?;
+        let protects_editors = self
+            .resource
+            .as_ref()
+            .is_some_and(|page| page.protects_editors);
+        let tree = tree::resolve(&self.schema, &[], &[], Mode::Static(protects_editors)).await?;
         tree.validate_refresh_targets(None, None)?;
         Self::tree_problems(&tree, Some(filesystems)).await
     }
@@ -562,7 +625,7 @@ impl Page {
                     problems.push(": a form needs a key".to_owned());
                 }
 
-                for problem in form.problems(key).await? {
+                for problem in form.problems(key, tree.protects_editors).await? {
                     problems.push(format!(", form \"{key}\", {problem}"));
                 }
             }

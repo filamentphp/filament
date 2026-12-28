@@ -22,6 +22,12 @@ class SubjectScope
         public array | object | null $instance,
         public ?self $parent = null,
         public ?Resource $resource = null,
+        public ?DisplaySubject $display = null,
         public ?string $displayModel = null,
     ) {}
+
+    public function getDisplaySubject(): ?DisplaySubject
+    {
+        return $this->instance instanceof DisplaySubject ? $this->instance : $this->display;
+    }
 }

@@ -122,7 +122,7 @@ abstract class Surface
         return $this;
     }
 
-    public function validate(Component $owner): void
+    public function validate(Component $owner, bool $protectsEditorsByDefault = false): void
     {
         if ($this->key === '') {
             throw new LogicException('A surface key cannot be empty.');
@@ -130,7 +130,7 @@ abstract class Surface
 
         $body = $this->resolveSchema($owner)->getComponents();
         $footer = $this->footerSlot($owner);
-        $targets = new FormTargets($this->applyForm, $footer->getKey());
+        $targets = new FormTargets($this->applyForm, $footer->getKey(), $protectsEditorsByDefault);
 
         if ($this->schema instanceof Closure) {
             $targets->deferChildren('');
@@ -261,6 +261,7 @@ abstract class Surface
     {
         $context = $context->withArguments($arguments);
         $schema = $this->resolveSchema($owner, $context);
+        $schema->protectsEditorsByDefault = $context->formTargets->protectsEditorsByDefault ?? false;
         $context = $context->forSurface($name);
         $footer = $this->footerSlot($owner);
         $layout = $footer->getSchema();

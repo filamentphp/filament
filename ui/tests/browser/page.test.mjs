@@ -5,7 +5,7 @@ import { test } from 'node:test'
 import { chromium } from 'playwright'
 import { expect } from 'playwright/test'
 
-import { addTheme } from './fixtures/accessibility.mjs'
+import { addTheme, assertAccessible } from './fixtures/accessibility.mjs'
 
 async function renderPage(
     context,
@@ -30,6 +30,13 @@ async function renderPage(
                 Object.assign(window, { sendNotification, closeNotification })
                 window.visit = (url, preserveState = true, replace = false) => router.visit(url, { preserveState, replace })
                 window.reloadPage = () => router.reload({ only: ['page'] })
+                window.syncUrl = (url) => new Promise(resolve => router.replace({
+                    url, preserveState: true, preserveScroll: true, onFinish: () => resolve(),
+                }))
+                window.filter = (url) => router.visit(url, { only: ['page'], preserveState: true })
+                window.prefetchFilter = (url) => new Promise(resolve => router.prefetch(url, {
+                    only: ['page'], preserveState: true, onPrefetched: () => resolve(),
+                }))
                 if (window.initialMessage) sendNotification(window.initialMessage)
                 const App = () => [1, 2].map(key => createElement(Schema, { key, methodsUrl: '/methods', schema: [] }))
                 void createInertiaApp({ resolve: createPageResolver(async () => App), progress: false })
@@ -67,7 +74,7 @@ async function renderPage(
             'http://localhost',
         )
         if (pathname !== '/edit') return response.writeHead(404).end()
-        const name = url === '?id=1' ? 'Ada' : 'Grace'
+        const name = url.startsWith('?id=1') ? 'Ada' : 'Grace'
         const data = {
             component: url === '?app' ? 'App' : 'filament/Page',
             url: `/edit${url}`,
@@ -83,9 +90,9 @@ async function renderPage(
                         }
                       : {},
             props: {
-                errors: {},
+                errors: url === '?id=3' ? { name: 'Required' } : {},
                 localization:
-                    url === '?ar'
+                    url === '?ar' || url === '?id=3'
                         ? {
                               locale: 'ar_EG',
                               direction: 'rtl',
@@ -115,7 +122,7 @@ async function renderPage(
                         : undefined,
                 },
                 page: {
-                    title: name,
+                    title: url === '?id=3' ? 'الملف الشخصي' : name,
                     simple: url === '?id=3',
                     heading: `${name} ${++visit}`,
                     methodsUrl: `/methods${url}`,
@@ -152,9 +159,9 @@ async function renderPage(
                 })
                 .end(JSON.stringify(data))
         response
-            .writeHead(200, { 'Content-Type': 'text/html' })
+            .writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
             .end(
-                `<script data-page="app" type="application/json">${JSON.stringify(data)}</script><div id="app"></div>`,
+                `<!doctype html><html lang="en"><body><script data-page="app" type="application/json">${JSON.stringify(data)}</script><div id="app"></div></body></html>`,
             )
     })
     server.listen(0, '127.0.0.1')
@@ -171,7 +178,7 @@ async function renderPage(
 async function renderNavigation(context) {
     const result = await renderPage(
         context,
-        [],
+        undefined,
         undefined,
         undefined,
         undefined,
@@ -356,6 +363,9 @@ test('mobile navigation traps focus, restores it on dismissal and closes after a
     const orders = dialog.getByRole('link', { name: 'Orders' })
     await expect(orders).toBeFocused()
     await expect(orders).toBeInViewport({ ratio: 1 })
+    await page.evaluate(() => window.filter('/edit?id=1&filter=new'))
+    await expect(page).toHaveURL(/filter=new$/)
+    await expect(orders).toBeFocused()
     await page.keyboard.press('Tab')
     await expect(close).toBeFocused()
     await expect(close).toBeInViewport({ ratio: 1 })
@@ -421,6 +431,85 @@ test('a preserved visit and Back update the panel language, direction and browse
     await expect(icons.nth(1)).toHaveAccessibleName('No')
 })
 
+test('panel visits announce the title and focus main, including simple pages and history', async (context) => {
+    const { page, current } = await renderNavigation(context)
+    const main = page.getByRole('main')
+    const skip = page.getByRole('link', { name: 'Skip to content' })
+    const live = page.locator('[aria-live="polite"]')
+    await expect(current).toHaveText('Dashboard')
+    await expect(main).not.toBeFocused()
+    await expect(live.filter({ hasText: 'Ada' })).toHaveCount(0)
+
+    await current.press('Enter')
+    await expect(main).toBeFocused()
+    await expect(live.filter({ hasText: 'Ada' })).toHaveCount(0)
+
+    await page.getByRole('link', { name: 'Orders' }).press('Enter')
+    await expect(main).toBeFocused()
+    await expect(live.filter({ hasText: 'Grace' })).toHaveText('Grace')
+    await expect(current).toHaveText('Orders')
+    await expect(
+        page.getByRole('navigation', { name: 'Sidebar navigation' }),
+    ).toBeVisible()
+    await assertAccessible(page)
+    await page.keyboard.press('Tab')
+    await expect(page.getByLabel('Name')).toBeFocused()
+
+    await page.goBack()
+    await expect(main).toBeFocused()
+    await expect(live.filter({ hasText: 'Ada' })).toHaveText('Ada')
+    await expect(current).toHaveText('Dashboard')
+    await page.goForward()
+    await expect(current).toHaveText('Orders')
+    await expect(main).toBeFocused()
+    await expect(live.filter({ hasText: 'Grace' })).toHaveText('Grace')
+    await skip.press('Enter')
+    await expect(main).toBeFocused()
+
+    await page.evaluate(() => window.visit('/edit?id=3', false, true))
+    await expect(live).toHaveText('الملف الشخصي')
+    await expect(live).toHaveCSS('direction', 'rtl')
+    await expect(page.getByRole('navigation')).toHaveCount(0)
+    await expect(page.locator('a[href="#fi-main-content"]')).toHaveCount(0)
+    await expect(current).toHaveCount(0)
+    await expect(main).toBeFocused()
+    await assertAccessible(page)
+})
+
+test('same-page and partial visits leave focus and announcements alone', async (context) => {
+    const { page } = await renderPage(context)
+    const input = page.getByLabel('Name')
+    await input.focus()
+    await page.evaluate(() => window.visit('/edit?id=1'))
+    await expect(page.getByRole('heading')).toHaveText('Ada 2')
+    await expect(input).toBeFocused()
+    await page.evaluate(() => window.reloadPage())
+    await expect(page.getByRole('heading')).toHaveText('Ada 3')
+    await expect(input).toBeFocused()
+
+    await input.blur()
+    await page.evaluate(() => window.syncUrl('/edit?id=1&cursor=2'))
+    await expect(page).toHaveURL(/cursor=2$/)
+    await expect(page.getByRole('main')).not.toBeFocused()
+
+    const link = page.getByRole('link', { name: 'Admin' })
+    await link.focus()
+    await page.evaluate(() => window.filter('/edit?id=1&filter=new'))
+    await expect(page.getByRole('heading')).toHaveText('Ada 4')
+    await expect(link).toBeFocused()
+    await page.evaluate(() => window.prefetchFilter('/edit?id=1&filter=old'))
+    await page.evaluate(() => window.filter('/edit?id=1&filter=old'))
+    await expect(page.getByRole('heading')).toHaveText('Ada 5')
+    await expect(link).toBeFocused()
+    await expect(
+        page.locator('[aria-live="polite"]').filter({ hasText: 'Ada' }),
+    ).toHaveCount(0)
+
+    await page.evaluate(() => window.visit('/edit?id=2'))
+    await expect(page.getByRole('heading')).toHaveText('Grace 6')
+    await expect(page.getByRole('main')).toBeFocused()
+})
+
 test('Inertia Back rechecks collaboration access before showing cached previews and counts', async (context) => {
     const { page } = await renderPage(context, [
         {
@@ -447,7 +536,9 @@ test('Inertia Back rechecks collaboration access before showing cached previews 
     await page.route('**/methods?id=1', (route) => pending.resolve(route))
     await page.goBack()
     await expect(page.getByRole('heading')).toHaveText('Ada 1')
-    await expect(page.getByRole('status')).toContainText('Loading discussions')
+    await expect(page.getByRole('main').getByRole('status')).toContainText(
+        'Loading discussions',
+    )
     await expect(page.getByText('Private update')).toHaveCount(0)
     await expect(page.getByRole('tablist')).not.toContainText('1')
     await (await pending.promise).fulfill({ status: 403 })

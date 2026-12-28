@@ -6,7 +6,7 @@ use serde_json::{Map, Value, json};
 use super::schema::{Component, components, field_names, replace_nodes};
 use crate::expression::same;
 
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub(super) struct Form {
     pub key: String,
     pub direct: bool,
@@ -16,12 +16,23 @@ pub(super) struct Form {
     pub names: HashSet<String>,
     pub errors: Option<Map<String, Value>>,
     requires_request_id: bool,
-    schema: Vec<Value>,
+    pub schema: Vec<Value>,
+    pub table_selections: Map<String, Value>,
     baseline: Value,
     old: Map<String, Value>,
 }
 
 impl Form {
+    pub fn filters(props: &Value) -> Self {
+        let schema = props["filters"].as_array().expect("table filters").clone();
+        Self {
+            names: field_names(&schema),
+            schema,
+            state: props["appliedFilters"].clone(),
+            ..Self::default()
+        }
+    }
+
     pub fn from_component(component: &Component<'_>) -> Option<Self> {
         let node = component.node;
         let props = &node["props"];
@@ -39,6 +50,7 @@ impl Form {
             errors: None,
             names: field_names(&schema),
             schema,
+            table_selections: Map::new(),
             baseline: props["editBaseline"].clone(),
             old: Map::new(),
         })
@@ -189,7 +201,7 @@ impl Form {
         }
     }
 
-    pub fn apply(&mut self, method: &str, result: &mut Value) {
+    pub fn apply(&mut self, method: &str, result: &mut Value) -> Map<String, Value> {
         self.old.clear();
         if method == "submit" {
             let errors = validation_errors(result);
@@ -209,7 +221,7 @@ impl Form {
             );
             self.baseline = submitted["editBaseline"].take();
             self.names = field_names(&self.schema);
-            return;
+            return self.replaced_tables(result);
         }
         if let Value::Object(changes) = result["state"].take() {
             let mut removed = Vec::new();
@@ -240,8 +252,11 @@ impl Form {
             self.schema = schema;
         } else if result["nodes"].is_object() {
             replace_nodes(&mut self.schema, &result["nodes"]);
+        } else {
+            return Map::new();
         }
         self.names = field_names(&self.schema);
+        self.replaced_tables(result)
     }
 }
 

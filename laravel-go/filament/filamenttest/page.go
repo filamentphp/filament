@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/webtest"
 )
@@ -20,7 +21,7 @@ type TestPage struct {
 	t               testing.TB
 	client          *laraveltest.Client
 	url, methodsURL string
-	translations    map[string]string
+	localization    localization.Props
 	failedStatus    int
 	scope
 	actionResult
@@ -32,6 +33,7 @@ type scope struct {
 	schema   []*node
 	forms    map[string]*form
 	selected string
+	tableKey string
 	mounted  *mountedAction
 }
 
@@ -52,9 +54,10 @@ type node struct {
 
 type form struct {
 	*node
-	state, old map[string]any
-	updated    []string
-	errors     map[string][]string
+	state, old      map[string]any
+	updated         []string
+	errors          map[string][]string
+	tableSelections map[string]map[string]any
 }
 
 // Page opens url without following redirects, keeping client's user and
@@ -73,7 +76,7 @@ func Page(t testing.TB, client *laraveltest.Client, url string) *TestPage {
 		Schema        []*node `json:"schema"`
 	}]("page")
 	p.methodsURL = page.MethodsURL
-	p.translations = p.Response.Prop[map[string]string]("localization.translations")
+	p.localization = p.Response.Prop[localization.Props]("localization")
 	p.scope = newScope(append(append(page.Header, page.HeaderActions...), page.Schema...))
 
 	return p

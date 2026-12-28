@@ -6,20 +6,42 @@ use App\Actions\CorrectProduct;
 use App\Models\User;
 use Filament\Actions\Action;
 use Filament\Actions\Approval;
+use Filament\Actions\ExportAction;
+use Filament\Actions\ExportBulkAction;
 use Filament\Forms\Components\TextInput;
 use Filament\Resources\Attribute;
+use Filament\Resources\Filters\Filter;
 use Filament\Resources\Resource;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 
 class ProductResource extends Resource
 {
     public function getAttributes(): array
     {
-        return [Attribute::fromAttribute(ProductAttribute::Price), Attribute::fromAttribute(ProductAttribute::Stock)];
+        return [Attribute::make('name'), Attribute::fromAttribute(ProductAttribute::Price), Attribute::fromAttribute(ProductAttribute::Stock)];
+    }
+
+    public function configureTable(Table $table): Table
+    {
+        return $table->columns([
+            TextColumn::make('name')->sortable(),
+            TextColumn::fromAttribute(ProductAttribute::Price)->formatStateUsing(static fn (float $state): string => '£' . number_format($state, 2)),
+            TextColumn::fromAttribute(ProductAttribute::Stock),
+        ])->filters([
+            Filter::make('available')->label('In stock')->query(static fn (Builder $query): Builder => $query->where('stock', '>', 0)),
+        ])->toolbarActions([
+            $this->getAction('export'),
+            $this->getAction('exportSelected'),
+        ]);
     }
 
     public function getActions(): array
     {
         return [
+            ExportAction::make()->exporter(ProductExporter::class),
+            ExportBulkAction::make()->exporter(ProductExporter::class),
             Action::make('correct')
                 ->label('Correct product details')
                 ->schema([

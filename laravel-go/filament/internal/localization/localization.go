@@ -10,26 +10,35 @@ import (
 	"strconv"
 	"strings"
 
+	laravel "go.laravel.com"
 	"go.laravel.com/config"
 	"go.laravel.com/lang"
 	"go.laravel.com/view"
 	"go.laravel.com/web"
 )
 
-//go:embed lang/*.json browser.json
+//go:embed lang/*.json dates/*.json browser.json
 var files embed.FS
 
-var english = readCatalog("en")
-var browser = readBrowser()
+var (
+	english = readCatalog("en")
+	browser = readBrowser()
+)
 
-// Files supplies Laravel's loader with the package's language files.
-func Files() fs.FS {
-	translations, err := fs.Sub(files, "lang")
-	if err != nil {
-		panic(err)
+// Translations registers Filament's catalogues once even when an application has several panels.
+type Translations struct{}
+
+// Register loads built-in messages and generated date translations before application overrides.
+func (Translations) Register(app *laravel.Registrar) error {
+	for _, directory := range []string{"lang", "dates"} {
+		translations, err := fs.Sub(files, directory)
+		if err != nil {
+			return err
+		}
+		app.Translations(translations)
 	}
 
-	return translations
+	return nil
 }
 
 // Laravel's template translator also supports schema inspection without an

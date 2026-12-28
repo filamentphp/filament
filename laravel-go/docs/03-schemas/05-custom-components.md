@@ -303,7 +303,7 @@ func (*TemplatePicker) Methods() map[string]filament.Method {
 }
 ```
 
-A writing method runs after the hooks of the user's pending changes and renders the form again. A hidden component's methods fail with a `404`, and a disabled component's writing methods fail with a `403`.
+A writing method runs after the updated fields' hooks and renders the form again. A hidden component's methods fail with a `404`, and a disabled component's writing methods fail with a `403`.
 
 > [!WARNING]
 > The arguments and the form's state come from the browser unvalidated, so validate them and authorize the user from the request, as [authorizing users](../security/authorizing-users) explains.
@@ -355,3 +355,43 @@ func (*AssignTeam) Methods() map[string]filament.Method {
 ```
 
 You may also use the same controls on [your own application pages](../../../ui/docs/13-shared-controls.md#paginating-an-application-page) without a schema.
+
+### Validating part of a form
+
+In a writing method, return the error from `ctx.ValidateSchema("order.checkout.delivery")` to validate the fields inside a component without submitting the form. Choose the [component key](overview#setting-component-keys) on the server. Use `.` for the component that owns the method or `./delivery` for its child, even inside a repeater item.
+
+By default, pending `AfterStateUpdated()` hooks on parent components and the form run after the method. Use `SettleUpdates(true)` to run them first so the method validates the updated draft:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+type DeliverySection struct {
+	*schemas.Section
+}
+
+var _ filament.MethodComponent = (*DeliverySection)(nil)
+
+func NewDeliverySection() *DeliverySection {
+	section := schemas.NewSection("Delivery").
+		Key("delivery").
+		Schema(filament.NewSchema(
+			forms.NewTextInput("postcode").
+				Required(true),
+		))
+
+	return &DeliverySection{Section: section}
+}
+
+func (*DeliverySection) Methods() map[string]filament.Method {
+	return map[string]filament.Method{
+		"check": filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (any, error) {
+			return nil, ctx.ValidateSchema(".")
+		}).
+			SettleUpdates(true),
+	}
+}
+```

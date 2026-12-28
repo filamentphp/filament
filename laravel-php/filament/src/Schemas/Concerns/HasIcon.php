@@ -33,8 +33,11 @@ trait HasIcon
             return [];
         }
 
-        $icon = $context->prop('icon', $this->icon, $component, $parameters);
+        return ['icon' => $this->normalizeIcon($context->prop('icon', $this->icon, $component, $parameters))];
+    }
 
+    protected function normalizeIcon(mixed $icon): ?string
+    {
         if ($icon instanceof BackedEnum) {
             $icon = $icon->value;
         }
@@ -43,6 +46,6 @@ trait HasIcon
             throw new LogicException('An icon must be a string or a string-backed enum.');
         }
 
-        return ['icon' => ($icon === '') ? null : $icon];
+        return ($icon === '') ? null : $icon;
     }
 }

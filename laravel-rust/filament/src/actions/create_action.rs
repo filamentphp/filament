@@ -17,7 +17,7 @@ use crate::notifications::Notification;
 use crate::persistence::{ModelPersistence, Operation};
 use crate::props::Prop;
 use crate::resources::Resource;
-use crate::schemas::{Method, ModalConfiguration};
+use crate::schemas::{Method, ModalConfiguration, Wizard, WizardSteps};
 use crate::tree::lock;
 use crate::{Color, Context, Heroicon, Schema};
 
@@ -29,7 +29,6 @@ const BUILT_IN: HandlerKind =
 pub struct CreateAction<M: Model> {
     action: Arc<Action>,
     label: Option<Prop<String>>,
-    schema: Option<Schema>,
     form: ActionForm,
     customize_another: Option<Arc<dyn Fn(Action) -> Action + Send + Sync>>,
     mapping: ModelPersistence<M>,
@@ -51,7 +50,6 @@ impl<M: Model> CreateAction<M> {
         Self {
             action: Arc::new(action.with_handler_kind(BUILT_IN)),
             label: None,
-            schema: None,
             form: ActionForm::new(
                 "filament-actions::create.single.notifications.created.title",
                 "filament-actions::create.single.failure",

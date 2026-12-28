@@ -36,6 +36,8 @@ In a resource class, define the fields in `configureForm(Schema $schema): Schema
 
 Use `schema()` on the action to supply a different fixed schema. Put dynamic fields in a section and use `fillForm()` to set initial values.
 
+Use `steps()` instead of `schema()` to [split the form into steps](../schemas/wizards#using-a-wizard-to-create-a-record).
+
 Filament checks resource access and the model policy's `create()` method when opening the modal and again on submit. A missing `create()` method allows creation. Use `authorizeCreateUsing()` on the resource to restrict it further.
 
 ## Customizing data before saving

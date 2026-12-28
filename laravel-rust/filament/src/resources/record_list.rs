@@ -17,7 +17,7 @@ use std::sync::Arc;
 #[cfg(feature = "database")]
 use laravel::db::{self, Builder, Condition};
 #[cfg(feature = "database")]
-use laravel::model::{Field, Model};
+use laravel::model::Model;
 use laravel::validation::InvalidInput;
 #[cfg(feature = "database")]
 use serde::Serialize;
@@ -28,6 +28,9 @@ use super::filters::{BaseFilter, Filters, SelectFilter};
 use super::pages::ListTab;
 #[cfg(feature = "database")]
 use super::reads::Reads;
+use super::search::ListSearch;
+#[cfg(feature = "database")]
+use super::search::{SearchQuery, Targets};
 use super::{AttributeName, IntoAttributeNames, IntoItems, Rule, invalid_selection};
 #[cfg(feature = "database")]
 use super::{
@@ -120,6 +123,11 @@ pub struct RecordList<A> {
     #[cfg(feature = "database")]
     conditions: Vec<Rule<A, Condition>>,
     filters: Option<Filters<A>>,
+    searchable: Option<Vec<AttributeName>>,
+    individually_searchable: Option<Vec<AttributeName>>,
+    split_search_terms: Option<Arc<Rule<A, bool>>>,
+    #[cfg(feature = "database")]
+    search_using: Option<Arc<SearchQuery<A>>>,
     sorts: Option<Vec<AttributeName>>,
     named_sorts: Vec<NamedSort<A>>,
     default_sort: Option<DefaultSort<A>>,
@@ -137,6 +145,11 @@ impl<A> RecordList<A> {
             #[cfg(feature = "database")]
             conditions: Vec::new(),
             filters: None,
+            searchable: None,
+            individually_searchable: None,
+            split_search_terms: None,
+            #[cfg(feature = "database")]
+            search_using: None,
             sorts: None,
             named_sorts: Vec::new(),
             default_sort: None,
@@ -202,6 +215,63 @@ impl<A> RecordList<A> {
         } else {
             self.named_sorts.push((name, Arc::new(sort)));
         }
+        self
+    }
+
+    /// Replaces the marked attributes used for global searches. Pass `[]` to disable them.
+    #[must_use]
+    pub fn searchable<Kind>(mut self, names: impl IntoAttributeNames<'static, Kind>) -> Self {
+        self.searchable = Some(names.into_attribute_names());
+        self
+    }
+
+    /// Restores the inherited global search or the attributes marked searchable.
+    #[must_use]
+    pub fn without_searchable(mut self) -> Self {
+        self.searchable = None;
+        self
+    }
+
+    /// Allows targeted searches of these readable attributes.
+    #[must_use]
+    pub fn individually_searchable<Kind>(
+        mut self,
+        names: impl IntoAttributeNames<'static, Kind>,
+    ) -> Self {
+        self.individually_searchable = Some(names.into_attribute_names());
+        self
+    }
+
+    /// Restores inherited targeted searches, or none by default.
+    #[must_use]
+    pub fn without_individually_searchable(mut self) -> Self {
+        self.individually_searchable = None;
+        self
+    }
+
+    /// Matches words separately by default. Pass `false` to match the entire input.
+    #[must_use]
+    pub fn split_search_terms(mut self, condition: impl Into<Rule<A, bool>>) -> Self {
+        self.split_search_terms = Some(Arc::new(condition.into()));
+        self
+    }
+
+    /// Replaces global matching with a query receiving the entire trimmed search.
+    #[cfg(feature = "database")]
+    #[must_use]
+    pub fn search_using<M: Model>(
+        mut self,
+        modify: impl Fn(&A, Builder<M>, &str) -> Builder<M> + Send + Sync + 'static,
+    ) -> Self {
+        self.search_using = Some(SearchQuery::new(modify));
+        self
+    }
+
+    /// Restores inherited or built-in global matching.
+    #[cfg(feature = "database")]
+    #[must_use]
+    pub fn without_search_using(mut self) -> Self {
+        self.search_using = None;
         self
     }
 
@@ -472,6 +542,58 @@ impl<A> ListLayers<'_, A> {
             .collect())
     }
 
+    #[cfg(feature = "database")]
+    pub(super) async fn search<'a>(
+        &self,
+        access: &A,
+        context: &Context,
+        fields: impl Iterator<Item = (&'static str, Option<&'a crate::Attribute>)>,
+        overrides: &BTreeMap<&'static str, Arc<Rule<A, bool>>>,
+    ) -> laravel::Result<ListSearch<A>> {
+        let global = self.explicit().find_map(|list| list.searchable.as_deref());
+        let individual = self
+            .explicit()
+            .find_map(|list| list.individually_searchable.as_deref())
+            .unwrap_or_default();
+        let route = self.narrowed.as_deref();
+        let allowed =
+            |fields: &[AttributeName], name: &str| fields.iter().any(|field| field.name == name);
+        let mut search =
+            ListSearch::new(self.all().find_map(|list| list.split_search_terms.clone()));
+        search.using = self.all().find_map(|list| list.search_using.clone());
+        for (name, case) in fields {
+            if name.contains('.') {
+                continue;
+            }
+            if allowed(individual, name)
+                && route
+                    .and_then(|list| list.individually_searchable.as_deref())
+                    .is_none_or(|fields| allowed(fields, name))
+            {
+                let mut targets = Targets::new(None);
+                targets.columns.push(name);
+                search.individual.insert(name, targets);
+            }
+            if route
+                .and_then(|list| list.searchable.as_deref())
+                .is_some_and(|fields| !allowed(fields, name))
+            {
+                continue;
+            }
+            let enabled = match (global, overrides.get(name), case) {
+                (Some(fields), _, _) => allowed(fields, name),
+                (_, Some(rule), _) => (rule.0)(access),
+                (_, _, Some(case)) => case.searchable.resolve(context).await?,
+                _ => false,
+            };
+            if enabled {
+                search.global.columns.push(name);
+            }
+        }
+        search.enabled = !search.global.is_empty();
+        Ok(search)
+    }
+
     fn all(&self) -> impl DoubleEndedIterator<Item = &RecordList<A>> {
         self.narrowed
             .as_deref()
@@ -580,9 +702,11 @@ impl<A> ListLayers<'_, A> {
             forms: Map::new(),
             sortable: BTreeSet::new(),
             custom_sorts: self.named_sorts()?,
+            search: ListSearch::new(None),
             #[cfg(feature = "database")]
             search_overrides: BTreeMap::new(),
             fields: None,
+            hidden_columns: BTreeSet::new(),
         })
     }
 }
@@ -599,12 +723,25 @@ pub(crate) struct ResolvedList<A> {
     pub forms: Map<String, Value>,
     pub sortable: BTreeSet<&'static str>,
     pub custom_sorts: Vec<NamedSort<A>>,
+    pub search: ListSearch<A>,
     #[cfg(feature = "database")]
     search_overrides: BTreeMap<&'static str, Arc<Rule<A, bool>>>,
     pub fields: Option<BTreeSet<&'static str>>,
+    pub hidden_columns: BTreeSet<&'static str>,
 }
 
 impl<A> ResolvedList<A> {
+    pub(crate) fn deny_column(&mut self, column: &Column<A>) {
+        let name = column.cell.name.name;
+        self.hidden_columns.insert(name);
+        self.sortable.remove(name);
+        self.custom_sorts.retain(|(key, _)| *key != name);
+        if self.sort.is_some_and(|sort| sort.name == name) {
+            self.sort = None;
+            self.direction = Direction::Asc;
+        }
+    }
+
     pub(crate) fn custom_sort(&self, name: &str) -> Option<&Sort<A>> {
         self.custom_sorts
             .iter()
@@ -726,29 +863,6 @@ impl<A> ResolvedList<A> {
                 .is_none_or(|filter| plan.visible.contains(filter.attribute_name()))
         });
         self.fields = Some(plan.visible.clone());
-    }
-
-    #[cfg(feature = "database")]
-    pub(super) async fn searchable<M: Model>(
-        &self,
-        fields: &[SelectedField<M>],
-        access: &A,
-        context: &Context,
-    ) -> laravel::Result<Vec<&'static Field<M>>> {
-        let mut searchable = Vec::new();
-        for field in fields {
-            let enabled = match self.search_overrides.get(field.column.field) {
-                Some(rule) => (rule.0)(access),
-                None => match &field.case {
-                    Some(case) => case.searchable.resolve(context).await?,
-                    None => false,
-                },
-            };
-            if enabled {
-                searchable.push(field.column);
-            }
-        }
-        Ok(searchable)
     }
 
     pub(crate) async fn resolve_filters(
@@ -989,6 +1103,7 @@ pub struct Paginate<'a, M: Model, A> {
     per_page: Option<u64>,
     reads: Option<&'a Reads<A>>,
     search_term: Option<String>,
+    column_searches: Vec<(AttributeName<String>, String)>,
     mode: Option<PaginationMode>,
     context: Option<&'a Context>,
     defaults: bool,
@@ -1025,6 +1140,7 @@ impl<'a, M: Model, A> Paginate<'a, M, A> {
             per_page: None,
             reads: None,
             search_term: None,
+            column_searches: Vec::new(),
             mode: None,
             context: None,
             defaults: false,
@@ -1057,8 +1173,19 @@ impl<'a, M: Model, A> Paginate<'a, M, A> {
         self
     }
 
-    pub(super) fn search_term(mut self, term: String) -> Self {
-        self.search_term = Some(term);
+    /// Searches the list's globally searchable attributes.
+    pub fn search(mut self, term: impl Into<String>) -> Self {
+        self.search_term = Some(term.into());
+        self
+    }
+
+    /// Searches one individually searchable field in addition to the other inputs.
+    pub fn column_search(
+        mut self,
+        name: impl Into<AttributeName<String>>,
+        term: impl Into<String>,
+    ) -> Self {
+        self.column_searches.push((name.into(), term.into()));
         self
     }
 
@@ -1197,31 +1324,32 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
         controls: Option<&(dyn Fn(&str) -> bool + Sync)>,
     ) -> laravel::Result<(ResolvedList<A>, Vec<SelectedField<M>>)> {
         let reads_only = self.reads.and_then(|reads| reads.only.as_deref());
+        let route = layers.narrowed.as_deref();
         let mut list = layers.resolve(
             self.access,
             self.page,
             self.per_page,
             &[5, 10, 25, 50],
-            self.sort.is_none() || reads_only.is_some() || layers.narrowed.is_some(),
+            self.sort.is_none() || reads_only.is_some() || route.is_some(),
         )?;
-        let route_only = layers
-            .narrowed
-            .as_ref()
-            .and_then(|list| list.only.as_deref());
+        let route_only = route.and_then(|list| list.only.as_deref());
         let only = layers
             .explicit()
             .chain(layers.table.filter(|_| self.data.is_none()))
             .chain(layers.page)
             .find_map(|list| list.only.as_deref());
         let sorts = layers.sorts();
-        let route_sorts = layers
-            .narrowed
-            .as_ref()
-            .and_then(|list| list.sorts.as_deref());
+        let route_sorts = route.and_then(|list| list.sorts.as_deref());
         for field in [sorts, route_sorts, reads_only, route_only]
             .into_iter()
             .flatten()
             .flatten()
+            .chain(layers.all().flat_map(|list| {
+                list.searchable
+                    .iter()
+                    .chain(&list.individually_searchable)
+                    .flatten()
+            }))
         {
             field.resolve::<M>()?;
         }
@@ -1254,9 +1382,7 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
                     // excluded names may be display-only aliases with no model column.
                     return list.sort.is_some_and(|sort| sort.name == name);
                 }
-                if self.is_api()
-                    && let Some(rule) = &attribute.searchable
-                {
+                if let Some(rule) = &attribute.searchable {
                     list.search_overrides.insert(name, Arc::clone(rule));
                 }
                 true
@@ -1317,6 +1443,13 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
                 }
             }
         }
+        // Computed columns can have a mapped sort but no selected field to authorize.
+        for column in self.sort_columns() {
+            let cell = &column.cell;
+            if cell.is_editable() && !cell.bound() && !cell.can_view_column().await? {
+                list.deny_column(column);
+            }
+        }
         if mode == PaginationMode::Cursor {
             list.restrict_cursor_sorts(
                 self.sort.as_ref().map(|sort| sort.name.as_str()),
@@ -1332,6 +1465,52 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
             )));
         }
         Ok(())
+    }
+
+    pub(super) async fn resolve_search(
+        &self,
+        layers: &ListLayers<'_, A>,
+        list: &mut ResolvedList<A>,
+        attributes: &[SelectedField<M>],
+        context: &Context,
+        display: Option<&DisplayPlan<'_, M>>,
+    ) -> laravel::Result<()> {
+        list.search = match self.source {
+            ListSource::Query { table, .. } => {
+                let plan = display.expect("table display");
+                let visible = list.fields.as_ref().expect("table fields");
+                let mut available = plan.searchable.clone();
+                available.retain(|name| !plan.visible.contains(name) || visible.contains(name));
+                table
+                    .resolve_search(
+                        self.access,
+                        Some((&available, visible)),
+                        &list.hidden_columns,
+                    )
+                    .await?
+            }
+            ListSource::Resource(_) => {
+                layers
+                    .search(
+                        self.access,
+                        context,
+                        attributes
+                            .iter()
+                            .map(|field| (field.column.field, field.case.as_deref())),
+                        &list.search_overrides,
+                    )
+                    .await?
+            }
+        };
+        let mut columns = BTreeMap::new();
+        for (field, value) in &self.column_searches {
+            let name = field.resolve::<M>()?;
+            if columns.insert(name.to_owned(), value.clone()).is_some() {
+                return Err(invalid_selection(format!("columnSearches.{name}")));
+            }
+        }
+        list.search
+            .resolve(self.access, self.search_term.as_deref(), &columns)
     }
 
     async fn resolve_filter_input(
@@ -1474,6 +1653,13 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
             list.direction = self.direction;
         }
         self.resolve_filter_input(&mut list, context).await?;
+        if matches!(self.source, ListSource::Query { .. })
+            || self.search_term.is_some()
+            || !self.column_searches.is_empty()
+        {
+            self.resolve_search(&layers, &mut list, &attributes, context, display)
+                .await?;
+        }
         if self.data.is_some() {
             list.fields = Some(attributes.iter().map(|field| field.column.field).collect());
         }
@@ -1491,28 +1677,18 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
         };
         let models = scoped_models(&scope, mode)?;
         let (query, mut required) = self.query(models, &mut list, &attributes)?;
-        let mut query =
-            self.match_filters(query, &scope, mode, &list, &attributes, &mut required)?;
-        if let Some(term) = &self.search_term {
-            let fields = list.searchable(&attributes, self.access, context).await?;
-            if fields.is_empty() {
-                return Err(invalid_selection("searchTerm"));
-            }
-            let words = search_words(term);
-            if !words.is_empty() {
-                required.extend(fields.iter().map(|field| field.field));
-                for word in words {
-                    query = query.filter(db::any(fields.iter().map(|field| {
-                        db::col(format!("{}.{}", M::META.table, field.name)).contains(&word)
-                    })));
-                }
-            }
-        }
+        let query = self.match_filters(query, &scope, mode, &list, &attributes, &mut required)?;
+        let query = list.search.apply(query, self.access, mode, &mut required)?;
+        let search_only = match display {
+            Some(plan) => plan.select_fields(&mut attributes, &required)?,
+            None => BTreeSet::new(),
+        };
         Ok(ListQuery {
             query,
             mode,
             scope,
             required,
+            search_only,
             attributes,
             list,
         })
@@ -1523,14 +1699,45 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
         display: Option<&DisplayPlan<'_, M>>,
     ) -> laravel::Result<(RecordPage<M::Key>, ListQuery<M, A>, Vec<M>)> {
         let prepared = self.prepare(display).await?;
+        self.read_prepared(prepared, display, false).await
+    }
+
+    pub(crate) async fn read_prepared(
+        self,
+        prepared: ListQuery<M, A>,
+        display: Option<&DisplayPlan<'_, M>>,
+        controls_only: bool,
+    ) -> laravel::Result<(RecordPage<M::Key>, ListQuery<M, A>, Vec<M>)> {
         let size = prepared.list.size;
+        if controls_only {
+            return Ok((
+                RecordPage {
+                    records: Vec::new(),
+                    page: self.page,
+                    size,
+                    pagination: Pagination::Counted(0),
+                },
+                prepared,
+                Vec::new(),
+            ));
+        }
         if self.cursor.is_some() && prepared.mode != PaginationMode::Cursor {
             return Err(invalid_selection("cursor"));
         }
         let mut prepared = prepared.order(self.access)?;
         if let Some(plan) = display {
-            prepared.attributes.extend(plan.private.iter().cloned());
-            prepared.query = plan.apply(prepared.query)?;
+            if let Some(projected) = &plan.projected {
+                prepared.attributes.retain(|field| {
+                    projected.contains(field.column.field)
+                        || prepared.required.contains(&field.column.field)
+                });
+            }
+            for field in &plan.private {
+                if !prepared.search_only.remove(field.column.field) {
+                    prepared.attributes.push(field.clone());
+                }
+            }
+            prepared.query = plan.apply_aggregates(prepared.query)?;
         }
         let (models, pagination) = match prepared.mode {
             PaginationMode::Default => {
@@ -1605,51 +1812,20 @@ fn scoped_models<M: Model>(
 }
 
 #[cfg(feature = "database")]
-fn search_words(term: &str) -> Vec<String> {
-    let separator =
-        |character: char| character.is_whitespace() || matches!(character, '\u{3164}' | '\u{1160}');
-    let term = term.trim_matches(separator);
-    let mut words = Vec::new();
-    let mut parts = term.split(separator).filter(|part| !part.is_empty());
-    while let Some(part) = parts.next() {
-        let word = if let Some(start) = part.strip_prefix('"') {
-            let mut word = start.to_owned();
-            while !word.ends_with('"') {
-                let Some(next) = parts.next() else { break };
-                word.push(' ');
-                word.push_str(next);
-            }
-            if word.ends_with('"') {
-                word.pop();
-            }
-            word.replace("\"\"", "\"")
-        } else {
-            part.to_owned()
-        };
-        if !word.trim().is_empty() {
-            words.push(word);
-            if words.len() > 50 {
-                return vec![term.to_owned()];
-            }
-        }
-    }
-    words
-}
-
-#[cfg(feature = "database")]
 pub(crate) struct ListQuery<M: Model, A> {
     pub query: Builder<M>,
     mode: PaginationMode,
     scope: Builder<M>,
     required: Vec<&'static str>,
+    search_only: BTreeSet<&'static str>,
     attributes: Vec<SelectedField<M>>,
     pub list: ResolvedList<A>,
 }
 
 #[cfg(feature = "database")]
 impl<M: Model + Serialize, A> ListQuery<M, A> {
-    // Only a page needs an order. A bulk selection depends on its filters alone.
-    fn order(mut self, access: &A) -> laravel::Result<Self> {
+    // Page and file reads need an order. A bulk selection depends on its filters and searches.
+    pub(crate) fn order(mut self, access: &A) -> laravel::Result<Self> {
         let direction = self.list.direction;
         let by = |name: &str| db::col(format!("{}.{name}", M::META.table)).order(direction);
         if let Some(sort) = self.list.sort {
@@ -1691,7 +1867,7 @@ impl<M: Model + Serialize, A> ListQuery<M, A> {
         Ok(())
     }
 
-    pub(super) async fn selectable_record(&self, model: &M) -> laravel::Result<Record<String>> {
+    pub(crate) async fn selectable_record(&self, model: &M) -> laravel::Result<Record<String>> {
         let mut record = self.checked(model)?;
         SelectedField::hide_denied(&self.attributes, model, &mut record.attributes).await?;
         if let Some(fields) = &self.list.fields {
@@ -1716,13 +1892,16 @@ impl<M: Model + Serialize, A> ListQuery<M, A> {
     }
 
     pub(super) fn checked(&self, model: &M) -> laravel::Result<Record<M::Key>> {
-        let record = project(model, &self.attributes)?;
+        let mut record = project(model, &self.attributes)?;
         if self
             .required
             .iter()
             .any(|name| !record.attributes.contains_key(*name))
         {
             return Err(laravel::Error::msg("unavailable resource attribute"));
+        }
+        for &name in &self.search_only {
+            record.attributes.remove(name);
         }
         Ok(record)
     }

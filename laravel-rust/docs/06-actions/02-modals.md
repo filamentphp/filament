@@ -23,6 +23,10 @@ Action::new("leaveEditor")
 
 To edit data in a modal, give a [writing action](overview#collecting-input-before-running-an-action) a `schema()`. For multiple forms or persistence, [define the forms on the modal](#editing-an-isolated-draft-in-a-modal) instead.
 
+## Rendering a wizard in a modal
+
+Use [`steps()`](../schemas/wizards#rendering-a-wizard-in-a-modal) instead of `schema()` to split the action form into steps and show the submit action only on the last one.
+
 ## Customizing a modal
 
 Pass a callback to `modal()` to change the current modal without replacing its other settings. The callback runs when you configure the action:
