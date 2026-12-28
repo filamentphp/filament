@@ -326,6 +326,30 @@ describe('`Range` summarizer', function (): void {
             ->toBe(['éé', '界']);
     });
 
+    it('formats each endpoint using `money()`', function (array $state, array $expected): void {
+        expect(Range::make()->money('EUR', divideBy: 100, locale: 'en')->formatState($state))->toBe($expected);
+    })->with([
+        'integers' => [[1050, 9900], ['€10.50', '€99.00']],
+        'numeric strings' => [['-1050', '0'], ['-€10.50', '€0.00']],
+        'no values' => [[null, null], [null, null]],
+    ]);
+
+    it('formats each endpoint using `numeric()`', function (array $state, array $expected): void {
+        expect(Range::make()->numeric(decimalPlaces: 1, locale: 'en')->formatState($state))->toBe($expected);
+    })->with([
+        'integers' => [[5, 1234], ['5.0', '1,234.0']],
+        'numeric strings' => [['-1234.56', '0'], ['-1,234.6', '0.0']],
+        'no values' => [[null, null], [null, null]],
+    ]);
+
+    it('renders ranges formatted using `money()` and `numeric()`', function (): void {
+        Post::factory()->create(['rating' => 1234]);
+        Post::factory()->create(['rating' => 5]);
+
+        livewire(TableWithFormattedRanges::class)
+            ->assertSeeInOrder(['€5.00', '-', '€1,234.00', '5.0', '-', '1,234.0']);
+    });
+
     it('can override the timezone of `minimalDateTimeDifference()`', function (string $method, bool $usesClosure): void {
         FilamentTimezone::set('America/New_York');
 
@@ -447,6 +471,22 @@ describe('`Values` summarizer', function (): void {
         expect($summarizer->query(Post::query()->orderByDesc('rating'))->getState())->toBe([19, 7, 2]);
     });
 });
+
+class TableWithFormattedRanges extends PostsTable
+{
+    public function table(Table $table): Table
+    {
+        return parent::table($table)
+            ->columns([
+                TextColumn::make('title'),
+                TextColumn::make('rating')
+                    ->summarize([
+                        Range::make()->money('EUR'),
+                        Range::make()->numeric(decimalPlaces: 1),
+                    ]),
+            ]);
+    }
+}
 
 class TableWithRowDependentRangeTimezones extends PostsTable
 {
