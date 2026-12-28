@@ -113,9 +113,17 @@ trait InteractsWithTableQuery
                                 /** @var Connection $databaseConnection */
                                 $databaseConnection = $query->getConnection();
 
+                                $searchColumn = $this->getJsonSafeColumnName($searchColumn, $relatedTable);
+
+                                // The relationship query can join an intermediate or pivot table with the same column.
+                                // Columns that are passed to `searchable()` may belong to that table instead.
+                                if ($this->searchColumns === null) {
+                                    $searchColumn = $query->qualifyColumn($searchColumn);
+                                }
+
                                 return apply_search_constraint(
                                     $query,
-                                    $this->getJsonSafeColumnName($searchColumn, $relatedTable),
+                                    $searchColumn,
                                     generate_search_pattern($search, hasLeadingWildcard: true, hasTrailingWildcard: true, databaseConnection: $databaseConnection),
                                     isSearchForcedCaseInsensitive: $isSearchForcedCaseInsensitive,
                                 );
