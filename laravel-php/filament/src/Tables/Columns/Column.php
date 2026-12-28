@@ -14,8 +14,10 @@ use Filament\Resources\Record;
 use Filament\Schemas\Concerns\HasName;
 use Filament\Subject\HasRequiredAttributes;
 use Filament\Tables\Table;
+use Illuminate\Support\Reflector;
 use Illuminate\Support\Str;
 use LogicException;
+use ReflectionFunction;
 use UnitEnum;
 
 abstract class Column
@@ -26,10 +28,30 @@ abstract class Column
 
     protected Attribute $attribute;
 
+    /** @var bool | Expression<bool> | Closure */
+    protected bool | Expression | Closure $isToggleable = false;
+
+    /** @var bool | Expression<bool> | Closure */
+    protected bool | Expression | Closure $isToggledHiddenByDefault = false;
+
     protected bool $hasSortable = false;
 
     /** @var non-empty-list<string> | Closure | null */
     protected array | Closure | null $sortQuery = null;
+
+    protected bool | Closure $isSearchable = false;
+
+    protected bool $isGloballySearchable = false;
+
+    protected bool $isIndividuallySearchable = false;
+
+    /** @var list<string> | null */
+    protected ?array $searchColumns = null;
+
+    protected ?Closure $searchQuery = null;
+
+    /** @var bool | Closure(mixed ...): (bool | null) | null */
+    protected bool | Closure | null $shouldSplitIndividualSearchTerms = null;
 
     /** @var string | Expression<string | null> | Closure(mixed ...): (string | null) | null */
     protected string | Expression | Closure | null $label = null;
@@ -77,6 +99,7 @@ abstract class Column
     {
         $this->aggregate = ($relationship === null || $column === null) ? null : [$operation, $relationship, $column];
         $this->hasState = false;
+        $this->state = null;
 
         return $this;
     }
@@ -159,6 +182,119 @@ abstract class Column
         return $context->evaluate($this->label, parameters: ['column' => $this]) ?? static::generateDefaultLabel(Str::beforeLast($this->getName(), '.'));
     }
 
+    /**
+     * @param  bool | Expression<bool> | Closure  $condition
+     * @param  bool | Expression<bool> | Closure  $isToggledHiddenByDefault
+     */
+    public function toggleable(bool | Expression | Closure $condition = true, bool | Expression | Closure $isToggledHiddenByDefault = false): static
+    {
+        $this->isToggleable = $condition;
+
+        return $this->toggledHiddenByDefault($isToggledHiddenByDefault);
+    }
+
+    /** @param bool | Expression<bool> | Closure $condition */
+    public function toggledHiddenByDefault(bool | Expression | Closure $condition = true): static
+    {
+        $this->isToggledHiddenByDefault = $condition;
+
+        return $this;
+    }
+
+    public function isToggleable(Context $context, Table $table): bool
+    {
+        return $context->evaluateBoolean($this->isToggleable, $table, parameters: ['column' => $this, 'table' => $table]);
+    }
+
+    public function isToggledHiddenByDefault(Context $context, Table $table): bool
+    {
+        return $context->evaluateBoolean($this->isToggledHiddenByDefault, $table, parameters: ['column' => $this, 'table' => $table]);
+    }
+
+    /** @internal */
+    public function needsBoundAttributes(): bool
+    {
+        return $this->usesRecord($this->state, hasState: false) || $this->usesRecord($this->formatStateUsing);
+    }
+
+    protected function usesRecord(mixed $setting, bool $hasState = true): bool
+    {
+        if (! $setting instanceof Closure) {
+            return false;
+        }
+
+        foreach (new ReflectionFunction($setting)->getParameters() as $parameter) {
+            $name = $parameter->getName();
+
+            if ($name === 'record') {
+                return true;
+            }
+
+            if (($name === 'column') || ($hasState && ($name === 'state'))) {
+                continue;
+            }
+
+            $class = Reflector::getParameterClassName($parameter);
+
+            // A custom `Record` binding may implement an injected interface.
+            if (($class !== null) && (is_a($class, Record::class, true) || (app()->bound(Record::class) && interface_exists($class)))) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** @param bool | list<string> | string | Closure $condition */
+    public function searchable(bool | array | string | Closure $condition = true, ?Closure $query = null, bool $isIndividual = false, bool $isGlobal = true): static
+    {
+        $this->searchColumns = is_array($condition) || is_string($condition) ? (array) $condition : null;
+        $this->isSearchable = is_bool($condition) || $condition instanceof Closure ? $condition : true;
+        $this->searchQuery = $query;
+        $this->isIndividuallySearchable = $isIndividual;
+        $this->isGloballySearchable = $isGlobal;
+
+        return $this;
+    }
+
+    public function isSearchable(Context $context): bool
+    {
+        return $context->evaluate($this->isSearchable, parameters: ['column' => $this]) === true;
+    }
+
+    public function isGloballySearchable(Context $context): bool
+    {
+        return $this->isGloballySearchable && $this->isSearchable($context);
+    }
+
+    public function isIndividuallySearchable(Context $context): bool
+    {
+        return $this->isIndividuallySearchable && $this->isSearchable($context);
+    }
+
+    /** @return list<string> */
+    public function getSearchColumns(): array
+    {
+        return $this->searchColumns ?? ($this->getAttribute() === null ? [] : [$this->getName()]);
+    }
+
+    public function getSearchQuery(): ?Closure
+    {
+        return $this->searchQuery;
+    }
+
+    public function splitIndividualSearchTerms(bool | Closure | null $condition = true): static
+    {
+        $this->shouldSplitIndividualSearchTerms = $condition;
+
+        return $this;
+    }
+
+    public function shouldSplitIndividualSearchTerms(Context $context): ?bool
+    {
+        return $context->evaluate($this->shouldSplitIndividualSearchTerms, parameters: ['column' => $this]);
+    }
+
     /** @param bool | list<string> | Closure $condition */
     public function sortable(bool | array | Closure $condition = true, ?Closure $query = null): static
     {
@@ -233,10 +369,12 @@ abstract class Column
     /** @return array{type: string, props: array<string, mixed>} */
     public function render(Context $context, Record $record): array
     {
-        $parameters = ['column' => $this, 'record' => $record];
-        $state = $this->hasState ? $context->evaluate($this->state, parameters: $parameters) : ($record->attributes[$this->getName()] ?? null);
+        return ['type' => $this->getType(), 'props' => $this->getCellProps($context, $this->getState($context, $record), $record)];
+    }
 
-        return ['type' => $this->getType(), 'props' => $this->getCellProps($context, $state, $record)];
+    protected function getState(Context $context, Record $record): mixed
+    {
+        return $this->hasState ? $context->evaluate($this->state, parameters: ['column' => $this, 'record' => $record]) : ($record->attributes[$this->getName()] ?? null);
     }
 
     /** @return array<string, mixed> */

@@ -222,4 +222,22 @@ return [
             'unavailable' => 'غير متاح',
         ],
     ],
+    'wizard' => [
+        'actions' => [
+            'next_step' => [
+                'label' => 'الخطوة التالية',
+            ],
+            'previous_step' => [
+                'label' => 'الخطوة السابقة',
+            ],
+        ],
+        'header' => [
+            'step' => [
+                'statuses' => [
+                    'completed' => 'مكتملة',
+                    'upcoming' => 'قادمة',
+                ],
+            ],
+        ],
+    ],
 ];

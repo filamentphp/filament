@@ -52,6 +52,11 @@ class TextColumn extends Column
         return $this;
     }
 
+    public function needsBoundAttributes(): bool
+    {
+        return parent::needsBoundAttributes() || $this->usesRecord($this->color) || $this->usesRecord($this->icon) || $this->usesRecord($this->isBadge);
+    }
+
     protected function getCellProps(Context $context, mixed $state, Record $record): array
     {
         $parameters = ['column' => $this, 'record' => $record, 'state' => $state];

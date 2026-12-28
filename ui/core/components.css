@@ -9,6 +9,7 @@
 @import './loading-indicator.css' layer(filament.components);
 @import './notifications.css' layer(filament.components);
 @import './database-notifications.css' layer(filament.components);
+@import './agent.css' layer(filament.components);
 @import './field.css' layer(filament.components);
 @import './input-wrapper.css' layer(filament.components);
 @import './text-input.css' layer(filament.components);
@@ -39,8 +40,10 @@
 @import './flex.css' layer(filament.components);
 @import './radio.css' layer(filament.components);
 @import './simple-header.css' layer(filament.components);
+@import './multi-factor-authentication.css' layer(filament.components);
 @import './fieldset.css' layer(filament.components);
 @import './section.css' layer(filament.components);
+@import './wizard.css' layer(filament.components);
 @import './callout.css' layer(filament.components);
 @import './empty-state.css' layer(filament.components);
 @import './chart.css' layer(filament.components);

@@ -35,6 +35,41 @@ You may use Filament's [dropdowns, links, pagination and loading indicators](sha
 
 Filament calls the renderer as a function, so don't call React hooks in it directly. Put the component in its own file, such as `resources/js/filament/status-card.tsx`, call hooks there, and put its CSS in the panel's [theme](themes#styling-custom-components).
 
+## Replacing a component for one panel
+
+Pass `panelComponents` to `createPageResolver()`, keyed by panel ID. Filament ignores unknown panel IDs and falls back to the application's renderer for types you don't replace:
+
+```tsx
+import { createPageResolver } from '@filament-hq/ui/pages'
+import type { ResolvedComponent } from '@inertiajs/react'
+
+const pages = import.meta.glob<{ default: ResolvedComponent }>('./pages/**/*.tsx')
+
+export const resolve = createPageResolver(
+    async (name) => (await pages[`./pages/${name}.tsx`]()).default,
+    {
+        components: {
+            badge: ({ label }: { label: string }) => <span>{label}</span>,
+        },
+        panelComponents: {
+            admin: {
+                badge: ({ label }: { label: string }) => <strong>{label}</strong>,
+            },
+        },
+    },
+)
+```
+
+If you register components directly, pass the panel ID as the second argument before `createInertiaApp()`. Without a panel ID, `registerComponents()` also applies to schemas outside a panel:
+
+```tsx
+import { registerComponents } from '@filament-hq/ui/react'
+
+registerComponents({
+    badge: ({ label }: { label: string }) => <strong>{label}</strong>,
+}, 'admin')
+```
+
 ## Reusing a built-in renderer
 
 If your component sends the same props and child schemas as a built-in, register its original renderer under your own `type`. `builtInRenderers` includes the settings Filament uses for [value conversion](custom-fields#converting-values-when-props-change), cloning, slots, repeated IDs and visibility:
@@ -336,6 +371,48 @@ registerComponents({
 The method runs after the user's pending changes, then the form applies the new values and renders again. The form shows failures itself, so you only need to catch them.
 
 Outside a form, `write()` sends empty state and doesn't update other components, so handle its errors in your component.
+
+## Replacing the assistant
+
+Register `agent` to replace the topbar assistant. You may wrap the built-in `Agent` to add help text or supply your own interface:
+
+```tsx
+import { Agent, type AgentProps, registerComponents } from '@filament-hq/ui/react'
+
+registerComponents({
+    agent: (props: AgentProps) => (
+        <aside aria-label="Project help">
+            <Agent {...props} />
+        </aside>
+    ),
+}, 'admin')
+```
+
+In a custom interface, read `AgentWorkspaceContext` from `@filament-hq/ui/react` with `useContext()`. `selected` holds the conversation ID chosen in the collaboration center. Call `open(undefined)` to close it.
+
+Use `useComponentMethod('filament:agent')` in the topbar. Pass the current `scope` from `AgentProps` with every request:
+
+- `call('list', { scope, page }, signal)` returns up to 25 conversations and `hasMore`. Pages start at `1`. Each item includes `id`, `title`, `preview`, `shared` and `updatedAt`.
+- `call<AgentConversation>('open', { scope, id }, signal)` checks access and returns the conversation without prompting the agent. Reopen it before displaying messages or applying a suggestion.
+- `write('send', { scope, source: source.key, question })` starts a private conversation. To continue, include its `id` and `revision`. Use the returned `result` as the next `AgentConversation`. Never resend automatically after an error.
+
+`source` is optional. Without it, users can still open history and continue an accessible conversation by omitting `source`, but can't start one or add context from the current page.
+
+For a new private conversation, preselect available `source.choices` whose keys appear in `source.defaults`. Show these items before sending and let users remove them. When resuming, use the conversation's `attached` items instead.
+
+Send only the user's selected keys in `choices`, with current-page draft values in `draft` keyed by choice key. Keep values out of `question`. The agent can request them with `readContext`. Show each answer's `coverage`, excluding tools with `ran: false`.
+
+Only offer tools and tables from the original page. For a selected table on that page, pass `tables[choice.key]` from `workspace.tables.get(choice.component)?.read()` when available. This includes applied filters and sorting, never rows or pending edits.
+
+Before reading or changing a draft, match the attachment's `key` or suggestion's `choice` to a current `source.choices` entry. The same form and field names may refer to a different record.
+
+Identify `editable` fields in the access picker. Only a fresh private `send` result may include `edits`, a list of choice keys for the last answer's draft suggestions. Apply each edit once, only on the original page, to a selected editable field whose form session and original value still match. Otherwise, show the suggestion for review.
+
+Show the change with **Undo**. Restore the original value only in the same unsaved form while the field still holds the agent's value. Never submit the form or replay edits from history.
+
+To start a shared conversation, send `audience: source.audience.key` with a new question and no choices or private history. Never send choices on subsequent shared turns.
+
+Treat conversations with `readOnly` or a `revision` of `0` as read-only. Apply a suggestion only if the reopened conversation's `revision` matches the one reviewed and its `origin` matches the current `source.key`. If the page value changed, ask the user to review and confirm again.
 
 ## Shipping components in a package
 

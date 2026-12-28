@@ -214,7 +214,10 @@ func TestPageHelpersDistinguishClearingAndResettingTableFiltersInsideAForm(t *te
 }
 
 func TestPageHelpersKeepTableSortingAndFilteringInTheActiveTenantAndTab(t *testing.T) {
-	table := tables.NewTable().Columns(tables.NewTextColumn("sponsor_id").Sortable(true)).Filters([]filament.ListFilter{
+	table := tables.NewTable().Columns(
+		tables.NewTextColumn("sponsor_id").Sortable(true),
+		tables.NewTextColumn("name").Searchable(true).SearchableIsIndividual(true),
+	).Filters([]filament.ListFilter{
 		filters.NewSelectFilter("sponsor_id").Options([][2]string{{"1", "North"}, {"2", "South"}, {"3", "West"}}),
 	}).SortQuery("sponsor", func(_ context.Context, query *model.Builder[tenantProject], direction db.Direction) *model.Builder[tenantProject] {
 		return query.OrderByDirection("sponsor_id", direction)
@@ -226,9 +229,22 @@ func TestPageHelpersKeepTableSortingAndFilteringInTheActiveTenantAndTab(t *testi
 		}),
 	)
 	client := tenantTableClient(t, table, index)
+	if _, err := db.Table("tenant_projects").WhereLt("id", 13).Update(client.Context(), db.Values{"name": "Launch 0"}); err != nil {
+		t.Fatal(err)
+	}
 	page := filamenttest.Page(t, client, "/app/north/projects").AssertOK().
 		AssertCanSeeTableRecords(tenantProject{ID: 11}, &tenantProject{ID: 13}).
 		AssertCanNotSeeTableRecords(12).
+		SearchTable("0").AssertCountTableRecords(1).AssertCanSeeTableRecords(11).
+		SearchTableColumns(map[string]string{"name": "Review"}).AssertCountTableRecords(0).
+		SearchTableColumns(nil).AssertCountTableRecords(1).
+		FilterTable("sponsor_id", "3").AssertCountTableRecords(0).
+		ResetTableFilters().AssertCanSeeTableRecords(11).AssertCountTableRecords(1).
+		SearchTableColumns(map[string]string{"name": "Launch"}).SearchTable("").AssertCountTableRecords(1).
+		SearchTableColumns(nil).AssertCountTableRecords(2).
+		SearchTable("Launch").SearchTableColumns(map[string]string{"name": "Review"}).
+		ResetTableFilters().AssertCountTableRecords(0).
+		RemoveTableFilters().AssertCountTableRecords(2).
 		SortTable("sponsor", db.Desc).AssertCanSeeTableRecordsInOrder(13, 11).
 		AssertTableFilterExists("sponsor_id").AssertTableFilterVisible("sponsor_id").
 		FilterTable("sponsor_id", &organization{ID: 2}).AssertCountTableRecords(1).AssertCanSeeTableRecords(11).
@@ -351,7 +367,7 @@ func TestPageHelpersCallGroupedBulkActionsOnRecordsSelectedAcrossPages(t *testin
 
 		return record.ID, nil
 	}))
-	table := tables.NewTable().Columns(tables.NewTextColumn("status")).
+	table := tables.NewTable().Columns(tables.NewTextColumn("status").Searchable(true).SearchableIsIndividual(true)).
 		RecordActions(review).
 		ToolbarActions(actions.NewActionGroup("bulk").Actions([]filament.Component{actions.NewBulkAction(archive)}))
 	projects := filament.NewResource[project]().Table(table).Actions(archive).
@@ -367,7 +383,9 @@ func TestPageHelpersCallGroupedBulkActionsOnRecordsSelectedAcrossPages(t *testin
 	action := filamenttest.NewTestAction("archive").Table().Bulk()
 	testPage := filamenttest.Page(t, client, editPage).Table("projects").
 		AssertActionExists(action).AssertActionHidden(action).AssertActionDoesNotExist("archive").
-		FilterTable("status", "open").SelectTableRecords(1, 2).
+		FilterTable("status", "open").SearchTable("op").NextTablePage().SelectTableRecords(3).
+		SearchTableColumns(map[string]string{"status": "en"}).AssertActionHidden(action).
+		SelectTableRecords(1, 2).
 		NextTablePage().SelectTableRecords([]int{4}).
 		CallAction(filamenttest.NewTestAction("review").Table(&project{ID: 3})).AssertActionOutcome("success")
 	testPage.Response.AssertJSONPath("result", 3)

@@ -18,7 +18,9 @@ use super::approval::{
 use super::handle::UiHandler;
 use super::receipts::{Attempt, Claim, Pending, Target, settle, valid_id};
 use super::{Action, ActionHandle, ActionReceipt, ActionReceipts};
+use crate::context::ActionStop;
 use crate::forms::{BoxFuture, CallbackFuture, Form};
+use crate::models::TenantOwnership;
 use crate::resources::{MEDIA_TYPE, RecordCheck, Resource};
 use crate::schemas::Inner;
 use crate::tables::ResolveAccess;
@@ -39,8 +41,8 @@ impl fmt::Display for StaleRecord {
 
 impl std::error::Error for StaleRecord {}
 
-type Input<I> = Box<dyn Fn(Context, Map<String, Value>) -> CallbackFuture<I> + Send + Sync>;
-type Projection<R> = Box<dyn Fn(&Context, &R) -> laravel::Result<Value> + Send + Sync>;
+type Input<I> = Arc<dyn Fn(Context, Map<String, Value>) -> CallbackFuture<I> + Send + Sync>;
+type Projection<R> = Arc<dyn Fn(&Context, &R) -> laravel::Result<Value> + Send + Sync>;
 pub(crate) type Endpoint<M, A> = Box<
     dyn for<'a> Fn(
             &'a Resource<M, A>,
@@ -53,6 +55,7 @@ pub(crate) type Endpoint<M, A> = Box<
 >;
 
 /// The input and result of a shared record action over HTTP.
+#[derive(Clone)]
 pub struct ActionApi<I, R> {
     fields: Option<BTreeMap<String, String>>,
     input: Option<Input<I>>,
@@ -106,7 +109,7 @@ impl<I, R> ActionApi<I, R> {
         Fut: Future<Output = laravel::Result<I>> + Send + 'static,
     {
         self.fields = None;
-        self.input = Some(Box::new(move |context, values| {
+        self.input = Some(Arc::new(move |context, values| {
             Box::pin(input(context, values))
         }));
         self
@@ -126,7 +129,7 @@ impl<I, R> ActionApi<I, R> {
         mut self,
         result: impl Fn(&Context, &R) -> laravel::Result<Value> + Send + Sync + 'static,
     ) -> Self {
-        self.result = Some(Box::new(result));
+        self.result = Some(Arc::new(result));
         self
     }
 
@@ -291,19 +294,26 @@ impl<I, R> ActionApi<I, R> {
         }
     }
 
-    fn project(&self, context: &Context, result: &R) -> laravel::Result<Value> {
+    fn project(
+        &self,
+        context: &Context,
+        result: &R,
+        mut feedback: Option<ActionStop>,
+    ) -> laravel::Result<Value> {
         let mut meta = json!({"outcome":"success"});
         if let Some(project) = &self.result {
             let mut context = context.clone();
             let state = Arc::default();
             context.action = Some(Arc::clone(&state));
+            lock(&state).feedback = feedback;
             let value = project(&context, result)?;
             if !value.is_null() {
                 meta["result"] = value;
             }
-            if let Some(feedback) = &lock(&state).feedback {
-                feedback.write_to(&mut meta);
-            }
+            feedback = lock(&state).feedback.take();
+        }
+        if let Some(feedback) = feedback {
+            feedback.write_to(&mut meta);
         }
         Ok(meta)
     }
@@ -411,6 +421,65 @@ impl Description {
 pub(crate) struct Exposed<M: Model, A> {
     pub(crate) endpoint: Endpoint<M, A>,
     pub(crate) description: Description,
+}
+
+impl<M: Model + Serialize, A: Send + Sync + 'static> Exposed<M, A> {
+    pub(super) fn relationship(
+        action: &Action,
+        mut api: ActionApi<Map<String, Value>, bool>,
+        process: impl Fn(
+            Context,
+            Map<String, Value>,
+            Option<TenantOwnership<M>>,
+        ) -> CallbackFuture<Option<ActionStop>>
+        + Send
+        + Sync
+        + 'static,
+    ) -> Self {
+        let form = api.prepare(action);
+        let description = api.description();
+        let api = Arc::new(api);
+        let process = Arc::new(process);
+        let endpoint: Endpoint<M, A> = Box::new(move |resource, context, resolve, action| {
+            let (api, form, process) = (Arc::clone(&api), form.clone(), Arc::clone(&process));
+            Box::pin(async move {
+                let user = resolve(context).await?;
+                let key = context.request().route_as("key")?;
+                let request = document(context, false, false)?;
+                resource.authorize_view_any(&user).await?;
+                let result = resource
+                    .with_action_record(
+                        &user,
+                        key,
+                        action,
+                        request.identifier.as_deref(),
+                        async |parent| {
+                            resource.authorize_view(&user, &parent).await?;
+                            let bound = context.for_record(Some(parent));
+                            let input = api
+                                .validate(bound.clone(), form.as_ref(), request.input)
+                                .await?;
+                            let feedback =
+                                process(bound.clone(), input, resource.tenant_ownership()?).await?;
+                            Ok((bound, feedback))
+                        },
+                    )
+                    .await;
+                let (bound, feedback) = match result {
+                    Ok(result) => result,
+                    Err(error) => return api.respond(Err(error)),
+                };
+                match api.project(&bound, &feedback.is_none(), feedback) {
+                    Ok(meta) => api.respond(Ok(meta)),
+                    Err(error) => Ok(unknown(error)),
+                }
+            })
+        });
+        Self {
+            endpoint,
+            description,
+        }
+    }
 }
 
 impl<I, R> Default for ActionApi<I, R> {
@@ -680,7 +749,7 @@ impl<F, A: Send + Sync + 'static, M: Model + Serialize, Args, R: Send + 'static>
                                     Ok(result) => result,
                                 };
                                 // A mapper error after the write leaves the outcome unknown.
-                                let meta = match api.project(context, &result) {
+                                let meta = match api.project(context, &result, None) {
                                     Ok(meta) => meta,
                                     Err(error) => return Ok(unknown(error)),
                                 };

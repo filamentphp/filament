@@ -36,6 +36,8 @@ use Throwable;
 /** @internal */
 class Tree
 {
+    private readonly bool $protectsEditorsByDefault;
+
     /** @var list<ResolvedComponent> */
     public array $entries = [];
 
@@ -128,6 +130,7 @@ class Tree
             throw new LogicException('A lazy child schema requires a keyed owner in an ordinary page or form.');
         }
 
+        $this->protectsEditorsByDefault = $schema->protectsEditorsByDefault;
         $container = $parent->path ?? ($entryFields === null ? '' : $context->getContainer());
         $this->isDisabled = $parent->tree->isDisabled ?? $isDisabled;
         $formKey = $parent->tree->root ?? $root;
@@ -141,7 +144,7 @@ class Tree
         $this->deferredSlots = [];
 
         $keys = [];
-        $targets = $root === '' ? new FormTargets($primaryForm) : $context->formTargets;
+        $targets = $root === '' ? new FormTargets($primaryForm, protectsEditorsByDefault: $this->protectsEditorsByDefault) : $context->formTargets;
 
         foreach ($this->entries as $entry) {
             if ($this->direct) {
@@ -215,9 +218,17 @@ class Tree
                 $component = (clone $component)->hidden($hidden->scopedTo($parent->container));
             }
 
+            if ($this->protectsEditorsByDefault && $component instanceof Form) {
+                $component = $component->withDefaultConflictProtection();
+            }
+
             DisplayItems::validateComponent($component, $this->entryFields !== null);
             $component->validate();
             $component->getUpload()?->validate();
+
+            if ($component instanceof Form && $context->getSubjectScope()?->display !== null) {
+                throw new LogicException('Provide fields or entries in the view schema instead of a separate form.');
+            }
 
             if (($component instanceof Field || ($this->root !== '' && $component instanceof Form)) && array_any($ancestors, static fn (ResolvedComponent $ancestor): bool => $ancestor->component instanceof Slot && ! $ancestor->component->allowsFields)) {
                 throw new LogicException($component instanceof Form
@@ -233,7 +244,8 @@ class Tree
             $path = trim($container . '.' . ($component instanceof Field ? $component->getName() : $component->getStatePath()), '.');
             $componentLocation = $location . '/' . ($component instanceof Item ? 'item:' . $component->getKey() : $index);
             $entry = new ResolvedComponent($component, $key, $parentKey, $path, $container, $ancestors, $componentLocation, $this->entryFields ?? $parent->tree ?? $this, inDisplayItem: $this->entryFields !== null);
-            $isRelationship = $component->getRelationship() !== null;
+            $relationship = $component->getRelationship()['name'] ?? null;
+            $isRelationship = $relationship !== null;
 
             if ($isRelationship) {
                 foreach ($entry->getStateAncestors() as $ancestor) {
@@ -245,6 +257,11 @@ class Tree
 
             // A layout's `subject()` changes its callbacks, not the record that owns a relationship.
             $binding = $isRelationship && $owner !== null ? $context->withSubjectScope($owner) : $context;
+            $display = $isRelationship ? $binding->getSubjectScope()?->display : null;
+
+            if ($display !== null && ($binding->getSubject() !== $display->getRecord() || ! $display->canViewRelationship($relationship))) {
+                continue;
+            }
 
             if ($entry->isRecordAction()) {
                 $binding = $context->withResolvedComponent($entry);
@@ -253,6 +270,16 @@ class Tree
             $bound = $component instanceof Form
                 ? $context
                 : $component->bindSubjectContext($binding->at(clone $state, $container), $key . '/' . $componentLocation);
+
+            if ($display !== null && ! $component instanceof Field) {
+                if ($bound->getSubject() === null || ($scope = $bound->getSubjectScope()) === null) {
+                    continue;
+                }
+
+                $scope->display = $display;
+                $bound = $bound->withSubjectPath($relationship);
+            }
+
             $entry->subject = ($isRelationship && $component instanceof Field ? $context : $bound)->getSubjectScope();
             $entry->entryScope = $bound->getEntryScope();
             $entry->persistenceOwner = $owner;
@@ -317,7 +344,9 @@ class Tree
 
                     $child = new Item((string) $item, $component, $itemIndex);
 
-                    if (($relationship = $component->getRelationship($bound->getSubjectType())) !== null) {
+                    if ($display !== null) {
+                        $child->subject($display->items[$path][$item] ?? null);
+                    } elseif (($relationship = $component->getRelationship($bound->getSubjectType())) !== null) {
                         if ($relationship['mapping'] === null) {
                             throw new LogicException('A relationship requires a parent model.');
                         }
@@ -400,6 +429,12 @@ class Tree
                 $fields[$path] = $component;
             }
         }
+    }
+
+    /** @return list<ResolvedComponent> */
+    public function childrenOf(ResolvedComponent $parent): array
+    {
+        return $this->children[$parent->location] ?? [];
     }
 
     /** @return list<ResolvedComponent> */
@@ -490,7 +525,7 @@ class Tree
         }
 
         $here = $here->withSubjectScope(new SubjectScope($record === null ? null : $record::class, $record, $here->getSubjectScope()));
-        $entry = (new self($actions, $here, $state, $root, parent: $owner))->find($key);
+        $entry = new self($actions, $here, $state, $root, parent: $owner)->find($key);
 
         if ($record === null && (! $entry?->component instanceof ResourceAction || ! $entry->component->hasResultAuthorization() || ($entry->component->getRegistration()[0] ?? null) !== $owner->component->getResourceSlug())) {
             return null;
@@ -666,7 +701,7 @@ class Tree
 
     private function planDisplayReads(ResolvedComponent $entry, Context $context, FormState $state, DisplaySubject $source): void
     {
-        if ($entry->subject?->instance !== $source || $entry->component->hasLazyLoadingConfiguration() || $entry->displayHidden !== null) {
+        if ($entry->subject?->getDisplaySubject() !== $source || $entry->component->hasLazyLoadingConfiguration() || $entry->displayHidden !== null) {
             return;
         }
 
@@ -691,7 +726,10 @@ class Tree
             }
 
             $entry->displayPaths = $entry->component->displayAttributes($here);
-            $source->request($entry->displayPaths);
+
+            if ($entry->displayPaths !== null || $entry->subject->instance === $source) {
+                $source->request($entry->displayPaths);
+            }
         }
 
         if ($entry->lazySchema === null) {
@@ -712,7 +750,7 @@ class Tree
         $children = $this->children[$parent->location ?? ''] ?? [];
 
         foreach ($children as $entry) {
-            if (($source = $entry->subject?->instance) instanceof DisplaySubject) {
+            if (($source = $entry->subject?->getDisplaySubject()) !== null) {
                 $this->planDisplayReads($entry, $context, $state, $source);
             }
         }

@@ -8,15 +8,16 @@ use stdClass;
 /** @internal */
 class DataRequest
 {
-    private const MAX_ATTRIBUTES = 100;
+    private const int MAX_ATTRIBUTES = 100;
 
-    private const MAX_TEXT = 255;
+    private const int MAX_TEXT = 255;
 
     /**
      * @param  list<string> | null  $attributes
      * @param  array<string, bool | float | int | string | array<string, mixed>>  $filters
      * @param  'asc' | 'desc'  $direction
      * @param  list<string> | null  $optionLabels
+     * @param  array<string, string>  $columnSearches
      */
     public function __construct(
         public readonly ?string $key = null,
@@ -31,6 +32,7 @@ class DataRequest
         public readonly bool $hasOptions = false,
         public readonly ?string $search = null,
         public readonly ?array $optionLabels = null,
+        public readonly array $columnSearches = [],
     ) {}
 
     /** @throws InvalidSelection */
@@ -43,7 +45,7 @@ class DataRequest
         }
 
         foreach (array_keys($body) as $name) {
-            if (! in_array($name, ['key', 'list', 'attributes', 'filters', 'sort', 'direction', 'page', 'perPage', 'cursor', 'options', 'optionLabels'], true)) {
+            if (! in_array($name, ['key', 'list', 'attributes', 'filters', 'search', 'columnSearches', 'sort', 'direction', 'page', 'perPage', 'cursor', 'options', 'optionLabels'], true)) {
                 throw new InvalidSelection((string) $name);
             }
         }
@@ -139,7 +141,26 @@ class DataRequest
             throw new InvalidSelection('perPage');
         }
 
-        $search = null;
+        $search = $body['search'] ?? null;
+        $columns = $body['columnSearches'] ?? [];
+
+        if (($search !== null && ! is_string($search)) || (array_key_exists('search', $body) && ($isLookup || $hasOptions || $hasLabels || $search === null))) {
+            throw new InvalidSelection('search');
+        }
+
+        if (! is_array($columns) || (array_key_exists('columnSearches', $body) && ($isLookup || $hasOptions || $hasLabels || ! $isObject('columnSearches')))) {
+            throw new InvalidSelection('columnSearches');
+        }
+
+        $columnSearches = [];
+
+        foreach ($columns as $name => $term) {
+            if (! is_string($name) || ! is_string($term)) {
+                throw new InvalidSelection('columnSearches.' . $name);
+            }
+
+            $columnSearches[$name] = $term;
+        }
 
         if ($hasOptions) {
             $options = $body['options'];
@@ -195,6 +216,7 @@ class DataRequest
             hasOptions: $hasOptions,
             search: $search,
             optionLabels: $labels,
+            columnSearches: $columnSearches,
         );
     }
 
@@ -268,12 +290,6 @@ class DataRequest
             return false;
         }
 
-        foreach ($names as $name) {
-            if (! is_string($name) || ! preg_match('/\A[a-zA-Z_][a-zA-Z0-9_]*(?:\.[a-zA-Z_][a-zA-Z0-9_]*)?\z/', $name)) {
-                return false;
-            }
-        }
-
-        return true;
+        return array_all($names, fn ($name) => ! (! is_string($name) || ! preg_match('/\A[a-zA-Z_][a-zA-Z0-9_]*(?:\.[a-zA-Z_][a-zA-Z0-9_]*)?\z/', $name)));
     }
 }

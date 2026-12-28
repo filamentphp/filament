@@ -1,0 +1,28 @@
+{
+    "heading": "Attach Member",
+    "field": "Record",
+    "submit": "Attach",
+    "submitColor": "primary",
+    "another": "Attach & attach another",
+    "members": [
+        { "id": 1, "name": "Ada", "allowed": true, "active": true },
+        { "id": 2, "name": "Bea", "allowed": false, "active": true },
+        { "id": 3, "name": "Cam", "allowed": true, "active": false },
+        { "id": 4, "name": "Dan", "allowed": true, "active": true },
+        { "id": 5, "name": "Eva", "allowed": true, "active": true }
+    ],
+    "linked": 1,
+    "visibleButForbidden": 2,
+    "search": "a",
+    "limit": 1,
+    "pages": [["4"], ["5"]],
+    "valid": ["4", "5"],
+    "invalid": [
+        ["4", "1"],
+        ["4", "2"],
+        ["4", "3"],
+        ["4", "4"],
+        ["4", "99"]
+    ],
+    "stale": "This record is no longer related."
+}

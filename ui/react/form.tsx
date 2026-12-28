@@ -29,6 +29,7 @@ import { sameValue } from '../core/expression'
 import { validationMessages } from '../core/object'
 import { ButtonScopeContext } from './action'
 import { navigationUrl } from './action-effects'
+import { AgentWorkspaceContext, draftField } from './agent-context'
 import { redirectWithNotifications } from './notification-queue'
 import { Button } from './button'
 import {
@@ -44,6 +45,7 @@ import {
 } from './direct-submit'
 import { DisabledFieldsetContext } from './disclosure'
 import { FormFooter } from './footer-action'
+import { FormActionsContext, useFormActions } from './form-actions'
 import { FormReview } from './form-review'
 import {
     advanceBaseline,
@@ -65,6 +67,7 @@ import { withAttributes } from './input-attributes'
 import { createLazyGroups, type LazyGroups } from './lazy-content'
 import { Modal, modalFieldSelector } from './modal'
 import { OperationScopeContext } from './operation-scope'
+import { PanelIdContext } from './panel-id'
 import { subscribeToForm } from './realtime'
 import { replaceNodes } from './replace-nodes'
 import { Schema } from './schema'
@@ -144,18 +147,20 @@ export type FormTransport = (
 
 export interface FormWriteOptions extends WriteOptions {
     menuTrigger?: HTMLElement | null
+    validationRoot?: RefObject<HTMLElement | null>
 }
 
 interface FocusRequest {
     focused: Element | null
     trigger?: HTMLElement | null
+    validationRoot?: RefObject<HTMLElement | null>
     repeat?: boolean
     freshErrorKeys?: ReadonlySet<string>
 }
 
 // A named control can shadow the form's own DOM methods.
 export function formElements<T extends Element = Element>(
-    form: HTMLFormElement,
+    form: HTMLElement,
     selector: string,
 ) {
     return Element.prototype.querySelectorAll.call(
@@ -166,15 +171,16 @@ export function formElements<T extends Element = Element>(
 
 /** Reveal inline errors and invalid controls, then focus the first invalid control. */
 export function revealInvalidFields(
-    form: HTMLFormElement,
+    form: HTMLElement,
     shouldFocus: () => boolean,
     freshErrorKeys?: ReadonlySet<string>,
+    preferredRoot?: HTMLElement | null,
 ) {
     const errors = formElements<HTMLElement>(
         form,
         '[aria-invalid="true"], [data-fi-error-for], [data-fi-deferred-error]',
     )
-    const targets = [...errors].filter((target) => {
+    const matching = [...errors].filter((target) => {
         if (!freshErrorKeys) return true
         const deferred = target.dataset.fiDeferredError
         if (deferred)
@@ -186,6 +192,11 @@ export function revealInvalidFields(
                 .fiErrorFor ?? target.getAttribute('name')
         return name != null && freshErrorKeys.has(name)
     })
+    // Prefer the current step for repeated paths. A hook can reject a field on another step.
+    const preferred =
+        preferredRoot &&
+        matching.filter((target) => preferredRoot.contains(target))
+    const targets = preferred?.length ? preferred : matching
     const reveals: Promise<void>[] = []
 
     for (const target of targets) {
@@ -381,9 +392,16 @@ function FormContent({
     const formSubmitter = useRef<HTMLElement | null>(null)
     useFormTarget(componentKey, element)
 
+    const modalActions = useContext(FormActionsContext)
+    const { context, navigation } = useFormActions()
+    const owner = modalActions?.form === componentKey ? modalActions : context
+    const { position } = owner
+    const beforeLast = position?.usesFormActions && !position.last
+    const showSubmit = !beforeLast && !position?.customSubmit
+
     const htmlMessageFields = useMemo(() => htmlMessageNames(schema), [schema])
     const [inlineErrors, setInlineErrors] = useState<Set<string>>()
-    const omitInlineErrors = !!direct || !!summarized
+    const omitInlineErrors = !!direct || !!summarized || !!position
     // Match rendered fields by name: an HTML message's text can differ from the server's error.
     useLayoutEffect(() => {
         if (!omitInlineErrors || !Object.keys(errors).length) return
@@ -435,21 +453,31 @@ function FormContent({
             </div>
         </>
     )
-    const submit = submitAction && (
+    const submit = showSubmit && submitAction && (
         <ButtonScopeContext.Provider
             value={{ formSubmitter, className: 'fi-fo-submit' }}
         >
             <Schema unwrapped schema={submitAction} />
         </ButtonScopeContext.Provider>
     )
-    const actions =
-        footer && !footer.hidden ? (
-            <Schema schema={footer.schema ?? []} layout={footer.schemaLayout}>
-                {submit}
-            </Schema>
-        ) : (
-            submit
-        )
+    let actions = submit
+    if (footer && !footer.hidden) {
+        let items = footer.schema ?? []
+        if (position?.usesFormActions) {
+            items = items.filter((action) =>
+                action.key === `${componentKey}.footer.cancel`
+                    ? position.first && !position.customCancel
+                    : position.last,
+            )
+        }
+        if (items.length || submit) {
+            actions = (
+                <Schema schema={items} layout={footer.schemaLayout}>
+                    {submit}
+                </Schema>
+            )
+        }
+    }
 
     return (
         <form
@@ -465,7 +493,7 @@ function FormContent({
             onSubmit={(event) => {
                 event.preventDefault()
                 event.stopPropagation()
-                onSubmit?.(event)
+                if (!beforeLast) onSubmit?.(event)
             }}
         >
             {/* Never let an implicit submit bypass the configured action's confirmation. */}
@@ -475,7 +503,9 @@ function FormContent({
                 disabled={submitting}
                 onClick={(event) => {
                     event.preventDefault()
-                    if (submitAction) return formSubmitter.current?.click()
+                    if (beforeLast) return
+                    if (submitAction && showSubmit)
+                        return formSubmitter.current?.click()
                     const primary = targets.submitActions.get(componentKey)
                     if (primary) return primary.click()
                     const key = targets.schema
@@ -490,9 +520,20 @@ function FormContent({
             />
             {direct && feedback}
             {header && <Schema unwrapped schema={[header]} />}
-            <Schema schema={body} layout={layout} />
+            <FormActionsContext.Provider value={owner}>
+                <Schema schema={body} layout={layout} />
+            </FormActionsContext.Provider>
             {children}
-            {!direct && !footer && submit ? (
+            {navigation ? (
+                <>
+                    <div className="fi-sc-actions">
+                        {!position?.first && navigation}
+                        {actions}
+                        {position?.first && navigation}
+                    </div>
+                    {!direct && feedback}
+                </>
+            ) : !direct && !footer && submit ? (
                 <div className="fi-sc-actions">
                     {submit}
                     {feedback}
@@ -537,6 +578,7 @@ export function Form({
     useLayoutEffect(() => {
         latestTranslate.current = t
     }, [t])
+    const panel = useContext(PanelIdContext)
     const methodsUrl = useContext(MethodsUrlContext)
     const embedded = useContext(EmbeddedSchemaContext) !== null
     const submitDirectly = !embedded && direct
@@ -691,6 +733,18 @@ export function Form({
             next.forEach(visit)
             loadedSchemas.current = retained
         }
+        // A removed field won't appear in the next validation scope. Keep non-field errors and deferred fields.
+        const previous = latestSchema.current
+        setErrors((errors) => {
+            if (!Object.keys(errors).length) return errors
+            const before = fieldNames(previous)
+            const after = fieldNames(next)
+            return Object.fromEntries(
+                Object.entries(errors).filter(
+                    ([name]) => !before.has(name) || after.has(name),
+                ),
+            )
+        })
         latestSchema.current = next
         setSchema(next)
     }
@@ -743,6 +797,7 @@ export function Form({
             latestValues.current,
             nextSchema,
             next,
+            panel,
         )
         latestValues.current = reconciled.values
         setValuesState(reconciled.values)
@@ -781,6 +836,7 @@ export function Form({
         const created = new FormUpdates(
             {
                 t: (...args) => latestTranslate.current(...args),
+                panel,
                 values: () => latestValues.current,
                 schema: () => latestSchema.current,
                 localItems,
@@ -944,6 +1000,7 @@ export function Form({
             created.destroy()
         }
     }, [
+        panel,
         send,
         componentKey,
         submissionBlock,
@@ -1007,8 +1064,19 @@ export function Form({
     const ownsFocus = (request = pendingFocus.current) => {
         if (!request || pendingFocus.current !== request || !element.current)
             return false
-        const active = element.current.ownerDocument.activeElement
-        return active === request.focused || active === request.trigger
+        const { activeElement, body } = element.current.ownerDocument
+        return (
+            activeElement === request.focused ||
+            activeElement === request.trigger ||
+            // A dialog disables its fields during submission and a step can hide the focused control.
+            (activeElement === body &&
+                request.focused !== null &&
+                (!request.focused.isConnected ||
+                    !!request.focused.closest(
+                        '[data-fi-schema-panel][hidden]',
+                    ) ||
+                    (!!activity && element.current.contains(request.focused))))
+        )
     }
 
     // A modal disables its fieldset until the submission settles.
@@ -1054,6 +1122,7 @@ export function Form({
                 return ownsFocus(request)
             },
             request.freshErrorKeys,
+            request.validationRoot?.current,
         )
     }, [errors, schema])
 
@@ -1069,28 +1138,86 @@ export function Form({
         }
     }, [submitDirectly, schema, values])
 
+    function setFieldValue(name: string, value: FormValue, suggested = false) {
+        if (detached) return
+        setValues(
+            { ...latestValues.current, [name]: value },
+            submitDirectly ? schema : latestSchema.current,
+        )
+        const pending = updates.current
+        if (!pending) return
+
+        const batch = pending.changed(name, suggested)
+        return () => {
+            // The form shows the failure.
+            pending.update(batch).catch(() => {})
+        }
+    }
+
     const fields: FieldState = {
         componentKey,
         submitting: blocked,
         values,
         shownValues: shown,
         errors,
-        setValue: (name, value) => {
-            if (detached) return
-            setValues(
-                { ...latestValues.current, [name]: value },
-                submitDirectly ? schema : latestSchema.current,
-            )
-            const pending = updates.current
-            if (!pending) return
-
-            const batch = pending.changed(name)
-            return () => {
-                // The form shows the failure.
-                pending.update(batch).catch(() => {})
-            }
-        },
+        setValue: setFieldValue,
     }
+
+    const workspace = useContext(AgentWorkspaceContext)
+    const draftSession = useMemo(() => Symbol(), [resetVersion, state])
+    useLayoutEffect(() => {
+        if (
+            !workspace ||
+            activity ||
+            detached ||
+            embedded ||
+            blocked ||
+            reviewing
+        )
+            return
+        workspace.forms.set(componentKey, {
+            session: draftSession,
+            read: (name, editing) => {
+                if (
+                    element.current?.checkVisibility({
+                        visibilityProperty: true,
+                    })
+                )
+                    return draftField(schema, shown, name, editing)?.value
+            },
+            apply: (name, value) => {
+                const current = latestValues.current
+                const schema = latestSchema.current
+                const field = draftField(schema, shown, name, true)
+                if (!field) return false
+                const next = reconcileValues(
+                    schema,
+                    current,
+                    schema,
+                    { ...current, [name]: value },
+                    panel,
+                )
+                // A dependent select may drop values when it switches to single selection.
+                if (next.changed.size) {
+                    const restored = reconcileValues(
+                        schema,
+                        next.values,
+                        schema,
+                        { ...next.values, [name]: current[name] },
+                        panel,
+                    )
+                    if (!sameValue(restored.values, current)) return false
+                }
+                const update = setFieldValue(name, value, true)
+                if (field.live && update)
+                    setTimeout(update, field.live.debounce ?? 0)
+                return true
+            },
+        })
+        return () => {
+            workspace.forms.delete(componentKey)
+        }
+    })
 
     if (submitDirectly) {
         if (!methodsUrl)
@@ -1265,7 +1392,7 @@ export function Form({
                         )
                     }
 
-                    const focus = {
+                    const focus: FocusRequest = {
                         focused: document.activeElement,
                         trigger: options?.menuTrigger,
                     }
@@ -1274,6 +1401,33 @@ export function Form({
                     return pending
                         .write(key, method, methodArguments, options)
                         .then((response) => {
+                            // A hook may reject a step before any of its fields have been validated.
+                            const paths =
+                                response.validatedPaths ??
+                                (options?.validationRoot && response.errors
+                                    ? []
+                                    : undefined)
+                            if (paths) {
+                                const fresh = response.errors ?? {}
+                                if (response.formErrors)
+                                    setFormErrors(response.formErrors)
+                                focus.validationRoot = options?.validationRoot
+                                focus.freshErrorKeys = new Set(
+                                    Object.keys(fresh),
+                                )
+                                setErrors((previous) => {
+                                    const retained = { ...previous }
+                                    for (const path of paths)
+                                        delete retained[path]
+                                    return { ...retained, ...fresh }
+                                })
+                                revealsInvalidFields.current = focus
+                                    .freshErrorKeys.size
+                                    ? focus
+                                    : null
+                                return response
+                            }
+
                             if (
                                 response.errors ||
                                 response.formErrors?.length ||

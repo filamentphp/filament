@@ -125,11 +125,7 @@ export function PanelLayout({ panel, page, children }: PanelLayoutProps) {
                 >
                     <div className="fi-topbar-start">
                         {!desktop && panel.navigation.length > 0 && (
-                            <MobileSidebar
-                                key={page.methodsUrl}
-                                panel={panel}
-                                container={layout}
-                            />
+                            <MobileSidebar panel={panel} container={layout} />
                         )}
                         {sidebar && collapsible && (
                             <button
@@ -141,8 +137,12 @@ export function PanelLayout({ panel, page, children }: PanelLayoutProps) {
                                 }
                                 aria-label={
                                     collapsed
-                                        ? t('filament-panels::layout.actions.sidebar.expand.label')
-                                        : t('filament-panels::layout.actions.sidebar.collapse.label')
+                                        ? t(
+                                              'filament-panels::layout.actions.sidebar.expand.label',
+                                          )
+                                        : t(
+                                              'filament-panels::layout.actions.sidebar.collapse.label',
+                                          )
                                 }
                                 aria-expanded={!collapsed}
                                 aria-controls="fi-main-sidebar"
@@ -241,9 +241,23 @@ export function PanelLayout({ panel, page, children }: PanelLayoutProps) {
                                 })}
                             </ul>
                         )}
-                    {(panel.databaseNotifications ||
+                    {(panel.agent ||
+                        panel.databaseNotifications ||
                         !!panel.actions?.length) && (
                         <div className="fi-topbar-end">
+                            {panel.agent && (
+                                <Schema
+                                    unwrapped
+                                    methodsUrl={page.methodsUrl}
+                                    schema={[
+                                        {
+                                            type: 'agent',
+                                            key: 'filament:agent',
+                                            props: panel.agent,
+                                        },
+                                    ]}
+                                />
+                            )}
                             {panel.databaseNotifications && (
                                 <DatabaseNotifications
                                     {...panel.databaseNotifications}

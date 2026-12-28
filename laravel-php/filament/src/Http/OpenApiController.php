@@ -316,8 +316,14 @@ class OpenApiController
             $parameters[] = ['name' => "filter[{$filter->getName()}]", 'in' => 'query', 'schema' => $schema];
         }
 
-        if ($selection->getSearchableAttributes() !== []) {
+        if ($selection->search?->enabled) {
             $parameters[] = ['name' => 'searchTerm', 'in' => 'query', 'schema' => ['type' => 'string', 'maxLength' => 1000]];
+        }
+
+        foreach (array_keys($selection->search->individual ?? []) as $name) {
+            if (JsonApi::isMember($name)) {
+                $parameters[] = ['name' => "columnSearches[{$name}]", 'in' => 'query', 'schema' => ['type' => 'string', 'maxLength' => 1000]];
+            }
         }
 
         $sorts = [];
@@ -456,12 +462,14 @@ class OpenApiController
 
         if ($approval !== null) {
             $properties['approvalId'] = ['type' => 'string', 'format' => 'uuid'];
+
             if (! $approval->hasDirectRunAuthorization()) {
                 $required[] = 'approvalId';
             }
         }
 
         $meta = ['type' => 'object', 'required' => $required, 'additionalProperties' => false, 'properties' => $properties];
+
         if ($action->isReadIdentifierRequired() && $approval?->hasDirectRunAuthorization()) {
             $meta['anyOf'] = [['required' => ['approvalId']], ['required' => ['readIdentifier']]];
         }

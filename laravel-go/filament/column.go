@@ -24,21 +24,36 @@ type itemColumn interface {
 	ItemProps(ctx *Context, state any, formatted bool, options []SelectOption) (map[string]any, error)
 }
 
-// ColumnState returns the unformatted value in a column callback. For an
-// item callback on a list, it returns that item rather than the whole list.
+// ColumnState returns the unformatted value in a column callback, or the
+// current item in an item callback. Editable controls use the displayed
+// value for Disabled, Authorize, tooltips and attributes, and the submitted
+// value for update hooks.
 func (c *Context) ColumnState() any { return cloneValue(c.where.columnState) }
 
 type columnSettings struct {
 	*Attribute
-	kind      string
-	label     Prop[string]
-	state     func(*Context, Record) (any, error)
-	format    func(*Context, any) (any, error)
-	requires  Prop[[]string]
-	aggregate *columnAggregate
-	sortQuery any
+	kind                   string
+	label                  Prop[string]
+	toggleable             Prop[bool]
+	toggledHiddenByDefault Prop[bool]
+	state                  func(*Context, Record) (any, error)
+	stateCallback          bool
+	format                 func(*Context, any) (any, error)
+	requires               Prop[[]string]
+	aggregate              *columnAggregate
+	sortQuery              any
+	search                 columnSearch
+	splitIndividual        func(context.Context) (bool, error)
 
 	attributeCase HasAttribute
+}
+
+type columnSearch struct {
+	enabled    func(context.Context) (bool, error)
+	columns    []string
+	query      any
+	individual bool
+	global     bool
 }
 
 type columnAggregate struct {
@@ -69,6 +84,21 @@ func NewColumnBase[Self any](self Self, kind, name string) ColumnBase[Self] {
 // Label changes the column heading. The server works out an [Expression].
 func (c *ColumnBase[Self]) Label[V string | func(*Context) (string, error) | Expression[string]](label V) Self {
 	c.settings.label = NewProp[string](label)
+
+	return c.self
+}
+
+// Toggleable lets users hide or show this column and resets its default to visible.
+func (c *ColumnBase[Self]) Toggleable[V bool | func(*Context) (bool, error) | Expression[bool]](condition V) Self {
+	c.settings.toggleable = NewProp[bool](condition)
+	c.settings.toggledHiddenByDefault = Prop[bool]{}
+
+	return c.self
+}
+
+// ToggledHiddenByDefault hides a toggleable column until the user shows it.
+func (c *ColumnBase[Self]) ToggledHiddenByDefault[V bool | func(*Context) (bool, error) | Expression[bool]](condition V) Self {
+	c.settings.toggledHiddenByDefault = NewProp[bool](condition)
 
 	return c.self
 }
@@ -106,10 +136,66 @@ func (c *ColumnBase[Self]) SortableQuery[T any](query func(ctx context.Context, 
 	return c.self
 }
 
+// Searchable searches this column globally by default, optionally using other model fields.
+func (c *ColumnBase[Self]) Searchable[V bool | func(context.Context) (bool, error) | string | []string](condition V) Self {
+	search := columnSearch{global: true, enabled: resourceSetting[bool](true)}
+	switch value := any(condition).(type) {
+	case string:
+		search.columns = []string{value}
+	case []string:
+		search.columns = append([]string{}, value...)
+	default:
+		search.enabled = resourceSetting[bool](condition)
+	}
+	c.settings.search = search
+
+	return c.self
+}
+
+// SearchableQuery matches each term with a grouped alternative instead of matching fields.
+func (c *ColumnBase[Self]) SearchableQuery[T any](query searchQuery[T]) Self {
+	if query == nil {
+		panic("filament: SearchableQuery takes a callback, not nil")
+	}
+	c.searchSettings().query = query
+
+	return c.self
+}
+
+// SearchableIsIndividual offers a separate search input for this column.
+func (c *ColumnBase[Self]) SearchableIsIndividual(condition bool) Self {
+	c.searchSettings().individual = condition
+
+	return c.self
+}
+
+// SearchableIsGlobal controls whether global searches include this searchable column.
+func (c *ColumnBase[Self]) SearchableIsGlobal(condition bool) Self {
+	c.searchSettings().global = condition
+
+	return c.self
+}
+
+// SplitIndividualSearchTerms overrides the table's term splitting for this input only.
+func (c *ColumnBase[Self]) SplitIndividualSearchTerms[V bool | func(context.Context) (bool, error)](condition V) Self {
+	c.settings.splitIndividual = resourceSetting[bool](condition)
+
+	return c.self
+}
+
+// WithoutSplitIndividualSearchTerms restores the table's term splitting.
+func (c *ColumnBase[Self]) WithoutSplitIndividualSearchTerms() Self {
+	c.settings.splitIndividual = nil
+
+	return c.self
+}
+
 // State replaces the binding with a fixed value or a callback on the projected record.
 func (c *ColumnBase[Self]) State(state any) Self {
 	c.settings.aggregate = nil
-	if callback, ok := state.(func(*Context, Record) (any, error)); ok {
+	callback, ok := state.(func(*Context, Record) (any, error))
+	c.settings.stateCallback = ok
+	if ok {
 		if callback == nil {
 			panic("filament: expected a column state callback, not nil")
 		}
@@ -177,6 +263,7 @@ func (c *ColumnBase[Self]) Max[R, C aggregateName](relationship R, column C) Sel
 
 func (c *ColumnBase[Self]) aggregate[R, C aggregateName](operation string, relationship R, column C) Self {
 	c.settings.state = nil
+	c.settings.stateCallback = false
 	c.settings.aggregate = &columnAggregate{operation, NewProp[string](relationship), NewProp[string](column)}
 
 	return c.self
@@ -200,6 +287,14 @@ func (c *ColumnBase[Self]) FormatStateUsing(format func(ctx *Context, state any)
 func (c *ColumnBase[Self]) Props(*Context, any) (map[string]any, error) { return nil, nil }
 
 func (c *ColumnBase[Self]) columnBase() *columnSettings { return &c.settings }
+
+func (c *ColumnBase[Self]) searchSettings() *columnSearch {
+	if c.settings.search.enabled == nil {
+		c.Searchable(true)
+	}
+
+	return &c.settings.search
+}
 
 // fromAttribute copies the label and sortability as Label and Sortable would,
 // and gives the resource attribute the column binds the case's decisions.
@@ -262,12 +357,7 @@ func (c *columnSettings) cell(ctx *Context, column Column, record Record, option
 			return wireNode{}, err
 		}
 	}
-	if pointer := reflect.ValueOf(state); pointer.Kind() == reflect.Pointer {
-		state = nil
-		if !pointer.IsNil() {
-			state = pointer.Elem().Interface()
-		}
-	}
+	state = columnDisplayValue(state)
 	wireState, ok := columnWireState(column, state)
 	if !ok {
 		return wireNode{}, errors.New("filament: table cells must display a scalar or nil")
@@ -296,13 +386,22 @@ func (c *columnSettings) item(ctx *Context, column itemColumn, state any, option
 	if err != nil {
 		return nil, err
 	}
-	value, ok := columnWireState(column, props["state"])
+	value, ok := columnWireState(column, columnDisplayValue(props["state"]))
 	if !ok {
 		return nil, errors.New("filament: table cells must display a scalar or nil")
 	}
 	props["state"] = value
 
 	return props, nil
+}
+
+func columnDisplayValue(state any) any {
+	value := reflect.Indirect(reflect.ValueOf(state))
+	if !value.IsValid() {
+		return nil
+	}
+
+	return value.Interface()
 }
 
 func validColumnState(column, state any) bool {

@@ -524,6 +524,7 @@ impl RecordBinding {
                 Method {
                     mode: method.mode,
                     validate_parent: method.validate_parent,
+                    settle_pending: method.settle_pending,
                     function: Arc::new(move |context, arguments| {
                         let resource = resolve(&context);
                         let definition = Arc::clone(&definition);

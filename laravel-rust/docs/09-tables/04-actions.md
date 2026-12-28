@@ -59,11 +59,11 @@ Scope the table's source to records the user may see. On resource tables, action
 
 The row's record takes precedence over any `subject()` set on the action or its group.
 
-When loading a [modal](../actions/modals) from the server or running an action, Filament looks up the record by key on the current page and checks access and the action's rules again.
+When loading a [modal](../actions/modals) from the server or running an action, Filament looks up the record by key on the current page of the search results and checks access and the action's rules again.
 
 Registered record actions require the table and resource to use the same database connection. If only the table uses `Project::query().connection("archive")`, use a custom action that updates the row's model.
 
-After a successful write, Filament refreshes the table and any tab counts. It keeps the active tab, sort order, applied filters, unfinished filter edits and, where possible, the current page.
+After a successful write, Filament refreshes the table and any tab counts. It keeps the active tab, searches, sort order, applied filters, unfinished filter edits and, where possible, the current page.
 
 Use `push_record_actions()` to append actions. Calling `record_actions()` again replaces the previous actions. Use `without_record_actions()` to remove them all.
 
@@ -292,7 +292,7 @@ Table::new()
 
 ### Keeping selected records when filtering
 
-Applying different filters clears the selection by default. To keep the same records, including those outside the new results, use `deselect_all_records_when_filtered(false)`:
+Changing the applied filters, global search or an individual column search clears the selection by default. To keep the same records, including those outside the new results, use `deselect_all_records_when_filtered(false)`:
 
 ```rust
 use filament::tables::Table;

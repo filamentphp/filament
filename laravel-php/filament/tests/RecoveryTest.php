@@ -18,17 +18,21 @@ use Filament\Resources\Resource;
 use Filament\Schemas\Components\Timeline;
 use Illuminate\Auth\GenericUser;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Lang;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 
 class Customer extends Model
 {
+    use SoftDeletes;
+
     protected $guarded = [];
 }
 
 class UpdateCustomer
 {
+    /** @param array<string, mixed> $data */
     public function __invoke(Customer $record, array $data): void
     {
         abort_if(request()->hasHeader('X-Deny-Write'), 403);
@@ -60,7 +64,7 @@ class UpdateCustomer
 
 beforeEach(function (): void {
     (require __DIR__ . '/../database/migrations/2026_01_01_000000_create_filament_history_table.php')->up();
-    DB::statement('create table customers (id integer primary key, address text, phone text, code text, active integer default 0, created_at datetime, updated_at datetime)');
+    DB::statement('create table customers (id integer primary key, address text, phone text, code text, active integer default 0, created_at datetime, updated_at datetime, deleted_at datetime, generation integer default 0)');
     $this->case = $case = json_decode(file_get_contents(__DIR__ . '/../../../conformance/recovery.json'), true, flags: JSON_THROW_ON_ERROR);
     $this->customer = $customer = Customer::create($case['original']);
     $this->tracking = Tracking::make()->fields(['address', 'phone'])->withoutValues(['code']);
@@ -194,6 +198,61 @@ it('keeps recovery approvals inside history and only stores the requested change
         ->and($reversal['data']['performedBy']['name'])->toBe($reviewerApplies ? '18' : '17')
         ->and($reversal['data']['requestedBy']['name'] ?? null)->toBe($reviewerApplies ? '17' : null);
 })->with([false, true]);
+
+it('refreshes a stale recovery preview and retires recovery rounds when the customer is restored', function (string $mode): void {
+    $this->travelTo($this->customer->updated_at);
+    Customer::restoring(static function (Customer $customer): void {
+        $customer->generation++;
+    });
+    $this->resource->generationUsing(static fn (Customer $record): int => $record->generation);
+    $restore = static function (): void {
+        $customer = Customer::sole();
+        $customer->delete();
+        $customer->restore();
+    };
+
+    if ($mode !== 'direct') {
+        (require __DIR__ . '/../database/migrations/2026_12_22_000000_create_filament_approval_rounds_table.php')->up();
+        $this->resource->actions([$this->resource->getActions()[0]->requiresApproval(
+            Approval::make()->appliedByReviewer($mode === 'reviewer')
+                ->authorizeRequestUsing(static fn (GenericUser $user): bool => $user->id === 17)
+                ->authorizeDecisionUsing(static fn (GenericUser $user): bool => $user->id === 18),
+        )]);
+    }
+
+    $preview = ($this->preview)()->assertOk()->json('result');
+    $restore();
+    $fresh = ($this->recover)(['token' => $preview['token'], 'restore' => ['address']])->assertOk()
+        ->assertJsonPath('result.fields', $preview['fields'])->json('result.token');
+    expect($fresh)->not->toBe($preview['token'])->and(Customer::sole()->address)->toBe('14 New Street');
+    $response = ($this->recover)(['token' => $fresh, 'restore' => ['address']])->assertOk();
+
+    if ($mode === 'direct') {
+        expect(Customer::sole()->address)->toBe('8 River Lane');
+
+        return;
+    }
+
+    $response->assertJsonPath('result.requested', true);
+    $id = DB::table('filament_approval_rounds')->sole()->id;
+    $this->actingAs(new GenericUser(['id' => 18]));
+
+    if ($mode === 'requester') {
+        $this->postJson('/admin/customer', ['component' => 'timeline', 'method' => 'history:decide', 'arguments' => [
+            'id' => $id, 'scope' => ($this->timeline)()['props']['scope'], 'decision' => 'approve',
+        ]])->assertOk();
+        $this->actingAs(new GenericUser(['id' => 17]));
+    }
+
+    $target = ['scope' => ($this->timeline)()['props']['scope'], 'approvalId' => $id];
+    $token = ($this->preview)($target)->assertOk()->assertJsonPath('result.approval', $mode === 'reviewer' ? 'apply' : 'run')->json('result.token');
+    $restore();
+    ($this->preview)($target)->assertNotFound();
+    ($this->recover)($target + ['token' => $token, 'restore' => ['address']])->assertNotFound();
+    expect(array_column(($this->timeline)()['entries'], 'id'))->not->toContain($id)
+        ->and(DB::table('filament_approval_rounds')->sole()->outcome)->toBeNull()
+        ->and(Customer::sole()->address)->toBe('14 New Street');
+})->with(['direct', 'requester', 'reviewer']);
 
 it('requires a fresh confirmation for a conflict and records only the reversal', function (): void {
     $case = $this->case;

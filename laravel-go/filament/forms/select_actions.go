@@ -6,7 +6,6 @@ import (
 	"fmt"
 
 	"github.com/filamentphp/filament-laravel-go"
-	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"github.com/filamentphp/filament-laravel-go/internal/slots"
 	"github.com/filamentphp/filament-laravel-go/schemas"
@@ -20,15 +19,15 @@ type optionManagement struct {
 	configure, configureCreate, configureEdit configureOption
 }
 
-type optionActionForm func(*actions.Action)
+type optionActionForm func(*filament.Action)
 
 type optionCustomizer interface {
-	func(*actions.Action) *actions.Action |
-		func(*filament.Context, *actions.Action) (*actions.Action, error) |
-		func(*filament.Context, *actions.Action, string) (*actions.Action, error)
+	func(*filament.Action) *filament.Action |
+		func(*filament.Context, *filament.Action) (*filament.Action, error) |
+		func(*filament.Context, *filament.Action, string) (*filament.Action, error)
 }
 
-type configureOption func(ctx *filament.Context, action *actions.Action, value string) (*actions.Action, error)
+type configureOption func(ctx *filament.Context, action *filament.Action, value string) (*filament.Action, error)
 
 // ManageOptionForm gives creation and editing the same modal schema.
 func (s *Select) ManageOptionForm[V filament.SchemaContent](schema V) *Select {
@@ -228,10 +227,10 @@ func optionSchema[V filament.SchemaContent](schema V) optionActionForm {
 		}
 		snapshot := *fixed
 
-		return func(action *actions.Action) { action.Schema(&snapshot) }
+		return func(action *filament.Action) { action.Schema(&snapshot) }
 	}
 
-	return func(action *actions.Action) { action.Schema(schema) }
+	return func(action *filament.Action) { action.Schema(schema) }
 }
 
 func optionComponents[V []filament.Component | []string | []filament.HTMLString](components V) optionActionForm {
@@ -240,13 +239,13 @@ func optionComponents[V []filament.Component | []string | []filament.HTMLString]
 	}
 	schema := filament.NewSchema().Components(components)
 
-	return func(action *actions.Action) { action.Schema(schema) }
+	return func(action *filament.Action) { action.Schema(schema) }
 }
 
 // Register a writing action so fixed schemas get the same startup checks as
 // any other modal form. The request supplies the actual handler and settings.
-func (f optionActionForm) action(name string) *actions.Action {
-	action := actions.NewAction(name)
+func (f optionActionForm) action(name string) *filament.Action {
+	action := filament.NewAction(name)
 	f(action)
 
 	return action.Action(filament.NewWriteMethod(func(*filament.Context, map[string]any) (any, error) {
@@ -256,15 +255,15 @@ func (f optionActionForm) action(name string) *actions.Action {
 
 func optionConfiguration[V optionCustomizer](configure V) configureOption {
 	switch configure := any(configure).(type) {
-	case func(*actions.Action) *actions.Action:
-		return func(_ *filament.Context, action *actions.Action, _ string) (*actions.Action, error) {
+	case func(*filament.Action) *filament.Action:
+		return func(_ *filament.Context, action *filament.Action, _ string) (*filament.Action, error) {
 			return configure(action), nil
 		}
-	case func(*filament.Context, *actions.Action) (*actions.Action, error):
-		return func(ctx *filament.Context, action *actions.Action, _ string) (*actions.Action, error) {
+	case func(*filament.Context, *filament.Action) (*filament.Action, error):
+		return func(ctx *filament.Context, action *filament.Action, _ string) (*filament.Action, error) {
 			return configure(ctx, action)
 		}
-	case func(*filament.Context, *actions.Action, string) (*actions.Action, error):
+	case func(*filament.Context, *filament.Action, string) (*filament.Action, error):
 		return configure
 	}
 
@@ -375,7 +374,7 @@ func (s *Select) hasEnabledLabel(ctx *filament.Context, value string) (bool, err
 	return enabled, err
 }
 
-func (s *Select) optionAction(ctx *filament.Context, value string, multiple bool) (*actions.Action, error) {
+func (s *Select) optionAction(ctx *filament.Context, value string, multiple bool) (*filament.Action, error) {
 	settings := &s.management
 	name, label, submit, icon := "createOption", localization.Get(ctx, "filament-forms::components.select.actions.create_option.label"), localization.Get(ctx, "filament-forms::components.select.actions.create_option.modal.actions.create.label"), "forms::components.select.actions.create-option"
 	form, heading, handler, customize := settings.createForm, settings.createHeading, settings.create, settings.configureCreate
@@ -389,7 +388,7 @@ func (s *Select) optionAction(ctx *filament.Context, value string, multiple bool
 	}
 	modal := schemas.NewModal().Heading(title).SubmitActionLabel(submit)
 	if multiple {
-		modal.ExtraFooterActions(actions.NewAction("createAnother").Label(translated("filament-forms::components.select.actions.create_option.modal.actions.create_another.label")).Submit().ResetFormAfterSubmit())
+		modal.ExtraFooterActions(filament.NewAction("createAnother").Label(translated("filament-forms::components.select.actions.create_option.modal.actions.create_another.label")).Submit().ResetFormAfterSubmit())
 	}
 	action := form.action(name).Label(label).Color(filament.ColorGray).Icon(icon).Modal(modal)
 	if s.relationship.bindOption != nil {

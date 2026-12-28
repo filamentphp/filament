@@ -1,20 +1,16 @@
 package infolists
 
 import (
-	"context"
 	"fmt"
 	"math"
 	"math/big"
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 	"unicode"
-
-	"go.laravel.com/date"
 )
 
-// Formatting that produces the same English text as Laravel's `Number` helper and Carbon.
+// Formatting that produces the same English text as Laravel's `Number` helper.
 
 // currencySymbols are the English symbols that replace a currency's code, as ICU writes them.
 var currencySymbols = map[string]string{
@@ -105,43 +101,6 @@ func formatMoney(amount *big.Rat, currency string, decimalPlaces *int, locale st
 	}
 
 	return sign + symbol + text
-}
-
-// formatSince describes moment relative to now in its largest whole unit, as
-// Carbon's `diffForHumans()` does, such as "2 days ago" or "1 week from now".
-func formatSince(ctx context.Context, moment time.Time) string {
-	now := date.Now(ctx).In(moment.Location())
-	earlier, later, direction := moment, now, "ago"
-	if moment.After(now) {
-		earlier, later, direction = now, moment, "from now"
-	}
-
-	months := date.DiffInMonths(earlier, later)
-	days := date.DiffInDays(earlier, later)
-	elapsed := later.Sub(earlier)
-	count, unit := int(elapsed/time.Second), "second"
-	for _, candidate := range []struct {
-		count int
-		unit  string
-	}{
-		{months / 12, "year"},
-		{months, "month"},
-		{days / 7, "week"},
-		{days, "day"},
-		{int(elapsed / time.Hour), "hour"},
-		{int(elapsed / time.Minute), "minute"},
-	} {
-		if candidate.count > 0 {
-			count, unit = candidate.count, candidate.unit
-
-			break
-		}
-	}
-	if count != 1 {
-		unit += "s"
-	}
-
-	return fmt.Sprintf("%d %s %s", count, unit, direction)
 }
 
 // formatFloat writes a float as PHP casts it to a string, with 14

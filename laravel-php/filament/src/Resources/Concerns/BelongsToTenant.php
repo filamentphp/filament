@@ -47,6 +47,7 @@ trait BelongsToTenant
         }
 
         $model = app($this->getModel());
+
         if ($model::class === $panel->getTenantModel()) {
             return $model->getKeyName();
         }

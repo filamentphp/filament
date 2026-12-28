@@ -1,0 +1,64 @@
+{
+    "first": {
+        "question": "What is this project called?",
+        "answer": "The project is Atlas.",
+        "reads": { "1:original:record:name": "Atlas" }
+    },
+    "resume": {
+        "question": "Which project were we discussing?",
+        "answer": "We were discussing Atlas.",
+        "reads": {}
+    },
+    "replay": { "revision": 1, "status": 409 },
+    "read": {
+        "tool": "projectSummary",
+        "question": "Read the original project's name.",
+        "answer": "The original project is Atlas.",
+        "result": "Atlas"
+    },
+    "compare": {
+        "question": "Do these projects have different names?",
+        "answer": "Yes, they are Atlas and Orion.",
+        "reads": {
+            "1:original:record:name": "Atlas",
+            "2:additional:record:name": "Orion"
+        }
+    },
+    "detach": {
+        "question": "Can we continue without reading any project fields?",
+        "answer": "Yes, we can continue without them.",
+        "reads": {}
+    },
+    "revoked": {
+        "question": "Remind me of the second project's name.",
+        "items": [],
+        "status": 404
+    },
+    "draft": {
+        "defaults": ["name"],
+        "name": "Atlas United Kingdom",
+        "secret": "Private draft value",
+        "unshared": {
+            "question": "Can you see my unsaved changes?",
+            "answer": "No draft fields were shared."
+        },
+        "invalidStatus": 422,
+        "shared": {
+            "question": "What name have I entered?",
+            "item": "1:original:draft:edit:name",
+            "answer": "You entered Atlas United Kingdom."
+        }
+    },
+    "suggestion": {
+        "question": "Suggest a shorter name for this project.",
+        "tool": "suggestChange",
+        "arguments": { "target": "draft:edit:name", "value": "Atlas UK" },
+        "answer": "I suggest Atlas UK."
+    },
+    "edit": {
+        "question": "Change the draft name to Atlas UK.",
+        "tool": "editDraft",
+        "arguments": { "target": "draft:edit:name", "value": "Atlas UK" },
+        "answer": "I requested the draft change to Atlas UK."
+    }
+}

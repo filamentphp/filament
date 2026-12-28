@@ -11,6 +11,7 @@ use Filament\Actions\StaleRecord;
 use Filament\Localization;
 use Filament\Resources\InvalidSelection;
 use Filament\Resources\RecordSelection;
+use Filament\Resources\Resource;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
@@ -31,6 +32,10 @@ trait RunsBulkActions
     {
         $this->ensureRegistered?->__invoke(null);
         $resource = $this->resource ?? throw new LogicException('Bulk actions require a registered resource action.');
+
+        if ($this->requiresTrashedRecord) {
+            throw new LogicException('Restore and force delete require a single record.');
+        }
 
         if ($this->registeredHandler !== $this->handler) {
             throw new LogicException('Bulk actions must use the registered record handler.');
@@ -75,7 +80,7 @@ trait RunsBulkActions
         $continue = true;
         $attempted = false;
 
-        foreach ($targets as $key => $identifier) {
+        foreach ($targets as $key => [$identifier, $generation]) {
             if (! $continue) {
                 $results[] = ['key' => (string) $key, 'status' => 'unattempted'];
 
@@ -84,10 +89,11 @@ trait RunsBulkActions
 
             try {
                 $registered->ensureRegistered?->__invoke(null);
+                $registered->expectedGeneration = $generation;
                 $registered->withCurrentRecord($key, null, $registered->requiresReadIdentifier ? $identifier : null, static function (Action $action, Model $record) use ($resource, $selection, $key, $data, $rules, $rounds, $snapshot, $approval, &$attempted): void {
                     $currentKey = $record->getKey();
 
-                    if ((! is_int($currentKey) && ! is_string($currentKey)) || (string) $currentKey !== (string) $key) {
+                    if ((! is_int($currentKey) && ! is_string($currentKey)) || (string) $currentKey !== (string) $key || Resource::isRecordTrashed($record)) {
                         throw new ModelNotFoundException;
                     }
 

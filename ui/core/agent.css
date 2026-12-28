@@ -1,0 +1,156 @@
+.fi-modal[data-fi-presentation='slideover']:has(> .fi-agent) {
+    @apply gap-fi-group;
+
+    grid-template-rows: auto minmax(0, 1fr);
+}
+
+.fi-agent {
+    @apply gap-fi-group text-fi-body text-fi-text flex min-h-0 min-w-0 flex-col wrap-anywhere;
+
+    container: fi-collaboration-center / inline-size;
+
+    & p {
+        @apply m-0 whitespace-pre-wrap;
+    }
+
+    & [role='alert'] {
+        @apply text-fi-danger;
+    }
+
+    & .fi-agent-toolbar {
+        @apply flex flex-wrap justify-end gap-2;
+
+        &:empty {
+            @apply hidden;
+        }
+    }
+
+    & > .fi-sc-empty-state {
+        @apply my-auto;
+    }
+
+    & .fi-agent-actions {
+        @apply flex flex-wrap items-center justify-between gap-2;
+    }
+
+    & .fi-agent-share {
+        @apply text-fi-label flex items-center gap-3;
+    }
+
+    & .fi-pagination {
+        @apply gap-fi-action flex flex-wrap items-center;
+    }
+
+    & .fi-agent-messages {
+        @apply gap-fi-schema -mx-2 grid min-h-32 auto-rows-max overflow-y-auto overscroll-contain px-2 py-1;
+
+        &:empty {
+            @apply hidden;
+        }
+    }
+
+    & .fi-agent-turn {
+        @apply grid gap-3;
+    }
+
+    & .fi-agent-review {
+        @apply rounded-fi-surface text-fi-label grid min-w-0 gap-3 p-3;
+
+        background-color: var(--fi-track-fill);
+
+        & > .fi-btn {
+            @apply justify-self-start;
+        }
+
+        & textarea.fi-input {
+            @apply w-full resize-y;
+        }
+    }
+
+    & .fi-agent-question {
+        @apply rounded-fi-surface max-w-9/10 justify-self-end px-3 py-2;
+
+        background-color: var(--fi-track-fill);
+    }
+
+    & .fi-agent-context-trigger {
+        @apply rounded-fi text-fi-muted -ms-2 inline-flex cursor-pointer items-center gap-1 border-0 bg-transparent px-2 py-1;
+
+        font: inherit;
+        min-height: var(--fi-control-min-height);
+
+        &:hover {
+            @apply bg-fi-hover text-fi-text;
+        }
+
+        &:focus-visible {
+            outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+        }
+
+        &[aria-expanded='true'] .fi-icon {
+            rotate: 180deg;
+        }
+    }
+
+    & .fi-agent-coverage {
+        @apply text-fi-caption -my-2;
+
+        & p {
+            @apply pb-2;
+        }
+    }
+
+    & .fi-agent-context {
+        @apply rounded-fi-surface mt-2 grid max-h-[30dvh] overflow-y-auto overscroll-contain p-2;
+
+        background-color: var(--fi-track-fill);
+
+        & .fi-agent-hint {
+            @apply text-fi-text px-2 py-1 font-medium;
+        }
+
+        & label {
+            @apply rounded-fi text-fi-label flex cursor-pointer items-center gap-3 px-2;
+
+            &:hover {
+                @apply bg-fi-hover;
+            }
+        }
+    }
+
+    & .fi-agent-messages:not(:empty) + .fi-agent-composer {
+        @apply mt-auto;
+    }
+
+    & .fi-agent-composer {
+        @apply grid min-w-0 gap-2;
+
+        & textarea.fi-input {
+            @apply w-full resize-y;
+        }
+
+        & .fi-agent-actions {
+            @apply flex-nowrap;
+        }
+
+        & .fi-agent-context-trigger {
+            @apply min-w-0 whitespace-nowrap;
+
+            & > bdi:first-child {
+                @apply truncate;
+            }
+        }
+
+        & .fi-btn[type='submit'] {
+            @apply ms-auto;
+        }
+    }
+}
+
+.fi-agent-hint {
+    @apply text-fi-caption text-fi-muted;
+}
+
+.fi-collaboration-center [data-slot='tabs-panel'] > .fi-agent-hint {
+    @apply p-fi-group m-0;
+}

@@ -2,6 +2,9 @@
 
 return [
     'actions' => [
+        'column_manager' => [
+            'label' => 'Columns',
+        ],
         'filter' => [
             'label' => 'Filters',
         ],
@@ -37,6 +40,36 @@ return [
             'unknown' => 'Unknown',
         ],
     ],
+    'column_manager' => [
+        'actions' => [
+            'apply' => [
+                'label' => 'Apply columns',
+            ],
+            'move_down' => [
+                'label' => 'Move :column down',
+            ],
+            'move_up' => [
+                'label' => 'Move :column up',
+            ],
+            'reset' => [
+                'label' => 'Reset',
+            ],
+        ],
+        'heading' => 'Columns',
+        'position' => 'Position :position of :count.',
+        'reordered' => ':column moved to position :position of :count.',
+        'reordered_deferred' => ':column moved to position :position of :count. Apply columns to save your changes.',
+    ],
+    'columns' => [
+        'editable' => [
+            'failure' => 'Could not confirm the save. Refresh the page to check the result before making more changes.',
+            'label' => ':column :record',
+            'saved' => 'Saved',
+            'saved_for' => ':label: Saved',
+            'saving' => 'Saving…',
+            'unavailable' => 'This record has changed or is no longer available. Refresh the page to continue.',
+        ],
+    ],
     'default_model_label' => 'record',
     'default_plural_model_label' => 'records',
     'empty' => [
@@ -48,6 +81,13 @@ return [
         ],
         'bulk_select_record' => [
             'label' => 'Select record :key',
+        ],
+        'search' => [
+            'column_label' => 'Search :column',
+            'indicator' => 'Search: :search',
+            'label' => 'Search',
+            'placeholder' => 'Search',
+            'remove_label' => 'Remove search: :indicator',
         ],
     ],
     'filters' => [
@@ -65,6 +105,12 @@ return [
         'heading' => 'Filters',
         'select' => [
             'placeholder' => 'All',
+        ],
+        'trashed' => [
+            'label' => 'Deleted records',
+            'only_trashed' => 'Only deleted records',
+            'with_trashed' => 'With deleted records',
+            'without_trashed' => 'Without deleted records',
         ],
     ],
     'load_failed' => 'Could not load records. Try again.',

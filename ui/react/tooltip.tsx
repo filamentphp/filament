@@ -42,7 +42,7 @@ export function withTooltip(
                 side={side}
                 render={<span />}
             >
-                {text}
+                <bdi>{text}</bdi>
             </TooltipContent>
         </Tooltip>
     )

@@ -11,6 +11,7 @@ pub async fn migrate(connection: &Connection) -> laravel::Result<()> {
             table.string("timezone").default("UTC");
             table.string("membership").default("member");
             table.boolean("newsletter").default(true);
+            table.boolean("email_authentication").default(false);
             table.string("password");
             table.remember_token();
             table.text("two_factor").nullable();

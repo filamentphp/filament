@@ -1,7 +1,9 @@
 use filament::persistence::Operation;
 use filament::{Attribute, Attributes, Context};
-use laravel::auth::{Authenticatable, RememberToken, policy};
+use laravel::auth::{Authenticatable, RememberToken, TwoFactorCredentials, policy};
+use laravel::crypt::Encrypted;
 use laravel::hash::PasswordHash;
+use laravel::mail::Address;
 use laravel::model::{BelongsTo, BelongsToMany, HasMany, HasOne, model};
 use laravel::time::Timestamp;
 
@@ -12,6 +14,7 @@ pub struct User {
     pub name: String,
     pub email: String,
     pub organization_id: u64,
+    pub is_admin: bool,
     pub editor: bool,
     pub can_view_orders: bool,
     pub can_change_totals: bool,
@@ -19,6 +22,14 @@ pub struct User {
     pub password: PasswordHash,
     #[serde(skip)]
     pub remember_token: Option<RememberToken>,
+    #[serde(skip)]
+    pub two_factor: Option<Encrypted<TwoFactorCredentials>>,
+}
+
+impl From<&User> for Address {
+    fn from(user: &User) -> Self {
+        Address::new(&user.email)
+    }
 }
 
 #[model]

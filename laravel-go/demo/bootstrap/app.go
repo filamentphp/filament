@@ -17,6 +17,7 @@ import (
 	"go.laravel.com/inertia"
 	"go.laravel.com/middleware"
 	"go.laravel.com/routing"
+	"go.laravel.com/web"
 
 	"app/database/migrations"
 	"app/database/schema"
@@ -65,6 +66,10 @@ func Options() laravel.Options {
 		Routes: laravel.Routes{
 			Health: "/up",
 			Web: func(route *routing.Router, _ *config.Config) {
+				// Laravel requires this named route. All demo sign-ins use panel challenges.
+				route.Get("/two-factor-challenge", func(*web.Request) *web.Response {
+					return web.Redirect("/account/login")
+				}).Name("two-factor.challenge")
 				workspace.Countries().Register(route.Middleware(auth.Authenticate{}))
 			},
 		},

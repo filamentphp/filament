@@ -51,7 +51,11 @@ use url::form_urlencoded;
 use self::auth::{Accounts, PanelAccess};
 pub use self::plugin::Plugin;
 use self::plugin::RegisteredPlugin;
+#[cfg(feature = "database")]
+use crate::actions::files::Download;
 use crate::actions::{Action, Actions, RegisteredAction};
+#[cfg(feature = "agents")]
+use crate::agents::{Agent, Conversations, RegisteredAgent};
 #[cfg(feature = "database")]
 use crate::collaboration::audience::{PageSlug, Participant};
 #[cfg(feature = "database")]
@@ -138,6 +142,8 @@ impl Panel {
                 error_notifications: ErrorNotifications::default(),
                 #[cfg(feature = "database")]
                 database_notifications: None,
+                #[cfg(feature = "agents")]
+                agent: None,
                 #[cfg(feature = "database")]
                 origin_routes: OnceLock::new(),
                 vite_theme: None,
@@ -220,6 +226,22 @@ impl<User, Tenant> Panel<User, Tenant> {
     #[must_use]
     pub fn notification_duration(mut self, milliseconds: u32) -> Self {
         self.settings.notifications.get_or_insert_default().duration = Some(milliseconds);
+        self
+    }
+
+    /// Sets the default agent for authenticated panel pages.
+    #[cfg(feature = "agents")]
+    #[must_use]
+    pub fn agent(mut self, agent: Agent<impl laravel::ai::Agent<Output = String> + Clone>) -> Self {
+        self.settings.agent = Some(agent.register());
+        self
+    }
+
+    /// Removes the panel's default agent.
+    #[cfg(feature = "agents")]
+    #[must_use]
+    pub fn without_agent(mut self) -> Self {
+        self.settings.agent = None;
         self
     }
 
@@ -432,7 +454,7 @@ impl<User, Tenant> Panel<User, Tenant> {
     ///
     /// # Panics
     ///
-    /// Panics for duplicate slugs, invalid API route segments, unknown or duplicate API lists,
+    /// Panics for duplicate slugs or record audience checks, invalid API route segments, unknown or duplicate API lists,
     /// attribute schemas for columns from another model, or if the same resource instance is
     /// registered both with and without tenant scoping.
     #[cfg(feature = "database")]
@@ -455,6 +477,7 @@ impl<User, Tenant> Panel<User, Tenant> {
             self.settings.resources.push(resource);
         }
         let mut slugs = BTreeSet::new();
+        let mut audiences = BTreeSet::new();
         for resource in &self.settings.resources {
             resource.definition.validate_api(&self.settings.id);
             assert!(
@@ -463,6 +486,14 @@ impl<User, Tenant> Panel<User, Tenant> {
                 resource.slug,
                 self.settings.id
             );
+            for name in resource.participants.keys() {
+                assert!(
+                    audiences.insert((resource.model, name)),
+                    "panel [{}] has more than one participant check for the model of [{}] and audience {name:?}",
+                    self.settings.id,
+                    resource.slug
+                );
+            }
         }
         self
     }
@@ -552,6 +583,8 @@ pub(crate) struct Settings {
     error_notifications: ErrorNotifications,
     #[cfg(feature = "database")]
     pub(crate) database_notifications: Option<crate::props::Prop<bool>>,
+    #[cfg(feature = "agents")]
+    pub(crate) agent: Option<RegisteredAgent>,
     #[cfg(feature = "database")]
     origin_routes: OnceLock<laravel::axum::Router>,
     vite_theme: Option<String>,
@@ -753,6 +786,13 @@ impl Settings {
                 Some(mailbox) => Some(mailbox.props().await?),
                 None => None,
             },
+            #[cfg(feature = "agents")]
+            agent: match current {
+                Some(page) => Conversations::current(context, page)
+                    .await?
+                    .map(|agent| agent.props()),
+                None => None,
+            },
             navigation: match current {
                 Some(page) => {
                     self.navigation(context)
@@ -819,7 +859,7 @@ impl Settings {
     /// location, such as `panel "admin", page "settings", form "settings", field "owner": ...`.
     /// Every page and form is checked, even a duplicate, and each line appears once, in
     /// definition order.
-    async fn problems<User>(
+    async fn problems<User: 'static>(
         &self,
         filesystems: &Filesystems,
         accounts: Option<&Accounts<User>>,
@@ -852,7 +892,7 @@ impl Settings {
             ("logout_action", self.actions.get()),
         ] {
             let Some(actions) = actions else { continue };
-            let tree = tree::resolve(actions, &[], &[], Mode::Static).await?;
+            let tree = tree::resolve(actions, &[], &[], Mode::Static(false)).await?;
             for problem in Page::tree_problems(&tree, None).await? {
                 problems.push(format!("{panel}, {name}(){problem}"));
             }
@@ -864,6 +904,9 @@ impl Settings {
         }
         if accounts.is_some_and(|accounts| !accounts.login && accounts.requires_login) {
             problems.push(format!("{panel}: built-in account pages require login()"));
+        }
+        if let Some(problem) = accounts.and_then(|accounts| accounts.multi_factor.problem()) {
+            problems.push(format!("{panel}: {problem}"));
         }
         #[cfg(feature = "database")]
         if let Some(problem) = accounts.and_then(Accounts::profile_problem) {
@@ -934,7 +977,14 @@ pub(crate) struct CurrentPanel(Arc<Settings>);
 #[cfg(feature = "database")]
 impl CurrentPanel {
     fn slot() -> Option<Arc<OnceLock<Self>>> {
-        LaravelContext::current().and_then(|context| context.request().map(RequestState::local))
+        panel_local()
+    }
+
+    pub(crate) fn restore(panel: Arc<Settings>) -> laravel::Result<()> {
+        Self::slot()
+            .or_abort(403)?
+            .set(Self(panel))
+            .map_err(|_| laravel::abort(403))
     }
 
     pub(crate) fn settings() -> Option<Arc<Settings>> {
@@ -944,6 +994,17 @@ impl CurrentPanel {
     pub(crate) fn id() -> Option<String> {
         Self::slot()?.get().map(|panel| panel.0.id.clone())
     }
+}
+
+// A queued file runs in a fresh application context, not an HTTP request. Keep its
+// verified state local to that unit of work, including when dispatched synchronously.
+#[cfg(feature = "database")]
+pub(crate) fn panel_local<T: Default + Send + Sync + 'static>() -> Option<Arc<T>> {
+    LaravelContext::current().map(|context| {
+        context
+            .request()
+            .map_or_else(|| context.local(), RequestState::local)
+    })
 }
 
 #[cfg(feature = "database")]
@@ -1258,8 +1319,14 @@ impl<User: Clone + Send + Sync + 'static, Tenant: Clone + Send + Sync + 'static>
                     let page = Arc::clone(page);
 
                     route.get(&url, move |request: Request| async move {
+                        #[cfg(feature = "database")]
+                        let (request, download) = Download::prepare(request)?;
                         let url = panel.url_with_query(&page, &request);
                         let context = Context::for_page(request, Arc::clone(&panel), &page).await?;
+                        #[cfg(feature = "database")]
+                        if let Some(download) = download {
+                            return download.serve(&context, &page).await;
+                        }
                         let props = page.props(url, &context).await?;
                         panel
                             .render_page(&context, props, Some(&page), protected)
@@ -1430,35 +1497,11 @@ async fn dispatch(
         .content()
         .filter(|body| body.len() > MAX_METHOD_BODY)
     {
-        let mut size = content.len();
-        if form.is_none() && default_form.is_none() && is_json(request) {
-            let mut target = &input;
-            loop {
-                if let Some(Value::String(baseline)) = target.get("editBaseline") {
-                    size = size.saturating_sub(baseline.len());
-                    if let Some(Value::Object(choices)) = target.get("resolutions") {
-                        for choice in choices.values() {
-                            if let Some(token) = choice["token"].as_str() {
-                                size = size.saturating_sub(token.len());
-                            }
-                        }
-                    }
-                }
-                if !matches!(
-                    target.get("method").and_then(Value::as_str),
-                    Some("surface" | "readSurface" | "applySurface")
-                ) {
-                    break;
-                }
-                let Some(nested) = target
-                    .get("arguments")
-                    .and_then(|arguments| arguments["request"].as_object())
-                else {
-                    break;
-                };
-                target = nested;
-            }
-        }
+        let size = if form.is_none() && default_form.is_none() && is_json(request) {
+            size_without_edit_tokens(content.len(), &input)
+        } else {
+            content.len()
+        };
         if size > MAX_METHOD_BODY {
             return Err(laravel::abort_with(
                 413,
@@ -1494,12 +1537,20 @@ async fn dispatch(
     let input: MethodRequest = request.parse()?;
     input.require()?;
     #[cfg(feature = "database")]
-    if input.component == database_notifications::COMPONENT {
-        // Embedded schemas never expose the recipient's notifications.
-        if !matches!(dispatch, Dispatch::Page) {
-            return Err(laravel::abort(404));
+    match (input.component.as_str(), dispatch) {
+        #[cfg(feature = "agents")]
+        ("filament:agent", Dispatch::Page) => {
+            return Box::pin(Conversations::respond(context, page, input))
+                .await
+                .map(Some);
         }
-        return Mailbox::respond(context, input).await.map(Some);
+        #[cfg(feature = "agents")]
+        ("filament:agent", _) => return Err(laravel::abort(403)),
+        (database_notifications::COMPONENT, Dispatch::Page) => {
+            return Mailbox::respond(context, input).await.map(Some);
+        }
+        (database_notifications::COMPONENT, _) => return Err(laravel::abort(404)),
+        _ => {}
     }
     let mut response = Box::pin(page.call(context, input, dispatch))
         .await?
@@ -1508,6 +1559,34 @@ async fn dispatch(
         response["notifications"] = Value::Array(messages);
     }
     Ok(Some(Json(response).into_response()))
+}
+
+fn size_without_edit_tokens(mut size: usize, mut target: &Map<String, Value>) -> usize {
+    loop {
+        if let Some(Value::String(baseline)) = target.get("editBaseline") {
+            size = size.saturating_sub(baseline.len());
+            if let Some(Value::Object(choices)) = target.get("resolutions") {
+                for choice in choices.values() {
+                    if let Some(token) = choice["token"].as_str() {
+                        size = size.saturating_sub(token.len());
+                    }
+                }
+            }
+        }
+        if !matches!(
+            target.get("method").and_then(Value::as_str),
+            Some("surface" | "readSurface" | "applySurface")
+        ) {
+            return size;
+        }
+        let Some(nested) = target
+            .get("arguments")
+            .and_then(|arguments| arguments["request"].as_object())
+        else {
+            return size;
+        };
+        target = nested;
+    }
 }
 
 /// Laravel's default validation redirect would flash sensitive fields as old input.
@@ -1590,6 +1669,9 @@ struct PanelProps {
     #[cfg(feature = "database")]
     #[serde(skip_serializing_if = "Option::is_none")]
     database_notifications: Option<Value>,
+    #[cfg(feature = "agents")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    agent: Option<Value>,
     navigation: Vec<GroupProps>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     top_navigation: bool,

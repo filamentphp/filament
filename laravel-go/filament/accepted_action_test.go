@@ -45,6 +45,7 @@ func acceptedActions(t *testing.T) acceptedExamples {
 var acceptedActionMigration = db.Migration{Name: "2026_12_21_000002_create_accepted_action_test_tables", Run: func(ctx context.Context) error {
 	if err := schema.Create(ctx, "project_users", func(table *schema.Blueprint) {
 		table.ID()
+		table.BigInteger("organization_id").Default(0)
 		table.Boolean("editor")
 	}); err != nil {
 		return err

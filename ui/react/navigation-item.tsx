@@ -11,17 +11,6 @@ import { withAttributes } from './input-attributes'
 import { Avatar } from './panel-menu'
 import { withTooltip } from './tooltip'
 
-// Inertia replaces the drawer and its trigger on a visit. Leave any destination autofocus alone.
-export function focusPageContent() {
-    requestAnimationFrame(() => {
-        if (document.activeElement === document.body) {
-            document
-                .getElementById('fi-main-content')
-                ?.focus({ preventScroll: true })
-        }
-    })
-}
-
 export function isNavigationItemActive(item: NavigationItem): boolean {
     return item.active || !!item.childItems?.some(isNavigationItemActive)
 }
@@ -77,7 +66,7 @@ function link(
             })}
         />
     ) : (
-        <Link {...props} onSuccess={focusPageContent} />
+        <Link {...props} />
     )
 }
 

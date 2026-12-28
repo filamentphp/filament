@@ -91,11 +91,8 @@ func (e *EntryLabelBase[Self]) EntryDisplayItems(ctx *Context) (DisplayItems, er
 	if ctx.where.entryScope.fromState {
 		return ctx.DisplayItemsFromState(e.name)
 	}
-	if subject, ok := ctx.subjectInstance().(*map[string]any); ok {
-		return NewDisplayItems(entrySubjectState(*subject, join(ctx.where.entryScope.subjectPath, e.name)))
-	}
 
-	return DisplayItems{}, nil
+	return NewDisplayItems(ctx.entryValue(e.name))
 }
 
 // State overrides the schema's source with text, a number, a bool, nil, a
@@ -638,9 +635,7 @@ func (e *EntryBase[Self]) resolveState(ctx *Context) (resolvedEntryState, error)
 		return resolved, errors.New("filament: a local preview needs a matching field in the item template")
 	} else if !scope.fromState {
 		// Select one scalar without copying the whole subject for every entry.
-		if subject, ok := ctx.subjectInstance().(*map[string]any); ok {
-			source.value = entrySubjectState(*subject, join(scope.subjectPath, e.name))
-		}
+		source.value = ctx.entryValue(e.name)
 	}
 	for _, setting := range []entrySetting{source, e.fallback} {
 		state, err := setting.resolveState(ctx)
@@ -843,6 +838,16 @@ func validateEntryPath(path string) {
 			panic("filament: entry paths cannot contain blank segments")
 		}
 	}
+}
+
+func (c *Context) entryValue(name string) any {
+	path := join(c.where.entryScope.subjectPath, name)
+	if subject, ok := c.subjectInstance().(*map[string]any); ok {
+		return entrySubjectState(*subject, path)
+	}
+
+	// Model projections keep nullable columns as native pointers.
+	return displayValue(reflect.ValueOf(entrySubjectState(c.where.displayValues, path)))
 }
 
 func entrySubjectState(current any, name string) any {

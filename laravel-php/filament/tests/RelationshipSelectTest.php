@@ -15,6 +15,7 @@ use Filament\Persistence\Association;
 use Filament\Persistence\ModelPersistence;
 use Filament\Persistence\SaveRejectedException;
 use Filament\Schema;
+use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Section;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -141,6 +142,7 @@ beforeEach(function (): void {
         ->searchable()->preload()->optionsLimit($this->case['limit']);
 });
 
+/** @param list<Component> $fields */
 function registerPostForm(array $fields, ?ModelPersistence $persistence = null): void
 {
     Panel::make('admin')->pages([Page::make('post')->content([
@@ -155,11 +157,13 @@ function optionsPage(string $component, ?string $search = null, int $page = 1): 
     return test()->postJson('/admin/post', ['component' => $component, 'method' => 'optionsPage', 'arguments' => ['search' => $search, 'page' => $page]]);
 }
 
+/** @param array<string, mixed> $state */
 function submitPost(array $state): TestResponse
 {
     return test()->postJson('/admin/post', ['component' => 'form', 'method' => 'submit', 'state' => $state]);
 }
 
+/** @param array<string, mixed> $state */
 function optionForm(?string $value, ?string $name, array $state = []): TestResponse
 {
     $arguments = ['surface' => 'modal', 'key' => $value === null ? 'modal' : "editOption:{$value}"];
@@ -259,11 +263,12 @@ it('rolls back automatic writes that leave the option outside the allowed query'
 it('honors a gate denial even with a custom option creator', function (): void {
     Gate::before(static fn (?object $user, string $ability): ?bool => $ability === 'create' ? false : null);
     registerPostForm([$this->author->createOptionForm([TextInput::make('name')])
-        ->createOptionUsing(static fn () => throw new LogicException('Denied creator ran.'))]);
+        ->createOptionUsing(static fn (): never => throw new LogicException('Denied creator ran.'))]);
 
     optionForm(null, 'Denied')->assertNotFound();
 });
 
+/** @return array<int, ?string> */
 function links(): array
 {
     return DB::table('post_tag')->where('post_id', 1)->orderBy('tag_id')->pluck('role', 'tag_id')->all();
@@ -402,7 +407,7 @@ it('loads all selected labels in one query without exposing denied names', funct
 });
 
 it('rejects relationship settings without a relationship before resolving callbacks', function (): void {
-    $field = Select::make('author_id')->preload(static fn () => throw new LogicException('Unexpected callback'));
+    $field = Select::make('author_id')->preload(static fn (): never => throw new LogicException('Unexpected callback'));
     expect(fn () => $field->validate())->toThrow(LogicException::class, 'require relationship()');
     $field->preload(false)->forceSearchCaseInsensitive(false)->validate();
     $field->relationship('author')->authorizeOptionUsing(static fn (): bool => true);

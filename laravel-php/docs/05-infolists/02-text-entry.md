@@ -122,8 +122,14 @@ You may pass a custom format to any of them:
 use Filament\Infolists\Components\TextEntry;
 
 TextEntry::make('created_at')
-    ->dateTime('M j, Y H:i');
+    ->dateTime('j F Y H:i');
 ```
+
+#### Localizing dates and times
+
+Dates, times, relative text and tooltips use Laravel's locale for the current request. You may set it in middleware with `app()->setLocale('fr')`. Unsupported request locales fall back to English. A Carbon instance with its own locale keeps it.
+
+The locale translates month, weekday and AM/PM names without changing your format or time zone.
 
 #### Date formatting using Carbon macro formats
 

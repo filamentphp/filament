@@ -20,6 +20,34 @@
             "navigation": ["Catalogue"]
         }
     ],
+    "defaults": [
+        {
+            "path": "/staff/projects/11/edit",
+            "notifications": {
+                "403": { "hidden": true },
+                "404": { "title": "Project missing" },
+                "503": { "disabled": true }
+            },
+            "protected": ["project", "notes", "explicit"],
+            "protectedModal": true
+        },
+        {
+            "path": "/staff/projects/11/quiet",
+            "notifications": null,
+            "protected": ["project", "notes", "explicit"],
+            "protectedModal": true
+        },
+        {
+            "path": "/staff/catalogue/11/edit",
+            "notifications": {
+                "403": { "disabled": true },
+                "404": { "title": "Entry missing" },
+                "503": { "disabled": true }
+            },
+            "protected": ["explicit"],
+            "protectedModal": false
+        }
+    ],
     "denied": [
         "/staff/projects",
         "/staff/projects/11/history",

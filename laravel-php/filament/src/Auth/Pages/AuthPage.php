@@ -42,7 +42,8 @@ abstract class AuthPage extends SimplePage
         return $page;
     }
 
-    protected function getCardComponent(Component $body): Center
+    /** @param list<Component> $after */
+    protected function getCardComponent(Component $body, array $after = []): Center
     {
         return Center::make()
             ->maxWidth(Width::Medium)
@@ -53,6 +54,7 @@ abstract class AuthPage extends SimplePage
                         $this->getHeaderComponent(),
                         $body,
                     ]),
+                ...$after,
             ]);
     }
 

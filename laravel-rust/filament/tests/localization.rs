@@ -4,6 +4,7 @@ mod common;
 
 use filament::expression::{state, when};
 use filament::forms::{Form, KeyValue, Radio, Repeater, Select, TextInput};
+use filament::schemas::{Step, Wizard};
 use filament::{Page, Panel, Schema};
 use laravel::http::{Next, Request, Response, middleware};
 use laravel::lang;
@@ -80,6 +81,7 @@ async fn shared_schemas_resolve_default_text_in_each_request_and_keep_explicit_v
         KeyValue::new("metadata"),
         Radio::new("active").boolean().boolean_true_label("Yes"),
         Repeater::new("items").schema([TextInput::new("name")]),
+        Wizard::new([Step::new("Project"), Step::new("Owner")]),
     ))]);
     let app = common::app([Panel::new("admin")
         .middleware(locale)
@@ -115,6 +117,9 @@ async fn shared_schemas_resolve_default_text_in_each_request_and_keep_explicit_v
         arabic["page"]["schema"][0]["schema"][4]["props"]["addActionLabel"],
         "إضافة إلى items"
     );
+    let wizard = &arabic["page"]["schema"][0]["schema"][5]["schema"];
+    assert_eq!(wizard[0]["schema"][0]["props"]["label"], "الخطوة السابقة");
+    assert_eq!(wizard[1]["schema"][0]["props"]["label"], "الخطوة التالية");
     let english = app.get("/admin/settings").header("x-inertia", "true").await;
     english.assert_ok();
     assert_eq!(

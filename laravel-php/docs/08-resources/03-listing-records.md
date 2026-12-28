@@ -51,7 +51,7 @@ Register `ListProjects::route('/')` in `getPages()`. Without `list()`, a tab use
 
 Records and counts respect resource access and tenant restrictions. Opening a row checks that it still belongs to the active tab.
 
-Filament uses the array keys in the URL, so you can link directly to `/admin/projects?tab=active`. Unknown tab keys return a 404 response. Switching tabs returns to the first page and keeps compatible filters and sorting.
+Filament uses the array keys in the URL, so you can link directly to `/admin/projects?tab=active`. Unknown tab keys return a 404 response. Switching tabs returns to the first page and keeps compatible searches, filters and sorting.
 
 ### Customizing a tab's label and icon
 
@@ -77,7 +77,7 @@ Use `extraAttributes()` to add HTML attributes to the tab button.
 
 ### Adding a count badge to a tab
 
-Call `badge()` to count the records in a tab before applying table filters. Filament loads the count separately from the table and displays zero for an empty tab.
+Call `badge()` to count the records in a tab before applying table searches and filters. Filament loads the count separately from the table and displays zero for an empty tab.
 
 ```php
 use Filament\Resources\Pages\ListTab;

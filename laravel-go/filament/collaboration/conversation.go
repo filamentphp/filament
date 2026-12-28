@@ -15,7 +15,6 @@ import (
 
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/internal/audience"
-	"github.com/filamentphp/filament-laravel-go/internal/collaboration"
 	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"github.com/filamentphp/filament-laravel-go/internal/subjects"
 )
@@ -51,7 +50,7 @@ func (c *conversation[U]) page(ctx *filament.Context, cursor, focus *string) (*f
 			if _, known := names[identity]; known {
 				continue
 			}
-			user, err := collaboration.Participant(ctx, identity, c.discussion.authorize)
+			user, err := ctx.CollaborationParticipant(identity, c.authorize)
 			if err != nil {
 				return nil, err
 			}
@@ -117,7 +116,7 @@ func (c *conversation[U]) candidates(ctx *filament.Context, input any) ([]candid
 			continue
 		}
 		seen[identity] = true
-		participant, err := collaboration.Participant(ctx, identity, c.discussion.authorize)
+		participant, err := ctx.CollaborationParticipant(identity, c.authorize)
 		if err != nil {
 			return nil, err
 		}
@@ -199,7 +198,7 @@ func (c *conversation[U]) notify(ctx *filament.Context, id string, mentions []st
 			continue
 		}
 		seen[identity] = true
-		user, err := collaboration.Participant(ctx, identity, c.discussion.authorize)
+		user, err := ctx.CollaborationParticipant(identity, c.authorize)
 		if err != nil {
 			laravel.Report(ctx, err)
 			continue

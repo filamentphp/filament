@@ -100,7 +100,9 @@ test('stored notifications refresh on open and remain independent of popups', as
     await expect(bell).toBeFocused()
     await expect(bell).toHaveAccessibleName('Notifications')
     await bell.press('Space')
-    await dialog.getByRole('button', { name: 'Clear', exact: true }).press('Enter')
+    await dialog
+        .getByRole('button', { name: 'Clear', exact: true })
+        .press('Enter')
     await expect.poll(() => calls.at(-1)).toBe('clearNotifications')
     await page.keyboard.press('Escape')
     await bell.press('Enter')

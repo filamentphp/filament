@@ -2,6 +2,9 @@
 
 return [
     'actions' => [
+        'column_manager' => [
+            'label' => 'الأعمدة',
+        ],
         'filter' => [
             'label' => 'عوامل التصفية',
         ],
@@ -37,6 +40,36 @@ return [
             'unknown' => 'مجهول النتيجة',
         ],
     ],
+    'column_manager' => [
+        'actions' => [
+            'apply' => [
+                'label' => 'تطبيق الأعمدة',
+            ],
+            'move_down' => [
+                'label' => 'تحريك :column لأسفل',
+            ],
+            'move_up' => [
+                'label' => 'تحريك :column لأعلى',
+            ],
+            'reset' => [
+                'label' => 'إعادة تعيين',
+            ],
+        ],
+        'heading' => 'الأعمدة',
+        'position' => 'الموضع :position من :count.',
+        'reordered' => 'تم نقل :column إلى الموضع :position من :count.',
+        'reordered_deferred' => 'تم نقل :column إلى الموضع :position من :count. طبّق الأعمدة لحفظ تغييراتك.',
+    ],
+    'columns' => [
+        'editable' => [
+            'failure' => 'تعذّر تأكيد الحفظ. حدّث الصفحة للتحقق من النتيجة قبل إجراء تغييرات أخرى.',
+            'label' => ':column :record',
+            'saved' => 'تم الحفظ',
+            'saved_for' => 'تم حفظ :label',
+            'saving' => 'جارٍ الحفظ…',
+            'unavailable' => 'تغيّر هذا السجل أو لم يعد متاحًا. حدّث الصفحة للمتابعة.',
+        ],
+    ],
     'default_model_label' => 'سجل',
     'default_plural_model_label' => 'سجلات',
     'empty' => [
@@ -48,6 +81,13 @@ return [
         ],
         'bulk_select_record' => [
             'label' => 'تحديد السجل :key',
+        ],
+        'search' => [
+            'column_label' => 'بحث في :column',
+            'indicator' => 'البحث: :search',
+            'label' => 'بحث',
+            'placeholder' => 'بحث',
+            'remove_label' => 'إزالة البحث: :indicator',
         ],
     ],
     'filters' => [
@@ -65,6 +105,12 @@ return [
         'heading' => 'عوامل التصفية',
         'select' => [
             'placeholder' => 'الكل',
+        ],
+        'trashed' => [
+            'label' => 'السجلات المحذوفة',
+            'only_trashed' => 'السجلات المحذوفة فقط',
+            'with_trashed' => 'مع السجلات المحذوفة',
+            'without_trashed' => 'بدون السجلات المحذوفة',
         ],
     ],
     'load_failed' => 'تعذّر تحميل السجلات. حاول مرة أخرى.',

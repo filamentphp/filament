@@ -8,7 +8,7 @@ A `Table` displays a [resource list](../resources/overview), [records from a que
 
 Use [`record_actions()`](actions) to add actions to each row, such as editing a project in a modal.
 
-When the table or its surrounding layout refreshes, Filament keeps the current position, page size, sort, applied filters and unfinished filter edits. If the current page disappears, Filament loads the last remaining page with counted pagination or the first page with simple or cursor pagination. If the server rejects the table settings, Filament restores the initial settings.
+When the table or its surrounding layout refreshes, Filament keeps the current position, page size, searches, sort, applied filters and unfinished filter edits. If the current page disappears, Filament loads the last remaining page with counted pagination or the first page with simple or cursor pagination. If the server rejects the table settings, Filament restores the initial settings.
 
 Use `table()` on the resource to configure its columns and list defaults. The callback receives a table without columns. This example uses the `Project` model and signed-in `User` from the [resources guide](../resources/overview#defining-a-resource), with an additional `active: bool` field on `Project`:
 
@@ -24,6 +24,7 @@ fn projects() -> Resource<Project, User> {
         .table(|table: Table<User>| table
             .columns((
                 TextColumn::new(Project::name)
+                    .searchable(true)
                     .sortable(true),
                 TextColumn::new(Project::status),
             ))
@@ -38,6 +39,8 @@ fn projects() -> Resource<Project, User> {
 ```
 
 This example lets every caller read all projects. [Restrict the resource](../resources/overview#restricting-records) to the records the caller may see.
+
+Use a [checkbox column](checkbox-column) to let users change a boolean value directly in the table.
 
 ## Displaying a resource table
 
@@ -167,7 +170,7 @@ TextColumn::<User>::new(Project::status)
 
 You may also pass field names such as `["status", "name"]`. To mix names and typed columns or use columns of different types, pass a tuple such as `(Project::status, "budget")`.
 
-Use `sortable_query()` to customize the order. To make it conditional, call `sortable()` with a condition first:
+Use `sortable_query()` to customize the order of records matching the searches and filters. To make it conditional, call `sortable()` with a condition first:
 
 ```rust
 use filament::tables::TextColumn;
@@ -219,6 +222,130 @@ fn cursor_table<A>(table: Table<A>) -> Table<A> {
 <DynamicSetting language="rust" methods="pagination_mode()" expressions="none" />
 
 Pass `PaginationMode::Default` to `pagination_mode()` to count records or use `without_pagination_mode()` to clear the current setting and restore the [inherited mode](../resources/overview#choosing-a-pagination-mode).
+
+## Searching records
+
+Use `searchable(true)` on a column to include it in the table search. Use `searchable_is_individual(true)` to add a search field below its heading and `searchable_is_global(false)` to search that column only from its own field:
+
+```rust
+use filament::tables::{Table, TextColumn};
+
+Table::new()
+    .columns([
+        TextColumn::new("number")
+            .searchable(true)
+            .searchable_is_individual(true),
+        TextColumn::new("city")
+            .searchable(true),
+        TextColumn::new("status")
+            .searchable(true)
+            .searchable_is_individual(true)
+            .searchable_is_global(false),
+    ])
+```
+
+<DynamicSetting language="rust" methods="searchable()" expressions="none" />
+
+Each search must match, along with any filters. Changing a search returns to the first page in the current order. The table keeps searches when it refreshes. Users can remove each search separately in the toolbar.
+
+Configure [API searches](../resources/api#searching-and-sorting-by-attribute) separately. To prevent searches from revealing a hidden value, [deny access to its attribute](../resources/attributes#restricting-access-to-an-attribute) without a record too.
+
+### Searching other database columns
+
+Built-in searches match readable columns on the model. They don't search relationships or aggregates.
+
+Pass a column name, typed model column or list to the column's `searchable()` method to search different values from the one displayed. Pass a list to the table's `searchable()` method to include additional columns without displaying them:
+
+```rust
+use filament::tables::{Table, TextColumn};
+
+Table::new()
+    .columns([
+        TextColumn::new("name")
+            .searchable(["first_name", "last_name"]),
+    ])
+    .searchable(["email"])
+```
+
+Use `searchable(false)` on the table to disable the general search while keeping individual searches. Calling `searchable()` again on a column replaces its search targets, query and individual and global flags.
+
+### Searching for a phrase
+
+Each word must match at least one of the searchable values. Users may quote a phrase, such as `"New York"`. `%` and `_` match literally. Each field accepts up to 1,000 characters. With more than 50 words, Filament matches the entire search as one phrase.
+
+Use `split_search_terms(false)` to always match the whole phrase. Individual searches inherit this setting unless you use `split_individual_search_terms()` on the column:
+
+```rust
+use filament::tables::{Table, TextColumn};
+
+Table::new()
+    .columns([
+        TextColumn::new("name")
+            .searchable(true)
+            .searchable_is_individual(true)
+            .split_individual_search_terms(true),
+    ])
+    .split_search_terms(false)
+```
+
+Use `without_split_individual_search_terms()` to restore the table's setting.
+
+<DynamicSetting language="rust" methods="split_search_terms() split_individual_search_terms()" expressions="none" />
+
+### Customizing the search query
+
+Use `searchable_query()` to match each word differently for one column. On the table, `searchable_query()` adds another way to match each word alongside the searchable fields:
+
+```rust
+use filament::tables::{Table, TextColumn};
+use laravel::db::Builder;
+
+use crate::models::Project;
+
+Table::new()
+    .columns([
+        TextColumn::new(Project::name)
+            .searchable_query(|_, query: Builder<Project>, search| query.filter(Project::name.eq(search))),
+    ])
+    .searchable_query(|_, query: Builder<Project>, search| query.filter(Project::status.eq(search)))
+```
+
+Return the query unchanged to skip that alternative for a word.
+
+To replace the entire general search, use `search_using()`. It receives the unsplit search, leaving individual searches and filters in place:
+
+```rust
+use filament::tables::Table;
+use laravel::db::Builder;
+
+use crate::models::Project;
+
+Table::new()
+    .searchable(true)
+    .search_using(|_, query: Builder<Project>, search| query.filter(Project::name.contains(search)))
+```
+
+Only search values the user may access in your custom query. Use `without_search_using()` to restore the built-in query.
+
+### Customizing the search input
+
+Use `search_placeholder()` to change the general search placeholder. `search_debounce()` changes the delay after typing from 500 milliseconds:
+
+```rust
+use std::time::Duration;
+
+use filament::tables::Table;
+
+Table::new()
+    .search_placeholder("Search orders")
+    .search_debounce(Duration::from_millis(750))
+```
+
+Use a whole number of milliseconds, including zero. Use `without_search_placeholder()` and `without_search_debounce()` to restore `Search` and 500 milliseconds.
+
+Use `search_on_blur(true)` to wait until the user leaves a field instead. Pressing Enter searches immediately.
+
+<DynamicSetting language="rust" methods="search_placeholder() search_debounce() search_on_blur()" expressions="none" />
 
 ## Refreshing live lists
 
@@ -298,6 +425,84 @@ fn projects() -> Table {
 ```
 
 <DynamicSetting language="rust" methods="label() empty_state_heading()" expressions="server" />
+
+## Allowing users to manage columns
+
+### Toggling column visibility
+
+Use `toggleable(true)` to let users show or hide a column from the **Columns** menu. Columns with a blank label don't appear in the menu:
+
+```rust
+use filament::tables::{Table, TextColumn};
+
+Table::new()
+    .columns([
+        TextColumn::new("status")
+            .toggleable(true),
+    ])
+```
+
+Hiding a column doesn't restrict access to its data. If users hide the column they're sorting by, they can still change or clear that sort.
+
+#### Making toggleable columns hidden by default
+
+To hide the column by default, call `toggled_hidden_by_default(true)` after `toggleable(true)`:
+
+```rust
+use filament::tables::{Table, TextColumn};
+
+Table::new()
+    .columns([
+        TextColumn::new("created_at")
+            .toggleable(true)
+            .toggled_hidden_by_default(true),
+    ])
+```
+
+<DynamicSetting language="rust" methods="toggleable() toggled_hidden_by_default()" expressions="server" />
+
+### Reordering columns
+
+Use `reorderable_columns(true)` to let users drag columns or move them with the up and down buttons. Each column needs a label, including columns users can't hide:
+
+```rust
+use filament::tables::Table;
+
+Table::new()
+    .reorderable_columns(true)
+```
+
+<DynamicSetting language="rust" methods="reorderable_columns()" expressions="server" />
+
+### Live column manager
+
+By default, users confirm their changes with **Apply columns**. Use `defer_column_manager(false)` to apply each change immediately:
+
+```rust
+use filament::tables::Table;
+
+Table::new()
+    .reorderable_columns(true)
+    .defer_column_manager(false)
+```
+
+**Reset** always restores the default visibility and order immediately. Use `column_manager(false)` to hide the menu or `auto_column_manager()` to let Filament show it automatically for toggleable or reorderable columns.
+
+<DynamicSetting language="rust" methods="defer_column_manager() column_manager()" expressions="server" />
+
+### Disabling column persistence in the user's session
+
+Filament remembers each user's applied changes for that table in their session. To keep changes only for the current visit, use `persist_columns_in_session(false)`:
+
+```rust
+use filament::tables::Table;
+
+Table::new()
+    .reorderable_columns(true)
+    .persist_columns_in_session(false)
+```
+
+<DynamicSetting language="rust" methods="persist_columns_in_session()" expressions="server" />
 
 ## Customizing the empty state
 
@@ -449,7 +654,7 @@ Use `without_record_url()` on a page's table to disable a link inherited from th
 
 ## Displaying records from a query
 
-With the `database` feature and a Laravel database driver, pass a model builder to `query()` to display records without registering a resource. Restrict the query to records the caller may see. Filament applies the table's filters, sorting and pagination to that selection:
+With the `database` feature and a Laravel database driver, pass a model builder to `query()` to display records without registering a resource. Restrict the query to records the caller may see. Filament applies the table's searches, filters, sorting and pagination to that selection:
 
 ```rust
 use filament::resources::filters::TextFilter;
@@ -528,6 +733,8 @@ Table::new()
 The callback receives `Context` and `filament::tables::ListOptions`. Restrict the records to the current caller on every request and apply `filters`, `sort` and `direction` before paginating.
 
 For example, `.sort("status_then_name")` passes `status_then_name` in `options.sort` when selected. Filament doesn't run sort queries for `records()`.
+
+If you enable search, apply it before paginating too. Use `options.search` and `options.column_searches` for the trimmed inputs, or `options.search_words` and `options.column_search_words` for the terms after splitting. `column_searches` and `column_search_words` use the column names as keys. `search_columns` lists the general search's named targets.
 
 With `paginated([10, 25])`, use `page` and `per_page` to load the requested page. Return `laravel::pagination::Paginator::new(rows, total, options.per_page, options.page)` with the count of all matching records.
 

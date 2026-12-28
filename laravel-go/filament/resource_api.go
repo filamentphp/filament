@@ -1,8 +1,6 @@
 package filament
 
 import (
-	"context"
-	"encoding/csv"
 	"errors"
 	"maps"
 	"net/http"
@@ -11,19 +9,14 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/filamentphp/filament-laravel-go/internal/keys"
 	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"go.laravel.com/auth"
-	"go.laravel.com/db"
-	"go.laravel.com/model"
 	"go.laravel.com/routing"
 	"go.laravel.com/web"
 )
-
-const maxSearchTermLength = 1000
 
 type resourceAPI struct {
 	resource ResourceReader
@@ -33,8 +26,9 @@ type resourceAPI struct {
 }
 
 var (
-	apiSegment = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
-	apiFilter  = regexp.MustCompile(`^filter\[([^\[\]]+)\](?:\[([^\[\]]+)\](\[\])?)?$`)
+	apiSegment      = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+	apiColumnSearch = regexp.MustCompile(`^columnSearches\[([^\[\]]+)\]$`)
+	apiFilter       = regexp.MustCompile(`^filter\[([^\[\]]+)\](?:\[([^\[\]]+)\](\[\])?)?$`)
 )
 
 func (a resourceAPI) check(panel string) []error {
@@ -103,7 +97,7 @@ func (p *Panel) registerAPIRoutes(route *routing.Router, routes *inspectedRoutes
 	protected := func(response web.MiddlewareFunc) *routing.Router {
 		router := route.Middleware(response, web.MiddlewareFunc(p.identifyPanel)).Middleware(p.apiMiddleware...).Middleware(requireUser).Middleware(p.middleware...)
 		if p.auth != nil {
-			router = router.Middleware(p.auth.protect(""))
+			router = router.Middleware(p.auth.protect("api"))
 		}
 		// On a tenant panel, the API follows the tenant route, domain and
 		// middleware that pages do, outside page routing and its signing.
@@ -166,7 +160,6 @@ func (a resourceAPI) list(name string) web.Handler {
 		}
 		selection.List = name
 		read := a.listRead(name)
-		read.searchTerm = selection.searchTerm
 		page, _, err := a.resource.apiReader().paginate(a.panel.withMemo(r, nil), read, selection.ListOptions)
 		if invalid, ok := errors.AsType[InvalidSelection](err); ok {
 			return invalidAPISelection(apiParameter(string(invalid)))
@@ -219,8 +212,7 @@ func (a resourceAPI) object(record Record, fields map[string]bool) (apiObject, e
 
 type apiSelection struct {
 	ListOptions
-	fields     map[string]bool
-	searchTerm *string
+	fields map[string]bool
 }
 
 func (a resourceAPI) selection(query string, list bool) (apiSelection, string) {
@@ -258,10 +250,10 @@ func (a resourceAPI) selection(query string, list bool) (apiSelection, string) {
 		}
 		switch field {
 		case "searchTerm":
-			if strings.ContainsRune(value, 0) || utf8.RuneCountInString(value) > maxSearchTermLength {
+			if !validSearchTerm(value) {
 				return selection, field
 			}
-			selection.searchTerm = &value
+			selection.Search = &value
 		case "sort":
 			selection.Sort = strings.TrimPrefix(value, "-")
 			if !isJSONAPIMember(selection.Sort) {
@@ -286,6 +278,17 @@ func (a resourceAPI) selection(query string, list bool) (apiSelection, string) {
 				selection.PerPage = int(number)
 			}
 		default:
+			if match := apiColumnSearch.FindStringSubmatch(field); match != nil && isJSONAPIMember(match[1]) {
+				if !validSearchTerm(value) {
+					return selection, field
+				}
+				if selection.ColumnSearches == nil {
+					selection.ColumnSearches = map[string]string{}
+				}
+				selection.ColumnSearches[match[1]] = value
+
+				continue
+			}
 			match := apiFilter.FindStringSubmatch(field)
 			if match == nil || !isJSONAPIMember(match[1]) {
 				return selection, field
@@ -330,77 +333,10 @@ func (a resourceAPI) selection(query string, list bool) (apiSelection, string) {
 	return selection, ""
 }
 
-func (s *resolvedList) searchableAttributes(ctx context.Context) ([]string, error) {
-	var names []string
-	for name, field := range s.fields {
-		searchable, err := field.attribute.IsSearchable(ctx)
-		if err != nil {
-			return nil, err
-		}
-		if searchable {
-			names = append(names, name)
-		}
-	}
-	slices.Sort(names)
-
-	return names, nil
-}
-
-func (s *resolvedList) search[T any](ctx context.Context, query *model.Builder[T], term string) (*model.Builder[T], error) {
-	names, err := s.searchableAttributes(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if len(names) == 0 {
-		return nil, InvalidSelection("searchTerm")
-	}
-	postgres := db.From(ctx).Dialect() == db.Postgres
-	for _, word := range searchWords(term) {
-		query = query.WhereGroup(func(group *model.Builder[T]) *model.Builder[T] {
-			// On PostgreSQL only WhereLike casts non-text columns to text.
-			if postgres {
-				pattern := "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(word) + "%"
-				for _, name := range names {
-					group = group.OrWhereLike(name, pattern, false)
-				}
-
-				return group
-			}
-			for _, name := range names {
-				group = group.OrWhereGroup(func(match *model.Builder[T]) *model.Builder[T] {
-					return match.WhereContains(name, word)
-				})
-			}
-
-			return group
-		})
-	}
-
-	return query, nil
-}
-
-func searchWords(term string) []string {
-	space := func(character rune) bool {
-		return unicode.IsSpace(character) || character == '\u3164' || character == '\u1160'
-	}
-	term = strings.TrimFunc(term, space)
-	if term == "" {
-		return nil
-	}
-	// Space-delimited CSV keeps double-quoted phrases together.
-	reader := csv.NewReader(strings.NewReader(strings.Join(strings.FieldsFunc(term, space), " ")))
-	reader.Comma, reader.LazyQuotes = ' ', true
-	words, err := reader.Read()
-	words = slices.DeleteFunc(words, func(word string) bool { return strings.TrimSpace(word) == "" })
-	if err != nil || len(words) > 50 {
-		return []string{term}
-	}
-
-	return words
-}
-
 func apiParameter(field string) string {
 	switch field {
+	case "search":
+		return "searchTerm"
 	case "direction":
 		return "sort"
 	case "page":
@@ -412,6 +348,9 @@ func apiParameter(field string) string {
 	}
 	if name, ok := strings.CutPrefix(field, "filters."); ok {
 		return "filter[" + name + "]"
+	}
+	if name, ok := strings.CutPrefix(field, "columnSearches."); ok {
+		return "columnSearches[" + name + "]"
 	}
 
 	return field

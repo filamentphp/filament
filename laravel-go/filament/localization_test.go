@@ -9,6 +9,7 @@ import (
 
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
 	laravel "go.laravel.com"
 	"go.laravel.com/config"
 	"go.laravel.com/inertia"
@@ -42,6 +43,7 @@ func TestLocalizationResolvesSharedSchemasAndBrowserMessagesForEachHTTPRequest(t
 		forms.NewSelect("enabled").Boolean(),
 		forms.NewSelect("custom").Boolean().BooleanTrueLabel("Yes").BooleanFalseLabel(""),
 		forms.NewTextInput("saved").Label("Dashboard"),
+		schemas.NewWizard([]*schemas.Step{schemas.NewStep("الطلب"), schemas.NewStep("التوصيل")}).Label("الشراء"),
 	))).Name("settings")
 	client := laraveltest.New(t, laravel.Options{
 		Packages:   []laravel.Package{filament.NewPanel("admin").Middleware(locale).Pages(filament.NewPage("dashboard").Content(schema)).EmbeddableSchemas(schema)},
@@ -60,11 +62,16 @@ func TestLocalizationResolvesSharedSchemasAndBrowserMessagesForEachHTTPRequest(t
 				AssertProp("page.schema.0.schema.2.props.label", "Dashboard").
 				AssertProp("page.schema.0.props.state.saved", "Dashboard")
 			trueLabel, falseLabel := "Yes", "No"
+			previous, next := "Previous", "Next"
 			if test.Locale == "ar" {
 				trueLabel, falseLabel = "نعم", "لا"
+				previous, next = "الخطوة السابقة", "الخطوة التالية"
 			}
 			response.AssertProp("page.schema.0.schema.0.props.options.0.label", trueLabel).
-				AssertProp("page.schema.0.schema.0.props.options.1.label", falseLabel)
+				AssertProp("page.schema.0.schema.0.props.options.1.label", falseLabel).
+				AssertProp("page.schema.0.schema.3.key", "form.الشراء::wizard").
+				AssertProp("page.schema.0.schema.3.schema.0.schema.0.props.label", previous).
+				AssertProp("page.schema.0.schema.3.schema.1.schema.0.props.label", next)
 			translations := response.Prop[map[string]string]("localization.translations")
 			if len(test.Translations) == 0 && len(translations) != 0 {
 				t.Fatal("the response duplicated the browser's English defaults")

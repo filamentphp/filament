@@ -87,6 +87,7 @@ func validationProblems(err error) []string {
 type Method struct {
 	call              func(ctx *Context, arguments map[string]any) (any, error)
 	writes            bool
+	settlesUpdates    bool
 	isolated          bool
 	persistsForm      bool
 	repeaterOperation string
@@ -143,6 +144,15 @@ func decodeMethodArguments[Arguments any](ctx *Context, input map[string]any) (A
 	}
 
 	return arguments, nil
+}
+
+// SettleUpdates runs pending ancestor hooks and resolves the draft again before
+// a writing method runs. Use it with [Context.ValidateSchema] to validate the
+// resulting values. By default the ancestor hooks run after the method.
+func (m Method) SettleUpdates(settle bool) Method {
+	m.settlesUpdates = settle
+
+	return m
 }
 
 // afterStateUpdated is the name of a form's method that the browser calls to

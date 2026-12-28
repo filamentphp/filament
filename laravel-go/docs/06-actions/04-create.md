@@ -37,7 +37,11 @@ func Projects() (*filament.Resource[models.Project], error) {
 }
 ```
 
-To use different fields for this action, pass a fixed schema to `Schema()` on the action. You may put dynamic fields inside a section. To prefill the form, use `FillForm(map[string]any{"name": "New project"})` on the definition.
+To use different fields for this action, pass a fixed schema to `Schema()` on the action. You may put dynamic fields inside a section.
+
+Use `Steps()` instead of `Schema()` to [split the form into steps](../schemas/wizards#using-a-wizard-to-create-a-record).
+
+Use `FillForm(map[string]any{"name": "New project"})` on the definition to prefill the form before wizard callbacks run. The browser applies [expressions that read the opening form](modals#initializing-from-the-current-owner-draft) only when the modal opens.
 
 Filament checks resource access and the resource's `AuthorizeCreateUsing()` callback when opening the modal and again on submit. Without a callback, signed-in users with resource access can create records.
 

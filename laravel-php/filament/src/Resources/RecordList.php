@@ -42,6 +42,16 @@ class RecordList
     protected array | Closure | null $filters = null;
 
     /** @var list<string> | null */
+    protected ?array $searchable = null;
+
+    /** @var list<string> | null */
+    protected ?array $individuallySearchable = null;
+
+    protected bool | Closure | null $shouldSplitSearchTerms = null;
+
+    protected ?Closure $searchUsing = null;
+
+    /** @var list<string> | null */
     protected ?array $sorts = null;
 
     /** @var array<string, Closure | null> */
@@ -133,6 +143,87 @@ class RecordList
     public function getSortQueries(): array
     {
         return $this->sortQueries + ($this->defaults?->getSortQueries() ?? []);
+    }
+
+    /** @param list<string> | null $attributes */
+    public function searchable(?array $attributes): static
+    {
+        $this->searchable = $attributes;
+
+        return $this;
+    }
+
+    /** @return list<string> | null */
+    public function getSearchableAttributes(): ?array
+    {
+        return $this->searchable ?? $this->defaults?->getSearchableAttributes();
+    }
+
+    /** @param list<string> | null $attributes */
+    public function individuallySearchable(?array $attributes): static
+    {
+        $this->individuallySearchable = $attributes;
+
+        return $this;
+    }
+
+    /** @return list<string> */
+    public function getIndividuallySearchableAttributes(): array
+    {
+        return $this->individuallySearchable ?? $this->defaults?->getIndividuallySearchableAttributes() ?? [];
+    }
+
+    public function splitSearchTerms(bool | Closure $condition = true): static
+    {
+        $this->shouldSplitSearchTerms = $condition;
+
+        return $this;
+    }
+
+    public function shouldSplitSearchTerms(): bool
+    {
+        return $this->shouldSplitSearchTerms instanceof Closure
+            ? $this->evaluate($this->shouldSplitSearchTerms) === true
+            : ($this->shouldSplitSearchTerms ?? $this->defaults?->shouldSplitSearchTerms() ?? true);
+    }
+
+    public function searchUsing(?Closure $searchUsing): static
+    {
+        $this->searchUsing = $searchUsing;
+
+        return $this;
+    }
+
+    protected function getSearchUsing(): ?Closure
+    {
+        return $this->searchUsing ?? $this->defaults?->getSearchUsing();
+    }
+
+    /** @param array<string, Attribute> $attributes */
+    private function resolveSearch(array $attributes): ListSearch
+    {
+        $available = array_filter($attributes, static fn (Attribute $attribute): bool => ! str_contains($attribute->getName(), '.'));
+        $source = $this->isNarrowed ? $this->defaults : $this;
+        $names = $source?->getSearchableAttributes();
+        $individual = $this->getIndividuallySearchableAttributes();
+        $using = $this->getSearchUsing();
+
+        $global = $names === null
+            ? array_keys(array_filter($available, static fn (Attribute $attribute): bool => $attribute->isSearchable()))
+            : array_intersect($names, array_keys($available));
+
+        if ($this->isNarrowed && $source !== null) {
+            $global = array_intersect($global, $this->searchable ?? $global);
+            $individual = array_intersect($individual, $source->getIndividuallySearchableAttributes());
+        }
+
+        $targets = [];
+
+        foreach (array_intersect($individual, array_keys($available)) as $name) {
+            $targets[$name] = [$name];
+        }
+
+        return new ListSearch(array_values($global), $targets, $global !== [], $this->shouldSplitSearchTerms(), using: $using === null ? null : fn (Builder $query, string $search) => $this->evaluate($using, ['query' => $query, 'search' => $search]));
     }
 
     /** @param list<string> | null $sorts */
@@ -473,16 +564,38 @@ class RecordList
     }
 
     /**
-     * @param  array<string, Attribute>  $attributes
+     * Resolve independent filters before the model scopes determine which attributes are visible.
+     *
      * @param  array<string, mixed>  $filters
+     *
+     * @internal
+     */
+    public function prepareFilters(array $filters, ?Context $tableContext = null, bool $useDefaults = false): ListFilters
+    {
+        [$definitions, $comparisons] = $this->selectionFilters();
+        $prepared = new ListFilters($definitions, $comparisons, $filters, $tableContext, $useDefaults);
+
+        foreach ($definitions as $filter) {
+            if ($filter instanceof Filter) {
+                $prepared->resolve($filter);
+            }
+        }
+
+        return $prepared;
+    }
+
+    /**
+     * @param  array<string, Attribute>  $attributes
+     * @param  array<string, mixed> | ListFilters  $filters
      * @param  list<string> | null  $only
      * @param  array<string, true>  $declared
+     * @param  array<string, string>  $columnSearches
      *
      * @internal
      */
     public function select(
         array $attributes,
-        array $filters,
+        array | ListFilters $filters,
         ?string $sort,
         string $direction,
         int $page,
@@ -495,6 +608,8 @@ class RecordList
         ?Model $model = null,
         bool $fromApi = false,
         array $declared = [],
+        ?string $search = null,
+        array $columnSearches = [],
     ): ListSelection {
         $options = $this->validatePageOptions($this->getPaginationPageOptions());
         $perPage = $this->resolvePageSize($options, $perPage);
@@ -591,9 +706,11 @@ class RecordList
         }
 
         $available = [];
-        [$definitions, $comparisons] = $this->selectionFilters();
+        $prepared = $filters instanceof ListFilters ? $filters : $this->prepareFilters($filters, $tableContext, $useDefaults);
+        $filters = $prepared->input;
+        $comparisons = $prepared->comparisons;
 
-        foreach ($definitions as $filter) {
+        foreach ($prepared->definitions as $filter) {
             if ($filter instanceof QueryBuilder) {
                 $filter = $filter->forAttributes($attributes, $model);
 
@@ -623,33 +740,18 @@ class RecordList
             }
         }
 
-        $forms = [];
-        $schemas = [];
-
-        foreach ($available as $name => $filter) {
-            if (! ($filter instanceof Filter) || $tableContext === null) {
-                continue;
-            }
-
-            if ($filter->hasForm()) {
-                $form = $forms[$name] = $filter->getForm();
-                $rendered = $form->render($tableContext->forSurface(), 'filters.' . $name);
-                $schemas[$name] = $rendered['schema'];
-                $defaults = array_filter((array) $rendered['props']['state'], static fn ($value) => filled($value) && $value !== false);
-
-                if ($useDefaults && $defaults !== []) {
-                    $filters[$name] = $defaults;
-                }
-            } elseif ($useDefaults && $filter->getDefaultState()) {
-                $filters[$name] = true;
-            }
-        }
-
         $values = [];
-        $drafts = [];
 
         foreach ($filters as $name => $input) {
             $filter = $available[$name] ?? null;
+
+            if ($filter instanceof Filter) {
+                if (isset($prepared->values[$name])) {
+                    $values[$name] = $prepared->values[$name];
+                }
+
+                continue;
+            }
 
             try {
                 if ($filter instanceof QueryBuilder) {
@@ -667,26 +769,12 @@ class RecordList
                         $filters[$name] = $wire;
                     }
                 } else {
-                    $value = $filter instanceof Filter ? $filter->resolveValue($input, $forms[$name] ?? null) : $filter?->resolveValue($input);
+                    $value = $filter?->resolveValue($input);
                 }
             } catch (ValidationException $exception) {
-                if ($useDefaults) {
-                    $drafts[$name] = $input;
+                $prepared->validationFailed($name, $input, $exception);
 
-                    continue;
-                }
-
-                if ($tableContext === null) {
-                    throw new InvalidSelection('filters.' . $name);
-                }
-
-                $messages = [];
-
-                foreach ($exception->errors() as $field => $errors) {
-                    $messages["arguments.filters.{$name}.{$field}"] = $errors;
-                }
-
-                throw ValidationException::withMessages($messages);
+                continue;
             }
 
             if (($value !== null) && isset($comparisons[$name])) {
@@ -697,18 +785,18 @@ class RecordList
                 throw new InvalidSelection('filters.' . $name);
             }
 
-            if ($filter instanceof Filter && ($value === false || (is_array($value) && ! array_any($value, static fn (mixed $field): bool => filled($field) && ($field !== false))))) {
-                continue;
-            }
-
             $values[$name] = $value;
         }
 
-        $selection = new ListSelection($attributes, $available, $values, $sorts, $sort, $direction, $options, $perPage, $comparisons, array_intersect_key($filters, $values), $schemas, $drafts, $mode);
+        $selection = new ListSelection($attributes, $available, $values, $sorts, $sort, $direction, $options, $perPage, $comparisons, array_intersect_key($filters, $values), $prepared->schemas, $prepared->drafts, $mode);
 
         if (($query = $queries[$sort] ?? null) !== null) {
             $column = $columns[$sort] ?? null;
             $selection->sortQuery = is_array($query) ? $query : fn (Builder $builder) => $this->evaluate($query, ['query' => $builder, 'direction' => $direction, 'column' => $column, 'table' => $table]);
+        }
+
+        if (($search !== null) || $columnSearches || ($describe && $fromApi)) {
+            $selection->search = $this->resolveSearch($attributes)->resolve($search, $columnSearches, $fromApi ? 'searchTerm' : 'search');
         }
 
         return $selection;

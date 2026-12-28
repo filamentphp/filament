@@ -68,8 +68,9 @@ class RecoveryApprovals extends Approvals
     public function round(Model $record, string $id, bool $lock): stdClass
     {
         $approval = $this->action->getApproval() ?? abort(404);
-        $row = $approval->rounds()->get($id, $lock);
-        abort_unless($row->target === ApprovalRounds::target($record) && $this->isVisible($approval, $row, $record), 404);
+        $rounds = $approval->rounds();
+        $row = $rounds->get($id, $lock);
+        abort_unless($rounds->matchesTarget($row, $record) && $this->isVisible($approval, $row, $record), 404);
         abort_if($row->superseded_at !== null || $row->outcome !== null, 409);
 
         return $row;

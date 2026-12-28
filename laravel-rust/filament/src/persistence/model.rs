@@ -15,6 +15,8 @@ use serde_json::{Map, Value};
 
 use super::PersistentForm;
 use super::edit::{EditSnapshot, StructureConflict, item, singular_path};
+#[cfg(feature = "agents")]
+use crate::collaboration::audience::record_target;
 use crate::context::PersistenceMode;
 use crate::forms::{
     Association, CallbackFuture, FormState, ItemPermissions, RESOLVE_LIMIT, get_path, join,
@@ -25,6 +27,7 @@ use crate::infolists::EntryScope;
 use crate::models::TenantOwnership;
 use crate::props::Prop;
 use crate::schemas::{Component, Inner};
+use crate::subject::Instance;
 use crate::tree::{self, Children, Mode, Tree};
 use crate::{Context, Schema, Subject};
 
@@ -1153,6 +1156,8 @@ impl<M: Model> ModelPersistence<M> {
         PersistentForm {
             subject: Subject::of::<M>(),
             model: TypeId::of::<M>(),
+            #[cfg(feature = "agents")]
+            record_target: record_target::<M>,
             connection: M::META.connection,
             lock: Arc::new(move |context| {
                 let mapping = Arc::clone(&lock);
@@ -2724,6 +2729,7 @@ type LoadItems =
 pub(crate) struct RelationshipSubject {
     factory: Box<dyn Any + Send + Sync>,
     load_items: Box<LoadItems>,
+    pub(crate) view_items: Box<dyn Fn(Context) -> CallbackFuture<Vec<Instance>> + Send + Sync>,
     pub(crate) subject: Subject,
     /// The relationship's name, such as `metadata`, which a singular relationship's layout
     /// nests its state under unless it sets its own `state_path()`.
@@ -2743,6 +2749,8 @@ impl RelationshipSubject {
             .authorize
             .get_or_insert_with(|| Arc::new(|_, _| Box::pin(async { Ok(()) })));
         let reading = Arc::new(persistence.clone());
+        let name = relationship_name(relation.__relation().name());
+        let view_items = Self::view_loader(Arc::clone(&reading), relation, name, collection);
         let subject = Subject::of::<N>().optional_resolve_using(move |context: Context| {
             let reading = Arc::clone(&reading);
             async move {
@@ -2811,9 +2819,9 @@ impl RelationshipSubject {
                 .expect("one relationship")
         });
         let load = Arc::clone(&factory);
-        let name = relationship_name(relation.__relation().name());
         Self {
             factory: Box::new(factory),
+            view_items,
             load_items: Box::new(move |context, path, schema| {
                 let related = load(path, schema, Vec::new(), None, "");
                 Box::pin(async move {
@@ -2834,6 +2842,52 @@ impl RelationshipSubject {
             subject,
             name,
         }
+    }
+
+    // Use the same scoped, ordered query as persistence, without sending record selectors.
+    fn view_loader<M: Model, N: Model>(
+        reading: Arc<ModelPersistence<N>>,
+        relation: impl Fn(&M) -> Builder<N> + Copy + Send + Sync + 'static,
+        name: &'static str,
+        collection: bool,
+    ) -> Box<dyn Fn(Context) -> CallbackFuture<Vec<Instance>> + Send + Sync> {
+        Box::new(move |context| {
+            let reading = Arc::clone(&reading);
+            Box::pin(async move {
+                let Some(parent) = context.subject::<M>()? else {
+                    return Ok(Vec::new());
+                };
+                let native = relation.__relation();
+                if !collection
+                    || native.holds_one()
+                    || native.parent_setter().is_some()
+                    || native.join_table().is_some()
+                    || M::META.connection != N::META.connection
+                {
+                    return Err(laravel::Error::msg(
+                        "a repeater requires an owned collection relationship on the parent connection",
+                    ));
+                }
+                let records = reading
+                    .loaded(&context, &*parent, relation, name, true)
+                    .await?;
+                let authorize = reading
+                    .authorize
+                    .as_ref()
+                    .expect("child read authorization");
+                let mut items = Vec::with_capacity(records.len());
+                for record in records {
+                    let record: Instance = Arc::new(record);
+                    authorize(
+                        context.for_instance(TypeId::of::<N>(), Some(Arc::clone(&record))),
+                        Operation::Read,
+                    )
+                    .await?;
+                    items.push(record);
+                }
+                Ok(items)
+            })
+        })
     }
 
     /// Loads just the missing collection from the owner already resolved for this item.
@@ -2926,17 +2980,21 @@ async fn authorize_record<M: Model>(
     Ok(ownership)
 }
 
-fn check_record_connection<M: Model>(record: &M) -> laravel::Result<()> {
-    if let Some(connection) = record.__connection().name() {
-        let matches = match M::META.connection {
+pub(crate) fn uses_model_connection<M: Model>(record: &M) -> bool {
+    record
+        .__connection()
+        .name()
+        .is_none_or(|connection| match M::META.connection {
             Some(expected) => connection == expected,
             None => connection == db::manager().default_connection_name(),
-        };
-        if !matches {
-            return Err(laravel::Error::msg(
-                "a persisted record must use its model's configured database connection",
-            ));
-        }
+        })
+}
+
+fn check_record_connection<M: Model>(record: &M) -> laravel::Result<()> {
+    if !uses_model_connection(record) {
+        return Err(laravel::Error::msg(
+            "a persisted record must use its model's configured database connection",
+        ));
     }
     Ok(())
 }

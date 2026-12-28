@@ -1,0 +1,41 @@
+{
+    "orders": [
+        { "id": 1, "number": "B-03", "status": "sent", "notes": "hidden" },
+        { "id": 2, "number": "C-02", "status": "draft", "notes": "draft" },
+        { "id": 3, "number": "D-04", "status": "sent", "notes": "denied" },
+        { "id": 4, "number": "A-01", "status": "sent", "notes": "=1+1" }
+    ],
+    "table": {
+        "component": "orders",
+        "filters": { "status": "sent" },
+        "sort": "number",
+        "direction": "asc",
+        "page": 2,
+        "perPage": 1
+    },
+    "state": {
+        "format": "csv",
+        "columnMap.number.isEnabled": true,
+        "columnMap.number.label": "Order",
+        "columnMap.status.isEnabled": true,
+        "columnMap.status.label": "Status",
+        "columnMap.notes.isEnabled": true,
+        "columnMap.notes.label": "@Notes",
+        "columnMap.items_count.isEnabled": true,
+        "columnMap.items_count.label": "Items",
+        "columnMap.reference.isEnabled": true,
+        "columnMap.reference.label": "Order",
+        "columnMap.id.isEnabled": false,
+        "columnMap.id.label": "ID"
+    },
+    "csv": [
+        ["Order", "Status", "'@Notes", "Items", "Order"],
+        ["a-01", "Shipped", "'=1+1", "2", "#4"],
+        ["b-03", "Shipped", "", "0", "#1"]
+    ],
+    "xlsx": [
+        ["Order", "Status", "@Notes", "Items", "Order"],
+        ["a-01", "Shipped", "=1+1", "2", "#4"],
+        ["b-03", "Shipped", "", "0", "#1"]
+    ]
+}

@@ -67,6 +67,8 @@ forms.NewForm("post").
 	})
 ```
 
+You may [share a participant check](10-discussions.md#sharing-a-participant-check) with record discussions by calling `AuthorizeParticipantUsing()` on the resource.
+
 Filament shows focus beside a visible field with the same path on the same page, form and record. Fields inside modals or repeater items and fields revealed only by unsaved changes don't share focus.
 
 Use `PresenceForPage()` for focus on forms without a subject. For forms with a subject, only `PresenceForRecord()` shares focus, so a change of record can't move a focus indicator to the wrong record.

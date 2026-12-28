@@ -404,6 +404,17 @@ impl Field for TextInput {
         Box::pin(async move { Ok(self.input_type.resolve(context).await? != InputType::Password) })
     }
 
+    #[cfg(feature = "agents")]
+    fn agent_draft<'a>(&'a self, context: &'a Context) -> BoxFuture<'a, Option<bool>> {
+        Box::pin(async move {
+            let input_type = self.input_type.resolve(context).await?;
+            if input_type == InputType::Password || self.read_only.resolve(context).await? {
+                return Ok(None);
+            }
+            Ok(Some(!input_type.is_number()))
+        })
+    }
+
     fn supports_local_items(&self) -> bool {
         self.input_type.is_local()
             && self.placeholder.is_local()

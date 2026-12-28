@@ -1,11 +1,11 @@
 use std::sync::Arc;
 
 use filament::actions::{Action, ActionFailed, CreateAction};
-use filament::expression::state;
-use filament::forms::{Form, TextInput};
+use filament::expression::{state, value};
+use filament::forms::{Form, Repeater, TextInput};
 use filament::notifications::Notification;
 use filament::resources::Resource;
-use filament::schemas::{Method, Modal};
+use filament::schemas::{Method, Modal, Step};
 use filament::{Context, Page, Panel};
 use laravel::model::CreateBuilder;
 use laravel::rate_limit::Limit;
@@ -41,6 +41,20 @@ fn app(resource: Resource<Project, User>, create: &CreateAction<Project>) -> App
         Page::new("projects").content([button]),
         Page::new("new").content([form]),
     ]))
+}
+
+async fn prepare(app: &Application) -> Value {
+    app.post(LIST)
+        .acting_as(&editor())
+        .json(common::call(
+            "create",
+            "prepareSurface",
+            json!({"surface":"modal"}),
+            json!({}),
+        ))
+        .await
+        .assert_ok()
+        .json()
 }
 
 fn submit(name: &str, another: bool) -> Value {
@@ -476,6 +490,149 @@ async fn a_slide_over_can_override_the_schema_and_use_the_default_insert() {
         assert!(project.active);
     })
     .await;
+}
+
+#[laravel::test]
+async fn a_wizard_prefills_existing_repeater_fields_without_replacing_sibling_rows() {
+    let create = CreateAction::new()
+        .steps([
+            Step::new("Team").schema([Repeater::new("members")
+                .default_items(2)
+                .schema([TextInput::new("name").default("Guest")])]),
+            Step::new("Review"),
+        ])
+        .start_on_step(|context: Context| async move {
+            Ok(if context.get("members.0.name") == "Atlas" {
+                2
+            } else {
+                1
+            })
+        })
+        .fill_form([
+            ("members.0.name", value("Atlas")),
+            ("members.1.name", state("manager")),
+        ]);
+    let app = app(projects(), &create);
+    let content = prepare(&app).await;
+    let page = app
+        .get(PAGE)
+        .acting_as(&editor())
+        .await
+        .assert_ok()
+        .assert_inertia();
+    for form in [
+        &content["result"]["schema"][0],
+        page.prop("page.schema.0").unwrap(),
+    ] {
+        assert_eq!(form["props"]["state"]["members"], json!(["0", "1"]));
+        assert_eq!(form["props"]["state"]["members.0.name"], "Atlas");
+        assert_eq!(form["props"]["state"]["members.1.name"], "Guest");
+        assert_eq!(form["schema"][0]["props"]["startStep"], 2);
+    }
+    assert_eq!(
+        content["result"]["fill"]["form"]["members.1.name"],
+        json!({"state":"manager"})
+    );
+}
+
+#[laravel::test]
+async fn a_registered_wizard_shares_its_draft_settings_and_create_policy_across_placements() {
+    let create = CreateAction::new()
+        .start_on_step(|context: Context| async move {
+            Ok(if context.get("name") == "Atlas" { 2 } else { 1 })
+        })
+        .skippable_steps(state("name").is("Atlas"))
+        .steps(|context: Context| async move {
+            Ok([
+                Step::new("Project")
+                    .key("project")
+                    .description(context.get_string("name").unwrap_or_default())
+                    .schema([TextInput::new(Project::name).required(true)]),
+                Step::new("Status")
+                    .key("status")
+                    .schema([TextInput::new(Project::status).required(true)]),
+            ])
+        })
+        .fill_form(|_: Context| async { Ok(json!({"name":"Atlas"})) })
+        .modify_wizard_using(|wizard| wizard.hidden_header(true))
+        .using(insert);
+    let app = app(
+        projects().authorize_create_using(|user: &User| user.editor),
+        &create,
+    );
+    let user = editor();
+    let page = app
+        .get(PAGE)
+        .acting_as(&user)
+        .await
+        .assert_ok()
+        .assert_inertia();
+    let content = prepare(&app).await;
+    let page_schema = page.prop("page.schema.0.schema").unwrap();
+    let dialog_schema = &content["result"]["schema"];
+    for schema in [page_schema, dialog_schema] {
+        assert!(schema.to_string().contains("createAnother"));
+    }
+    for wizard in [&page_schema[0], &dialog_schema[0]["schema"][0]] {
+        assert_eq!(wizard["type"], "wizard", "{wizard}");
+        assert_eq!(wizard["schema"][2]["props"]["description"], "Atlas");
+        assert_eq!(
+            wizard["props"],
+            json!({"startStep":2, "skippable":true, "hiddenHeader":true, "contained":false, "usesFormActions":true})
+        );
+    }
+    let next = common::call(
+        "create.wizard.nextAction.next",
+        "action",
+        json!({"currentStepKey":"create.wizard.project", "currentStepIndex":0}),
+        json!({"name":"Page"}),
+    );
+    app.post(PAGE)
+        .acting_as(&user)
+        .json(next)
+        .await
+        .assert_ok()
+        .assert_json_path("validatedPaths", json!(["name"]))
+        .assert_json_path("result", true);
+    app.post(PAGE)
+        .acting_as(&user)
+        .json(common::submit_to("create", json!({"name":"Atlas"})))
+        .await
+        .assert_ok()
+        .assert_json_path("errors.status", "The status field is required.");
+    app.post(LIST)
+        .acting_as(&user)
+        .json(submit("", false))
+        .await
+        .assert_ok()
+        .assert_json_path("result.errors.name", "The name field is required.");
+    app.scope(async || assert_eq!(Project::query().count().await.unwrap(), 0))
+        .await;
+
+    let page_submit = common::submit_to("create", json!({"name":"Page", "status":"draft"}));
+    app.post(PAGE)
+        .acting_as(&user)
+        .json(&page_submit)
+        .await
+        .assert_ok();
+    app.post(LIST)
+        .acting_as(&user)
+        .json(submit("Dialog", false))
+        .await
+        .assert_ok();
+    let denied = member(2, 7);
+    app.post(PAGE)
+        .acting_as(&denied)
+        .json(page_submit)
+        .await
+        .assert_status(404);
+    app.post(LIST)
+        .acting_as(&denied)
+        .json(submit("Denied", false))
+        .await
+        .assert_status(404);
+    app.scope(async || assert_eq!(Project::query().count().await.unwrap(), 2))
+        .await;
 }
 
 #[laravel::test]

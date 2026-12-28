@@ -55,7 +55,9 @@ class ResourceController
                 'perPage' => 'page[size]',
                 'searchTerm' => 'searchTerm',
                 'sort', 'direction' => 'sort',
-                default => 'filter[' . substr($exception->field, strlen('filters.')) . ']',
+                default => str_starts_with($exception->field, 'columnSearches.')
+                    ? 'columnSearches[' . substr($exception->field, strlen('columnSearches.')) . ']'
+                    : 'filter[' . substr($exception->field, strlen('filters.')) . ']',
             });
         }
     }
@@ -109,7 +111,7 @@ class ResourceController
         ];
     }
 
-    /** @return array{array<string, true> | null, array{filters: array<string, string | array<string, string | list<string>>>, sort?: string, direction?: string, page?: int, perPage?: int, searchTerm?: string, cursor?: string}} */
+    /** @return array{array<string, true> | null, array{filters: array<string, string | array<string, string | list<string>>>, sort?: string, direction?: string, page?: int, perPage?: int, searchTerm?: string, cursor?: string, columnSearches?: array<string, string>}} */
     private function selection(string $query, string $slug, bool $lookup): array
     {
         // PHP's parsed query has already collapsed duplicates and normalized parameter names.
@@ -197,6 +199,8 @@ class ResourceController
                 $options[$field === 'page[number]' ? 'page' : 'perPage'] = $number;
             } elseif ($field === 'searchTerm') {
                 $options['searchTerm'] = $value;
+            } elseif (preg_match('/\AcolumnSearches\[([^\]]+)\]\z/', $field, $matches) && JsonApi::isMember($matches[1])) {
+                $options['columnSearches'][$matches[1]] = $value;
             } elseif ($field === 'sort') {
                 $descending = str_starts_with($value, '-');
                 $sort = $descending ? substr($value, 1) : $value;

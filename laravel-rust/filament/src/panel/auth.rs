@@ -2,6 +2,7 @@
 
 #[cfg(feature = "database")]
 mod email_change;
+pub(super) mod multi_factor;
 pub(super) mod pages;
 mod verification;
 
@@ -22,6 +23,11 @@ use sha2::{Digest, Sha256};
 
 #[cfg(feature = "database")]
 pub use self::email_change::{EmailChangeVerified, NoticeOfEmailChangeRequest, VerifyEmailChange};
+#[cfg(feature = "database")]
+pub use self::multi_factor::multi_factor_authentication_section;
+pub use self::multi_factor::{
+    AppAuthentication, EmailAuthentication, EmailCodeProvider, MultiFactorProviders,
+};
 use self::pages::{AccountRequest, Pages};
 pub use self::pages::{
     AuthPage, LoginFields, RegistrationFields, RequestPasswordResetFields, ResetPasswordFields,
@@ -171,6 +177,7 @@ pub(super) struct Accounts<User> {
     #[cfg(feature = "database")]
     pub(super) protect_api: fn(&mut MiddlewareGroup, Arc<Settings>, Arc<Self>),
     pub(super) verification: Option<Verification<User>>,
+    pub(super) multi_factor: Box<multi_factor::Configuration<User>>,
     pub(super) revealable_passwords: Prop<bool>,
     logout_action: Arc<dyn Fn(Action) -> Action + Send + Sync>,
     pub(super) requires_verification: Arc<dyn PanelAccess<User>>,
@@ -199,9 +206,14 @@ impl<User> Accounts<User> {
             routes: routes::<User>,
             #[cfg(feature = "database")]
             protect_api: |middleware, panel, accounts| {
-                middleware.append(PanelAuth { panel, accounts });
+                middleware.append(PanelAuth {
+                    panel,
+                    accounts,
+                    api: true,
+                });
             },
             verification: None,
+            multi_factor: Box::default(),
             requires_verification: Arc::new(false),
             #[cfg(feature = "database")]
             find_user: |id| Box::pin(super::inspection::find_user::<User>(id)),
@@ -259,7 +271,7 @@ impl<User> Accounts<User> {
             .is_some_and(|access| access.allows(user))
     }
 
-    fn authorize(&self, user: &User) -> laravel::Result<()>
+    pub(super) fn authorize(&self, user: &User) -> laravel::Result<()>
     where
         User: 'static,
     {
@@ -276,7 +288,7 @@ impl<User> Accounts<User> {
             .is_some_and(|verification| !(verification.verified)(user))
     }
 
-    fn needs_verification(&self, user: &User) -> bool
+    pub(super) fn needs_verification(&self, user: &User) -> bool
     where
         User: 'static,
     {
@@ -299,6 +311,7 @@ impl<User> fmt::Debug for Accounts<User> {
 struct PanelAuth<User> {
     panel: Arc<Settings>,
     accounts: Arc<Accounts<User>>,
+    api: bool,
 }
 
 impl<User: Authenticatable> PanelAuth<User> {
@@ -326,23 +339,32 @@ impl<User: Authenticatable> PanelAuth<User> {
         Ok(())
     }
 
-    fn redirect(&self, request: &Request, user: &User) -> laravel::Result<Redirect> {
-        if request.uri().path() == self.panel.route(LOGIN)
+    async fn destination(&self, request: &Request, user: &User) -> laravel::Result<String> {
+        if (request.uri().path() == self.panel.route(LOGIN)
+            || request.uri().path()
+                == self
+                    .panel
+                    .route(&self.accounts.multi_factor.challenge_slug()))
             && let Some(link) = request
                 .session()?
                 .pull::<String>(&self.session_key("verification"))
         {
-            return Ok(Redirect::to(link));
+            return Ok(link);
         }
         if self.accounts.needs_verification(user) {
-            return Ok(Redirect::to(self.panel.route(PROMPT)));
+            return Ok(self.panel.route(PROMPT));
+        }
+        if let Some(screen) = self.accounts.multi_factor.screen(request, user).await? {
+            return Ok(self.panel.route(&screen));
         }
         let intended = request
             .session()?
             .pull::<String>(&self.session_key("intended"));
-        Ok(Redirect::to(
-            intended.unwrap_or_else(|| self.panel.path.clone()),
-        ))
+        Ok(intended.unwrap_or_else(|| self.panel.path.clone()))
+    }
+
+    async fn redirect(&self, request: &Request, user: &User) -> laravel::Result<Redirect> {
+        self.destination(request, user).await.map(Redirect::to)
     }
 
     async fn show(&self, mut request: Request, page: &Page) -> laravel::Result<Response> {
@@ -350,7 +372,7 @@ impl<User: Authenticatable> PanelAuth<User> {
         if let Some(user) = request.user::<User>().await? {
             self.accounts.authorize(&user)?;
             if slug != PROMPT || !self.accounts.unverified(&user) {
-                return Ok(self.redirect(&request, &user)?.into_response());
+                return Ok(self.redirect(&request, &user).await?.into_response());
             }
         } else if slug == PROMPT {
             return Ok(self.redirect_guest(&request, None)?.into_response());
@@ -398,7 +420,18 @@ impl<User: Authenticatable> PanelAuth<User> {
             && let Some(user) = request.user::<User>().await?
         {
             self.accounts.authorize(&user)?;
-            return Ok(self.redirect(request, &user)?.into_response());
+            return Ok(self.redirect(request, &user).await?.into_response());
+        }
+        if slug == LOGIN
+            && request
+                .session()?
+                .has(&self.session_key("multiFactor.login"))
+        {
+            return Ok(Redirect::to(
+                self.panel
+                    .route(&self.accounts.multi_factor.challenge_slug()),
+            )
+            .into_response());
         }
 
         Ok(
@@ -419,12 +452,19 @@ impl<User: Authenticatable> Middleware for PanelAuth<User> {
                 .into_response());
         };
         self.accounts.authorize(&user)?;
-        if self.accounts.needs_verification(&user) {
+        let screen = if self.accounts.needs_verification(&user) {
+            Some(PROMPT.to_owned())
+        } else if self.api {
+            None
+        } else {
+            self.accounts.multi_factor.screen(&request, &user).await?
+        };
+        if let Some(screen) = screen {
             if request.method() != "GET" || request.expects_json() {
                 return Err(laravel::abort(403));
             }
             self.remember(&request, "intended")?;
-            return Ok(Redirect::to(self.panel.route(PROMPT)).into_response());
+            return Ok(Redirect::to(self.panel.route(&screen)).into_response());
         }
         #[cfg(feature = "database")]
         crate::database_notifications::identify(&mut request, &user, &self.panel)?;
@@ -465,9 +505,14 @@ fn routes<User: Authenticatable>(
     let handler = PanelAuth {
         panel: Arc::clone(panel),
         accounts: Arc::clone(accounts),
+        api: false,
     };
     protected.append(handler.clone());
     for page in accounts.pages(panel) {
+        if accounts.multi_factor.is_page(page) {
+            multi_factor::routes(route, &handler, page);
+            continue;
+        }
         if page.slug() == PROFILE {
             if let Some(profile) = &accounts.profile {
                 (profile.routes)(route, handler.clone(), Arc::clone(page));
@@ -568,6 +613,9 @@ impl<User: Authenticatable> Middleware for AccountPost<User> {
                 403,
             )?;
             if is_component_request(&mut request).await? {
+                if self.auth.accounts.multi_factor.enabled() && is_json(&request) {
+                    multi_factor::require_json_response(&request)?;
+                }
                 return Ok(next.run(request).await);
             }
             let account = digest(serde_json::to_vec(&user.auth_id())?);
@@ -593,7 +641,7 @@ impl<User: Authenticatable> Middleware for AccountPost<User> {
             let user = user.or_abort(401)?;
             self.auth.accounts.authorize(&user)?;
             if !self.auth.accounts.unverified(&user) {
-                return Ok(self.auth.redirect(&request, &user)?.into_response());
+                return Ok(self.auth.redirect(&request, &user).await?.into_response());
             }
         } else if self.slug != PROFILE && user.is_some() {
             return Err(laravel::abort(403));

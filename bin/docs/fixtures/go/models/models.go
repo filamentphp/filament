@@ -8,6 +8,7 @@ import (
 
 	"github.com/filamentphp/filament-laravel-go"
 	"go.laravel.com/auth"
+	"go.laravel.com/crypt"
 )
 
 type Post struct {
@@ -103,9 +104,21 @@ type User struct {
 	IsAdmin         bool
 	Password        string
 	RememberToken   *string
+	TwoFactor       *crypt.Encrypted[auth.TwoFactorCredentials] `json:"-"`
 }
 
 var _ auth.MustVerifyEmail = User{}
+var _ auth.TwoFactorAuthenticatable = User{}
+
+func (u User) TwoFactorAccount() string { return u.Email }
+
+func (u User) TwoFactorCredentials() *auth.TwoFactorCredentials {
+	if u.TwoFactor == nil {
+		return nil
+	}
+
+	return &u.TwoFactor.Value
+}
 
 func (u User) AuthIdentifier() string {
 	return strconv.FormatInt(u.ID, 10)

@@ -76,11 +76,11 @@ Scope the table's source to records the user may see. On a resource table, actio
 
 The row's record takes precedence over any `Subject()` set on the action or its group.
 
-When loading a [modal](../actions/modals) from the server or running an action, Filament looks up the record by key on the current page and checks access and the action's rules again.
+When loading a [modal](../actions/modals) from the server or running an action, Filament looks up the record by key on the current page after applying the searches and filters. It checks access and the action's rules again.
 
 If you set the query's connection with `On()`, use a custom action that writes through the same connection, for example `model.Update(archive.Context(ctx), project, values)`. Registered record handlers use the request connection and are unavailable on these rows.
 
-After a successful write, Filament refreshes the table and any tab counts. It keeps the active tab, sort order, applied filters, unfinished filter edits and, where possible, the current page.
+After a successful write, Filament refreshes the table and any tab counts. It keeps the active tab, searches, sort order, applied filters, unfinished filter edits and, where possible, the current page.
 
 Use `PushRecordActions()` to append actions. Calling `RecordActions()` again replaces the previous actions. Call it without arguments to remove them all.
 
@@ -341,7 +341,7 @@ tables.NewTable().
 
 ### Keeping selected records when filtering
 
-Applying different filters clears the selection by default. To keep the same records, including those outside the new results, use `DeselectAllRecordsWhenFiltered(false)`:
+Changing the filters, general search or an individual column search clears the selection by default. To keep the same records, including those outside the new results, use `DeselectAllRecordsWhenFiltered(false)`:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/tables"

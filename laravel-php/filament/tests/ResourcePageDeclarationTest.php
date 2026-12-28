@@ -20,7 +20,7 @@ class ListProjectCategories extends ListRecords
     }
 }
 
-it('resolves resource labels independently of the navigation label and page title', function () {
+it('resolves resource labels independently of the navigation label and page title', function (): void {
     $resource = Resource::make(ProjectCategory::class);
     $page = ListRecords::route('/')->registerOnResource($resource, 'index');
 
@@ -41,7 +41,7 @@ it('resolves resource labels independently of the navigation label and page titl
         ->and($page->getNavigationLabel())->toBe('Browse');
 });
 
-it('uses the declared route and navigation settings only on the resource index', function () {
+it('uses the declared route and navigation settings only on the resource index', function (): void {
     $resource = Resource::make(ProjectCategory::class)->navigationIcon('folder')->navigationGroup('Projects')->navigationSort(10);
 
     expect($resource->hasPage('index'))->toBeFalse();
@@ -66,7 +66,7 @@ it('uses the declared route and navigation settings only on the resource index',
     expect($index->shouldRegisterNavigation())->toBeFalse();
 });
 
-it('allows fluent and class-based list content to replace the default resource table', function () {
+it('allows fluent and class-based list content to replace the default resource table', function (): void {
     $resource = Resource::make(ProjectCategory::class);
     $page = ListRecords::route('/')->registerOnResource($resource, 'index');
     $custom = ListProjectCategories::route('/')->registerOnResource($resource, 'index');

@@ -8,6 +8,16 @@ The [localization cases](localization.json) request the same panel in Arabic and
 
 The [presence cases](presence.json) use two signed-in sessions on one page. Ada (1) and Ben (2) each keep one tab open. Every request returns only other participants and their visible focused fields. Native HTTP tests resolve each participant's own subscription before replaying the steps.
 
+The [agent cases](agents.json) use each host's Laravel AI SDK fake for the `answer` to each `question`. Each new prompt is exactly the question. Fake `readContext` calls for the items in `reads` and check their returned values and answer coverage. Resolve scope, source and choice keys from the page.
+
+Start with project 1 (Atlas), then open the same conversation on project 2 (Orion). Keep the original agent and select only Atlas's name for `resume`. Retry that send at `replay.revision`, then explicitly select both names for `compare` and neither for `detach`. Revoke access to Orion after detaching it: check `list` against `revoked.items` and both `open` and `send` against `revoked.status`. Rejected requests must not prompt the agent.
+
+For `read`, offer a read-only tool backed by the project's shared action. Start on Atlas without selecting any tools. From Orion, reject Orion's tool, then fake a call to the selected Atlas tool. Check that the action returned `read.result` exactly once even after reopening the conversation. Removing the tool must remove access to that history.
+
+On project 1's `edit` form, check that `source.defaults` contains only the choice keys for `draft.defaults`, even if the application also preselects the password. Send both draft values with no choices, then try selecting `secret` with the `shared` question (`invalidStatus`), then select only `name`. Only the last turn offers `readContext` for `draft.shared.item`. For `suggestion`, fake the SDK tool call with `arguments` before returning the answer. Check the suggested change from `draft.name` to `arguments.value` without saving the project.
+
+For `edit`, allow edits to `name` and start with a null value. Only the fresh response includes its choice key in `edits`. Reopening the conversation keeps the suggestion without repeating the edit. If both tools target `name` in one turn, only the proposal remains for review.
+
 The [record attributes](attributes.json) describe an order independently of any resource. Each host lists the fields in declaration order and checks their settings, accumulated rule count, inferred nullability and enum choices.
 
 The [attribute component cases](attribute-components.json) build fields, table columns, an infolist entry and filters from an invoice's total, status, notes and country. Each host checks the case each component keeps, its label, whether columns sort and which options filters permit. Fields are submitted over HTTP: an override replaces the label, component rules add to the attribute's rules, and a rule group applies only when its condition holds.
@@ -30,9 +40,13 @@ The [resource page cases](resource-pages.json) use the [tenancy fixtures](tenanc
 
 The `tabs` cases use the `filtered` page. Its default `recent` tab selects the `latest` list (`id > 12`), `all` uses the default list and `first-two` adds `id = 11 OR id = 12`. Check `getTabBadges` separately from the records: `recent` can show zero, while `first-two` has no badge. Switch tabs with `getRecords` sorted by `sponsor_id`.
 
+The `defaults` cases share forms across projects and the catalogue. Projects enable error notifications and conflict protection, the quiet page turns notifications off, and the catalogue's edit page turns them back on with its own status overrides. Check which forms receive an `editBaseline` and refresh `notes` with an unsaved draft. Only protected editors can refresh.
+
 The [standalone query table cases](query-table.json) use the same projects with no registered resource. The query selects organization 7. The table displays name and status, sorts by name by default and offers page sizes 2 and 5. The status filter matches exactly, `activeOnly` restricts the base query and `cost` accepts inclusive integer budget bounds. The `queryBuilder` filter offers text constraints on name and status, with blank and filled checks on name only. It allows three rules and two levels of groups, including the root. Each case configures the table's `mode` (counted by default), calls `getRecords` and checks the page of keys, pagination fields and any expected indicators or the error status and optional `errorField`.
 
 The status column orders by status then budget. The standalone `status_then_name` query orders both fields in the requested direction, breaking ties by key. Cursor pagination excludes both sorts. The standalone `countries` provider below also accepts `region_then_name` by name.
+
+The [list search cases](list-search.json) use that table. Global search matches name, status and the undisplayed budget. Only name is individually searchable. Each `getRecords` call checks keys and total, or a 422 with `errorField`.
 
 The [data request cases](data-requests.json) POST JSON to the `_data` routes of panel `admin` and to a standalone `countries` source, using the projects from the [resource read cases](reads.json). Unless `caller` says otherwise, the caller is member 1; member 3 is blocked by the resource. Auditor 2 may never view a budget or a country's population, nor the name of a closed project, nor the region of a country in Asia. Countries offer a `population` attribute case that the fixture rows leave out. The `projects` resource limits its query to organization 7, takes values from the name, status and budget attribute cases, labels options by name, filters by status and by a `cost` form with inclusive integer budget bounds, sorts by name or budget, pages by 2 or 5 and allows the `organization` relationship. Its data source publishes the default, `active`, `assignable` (active and open), `simple` and `cursor` lists, but not `closed`, and only name, status, budget and `organization.name`. `simple` and `cursor` inherit the default list with their respective pagination modes instead of a total. `archive` enables a data source with no attribute cases, so it serves keys only. `directory` uses the same cases and title but declares name, status, an unreadable budget and an unreadable `organization.name` as its resource attributes, pages by 2 or 5 without a default sort, and publishes a `statuses` list that selects only status, so its options and labels fall back to keys. `catalog` has none. `countries` reads the fixture's countries in memory, filters by region, sorts by name and pages by 2 or 5. Cases with `response` check the exact body; `parameter` names the input a `422` rejects. An empty JSON array reads as an empty object, since Laravel PHP can't tell them apart.
 
@@ -86,9 +100,15 @@ The native database tests use [shared action cases](shared-actions.json) to rena
 
 The [reviewer-applied approval cases](reviewer-applied.json) request a price change through a registered action. Each host stores the request without changing the product and sends the popup identified by `notifications.requestId` to refresh the timeline. After a later stock edit, the reviewer approves and applies the change. Only the price changes on approval. Submitting unchanged values fails with the `unchanged` message.
 
+The [view action case](view-action.json) opens a stale project, checks the current title and readable values in the disabled form, and rejects a forged submission. Revoking view permission prevents the dialog from opening again.
+
 The [delete action cases](delete-action.json) check the confirmation dialog, the current tenant's list URL and the remaining projects after each deletion.
 
+The [relationship action cases](relationship-actions.json) page through eligible members, reject a visible member who cannot be linked, and check that an invalid selection leaves the whole batch unchanged. Unlinking a stale selection reports that the record is no longer related.
+
 The [background action cases](accepted-actions.json) distinguish acceptance from the result reported by a native queue worker. Check the pending receipt before running the job, then check the outcome and permitted data without repeating the action. Revoking access must prevent later reads.
+
+The [export cases](exports.json) use the applied table filter and sort across one-row pages. Order 3 is inaccessible, order 1's notes are private and order 4 has two items. Read both files back and compare the headings and rows, including duplicate labels, the displayed status and formula-like text. XLSX cells must contain text, never formulas.
 
 The [bulk action cases](bulk-actions.json) select open projects across two-row pages by key or by exclusion. For the mixed run, project 3 leaves the filter and 9 enters it after selection. The handler denies 4, writes then reports a confirmed failure for 5 and loses an external response for 7. Continue after failure but stop on uncertainty. Check the committed writes as well as each result.
 

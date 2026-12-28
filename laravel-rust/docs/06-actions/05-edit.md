@@ -37,6 +37,8 @@ Filament loads the record through the resource query and checks [edit access](..
 
 Use `schema()` on the action to supply a different fixed schema. Put dynamic fields in a section. Use `without_schema()` to restore the resource's form.
 
+Use `steps()` instead of `schema()` to [split the form into steps](../schemas/wizards#using-a-wizard-to-create-a-record).
+
 Filament infers model attributes from the form fields, not the table columns. An explicit resource `attributes()` list limits which attributes the form loads and updates by default.
 
 The form uses [`protect_against_conflicts(true)`](../forms/persistence#resolving-concurrent-edits). If two people change the same field to different values, the second person chooses which value to keep before saving. Changes to different fields merge automatically.

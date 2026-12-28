@@ -19,13 +19,19 @@ import (
 // ListOptions requests a page of a list. Zero values use the default list,
 // its default order and page size, and page one.
 type ListOptions struct {
-	List      string
-	Filters   map[string]any
-	Sort      string
-	Direction string
-	Page      int
-	PerPage   int
-	Cursor    string
+	List           string
+	Filters        map[string]any
+	Search         *string
+	ColumnSearches map[string]string
+	// Records callbacks also receive the resolved terms and global columns.
+	SearchWords       []string
+	ColumnSearchWords map[string][]string
+	SearchColumns     []string
+	Sort              string
+	Direction         string
+	Page              int
+	PerPage           int
+	Cursor            string
 	// PaginationMode tells Records which paginator to return. The list sets it, never the caller.
 	PaginationMode PaginationMode
 }
@@ -39,6 +45,10 @@ type RecordList struct {
 	inheritedFilters *RecordList
 	restrictFilters  bool
 	amend            func(context.Context, []ListFilter) ([]ListFilter, error)
+	searchable       []string
+	individual       []string
+	splitSearchTerms func(context.Context) (bool, error)
+	searchUsing      any
 	sorts            []string
 	sortQueries      []listSort
 	sort             func(context.Context) (string, error)
@@ -115,6 +125,58 @@ func (r *RecordList) Filters[V []ListFilter | func(ctx context.Context, filters 
 		}
 		r.filters, r.amend = nil, value
 	}
+
+	return r
+}
+
+// Searchable replaces the attributes marked searchable. Pass no names to disable global search.
+func (r *RecordList) Searchable(attributes ...string) *RecordList {
+	r.searchable = append([]string{}, attributes...)
+
+	return r
+}
+
+// WithoutSearchable restores the inherited global search, otherwise the marked attributes.
+func (r *RecordList) WithoutSearchable() *RecordList {
+	r.searchable = nil
+
+	return r
+}
+
+// IndividuallySearchable allows a separate search of each named attribute.
+func (r *RecordList) IndividuallySearchable(attributes ...string) *RecordList {
+	r.individual = append([]string{}, attributes...)
+
+	return r
+}
+
+// WithoutIndividuallySearchable restores the inherited individual searches, otherwise none.
+func (r *RecordList) WithoutIndividuallySearchable() *RecordList {
+	r.individual = nil
+
+	return r
+}
+
+// SplitSearchTerms matches words and double-quoted phrases separately by default.
+func (r *RecordList) SplitSearchTerms[V bool | func(context.Context) (bool, error)](condition V) *RecordList {
+	r.splitSearchTerms = resourceSetting[bool](condition)
+
+	return r
+}
+
+// SearchUsing replaces global matching with a condition on the entire search.
+func (r *RecordList) SearchUsing[T any](query searchQuery[T]) *RecordList {
+	if query == nil {
+		panic("filament: SearchUsing takes a callback, not nil")
+	}
+	r.searchUsing = query
+
+	return r
+}
+
+// WithoutSearchUsing restores the inherited global search query, otherwise built-in matching.
+func (r *RecordList) WithoutSearchUsing() *RecordList {
+	r.searchUsing = nil
 
 	return r
 }
@@ -249,6 +311,18 @@ func (r RecordList) withDefaults(defaults *RecordList) *RecordList {
 	if r.only == nil {
 		r.only = defaults.only
 	}
+	if r.searchable == nil {
+		r.searchable = defaults.searchable
+	}
+	if r.individual == nil {
+		r.individual = defaults.individual
+	}
+	if r.splitSearchTerms == nil {
+		r.splitSearchTerms = defaults.splitSearchTerms
+	}
+	if r.searchUsing == nil {
+		r.searchUsing = defaults.searchUsing
+	}
 	if r.sorts == nil {
 		r.sorts = defaults.sorts
 	}
@@ -290,6 +364,9 @@ func (r *RecordList) narrowedBy(override *RecordList, declarations ...*RecordLis
 	// Keep the original columns until the default sort has been validated.
 	list.only = r.only
 	list.sorts = intersectAllowed(override.sorts, r.sorts)
+	// Narrow the resolved global targets after checking each marked attribute.
+	list.searchable = r.searchable
+	list.individual = intersectAllowed(override.individual, append([]string{}, r.individual...))
 	if explicitSizes && override.sizes != nil {
 		list.sizes = func(ctx context.Context) ([]int, error) {
 			sizes, err := override.sizes(ctx)
@@ -333,6 +410,7 @@ func (r *RecordList) withOverride(ctx context.Context, read listRead, declaratio
 		return nil, read, errors.New("filament: define named sorts on the source list and use Sorts to limit them")
 	}
 	read.only = intersectAllowed(read.only, override.only)
+	read.searchable = override.searchable
 
 	return r.narrowedBy(override, declarations...), read, nil
 }
@@ -436,12 +514,16 @@ func validatePageSizes(sizes []int) error {
 type listRead struct {
 	only          []string
 	override      listOverride
-	searchTerm    *string
+	searchable    []string
+	searchFields  map[string]bool
 	table         *Table
+	arguments     *tableArguments
 	tab           *ListTab
 	sortColumns   []Column
 	controls      bool
+	controlsOnly  bool // Resolve the filters, sorts and their forms without reading records.
 	withSubjects  bool
+	unpaginated   bool
 	describe      bool
 	fromAPI       bool
 	optionRead    bool
@@ -464,12 +546,15 @@ type resolvedList struct {
 	tableRecords       tableRecords
 	activeFilters      map[string]listCondition
 	fields             map[string]resourceField
+	columns            *columnManager
 	inputs             map[string][]string
 	actionSubjects     map[string]func(*Context) (*Context, error)
+	editor             *tableEditor
 	standaloneQuery    bool
 	explicitConnection bool
 	filters            []ListFilter
 	options            ListOptions
+	search             listSearch
 	sizes              []int
 	conditions         []listCondition
 	controls           []Component
@@ -483,7 +568,6 @@ type resolvedList struct {
 	sortQuery          any
 	mode               PaginationMode
 	source             any
-	searchTerm         *string
 	position           cursorPosition
 	cursorColumn       string
 	cursorScope        string
@@ -493,7 +577,7 @@ type resolvedList struct {
 }
 
 func (r *RecordList) resolve(ctx context.Context, request ListOptions, fields map[string]resourceField, read listRead) (*resolvedList, error) {
-	selection := &resolvedList{definition: r, tab: read.tab, fields: fields, options: request, sortable: map[string]bool{}, searchTerm: read.searchTerm}
+	selection := &resolvedList{definition: r, tab: read.tab, fields: fields, options: request, sortable: map[string]bool{}}
 	if err := r.resolvePage(ctx, selection, read.optionRead); err != nil {
 		return nil, err
 	}
@@ -506,6 +590,9 @@ func (r *RecordList) resolve(ctx context.Context, request ListOptions, fields ma
 		read.describe = true
 	}
 	if err := r.resolveFilters(ctx, selection, read); err != nil {
+		return nil, err
+	}
+	if err := selection.resolveSearch(ctx, read); err != nil {
 		return nil, err
 	}
 
@@ -801,6 +888,15 @@ func (r *RecordList) resolveOrder(ctx context.Context, selection *resolvedList, 
 		allowed := (!bound || readable) && field.related == nil
 		if column != nil {
 			allowed = allowed && column.aggregate == nil && !strings.Contains(name, ".")
+			if allowed && !column.bound() {
+				allowed, err = resourceAllowed(column.ViewAuthorization(ctx, nil))
+				if err != nil {
+					return err
+				}
+				if !allowed && requestedSort == "" && options.Sort == name {
+					options.Sort, direction = "", db.Asc
+				}
+			}
 			if allowed && column.sortable != nil {
 				allowed, err = column.sortable(ctx)
 				if err != nil {
@@ -950,18 +1046,20 @@ func (s *resolvedList) filteredQuery[T any](ctx context.Context, query *model.Bu
 			return restrictQuery(outer, keys, key, mode)
 		})
 	}
-	if len(s.conditions) > 0 {
+	if len(s.conditions) > 0 || s.options.Search != nil || len(s.options.ColumnSearches) > 0 {
 		// Apply filters to every branch of a source query containing OR.
 		query = query.Scope(func(query *model.Builder[T]) *model.Builder[T] {
 			for _, condition := range s.conditions {
 				query = query.WhereEq(condition.column, condition.value)
 			}
 
+			query, err = s.applySearch(ctx, query, key)
+
 			return query
 		})
 	}
 
-	return query, nil
+	return query, err
 }
 
 func (s *resolvedList) pageQuery[T any](ctx context.Context, query *model.Builder[T], key string) (*model.Builder[T], error) {

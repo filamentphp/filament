@@ -212,7 +212,7 @@ pub struct ActionReceiptIdentity {
     pub target: Option<String>,
 }
 
-fn key_string(value: Value) -> Option<String> {
+pub(super) fn key_string(value: Value) -> Option<String> {
     match value {
         Value::Null => None,
         Value::String(key) => Some(key),
@@ -1578,6 +1578,61 @@ pub(super) struct BoundReceipts {
 }
 
 impl BoundReceipts {
+    pub(super) fn file<A: Authenticatable + Model, M: Model + Serialize>(
+        resolve: impl Fn(&Context) -> laravel::Result<Arc<Resource<M, A>>> + Send + Sync + 'static,
+        name: String,
+    ) -> Self {
+        let resolve = Arc::new(resolve);
+        let reader = Arc::clone(&resolve);
+        let action = name.clone();
+        let result = Method::new(move |context, arguments: Data| {
+            let resource = reader(&context);
+            let action = action.clone();
+            async move {
+                let resource = resource?;
+                let user = context.request().user::<A>().await?.or_abort(401)?;
+                let id = arguments
+                    .get("requestId")
+                    .and_then(Value::as_str)
+                    .or_abort(422)?;
+                let guard = Target::Resource(Arc::new(ResultGuard {
+                    requester_table: A::META.table,
+                    request_scope,
+                    deferred_scope: |user: &A| {
+                        let user = user.clone();
+                        Box::new(move || request_scope(&user, A::META.table))
+                    },
+                    authorize: Box::new(|_, _| Box::pin(async { Ok(Access::from(true)) })),
+                }));
+                Attempt::new(&resource, &user, guard, &action, id)?
+                    .read(None)
+                    .await
+            }
+        });
+        let begin: Begin = Arc::new(move |context, _, _| {
+            let resource = resolve(context);
+            let name = name.clone();
+            Box::pin(async move {
+                let resource = resource?;
+                let user = context.request().user::<A>().await?.or_abort(401)?;
+                resource.tenant_ownership()?;
+                Ok(Claim::New(Pending::checking_freshness(
+                    &resource.slug,
+                    &name,
+                    &Value::Null,
+                    None,
+                    Box::new(move || request_scope(&user, A::META.table)),
+                )))
+            })
+        });
+        Self {
+            begin,
+            result,
+            record_resource: None,
+            approval: false,
+        }
+    }
+
     // The claim must commit before the record lock or any lifecycle transaction starts.
     pub(super) fn wrap(
         method: &mut Method,

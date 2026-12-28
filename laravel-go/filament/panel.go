@@ -45,6 +45,8 @@ type Panel struct {
 	notifications            notificationSettings
 	errorNotifications       errorNotifications
 	databaseNotifications    Prop[bool]
+	agent                    *Agent
+	participantChecks        map[participantAudience]*participantAuthorization
 	viteTheme                string
 	middlewareGroup          *web.Stack
 	middleware               []web.Middleware
@@ -52,6 +54,7 @@ type Panel struct {
 	hasOpenAPI               bool
 	modifyOpenAPI            func(context.Context, map[string]any) (map[string]any, error)
 	auth                     panelAuthentication
+	multiFactor              multiFactorSettings
 	tenancy                  panelTenancy
 	login                    bool
 	profile                  bool
@@ -105,6 +108,7 @@ func NewPanel(id string) *Panel {
 		emailChangeVerification:     new(fixed(false)),
 		emailChangePrefix:           "email-change-verification",
 		emailChangeSlug:             "verify",
+		multiFactor:                 multiFactorSettings{prefix: "multi-factor-authentication", setupSlug: "set-up"},
 		revealablePasswords:         fixed(true),
 		collapsibleNavigationGroups: fixed(true),
 	}
@@ -339,13 +343,27 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 		}
 		p.pages = append(p.pages, pages...)
 	}
+	if err := p.registerParticipantChecks(); err != nil {
+		return err
+	}
 
 	var screens []authScreen
 	var registerAuthRoutes func(*routing.Router, map[*Page]int64)
 	if p.profile && p.auth == nil {
 		return location{"panel", p.id}.problem("Profile requires an explicit CanAccessPanel decision")
 	}
-	if p.login || p.profile {
+	if p.multiFactor.required && (!p.HasMultiFactorAuthentication() || p.multiFactor.withoutSetup) {
+		return location{"panel", p.id}.problem("required multi-factor authentication needs a provider and a setup page")
+	}
+	if p.HasMultiFactorAuthentication() && p.auth == nil {
+		return location{"panel", p.id}.problem("MultiFactorAuthentication requires an explicit CanAccessPanel decision")
+	}
+	if p.auth != nil {
+		if err := p.auth.registerMultiFactor(app); err != nil {
+			return err
+		}
+	}
+	if p.login || p.profile || p.HasMultiFactorAuthentication() {
 		screens, registerAuthRoutes = p.auth.authScreens(cmp.Or(p.brandName, app.Config().App.Name))
 	}
 	var profileScreen authScreen
@@ -391,6 +409,7 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 		inspected.panels = map[string]*Panel{}
 		inspected.routes = map[*Panel]*inspectedRoutes{}
 		app.Commands(&inspectCommand{})
+		app.Jobs(processFile{})
 	}
 	routes := &inspectedRoutes{byName: map[string]*routing.Route{}}
 	inspected.panels[p.id], inspected.routes[p] = p, routes
@@ -425,6 +444,9 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 		route, path := p.tenantRoutes(route, p.redirectToFirstPage)
 		p.schemaRoutes(route, path, routes)
 		p.dataRoutes(route, path, routes)
+		if p.hasFileActions() {
+			route.Get(strings.TrimSuffix(path, "/")+"/filament-files/download", p.downloadFile).Name(name + ".files.download")
+		}
 		if screen := p.tenancy.profile; screen != nil {
 			p.registerTenantScreen(route, path, name+".tenant.profile", screen, uploadLimits[screen.page])
 		}
@@ -614,6 +636,7 @@ type panelProps struct {
 	BrandName             string                     `json:"brandName"`
 	Notifications         notificationSettings       `json:"notifications,omitzero"`
 	DatabaseNotifications *databaseNotificationProps `json:"databaseNotifications,omitempty"`
+	Agent                 *agentProps                `json:"agent,omitempty"`
 	Actions               []wireNode                 `json:"actions,omitempty"`
 
 	TopNavigation                    bool              `json:"topNavigation,omitzero"`
@@ -698,6 +721,13 @@ func (p *Panel) renderPage(r *web.Request, page *Page, view pageView) *web.Respo
 		panel.DatabaseNotifications, pending, err = p.notificationProps(ctx, r)
 		if err != nil {
 			return web.Fail(err)
+		}
+		conversations, err := p.agentConversations(ctx, page)
+		if err != nil {
+			return web.Fail(err)
+		}
+		if conversations != nil {
+			panel.Agent = conversations.props()
 		}
 	}
 	if messages := append(pullNotifications(r), pending...); len(messages) > 0 {
@@ -943,10 +973,15 @@ func (p *Panel) callMethod(page *Page, afterSubmit web.Handler) web.Handler {
 					}
 				}
 				if err := page.submitForm(p.withMemo(r, page), key, input); err != nil {
+					if page.isLogin && errors.Is(err, errPanelChallenge) {
+						return web.Redirect(p.multiFactorURL("challenge"))
+					}
 					if page.isLogin && errors.Is(err, auth.ErrTwoFactorRequired) {
 						// Resume the panel's own redirect after the application's challenge.
+						r.Session().Forget(multiFactorLoginKey)
 						r.Session().Put("url.intended", p.authURL("login"))
 					}
+
 					return submissionFailure(r, err)
 				}
 				if afterSubmit != nil {
@@ -959,6 +994,11 @@ func (p *Panel) callMethod(page *Page, afterSubmit web.Handler) web.Handler {
 				}
 
 				return web.Redirect(withQuery(r, destination))
+			}
+			// Laravel's HTML validation response flashes the original arguments,
+			// which can include a second factor or password on any account page.
+			if !r.WantsJSON() {
+				return localization.Abort(r.Context(), http.StatusNotAcceptable)
 			}
 		}
 
@@ -1008,7 +1048,19 @@ func (p *Panel) callMethod(page *Page, afterSubmit web.Handler) web.Handler {
 			return web.Fail(wire.InvalidArguments("loadedSchemas", localization.Get(r.Context(), "filament-schemas::validation.loaded_schemas")))
 		}
 
+		if body.Component == "filament:agent" {
+			if body.readOnly {
+				return localization.Abort(r.Context(), http.StatusForbidden)
+			}
+
+			return p.callAgent(p.withMemo(r, page), &body)
+		}
+
 		if body.Component == "filament:databaseNotifications" {
+			if afterSubmit != nil {
+				return localization.Abort(r.Context(), http.StatusNotFound)
+			}
+
 			return p.callDatabaseNotifications(p.withMemo(r, page), &body)
 		}
 
@@ -1059,6 +1111,10 @@ func (p *Panel) callMethod(page *Page, afterSubmit web.Handler) web.Handler {
 
 		notifications = pullNotifications(r)
 		response.Notifications = notifications
+
+		if afterSubmit != nil {
+			return web.JSON(response).WithHeader("Cache-Control", "no-store")
+		}
 
 		return web.JSON(response)
 	}

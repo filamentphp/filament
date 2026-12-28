@@ -18,7 +18,8 @@ class ActionReceiptIdentity
 
     /**
      * @internal
-     * @param array{requester: array{string, string, string}, panel: ?string, tenant: array{string, int | string} | null} $scope
+     *
+     * @param  array{requester: array{string, string, string}, panel: ?string, tenant: array{string, int | string} | null}  $scope
      */
     public function __construct(
         array $scope,

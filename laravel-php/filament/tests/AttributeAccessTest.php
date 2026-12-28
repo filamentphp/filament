@@ -67,6 +67,16 @@ enum AccessOrderAttribute: string implements HasAttribute
     }
 }
 
+enum OrderColumnAttribute: string implements HasAttribute
+{
+    case Total = 'total';
+
+    public function getAttribute(): Attribute
+    {
+        return Attribute::make($this);
+    }
+}
+
 beforeEach(function (): void {
     $this->cases = json_decode(file_get_contents(__DIR__ . '/../../../conformance/attribute-access.json'), true, flags: JSON_THROW_ON_ERROR);
     DatabaseSchema::create('orders', static function (Blueprint $table): void {
@@ -146,6 +156,36 @@ function registerOrderPanel(): void
         ])
         ->register();
 }
+
+it('checks the resource view decision for search-only and separately bound columns', function (bool $displayTotal): void {
+    $orders = Resource::make(AccessOrder::class)->attributes(AccessOrderAttribute::class)
+        ->table(Table::make()->columns($displayTotal
+            ? [TextColumn::make('note'), TextColumn::fromAttribute(OrderColumnAttribute::Total)]
+            : [TextColumn::make('note')])->searchable(['total']));
+    Panel::make('admin')->resources([$orders])->pages([Page::make('orders')->content([$orders->getTable()->key('orders')])])->register();
+    $request = ['component' => 'orders', 'method' => 'getRecords', 'arguments' => ['search' => '900']];
+
+    $this->actingAs(new GenericUser(['id' => 1, 'role' => 'finance']));
+    $this->postJson('/admin/orders', $request)->assertOk()->assertJsonPath('result.total', 1)->assertJsonPath('result.records.0.key', '2');
+
+    $this->actingAs(new GenericUser(['id' => 2, 'role' => 'guest']));
+    $this->postJson('/admin/orders', $request)->assertUnprocessable()->assertJsonValidationErrors('arguments.search');
+    unset($request['arguments']);
+    $this->postJson('/admin/orders', $request)->assertOk()->assertJsonCount($displayTotal ? 2 : 1, 'result.columns')->assertJsonMissingPath('result.searchable');
+})->with([false, true]);
+
+it('rejects searches mapped to a denied column before calling `records()`', function (): void {
+    $table = Table::make()->columns([
+        TextColumn::fromAttribute(AccessOrderAttribute::Total),
+        TextColumn::make('note')->searchable(['total'], isIndividual: true),
+    ])->searchable(['total'])->records(static fn (): never => throw new LogicException('Denied read'));
+    Panel::make('admin')->pages([Page::make('orders')->content([$table])])->register();
+    $this->actingAs(new GenericUser(['id' => 2, 'role' => 'guest']));
+
+    foreach ([['search' => '900'], ['columnSearches' => ['note' => '900']]] as $arguments) {
+        $this->postJson('/admin/orders', ['component' => 'table', 'method' => 'getRecords', 'arguments' => $arguments])->assertUnprocessable();
+    }
+});
 
 it('restricts rule choices and submissions by attribute, attached case and API selection', function (): void {
     $orders = Resource::make(AccessOrder::class)->slug('orders')

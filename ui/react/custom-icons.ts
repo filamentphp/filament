@@ -4,5 +4,9 @@
 export type IconLoader = () => Promise<{ icons: Record<string, string> }>
 export const customIcons: [names: string, load: IconLoader][] = []
 export const iconReplacements: Record<string, string> = {}
+export const panelIconReplacements: [
+    panel: string,
+    aliases: Record<string, string>,
+][] = []
 export const packageIconAliases: Record<string, string> = {}
 export const bundledIcons: Record<string, string> = {}

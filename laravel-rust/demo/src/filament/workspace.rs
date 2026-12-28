@@ -3,6 +3,7 @@ pub mod project_views;
 mod projects;
 
 use filament::actions::{Action, CreateAction};
+use filament::auth::AppAuthentication;
 use filament::pages::tenancy::{EditTenantProfile, RegisterTenant};
 use filament::resources::pages::{CreateRecord, ListRecords, ListTab};
 use filament::resources::{Attribute, DataSource, RecordList, Resource};
@@ -46,6 +47,7 @@ pub fn panel() -> Panel<User, Organization> {
             })
         })
         .can_access_panel(true)
+        .multi_factor_authentication(AppAuthentication::new().recoverable(true))
         .tenant::<Organization>()
         .tenant_slug_attribute(Organization::slug)
         .resources([projects

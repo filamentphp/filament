@@ -5,22 +5,44 @@ import (
 	"maps"
 	"net/http"
 	"slices"
+	"strings"
 
 	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"go.laravel.com/web"
 )
 
 type displaySubject struct {
-	load func(*Context, []string) (map[string]any, error)
+	load         func(*Context, []string) (map[string]any, error)
+	relationship func(*Context, string) (*viewRelationship, error)
+	rows         map[string]*subjectScope
 	// record finds the record for attribute checks. It never reaches the browser.
 	record    func(*Context) (any, error)
 	requested map[*entry][]string
 	// metadata holds the attributes each lazy-loaded entry's callbacks read.
-	metadata map[*entry][]string
-	pending  []string
-	values   map[string]any
-	seen     map[string]bool
-	complete bool
+	metadata    map[*entry][]string
+	pending     []string
+	values      map[string]any
+	seen        map[string]bool
+	complete    bool
+	relatedOnly bool
+}
+
+func newDisplaySubject() *displaySubject {
+	return &displaySubject{requested: map[*entry][]string{}, metadata: map[*entry][]string{}, pending: []string{}, values: map[string]any{}, seen: map[string]bool{}}
+}
+
+// View callbacks keep their native record, but entries still read only the
+// resource projection.
+func (s *subjectScope) display() *displaySubject {
+	if s == nil {
+		return nil
+	}
+	if s.view != nil {
+		return s.view
+	}
+	display, _ := s.instance.(*displaySubject)
+
+	return display
 }
 
 // GetRecordSubject shares one authorized lookup between the rendered entries.
@@ -57,7 +79,7 @@ func (r *Resource[T]) GetRecordSubject(key any) *Subject {
 
 			return record, nil
 		}
-		subject := &displaySubject{requested: map[*entry][]string{}, metadata: map[*entry][]string{}, pending: []string{}, values: map[string]any{}, seen: map[string]bool{}}
+		subject := newDisplaySubject()
 		subject.record = func(ctx *Context) (any, error) {
 			found, err := find(ctx)
 			if err != nil {
@@ -74,20 +96,25 @@ func (r *Resource[T]) GetRecordSubject(key any) *Subject {
 			if err != nil {
 				return nil, err
 			}
-			fields, err := resource.modelFields(ctx, attributes)
-			if err != nil {
-				return nil, err
-			}
-			result, err := projectModel(ctx, *record, resource.key, fields)
-			if err != nil {
-				return nil, err
-			}
 
-			return result.Attributes, loadRelated(ctx, []T{*record}, []Record{result}, fields)
+			return resource.displayValues(ctx, record, attributes)
 		}
 
 		return subject, nil
 	})
+}
+
+func (r *Resource[T]) displayValues(ctx *Context, record *T, attributes []*Attribute) (map[string]any, error) {
+	fields, err := r.modelFields(ctx, attributes)
+	if err != nil {
+		return nil, err
+	}
+	result, err := projectModel(ctx, *record, r.key, fields)
+	if err != nil {
+		return nil, err
+	}
+
+	return result.Attributes, loadRelated(ctx, []T{*record}, []Record{result}, fields)
 }
 
 type displayReader interface {
@@ -99,11 +126,8 @@ type displayReader interface {
 func (t *tree) requestDisplayAttributes(ctx context.Context, indexes []int, state *FormState) error {
 	for _, index := range indexes {
 		entry := &t.entries[index]
-		if entry.subject == nil {
-			continue
-		}
-		source, ok := entry.subject.instance.(*displaySubject)
-		if !ok || settingsOf(entry.component).hasLazyLoadingConfiguration() {
+		source := entry.subject.display()
+		if source == nil || settingsOf(entry.component).hasLazyLoadingConfiguration() {
 			continue
 		}
 		if _, planned := source.requested[entry]; planned {
@@ -154,12 +178,15 @@ func (s *displaySubject) request(paths []string) {
 	if s.complete || s.pending == nil {
 		return
 	}
-	if paths == nil {
+	if paths == nil && !s.relatedOnly {
 		s.pending = nil
 
 		return
 	}
 	for _, path := range paths {
+		if s.relatedOnly && !strings.Contains(path, ".") {
+			continue
+		}
 		if !s.seen[path] {
 			s.seen[path] = true
 			s.pending = append(s.pending, path)

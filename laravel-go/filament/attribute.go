@@ -356,7 +356,7 @@ func (a *Attribute) IsSortable(ctx context.Context) (bool, error) {
 	return a.sortable(ctx)
 }
 
-// Searchable allows API list searches to match this field.
+// Searchable includes this field in the default global search for lists.
 func (a *Attribute) Searchable[V bool | func(context.Context) (bool, error)](condition V) *Attribute {
 	a.searchable = resourceSetting[bool](condition)
 

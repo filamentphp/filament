@@ -8,6 +8,8 @@ import (
 	"github.com/filamentphp/filament-laravel-go/infolists"
 	"github.com/filamentphp/filament-laravel-go/tables"
 	"go.laravel.com/pagination"
+	"go.laravel.com/validation"
+	"go.laravel.com/validation/rule"
 )
 
 type statusColumn struct {
@@ -35,6 +37,45 @@ func liveTasksConformancePage() *filament.Page {
 
 				return pagination.New(records, 1, pagination.Page{Number: options.Page, Size: options.PerPage}), nil
 			}),
+	))
+}
+
+func approvalConformancePage() *filament.Page {
+	reports := []filament.Record{
+		{Key: "r7", Attributes: map[string]any{"name": "Travel", "approved": false}},
+		{Key: "r9", Attributes: map[string]any{"name": "Supplies", "approved": true}},
+	}
+	appendName := func(suffix string) func(*filament.Context, bool) error {
+		return func(ctx *filament.Context, _ bool) error {
+			record, err := ctx.Subject[filament.Record]()
+			if err != nil {
+				return err
+			}
+			record.Attributes["name"] = record.Attributes["name"].(string) + suffix
+
+			return nil
+		}
+	}
+
+	return filament.NewPage("approvals").Content(filament.NewSchema(
+		tables.NewTable().Key("reports").Columns(
+			tables.NewTextColumn("name"),
+			tables.NewCheckboxColumn("approved").Disabled(func(ctx *filament.Context) (bool, error) {
+				return ctx.ColumnState() == true, nil
+			}).Rules([]validation.Rule{rule.Accepted}).
+				BeforeStateUpdated(appendName(" reviewed")).
+				UpdateStateUsing(func(ctx *filament.Context, state bool) error {
+					record, err := ctx.Subject[filament.Record]()
+					if err != nil {
+						return err
+					}
+					record.Attributes["approved"] = state
+
+					return nil
+				}).AfterStateUpdated(appendName(" and saved")),
+		).Records(func(*filament.Context, filament.ListOptions) ([]filament.Record, error) {
+			return reports, nil
+		}),
 	))
 }
 
@@ -149,7 +190,12 @@ func enumPresentationConformancePage() *filament.Page {
 
 	return filament.NewPage("enum-presentation").Content(filament.NewSchema(
 		tables.NewTable().Key("orders").
-			Columns(tables.NewTextColumn("status").Badge(true), tables.NewTextColumn("history")).
+			Columns(
+				tables.NewTextColumn("status").Badge(true).Toggleable(true).Sortable(true),
+				tables.NewTextColumn("history"),
+				tables.NewTextColumn("reference").State("A42").Toggleable(true).ToggledHiddenByDefault(true),
+			).
+			ReorderableColumns(true).
 			Filters([]filament.ListFilter{filters.NewSelectFilter("status").Options(forms.SelectOptions(statuses...))}).
 			Records(func(_ *filament.Context, options filament.ListOptions) ([]filament.Record, error) {
 				var records []filament.Record

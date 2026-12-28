@@ -80,7 +80,9 @@ async fn page_tests_call_grouped_bulk_actions_on_records_selected_across_pages()
     let archive = Action::new("archive").record_handler(archive_selected);
     let projects = scoped_projects().actions([&archive]).table(move |table| {
         table
-            .columns([TextColumn::new(Project::status)])
+            .columns([TextColumn::new(Project::status)
+                .searchable(true)
+                .searchable_is_individual(true)])
             .filters([TextFilter::new(Project::status)])
             .paginated([2])
             .record_actions([Action::new("inspect").action(Method::write(
@@ -104,6 +106,15 @@ async fn page_tests_call_grouped_bulk_actions_on_records_selected_across_pages()
         .assert_action_does_not_exist("archive")
         .filter_table(Project::status, "open")
         .await
+        .search_table("op")
+        .await
+        .next_table_page()
+        .await
+        .select_table_records([3])
+        .await
+        .search_table_columns([(Project::status, "en")])
+        .await
+        .assert_action_hidden(&archive)
         .select_table_records([1])
         .await
         .next_table_page()
@@ -247,7 +258,9 @@ async fn table_selection_and_bulk_outcomes_follow_the_shared_cases() -> laravel:
         let archive = Action::new("archive").record_handler(archive_selected);
         let projects = projects(&fixture).actions([&archive]).table(move |table| {
             table
-                .columns([TextColumn::new(Project::status)])
+                .columns([TextColumn::new(Project::status)
+                    .searchable(true)
+                    .searchable_is_individual(true)])
                 .sort_query("newest", |_, query: Builder<Project>, _| {
                     query.order_by(Project::id.desc())
                 })
@@ -274,6 +287,7 @@ async fn table_selection_and_bulk_outcomes_follow_the_shared_cases() -> laravel:
             .equals("page.schema.0.schema.1.schema.0.schema.0.props.bulk", true);
         let mut token = Value::Null;
         let mut filters = json!({"status":"open"});
+        let mut applied = json!({});
         for step in case["steps"].as_array().unwrap() {
             let mut arguments = step["arguments"].clone();
             if let Some(input) = arguments.get("filters") {
@@ -298,6 +312,12 @@ async fn table_selection_and_bulk_outcomes_follow_the_shared_cases() -> laravel:
             let result = &response.assert_ok().json()["result"];
             let selection = &result["recordSelection"];
             token.clone_from(&selection["token"]);
+            applied = json!({"component":"projects", "selection":token, "filters":filters});
+            for field in ["search", "columnSearches"] {
+                if let Some(value) = result.get(field) {
+                    applied[field] = value.clone();
+                }
+            }
             assert_eq!(
                 selection["count"].as_u64().unwrap_or_default(),
                 step["count"],
@@ -335,7 +355,7 @@ async fn table_selection_and_bulk_outcomes_follow_the_shared_cases() -> laravel:
                 .acting_as(&user)
                 .json(json!({
                     "component":"projects.toolbarActions.bulk.archive", "method":"action",
-                    "table":{"component":"projects", "selection":token, "filters":filters},
+                    "table":applied,
                 }))
                 .await
                 .assert_ok()
@@ -421,7 +441,13 @@ async fn table_selection_rechecks_eligibility_and_permissions_with_validated_mod
         .actions([&review])
         .table(move |table| {
             table
-                .columns([TextColumn::new(Project::status)])
+                .columns([TextColumn::new(Project::status)
+                    .requires(|context: Context| async move {
+                        assert!(context.request().header("x-bulk").is_none());
+                        Ok([Project::budget])
+                    })
+                    .toggleable(true)
+                    .toggled_hidden_by_default(true)])
                 .toolbar_actions([
                     BulkAction::new(&review).schema([TextInput::new("status").required(true)])
                 ])
@@ -446,15 +472,19 @@ async fn table_selection_rechecks_eligibility_and_permissions_with_validated_mod
             ))
             .await
             .assert_ok()
+            .assert_json_path("result.records.0.cells", json!([]))
             .json();
         let token = &selection["result"]["recordSelection"]["token"];
         let submit = |status: &str| {
             let request = common::call("form", "submit", json!({}), json!({"status":status}));
-            app.post(common::PAGE).acting_as(&user).json(json!({
-                "component":"projects.toolbarActions.review", "method":"applySurface",
-                "table":{"component":"projects", "selection":token},
-                "arguments":{"surface":"modal", "key":"modal", "request":request}
-            }))
+            app.post(common::PAGE)
+                .acting_as(&user)
+                .header("x-bulk", "1")
+                .json(json!({
+                    "component":"projects.toolbarActions.review", "method":"applySurface",
+                    "table":{"component":"projects", "selection":token},
+                    "arguments":{"surface":"modal", "key":"modal", "request":request}
+                }))
         };
         let invalid = submit("").await.assert_ok().json();
         assert!(invalid["result"]["errors"].get("status").is_some());
@@ -596,7 +626,9 @@ async fn table_selection_rejects_remapped_filters_even_when_keeping_records_acro
         .table(move |table| {
             table
                 .columns([
-                    TextColumn::new(Project::status),
+                    TextColumn::new(Project::status)
+                        .searchable(|_: &User| !REMAPPED.load(Ordering::SeqCst))
+                        .searchable_is_individual(true),
                     TextColumn::new(Project::name),
                 ])
                 .toolbar_actions([BulkAction::new(&archive)])
@@ -649,6 +681,18 @@ async fn table_selection_rejects_remapped_filters_even_when_keeping_records_acro
         .await
         .assert_ok()
         .json();
+    // A search applied to frozen keys still needs permission after the input is cleared.
+    let searched = read(
+        "retained",
+        json!({
+            "columnSearches":{"status":"open"},
+            "selection":first["result"]["recordSelection"]["token"],
+        }),
+    )
+    .await
+    .assert_ok()
+    .assert_json_path("result.recordSelection.count", 1)
+    .json();
     let added = read(
         "retained",
         json!({
@@ -662,6 +706,13 @@ async fn table_selection_rejects_remapped_filters_even_when_keeping_records_acro
     .json();
     let token = &added["result"]["recordSelection"]["token"];
     REMAPPED.store(true, Ordering::SeqCst);
+    submit(
+        "retained",
+        json!({}),
+        &searched["result"]["recordSelection"]["token"],
+    )
+    .await
+    .assert_status(409);
     read(
         "retained",
         json!({"filters":{"match":"open"}, "selection":token}),

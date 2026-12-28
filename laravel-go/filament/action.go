@@ -16,10 +16,12 @@ import (
 // Action is the builder shared by actions.NewAction and account page links.
 type Action struct {
 	ActionBase[*Action]
-	registered bool
-	sort       Prop[int]
-	tenantPage func(*Panel) *tenantScreen
-	lookup     *actionLookup
+	registered            bool
+	sort                  Prop[int]
+	tenantPage            func(*Panel) *tenantScreen
+	lookup                *actionLookup
+	mutateRecordDataUsing func(*Context, map[string]any) (map[string]any, error)
+	export                *exportSettings
 }
 
 type actionLookup struct {
@@ -137,6 +139,10 @@ type ActionBase[Self any] struct {
 	hiddenTrigger                                   bool
 	requiresConfirmation                            *Prop[bool]
 	actionSchema                                    *Prop[*Schema]
+	wizard                                          *Wizard
+	wizardStart                                     *Prop[int]
+	wizardSkippable                                 Prop[bool]
+	modifyWizard                                    func(*Wizard) *Wizard
 	save                                            *saveSettings
 	create                                          *createSettings
 	fill                                            map[string]any
@@ -382,6 +388,11 @@ func (a *ActionBase[Self]) Action(handler Method) Self {
 	if a.options["bulk"] == true {
 		panic("filament: a bulk action must run its registered record handler")
 	}
+	a.handler, a.url, a.submit, a.close = handler, Prop[string]{}, nil, false
+	if a.isView() {
+		// Keep the read-only binding so modal validation rejects operations.
+		return a.self
+	}
 	if a.isRegistered != nil {
 		// A replaced operation on a copy no longer reaches the shared handler.
 		a.retryable = false
@@ -393,7 +404,6 @@ func (a *ActionBase[Self]) Action(handler Method) Self {
 	a.approvals = nil
 	a.resourceAction = nil
 	a.requiresRecordLock = false
-	a.handler, a.url, a.submit, a.close = handler, Prop[string]{}, nil, false
 
 	return a.self
 }
@@ -496,6 +506,7 @@ func (a *ActionBase[Self]) CancelParentActionsOnClose[V bool | string](target V)
 func (a *ActionBase[Self]) Schema[V SchemaContent](schema V) Self {
 	setting := schemaSetting(schema)
 	a.actionSchema = &setting
+	a.wizard = nil
 
 	return a.self
 }
@@ -503,6 +514,7 @@ func (a *ActionBase[Self]) Schema[V SchemaContent](schema V) Self {
 // WithoutSchema removes the modal schema without changing the operation.
 func (a *ActionBase[Self]) WithoutSchema() Self {
 	a.actionSchema = nil
+	a.wizard = nil
 	if a.save != nil && a.save.schema != nil {
 		a.Schema(a.save.schema())
 	}
@@ -697,7 +709,11 @@ func (a *ActionBase[Self]) opensModal() bool {
 		return false
 	}
 
-	return a.actionSchema != nil || a.surfaces["modal"] != nil || (a.requiresConfirmation != nil && (a.requiresConfirmation.dynamic() || a.requiresConfirmation.value))
+	return a.isView() || a.actionSchema != nil || a.surfaces["modal"] != nil || a.canRequireConfirmation()
+}
+
+func (a *ActionBase[Self]) canRequireConfirmation() bool {
+	return a.requiresConfirmation != nil && (a.requiresConfirmation.dynamic() || a.requiresConfirmation.value)
 }
 
 func (a *ActionBase[Self]) actionBase() *ActionBase[Self] { return a }
@@ -716,7 +732,7 @@ func (a *ActionBase[Self]) authorizer() func(*Context) error {
 	}
 
 	return func(ctx *Context) error {
-		if a.recordBinding != nil && ctx.subject != nil && ctx.subject.explicitConnection {
+		if (a.recordBinding != nil || a.isView()) && ctx.subject != nil && ctx.subject.explicitConnection {
 			return auth.DenyAsNotFound()
 		}
 		if a.resourceAction != nil {
@@ -790,7 +806,7 @@ func (a *ActionBase[Self]) configuredSurfaces() (surfaceSet, error) {
 	if a.schema.dynamic() || len(a.schema.value.children()) > 0 || len(a.slots) > 0 {
 		return nil, errors.New("filament: an action cannot contain child components or slots")
 	}
-	if (a.fill != nil || a.fillUsing != nil) && (a.actionSchema == nil || !a.handler.writes) {
+	if !a.isView() && (a.fill != nil || a.fillUsing != nil) && (a.actionSchema == nil || !a.handler.writes) {
 		return nil, errors.New("filament: FillForm requires an action schema and a writing action")
 	}
 	if !a.opensModal() {
@@ -801,14 +817,18 @@ func (a *ActionBase[Self]) configuredSurfaces() (surfaceSet, error) {
 	}
 
 	modal := a.modalWithHeading(a.label)
-	if a.actionSchema != nil {
+	if a.isView() {
+		if err := a.resourceAction.viewModal(any(a.self).(*Action), &modal); err != nil {
+			return nil, err
+		}
+	} else if a.actionSchema != nil {
 		if a.hasOperation() && !a.handler.writes {
 			return nil, errors.New("filament: an action form requires a writing action")
 		}
 		if modal.apply != nil || modal.fill != nil || modal.hasBody() {
 			return nil, errors.New("filament: configure the schema, fill and handler on the action or the modal, not both")
 		}
-		modal.schema = *a.actionSchema
+		modal.schema = *a.getActionSchema()
 		if a.handler.writes {
 			modal.hasActionForm = true
 			modal.persistsForm = a.handler.persistsForm
@@ -827,6 +847,9 @@ func (a *ActionBase[Self]) configuredSurfaces() (surfaceSet, error) {
 					return nil, err
 				}
 			} else {
+				if a.resourceAction != nil && a.resourceAction.picker != nil {
+					a.resourceAction.configureRelationshipModal(&modal, a.color)
+				}
 				modal.apply = func(ctx *Context, data *FormState, _ any) (any, error) {
 					return a.execute(ctx, data.All())
 				}

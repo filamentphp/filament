@@ -18,6 +18,7 @@ use Filament\Schemas\Components\Text;
 use Filament\Schemas\Method;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\LazyCollection;
 
 it('only accepts custom slot positions on custom entries', function (): void {
@@ -540,7 +541,7 @@ it('summarizes only loaded orders and leaves the Eloquent subject untouched', fu
 
             return $subject->getRelation('orders');
         }, static fn (): string => 'total')->money('EUR', locale: 'de-DE'),
-        TextEntry::make('all_orders')->counts(static fn () => throw new RuntimeException('Replaced source'))
+        TextEntry::make('all_orders')->counts(static fn (): never => throw new RuntimeException('Replaced source'))
             ->state(static fn (Model $subject): int => $subject->orders_count),
     ]);
     $nodes = Schema::render($schema, new Context(Request::create('/')));
@@ -560,7 +561,7 @@ it('rejects incomplete relationship summaries instead of silently dropping rows'
 })->with([[[]], [['total' => 'invalid']], [['total' => false]]])->throws(LogicException::class, 'summary column');
 
 it('rejects deferred relationship rows without iterating them', function (): void {
-    TextEntry::make('count')->counts(static fn () => LazyCollection::make(static fn () => throw new RuntimeException('Query executed')))
+    TextEntry::make('count')->counts(static fn () => LazyCollection::make(static fn (): never => throw new RuntimeException('Query executed')))
         ->getState(new Context(Request::create('/')));
 })->throws(LogicException::class, 'eager collection');
 
@@ -575,7 +576,7 @@ it('retains fractional amounts while summarizing loaded rows', function (): void
 
 it('formats ISO dates, relative dates and numbers with Carbon and the locale', function (): void {
     $context = new Context(Request::create('/'));
-    Carbon\Carbon::setTestNow('2026-03-06 05:06:07');
+    Carbon::setTestNow('2026-03-06 05:06:07');
 
     try {
         $text = static fn (TextEntry $entry): string => $entry->state('2026-03-04 05:06:07')->getProps($context)['items'][0]['text'];
@@ -588,8 +589,45 @@ it('formats ISO dates, relative dates and numbers with Carbon and the locale', f
             ->and(TextEntry::make('total')->state(123450)->money('EUR', divideBy: 100, locale: static fn (int $state): string => $state === 123450 ? 'de-DE' : 'en', decimalPlaces: 3)->getProps($context)['items'][0]['text'])->toBe("1.234,500\u{00a0}€")
             ->and(TextEntry::make('total')->state('n/a')->numeric()->getProps($context)['items'][0]['text'])->toBe('n/a');
     } finally {
-        Carbon\Carbon::setTestNow();
+        Carbon::setTestNow();
     }
+});
+
+it('localizes Carbon times and macro tooltips without changing the original date', function (): void {
+    $context = new Context(Request::create('/'));
+    $date = Carbon::parse('2026-03-01T01:30:45Z');
+    $entry = TextEntry::make('at')
+        ->state($date)
+        ->timezone(static fn (): string => 'America/New_York')
+        ->time(static fn (Carbon $state): string => $state->isUtc() ? 'g:i A' : 'H:i')
+        ->isoDateTooltip('LL');
+
+    app()->setLocale('ja');
+    $props = $entry->getProps($context);
+
+    expect($props['items'][0]['text'])->toBe('8:30 午後')
+        ->and($props['tooltip'])->toBe('2026年2月28日')
+        ->and($date->isUtc())->toBeTrue();
+
+    app()->setLocale('ar');
+    $relative = TextEntry::make('earlier')->state(now()->subHours(49))->since()->sinceTooltip()->getProps($context);
+    expect($relative['items'][0]['text'])->toBe('منذ يومين')
+        ->and($relative['tooltip'])->toBe('منذ يومين');
+
+    app()->setLocale('en');
+    expect($entry->getProps($context)['tooltip'])->toBe('February 28, 2026');
+
+    $entry->state($date->copy()->locale('de'));
+    expect($entry->getProps($context)['tooltip'])->toBe('28. Februar 2026');
+});
+
+it('falls back to English when Carbon has no translations for the request locale', function (): void {
+    app()->setLocale('zz_ZZ');
+    $date = now()->subDays(2);
+    $props = TextEntry::make('at')->state($date)->since()->isoDateTooltip()->getProps(new Context(Request::create('/')));
+
+    expect($props['items'][0]['text'])->toBe('2 days ago')
+        ->and($props['tooltip'])->toBe($date->format('m/d/Y'));
 });
 
 it('stops following a state expression once the server transforms the text', function (): void {

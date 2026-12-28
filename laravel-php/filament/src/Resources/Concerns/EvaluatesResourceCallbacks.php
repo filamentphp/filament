@@ -16,8 +16,9 @@ trait EvaluatesResourceCallbacks
 {
     /**
      * @template TResult = mixed
-     * @param Closure(mixed ...): TResult $callback
-     * @param array<string, mixed> $context
+     *
+     * @param  Closure(mixed ...): TResult  $callback
+     * @param  array<string, mixed>  $context
      * @return TResult
      */
     protected function evaluate(Closure $callback, array $context = []): mixed

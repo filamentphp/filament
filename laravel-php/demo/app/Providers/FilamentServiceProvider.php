@@ -37,6 +37,7 @@ use App\Models\ProjectTemplate;
 use App\Models\User;
 use Filament\Actions\Action;
 use Filament\Actions\CreateAction;
+use Filament\Auth\MultiFactor\App\AppAuthentication;
 use Filament\Facades\FilamentHistory;
 use Filament\Facades\FilamentRealtime;
 use Filament\Forms\Components\TextInput;
@@ -66,9 +67,17 @@ use Illuminate\Container\Attributes\RouteParameter;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
+use Laravel\Fortify\Features;
+use Laravel\Fortify\Fortify;
 
 class FilamentServiceProvider extends ServiceProvider
 {
+    public function register(): void
+    {
+        Fortify::ignoreRoutes();
+        config(['fortify.features' => [Features::twoFactorAuthentication(['confirm' => true])]]);
+    }
+
     public function boot(): void
     {
         FilamentHistory::observe(Project::class, Tracking::make()
@@ -86,6 +95,7 @@ class FilamentServiceProvider extends ServiceProvider
             ->sidebarCollapsibleOnDesktop()
             ->databaseNotifications()
             ->login(Login::class)
+            ->multiFactorAuthentication(AppAuthentication::make()->recoverable())
             ->profile()
             ->emailChangeVerification()
             ->canAccessPanel(static fn (User $user): bool => $user->is_admin)
@@ -170,6 +180,7 @@ class FilamentServiceProvider extends ServiceProvider
         $workspace->brandName('Workspace')
             ->topNavigation()
             ->login(Login::class)
+            ->multiFactorAuthentication(AppAuthentication::make()->recoverable())
             ->canAccessPanel(true)
             ->tenant(Organization::class, slugAttribute: 'slug')
             ->tenantRegistration(RegisterOrganization::make()
@@ -212,6 +223,7 @@ class FilamentServiceProvider extends ServiceProvider
         Panel::make('account')
             ->brandName('Workspace')
             ->login()
+            ->multiFactorAuthentication(AppAuthentication::make()->recoverable())
             ->profile(isSimple: false)
             ->canAccessPanel(true)
             ->registration(Register::class)

@@ -48,16 +48,21 @@ class SyncProject implements ShouldQueue
 {
     use Queueable;
 
-    public function __construct(public string $receiptId, public int $key) {}
+    public function __construct(
+        public string $receiptId,
+        public int $key,
+    ) {}
 
     public function handle(ActionReceipts $receipts): void
     {
         $identity = $receipts->acceptedIdentity($this->receiptId);
+
         if ($identity === null) {
             return;
         }
 
         $requester = DB::table('requesters')->find($identity->requesterId);
+
         if (! $requester?->allowed || $identity->target !== (string) $this->key) {
             $receipts->fail($this->receiptId, ['processed' => 0]);
 
@@ -96,6 +101,7 @@ it('runs the native queued job only after the API responds', function (bool $rev
         ->assertStatus($this->cases['accepted']['status'])->assertJsonPath('meta.outcome', $this->cases['accepted']['outcome']);
     $url = '/api/staff/projects/actions/sync/results/' . $response->json('meta.requestId');
     $this->get($url)->assertOk()->assertJsonPath('meta.outcome', 'accepted');
+
     if ($revoke) {
         DB::table('requesters')->update(['allowed' => false]);
     }
@@ -185,7 +191,7 @@ it('rolls back acceptance and dispatch together', function (): void {
 it('reuses a retry claim without dispatching twice', function (): void {
     $this->projects->actions([$this->projects->getActions()[0]->retryable()]);
     $action = $this->projects->getAction('sync');
-    expect(fn () => $action->run(42))->toThrow(\LogicException::class, 'Use `attempt()`');
+    expect(fn () => $action->run(42))->toThrow(LogicException::class, 'Use `attempt()`');
     $first = $action->attempt(42, [], 'request-1');
     expect($first->outcome)->toBe('accepted')->and($action->attempt(42, [], 'request-1'))->toEqual($first)->and(Queue::size())->toBe(1);
     $id = DB::table('filament_action_receipts')->value('id');

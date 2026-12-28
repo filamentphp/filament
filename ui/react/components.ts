@@ -63,21 +63,36 @@ export type ComponentRenderer<Props = Record<string, unknown>> = ((
  * it. Filament's own register here the same way an app's or a package's do.
  */
 export const components = new Map<string, ComponentRenderer<never>>()
+const panelComponents = new Map<string, typeof components>()
+
+export function getComponent(type: string, panel?: string) {
+    const overrides =
+        panel === undefined ? undefined : panelComponents.get(panel)
+    return (overrides?.get(type) ?? components.get(type)) as
+        ComponentRenderer<unknown> | undefined
+}
 
 /**
  * Registers how to render schema components by their `type`, such as a
  * custom field's: `registerComponents({ rating: (props, { slots }) => <RatingField {...props} slots={slots} /> })`.
  * A field reads and writes its form's value with `useField(props)`. A later
- * registration of a `type` replaces an earlier one, and an app's replaces
- * Filament's own. `createPageResolver()`'s `components` option registers them
+ * registration of a `type` replaces an earlier one in the same scope. Pass
+ * a panel ID to override the application's renderer only in that panel.
+ * `createPageResolver()`'s `components` and `panelComponents` options register them
  * when a Filament page loads; an app page that renders a `Schema` itself
  * calls this before it renders.
  */
 export function registerComponents(
     registered: Record<string, ComponentRenderer<never>>,
+    panel?: string,
 ): void {
+    let registry = components
+    if (panel !== undefined) {
+        registry = panelComponents.get(panel) ?? new Map()
+        panelComponents.set(panel, registry)
+    }
     for (const [type, render] of Object.entries(registered)) {
-        components.set(type, render)
+        registry.set(type, render)
     }
 }
 

@@ -22,7 +22,8 @@ type Relationship struct {
 	query func(*Context, string, []string) (*db.Query, error)
 }
 
-// NewRelationship names a belongs_to, has_one or has_many field. R is its related model.
+// NewRelationship names a belongs_to, has_one or has_many field, or a
+// belongs_to_many field for a view action's select. R is its related model.
 func NewRelationship[R any](name string) Relationship {
 	key, _ := modelKey[R]()
 
@@ -69,9 +70,14 @@ type relatedRead struct {
 	local, remote db.Field
 	scope         string
 	many          bool
+	linked        bool
 }
 
 func (r *Resource[T]) relatedReads(ctx context.Context) (map[string]*relatedRead, error) {
+	return r.relationshipReads(ctx, false)
+}
+
+func (r *Resource[T]) relationshipReads(ctx context.Context, includeLinked bool) (map[string]*relatedRead, error) {
 	if r == nil || r.relationships == nil {
 		return nil, nil
 	}
@@ -84,6 +90,10 @@ func (r *Resource[T]) relatedReads(ctx context.Context) (map[string]*relatedRead
 		read, err := definition.resolve(reflect.TypeFor[T](), r.key)
 		if err != nil {
 			return nil, err
+		}
+		// Only an association's own loader can read through its pivot table.
+		if read != nil && read.linked && !includeLinked {
+			continue
 		}
 		reads[definition.name] = read
 	}
@@ -112,6 +122,12 @@ func (r Relationship) resolve(parent reflect.Type, key db.Field) (*relatedRead, 
 		switch kind {
 		case "belongs_to":
 			local, remote = cmp.Or(options["foreign_key"], r.name+"_id"), cmp.Or(options["owner_key"], r.key.Column)
+		case "belongs_to_many":
+			if field.Type.Kind() != reflect.Slice {
+				break
+			}
+
+			return &relatedRead{Relationship: r, many: true, linked: true, remote: db.Field{Column: cmp.Or(options["owner_key"], r.key.Column)}}, nil
 		case "has_one", "has_many":
 			local, remote = cmp.Or(options["local_key"], key.Column), cmp.Or(options["foreign_key"], db.ColumnName(parent.Name())+"_id")
 		default:

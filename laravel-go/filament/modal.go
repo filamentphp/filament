@@ -33,6 +33,8 @@ type modalSettings struct {
 	hasActionForm                            bool
 	persistsForm                             bool
 	saveAction                               *Action
+	viewDetails                              func(*Context, *Schema) (*Schema, error)
+	actionSubject                            *Subject
 	fillUsing                                func(*Context) (any, error)
 	footer                                   *Schema
 	extraFooterActions                       []ActionGroupItem
@@ -110,6 +112,21 @@ func (m *ModalBase[Self, Button]) SubmitAction[V func(Button) Button | bool](act
 	m.submitButton = footerButton(m.newFooter, "submit", action)
 
 	return m.self
+}
+
+func (m *modalSettings) primarySubmitForGrayTrigger(triggerColor *Prop[Color]) {
+	if triggerColor == nil || triggerColor.value != ColorGray {
+		return
+	}
+	build := m.submitButton
+	m.submitButton = func(label string) ActionGroupItem {
+		button := build(label)
+		if action, ok := button.(*Action); ok && action.color == nil {
+			action.Color(ColorPrimary)
+		}
+
+		return button
+	}
 }
 
 // CancelAction customizes the default cancel or close action like [ModalBase.SubmitAction].

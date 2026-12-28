@@ -79,6 +79,7 @@ it('can still save a private draft after the shared project disappears', functio
     expect(Project::sole()->name)->toBe('Private draft');
 });
 
+/** @return array<string, mixed> */
 function loadProjectForm(): array
 {
     $page = test()->get('/admin/projects')->assertOk();
@@ -87,6 +88,10 @@ function loadProjectForm(): array
         ->assertOk()->json('props.page.schema.0.schema.0.props');
 }
 
+/**
+ * @param  array<string, mixed>  $form
+ * @return array<string, mixed>
+ */
 function projectEdit(array $form): array
 {
     return ['component' => 'project', 'method' => 'submit', 'editBaseline' => $form['editBaseline']];

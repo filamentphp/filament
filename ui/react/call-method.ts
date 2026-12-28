@@ -27,9 +27,17 @@ export async function callMethod<Result>(
         form?: string
         table?:
             | WriteRequest['table']
-            | (Pick<TableProps, 'cursor' | 'perPage' | 'sort' | 'direction'> & {
+            | (Pick<
+                  TableProps,
+                  | 'cursor'
+                  | 'perPage'
+                  | 'sort'
+                  | 'direction'
+                  | 'search'
+                  | 'columnSearches'
+              > & {
                   component: string
-                  selection: string
+                  selection?: string
                   page?: number
                   tab?: string
                   filters: Record<string, FormValue>

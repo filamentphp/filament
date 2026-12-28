@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Notifications\DatabaseNotification as StoredNotification;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Notification as LaravelNotification;
@@ -27,14 +28,16 @@ class DatabaseNotifications
 
     private readonly string $scope;
 
-    public function __construct(private readonly Context $context, private readonly Model&Authenticatable $user)
-    {
+    public function __construct(
+        private readonly Context $context,
+        private readonly Model & Authenticatable $user,
+    ) {
         $this->recipient = self::identity($user);
         $tenant = $context->request->attributes->get('filament.tenant');
         $this->scope = self::scope(Panel::fromRequest($context->request)->getId(), $tenant instanceof Model ? $tenant : null);
     }
 
-    private static function identity(Model&Authenticatable $user): string
+    private static function identity(Model & Authenticatable $user): string
     {
         $id = $user->getAuthIdentifier();
 
@@ -75,7 +78,7 @@ class DatabaseNotifications
     }
 
     /** @param array<string, mixed> $reference */
-    public static function storeReference(Context $context, Model&Authenticatable $user, string $componentKey, string $sourceKey, array $reference): void
+    public static function storeReference(Context $context, Model & Authenticatable $user, string $componentKey, string $sourceKey, array $reference): void
     {
         $request = $context->request;
 
@@ -124,7 +127,7 @@ class DatabaseNotifications
     }
 
     /**
-     * @param non-empty-array<string, array{route: string, page: string, record: ?string, component: string, source: string, reference: array<string, mixed>}> $messages
+     * @param  non-empty-array<string, array{route: string, page: string, record: ?string, component: string, source: string, reference: array<string, mixed>}>  $messages
      * @return array<string, Notification>|null
      */
     private function resolve(array $messages): ?array
@@ -179,6 +182,7 @@ class DatabaseNotifications
         }
 
         $visible = [];
+
         foreach ($groups as $messages) {
             $visible += $this->resolve($messages) ?? [];
         }
@@ -187,7 +191,7 @@ class DatabaseNotifications
     }
 
     /**
-     * @param array<string, Notification> $references
+     * @param  array<string, Notification>  $references
      * @return Builder<StoredNotification>
      */
     private function visible(array $references): Builder
@@ -207,13 +211,14 @@ class DatabaseNotifications
     }
 
     /**
-     * @param array<string, mixed> $arguments
+     * @param  array<string, mixed>  $arguments
      * @return array<string, mixed>
      */
     public function handle(string $method, array $arguments): array
     {
         abort_unless(is_string($arguments['scope'] ?? null) && hash_equals($this->token(), $arguments['scope']), 404);
         $page = $arguments['page'] ?? 1;
+
         if (! is_int($page) || $page < 1 || $page > 1000000) {
             abort(422);
         }
@@ -247,7 +252,7 @@ class DatabaseNotifications
             $id = $row->getKey();
             /** @var array{content: array<string, mixed>} $data */
             $data = $row->getAttribute('data');
-            /** @var \Illuminate\Support\Carbon $createdAt */
+            /** @var Carbon $createdAt */
             $createdAt = $row->getAttribute('created_at');
             $items[] = [
                 'id' => $id,

@@ -8,7 +8,6 @@ import (
 
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/internal/audience"
-	"github.com/filamentphp/filament-laravel-go/internal/collaboration"
 	"github.com/filamentphp/filament-laravel-go/internal/presence"
 )
 
@@ -53,7 +52,7 @@ func (p *Presence) AuthorizeUsing[U auth.Authenticatable](check func(ctx *filame
 			}
 			identity = audience.Identity(*auth.User[U](ctx))
 		}
-		participant, err := collaboration.Participant(ctx, identity, check)
+		participant, err := ctx.CollaborationParticipant(identity, check)
 		if participant == nil || err != nil {
 			return "", "", err
 		}
@@ -64,9 +63,9 @@ func (p *Presence) AuthorizeUsing[U auth.Authenticatable](check func(ctx *filame
 	return p
 }
 
-// Validate requires an addressable component and an explicit access decision.
+// Validate requires an addressable component and an explicit access decision for page presence.
 func (p *Presence) Validate() error {
-	if strings.TrimSpace(p.GetKey()) == "" || p.audience.Participant == nil {
+	if strings.TrimSpace(p.GetKey()) == "" || (!p.audience.ForRecord && p.audience.Participant == nil) {
 		return errors.New("presence requires a key and an AuthorizeUsing callback")
 	}
 

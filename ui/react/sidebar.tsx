@@ -1,4 +1,3 @@
-import { router } from '@inertiajs/react'
 import {
     Collapsible,
     CollapsiblePanel,
@@ -19,11 +18,11 @@ import type { NavigationGroup, Panel } from '../core/contract'
 import { Dropdown } from './dropdown'
 import { Icon } from './icon'
 import {
-    focusPageContent,
     isNavigationItemActive,
     NavigationMenuItems,
     SidebarItem,
 } from './navigation-item'
+import { focusPageContent } from './page-navigation'
 import { Avatar } from './panel-menu'
 import { useTranslations } from './translations'
 
@@ -230,20 +229,28 @@ export function MobileSidebar({
     container: HTMLElement | null
 }) {
     const t = useTranslations()
-    const [open, setOpen] = useState(false)
+    const [state, setState] = useState<'open' | 'closed' | 'navigated'>(
+        'closed',
+    )
 
     useEffect(() => {
-        if (!open) return
-        const unsubscribe = router.on('navigate', () => setOpen(false))
+        if (state !== 'open') return
+        const close = () => setState('navigated')
+        document.addEventListener('filament:navigate', close)
         return () => {
-            unsubscribe()
-            // A replacement visit can remove the open drawer without firing `navigate`.
-            focusPageContent()
+            document.removeEventListener('filament:navigate', close)
+            // A breakpoint change can remove the trigger. A new layout owns its own focus.
+            requestAnimationFrame(() => {
+                if (container?.isConnected) focusPageContent()
+            })
         }
-    }, [open])
+    }, [state, container])
 
     return (
-        <Dialog open={open} onOpenChange={setOpen}>
+        <Dialog
+            open={state === 'open'}
+            onOpenChange={(open) => setState(open ? 'open' : 'closed')}
+        >
             <DialogTrigger
                 className="fi-topbar-open-sidebar-btn"
                 aria-label={t(
@@ -257,6 +264,9 @@ export function MobileSidebar({
                 className="fi-sidebar fi-sidebar-open"
                 container={container}
                 initialFocus="nav a, nav button"
+                finalFocus={
+                    state === 'navigated' ? '#fi-main-content' : undefined
+                }
                 onFocus={(event) => {
                     // The focus trap wraps to the last link without scrolling it into view.
                     if (event.target.matches(':focus-visible')) {

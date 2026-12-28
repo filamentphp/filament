@@ -35,6 +35,13 @@ Add the checkout's `filament-laravel` crate to the `[dependencies]` section of y
 filament-laravel = { path = "../filament/laravel-rust/filament" }
 ```
 
+Enable optional features as you need them. `database` adds model-backed features such as resources, `agents` adds [agents](../panels/agents) and includes `database`, and `s3` adds direct uploads to S3:
+
+```toml
+[dependencies]
+filament-laravel = { path = "../filament/laravel-rust/filament", features = ["agents"] }
+```
+
 ## Preserving form input
 
 Laravel trims strings and converts empty strings to `null` before Filament receives them. This includes passwords in `state.password` and inside repeaters. A field's raw value is the value Filament receives, before [field cleanup](../forms/text-input#stripping-characters).

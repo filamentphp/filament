@@ -64,6 +64,7 @@ type ResourceReader interface {
 	verifiedTenant(context.Context) (*identifiedTenant, error)
 	resourcePanels() []*Panel
 	tenantScopedModel() reflect.Type
+	participantChecks() (reflect.Type, map[string]*participantAuthorization)
 	listOwner(*Panel) (reflect.Type, db.Field, error)
 }
 
@@ -77,17 +78,22 @@ type Resource[T any] struct {
 	pluralModelLabel    string
 	titleCaseModelLabel bool
 	navigation          pageNavigation
+	errorNotifications  errorNotifications
+	protectsEditors     bool
+	agent               agentRegistration
 	isScopedToTenant    bool
 	ownership           string
 	key                 db.Field
 	keyType             reflect.Type
 	modifiers           []func(context.Context, *model.Builder[T]) *model.Builder[T]
 	form                *Schema
+	infolist            *Schema
 	authorizeCreate     func(context.Context) error
 	authorizeResource   func(context.Context) error
 	authorizeRecord     func(context.Context, *T) error
 	authorizeEdit       func(context.Context, *T) error
 	authorizeDelete     func(context.Context, *T) error
+	participants        map[string]*participantAuthorization
 	version             func(context.Context, *T) (string, error)
 	attributes          func(context.Context) ([]ResourceAttribute, error)
 	attributesUsing     bool
@@ -367,10 +373,6 @@ func (r *Resource[T]) GetTableForList(name string) *Table {
 			return nil, nil, errors.New("filament: unknown resource list")
 		}
 
-		var only []string
-		if resource.list != nil && resource.list.only != nil || resource.lists[listName] != nil && resource.lists[listName].only != nil {
-			only = list.only
-		}
 		if read.tab != nil {
 			selected := *read.table
 			selected.defaults = *selected.defaults.withDefaults(list)
@@ -378,10 +380,18 @@ func (r *Resource[T]) GetTableForList(name string) *Table {
 			read.table = &selected
 		}
 
-		return tablePage(ctx, nil, resource, list, only, read, request)
+		return tablePage(ctx, nil, resource, list, resource.tableOnly(listName, list), read, request)
 	}
 
 	return table
+}
+
+func (r *Resource[T]) tableOnly(name string, list *RecordList) []string {
+	if r.list != nil && r.list.only != nil || r.lists[name] != nil && r.lists[name].only != nil {
+		return list.only
+	}
+
+	return nil
 }
 
 func (r *RecordList) modifiersForTab(tab *ListTab) []any {
@@ -539,12 +549,6 @@ func (r *Resource[T]) paginate(ctx context.Context, read listRead, options ...Li
 	query, err := r.query(ctx, nil, selection.definition.modifiers, selection.mode)
 	if err != nil {
 		return nil, nil, err
-	}
-	if read.searchTerm != nil {
-		query, err = selection.search(ctx, query, *read.searchTerm)
-		if err != nil {
-			return nil, nil, err
-		}
 	}
 
 	return paginateModels(ctx, query, r.key, selection, r)
@@ -937,7 +941,20 @@ func (r *Resource[T]) selectAttributes(ctx context.Context, only []string, decla
 }
 
 func readableDefinitions(ctx context.Context, attributes []ResourceAttribute, only []string, declared map[string]bool) ([]*Attribute, error) {
-	var readableAttributes []*Attribute
+	definitions, err := resolveAttributeGroups(ctx, attributes, declared)
+	if err != nil {
+		return nil, err
+	}
+
+	return definitions.readable(ctx, only)
+}
+
+type attributeDefinitions []*Attribute
+
+// Tables check bindings before they know which cells need additional attributes.
+// Resolve the groups once for both checks.
+func resolveAttributeGroups(ctx context.Context, attributes []ResourceAttribute, declared map[string]bool) (attributeDefinitions, error) {
+	var definitions attributeDefinitions
 	if declared == nil {
 		declared = map[string]bool{}
 	}
@@ -953,18 +970,27 @@ func readableDefinitions(ctx context.Context, attributes []ResourceAttribute, on
 			if attribute == nil || attribute.name == "" || declared[attribute.name] {
 				return nil, errors.New("filament: resource attributes need unique, non-empty names")
 			}
-			column := attribute.name
-			declared[column] = true
-			if !allowed || only != nil && !slices.Contains(only, column) {
-				continue
+			declared[attribute.name] = true
+			if allowed {
+				definitions = append(definitions, attribute)
 			}
-			readable, err := isReadable(ctx, attribute.readable, attribute.readableUsing)
-			if err != nil {
-				return nil, err
-			}
-			if !readable {
-				continue
-			}
+		}
+	}
+
+	return definitions, nil
+}
+
+func (d attributeDefinitions) readable(ctx context.Context, only []string) ([]*Attribute, error) {
+	var readableAttributes []*Attribute
+	for _, attribute := range d {
+		if only != nil && !slices.Contains(only, attribute.name) {
+			continue
+		}
+		readable, err := isReadable(ctx, attribute.readable, attribute.readableUsing)
+		if err != nil {
+			return nil, err
+		}
+		if readable {
 			readableAttributes = append(readableAttributes, attribute)
 		}
 	}
@@ -1008,17 +1034,21 @@ func viewableWithoutRecord(ctx context.Context, attributes []*Attribute) ([]*Att
 	return viewable, denied, nil
 }
 
+// A display summary never authorizes a stored column with the same name.
+func (r *Resource[T]) hasTableAggregate(name string) bool {
+	return r != nil && r.table != nil && slices.ContainsFunc(r.table.columns, func(candidate Column) bool {
+		settings := candidate.columnBase()
+
+		return settings.name == name && settings.aggregate != nil
+	})
+}
+
 func (r *Resource[T]) modelFields(ctx context.Context, attributes []*Attribute) (map[string]resourceField, error) {
 	fields := map[string]resourceField{}
 	var reads map[string]*relatedRead
 	for _, attribute := range attributes {
 		column := attribute.name
-		// A display summary never authorizes a stored column with the same name.
-		if r != nil && r.table != nil && slices.ContainsFunc(r.table.columns, func(candidate Column) bool {
-			settings := candidate.columnBase()
-
-			return settings.name == column && settings.aggregate != nil
-		}) {
+		if r.hasTableAggregate(column) {
 			continue
 		}
 		if name, leaf, related := strings.Cut(column, "."); related {

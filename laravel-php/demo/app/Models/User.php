@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Laravel\Fortify\TwoFactorAuthenticatable;
 
 /**
  * @property int $id
@@ -20,8 +21,9 @@ use Illuminate\Notifications\Notifiable;
 class User extends Authenticatable implements HasTenants, MustVerifyEmail
 {
     use Notifiable;
+    use TwoFactorAuthenticatable;
 
-    protected $hidden = ['password', 'remember_token'];
+    protected $hidden = ['password', 'remember_token', 'two_factor_secret', 'two_factor_recovery_codes'];
 
     /** @return HasMany<Organization, $this> */
     public function organizations(): HasMany

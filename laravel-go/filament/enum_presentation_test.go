@@ -18,6 +18,7 @@ type localizedStatus string
 
 func (localizedStatus) String() string { return "Display only" }
 func (localizedStatus) Label() string  { panic("used a static label instead of the request locale") }
+
 func (localizedStatus) Description() string {
 	panic("used a static description instead of the request locale")
 }
@@ -234,8 +235,11 @@ func TestEnumPresentationPreservesRawItemsAndAppliesOverridesIndependently(t *te
 	client.Get(editPage).AssertOK().
 		AssertPropMissing("page.schema.0.props.records.0.cells.0.props.badge").
 		AssertProp("page.schema.0.props.records.0.cells.0.props.items", []map[string]any{
-			{"state": "Awaiting pickup"}, {"state": "Shipped", "color": "warning", "icon": "heroicon-truck"},
-			{"state": false}, {"state": 0}, {"state": "Ready to ship"},
+			{"state": "Awaiting pickup"},
+			{"state": "Shipped", "color": "warning", "icon": "heroicon-truck"},
+			{"state": false},
+			{"state": 0},
+			{"state": "Ready to ship"},
 		}).
 		AssertProp("page.schema.0.props.records.0.cells.1.props", map[string]any{"state": "Awaiting pickup"}).
 		AssertProp("page.schema.1.props.items.1.text", "Shipped").
@@ -262,7 +266,7 @@ func TestEnumPresentationInfersModelChoicesAndKeepsStoredFilterAndSubmissionKeys
 	var submitted updateStatus
 	client := newPage(t,
 		tables.NewTable().Query[shippingProject](model.Query[shippingProject]()).
-			Columns(tables.NewTextColumnFromAttribute(status).Sortable(true)).
+			Columns(tables.NewTextColumnFromAttribute(status).Sortable(true).Searchable(true)).
 			Filters([]filament.ListFilter{filters.NewSelectFilterFromAttribute(status)}),
 		forms.NewForm("form").Subject(filament.NewSubject[shippingProject]()).
 			Schema([]filament.Component{forms.NewRadioFromAttribute(status), infolists.NewTextEntryFromAttribute(status).State("sent").Key("preview")}).
@@ -285,6 +289,11 @@ func TestEnumPresentationInfersModelChoicesAndKeepsStoredFilterAndSubmissionKeys
 	arguments := map[string]any{"filters": map[string]any{"status": "sent"}, "sort": "status", "direction": "asc", "page": 1, "perPage": 10}
 	client.PostJSON(methodsURL, call("table", "getRecords", arguments, nil)).AssertOK().
 		AssertJSONPath("result.records.0.cells.0.props.state", "Shipped").AssertJSONPath("result.total", 1)
+	arguments["search"] = "sent"
+	client.PostJSON(methodsURL, call("table", "getRecords", arguments, nil)).AssertOK().AssertJSONPath("result.total", 1)
+	arguments["search"] = "Shipped"
+	client.PostJSON(methodsURL, call("table", "getRecords", arguments, nil)).AssertOK().AssertJSONPath("result.total", 0)
+	delete(arguments, "search")
 	arguments["filters"] = map[string]any{"status": "Shipped"}
 	client.PostJSON(methodsURL, call("table", "getRecords", arguments, nil)).AssertStatus(422)
 	assertSubmitted(t, submit(client, map[string]any{"status": "sent"}))

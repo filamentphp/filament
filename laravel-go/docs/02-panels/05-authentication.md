@@ -18,7 +18,7 @@ filament.NewPanel("admin").
 	CanAccessPanel(func(user *models.User) bool { return user.IsAdmin })
 ```
 
-Call `CanAccessPanel()` after `Login[models.User]()` and before other panel settings, except when configuring [email verification](#making-email-verification-optional) or [email changes](#verifying-a-new-email-address) per user.
+Call `CanAccessPanel()` after `Login[models.User]()` and before other panel settings, except when configuring [email verification](#making-email-verification-optional), [email changes](#verifying-a-new-email-address) or [multi-factor authentication](multi-factor-authentication#requiring-multi-factor-authentication) per user.
 
 The built-in login and registration forms check access before signing the user in. Filament checks the signed-in user again before redirecting and on each protected panel request. [Authorize the records](../security/authorizing-users) a user may see or change separately.
 
@@ -28,9 +28,9 @@ Keep `auth.Session[models.User]{}` in the `web` middleware group, after session 
 
 The built-in login form uses Laravel's limit of five password attempts per minute per email address and IP address or IPv6 `/64` network, shared across panels. A correct password clears this limit.
 
-If your users have enabled Laravel's two-factor authentication, name your application's challenge route `two-factor.challenge`. Return an Inertia page or an Inertia location response for a full-page visit.
+Use [multi-factor authentication](multi-factor-authentication) to let users pair an authenticator app and enter codes in the panel. For users with Laravel's two-factor authentication, name your application's challenge route `two-factor.challenge`.
 
-Starting a challenge replaces Laravel's intended URL with the panel's login URL. After completing the challenge, use `auth.RedirectIntended()` to return users to the panel and resume their original request.
+Panels without multi-factor authentication and custom login handlers that return `auth.ErrTwoFactorRequired` hand the challenge to your application. Return an Inertia page or an Inertia location response for a full-page visit. After completing the challenge, use `auth.RedirectIntended()` to return users to the panel's login URL and resume their original request.
 
 Serve the panel over HTTPS or localhost so Inertia can encrypt its browser history. If your application already has routes such as `/login` and `/logout`, give the panel its own path, such as `/admin`, to avoid route conflicts.
 

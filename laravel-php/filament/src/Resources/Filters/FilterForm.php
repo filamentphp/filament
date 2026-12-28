@@ -14,7 +14,7 @@ use Illuminate\Validation\ValidationException;
 class FilterForm extends Form
 {
     /**
-     * @param array<string, mixed> $input
+     * @param  array<string, mixed>  $input
      * @return array<array-key, mixed>
      */
     public function validatedData(array $input): array
@@ -39,6 +39,7 @@ class FilterForm extends Form
 
             // Query parameters arrive as text, so convert them as the field converts its state for the browser.
             $value = $state->get($entry->path);
+
             if (is_string($value) && ($entry->component instanceof Field)) {
                 $state->set($entry->path, $entry->component->toBrowser($entry->context($context, $state), $value));
             }

@@ -18,7 +18,8 @@ use Illuminate\Testing\Assert;
  * @phpstan-type TableProps array{
  *     records:list<array{key:string, cells:list<Node>, recordActions?:list<Node>}>,
  *     recordSelection?:array{token:string},
- *     columns:list<array{name:string, label:string, sortable:bool}>,
+ *     columns:list<array{name:string, label:string, sortable:bool, individuallySearchable?:bool}>,
+ *     searchable?:bool, search?:string, columnSearches?:array<string,string>,
  *     filters:list<Node>, filterForms?:array<string,list<Node>>, appliedFilters?:array<string,mixed>, filterDrafts?:array<string,mixed>,
  *     filterIndicators?:list<array{filter:string, removable:bool, removeField:?string}>,
  *     activeTab?:string, sorts?:list<array{name:string}>, sort:?string, direction:string,
@@ -292,9 +293,13 @@ trait TestsTables
             if ($row['key'] === $key) {
                 $cell = $row['cells'][$index];
 
-                return ($cell['type'] === 'text-column') && is_array($cell['props']['items'] ?? null)
-                    ? array_values(array_filter(array_column($cell['props']['items'], 'state'), static fn (mixed $value): bool => ($value !== null) && ($value !== '')))
-                    : $cell['props']['state'];
+                if (($cell['type'] === 'text-column') && is_array($cell['props']['items'] ?? null)) {
+                    return array_values(array_filter(array_column($cell['props']['items'], 'state'), static fn (mixed $value): bool => ($value !== null) && ($value !== '')));
+                }
+
+                Assert::assertArrayHasKey('state', $cell['props'], "Table column [{$name}] has no displayed state for record [{$key}].");
+
+                return $cell['props']['state'];
             }
         }
 
@@ -358,7 +363,7 @@ trait TestsTables
 
     /**
      * @param  TableProps  $props
-     * @return array{sort:?string, direction:string, perPage:int, selection?:string, tab?:string, page?:int, cursor?:string, filters:array<string, mixed>}
+     * @return array{sort:?string, direction:string, perPage:int, selection?:string, tab?:string, page?:int, cursor?:string, filters:array<string, mixed>, search?:string, columnSearches?:object}
      */
     protected function tableSelection(array $props): array
     {
@@ -367,6 +372,8 @@ trait TestsTables
             'direction' => $props['direction'],
             'perPage' => $props['perPage'],
             ...isset($props['recordSelection']) ? ['selection' => $props['recordSelection']['token']] : [],
+            ...isset($props['search']) ? ['search' => $props['search']] : [],
+            ...isset($props['columnSearches']) ? ['columnSearches' => (object) $props['columnSearches']] : [],
             ...isset($props['activeTab']) ? ['tab' => $props['activeTab']] : [],
             ...isset($props['page']) ? ['page' => $props['page']] : [],
             ...isset($props['cursor']) ? ['cursor' => $props['cursor']] : [],
@@ -430,8 +437,10 @@ trait TestsTables
 
         $arguments = array_replace($arguments, $changes);
 
-        if (! isset($arguments['selection'])) {
-            unset($arguments['selection']);
+        foreach (['selection', 'search', 'columnSearches'] as $key) {
+            if (! isset($arguments[$key])) {
+                unset($arguments[$key]);
+            }
         }
 
         // Omitting filters restores defaults. An empty object clears them.
@@ -479,6 +488,32 @@ trait TestsTables
         }
 
         return $this;
+    }
+
+    public function searchTable(?string $search = null): static
+    {
+        $table = $this->currentTable();
+        Assert::assertTrue($table['props']['searchable'] ?? false, 'This table is not searchable.');
+
+        return $this->requestTableRecords($table, ['search' => $search === '' ? null : $search]);
+    }
+
+    /** @param array<string, string|null> $searches */
+    public function searchTableColumns(array $searches): static
+    {
+        $table = $this->currentTable();
+        $columns = array_column($table['props']['columns'], null, 'name');
+        $terms = [];
+
+        foreach ($searches as $name => $search) {
+            Assert::assertTrue($columns[$name]['individuallySearchable'] ?? false, "Cannot search table column [{$name}].");
+
+            if (($search !== null) && ($search !== '')) {
+                $terms[$name] = $search;
+            }
+        }
+
+        return $this->requestTableRecords($table, ['columnSearches' => $terms ? (object) $terms : null]);
     }
 
     public function sortTable(?string $name = null, ?string $direction = null): static
@@ -631,6 +666,10 @@ trait TestsTables
             }
         }
 
-        return $this->requestTableRecords($table, ['filters' => array_intersect_key($props['appliedFilters'] ?? [], $locked)], keepDrafts: false);
+        return $this->requestTableRecords($table, [
+            'filters' => array_intersect_key($props['appliedFilters'] ?? [], $locked),
+            'search' => null,
+            'columnSearches' => null,
+        ], keepDrafts: false);
     }
 }

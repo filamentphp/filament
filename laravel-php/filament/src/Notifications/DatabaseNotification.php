@@ -11,7 +11,9 @@ class DatabaseNotification extends BaseNotification implements ShouldQueue
     use Queueable;
 
     /** @param array<string, mixed> $data */
-    public function __construct(private array $data) {}
+    public function __construct(
+        private array $data,
+    ) {}
 
     /** @return list<string> */
     public function via(): array

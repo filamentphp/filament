@@ -439,9 +439,7 @@ class ModelPersistence
 
         try {
             return $this->transaction($context, $connection, function () use ($context, $record, $submit): array {
-                $fresh = $this->editResource === null
-                    ? $context->newQuery($record)->whereKey($record->getKey())->lockForUpdate()->firstOrFail()
-                    : $this->editResource->resolveActionRecord($this->recordKey($record), $this->editResource->scopedQuery(), lock: true);
+                $fresh = $this->editResource?->resolveActionRecord($this->recordKey($record), $this->editResource->scopedQuery(), lock: true) ?? $context->newQuery($record)->whereKey($record->getKey())->lockForUpdate()->firstOrFail();
                 $writing = $context->writingSubjects();
                 $writing->replaceSubject($fresh);
                 $writing->publishSubjects();
@@ -460,6 +458,24 @@ class ModelPersistence
             // SQLite may reject the write after the comparison. Don't replay the application's saver.
             return ['conflict' => ['fields' => []]];
         }
+    }
+
+    /**
+     * @internal
+     *
+     * @return list<Model>
+     */
+    public function getDisplayRecords(Context $context, Model $parent, string $name): array
+    {
+        $this->validate(true, $parent->getConnection());
+        $relationship = $this->relationship($context, $parent, ['name' => $name, 'many' => true, 'mapping' => $this]);
+        $records = $this->loadedRecords($context, $relationship);
+
+        foreach ($records as $record) {
+            $this->authorize($this->recordContext($context, $record), Operation::Read);
+        }
+
+        return $records;
     }
 
     /** @internal */
@@ -618,7 +634,9 @@ class ModelPersistence
     public function getGeneration(Context $context): string | int | null
     {
         if ($this->generationUsing === null) {
-            return null;
+            $record = $context->getSubject();
+
+            return $record instanceof Model ? $this->editResource?->getGeneration($record) : null;
         }
         $generation = $context->evaluate($this->generationUsing);
 

@@ -77,6 +77,41 @@ func (p *Panel) DisabledErrorNotification(statusCode int) *Panel {
 	return p
 }
 
+// ErrorNotifications turns error notifications on or off unless a page overrides the setting.
+func (r *Resource[T]) ErrorNotifications(condition bool) *Resource[T] {
+	r.errorNotifications.enabled = new(fixed(condition))
+
+	return r
+}
+
+// RegisterErrorNotification sets the fallback notification for failed requests on this resource's pages.
+func (r *Resource[T]) RegisterErrorNotification(title, body string) *Resource[T] {
+	r.errorNotifications.set("", errorNotificationEntry{title: fixed(title), body: fixed(body)})
+
+	return r
+}
+
+// RegisterErrorNotificationFor sets the notification for this HTTP status unless a page overrides it.
+func (r *Resource[T]) RegisterErrorNotificationFor(statusCode int, title, body string) *Resource[T] {
+	r.errorNotifications.set(strconv.Itoa(statusCode), errorNotificationEntry{title: fixed(title), body: fixed(body)})
+
+	return r
+}
+
+// HiddenErrorNotification shows nothing for this status on the resource's pages.
+func (r *Resource[T]) HiddenErrorNotification(statusCode int) *Resource[T] {
+	r.errorNotifications.set(strconv.Itoa(statusCode), errorNotificationEntry{hidden: true})
+
+	return r
+}
+
+// DisabledErrorNotification leaves this status to the browser's own error handling.
+func (r *Resource[T]) DisabledErrorNotification(statusCode int) *Resource[T] {
+	r.errorNotifications.set(strconv.Itoa(statusCode), errorNotificationEntry{disabled: true})
+
+	return r
+}
+
 // ErrorNotifications turns the panel's error notifications on or off for this
 // page.
 func (p *Page) ErrorNotifications(condition bool) *Page {

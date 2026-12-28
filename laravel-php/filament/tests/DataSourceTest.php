@@ -10,6 +10,7 @@ use Filament\Resources\Attribute as ResourceAttribute;
 use Filament\Resources\DataSource;
 use Filament\Resources\Filters\Filter;
 use Filament\Resources\Filters\SelectFilter;
+use Filament\Resources\Filters\TrashedFilter;
 use Filament\Resources\RecordList;
 use Filament\Resources\Resource;
 use Filament\Tables\Enums\PaginationMode;
@@ -19,6 +20,8 @@ use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Database\Eloquent\SoftDeletingScope;
 use Illuminate\Pagination\CursorPaginator;
 use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Facades\Auth;
@@ -33,6 +36,13 @@ class Project extends Model
     {
         return $this->belongsTo(Organization::class);
     }
+}
+
+class SoftDeletingProject extends Project
+{
+    use SoftDeletes;
+
+    protected $table = 'projects';
 }
 
 enum ProjectAttribute: string implements HasAttribute
@@ -70,6 +80,7 @@ enum CountryAttribute: string implements HasAttribute
     }
 }
 
+/** @return array<string, mixed> */
 function fixture(): array
 {
     return json_decode(file_get_contents(__DIR__ . '/../../../conformance/data-requests.json'), true, flags: JSON_THROW_ON_ERROR);
@@ -153,6 +164,30 @@ beforeEach(function (): void {
     DB::table('organizations')->insert(fixture()['organizations']);
 });
 
+it('omits attributes hidden by a model scope when listing trashed records', function (): void {
+    DB::statement('alter table projects add column deleted_at datetime');
+    DB::table('projects')->where('id', 1)->update(['deleted_at' => now()]);
+    SoftDeletingProject::addGlobalScope('budgets', static function (Builder $query): void {
+        if (in_array(SoftDeletingScope::class, $query->removedScopes(), true)) {
+            $query->getModel()->makeHidden('budget');
+        }
+    });
+
+    $projects = Resource::make(SoftDeletingProject::class)
+        ->slug('projects')
+        ->attributes(ProjectAttribute::class)
+        ->list(RecordList::make()->filters([TrashedFilter::make()]))
+        ->dataSource();
+    Panel::make('admin')->pages([])->resources([$projects])->register();
+    $this->actingAs(new GenericUser(['id' => 1]));
+
+    $this->postJson('/admin/_data/projects')->assertOk()->assertJsonStructure(['records' => [['attributes' => ['budget']]]]);
+    $this->postJson('/admin/_data/projects', ['filters' => ['trashed' => ['value' => '0']]])
+        ->assertOk()
+        ->assertJsonPath('records.0.attributes.name', 'Oak')
+        ->assertJsonMissingPath('records.0.attributes.budget');
+});
+
 it('answers the shared data requests', function (): void {
     registerFixture();
 
@@ -182,9 +217,13 @@ it('uses numbered options and lookups with a cursor provider', function (): void
     DataSource::make('cities')
         ->attributes(CountryAttribute::class)
         ->recordTitleAttribute('name')
-        ->list(RecordList::make()->paginated([1])->paginationMode(PaginationMode::Cursor))
-        ->records(static function (PaginationMode $paginationMode, int $page, ?string $search, ?array $keys): CursorPaginator | Paginator {
+        ->list(RecordList::make()->defaultSort('name', 'desc')->paginated([1])->paginationMode(PaginationMode::Cursor))
+        ->records(static function (PaginationMode $paginationMode, int $page, ?string $search, ?array $keys, ?string $sortColumn, string $sortDirection, ?string $listSearch): CursorPaginator | Paginator {
             $cities = [3 => ['id' => 3, 'name' => 'Oslo'], 5 => ['id' => 5, 'name' => 'Oxford']];
+
+            if ($keys === null) {
+                expect($sortColumn)->toBe('name')->and($sortDirection)->toBe('desc')->and($listSearch)->toBeNull();
+            }
 
             if ($paginationMode === PaginationMode::Cursor) {
                 $paginator = new CursorPaginator($cities, 1, null, ['parameters' => ['id']]);
@@ -287,6 +326,36 @@ it('requires a relationship the resource allows before a source can name its val
 
     $this->postJson('/admin/_data/projects', []);
 })->throws(LogicException::class, 'needs a relationship listed in `relationships()`');
+
+it('describes the allowed list searches before a service reads records', function (): void {
+    DataSource::make('places')->attributes(CountryAttribute::class)
+        ->list(RecordList::make()->searchable(['name', 'population'])->individuallySearchable(['region']))
+        ->records(static function (?string $search, ?string $listSearch, array $searchColumns, array $searchWords, array $columnSearches, array $columnSearchWords): array {
+            expect($search)->toBeNull()->and($listSearch)->toBe('New "South Wales"')->and($searchColumns)->toBe(['name'])
+                ->and($searchWords)->toBe(['New', 'South Wales'])
+                ->and($columnSearches)->toBe(['region' => 'a b'])->and($columnSearchWords)->toBe(['region' => ['a', 'b']]);
+
+            return [];
+        })->register();
+    $this->actingAs(new GenericUser(['id' => 2]));
+    $this->postJson('/_data/places', ['search' => 'New "South Wales"', 'columnSearches' => ['region' => 'a b']])->assertOk()->assertJsonPath('total', 0);
+
+    foreach ([['columnSearches' => ['name' => 'a']], ['columnSearches' => []], ['options' => [], 'search' => 'abc'], ['key' => 'fr', 'columnSearches' => ['region' => 'a']]] as $invalid) {
+        $this->postJson('/_data/places', $invalid)->assertUnprocessable();
+    }
+});
+
+it('cannot widen the search attributes of a standalone source through `defaultList()`', function (): void {
+    DataSource::make('places')->attributes(CountryAttribute::class)
+        ->list(RecordList::make()->only(['name'])->searchable(['region'])->individuallySearchable(['region']))
+        ->defaultList(static fn (RecordList $list) => $list->only(['name', 'region']))
+        ->records(static fn (): never => throw new LogicException('Denied read'))->register();
+    $this->actingAs(new GenericUser(['id' => 1]));
+
+    foreach ([['search' => 'asia'], ['columnSearches' => ['region' => 'asia']]] as $request) {
+        $this->postJson('/_data/places', $request)->assertUnprocessable();
+    }
+});
 
 it('keeps the API and table embedding separate from data requests', function (): void {
     Panel::make('admin')->pages([])->resources([Resource::make(Project::class)->api()])->register();

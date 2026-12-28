@@ -73,6 +73,10 @@ export const iconAliases = {
     'notifications::notification.warning': 'heroicon-o-exclamation-triangle',
     'pagination.next-button': 'heroicon-m-chevron-right',
     'pagination.previous-button': 'heroicon-m-chevron-left',
+    'panels::auth.multi-factor.app.actions.disable': 'heroicon-m-lock-open',
+    'panels::auth.multi-factor.app.actions.set-up': 'heroicon-m-lock-closed',
+    'panels::auth.multi-factor.email.actions.disable': 'heroicon-m-lock-open',
+    'panels::auth.multi-factor.email.actions.set-up': 'heroicon-m-lock-closed',
     'panels::sidebar.collapse-button': 'heroicon-o-chevron-left',
     'panels::sidebar.collapse-button.rtl': 'heroicon-o-chevron-right',
     'panels::sidebar.expand-button': 'heroicon-o-chevron-right',
@@ -89,18 +93,26 @@ export const iconAliases = {
     'schemas::collaboration-center.empty-state':
         'heroicon-o-chat-bubble-left-right',
     'schemas::refresh-notice': 'heroicon-m-exclamation-triangle',
+    'panels::topbar.open-agent-button': 'heroicon-o-sparkles',
     'panels::topbar.open-database-notifications-button': 'heroicon-o-bell',
     'schema::components.callout.danger': 'heroicon-o-x-circle',
     'schema::components.callout.info': 'heroicon-o-information-circle',
     'schema::components.callout.success': 'heroicon-o-check-circle',
     'schema::components.callout.warning': 'heroicon-o-exclamation-circle',
-    'schema::components.tabs.more-tabs-button': 'heroicon-m-ellipsis-horizontal',
+    'schema::components.tabs.more-tabs-button':
+        'heroicon-m-ellipsis-horizontal',
+    'schema::components.wizard.completed-step': 'heroicon-o-check',
     'section.collapse-button': 'heroicon-m-chevron-down',
+    'tables::actions.column-manager': 'heroicon-m-view-columns',
     'tables::actions.filter': 'heroicon-m-funnel',
+    'tables::column-manager.move-down': 'heroicon-m-chevron-down',
+    'tables::column-manager.move-up': 'heroicon-m-chevron-up',
     'tables::empty-state': 'heroicon-o-inbox',
+    'tables::search-field': 'heroicon-m-magnifying-glass',
     'tables::header-cell.sort-asc-button': 'heroicon-m-chevron-up',
     'tables::header-cell.sort-button': 'heroicon-m-chevron-down',
     'tables::header-cell.sort-desc-button': 'heroicon-m-chevron-down',
+    'tables::reorder.handle': 'heroicon-m-bars-2',
 } as const satisfies Record<string, string>
 
 /**

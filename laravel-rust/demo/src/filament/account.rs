@@ -13,6 +13,7 @@ pub fn panel() -> Panel<User> {
         .login::<User>()
         .can_access_panel(true)
         .profile((User::name, User::email, User::email_verified_at))
+        .multi_factor_authentication(auth::AppAuthentication::new().recoverable(true))
         .simple_profile_page(false)
         .registration((User::name, User::email, User::password))
         .registration_page(|page| page.form(|fields| fields.name(|name| name.label("Full name"))))
@@ -25,6 +26,12 @@ pub fn panel() -> Panel<User> {
                     .schema((header, Section::new("").schema([resend])))]
             })
         })
+}
+
+// Laravel requires a fallback challenge route. All demo sign-ins go through a panel.
+#[laravel::auth::page(two_factor_challenge)]
+pub async fn challenge() -> Redirect {
+    Redirect::to("/account/login")
 }
 
 #[laravel::auth::page(verify_email)]

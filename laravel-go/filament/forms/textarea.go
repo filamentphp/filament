@@ -140,6 +140,13 @@ func (t *Textarea) ShowsConflictValues(*filament.Context) (bool, error) {
 	return true, nil
 }
 
+// AgentDraft is internal to Filament components.
+func (t *Textarea) AgentDraft(ctx *filament.Context) (share, suggest bool, err error) {
+	readOnly, err := t.readOnly.Resolve(ctx)
+
+	return !readOnly, !readOnly, err
+}
+
 // DefaultState starts with empty text unless Default sets another value.
 func (t *Textarea) DefaultState(ctx *filament.Context) (any, error) {
 	return t.value.Resolve(ctx)

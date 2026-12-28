@@ -13,8 +13,11 @@ import (
 	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/filamenttest"
 	"github.com/filamentphp/filament-laravel-go/filters"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
 	"github.com/filamentphp/filament-laravel-go/tables"
 	"go.laravel.com/auth"
+	"go.laravel.com/config"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
 )
@@ -332,6 +335,107 @@ func TestResourceListTabsRequireAListPage(t *testing.T) {
 			}()
 			configure()
 		})
+	}
+}
+
+func TestResourceDefaultsPreserveSharedFormsAndExplicitOverrides(t *testing.T) {
+	data, err := os.ReadFile("../../conformance/resource-pages.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases struct {
+		Defaults []struct {
+			Path           string
+			Notifications  map[string]any
+			Protected      []string
+			ProtectedModal bool
+		}
+	}
+	if err := json.Unmarshal(data, &cases); err != nil {
+		t.Fatal(err)
+	}
+
+	type notes struct {
+		Notes string `json:"notes"`
+	}
+	manual := func(key string) *forms.Form {
+		return forms.NewForm(key).
+			Subject(filament.NewSubject[notes]().ResolveUsing(func(*filament.Context) (*notes, error) { return &notes{Notes: "Original"}, nil })).
+			SubjectKey("project.11").
+			FillUsing(func(ctx *filament.Context) (*notes, error) { return ctx.Subject[notes]() }).
+			SubmitUsing(func(*filament.Context, notes) error { return nil }).
+			Schema([]filament.Component{forms.NewTextInput("notes")})
+	}
+	content := filament.NewSchema(
+		forms.NewForm("project").Subject(filament.NewSubject[tenantProject]().ResolveUsing(func(ctx *filament.Context) (*tenantProject, error) {
+			record, err := model.Find[tenantProject](ctx, 11)
+
+			return &record, err
+		})).Persistence(filament.NewModelPersistence[tenantProject]().AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil })).
+			Schema([]filament.Component{forms.NewTextInput("sponsor_id")}),
+		manual("notes"),
+		manual("explicit").ProtectAgainstConflicts(true),
+		manual("optOut").ProtectAgainstConflicts(false),
+		manual("direct").SubmitDirectly(true),
+		manual("incomplete").WithoutSubjectKey(),
+		forms.NewForm("search"),
+		forms.NewForm("create").Subject(filament.NewSubject[tenantProject]()).
+			Persistence(filament.NewModelPersistence[tenantProject]().AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil })).
+			Schema([]filament.Component{forms.NewTextInput("sponsor_id")}),
+		actions.NewAction("open").Modal(schemas.NewModal().Schema([]filament.Component{manual("modal")})),
+	)
+	projects := filament.NewResource[tenantProject]().Slug("projects").ErrorNotifications(true).HiddenErrorNotification(403).
+		RegisterErrorNotificationFor(404, "Project missing", "").Pages(map[string]*filament.Page{
+		"edit":  filament.NewResourcePage("/{record}/edit").Content(content).HeaderActions(actions.NewAction("refresh").RefreshForm("notes")),
+		"quiet": filament.NewResourcePage("/{record}/quiet").ErrorNotifications(false).Content(content),
+	}).ProtectAgainstConflicts(true)
+	catalogue := filament.NewResource[tenantProject]().Slug("catalogue").ErrorNotifications(false).HiddenErrorNotification(403).
+		RegisterErrorNotificationFor(404, "Record missing", "").Pages(map[string]*filament.Page{
+		"edit": filament.NewResourcePage("/{record}/edit").ErrorNotifications(true).DisabledErrorNotification(403).
+			RegisterErrorNotificationFor(404, "Entry missing", "").Content(content),
+	})
+	client := newClient(t, filament.NewPanel("staff").ErrorNotifications(false).DisabledErrorNotification(503).Resources(projects, catalogue))
+	config.From(client.Context()).App.Debug = false
+	tenants := seedTenants(t, client)
+	if err := db.Table("tenant_projects").Insert(client.Context(), tenants.Projects...); err != nil {
+		t.Fatal(err)
+	}
+	member := client.ActingAs(&tenantMember{ID: 7})
+	for _, test := range cases.Defaults {
+		page := member.Get(test.Path).AssertOK()
+		if test.Notifications == nil {
+			page.AssertPropMissing("page.errorNotifications")
+		}
+		for status, expected := range test.Notifications {
+			page.AssertProp("page.errorNotifications."+status, expected)
+		}
+		type node struct {
+			Key   string         `json:"key"`
+			Props map[string]any `json:"props"`
+		}
+		schema := page.Prop[[]node]("page.schema")
+		var protected []string
+		for _, node := range schema {
+			if _, exists := node.Props["editBaseline"]; exists {
+				protected = append(protected, node.Key)
+			}
+		}
+		assertJSONEqual(t, protected, test.Protected)
+		modal := member.PostJSON(test.Path, call("open", "prepareSurface", map[string]any{"surface": "modal"}, nil)).AssertOK().JSON[struct {
+			Result struct {
+				Schema []node `json:"schema"`
+			} `json:"result"`
+		}]()
+		if _, exists := modal.Result.Schema[0].Props["editBaseline"]; exists != test.ProtectedModal {
+			t.Fatalf("%s: modal protected = %t, want %t", test.Path, exists, test.ProtectedModal)
+		}
+		request := call("notes", "filament:refreshForm", nil, map[string]any{"notes": "Draft"})
+		if baseline, exists := schema[1].Props["editBaseline"]; exists {
+			request["editBaseline"] = baseline
+			member.PostJSON(test.Path, request).AssertOK().AssertJSONPath("state.notes", "Draft")
+		} else {
+			member.PostJSON(test.Path, request).AssertNotFound()
+		}
 	}
 }
 

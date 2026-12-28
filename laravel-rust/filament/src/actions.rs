@@ -18,15 +18,25 @@ mod create_action;
 mod delete_action;
 #[cfg(feature = "database")]
 mod edit_action;
+#[cfg(feature = "database")]
+mod export_action;
+#[cfg(feature = "database")]
+pub mod exports;
+#[cfg(feature = "database")]
+pub(crate) mod files;
 mod handle;
 #[cfg(feature = "database")]
 mod receipts;
+#[cfg(feature = "database")]
+mod relationship_action;
 #[cfg(feature = "database")]
 mod resource_action;
 #[cfg(feature = "database")]
 mod reviewer;
 #[cfg(feature = "database")]
 mod save_record;
+#[cfg(feature = "database")]
+mod view_action;
 
 #[cfg(feature = "database")]
 pub use crate::persistence::model::{SaveData as CreateData, SaveData as EditData};
@@ -57,6 +67,8 @@ pub use create_action::CreateAction;
 pub use delete_action::DeleteAction;
 #[cfg(feature = "database")]
 pub use edit_action::EditAction;
+#[cfg(feature = "database")]
+pub use export_action::{ExportAction, ExportBulkAction};
 pub(crate) use handle::Actions;
 pub use handle::{ActionHandle, Handler, RegisteredAction};
 #[cfg(feature = "database")]
@@ -68,9 +80,16 @@ pub(crate) use receipts::REQUEST_ID_PATTERN;
 #[cfg(feature = "database")]
 pub use receipts::{ActionReceipt, ActionReceiptIdentity, ActionReceipts, ResultContext};
 #[cfg(feature = "database")]
+pub use relationship_action::{
+    AssociateAction, AttachAction, DetachAction, DissociateAction, RecordSelectSearchColumns,
+    RecordTitle,
+};
+#[cfg(feature = "database")]
 pub(crate) use save_record::ActionForm;
 #[cfg(feature = "database")]
 pub use save_record::PreservedData;
+#[cfg(feature = "database")]
+pub use view_action::ViewAction;
 
 /// Adds the methods that choose how an action or an action group is drawn.
 macro_rules! trigger_methods {

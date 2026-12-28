@@ -2,6 +2,7 @@ mod pages;
 
 use acme_billing::Billing;
 use filament::actions::Action;
+use filament::auth::AppAuthentication;
 use filament::forms::TextInput;
 use filament::navigation::NavigationGroup;
 use filament::resources::{RecordList, Resource};
@@ -18,9 +19,7 @@ use crate::models::{Project, User};
 
 pub fn panel(upload_documents_to_s3: bool, shared_project_id: Option<u64>) -> Panel<User> {
     let rename = Action::new("rename")
-        .schema([TextInput::new(Project::name)
-            .required(true)
-            .max_length(100)])
+        .schema([TextInput::new(Project::name).required(true).max_length(100)])
         .handler(rename_project);
     let projects = projects().actions([&rename]);
     let history = Timeline::new()
@@ -36,6 +35,7 @@ pub fn panel(upload_documents_to_s3: bool, shared_project_id: Option<u64>) -> Pa
         .database_notifications(true)
         .can_access_panel(|user: &User| user.is_admin)
         .profile((User::name, User::email, User::email_verified_at))
+        .multi_factor_authentication(AppAuthentication::new().recoverable(true))
         .email_change_verification(true)
         .login_page(|page| {
             page.form(|fields| {

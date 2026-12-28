@@ -37,9 +37,9 @@ test('`Callout` gives a status a text equivalent at its heading level without ma
     ])
 
     const notice = page.locator('.fi-callout').first()
-    await expect(notice.getByRole('heading', { level: 2 })).toHaveAccessibleName(
-        'Warning: Save <em>first</em>',
-    )
+    await expect(
+        notice.getByRole('heading', { level: 2 }),
+    ).toHaveAccessibleName('Warning: Save <em>first</em>')
     await expect(notice.locator('strong')).toHaveText('guide')
     await expect(notice.locator('em, img, script')).toHaveCount(0)
     await expect(notice.locator('.fi-sr-only')).toHaveCount(1)

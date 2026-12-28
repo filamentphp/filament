@@ -88,9 +88,11 @@ The form displays `errors` beside fields with matching state paths and below wra
 
 A resource table enables record selection when its `toolbarActions` slot contains a visible button with `bulk: true`. Bulk buttons, including those nested in action groups, appear only while records are selected; ordinary toolbar actions remain visible.
 
-Use the built-in `Action` renderer for bulk buttons. The table supplies the server-owned selection to action and modal requests separately from your application arguments. Do not copy selected record keys or selection tokens into action arguments.
+Use the built-in `Action` renderer for toolbar buttons. The table supplies the applied filters, sort, tab and pagination to action and modal requests separately from your application arguments. Only bulk buttons receive the server-owned selection token. Do not copy selected record keys or selection tokens into action arguments.
 
 The table displays each record's `completed`, `rejected`, `failed`, `unknown` or `unattempted` status from `BulkActionResult`, including partial outcomes. Completion refreshes only the owning table, preserving other forms and unapplied filter drafts; the server decides whether to retain the selection.
+
+An export returns one background action receipt for the whole file. The download appears in the requesting user's database notifications when the file is ready.
 
 ### Selecting an action in browser tests
 

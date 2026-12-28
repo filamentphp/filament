@@ -14,7 +14,9 @@
     },
     "extra": {
         "laravel": {
-            "providers": ["Acme\\Billing\\BillingServiceProvider"]
+            "providers": [
+                "Acme\\Billing\\BillingServiceProvider"
+            ]
         }
     }
 }

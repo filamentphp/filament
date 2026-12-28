@@ -59,6 +59,17 @@ func (a *PanelLogin[U]) authenticate(ctx *Context, values map[string]any) error 
 		return accountError("email", localization.Get(ctx, "filament-panels::auth/pages/login.messages.failed"))
 	}
 	remember, _ := strconv.ParseBool((validation.Field{Value: values["remember"]}).String())
+	state, err := a.multiFactorState(ctx.Request(), user)
+	if err != nil {
+		return err
+	}
+	target, err := state.requiredScreen()
+	if err != nil {
+		return err
+	}
+	if target == "challenge" {
+		return state.startChallenge(remember)
+	}
 
 	return auth.LoginWithTwoFactor(ctx.Request(), user, remember)
 }

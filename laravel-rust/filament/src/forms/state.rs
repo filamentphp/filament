@@ -90,6 +90,14 @@ impl FormState {
         self.values().writes = Some(Vec::new());
     }
 
+    /// Settle a draft for validation without consuming the writing method's history.
+    pub(crate) fn draft(&self) -> Self {
+        let values = self.values();
+        let draft = Self::new(Arc::clone(&values.map));
+        draft.values().writes.clone_from(&values.writes);
+        draft
+    }
+
     pub(crate) fn finish_writes(&self) -> (Self, Vec<StateWrite>) {
         let mut values = self.values();
         (
@@ -143,7 +151,7 @@ struct Values {
     writes: Option<Vec<StateWrite>>,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) enum StateWrite {
     Explicit(String),
     Implicit(String),

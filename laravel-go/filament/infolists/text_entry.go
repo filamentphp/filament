@@ -17,6 +17,7 @@ import (
 	"go.laravel.com/str"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/internal/dates"
 	"github.com/filamentphp/filament-laravel-go/internal/enums"
 	"github.com/filamentphp/filament-laravel-go/internal/fields"
 	"github.com/filamentphp/filament-laravel-go/internal/localization"
@@ -32,8 +33,8 @@ type TextEntry struct {
 
 	formatState           func(ctx *filament.Context, state any) (any, error)
 	timezone              filament.Prop[string]
-	dateFormats           dateFormats
-	tooltipDateFormats    dateFormats
+	dateFormats           dates.Formats
+	tooltipDateFormats    dates.Formats
 	numeric               numberFormat
 	moneyDivideBy         filament.Prop[int]
 	moneyLocale           filament.Prop[string]
@@ -80,42 +81,8 @@ type numberFormat struct {
 	thousandsSeparator *filament.Prop[string]
 }
 
-// dateKind selects a date format, or Since for a time relative to now.
-type dateKind int
-
-const (
-	dateKindDate dateKind = iota
-	dateKindDateTime
-	dateKindTime
-	dateKindSince
-)
-
-// dateFormats holds the layouts set for each date format. Empty uses the default.
-type dateFormats struct {
-	date, dateTime, time filament.Prop[string]
-}
-
-// layout returns the layout for kind, or false for a time relative to now.
-func (f dateFormats) layout(ctx *filament.Context, kind dateKind) (string, bool, error) {
-	setting, fallback := f.date, "Jan 2, 2006"
-	switch kind {
-	case dateKindDateTime:
-		setting, fallback = f.dateTime, "Jan 2, 2006 15:04:05"
-	case dateKindTime:
-		setting, fallback = f.time, "15:04:05"
-	case dateKindSince:
-		return "", false, nil
-	}
-	layout, err := setting.Resolve(ctx)
-
-	return cmp.Or(layout, fallback), true, err
-}
-
 // numericText matches the strings PHP's `is_numeric()` accepts in decimal notation.
 var numericText = regexp.MustCompile(`^\s*[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?\s*$`)
-
-// Layouts that dates read from text, besides RFC 3339.
-var dateLayouts = []string{time.DateTime, time.DateOnly, time.RFC3339Nano}
 
 // NewTextEntry returns a text entry whose name supplies the default label and lookup path.
 func NewTextEntry(name string) *TextEntry {
@@ -166,92 +133,92 @@ func (e *TextEntry) WithoutFormatStateUsing() *TextEntry {
 // or a Unix timestamp in the entry's [TextEntry.Timezone], by default with
 // the layout `Jan 2, 2006`. Other values stay unchanged.
 func (e *TextEntry) Date() *TextEntry {
-	e.formatState = e.dateFormatter(&e.dateFormats, dateKindDate)
+	e.formatState = e.dateFormatter(&e.dateFormats, dates.Date)
 
 	return e
 }
 
 // DateFormat sets the Go layout for [TextEntry.Date].
 func (e *TextEntry) DateFormat[V string | func(ctx *filament.Context) (string, error)](layout V) *TextEntry {
-	e.dateFormats.date = filament.NewProp[string](layout)
+	e.dateFormats.Date = filament.NewProp[string](layout)
 
 	return e
 }
 
 // DateTime formats a date like [TextEntry.Date], by default with the layout `Jan 2, 2006 15:04:05`.
 func (e *TextEntry) DateTime() *TextEntry {
-	e.formatState = e.dateFormatter(&e.dateFormats, dateKindDateTime)
+	e.formatState = e.dateFormatter(&e.dateFormats, dates.DateTime)
 
 	return e
 }
 
 // DateTimeFormat sets the Go layout for [TextEntry.DateTime].
 func (e *TextEntry) DateTimeFormat[V string | func(ctx *filament.Context) (string, error)](layout V) *TextEntry {
-	e.dateFormats.dateTime = filament.NewProp[string](layout)
+	e.dateFormats.DateTime = filament.NewProp[string](layout)
 
 	return e
 }
 
 // Time formats a date like [TextEntry.Date], by default with the layout `15:04:05`.
 func (e *TextEntry) Time() *TextEntry {
-	e.formatState = e.dateFormatter(&e.dateFormats, dateKindTime)
+	e.formatState = e.dateFormatter(&e.dateFormats, dates.Time)
 
 	return e
 }
 
 // TimeFormat sets the Go layout for [TextEntry.Time].
 func (e *TextEntry) TimeFormat[V string | func(ctx *filament.Context) (string, error)](layout V) *TextEntry {
-	e.dateFormats.time = filament.NewProp[string](layout)
+	e.dateFormats.Time = filament.NewProp[string](layout)
 
 	return e
 }
 
 // Since describes a date relative to now, such as `2 days ago`.
 func (e *TextEntry) Since() *TextEntry {
-	e.formatState = e.dateFormatter(&e.dateFormats, dateKindSince)
+	e.formatState = e.dateFormatter(&e.dateFormats, dates.Since)
 
 	return e
 }
 
 // DateTooltip sets the tooltip to the date, formatted like [TextEntry.Date].
 func (e *TextEntry) DateTooltip() *TextEntry {
-	return e.dateTooltip(dateKindDate)
+	return e.dateTooltip(dates.Date)
 }
 
 // DateTooltipFormat sets the Go layout for [TextEntry.DateTooltip].
 func (e *TextEntry) DateTooltipFormat[V string | func(ctx *filament.Context) (string, error)](layout V) *TextEntry {
-	e.tooltipDateFormats.date = filament.NewProp[string](layout)
+	e.tooltipDateFormats.Date = filament.NewProp[string](layout)
 
 	return e
 }
 
 // DateTimeTooltip sets the tooltip to the date, formatted like [TextEntry.DateTime].
 func (e *TextEntry) DateTimeTooltip() *TextEntry {
-	return e.dateTooltip(dateKindDateTime)
+	return e.dateTooltip(dates.DateTime)
 }
 
 // DateTimeTooltipFormat sets the Go layout for [TextEntry.DateTimeTooltip].
 func (e *TextEntry) DateTimeTooltipFormat[V string | func(ctx *filament.Context) (string, error)](layout V) *TextEntry {
-	e.tooltipDateFormats.dateTime = filament.NewProp[string](layout)
+	e.tooltipDateFormats.DateTime = filament.NewProp[string](layout)
 
 	return e
 }
 
 // TimeTooltip sets the tooltip to the date, formatted like [TextEntry.Time].
 func (e *TextEntry) TimeTooltip() *TextEntry {
-	return e.dateTooltip(dateKindTime)
+	return e.dateTooltip(dates.Time)
 }
 
 // TimeTooltipFormat sets the Go layout for [TextEntry.TimeTooltip].
 func (e *TextEntry) TimeTooltipFormat[V string | func(ctx *filament.Context) (string, error)](layout V) *TextEntry {
-	e.tooltipDateFormats.time = filament.NewProp[string](layout)
+	e.tooltipDateFormats.Time = filament.NewProp[string](layout)
 
 	return e
 }
 
 // SinceTooltip sets the tooltip to the date relative to now, like [TextEntry.Since].
 func (e *TextEntry) SinceTooltip() *TextEntry {
-	return e.dateTooltip(dateKindSince)
+	return e.dateTooltip(dates.Since)
 }
 
 // Timezone sets the IANA time zone that dates and date tooltips display in, UTC by default.
@@ -1049,9 +1016,9 @@ func (e *TextEntry) normalizeItem(state any) (any, error) {
 	return nil, fmt.Errorf("filament: text entry %q requires text, a finite number, a bool, a time, a list of them or nil, got %T", e.EntryName(), state)
 }
 
-func (e *TextEntry) dateFormatter(formats *dateFormats, kind dateKind) func(ctx *filament.Context, state any) (any, error) {
+func (e *TextEntry) dateFormatter(formats *dates.Formats, kind dates.Kind) func(ctx *filament.Context, state any) (any, error) {
 	return func(ctx *filament.Context, state any) (any, error) {
-		moment, ok := parseTime(state)
+		moment, ok := dates.Parse(state)
 		if !ok {
 			return state, nil
 		}
@@ -1063,19 +1030,12 @@ func (e *TextEntry) dateFormatter(formats *dateFormats, kind dateKind) func(ctx 
 		if err != nil {
 			return nil, fmt.Errorf("filament: text entry %q timezone: %w", e.EntryName(), err)
 		}
-		layout, hasLayout, err := formats.layout(ctx, kind)
-		if err != nil {
-			return nil, err
-		}
-		if !hasLayout {
-			return formatSince(ctx, moment.In(location)), nil
-		}
 
-		return moment.In(location).Format(layout), nil
+		return formats.Format(ctx, moment.In(location), kind)
 	}
 }
 
-func (e *TextEntry) dateTooltip(kind dateKind) *TextEntry {
+func (e *TextEntry) dateTooltip(kind dates.Kind) *TextEntry {
 	formatter := e.dateFormatter(&e.tooltipDateFormats, kind)
 
 	return e.Tooltip(func(ctx *filament.Context) (string, error) {
@@ -1086,39 +1046,6 @@ func (e *TextEntry) dateTooltip(kind dateKind) *TextEntry {
 
 		return stringify(tooltip)
 	})
-}
-
-// parseTime reads a time, a Unix timestamp, or text in one of the date
-// layouts, which is UTC unless it has an offset.
-func parseTime(state any) (time.Time, bool) {
-	switch value := state.(type) {
-	case time.Time:
-		return value, true
-	case string:
-		for _, layout := range dateLayouts {
-			if moment, err := time.Parse(layout, value); err == nil {
-				return moment, true
-			}
-		}
-
-		return time.Time{}, false
-	case json.Number:
-		seconds, err := value.Int64()
-
-		return time.Unix(seconds, 0), err == nil
-	}
-
-	timestamp := reflect.ValueOf(state)
-	switch timestamp.Kind() {
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		return time.Unix(timestamp.Int(), 0), true
-	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-		if timestamp.Uint() <= math.MaxInt64 {
-			return time.Unix(int64(timestamp.Uint()), 0), true
-		}
-	}
-
-	return time.Time{}, false
 }
 
 // Keep integer and decimal digits exact, using the shortest decimal form of floats.

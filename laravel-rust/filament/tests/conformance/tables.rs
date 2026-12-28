@@ -1,12 +1,15 @@
+use std::sync::{Arc, Mutex};
+
 use filament::actions::{Action, ActionGroup, ActionGroupItem};
 use filament::forms::{Form, Radio, Select, TextInput};
 use filament::infolists::TextEntry;
 use filament::resources::filters::SelectFilter;
 use filament::resources::{AttributeName, Record};
 use filament::schemas::Method;
-use filament::tables::{Column, RecordActionsPosition, Table, TextColumn};
+use filament::tables::{CheckboxColumn, Column, RecordActionsPosition, Table, TextColumn};
 use filament::{Attribute, Attributes, Color, Context, HasLabel, Page};
 use laravel::pagination::Paginator;
+use laravel::validation::Rule;
 use laravel::{Enum, OrAbort};
 use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
@@ -88,9 +91,17 @@ pub(super) fn enum_presentation() -> Page {
         Table::new()
             .key("orders")
             .columns([
-                TextColumn::from_attribute(OrderAttribute::Status).badge(true),
+                TextColumn::from_attribute(OrderAttribute::Status)
+                    .badge(true)
+                    .toggleable(true)
+                    .sortable(true),
                 TextColumn::from_attribute(OrderAttribute::History),
+                TextColumn::new("reference")
+                    .state("A42")
+                    .toggleable(true)
+                    .toggled_hidden_by_default(true),
             ])
+            .reorderable_columns(true)
             .filters([SelectFilter::new("status").options(ShippingStatus::VARIANTS)])
             .records(|_, options| async move {
                 let mut orders = vec![
@@ -123,6 +134,64 @@ pub(super) fn enum_presentation() -> Page {
             Select::from_attribute(OrderAttribute::Status),
         )),
     ))
+}
+
+pub(super) fn approvals() -> Page {
+    let reports = Arc::new(Mutex::new(vec![
+        Record::new(
+            "r7".to_owned(),
+            [("name", json!("Travel")), ("approved", json!(false))],
+        ),
+        Record::new(
+            "r9".to_owned(),
+            [("name", json!("Supplies")), ("approved", json!(true))],
+        ),
+    ]));
+    let append = |suffix: &'static str| {
+        let reports = Arc::clone(&reports);
+        move |context: Context, _: bool| {
+            let reports = Arc::clone(&reports);
+            async move {
+                let record = context.subject::<Record<String>>()?.or_abort(404)?;
+                let mut reports = reports.lock().unwrap();
+                let report = reports
+                    .iter_mut()
+                    .find(|report| report.key == record.key)
+                    .unwrap();
+                let name = report.attributes["name"].as_str().unwrap();
+                report.attributes["name"] = json!(format!("{name}{suffix}"));
+                Ok(())
+            }
+        }
+    };
+    let save = Arc::clone(&reports);
+    Page::new("approvals").content([Table::new()
+        .key("reports")
+        .columns((
+            TextColumn::new("name"),
+            CheckboxColumn::new("approved")
+                .disabled(|context: Context| async move { Ok(context.column_state() == true) })
+                .rules([Rule::accepted()])
+                .before_state_updated(append(" reviewed"))
+                .update_state_using(move |context, state| {
+                    let reports = Arc::clone(&save);
+                    async move {
+                        let record = context.subject::<Record<String>>()?.or_abort(404)?;
+                        let mut reports = reports.lock().unwrap();
+                        let report = reports
+                            .iter_mut()
+                            .find(|report| report.key == record.key)
+                            .unwrap();
+                        report.attributes["approved"] = json!(state);
+                        Ok(())
+                    }
+                })
+                .after_state_updated(append(" and saved")),
+        ))
+        .records(move |_, _| {
+            let records = reports.lock().unwrap().clone();
+            async move { Ok(records) }
+        })])
 }
 
 pub(super) fn record_actions() -> Page {

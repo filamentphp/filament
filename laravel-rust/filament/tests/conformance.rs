@@ -30,6 +30,8 @@ mod tabs;
 mod timeline;
 #[path = "common/user.rs"]
 mod user;
+#[path = "conformance/wizard.rs"]
+mod wizard;
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -41,6 +43,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use filament::actions::{Action, ActionGroup};
+use filament::auth::AppAuthentication;
 use filament::collaboration::Discussion;
 use filament::expression::{all, any, case, state, switch, value, when};
 use filament::forms::{
@@ -235,6 +238,7 @@ fn fixture() -> Panel {
         charts::page(),
         fieldsets::page(),
         tabs::page(),
+        wizard::page(),
         actions::page(),
         actions::notifications(),
         actions::outcomes(),
@@ -259,6 +263,7 @@ fn fixture() -> Panel {
         ])]),
         entries::page(),
         entries::text(),
+        entries::dates(),
         entries::repeatable(),
         entries::key_value(),
         entries::lazy(),
@@ -457,6 +462,7 @@ fn fixture() -> Panel {
         tables::enum_presentation(),
         tables::page(),
         tables::record_actions(),
+        tables::approvals(),
         timeline::page(),
         Page::new("discussions").content((
             Timeline::new().sources([
@@ -5937,7 +5943,7 @@ async fn every_conformance_case_passes() {
         let panel = if name.starts_with("cases/history/") {
             history::panel()
         } else {
-            fixture()
+            fixture().middleware(common::request_locale)
         };
         let top = Panel::new("top")
             .brand_name("Support")
@@ -5953,6 +5959,12 @@ async fn every_conformance_case_passes() {
                         .brand_name("Staff")
                         .login::<User>()
                         .can_access_panel(true),
+                );
+                providers.add(
+                    Panel::new("secure")
+                        .can_access_panel::<User>(true)
+                        .multi_factor_authentication(AppAuthentication::new().recoverable(true))
+                        .requires_multi_factor_authentication(true),
                 );
                 providers.add(projects());
                 providers.add(

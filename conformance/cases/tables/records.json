@@ -61,7 +61,9 @@
                                                     },
                                                     {
                                                         "type": "text-column",
-                                                        "props": { "state": "Ada" }
+                                                        "props": {
+                                                            "state": "Ada"
+                                                        }
                                                     },
                                                     {
                                                         "type": "text-column",

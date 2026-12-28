@@ -15,6 +15,7 @@ use Filament\Localization;
 use Filament\Notifications\Notification;
 use Filament\Persistence\Operation;
 use Filament\Schema;
+use Filament\Schemas\Components\MultiFactorAuthentication;
 use Filament\Schemas\Components\Section;
 use Illuminate\Auth\SessionGuard;
 use Illuminate\Contracts\Auth\Authenticatable;
@@ -62,13 +63,25 @@ class EditProfile extends AuthFormPage
 
     public function configureContent(Schema $schema): Schema
     {
-        if ($this->isSimple() || $this->content !== []) {
-            return parent::configureContent($schema);
+        if ($this->content !== []) {
+            return $schema;
         }
 
-        return $schema->components([
-            Section::make()->schema([$this->getFormContentComponent()]),
-        ]);
+        $form = $this->getFormContentComponent();
+        $after = $this->panel->hasMultiFactorAuthenticationPages() ? [$this->getMultiFactorAuthenticationContentComponent()] : [];
+
+        return $schema->components($this->isSimple()
+            ? [$this->getCardComponent($form, $after)]
+            : [Section::make()->schema([$form]), ...$after]);
+    }
+
+    public function getMultiFactorAuthenticationContentComponent(): Section
+    {
+        return Section::make(static fn (): string => Localization::get('filament-panels::auth/pages/edit-profile.multi_factor_authentication.label'))
+            ->compact()
+            ->secondary()
+            ->visible(fn (): bool => $this->panel->hasMultiFactorAuthentication($this->getUser()))
+            ->schema([MultiFactorAuthentication::make()]);
     }
 
     public function getTitle(): string

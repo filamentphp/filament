@@ -28,7 +28,9 @@ class Notification
 
     protected bool $isPersistent = false;
 
-    public function __construct(protected ?string $id = null) {}
+    public function __construct(
+        protected ?string $id = null,
+    ) {}
 
     public static function make(?string $id = null): static
     {
@@ -112,6 +114,7 @@ class Notification
     public function toArray(): array
     {
         $icon = $this->icon instanceof BackedEnum ? $this->icon->value : $this->icon;
+
         if (is_int($icon)) {
             throw new LogicException('A notification icon must be a string or a string-backed enum.');
         }
@@ -128,6 +131,7 @@ class Notification
 
     /**
      * @internal
+     *
      * @return array<string, mixed>
      */
     public function popup(): array
@@ -183,6 +187,7 @@ class Notification
 
     /**
      * @internal
+     *
      * @return list<array<string, mixed>>
      */
     public static function pull(Request $request): array

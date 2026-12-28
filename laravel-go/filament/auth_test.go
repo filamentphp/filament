@@ -36,14 +36,17 @@ type panelUser struct {
 	Timezone        string
 	Membership      string
 	Newsletter      bool `db:",default"`
+	EmailCodes      bool `db:",default"`
 	EmailVerifiedAt *time.Time
 	Password        string                                      `json:"-"`
 	RememberToken   *string                                     `json:"-"`
 	TwoFactor       *crypt.Encrypted[auth.TwoFactorCredentials] `json:"-"`
 }
 
-var _ auth.MustVerifyEmail = panelUser{}
-var _ auth.TwoFactorAuthenticatable = panelUser{}
+var (
+	_ auth.MustVerifyEmail          = panelUser{}
+	_ auth.TwoFactorAuthenticatable = panelUser{}
+)
 
 func (u panelUser) TwoFactorAccount() string { return u.Email }
 
@@ -96,6 +99,7 @@ var userMigration = db.Migration{Name: "2026_12_16_000000_create_panel_users", R
 		table.String("timezone").Default("UTC")
 		table.String("membership").Default("member")
 		table.Boolean("newsletter").Default(true)
+		table.Boolean("email_codes").Default(false)
 		table.Timestamp("email_verified_at").Nullable()
 		table.String("password")
 		table.RememberToken()

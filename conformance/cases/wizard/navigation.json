@@ -1,0 +1,354 @@
+{
+    "description": "Next checks the identified step only, with hooks on either side. Skipping a step never skips final validation, including lazy fields.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/wizard",
+                "headers": {
+                    "X-Inertia": "true"
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "schema": [
+                                        {
+                                            "$etc": true,
+                                            "type": "wizard",
+                                            "key": "editor.setup",
+                                            "props": {
+                                                "$etc": true,
+                                                "startStep": 2,
+                                                "stepQueryStringKey": "stage"
+                                            },
+                                            "schema": [
+                                                {
+                                                    "$etc": true,
+                                                    "type": "slot",
+                                                    "props": {
+                                                        "$etc": true,
+                                                        "slot": "previousAction"
+                                                    }
+                                                },
+                                                {
+                                                    "$etc": true,
+                                                    "type": "slot",
+                                                    "props": {
+                                                        "$etc": true,
+                                                        "slot": "nextAction"
+                                                    },
+                                                    "schema": [
+                                                        {
+                                                            "$etc": true,
+                                                            "key": "editor.setup.nextAction.next",
+                                                            "props": {
+                                                                "$etc": true,
+                                                                "label": "Continue"
+                                                            }
+                                                        }
+                                                    ]
+                                                },
+                                                {
+                                                    "$etc": true,
+                                                    "type": "wizard-step",
+                                                    "key": "editor.setup.project",
+                                                    "props": {
+                                                        "$etc": true,
+                                                        "label": "Project",
+                                                        "description": "Name your project",
+                                                        "icon": "folder",
+                                                        "completedIcon": "check"
+                                                    }
+                                                },
+                                                {
+                                                    "$etc": true,
+                                                    "key": "editor.setup.access",
+                                                    "lazyLoaded": {
+                                                        "target": "schema",
+                                                        "fields": ["owner"]
+                                                    }
+                                                }
+                                            ]
+                                        },
+                                        "$any"
+                                    ]
+                                },
+                                "$any"
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/wizard",
+                "json": {
+                    "component": "editor.setup.nextAction.next",
+                    "method": "action",
+                    "state": {
+                        "name": "Atlas"
+                    },
+                    "arguments": {
+                        "currentStepKey": "editor.setup.access",
+                        "currentStepIndex": 0
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "result": false
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/wizard",
+                "json": {
+                    "component": "editor.setup.nextAction.next",
+                    "method": "action",
+                    "state": {
+                        "mode": "paused"
+                    },
+                    "arguments": {
+                        "currentStepKey": "editor.setup.project",
+                        "currentStepIndex": 0
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "outcome": "halt",
+                    "result": null
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/wizard",
+                "json": {
+                    "component": "editor.setup.nextAction.next",
+                    "method": "action",
+                    "state": {
+                        "name": ""
+                    },
+                    "arguments": {
+                        "currentStepKey": "editor.setup.project",
+                        "currentStepIndex": 0
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "result": null,
+                    "errors": {
+                        "name": "$any"
+                    },
+                    "validatedPaths": ["name"]
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/wizard",
+                "json": {
+                    "component": "editor.setup.nextAction.next",
+                    "method": "action",
+                    "state": { "name": "Atlas", "mode": "verify" },
+                    "arguments": {
+                        "currentStepKey": "editor.setup.project",
+                        "currentStepIndex": 0
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "result": null,
+                    "errors": { "code": "$any" },
+                    "validatedPaths": ["name", "code", "region"],
+                    "state": { "$etc": true, "mode": "7", "region": "West" },
+                    "schema": [
+                        {
+                            "$etc": true,
+                            "schema": [
+                                "$any",
+                                "$any",
+                                {
+                                    "$etc": true,
+                                    "schema": [
+                                        "$any",
+                                        {
+                                            "$etc": true,
+                                            "type": "text-input",
+                                            "props": {
+                                                "$etc": true,
+                                                "name": "code"
+                                            }
+                                        },
+                                        "$any"
+                                    ]
+                                },
+                                "$any"
+                            ]
+                        },
+                        "$any"
+                    ]
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/wizard",
+                "json": {
+                    "component": "editor.setup.nextAction.next",
+                    "method": "action",
+                    "state": {
+                        "name": "Atlas",
+                        "mode": "7",
+                        "code": "1234",
+                        "region": "West"
+                    },
+                    "arguments": {
+                        "currentStepKey": "editor.setup.project",
+                        "currentStepIndex": 0
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "result": true,
+                    "validatedPaths": ["name", "code", "region"],
+                    "state": { "$etc": true, "mode": "checked" }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/wizard",
+                "json": {
+                    "component": "editor.setup.nextAction.next",
+                    "method": "action",
+                    "state": {
+                        "name": "Reserved"
+                    },
+                    "arguments": {
+                        "currentStepKey": "editor.setup.project",
+                        "currentStepIndex": 0
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "outcome": "halt",
+                    "result": null
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/wizard",
+                "json": {
+                    "component": "editor.setup.nextAction.next",
+                    "method": "action",
+                    "state": {
+                        "name": "Atlas",
+                        "owner": "Ada"
+                    },
+                    "arguments": {
+                        "currentStepKey": "editor.setup.project",
+                        "currentStepIndex": 0
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "result": true,
+                    "validatedPaths": ["name"],
+                    "state": {
+                        "mode": "checked"
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/wizard",
+                "json": {
+                    "component": "editor.setup.nextAction.next",
+                    "method": "action",
+                    "state": {
+                        "mode": "draft"
+                    },
+                    "arguments": {
+                        "currentStepKey": "editor.setup.project",
+                        "currentStepIndex": 0
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "result": true
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/wizard",
+                "json": {
+                    "component": "editor",
+                    "method": "submit",
+                    "state": {
+                        "mode": "draft"
+                    },
+                    "arguments": {
+                        "currentStepIndex": 99
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "errors": {
+                        "name": "$any",
+                        "owner": "$any"
+                    }
+                }
+            }
+        }
+    ]
+}

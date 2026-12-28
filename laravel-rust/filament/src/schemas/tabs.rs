@@ -184,7 +184,7 @@ impl Label {
 
     pub(super) async fn props(&self, context: &Context) -> laravel::Result<Props> {
         let mut props = match &self.content {
-            Some(content) => content.render(Props::new(), "label", context).await?,
+            Some(label) => label.render(Props::new(), "label", context).await?,
             None => Props::new().insert("label", ()),
         };
         if let Some(hidden) = &self.hidden {

@@ -92,6 +92,7 @@ type actionAPIResult struct {
 	started   bool
 	receiptID string
 	meta      map[string]any
+	feedback  actionOutcome
 }
 
 // Project once after the write commits, before settling any approval or receipt.
@@ -103,7 +104,7 @@ func (r *actionAPIResult) project(ctx context.Context, action *Action, result an
 	r.meta = map[string]any{"outcome": "success"}
 	if project := action.api.resultUsing; project != nil {
 		here := newContext(ctx, nil)
-		here.actionFeedback = &actionOutcome{}
+		here.actionFeedback = &r.feedback
 		value, err := project(here, result)
 		if err != nil {
 			return "unknown", &web.Error{Status: http.StatusInternalServerError, Err: err}
@@ -111,12 +112,12 @@ func (r *actionAPIResult) project(ctx context.Context, action *Action, result an
 		if value != nil {
 			r.meta["result"] = value
 		}
-		if feedback := here.actionFeedback; feedback.outcome != "" {
-			r.meta["outcome"] = feedback.outcome
-			r.meta["message"] = feedback.message
+	}
+	if feedback := r.feedback; feedback.outcome != "" {
+		r.meta["outcome"] = feedback.outcome
+		r.meta["message"] = feedback.message
 
-			return feedback.outcome, nil
-		}
+		return feedback.outcome, nil
 	}
 
 	return "success", nil

@@ -138,6 +138,8 @@ export function dataMethods(
                             {
                                 page: 'page' in table ? table.page : undefined,
                                 cursor: table.cursor,
+                                search: table.search,
+                                columnSearches: table.columnSearches,
                             },
                             signal,
                         ),
@@ -174,7 +176,13 @@ export function dataMethods(
 type TableNode = Extract<BuiltInSchemaComponent, { type: 'table' }>
 type TableSelection = Pick<
     DataListRequest,
-    'filters' | 'page' | 'cursor' | 'perPage' | 'direction'
+    | 'filters'
+    | 'page'
+    | 'cursor'
+    | 'perPage'
+    | 'direction'
+    | 'search'
+    | 'columnSearches'
 > & { sort?: string | null }
 
 function isTable(node: SchemaComponent): node is TableNode {
@@ -205,6 +213,8 @@ async function readTable(
             list: binding.list,
             attributes: table.columns.map((column) => column.name),
             filters,
+            search: selection.search,
+            columnSearches: selection.columnSearches,
             ...(sort !== null && { sort, direction }),
             page: selection.page,
             cursor: selection.cursor,
@@ -241,6 +251,8 @@ async function readTable(
     return {
         ...definition,
         ...page,
+        search: selection.search,
+        columnSearches: selection.columnSearches,
         sort,
         direction: sort === null ? 'asc' : direction,
         cursor: selection.cursor,

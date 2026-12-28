@@ -327,6 +327,7 @@ for (const status of [422, 500]) {
             mount: {},
             request: {
                 component: 'editor.change',
+                form: 'editor',
                 method: 'change',
                 state: { name: 'Pending descendant' },
                 arguments: {},

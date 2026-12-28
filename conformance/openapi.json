@@ -85,14 +85,24 @@
                 "description": { "name": "Project name" },
                 "enum": { "status": ["open", "closed"] },
                 "filters": { "status": ["open"] },
-                "sort": ["status_then_name", "-status_then_name", "name", "-name"],
+                "sort": [
+                    "status_then_name",
+                    "-status_then_name",
+                    "name",
+                    "-name"
+                ],
                 "sizes": [1, 3],
                 "defaultSize": 1
             },
             "/api/staff/catalog/lists/active": {
                 "fields": ["name"],
                 "search": true,
-                "sort": ["status_then_name", "-status_then_name", "name", "-name"],
+                "sort": [
+                    "status_then_name",
+                    "-status_then_name",
+                    "name",
+                    "-name"
+                ],
                 "sizes": [2],
                 "defaultSize": 2
             }

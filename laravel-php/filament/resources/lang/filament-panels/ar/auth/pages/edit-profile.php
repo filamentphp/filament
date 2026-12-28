@@ -32,6 +32,9 @@ return [
         ],
     ],
     'label' => 'الملف الشخصي',
+    'multi_factor_authentication' => [
+        'label' => 'المصادقة الثنائية (2FA)',
+    ],
     'notifications' => [
         'email_change_verification_sent' => [
             'body' => 'تم إرسال طلب لتغيير عنوان بريدك الإلكتروني إلى :email. يرجى التحقق من بريدك الإلكتروني لتأكيد التغيير.',

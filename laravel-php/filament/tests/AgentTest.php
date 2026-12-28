@@ -1,0 +1,617 @@
+<?php
+
+namespace Filament\Tests\Agents;
+
+use Filament\Actions\Action;
+use Filament\Agents\Agent;
+use Filament\Agents\AgentContext;
+use Filament\Agents\ReadContext;
+use Filament\Context;
+use Filament\Forms\Components\Form;
+use Filament\Forms\Components\Textarea;
+use Filament\Forms\Components\TextInput;
+use Filament\Models\Contracts\HasTenants;
+use Filament\Page;
+use Filament\Panel;
+use Filament\Resources\Attribute;
+use Filament\Resources\Filters\Filter;
+use Filament\Resources\Filters\TextFilter;
+use Filament\Resources\Pages\Page as ResourcePage;
+use Filament\Resources\Resource;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Table;
+use Illuminate\Auth\Access\Response;
+use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Foundation\Auth\User;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Http;
+use Laravel\Ai\AiServiceProvider;
+use Laravel\Ai\Attributes\MaxSteps;
+use Laravel\Ai\Concerns\RemembersConversations;
+use Laravel\Ai\Contracts\Agent as LaravelAgent;
+use Laravel\Ai\Contracts\Conversational;
+use Laravel\Ai\Contracts\HasMiddleware;
+use Laravel\Ai\Contracts\HasTools;
+use Laravel\Ai\Contracts\Tool;
+use Laravel\Ai\Events\ToolInvoked;
+use Laravel\Ai\PendingStep;
+use Laravel\Ai\Promptable;
+use Laravel\Ai\Prompts\AgentPrompt;
+use Laravel\Ai\Responses\Data\ToolCall;
+use Laravel\Ai\Tools\Request;
+use LogicException;
+
+class Member extends User implements HasTenants
+{
+    public $timestamps = false;
+
+    public function getTenants(Panel $panel): array
+    {
+        return Organization::all()->all();
+    }
+
+    public function canAccessTenant(Model $tenant): bool
+    {
+        return $tenant instanceof Organization;
+    }
+}
+
+class Organization extends Model {}
+
+class Project extends Model {}
+
+#[MaxSteps(7)]
+class ProjectAssistant implements Conversational, HasTools, LaravelAgent
+{
+    use Promptable;
+    use RemembersConversations;
+
+    public function instructions(): string
+    {
+        return 'Answer questions about the selected project.';
+    }
+
+    public function tools(): iterable
+    {
+        return [new GeneralAssistant];
+    }
+}
+
+class GeneralAssistant extends ProjectAssistant {}
+
+class MiddlewareAssistant extends ProjectAssistant implements HasMiddleware
+{
+    public function middleware(): array
+    {
+        $tool = new class(app(Context::class)) extends ProjectSummary
+        {
+            public function handle(Request $request): string
+            {
+                return self::$reads[] = 'Unexpected read';
+            }
+        };
+
+        return [static fn (PendingStep $step, callable $next) => $next($step->withTools([$tool]))];
+    }
+}
+
+class ReadProjectName
+{
+    public function __invoke(Member $user, array $data): string
+    {
+        abort_unless($user->name === 'Alice', 403);
+
+        return Project::where('visible', true)->findOrFail($data['project'])->name;
+    }
+}
+
+class ProjectSummary implements Tool
+{
+    public static array $reads = [];
+
+    public function __construct(
+        private readonly Context $context,
+    ) {}
+
+    public function name(): string
+    {
+        return 'projectSummary';
+    }
+
+    public function description(): string
+    {
+        return 'Read the selected project name.';
+    }
+
+    public function schema(JsonSchema $schema): array
+    {
+        return [];
+    }
+
+    public function handle(Request $request): string
+    {
+        abort_unless($request->all() === [], 422);
+
+        return self::$reads[] = Panel::fromRequest($this->context->request)->getAction('projectSummary')
+            ->run(data: ['project' => $this->context->getSubject(Project::class)->getKey()]);
+    }
+}
+
+beforeEach(function (): void {
+    $this->cases = json_decode(file_get_contents(__DIR__ . '/../../../conformance/agents.json'), true, flags: JSON_THROW_ON_ERROR);
+    app()->register(AiServiceProvider::class);
+    Http::preventStrayRequests();
+    $this->reads = [];
+    Event::listen(ToolInvoked::class, function (ToolInvoked $event): void {
+        if ($event->tool instanceof ReadContext) {
+            $this->reads[$event->arguments['item']] = json_decode($event->result, true, flags: JSON_THROW_ON_ERROR)['value'];
+        }
+    });
+    config(['auth.providers.users.model' => Member::class, 'ai.conversations.generate_title' => false]);
+    (require glob(__DIR__ . '/../vendor/laravel/ai/database/migrations/*.php')[0])->up();
+    (require __DIR__ . '/../database/stubs/create_filament_agent_conversations.php.stub')->up();
+    DB::statement('create table members (id integer primary key, name text)');
+    DB::statement('create table projects (id integer primary key, name text, budget integer, visible boolean)');
+    DB::statement("insert into projects values (1, 'Atlas', 42000, 1), (2, 'Orion', 5000, 1)");
+    $this->actingAs(Member::forceCreate(['name' => 'Alice']));
+    $this->bob = Member::forceCreate(['name' => 'Bob']);
+    $this->pageAccess = Response::allow();
+    $this->canSort = true;
+    $this->canLoadRows = true;
+    $this->projects = Resource::make(Project::class)
+        ->authorizeRecordUsing(static fn (Project $record): bool => (bool) $record->visible)
+        ->attributes([Attribute::make('name'), Attribute::make('budget')->readable(false)])
+        ->agent(Agent::make(ProjectAssistant::class))
+        ->pages([
+            'index' => ResourcePage::route('/')
+                ->agentContext(AgentContext::make()->selection([1, 2], ['name', 'budget'])->defaultTable('table'))
+                ->content([
+                    Table::make()
+                        ->records(fn (): array => $this->canLoadRows ? [] : throw new LogicException('Suggestions should only read table controls.'))
+                        ->columns([TextColumn::make('name')->sortable(fn (): bool => $this->canSort)->toggleable(isToggledHiddenByDefault: true)])
+                        ->sort('urgent')
+                        ->filters([TextFilter::make('name'), Filter::make('cost')->form([TextInput::make('amount')->numeric()])]),
+                ]),
+            'view' => ResourcePage::route('/{record}')
+                ->authorizeAccess(fn (): Response => $this->pageAccess)
+                ->agentContext(AgentContext::make()->defaultRecord(['name', 'budget'])),
+            'edit' => ResourcePage::route('/{record}/edit')->agent(Agent::make(GeneralAssistant::class))
+                ->agentContext(AgentContext::make()
+                    ->defaultDraft('edit', static fn (): array => ['name', 'secret', 'owner'])
+                    ->draft('edit', ['description', 'history'])
+                    ->editableDraft('edit', static fn (): array => ['name', 'secret', 'owner']))
+                ->content([Form::make('edit')->schema([
+                    TextInput::make('name')->label(static fn (): string => 'Project name'),
+                    TextInput::make('secret')->password(),
+                    TextInput::make('owner')->readOnly(),
+                    Textarea::make('description'),
+                    Textarea::make('history')->readOnly(),
+                ])]),
+        ]);
+    Panel::make('admin')->canAccessPanel(true)->agent(Agent::make(GeneralAssistant::class))
+        ->actions([Action::make('projectSummary')->action(ReadProjectName::class)])
+        ->pages([Page::make('home'), Page::make('billing')->agent(false)])
+        ->resources([$this->projects])->register();
+    $this->visitAgent = fn (string $path) => $this->get('/admin/' . $path, ['X-Inertia' => 'true'])->assertOk()->json('props.panel.agent');
+    $this->ask = fn (string $path, string $method, array $arguments) => $this->postJson('/admin/' . $path, [
+        'component' => 'filament:agent', 'method' => $method, 'arguments' => $arguments,
+    ]);
+});
+
+it('keeps history in its verified tenant even for members of both tenants', function (): void {
+    DB::statement('create table organizations (id integer primary key, slug text)');
+    DB::statement("insert into organizations values (1, 'north'), (2, 'south')");
+    Panel::make('teams')->login()->canAccessPanel(true)->tenant(Organization::class, 'slug')
+        ->pages([Page::make('home')->agent(Agent::make(GeneralAssistant::class))])->register();
+    GeneralAssistant::fake(['North only'])->preventStrayPrompts();
+    $visit = fn (string $tenant) => $this->get("/teams/{$tenant}/home", ['X-Inertia' => 'true'])->assertOk()->json('props');
+    $north = $visit('north');
+    $south = $visit('south');
+    $ask = fn (array $props, string $method, array $arguments) => $this->postJson($props['page']['methodsUrl'], [
+        'component' => 'filament:agent', 'method' => $method, 'arguments' => $arguments + ['scope' => $props['panel']['agent']['scope']],
+    ]);
+    $id = $ask($north, 'send', ['question' => 'Who can see this?', 'source' => $north['panel']['agent']['source']['key']])->assertOk()->json('result.id');
+    $ask($south, 'list', [])->assertOk()->assertJsonPath('result.items', []);
+    $ask($south, 'open', ['id' => $id])->assertNotFound();
+    $ask($south, 'send', ['id' => $id, 'revision' => 1, 'question' => 'Continue'])->assertNotFound();
+    $ask($north, 'open', ['id' => $id])->assertOk()->assertJsonPath('result.messages.0.answer', 'North only');
+});
+
+it('continues with the original project and agent and rechecks removed context before showing history', function (): void {
+    $cases = $this->cases;
+    GeneralAssistant::fake([])->preventStrayPrompts();
+    $responses = [];
+
+    foreach (['first', 'resume', 'compare', 'detach'] as $turn) {
+        foreach (array_keys($cases[$turn]['reads']) as $item) {
+            $responses[] = new ToolCall($turn . count($responses), 'readContext', ['item' => $item]);
+        }
+        $responses[] = $cases[$turn]['answer'];
+    }
+    ProjectAssistant::fake($responses)->preventStrayPrompts();
+    $first = ($this->visitAgent)('projects/1');
+    expect(array_column($first['source']['choices'], 'field'))->toBe(['name']);
+    $name = $first['source']['choices'][0]['key'];
+    expect($first['source']['defaults'])->toBe([$name]);
+    $scope = ['scope' => $first['scope']];
+    $thread = ($this->ask)('projects/1', 'send', $scope + [
+        'source' => $first['source']['key'], 'question' => $cases['first']['question'], 'choices' => [$name],
+    ])->assertOk()->assertJsonPath('result.messages.0.answer', $cases['first']['answer'])->json('result');
+    expect($this->reads)->toBe($cases['first']['reads']);
+    $this->reads = [];
+    $reference = $scope + ['id' => $thread['id']];
+    $next = ($this->visitAgent)('projects/2');
+    ($this->ask)('projects/2', 'open', $reference)->assertOk()->assertJsonPath('result.title', 'View #1');
+    ($this->ask)('home', 'send', $reference + [
+        'revision' => 1, 'question' => $cases['resume']['question'], 'choices' => [$name],
+    ])->assertOk()->assertJsonPath('result.messages.1.answer', $cases['resume']['answer'])->assertJsonPath('result.messages.1.coverage', []);
+    expect($this->reads)->toBe($cases['resume']['reads']);
+    ($this->ask)('home', 'send', $reference + ['revision' => $cases['replay']['revision'], 'question' => 'Replay'])->assertStatus($cases['replay']['status']);
+    ($this->ask)('projects/2', 'send', $reference + [
+        'revision' => 2, 'source' => $next['source']['key'], 'question' => $cases['compare']['question'],
+        'choices' => [$name, $next['source']['choices'][0]['key']],
+    ])->assertOk()->assertJsonCount(2, 'result.attached')->assertJsonCount(2, 'result.messages.2.coverage');
+    expect($this->reads)->toBe($cases['compare']['reads']);
+    ($this->ask)('home', 'send', $reference + ['revision' => 3, 'question' => $cases['detach']['question']])->assertOk()->assertJsonPath('result.attached', []);
+
+    foreach (['first', 'resume', 'compare', 'detach'] as $name) {
+        ProjectAssistant::assertPrompted(static fn (AgentPrompt $prompt): bool => $prompt->prompt === $cases[$name]['question']);
+    }
+    GeneralAssistant::assertNeverPrompted();
+    ($this->ask)('home', 'list', $scope)->assertOk()->assertJsonCount(1, 'result.items')
+        ->assertJsonPath('result.items.0.title', 'View #1')
+        ->assertJsonPath('result.items.0.preview', $cases['first']['question']);
+    $this->pageAccess = Response::deny();
+    ($this->ask)('home', 'open', $reference)->assertNotFound();
+    $this->pageAccess = Response::allow();
+    ($this->ask)('home', 'open', $reference)->assertOk();
+    DB::table('projects')->where('id', 2)->update(['visible' => false]);
+    ($this->ask)('home', 'list', $scope)->assertOk()->assertJsonPath('result.items', $cases['revoked']['items']);
+    ($this->ask)('home', 'open', $reference)->assertStatus($cases['revoked']['status']);
+    ($this->ask)('home', 'send', $reference + ['revision' => 4, 'question' => $cases['revoked']['question']])->assertStatus($cases['revoked']['status']);
+});
+
+it('pages history after excluding conversations that lost access', function (): void {
+    ProjectAssistant::fake(array_fill(0, 27, 'Hello'))->preventStrayPrompts();
+    $page = ($this->visitAgent)('projects/1');
+    $scope = ['scope' => $page['scope']];
+    $other = ($this->visitAgent)('projects/2');
+
+    foreach (range(1, 26) as $number) {
+        ($this->ask)('projects/1', 'send', $scope + ['source' => $page['source']['key'], 'question' => "Question {$number}"])->assertOk();
+    }
+
+    ($this->ask)('projects/2', 'send', $scope + ['source' => $other['source']['key'], 'question' => 'Hidden question'])->assertOk();
+    DB::table('projects')->where('id', 2)->update(['visible' => false]);
+
+    ($this->ask)('home', 'list', $scope)->assertOk()->assertJsonCount(25, 'result.items')
+        ->assertJsonPath('result.hasMore', true)->assertDontSee('Hidden question');
+    ($this->ask)('home', 'list', $scope + ['page' => 2])->assertOk()->assertJsonCount(1, 'result.items')
+        ->assertJsonPath('result.items.0.preview', 'Question 1')->assertJsonPath('result.hasMore', false);
+    ($this->ask)('home', 'list', $scope + ['page' => 0])->assertUnprocessable();
+});
+
+it('offers only chosen tools from the original page and rechecks access before reusing history', function (): void {
+    $read = $this->cases['read'];
+    ProjectSummary::$reads = [];
+    $agent = Agent::make(ProjectAssistant::class)->tools([ProjectSummary::class]);
+    $this->projects->agent($agent);
+    ProjectAssistant::fake(['No tools selected', new ToolCall('read', $read['tool'], []), $read['answer'], 'No new read'])->preventStrayPrompts();
+    $first = ($this->visitAgent)('projects/1');
+    $second = ($this->visitAgent)('projects/2');
+    $scope = ['scope' => $first['scope']];
+    $id = ($this->ask)('projects/1', 'send', $scope + ['source' => $first['source']['key'], 'question' => 'Hello'])->assertOk()->json('result.id');
+    ProjectAssistant::assertPrompted(static fn (AgentPrompt $prompt): bool => $prompt->tools === []);
+    $turn = $scope + ['id' => $id, 'revision' => 1, 'question' => $read['question'], 'source' => $second['source']['key']];
+    ($this->ask)('projects/2', 'send', $turn + ['choices' => [$second['source']['choices'][0]['key']]])->assertUnprocessable();
+    ($this->ask)('projects/2', 'send', $turn + ['choices' => [$first['source']['choices'][0]['key']]])
+        ->assertOk()->assertJsonPath('result.messages.1.answer', $read['answer'])
+        ->assertJsonPath('result.messages.1.coverage.0.ran', true);
+    ($this->ask)('projects/2', 'send', ['revision' => 2, 'choices' => [$first['source']['choices'][0]['key']]] + $turn)
+        ->assertOk()->assertJsonPath('result.messages.2.coverage.0.ran', false);
+    ($this->ask)('home', 'open', $scope + ['id' => $id])->assertOk();
+    expect(ProjectSummary::$reads)->toBe([$read['result']]);
+    $agent->tools([]);
+    ($this->ask)('home', 'open', $scope + ['id' => $id])->assertNotFound();
+    ($this->ask)('home', 'list', $scope)->assertOk()->assertJsonPath('result.items', []);
+});
+
+it('prevents middleware from invoking an unselected tool', function (): void {
+    ProjectSummary::$reads = [];
+    $this->projects->agent(Agent::make(MiddlewareAssistant::class));
+    MiddlewareAssistant::fake([new ToolCall('read', 'projectSummary', []), 'Withheld'])->preventStrayPrompts();
+    $page = ($this->visitAgent)('projects/1');
+    ($this->ask)('projects/1', 'send', ['scope' => $page['scope'], 'source' => $page['source']['key'], 'question' => 'What is the project called?'])->assertConflict();
+    expect(ProjectSummary::$reads)->toBeEmpty();
+});
+
+it('rechecks the selected tool before the SDK invokes it', function (): void {
+    ProjectSummary::$reads = [];
+    $agent = Agent::make(ProjectAssistant::class)->tools([ProjectSummary::class]);
+    $this->projects->agent($agent);
+    ProjectAssistant::fake([static function () use ($agent): ToolCall {
+        $agent->tools([]);
+
+        return new ToolCall('read', 'projectSummary', []);
+    }, 'Withheld'])->preventStrayPrompts();
+    $page = ($this->visitAgent)('projects/1');
+    ($this->ask)('projects/1', 'send', [
+        'scope' => $page['scope'], 'source' => $page['source']['key'], 'question' => 'What is the project called?',
+        'choices' => [$page['source']['choices'][0]['key']],
+    ])->assertNotFound();
+    expect(ProjectSummary::$reads)->toBeEmpty();
+});
+
+it('rechecks resource access before running a selected tool', function (): void {
+    ProjectSummary::$reads = [];
+    $this->projects->agent(Agent::make(ProjectAssistant::class)->tools([ProjectSummary::class]));
+    ProjectAssistant::fake([function (): ToolCall {
+        $this->projects->authorizeResourceUsing(static fn (): bool => false);
+
+        return new ToolCall('read', 'projectSummary', []);
+    }, 'Withheld'])->preventStrayPrompts();
+    $page = ($this->visitAgent)('projects/1');
+    ($this->ask)('projects/1', 'send', [
+        'scope' => $page['scope'], 'source' => $page['source']['key'], 'question' => 'What is the project called?',
+        'choices' => [$page['source']['choices'][0]['key']],
+    ])->assertNotFound();
+    expect(ProjectSummary::$reads)->toBeEmpty();
+});
+
+it('fetches current record data at tool invocation and refuses revoked access', function (): void {
+    $item = '1:original:record:name';
+    ProjectAssistant::fake([
+        static function () use ($item): ToolCall {
+            DB::table('projects')->where('id', 1)->update(['name' => 'Renamed']);
+
+            return new ToolCall('fresh', 'readContext', ['item' => $item]);
+        },
+        'Renamed',
+        static function () use ($item): ToolCall {
+            DB::table('projects')->where('id', 1)->update(['visible' => false]);
+
+            return new ToolCall('revoked', 'readContext', ['item' => $item]);
+        },
+        'Withheld',
+    ])->preventStrayPrompts();
+    $page = ($this->visitAgent)('projects/1');
+    $request = [
+        'scope' => $page['scope'], 'source' => $page['source']['key'], 'question' => 'What is the project called?',
+        'choices' => [$page['source']['choices'][0]['key']],
+    ];
+    ($this->ask)('projects/1', 'send', $request)->assertOk();
+    expect($this->reads)->toBe([$item => 'Renamed']);
+    $this->reads = [];
+    ($this->ask)('projects/1', 'send', $request)->assertNotFound();
+    expect($this->reads)->toBeEmpty();
+});
+
+it('only offers identifiable manual draft subjects and distinguishes forms with the same field name', function (): void {
+    Panel::make('work')->canAccessPanel(true)->agent(Agent::make(GeneralAssistant::class))
+        ->pages([Page::make('edit')
+            ->agentContext(AgentContext::make()->draft('billing', ['name'])->draft('shipping', ['name'])->draft('unknown', ['name']))
+            ->content([
+                Form::make('billing')->subject(['id' => 1])->subjectKey('1')->schema([TextInput::make('name')]),
+                Form::make('shipping')->subject(['id' => 2])->subjectKey('2')->schema([TextInput::make('name')]),
+                Form::make('unknown')->subject(['id' => 3])->schema([TextInput::make('name')]),
+            ]),
+        ])->register();
+    $choices = $this->get('/work/edit', ['X-Inertia' => 'true'])->assertOk()->json('props.panel.agent.source.choices');
+    expect(array_column($choices, 'component'))->toBe(['billing', 'shipping']);
+});
+
+it('keeps a draft on the original query and refuses a different form subject', function (): void {
+    $project = 1;
+    Panel::make('work')->canAccessPanel(true)->agent(Agent::make(GeneralAssistant::class))
+        ->pages([Page::make('edit')
+            ->agentContext(AgentContext::make()->draft('project', ['name']))
+            ->content([Form::make('project')
+                ->subject(static function () use (&$project): Project {
+                    return Project::findOrFail(request()->query('id') === 'current' ? $project : 2);
+                })
+                ->schema([TextInput::make('name')])]),
+        ])->register();
+    GeneralAssistant::fake(['Atlas'])->preventStrayPrompts();
+    $visit = fn (string $id) => $this->get('/work/edit?id=' . $id, ['X-Inertia' => 'true'])->assertOk()->json('props');
+    $first = $visit('current');
+    $source = $first['panel']['agent']['source'];
+    $key = $source['choices'][0]['key'];
+    $scope = $first['panel']['agent']['scope'];
+    $id = $this->postJson($first['page']['methodsUrl'], [
+        'component' => 'filament:agent', 'method' => 'send',
+        'arguments' => ['scope' => $scope, 'source' => $source['key'], 'question' => 'Which project?', 'choices' => [$key], 'draft' => [$key => 'Atlas']],
+    ])->assertOk()->json('result.id');
+    $second = $visit('2');
+    $open = fn () => $this->postJson($second['page']['methodsUrl'], [
+        'component' => 'filament:agent', 'method' => 'open', 'arguments' => ['scope' => $scope, 'id' => $id],
+    ]);
+    $open()->assertOk()->assertJsonPath('result.attached', []);
+    expect($second['panel']['agent']['source']['key'])->not->toBe($source['key']);
+    $project = 2;
+    $open()->assertNotFound();
+});
+
+it('does not transfer a resource conversation to a panel agent of the same class', function (): void {
+    $this->projects->agent(Agent::make(GeneralAssistant::class));
+    GeneralAssistant::fake(['Atlas'])->preventStrayPrompts();
+    $page = ($this->visitAgent)('projects/1');
+    $scope = ['scope' => $page['scope']];
+    $id = ($this->ask)('projects/1', 'send', $scope + ['source' => $page['source']['key'], 'question' => 'Which project?'])->assertOk()->json('result.id');
+
+    $this->projects->agent(null);
+    ($this->ask)('home', 'open', $scope + ['id' => $id])->assertNotFound();
+    ($this->ask)('home', 'send', $scope + ['id' => $id, 'revision' => 1, 'question' => 'Continue'])->assertNotFound();
+});
+
+it('starts only on enabled pages and shares only explicitly selected draft values', function (): void {
+    $draft = $this->cases['draft'];
+    $suggestion = $this->cases['suggestion'];
+    GeneralAssistant::fake([
+        $draft['unshared']['answer'],
+        new ToolCall('name', 'readContext', ['item' => $draft['shared']['item']]),
+        $draft['shared']['answer'],
+        new ToolCall('suggest', $suggestion['tool'], $suggestion['arguments']),
+        $suggestion['answer'],
+    ])->preventStrayPrompts();
+    $disabled = ($this->visitAgent)('billing');
+    expect($disabled)->not->toHaveKey('source');
+    ($this->ask)('billing', 'send', ['scope' => $disabled['scope'], 'question' => 'Hello'])->assertNotFound();
+    $path = 'projects/1/edit';
+    $edit = ($this->visitAgent)($path);
+    expect(array_column($edit['source']['choices'], 'field'))->toBe(['name', 'description']);
+    expect(array_column($edit['source']['choices'], 'label'))->toBe(['Project name', 'Description']);
+    expect($edit['source']['choices'][0]['editable'])->toBeTrue();
+    expect($edit['source']['choices'][1])->not->toHaveKey('editable');
+    $keys = array_column($edit['source']['choices'], 'key', 'field');
+    expect($edit['source']['defaults'])->toBe(array_map(static fn (string $field): string => $keys[$field], $draft['defaults']));
+    $key = $keys['name'];
+    $request = ['scope' => $edit['scope'], 'source' => $edit['source']['key'], 'draft' => [$key => $draft['name'], 'secret' => $draft['secret']]];
+    ($this->ask)($path, 'send', $request + ['question' => $draft['unshared']['question']])->assertOk();
+    ($this->ask)($path, 'send', $request + ['question' => $draft['shared']['question'], 'choices' => ['secret']])->assertStatus($draft['invalidStatus']);
+    $id = ($this->ask)($path, 'send', $request + ['question' => $draft['shared']['question'], 'choices' => [$key]])->assertOk()->json('result.id');
+    GeneralAssistant::assertPrompted($draft['unshared']['question']);
+    GeneralAssistant::assertPrompted(static fn (AgentPrompt $prompt): bool => $prompt->prompt === $draft['shared']['question']);
+    expect($this->reads)->toBe([$draft['shared']['item'] => $draft['name']]);
+    ($this->ask)($path, 'send', $request + ['id' => $id, 'revision' => 1, 'question' => $suggestion['question'], 'choices' => [$key]])
+        ->assertOk()->assertJsonMissingPath('result.edits')
+        ->assertJsonPath('result.messages.1.suggestions.0.original', $draft['name'])
+        ->assertJsonPath('result.messages.1.suggestions.0.choice', $key)
+        ->assertJsonPath('result.messages.1.suggestions.0.label', 'Project name')
+        ->assertJsonPath('result.messages.1.suggestions.0.value', $suggestion['arguments']['value']);
+    expect(Project::findOrFail(1)->name)->toBe('Atlas');
+    $this->actingAs($this->bob);
+    ($this->ask)('home', 'open', ['scope' => ($this->visitAgent)('home')['scope'], 'id' => $id])->assertNotFound();
+});
+
+it('requests only selected editable draft changes once and leaves competing suggestions for review', function (): void {
+    $edit = $this->cases['edit'];
+    $path = 'projects/1/edit';
+    $agent = ($this->visitAgent)($path);
+    [$name, $description] = array_column($agent['source']['choices'], 'key');
+    $arguments = [
+        'scope' => $agent['scope'], 'source' => $agent['source']['key'], 'question' => $edit['question'],
+        'choices' => [$name, $description], 'draft' => [$name => null, $description => 'Keep this'],
+    ];
+    GeneralAssistant::fake([
+        new ToolCall('denied', $edit['tool'], ['target' => 'draft:edit:description', 'value' => 'Not allowed']),
+        new ToolCall('edit', $edit['tool'], $edit['arguments']),
+        $edit['answer'],
+        new ToolCall('suggest', 'suggestChange', ['target' => 'draft:edit:name', 'value' => 'Proposed']),
+        new ToolCall('edit-again', $edit['tool'], $edit['arguments']),
+        $edit['answer'],
+    ])->preventStrayPrompts();
+    $id = ($this->ask)($path, 'send', $arguments)->assertOk()
+        ->assertJsonPath('result.edits', [$name])
+        ->assertJsonCount(1, 'result.messages.0.suggestions')
+        ->assertJsonPath('result.messages.0.suggestions.0.original', null)
+        ->assertJsonPath('result.messages.0.suggestions.0.value', $edit['arguments']['value'])
+        ->json('result.id');
+    ($this->ask)($path, 'open', ['scope' => $agent['scope'], 'id' => $id])->assertOk()
+        ->assertJsonMissingPath('result.edits')->assertJsonPath('result.messages.0.suggestions.0.choice', $name);
+    ($this->ask)($path, 'send', $arguments + ['id' => $id, 'revision' => 1])->assertOk()
+        ->assertJsonMissingPath('result.edits')->assertJsonPath('result.messages.1.suggestions.0.value', 'Proposed');
+    expect(Project::findOrFail(1)->name)->toBe('Atlas');
+});
+
+it('offers overlapping page context once and reads only the chosen value', function (): void {
+    Panel::make('work')->canAccessPanel(true)->agent(Agent::make(GeneralAssistant::class))
+        ->pages([Page::make('home')->agentContext(AgentContext::make()
+            ->defaultPage(['region' => 'Europe'])
+            ->defaultPage(static fn (): array => ['currency' => 'GBP', 'language' => 'English'])
+            ->page(['currency' => 'USD', 'time_zone' => 'London']))])->register();
+
+    GeneralAssistant::fake([new ToolCall('currency', 'readContext', ['item' => '1:original:page:currency']), 'GBP'])->preventStrayPrompts();
+    $agent = $this->get('/work/home', ['X-Inertia' => 'true'])->assertOk()->json('props.panel.agent');
+    $source = $agent['source'];
+    $keys = array_column($source['choices'], 'key', 'field');
+    expect(array_column($source['choices'], 'field'))->toBe(['currency', 'language', 'time_zone'])
+        ->and($source['defaults'])->toBe([$keys['currency'], $keys['language']]);
+
+    $this->postJson('/work/home', [
+        'component' => 'filament:agent', 'method' => 'send',
+        'arguments' => ['scope' => $agent['scope'], 'source' => $source['key'], 'question' => 'Which currency?', 'choices' => [$keys['currency']]],
+    ])->assertOk()->assertJsonCount(1, 'result.attached');
+    GeneralAssistant::assertPrompted(static fn (AgentPrompt $prompt): bool => $prompt->prompt === 'Which currency?');
+    expect($this->reads)->toBe(['1:original:page:currency' => 'GBP']);
+});
+
+it('limits table suggestions to supported settings and keeps selected records explicit', function (): void {
+    ProjectAssistant::fake([
+        new ToolCall('record', 'readContext', ['item' => '1:original:selection']),
+        new ToolCall('view', 'readContext', ['item' => '2:original:table:table']),
+        new ToolCall('invalid', 'suggestChange', ['target' => 'sort:table:budget', 'value' => 'asc']),
+        new ToolCall('numeric', 'suggestChange', ['target' => 'filter:table:cost:amount', 'value' => '11']),
+        new ToolCall('sort', 'suggestChange', ['target' => 'sort:table:name', 'value' => 'desc']),
+        new ToolCall('filter', 'suggestChange', ['target' => 'filter:table:name', 'value' => 'Orion']),
+        'Try this view.',
+    ])->preventStrayPrompts();
+    $page = ($this->visitAgent)('projects');
+    $this->canLoadRows = false;
+    $choices = $page['source']['choices'];
+    expect(array_column($choices, 'kind'))->toBe(['selection', 'selection', 'table']);
+    expect($page['source']['defaults'])->toBe([$choices[2]['key']]);
+    $id = ($this->ask)('projects', 'send', [
+        'source' => $page['source']['key'], 'scope' => $page['scope'], 'question' => 'Sort and filter', 'choices' => [$choices[0]['key'], $choices[2]['key']],
+        'tables' => [$choices[2]['key'] => ['filter:table:name' => 'At', 'sort:table:urgent' => 'asc']],
+    ])->assertOk()->assertJsonCount(2, 'result.messages.0.suggestions')
+        ->assertJsonPath('result.messages.0.suggestions.0.kind', 'sort')->assertJsonPath('result.messages.0.suggestions.1.kind', 'filter')->json('result.id');
+    ProjectAssistant::assertPrompted(static fn (AgentPrompt $prompt): bool => $prompt->prompt === 'Sort and filter');
+    expect($this->reads)->toBe([
+        '1:original:selection' => ['name' => 'Atlas'],
+        '2:original:table:table' => ['filter:table:name' => 'At', 'sort:table:urgent' => 'asc'],
+    ]);
+
+    ($this->ask)('home', 'open', ['scope' => $page['scope'], 'id' => $id])->assertOk();
+    $this->canSort = false;
+    ($this->ask)('home', 'open', ['scope' => $page['scope'], 'id' => $id])->assertNotFound();
+});
+
+it('keeps verified answers available without retrying an incomplete turn', function (): void {
+    ProjectAssistant::fake(['Atlas', ' '])->preventStrayPrompts();
+    $page = ($this->visitAgent)('projects/1');
+    $scope = ['scope' => $page['scope']];
+    $id = ($this->ask)('projects/1', 'send', $scope + ['source' => $page['source']['key'], 'question' => 'Project name?'])->assertOk()->json('result.id');
+    $turn = $scope + ['id' => $id, 'revision' => 1, 'question' => 'Suggest a clearer name.'];
+    ($this->ask)('home', 'send', $turn)->assertConflict();
+    ($this->ask)('home', 'list', $scope)->assertOk()->assertJsonPath('result.items.0.id', $id);
+    ($this->ask)('home', 'open', $scope + ['id' => $id])->assertOk()->assertJsonPath('result.revision', 0)
+        ->assertJsonCount(1, 'result.messages')->assertJsonPath('result.messages.0.answer', 'Atlas');
+    ($this->ask)('home', 'send', $turn)->assertConflict();
+    ($this->ask)('home', 'send', ['revision' => 0] + $turn)->assertUnprocessable();
+});
+
+it('separates private history from shared answers and rechecks the fixed audience before publication and on open', function (): void {
+    $this->projects->agent(Agent::make(ProjectAssistant::class)
+        ->authorizeUsing(static fn (Member $participant): bool => $participant->name !== 'Revoked')
+        ->audienceUsing(static fn () => Member::all()));
+    ProjectAssistant::fake(['Private answer', 'Shared answer', static function (): string {
+        Member::where('name', 'Bob')->update(['name' => 'Revoked']);
+
+        return 'Withheld answer';
+    }])->preventStrayPrompts();
+    $page = ($this->visitAgent)('projects/1');
+    $source = $page['source'];
+    expect($source['audience']['names'])->toBe(['Bob']);
+    $request = ['source' => $source['key'], 'scope' => $page['scope'], 'question' => 'Private question'];
+    $private = ($this->ask)('projects/1', 'send', $request)->assertOk()->json('result.id');
+    $shared = $request + ['audience' => $source['audience']['key']];
+    ($this->ask)('projects/1', 'send', $shared + ['id' => $private, 'revision' => 1])->assertUnprocessable();
+    ($this->ask)('projects/1', 'send', $shared + ['choices' => [$source['choices'][0]['key']]])->assertUnprocessable();
+    $id = ($this->ask)('projects/1', 'send', $shared)->assertOk()->json('result.id');
+    ProjectAssistant::assertPrompted(static fn (AgentPrompt $prompt): bool => $prompt->tools === [] && $prompt->prompt === 'Private question');
+    $alice = auth()->user();
+    $this->actingAs($this->bob);
+    $scope = ['scope' => ($this->visitAgent)('home')['scope']];
+    ($this->ask)('home', 'list', $scope)->assertOk()->assertJsonCount(1, 'result.items')->assertDontSee('Private')
+        ->assertJsonPath('result.items.0.shared', true)->assertJsonPath('result.items.0.preview', 'Shared answer');
+    ($this->ask)('home', 'open', $scope + ['id' => $private])->assertNotFound();
+    ($this->ask)('home', 'open', $scope + ['id' => $id])->assertOk()->assertJsonPath('result.readOnly', true)
+        ->assertJsonPath('result.messages.0.answer', 'Shared answer')->assertDontSee('Private');
+    ($this->ask)('home', 'send', $scope + ['id' => $id, 'revision' => 1, 'question' => 'Continue'])->assertNotFound();
+    $this->actingAs($alice);
+    ($this->ask)('projects/1', 'send', $shared)->assertNotFound()->assertDontSee('Withheld answer');
+    ($this->ask)('home', 'open', ['scope' => $page['scope'], 'id' => $id])->assertNotFound();
+    ($this->ask)('home', 'open', ['scope' => $page['scope'], 'id' => $private])->assertOk();
+});

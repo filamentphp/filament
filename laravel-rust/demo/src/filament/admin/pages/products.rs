@@ -1,11 +1,17 @@
 use std::sync::Arc;
 
-use filament::actions::{Action, Approval, ApprovalContext, Approvals};
+use filament::actions::exports::{ExportColumn, Exporter};
+use filament::actions::{
+    Action, Approval, ApprovalContext, Approvals, ExportAction, ExportBulkAction,
+};
 use filament::forms::TextInput;
 use filament::infolists::TextEntry;
 use filament::resources::Resource;
+use filament::resources::filters::Filter;
 use filament::schemas::{Section, Timeline};
+use filament::tables::TextColumn;
 use filament::{Attribute, Attributes, Context, Page, Subject};
+use laravel::db::Builder;
 use laravel::numeric::Decimal;
 use laravel::{Enum, OrAbort};
 use serde::{Deserialize, Serialize};
@@ -15,6 +21,7 @@ use crate::models::{Product, User};
 
 #[derive(Clone, Copy, Serialize, Deserialize, laravel::Enum)]
 enum ProductAttribute {
+    Name,
     Price,
     Stock,
 }
@@ -22,9 +29,27 @@ enum ProductAttribute {
 impl Attributes for ProductAttribute {
     fn attribute(self) -> Attribute {
         match self {
+            Self::Name => Attribute::new(Product::name).sortable(true),
             Self::Price => Attribute::new(Product::price),
             Self::Stock => Attribute::new(Product::stock).label("In stock"),
         }
+    }
+}
+
+struct ProductExporter;
+
+impl Exporter<Product> for ProductExporter {
+    fn columns(&self) -> Vec<ExportColumn> {
+        vec![
+            ExportColumn::new(Product::name).label("Product"),
+            ExportColumn::from_attribute(ProductAttribute::Price)
+                .label("Price (£)")
+                .format_state_using(|_, state| async move {
+                    let price: Decimal = serde_json::from_value(state)?;
+                    Ok(json!(format!("{price:.2}")))
+                }),
+            ExportColumn::from_attribute(ProductAttribute::Stock),
+        ]
     }
 }
 
@@ -80,13 +105,37 @@ pub fn resource_and_page() -> (Arc<Resource<Product, User>>, Page) {
                     user.manages_prices
                 }),
         );
+    let export = ExportAction::new().exporter(ProductExporter);
+    let selected = ExportBulkAction::new().exporter(ProductExporter);
     let products = Arc::new(
         Resource::new(Product::query)
             .attributes(ProductAttribute::VARIANTS)
-            .actions([&correct]),
+            .actions([&correct, &export, &selected])
+            .table(|table| {
+                table
+                    .columns([
+                        TextColumn::new(Product::name).sortable(true),
+                        TextColumn::from_attribute(ProductAttribute::Price).format_state_using(
+                            |_, state| async move {
+                                let price: Decimal = serde_json::from_value(state)?;
+                                Ok(json!(format!("£{price:.2}")))
+                            },
+                        ),
+                        TextColumn::from_attribute(ProductAttribute::Stock),
+                    ])
+                    .filters([Filter::new("available")
+                        .label("In stock")
+                        .query(|_, query: Builder<Product>, _| query.filter(Product::stock.gt(0)))])
+            }),
     );
 
-    let page = Page::new("products").content([Section::new(|context: Context| async move {
+    let table = products.get_table().toolbar_actions([
+        products.action("export").expect("registered export action"),
+        products
+            .action("exportSelected")
+            .expect("registered selected export action"),
+    ]);
+    let page = Page::new("products").content((table, Section::new(|context: Context| async move {
         Ok(context.subject::<Product>()?.or_abort(404)?.name.clone())
     })
     .key("product")
@@ -115,7 +164,7 @@ pub fn resource_and_page() -> (Arc<Resource<Product, User>>, Page) {
             .for_subject(&products)
             .expect("registered correct action"),
         Timeline::new().sources([Approvals::for_record(&products)]),
-    ))]);
+    ))));
 
     (products, page)
 }

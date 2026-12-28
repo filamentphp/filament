@@ -10,9 +10,11 @@ Filament for Laravel PHP, Laravel Rust and Laravel Go send the same Inertia prop
 
 Every panel page renders the Inertia page `filament/Page` with these props:
 
-- `panel`: the panel's `id`, `path`, `brandName`, optional `actions` schema, optional `tenantMenu` and `navigation`, a list of groups. Each group has optional `key`, `label` and `icon` properties and a list of `items`.
+- `panel`: the panel's `id`, `path`, `brandName`, optional `actions` schema, optional `tenantMenu` and `agent`, and `navigation`, a list of groups. Each group has optional `key`, `label` and `icon` properties and a list of `items`.
 - `page`: the page's `title`, `heading`, optional `subheading`, `schema`, optional `schemaLayout` and `methodsUrl`.
 - `localization`: the request's `locale`, `direction` (`ltr` or `rtl`) and `translations` for browser controls. When a plural line comes from a fallback language, `pluralLocales` maps its key to that language.
+
+When you navigate to another page within a panel, including with Back and Forward, Filament announces `page.title` to screen readers and focuses the main content unless the page has already set focus. Partial reloads don't automatically focus the main content or announce the title.
 
 Components [call methods](custom-components#calling-methods-on-the-server) at `methodsUrl` and forms [sync changes](custom-fields#sending-changes-to-the-server) with the server by default.
 
@@ -106,6 +108,24 @@ export function NotificationBell({ panel, page }: { panel: Panel; page: Page }) 
 }
 ```
 
+### Placing the assistant
+
+When the server sends `panel.agent`, Filament shows **Ask assistant** in the topbar. In a custom layout, wrap the [assistant](custom-components#replacing-the-assistant) and page content in the same `AgentScope` so the assistant can access the page's forms, tables and collaboration center:
+
+```tsx
+import { Agent, AgentScope, type Panel, type Page } from '@filament-hq/ui/react'
+import type { ReactNode } from 'react'
+
+export function Workspace({ panel, page, children }: { panel: Panel; page: Page; children: ReactNode }) {
+    return (
+        <AgentScope agent={panel.agent} methodsUrl={page.methodsUrl}>
+            {panel.agent && <Agent {...panel.agent} />}
+            {children}
+        </AgentScope>
+    )
+}
+```
+
 ### Rendering page headers
 
 Filament renders `page.headerActions` beside the heading, or below it on narrow screens. Server actions call the page's `methodsUrl` with keys such as `headerActions.export`.
@@ -128,17 +148,31 @@ The browser filters the items by assignee type and ID. **Mine** includes people 
 
 ### Rendering a collaboration center
 
-The `collaboration-center` component receives `CollaborationCenterProps` with `counts` for all four tabs and the first page of **Joined** in `items`. **Joined** and **Following** show one item per discussion, while **Unread** and **Mentions** show individual messages.
+The `collaboration-center` component receives `CollaborationCenterProps` with `counts` for the four discussion tabs and the first page of **Joined** in `items`. **Joined** and **Following** show one item per discussion, while **Unread** and **Mentions** show individual messages.
 
 Each item links to the discussion using its `url` without marking the message as read. Send a plain-text `preview` and an `occurredAt` timestamp, or `null` for both when a followed discussion has no messages.
 
-Changing tabs or pages calls `getDiscussions` with `tab` (`joined`, `following`, `unread` or `mentions`) and `page` (starting at `1`, with 25 items per page). Return the same props, limiting both counts and items to discussions the viewer can still access.
+Changing discussion tabs or pages calls `getDiscussions` with `tab` (`joined`, `following`, `unread` or `mentions`) and `page` (starting at `1`, with 25 items per page). Return the same props, limiting both counts and items to discussions the viewer can still access.
+
+When `panel.agent` is present, **Conversations** calls the assistant's `list` method separately. Selecting a conversation opens it in the assistant without prompting the agent again.
 
 ### Rendering simple pages
 
 When `page.simple` is `true`, Filament renders the schema without the topbar or page header. Both submission modes work with either layout.
 
 The `center` component centers its child schema in the available space and accepts an optional `maxWidth` from the `Width` scale. Use `simple-header` to display a `heading`, optional `logo` text and a child schema for the subheading.
+
+### Rendering multi-factor authentication
+
+Place `multi-factor-authentication` outside any `form`. Its `MultiFactorAuthenticationProps` specify the `mode` (`challenge`, `setup` or `profile`), the available `providers` (each with an `id` of `app` or `email` and an `enabled` flag), `recoverable`, `regenerableRecoveryCodes` and `revealablePasswords`.
+
+The challenge selects the first enabled provider and requests a code when email is first selected. Setup offers disabled providers only.
+
+The profile lets users turn off enabled providers and regenerate recovery codes when allowed. Set `canDisable: false` on a provider to hide its removal action when the panel would reject all remaining methods.
+
+The component calls `authenticate` at `page.methodsUrl`. Return validation errors under `password` or `code`, and send status messages as [notifications](notifications). Only return a setup key, QR image or recovery codes in `MultiFactorAuthenticationResult`, never in Inertia page props or form state.
+
+After verification, the component follows a same-origin `redirectUrl` or reloads the page. Return `recoveryCodes` only when issuing or regenerating them. The component shows them once and waits for the user to save them and choose **Continue**.
 
 ### Rendering a form's submit action
 
@@ -261,6 +295,36 @@ Components due together share a request within their page, form or mounted modal
 
 Filament loads a deferred component or child schema when it comes into view. A [lazy entry](custom-entries#loading-entry-state-lazily) shows its label while it waits. When one entry in a group comes into view, Filament loads the group's mounted entries in the same page, form or modal together (up to 500 entries per group).
 
+## Rendering a wizard
+
+Configure a wizard in [Laravel PHP](../../laravel-php/docs/03-schemas/12-wizards.md), [Laravel Rust](../../laravel-rust/docs/03-schemas/12-wizards.md) or [Laravel Go](../../laravel-go/docs/03-schemas/12-wizards.md). Inactive steps keep their fields mounted, but deferred content waits until the step opens.
+
+Moving between steps focuses the autofocus field or the step itself. If the selected key disappears, Filament selects the same position or the last remaining step.
+
+Validation reveals and focuses the first new error, even inside repeaters and modals. **Next** prefers the current step but opens another step if the hook rejects a field there instead.
+
+A writing method's `validatedPaths` lists the field paths whose errors it replaces. Errors elsewhere remain visible when you return to their steps, unless the schema removes those fields.
+
+### Navigating from a custom component
+
+Call `useWizard()` inside a wizard to read the zero-based index of its current visible step or move to another step by its absolute key. Like the step headers, `goToStep()` only moves forward if the wizard allows skipping.
+
+```tsx
+import { Button, useWizard } from '@filament-hq/ui/react'
+
+function EditOrder() {
+    const { getCurrentStepIndex, goToStep } = useWizard()
+
+    if (getCurrentStepIndex() === 0) return null
+
+    return (
+        <Button type="button" onClick={() => goToStep('order.checkout.order')}>
+            Edit order
+        </Button>
+    )
+}
+```
+
 ## Rendering a timeline
 
 `TimelineProps.sources` contains one `TimelineSourcePage` per visible source. Each page supplies a `key`, renderer `type`, source `props`, `entries` and a `nextCursor` or `null`. An entry's `id` is unique within its source. The `text` renderer displays `entry.data.text` as plain text.
@@ -352,7 +416,9 @@ export function Directory({ directory }: { directory: EmbeddedSchema }) {
 }
 ```
 
-Each copy keeps its own table state and field values. Edits stay local, even for `live` fields. Give each copy a stable React `key` when rendering a list. Fetch the schema again when reopening it.
+Each copy keeps its own field values, even for `live` fields. Copies of the same table share [column arrangements](custom-columns#managing-columns) saved in the session. Disable column persistence to keep them independent.
+
+Give each copy a stable React `key` when rendering a list. Fetch the schema again when reopening it.
 
 Use [`useComponentMethod().call()`](custom-components#calling-methods-on-the-server) in a custom renderer just as on a panel page. A searchable select sends its own form's current values with the search. Embedded schemas support reads only, so omit submit buttons, uploads and actions that change data.
 
@@ -387,6 +453,8 @@ export function ProjectBrowser({
     return <Schema schema={schema} methods={methods} />
 }
 ```
+
+For a table bound to a searchable list, set `searchable: true` and `searchPlaceholder: 'Search projects'` in its props. Set `individuallySearchable: true` on each column with its own search. Use `searchDebounce` in milliseconds or `searchOnBlur: true` to control when the table sends `search` and `columnSearches` to the data source.
 
 Place selects in a `form` and give them their absolute key, such as `assignment.project` inside the form keyed `assignment`. A `table` shows each value as text. Use `readData()` for any other read, such as one record for an infolist. It throws a `MethodError` with the status when the source rejects the request:
 

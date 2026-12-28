@@ -148,6 +148,8 @@ Page::make('settings')
     ->title('Site settings');
 ```
 
+Choose a title that identifies the page even if you set a different heading. When a user navigates within a panel, Filament announces the new page's title to screen readers and focuses the main content unless the page has already set focus.
+
 ## Customizing the page URL
 
 The slug is the first argument of `make()`. A page class defaults to its class name in kebab case, so `SiteSettings` becomes `site-settings`. To change it, override `getSlug()`:

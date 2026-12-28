@@ -3,6 +3,8 @@
 #![deny(clippy::disallowed_methods, clippy::disallowed_macros)]
 
 pub mod actions;
+#[cfg(feature = "agents")]
+pub mod agents;
 mod alignment;
 mod attribute;
 #[cfg(feature = "database")]

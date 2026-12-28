@@ -9,9 +9,19 @@
     "initial": "Atlas",
     "cases": [
         { "name": "", "outcome": "validation", "stored": "Atlas" },
-        { "name": "Paused", "outcome": "halt", "message": "Check your plan.", "stored": "Atlas" },
+        {
+            "name": "Paused",
+            "outcome": "halt",
+            "message": "Check your plan.",
+            "stored": "Atlas"
+        },
         { "name": "Rollback", "outcome": "failure", "stored": "Atlas" },
         { "name": "Beacon", "outcome": "success", "stored": "Beacon" },
-        { "name": "Draft", "concurrent": "Elsewhere", "outcome": "conflict", "stored": "Elsewhere" }
+        {
+            "name": "Draft",
+            "concurrent": "Elsewhere",
+            "outcome": "conflict",
+            "stored": "Elsewhere"
+        }
     ]
 }

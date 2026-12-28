@@ -17,7 +17,7 @@ class LocalizedStatusSelect extends Select
 
 it('uses each request locale for the panel and its browser controls', function (): void {
     Panel::make('admin')->register();
-    $cases = json_decode(file_get_contents(__DIR__.'/../../../conformance/localization.json'), true, flags: JSON_THROW_ON_ERROR);
+    $cases = json_decode(file_get_contents(__DIR__ . '/../../../conformance/localization.json'), true, flags: JSON_THROW_ON_ERROR);
 
     foreach ($cases as $case) {
         app()->setLocale($case['locale']);

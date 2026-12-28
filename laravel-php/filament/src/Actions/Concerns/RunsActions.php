@@ -182,7 +182,7 @@ trait RunsActions
             return null;
         }
 
-        return $this->action->isWriting() ? Method::write($this->execute(...)) : Method::make($this->execute(...));
+        return $this->action->isWriting() ? Method::write($this->execute(...), $this->action->settlesUpdates) : Method::make($this->execute(...));
     }
 
     /**
@@ -284,7 +284,11 @@ trait RunsActions
                 abort(422);
             }
 
-            if ($approvalId === null && ! $approval->canRunDirectly($target === null ? null : $this->resource?->resolveActionRecord($target), $target)) {
+            $record = $approvalId === null && $target !== null
+                ? $action->resolveHandlerRecord($target, null)
+                : null;
+
+            if ($approvalId === null && ! $approval->canRunDirectly($record, $target)) {
                 // Submitting again replaces the requester's open request, so an earlier approval stops being current.
                 $action->requestApproval($target, $data, $previous === null ? $approval->findOpenRequest($target) : $approval->find($previous), $identifier);
                 Notification::make('filament:approval-requested')->title(Localization::get('filament-actions::approval.notifications.requested.title'))->success()->send();

@@ -23,6 +23,7 @@ use actions::{ActionResult, Mounted, SubmissionKey};
 pub use assertions::TestNotification;
 use form::Form;
 use schema::{Component, components};
+pub use table::IntoColumnSearches;
 use transport::Mode;
 
 /// Makes all of a page's requests as `user`, including live updates and submissions.

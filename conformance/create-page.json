@@ -6,14 +6,52 @@
     "unexpectedApproval": 409,
     "changedInput": 409,
     "visits": [
-        { "list": "/app/north/projects", "create": "/app/north/projects/new", "tenant": 1 },
-        { "list": "/app/south/projects", "create": "/app/south/projects/new", "tenant": 2 }
+        {
+            "list": "/app/north/projects",
+            "create": "/app/north/projects/new",
+            "tenant": 1
+        },
+        {
+            "list": "/app/south/projects",
+            "create": "/app/south/projects/new",
+            "tenant": 2
+        }
     ],
     "submissions": [
-        { "requestId": "blank", "name": "", "outcome": "validation", "count": 0 },
-        { "requestId": "paused", "name": "Paused", "outcome": "halt", "message": "Check your plan.", "count": 0 },
-        { "requestId": "first", "name": "Atlas", "another": true, "outcome": "success", "notification": "Created Atlas", "count": 1 },
-        { "requestId": "first", "name": "Atlas", "another": true, "outcome": "replay", "count": 1 },
-        { "requestId": "second", "name": "Beacon", "outcome": "success", "notification": "Created Beacon", "count": 2 }
+        {
+            "requestId": "blank",
+            "name": "",
+            "outcome": "validation",
+            "count": 0
+        },
+        {
+            "requestId": "paused",
+            "name": "Paused",
+            "outcome": "halt",
+            "message": "Check your plan.",
+            "count": 0
+        },
+        {
+            "requestId": "first",
+            "name": "Atlas",
+            "another": true,
+            "outcome": "success",
+            "notification": "Created Atlas",
+            "count": 1
+        },
+        {
+            "requestId": "first",
+            "name": "Atlas",
+            "another": true,
+            "outcome": "replay",
+            "count": 1
+        },
+        {
+            "requestId": "second",
+            "name": "Beacon",
+            "outcome": "success",
+            "notification": "Created Beacon",
+            "count": 2
+        }
     ]
 }

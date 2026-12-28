@@ -1,5 +1,5 @@
 {
-    "description": "An order's status supplies the same labels and descriptions to choices and the same colors and icons to each displayed item. Filters use the stored value.",
+    "description": "An order's status supplies the labels, colors and icons for each displayed item. Filtering and sorting still use its stored value when the user hides or moves a column.",
     "steps": [
         {
             "request": {
@@ -206,7 +206,135 @@
                     "result": {
                         "$etc": true,
                         "appliedFilters": { "status": "sent" },
-                        "records": [{ "$etc": true, "key": "second" }]
+                        "records": [{ "$etc": true, "key": "second" }],
+                        "columnManager": {
+                            "$etc": true,
+                            "reorderable": true,
+                            "reordered": false,
+                            "deferred": true,
+                            "columns": [
+                                {
+                                    "name": "status",
+                                    "label": "Status",
+                                    "toggleable": true,
+                                    "visible": true
+                                },
+                                {
+                                    "name": "history",
+                                    "label": "History",
+                                    "toggleable": false,
+                                    "visible": true
+                                },
+                                {
+                                    "name": "reference",
+                                    "label": "Reference",
+                                    "toggleable": true,
+                                    "visible": false
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/enum-presentation",
+                "json": {
+                    "component": "orders",
+                    "method": "getRecords",
+                    "arguments": {
+                        "filters": { "status": "sent" },
+                        "sort": "status",
+                        "direction": "desc",
+                        "columnManager": {
+                            "reordered": true,
+                            "columns": [
+                                { "name": "reference", "visible": true },
+                                { "name": "unknown" },
+                                { "name": "history", "visible": false },
+                                { "name": "status", "visible": false }
+                            ]
+                        }
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": {
+                        "$etc": true,
+                        "sort": "status",
+                        "sorts": [{ "name": "status", "label": "Status" }],
+                        "columns": [
+                            {
+                                "name": "reference",
+                                "label": "Reference",
+                                "sortable": false
+                            },
+                            {
+                                "name": "history",
+                                "label": "History",
+                                "sortable": false
+                            }
+                        ],
+                        "records": [
+                            {
+                                "key": "second",
+                                "cells": [
+                                    {
+                                        "type": "text-column",
+                                        "props": { "state": "A42" }
+                                    },
+                                    {
+                                        "type": "text-column",
+                                        "props": {
+                                            "state": null,
+                                            "items": [
+                                                { "state": "Awaiting pickup" },
+                                                {
+                                                    "state": "Shipped",
+                                                    "color": "success",
+                                                    "icon": "heroicon-truck"
+                                                }
+                                            ]
+                                        }
+                                    }
+                                ]
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/enum-presentation",
+                "json": {
+                    "component": "orders",
+                    "method": "getRecords",
+                    "arguments": { "columnManager": null }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": {
+                        "$etc": true,
+                        "columns": [
+                            {
+                                "name": "status",
+                                "label": "Status",
+                                "sortable": true
+                            },
+                            {
+                                "name": "history",
+                                "label": "History",
+                                "sortable": false
+                            }
+                        ]
                     }
                 }
             }

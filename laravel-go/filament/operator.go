@@ -80,6 +80,7 @@ func (o *Operator) Name() string { return o.name }
 func (o *Operator) Label[V string | func(context.Context) (string, error) | func(context.Context, Rule) (string, error)](label V) *Operator {
 	o.label = operatorSetting[string](label)
 	o.translationKey = ""
+
 	return o
 }
 

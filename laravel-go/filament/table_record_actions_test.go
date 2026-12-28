@@ -41,7 +41,7 @@ func TestTableRecordActionsRecheckTheRegisteredListPageAndPoliciesAgainstTheFres
 			return query.WhereEq("organization_id", 7)
 		}).AuthorizeResourceUsing(func(context.Context) error { return auth.Allow(allowed) }).
 		AuthorizeRecordUsing(func(_ context.Context, record *project) error { return auth.Allow(record.Status != "closed") }).
-		Table(tables.NewTable().Columns(tables.NewTextColumn("name").Sortable(true), tables.NewTextColumn("status")).
+		Table(tables.NewTable().Columns(tables.NewTextColumn("name").Sortable(true).Searchable(true).SearchableIsIndividual(true), tables.NewTextColumn("status")).
 			Filters([]filament.ListFilter{filters.NewTextFilter("status")}).Paginated(2).
 			RecordActions(inspect).RecordAction(func(ctx *filament.Context) (string, error) {
 			record, err := ctx.Subject[project]()
@@ -89,6 +89,10 @@ func TestTableRecordActionsRecheckTheRegisteredListPageAndPoliciesAgainstTheFres
 	client.PostJSON(methodsURL, run("5", map[string]any{"page": 2})).AssertOK()
 	client.PostJSON(methodsURL, run("8", map[string]any{"page": 4})).AssertNotFound()
 	client.PostJSON(methodsURL, run("1", map[string]any{"filters": map[string]string{"status": "closed"}})).AssertNotFound()
+	for _, selection := range []map[string]any{{"search": "Oak"}, {"columnSearches": map[string]string{"name": "Oak"}}} {
+		client.PostJSON(methodsURL, run("1", selection)).AssertNotFound()
+		client.PostJSON(methodsURL, run("5", selection)).AssertOK()
+	}
 	client.PostJSON(methodsURL, run("1", map[string]any{"sort": "name", "direction": "desc"})).AssertNotFound()
 	update(db.Values{"budget": 10})
 	client.PostJSON(methodsURL, run("1", nil)).AssertNotFound()
@@ -98,8 +102,8 @@ func TestTableRecordActionsRecheckTheRegisteredListPageAndPoliciesAgainstTheFres
 	client.PostJSON(methodsURL, run("5", nil)).AssertForbidden()
 }
 
-func TestTableRecordActionsCheckTheEditResourceBeforeFillingAQueryRowModal(t *testing.T) {
-	projects := filament.NewResource[project]().Actions(actions.NewEditAction()).
+func TestTableRecordActionsCheckTheResourceBeforeFillingAQueryRowModal(t *testing.T) {
+	projects := filament.NewResource[project]().Actions(actions.NewEditAction(), actions.NewViewAction()).
 		Form(filament.NewSchema(forms.NewTextInput("name"))).
 		ModifyQueryUsing(func(_ context.Context, query *model.Builder[project]) *model.Builder[project] {
 			return query.WhereEq("organization_id", 7)
@@ -108,7 +112,11 @@ func TestTableRecordActionsCheckTheEditResourceBeforeFillingAQueryRowModal(t *te
 	if err != nil {
 		t.Fatal(err)
 	}
-	table := tables.NewTable().Query[project](model.Query[project]()).Columns(tables.NewTextColumn("id")).RecordActions(edit)
+	view, err := actions.Lookup(projects, "view")
+	if err != nil {
+		t.Fatal(err)
+	}
+	table := tables.NewTable().Query[project](model.Query[project]()).Columns(tables.NewTextColumn("id")).RecordActions(edit, view)
 	client := newClient(t, filament.NewPanel("admin").Resources(projects).Pages(
 		filament.NewPage("edit").Content(filament.NewSchema(table)),
 	)).ActingAs(&projectUser{ID: 7})
@@ -118,9 +126,13 @@ func TestTableRecordActionsCheckTheEditResourceBeforeFillingAQueryRowModal(t *te
 	open := call("table.recordActions-31.edit", "prepareSurface", map[string]any{"surface": "modal"}, nil)
 	open["table"] = map[string]any{"component": "table", "key": "1"}
 	client.PostJSON(methodsURL, open).AssertOK().AssertJSONPath("result.schema.0.props.state.name", "Atlas")
+	open["component"] = "table.recordActions-31.view"
+	client.PostJSON(methodsURL, open).AssertOK().AssertJSONPath("result.schema.0.props.state.name", "Atlas")
 	if _, err := db.Table("projects").WhereEq("id", 1).Update(client.Context(), db.Values{"organization_id": 9}); err != nil {
 		t.Fatal(err)
 	}
+	client.PostJSON(methodsURL, open).AssertNotFound()
+	open["component"] = "table.recordActions-31.edit"
 	client.PostJSON(methodsURL, open).AssertNotFound()
 }
 
@@ -250,7 +262,11 @@ func TestTableRecordActionsKeepTheTenantQueryConnectionAndEagerLoads(t *testing.
 
 		return record.Organization.Slug, nil
 	}))
-	projects := filament.NewResource[tenantProject]().Actions(actions.NewDeleteAction())
+	projects := filament.NewResource[tenantProject]().Actions(actions.NewDeleteAction(), actions.NewViewAction().Schema(filament.NewSchema(forms.NewTextInput("id"))))
+	view, err := actions.Lookup(projects, "view")
+	if err != nil {
+		t.Fatal(err)
+	}
 	remove, err := actions.Lookup(projects, "delete")
 	if err != nil {
 		t.Fatal(err)
@@ -261,7 +277,7 @@ func TestTableRecordActionsKeepTheTenantQueryConnectionAndEagerLoads(t *testing.
 		return query.WhereEq("sponsors.slug", "south")
 	})
 	table := tables.NewTable().Query[tenantProject](query).Columns(tables.NewTextColumn("id")).
-		Filters([]filament.ListFilter{sponsored}).RecordActions(inspect, remove)
+		Filters([]filament.ListFilter{sponsored}).RecordActions(inspect, remove, view)
 	panel := filament.NewPanel("app").CanAccessPanel[tenantMember](true).Tenant[organization]().TenantSlugAttribute("slug").
 		Resources(projects).Pages(filament.NewPage("projects").Content(filament.NewSchema(table)))
 	client := newClient(t, panel).ActingAs(&tenantMember{ID: 7, Memberships: []int64{1}})
@@ -282,6 +298,9 @@ func TestTableRecordActionsKeepTheTenantQueryConnectionAndEagerLoads(t *testing.
 	request["table"] = selection
 	client.PostJSON(url, request).AssertNotFound()
 	client.AssertDatabaseHas("tenant_projects", db.Values{"id": 11})
+	open := call("table.recordActions-3131.view", "prepareSurface", map[string]any{"surface": "modal"}, nil)
+	open["table"] = selection
+	client.PostJSON(url, open).AssertNotFound()
 	selection["filters"] = map[string]any{"sponsored": true}
 	client.PostJSON(url, call("table", "getRecords", selection, nil)).AssertOK().AssertJSONPath("result.records.0.key", "11")
 	request["component"] = "table.recordActions-3131.inspect"

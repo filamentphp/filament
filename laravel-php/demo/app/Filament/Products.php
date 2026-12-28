@@ -23,6 +23,7 @@ class Products extends Page
     public function configureContent(Schema $schema): Schema
     {
         return $schema->components([
+            $this->products->getTable(),
             Section::make(static fn (Product $subject): string => $subject->name)
                 ->key('product')
                 ->subject(static fn (Context $context): Product => $context->newQuery(Product::class)->where('name', 'Oak desk lamp')->firstOrFail())

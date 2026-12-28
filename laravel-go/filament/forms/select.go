@@ -572,7 +572,7 @@ func (s *Select) Methods() map[string]filament.Method {
 
 func (s *Select) checkSearchable(ctx *filament.Context) error {
 	searchable, err := s.searchableSetting().Resolve(ctx)
-	if s.relationship.association != nil {
+	if s.relationship.validate != nil {
 		searchable, err = s.relationshipSearchable(ctx)
 	}
 	if err != nil {
@@ -760,7 +760,11 @@ func (s *Select) DefaultState(ctx *filament.Context) (any, error) {
 // ValidateState checks each chosen value is one of the options, or one
 // GetOptionLabelsUsing labels, excluding disabled options.
 func (s *Select) ValidateState(ctx *filament.Context, value any, field filament.ResolvedField) (string, error) {
-	invalid := field.ValidationMessage("in", localization.Get(ctx, "The selected :attribute is invalid."))
+	message := "The selected :attribute is invalid."
+	if picker := s.relationship.picker; picker != nil {
+		message = picker.InvalidOptionKey()
+	}
+	invalid := field.ValidationMessage("in", localization.Get(ctx, message))
 
 	shapeFits := false
 
@@ -836,7 +840,7 @@ func (s *Select) ValidateState(ctx *filament.Context, value any, field filament.
 func (s *Select) Validate() error {
 	var problems []string
 
-	if s.relationship.association != nil {
+	if s.relationship.validate != nil {
 		if err := s.relationship.validate(); err != nil {
 			problems = append(problems, err.Error())
 		}
@@ -957,7 +961,7 @@ func (s *Select) Props(ctx *filament.Context, field filament.ResolvedField) (any
 	if s.optionsPage != nil {
 		props["searchesPages"] = true
 	}
-	if s.relationship.association != nil {
+	if s.relationship.validate != nil {
 		enabled, err := s.relationshipSearchable(ctx)
 		if err != nil {
 			return nil, err

@@ -3,6 +3,7 @@
 namespace Filament\Pages\Concerns;
 
 use Filament\Panel;
+use Filament\Resources\Resource;
 
 trait HasErrorNotifications
 {
@@ -48,7 +49,12 @@ trait HasErrorNotifications
 
     public function hasErrorNotifications(): bool
     {
-        return $this->hasErrorNotifications ?? Panel::fromRequest(request())->hasErrorNotifications();
+        return $this->hasErrorNotifications ?? $this->getErrorNotificationDefaults()->hasErrorNotifications();
+    }
+
+    protected function getErrorNotificationDefaults(): Panel | Resource
+    {
+        return Panel::fromRequest(request());
     }
 
     /**
@@ -57,10 +63,13 @@ trait HasErrorNotifications
     public function getErrorNotifications(): array
     {
         $configured = $this->errorNotifications;
-        $this->setUpErrorNotifications();
-        $notifications = $this->errorNotifications + Panel::fromRequest(request())->getErrorNotifications();
-        $this->errorNotifications = $configured;
 
-        return $notifications;
+        try {
+            $this->setUpErrorNotifications();
+
+            return $this->errorNotifications + $this->getErrorNotificationDefaults()->getErrorNotifications();
+        } finally {
+            $this->errorNotifications = $configured;
+        }
     }
 }

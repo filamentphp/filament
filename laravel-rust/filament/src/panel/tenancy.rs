@@ -15,7 +15,6 @@ use laravel::model::Model;
 use laravel::routing::{__Parameter, RouteModel, Router};
 use laravel::str::Str;
 use laravel::url::RouteParam;
-use laravel_core::context::{Context as LaravelContext, Internals, RequestState};
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use url::Url;
 
@@ -321,7 +320,7 @@ type Resolve = dyn Fn(&Request, String) -> CallbackFuture<Instance> + Send + Syn
 
 #[derive(Clone)]
 pub(super) struct Tenancy {
-    identify: Identify,
+    pub(super) identify: Identify,
     route_key: fn(&Settings, &dyn Any) -> laravel::Result<String>,
     slug: Option<AttributeName<String>>,
     relationship: String,
@@ -541,7 +540,7 @@ impl Verified {
     }
 
     fn slot() -> Option<Arc<OnceLock<Self>>> {
-        LaravelContext::current().and_then(|context| context.request().map(RequestState::local))
+        super::panel_local()
     }
 
     pub(crate) fn scope<M: Model>(&self) -> Option<&TenantScope<M>> {

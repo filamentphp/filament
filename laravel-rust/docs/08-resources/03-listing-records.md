@@ -48,7 +48,7 @@ Without `list()`, a tab uses the default list. You may combine both methods to n
 
 Records and counts respect resource access and tenant restrictions. Opening a row checks that it still belongs to the active tab.
 
-Filament uses the tab keys in the URL, so you can link directly to `/admin/projects?tab=active`. Unknown tab keys return a 404 response. Switching tabs returns to the first page and keeps compatible filters and sorting.
+Filament uses the tab keys in the URL, so you can link directly to `/admin/projects?tab=active`. Unknown tab keys return a 404 response. Switching tabs returns to the first page and keeps compatible searches, filters and sorting.
 
 <DynamicSetting language="rust" methods="filter()" expressions="none" />
 
@@ -76,7 +76,7 @@ Use `extra_attributes()` to add HTML attributes to the tab button.
 
 ### Adding a count badge to a tab
 
-Call `badge()` to count the records in a tab before applying table filters. Filament loads the count separately from the table and displays zero for an empty tab.
+Call `badge()` to count the records in a tab before applying table searches and filters. Filament loads the count separately from the table and displays zero for an empty tab.
 
 ```rust
 use filament::resources::pages::ListTab;
