@@ -233,7 +233,7 @@ trait CanSearchRecords
 
                             return apply_search_constraint(
                                 $query,
-                                (string) str($column)->afterLast('.'),
+                                $query->qualifyColumn((string) str($column)->afterLast('.')),
                                 generate_search_pattern($search, hasLeadingWildcard: true, hasTrailingWildcard: true, databaseConnection: $databaseConnection),
                                 isSearchForcedCaseInsensitive: null,
                             );

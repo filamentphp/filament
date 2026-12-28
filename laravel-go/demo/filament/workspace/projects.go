@@ -50,7 +50,7 @@ func projectForm(ctx *filament.Context, projectList *filament.Resource[models.Pr
 	if parameters.Has("project") {
 		project, err = query.WhereEq("owner", auth.ID(ctx)).Find(ctx, parameters.Get("project"))
 	} else {
-		project, err = query.First(ctx)
+		project, err = query.OrderBy("id").First(ctx)
 	}
 
 	subject := filament.NewSubject[models.Project]()

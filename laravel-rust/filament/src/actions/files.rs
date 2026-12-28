@@ -184,6 +184,7 @@ impl ProcessFile {
     async fn handle(self) -> laravel::Result<()> {
         let job = LaravelContext::expect("file job");
         let result = job
+            // tenantquery:allow fresh: Start a new Laravel work context.
             .fresh()
             .with_locale(job.locale())
             .run_work(async {
@@ -195,6 +196,7 @@ impl ProcessFile {
                 if id != self.receipt || identity.target.is_some() {
                     return Err(laravel::abort(403));
                 }
+                // tenantquery:allow find: Look up a registered panel by its ID, not a model.
                 let panel = InspectedPanels::find(identity.panel.as_deref().or_abort(403)?)
                     .await?
                     .or_abort(403)?;

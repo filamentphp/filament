@@ -696,6 +696,31 @@ describe('grouped selection', function (): void {
             });
     });
 
+    it('can get grouped selectable record keys for a through relationship when the intermediate table has the same column', function (string $grouping): void {
+        $matchingAuthor = User::factory()
+            ->for(Team::factory()->state(['name' => 'Laravel']))
+            ->create(['name' => 'Symfony']);
+        $matchingPost = Post::factory()->for($matchingAuthor, 'author')->create();
+
+        $nonMatchingAuthor = User::factory()
+            ->for(Team::factory()->state(['name' => 'Symfony']))
+            ->create(['name' => 'Laravel']);
+        Post::factory()->for($nonMatchingAuthor, 'author')->create();
+
+        livewire(PostsTable::class)
+            ->set('tableGrouping', $grouping)
+            ->tap(function (Testable $testable) use ($matchingPost): void {
+                /** @var PostsTable $livewire */
+                $livewire = $testable->instance();
+
+                expect($livewire->getGroupedSelectableTableRecordKeys('Laravel'))
+                    ->toBe([(string) $matchingPost->id]);
+            });
+    })->with([
+        '`BelongsToThrough`' => 'team.name',
+        '`HasOneThrough`' => 'teamThroughAuthor.name',
+    ]);
+
     it('includes records without a date in `getGroupedSelectableTableRecordKeys()` for a `null` date group', function (): void {
         $postWithoutDate = Post::factory()->create(['published_at' => null]);
         $postWithDate = Post::factory()->create(['published_at' => '2026-01-01 10:00:00']);

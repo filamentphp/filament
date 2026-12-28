@@ -2,8 +2,10 @@
 
 namespace Filament\Tables\Columns\Summarizers;
 
+use BackedEnum;
 use Carbon\CarbonImmutable;
 use Closure;
+use Filament\Support\Enums\ArgumentValue;
 use Filament\Support\Facades\FilamentTimezone;
 use Filament\Tables\Columns\TextColumn;
 use Illuminate\Database\Query\Builder;
@@ -47,18 +49,33 @@ class Range extends Summarizer
 
     public function limit(int $length = 100, ?string $end = '...'): static
     {
-        $this->formatStateUsing(static function (?array $state) use ($end, $length): ?array {
-            if (blank($state)) {
-                return null;
-            }
+        parent::limit($length, $end);
 
-            return array_map(
-                static fn ($value): ?string => blank($value) ? null : Str::limit(strval($value), $length, $end ?? ''),
-                $state,
-            );
-        });
+        return $this->formatEndpointsIndependently();
+    }
 
-        return $this;
+    public function money(string | BackedEnum | Closure | null $currency = null, int $divideBy = 0, string | BackedEnum | Closure | null $locale = null, int | Closure | null $decimalPlaces = null): static
+    {
+        parent::money($currency, $divideBy, $locale, $decimalPlaces);
+
+        return $this->formatEndpointsIndependently();
+    }
+
+    public function numeric(int | Closure | null $decimalPlaces = null, string | Closure | ArgumentValue | null $decimalSeparator = ArgumentValue::Default, string | Closure | ArgumentValue | null $thousandsSeparator = ArgumentValue::Default, int | Closure | null $maxDecimalPlaces = null, string | BackedEnum | Closure | null $locale = null): static
+    {
+        parent::numeric($decimalPlaces, $decimalSeparator, $thousandsSeparator, $maxDecimalPlaces, $locale);
+
+        return $this->formatEndpointsIndependently();
+    }
+
+    protected function formatEndpointsIndependently(): static
+    {
+        $formatStateUsing = $this->formatStateUsing;
+
+        return $this->formatStateUsing(static fn (Range $summarizer, ?array $state): ?array => blank($state) ? null : array_map(
+            static fn (mixed $endpoint): ?string => $summarizer->evaluate($formatStateUsing, ['state' => $endpoint]),
+            $state,
+        ));
     }
 
     public function minimalDateTimeDifference(string | Closure | null $timezone = null): static
