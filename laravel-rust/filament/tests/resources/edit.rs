@@ -90,6 +90,22 @@ fn save(content: &Value, state: Value) -> Value {
     )
 }
 
+async fn assert_inaccessible(
+    app: &Application,
+    caller: &User,
+    content: &Value,
+    name: &str,
+    status: u16,
+) {
+    for request in [open(), save(content, json!({"name":name}))] {
+        app.post(PAGE)
+            .acting_as(caller)
+            .json(request)
+            .await
+            .assert_status(status);
+    }
+}
+
 fn assert_outcome(case: &Value, fixture: &Value, body: &Value) {
     let result = &body["result"];
     match case["outcome"].as_str().unwrap() {
@@ -248,23 +264,11 @@ async fn editing_the_page_record_rechecks_access_and_confirms_only_committed_sav
                 .status(status)
                 .organization_id(organization)
                 .await?;
-            for request in [open(), save(&content, json!({"name":"Denied"}))] {
-                app.post(PAGE)
-                    .acting_as(&caller)
-                    .json(request)
-                    .await
-                    .assert_status(denied);
-            }
+            assert_inaccessible(&app, &caller, &content, "Denied", denied).await;
         }
         assert_eq!(&Project::find_or_fail(1).await?.name, stored);
         saved.delete().await?;
-        for request in [open(), save(&content, json!({"name":"Deleted"}))] {
-            app.post(PAGE)
-                .acting_as(&user)
-                .json(request)
-                .await
-                .assert_status(deleted);
-        }
+        assert_inaccessible(&app, &user, &content, "Deleted", deleted).await;
         assert_eq!(Project::query().count().await?, 0);
         Ok::<_, laravel::Error>(())
     })

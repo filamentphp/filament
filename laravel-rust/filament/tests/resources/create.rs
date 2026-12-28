@@ -43,6 +43,20 @@ fn app(resource: Resource<Project, User>, create: &CreateAction<Project>) -> App
     ]))
 }
 
+async fn prepare(app: &Application) -> Value {
+    app.post(LIST)
+        .acting_as(&editor())
+        .json(common::call(
+            "create",
+            "prepareSurface",
+            json!({"surface":"modal"}),
+            json!({}),
+        ))
+        .await
+        .assert_ok()
+        .json()
+}
+
 fn submit(name: &str, another: bool) -> Value {
     let request = common::call(
         "form",
@@ -499,18 +513,7 @@ async fn a_wizard_prefills_existing_repeater_fields_without_replacing_sibling_ro
             ("members.1.name", state("manager")),
         ]);
     let app = app(projects(), &create);
-    let content = app
-        .post(LIST)
-        .acting_as(&editor())
-        .json(common::call(
-            "create",
-            "prepareSurface",
-            json!({"surface":"modal"}),
-            json!({}),
-        ))
-        .await
-        .assert_ok()
-        .json();
+    let content = prepare(&app).await;
     let page = app
         .get(PAGE)
         .acting_as(&editor())
@@ -564,19 +567,7 @@ async fn a_registered_wizard_shares_its_draft_settings_and_create_policy_across_
         .await
         .assert_ok()
         .assert_inertia();
-    let open = common::call(
-        "create",
-        "prepareSurface",
-        json!({"surface":"modal"}),
-        json!({}),
-    );
-    let content = app
-        .post(LIST)
-        .acting_as(&user)
-        .json(open)
-        .await
-        .assert_ok()
-        .json();
+    let content = prepare(&app).await;
     let page_schema = page.prop("page.schema.0.schema").unwrap();
     let dialog_schema = &content["result"]["schema"];
     for schema in [page_schema, dialog_schema] {
