@@ -10,6 +10,56 @@ use super::{Form, Mode, Scope, TestPage};
 use crate::resources::AttributeName;
 use crate::tables::Direction;
 
+/// Column and search pairs. Use a tuple for mixed column types, or a vector for more than 12 pairs.
+pub trait IntoColumnSearches {
+    #[doc(hidden)]
+    fn into_column_searches(self) -> Vec<(String, String)>;
+}
+
+impl<K: Into<AttributeName<String>>, V: Into<String>> IntoColumnSearches for Vec<(K, V)> {
+    fn into_column_searches(self) -> Vec<(String, String)> {
+        self.into_iter()
+            .map(|(name, value)| (name.into().name, value.into()))
+            .collect()
+    }
+}
+
+// Give `search_table_columns([])` a single inferred type.
+impl IntoColumnSearches for [(&str, &str); 0] {
+    fn into_column_searches(self) -> Vec<(String, String)> {
+        Vec::new()
+    }
+}
+
+macro_rules! column_searches {
+    ($length:literal, $($key:ident $index:tt),+) => {
+        impl<K: Into<AttributeName<String>>, V: Into<String>> IntoColumnSearches for [(K, V); $length] {
+            fn into_column_searches(self) -> Vec<(String, String)> {
+                self.into_iter().map(|(name, value)| (name.into().name, value.into())).collect()
+            }
+        }
+
+        impl<V: Into<String>, $($key: Into<AttributeName<String>>),+> IntoColumnSearches for ($(($key, V),)+) {
+            fn into_column_searches(self) -> Vec<(String, String)> {
+                vec![$((self.$index.0.into().name, self.$index.1.into())),+]
+            }
+        }
+    };
+}
+
+column_searches!(1, A 0);
+column_searches!(2, A 0, B 1);
+column_searches!(3, A 0, B 1, C 2);
+column_searches!(4, A 0, B 1, C 2, D 3);
+column_searches!(5, A 0, B 1, C 2, D 3, E 4);
+column_searches!(6, A 0, B 1, C 2, D 3, E 4, F 5);
+column_searches!(7, A 0, B 1, C 2, D 3, E 4, F 5, G 6);
+column_searches!(8, A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7);
+column_searches!(9, A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8);
+column_searches!(10, A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8, J 9);
+column_searches!(11, A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8, J 9, K 10);
+column_searches!(12, A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8, J 9, K 10, L 11);
+
 struct Table<'a> {
     key: &'a str,
     form: Option<&'a Form>,
@@ -524,6 +574,49 @@ impl<C: MakesHttpRequests> TestPage<'_, C> {
         .await
     }
 
+    /// Searches the table without changing column searches. An empty string clears the search.
+    pub async fn search_table(self, search: impl AsRef<str>) -> Self {
+        self.request_table_records(true, |table, arguments| {
+            assert_eq!(
+                table.props["searchable"], true,
+                "this table is not searchable"
+            );
+            let search = search.as_ref();
+            if search.is_empty() {
+                arguments.as_object_mut().unwrap().remove("search");
+            } else {
+                arguments["search"] = search.into();
+            }
+        })
+        .await
+    }
+
+    /// Replaces the individual column searches without changing the table search.
+    pub async fn search_table_columns(self, searches: impl IntoColumnSearches) -> Self {
+        self.request_table_records(true, |table, arguments| {
+            let mut terms = serde_json::Map::new();
+            for (name, search) in searches.into_column_searches() {
+                assert!(
+                    table
+                        .column(&name)
+                        .is_some_and(|(_, props)| props["individuallySearchable"] == true),
+                    "cannot search table column [{name}]"
+                );
+                if search.is_empty() {
+                    terms.remove(&name);
+                } else {
+                    terms.insert(name, search.into());
+                }
+            }
+            if terms.is_empty() {
+                arguments.as_object_mut().unwrap().remove("columnSearches");
+            } else {
+                arguments["columnSearches"] = Value::Object(terms);
+            }
+        })
+        .await
+    }
+
     /// Asserts a filter exists, including a hidden filter.
     pub fn assert_table_filter_exists(self, name: impl Into<AttributeName<String>>) -> Self {
         self.current_table().filter(&name.into().name);
@@ -662,9 +755,12 @@ impl<C: MakesHttpRequests> TestPage<'_, C> {
         .await
     }
 
-    /// Clears all filters except those with non-removable indicators.
+    /// Clears both searches and all filters except those with non-removable indicators.
     pub async fn remove_table_filters(self) -> Self {
         self.request_table_records(false, |table, arguments| {
+            let selection = arguments.as_object_mut().unwrap();
+            selection.remove("search");
+            selection.remove("columnSearches");
             arguments["filters"]
                 .as_object_mut()
                 .expect("applied filters")
@@ -823,9 +919,12 @@ fn selection(props: &Value) -> Value {
     if let Some(token) = props["recordSelection"].get("token") {
         arguments["selection"] = token.clone();
     }
-    for (source, target) in [("activeTab", "tab"), ("page", "page"), ("cursor", "cursor")] {
-        if let Some(value) = props.get(source) {
-            arguments[target] = value.clone();
+    if let Some(tab) = props.get("activeTab") {
+        arguments["tab"] = tab.clone();
+    }
+    for key in ["search", "columnSearches", "page", "cursor"] {
+        if let Some(value) = props.get(key) {
+            arguments[key] = value.clone();
         }
     }
     arguments

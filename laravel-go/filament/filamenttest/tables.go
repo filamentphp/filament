@@ -228,6 +228,45 @@ func (p *TestPage) ResetTableSort() *TestPage {
 	return p.requestTableRecords(p.currentTable(), map[string]any{"sort": nil, "direction": db.Asc.String()})
 }
 
+// SearchTable searches the table or clears the search with an empty string.
+func (p *TestPage) SearchTable(search string) *TestPage {
+	p.t.Helper()
+
+	table := p.currentTable()
+	if table.Props["searchable"] != true {
+		p.fail("this table is not searchable")
+	}
+	changes := map[string]any{"search": nil}
+	if search != "" {
+		changes["search"] = search
+	}
+
+	return p.requestTableRecords(table, changes)
+}
+
+// SearchTableColumns replaces the individual column searches without changing
+// the table search. Pass nil to clear all column searches.
+func (p *TestPage) SearchTableColumns(searches map[string]string) *TestPage {
+	p.t.Helper()
+
+	table := p.currentTable()
+	terms := map[string]string{}
+	for name, search := range searches {
+		if _, column := table.column(name); column["individuallySearchable"] != true {
+			p.fail("cannot search table column %q", name)
+		}
+		if search != "" {
+			terms[name] = search
+		}
+	}
+	changes := map[string]any{"columnSearches": nil}
+	if len(terms) != 0 {
+		changes["columnSearches"] = terms
+	}
+
+	return p.requestTableRecords(table, changes)
+}
+
 // AssertTableFilterExists checks a filter and optionally its rendered properties.
 func (p *TestPage) AssertTableFilterExists(name string, checks ...func(map[string]any) bool) *TestPage {
 	p.t.Helper()
@@ -361,7 +400,7 @@ func (p *TestPage) RemoveTableFilter(name string, field ...string) *TestPage {
 	return p.requestTableRecords(table, nil)
 }
 
-// RemoveTableFilters clears all filters except those with a non-removable indicator.
+// RemoveTableFilters clears both searches and all filters except those with a non-removable indicator.
 func (p *TestPage) RemoveTableFilters() *TestPage {
 	p.t.Helper()
 
@@ -375,7 +414,7 @@ func (p *TestPage) RemoveTableFilters() *TestPage {
 		}
 	}
 
-	return p.requestTableRecords(table, map[string]any{"filters": locked})
+	return p.requestTableRecords(table, map[string]any{"filters": locked, "search": nil, "columnSearches": nil})
 }
 
 func (p *TestPage) currentTable() *renderedTable {
@@ -558,7 +597,12 @@ func (p *TestPage) tableColumnState(name string, record any) any {
 		return values
 	}
 
-	return props["state"]
+	state, ok := props["state"]
+	if !ok {
+		p.fail("table column %q has no displayed state for record %q", name, row["key"])
+	}
+
+	return state
 }
 
 func (p *TestPage) tableFilter(table *renderedTable, name string) (*node, map[string]any) {
@@ -653,7 +697,7 @@ func tableSelection(props map[string]any) map[string]any {
 	if tab := props["activeTab"]; tab != nil {
 		arguments["tab"] = tab
 	}
-	for _, name := range []string{"page", "cursor"} {
+	for _, name := range []string{"search", "columnSearches", "page", "cursor"} {
 		if value := props[name]; value != nil {
 			arguments[name] = value
 		}
@@ -758,8 +802,10 @@ func (p *TestPage) requestTableRecords(table *renderedTable, changes map[string]
 	}
 	maps.Copy(arguments, changes)
 	// An empty object clears the filters. Omitting them restores defaults.
-	if arguments["filters"] == nil {
-		delete(arguments, "filters")
+	for _, name := range []string{"filters", "search", "columnSearches"} {
+		if arguments[name] == nil {
+			delete(arguments, name)
+		}
 	}
 	if _, changed := changes["filters"]; changed {
 		table.Props = maps.Clone(table.Props)

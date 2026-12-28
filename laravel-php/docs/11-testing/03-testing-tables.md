@@ -86,6 +86,25 @@ page($this, '/workspace/north/projects')
 
 Pass a sortable column or a [named sort](../resources/overview#defining-a-named-sort) to `sortTable()`. Calling `sortTable('name')` repeatedly cycles through ascending, descending and the default order. Use `sortTable()` to return to the default order directly.
 
+## Testing searches
+
+Use `searchTable()` to search the table and `searchTableColumns()` to search [individual columns](../tables/overview#searching-records). Here, the table search includes `name`, `status` has its own search field, and only the `Launch` project is open:
+
+```php
+use function Filament\Testing\page;
+
+page($this, '/workspace/north/projects')
+    ->searchTable('Launch')
+    ->searchTableColumns(['status' => 'open'])
+    ->assertCanSeeTableRecords([11])
+    ->searchTableColumns(['status' => 'closed'])
+    ->assertCountTableRecords(0)
+    ->searchTable()
+    ->assertCanSeeTableRecords([13]);
+```
+
+Call `searchTable()` without an argument to clear the table search. Each call to `searchTableColumns()` replaces the column searches, so pass `[]` to clear them all.
+
 ## Testing filters
 
 Pass the filter's name and value to `filterTable()`. For a checkbox or toggle, you can omit the value to turn it on. For a filter with a form, pass an array of field values.
@@ -115,7 +134,7 @@ page($this, '/workspace/north/projects')
     ->removeTableFilter('cost', 'from');
 ```
 
-Use `removeTableFilters()` to clear all removable filters, or `resetTableFilters()` to restore the defaults.
+Use `removeTableFilters()` to clear both searches and all removable filters. Use `resetTableFilters()` to restore the default filters without changing either search.
 
 ## Testing record actions
 

@@ -107,6 +107,30 @@ async fn sort_projects(member: &impl MakesHttpRequests) {
 
 Pass a sortable column or a [named sort](../resources/overview#defining-a-named-sort) to `sort_table()`. Calling `sort_table("name")` repeatedly cycles through ascending, descending and the default order. Use `reset_table_sort()` to return to the default order directly.
 
+## Testing searches
+
+Use `search_table()` to search the table and `search_table_columns()` to search [individual columns](../tables/overview#searching-records). Here, the table search includes `name`, `status` has its own search field, and only the `Launch` project is open:
+
+```rust
+use filament::testing::page;
+use laravel::testing::MakesHttpRequests;
+
+async fn search_projects(member: &impl MakesHttpRequests) {
+    page(member, "/workspace/north/projects").await
+        .search_table("Launch").await
+        .search_table_columns([("status", "open")]).await
+        .assert_can_see_table_records([11])
+        .search_table_columns([("status", "closed")]).await
+        .assert_count_table_records(0)
+        .search_table("").await
+        .assert_can_see_table_records([13]);
+}
+```
+
+Use `search_table("")` to clear the table search. Each call to `search_table_columns()` replaces the column searches, so pass `[]` to clear them all.
+
+To mix typed columns and string names, pass a tuple such as `search_table_columns(((Project::name, "Launch"), ("status", "open")))`.
+
 ## Testing filters
 
 Pass the filter's name and value to `filter_table()`. For a checkbox or toggle, pass `true` to turn it on. For a filter with a form, pass a JSON object of field values.
@@ -143,7 +167,7 @@ async fn filter_by_cost(member: &impl MakesHttpRequests) {
 }
 ```
 
-Use `remove_table_filters()` to clear all removable filters, or `reset_table_filters()` to restore the defaults.
+Use `remove_table_filters()` to clear both searches and all removable filters. Use `reset_table_filters()` to restore the default filters without changing either search.
 
 ## Testing record actions
 

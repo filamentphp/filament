@@ -99,7 +99,7 @@ it('calls grouped bulk actions on records selected across pages', function (stri
         Lang::addLines(['table.bulk_actions.feedback.incomplete' => $override], $locale, 'filament-tables');
     }
 
-    $this->projects->table(Table::make()->columns([TextColumn::make('status')])
+    $this->projects->table(Table::make()->columns([TextColumn::make('status')->searchable(isIndividual: true)])
         ->recordActions([Action::make('inspect')->action(static fn (Project $record): int => $record->id)])
         ->toolbarActions(ActionGroup::make('bulk')->actions([BulkAction::make('archive')])));
     Panel::make('admin')->resources([$this->projects])->pages([Page::make('overview')->content([$this->projects->getTable()])])->register();
@@ -110,6 +110,11 @@ it('calls grouped bulk actions on records selected across pages', function (stri
         ->assertActionHidden($archive)
         ->assertActionDoesNotExist('archive')
         ->filterTable('status', 'open')
+        ->searchTable('op')
+        ->nextTablePage()
+        ->selectTableRecords([3])
+        ->searchTableColumns(['status' => 'en'])
+        ->assertActionHidden($archive)
         ->selectTableRecords([1])
         ->nextTablePage()
         ->callAction(TestAction::make('inspect')->table(3))

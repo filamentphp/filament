@@ -17,6 +17,9 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use LogicException;
+use PHPUnit\Framework\AssertionFailedError;
+
+use function Filament\Testing\page;
 
 class Report extends Model
 {
@@ -79,6 +82,8 @@ it('rechecks resource and attribute access on a fresh record before saving one a
     $this->postJson('/admin/overview', $read)->assertOk()
         ->assertJsonPath('result.records.0.cells.1.hidden', true)
         ->assertJsonMissingPath('result.records.0.cells.1.props.state');
+    $page = page($this, '/admin/overview')->assertTableColumnVisible('approved');
+    expect(static fn () => $page->assertTableColumnStateSet('approved', null, 7))->toThrow(AssertionFailedError::class);
     $this->postJson('/admin/overview', $this->requestBody)->assertNotFound();
 
     Report::query()->update(['name' => 'Draft']);

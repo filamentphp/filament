@@ -4083,6 +4083,71 @@ async fn table_helpers_keep_the_current_tenant_tab_filters_and_order() -> larave
 }
 
 #[laravel::test]
+async fn table_helpers_search_within_the_active_tenant() -> laravel::Result<()> {
+    let projects = Resource::<_, User>::new(Project::query)
+        .table(|table| {
+            table
+                .columns([Project::name, Project::status].map(|column| {
+                    TextColumn::new(column)
+                        .searchable(true)
+                        .searchable_is_individual(true)
+                }))
+                .filters([SelectFilter::new(Project::status).options([("draft", "Draft")])])
+        })
+        .pages([("index", ListRecords::route("/"))]);
+    let app = app([panel().resources([projects])]);
+    app.scope(|| async {
+        seed_projects().await?;
+        db::table("projects")
+            .filter(db::col("id").lt(13))
+            .update(values! { name: "Launch 0", status: "open" })
+            .await?;
+        Ok::<_, laravel::Error>(())
+    })
+    .await?;
+    let member = member();
+    let client = acting_as(&app, &member);
+    page(&client, "/app/north/projects")
+        .await
+        .search_table("0")
+        .await
+        .assert_count_table_records(1)
+        .assert_can_see_table_records([11])
+        .search_table_columns(((Project::name, "Launch"), ("status", "draft")))
+        .await
+        .assert_count_table_records(0)
+        .search_table_columns([])
+        .await
+        .assert_count_table_records(1)
+        .filter_table(Project::status, "draft")
+        .await
+        .assert_count_table_records(0)
+        .reset_table_filters()
+        .await
+        .assert_can_see_table_records([11])
+        .assert_count_table_records(1)
+        .search_table_columns([(Project::name, "Launch 0")])
+        .await
+        .search_table("")
+        .await
+        .assert_count_table_records(1)
+        .search_table_columns([("name", "")])
+        .await
+        .assert_count_table_records(2)
+        .search_table("open")
+        .await
+        .search_table_columns([(Project::status, "draft")])
+        .await
+        .reset_table_filters()
+        .await
+        .assert_count_table_records(0)
+        .remove_table_filters()
+        .await
+        .assert_count_table_records(2);
+    Ok(())
+}
+
+#[laravel::test]
 async fn table_helpers_page_through_the_active_tenant_and_restart_when_sorted()
 -> laravel::Result<()> {
     for mode in [

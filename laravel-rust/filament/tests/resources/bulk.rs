@@ -80,7 +80,9 @@ async fn page_tests_call_grouped_bulk_actions_on_records_selected_across_pages()
     let archive = Action::new("archive").record_handler(archive_selected);
     let projects = scoped_projects().actions([&archive]).table(move |table| {
         table
-            .columns([TextColumn::new(Project::status)])
+            .columns([TextColumn::new(Project::status)
+                .searchable(true)
+                .searchable_is_individual(true)])
             .filters([TextFilter::new(Project::status)])
             .paginated([2])
             .record_actions([Action::new("inspect").action(Method::write(
@@ -104,6 +106,15 @@ async fn page_tests_call_grouped_bulk_actions_on_records_selected_across_pages()
         .assert_action_does_not_exist("archive")
         .filter_table(Project::status, "open")
         .await
+        .search_table("op")
+        .await
+        .next_table_page()
+        .await
+        .select_table_records([3])
+        .await
+        .search_table_columns([(Project::status, "en")])
+        .await
+        .assert_action_hidden(&archive)
         .select_table_records([1])
         .await
         .next_table_page()

@@ -100,6 +100,26 @@ func checkProjectOrder(page *filamenttest.TestPage) {
 
 Pass a sortable column or a [named sort](../resources/overview#defining-a-named-sort) to `SortTable()`. Calling `SortTable("name")` repeatedly cycles through ascending, descending and the default order. Use `ResetTableSort()` to return to the default order directly.
 
+## Testing searches
+
+Use `SearchTable()` to search the table and `SearchTableColumns()` to search [individual columns](../tables/overview#searching-records). Here, the table search includes `name`, `status` has its own search field, and only the `Launch` project is open:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/filamenttest"
+
+func checkProjectSearch(page *filamenttest.TestPage) {
+	page.SearchTable("Launch").
+		SearchTableColumns(map[string]string{"status": "open"}).
+		AssertCanSeeTableRecords(11).
+		SearchTableColumns(map[string]string{"status": "closed"}).
+		AssertCountTableRecords(0).
+		SearchTable("").
+		AssertCanSeeTableRecords(13)
+}
+```
+
+Use `SearchTable("")` to clear the table search. Each call to `SearchTableColumns()` replaces the column searches, so pass `nil` to clear them all.
+
 ## Testing filters
 
 Pass the filter's name and value to `FilterTable()`. For a checkbox or toggle, you can omit the value to turn it on. For a filter with a form, pass a map of field values.
@@ -131,7 +151,7 @@ func checkProjectFilters(page *filamenttest.TestPage) {
 }
 ```
 
-Use `RemoveTableFilters()` to clear all removable filters, or `ResetTableFilters()` to restore the defaults.
+Use `RemoveTableFilters()` to clear both searches and all removable filters. Use `ResetTableFilters()` to restore the default filters without changing either search.
 
 ## Testing record actions
 

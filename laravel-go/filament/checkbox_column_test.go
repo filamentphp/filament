@@ -6,6 +6,7 @@ import (
 
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/filamenttest"
 	"github.com/filamentphp/filament-laravel-go/forms"
 	"github.com/filamentphp/filament-laravel-go/tables"
 	gocmp "github.com/google/go-cmp/cmp"
@@ -115,6 +116,9 @@ func TestCheckboxColumnsCheckTheFreshResourceAndAttributeBeforeSavingAndRefreshO
 		client.PostJSON(methodsURL, save(true)).AssertNotFound()
 		client.PostJSON(methodsURL, read).AssertOK().AssertJSONPath("result.records.0.cells.1.type", "checkbox-column").
 			AssertJSONPath("result.records.0.cells.1.hidden", true).AssertJSONMissingPath("result.records.0.cells.1.props.state")
+		assertTableFailure(t, client, editPage, "no displayed state", func(page *filamenttest.TestPage) {
+			page.AssertTableColumnVisible("active").AssertTableColumnStateNotSet("active", true, 7)
+		})
 	}
 	for _, value := range []string{"locked", "closed"} {
 		status(value)

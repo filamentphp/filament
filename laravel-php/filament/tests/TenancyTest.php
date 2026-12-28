@@ -241,9 +241,9 @@ it('keeps menu, switching and automatic search independent', function (): void {
 it('tests table records as the signed-in member in each tenant', function (): void {
     DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer, name text)');
     DB::table('projects')->insert($this->tenancy['projects']);
-    DB::table('projects')->where('id', 11)->update(['name' => 'Launch']);
+    DB::table('projects')->whereIn('id', [11, 12])->update(['name' => 'Launch 0']);
     $projects = Resource::make(Project::class)->table(Table::make()
-        ->columns([TextColumn::make('sponsor_id')->sortable(), TextColumn::make('name')])
+        ->columns([TextColumn::make('sponsor_id')->sortable(), TextColumn::make('name')->searchable(isIndividual: true)])
         ->sort('sponsor', static fn (Builder $query, string $direction) => $query->orderBy('sponsor_id', $direction))
         ->filters([
             SelectFilter::make('sponsor_id')->options([1 => 'North', 2 => 'South', 3 => 'West']),
@@ -258,6 +258,17 @@ it('tests table records as the signed-in member in each tenant', function (): vo
     page($this, '/app/north/projects')
         ->assertCanSeeTableRecords(Project::findMany([11, 13]))
         ->assertCanNotSeeTableRecords([12])
+        ->searchTable('0')->assertCountTableRecords(1)->assertCanSeeTableRecords([11])
+        ->searchTableColumns(['name' => 'Review'])->assertCountTableRecords(0)
+        ->searchTableColumns([])->assertCountTableRecords(1)
+        ->filterTable('sponsor_id', '3')->assertCountTableRecords(0)
+        ->resetTableFilters()->assertCanSeeTableRecords([11])->assertCountTableRecords(1)
+        ->searchTableColumns(['name' => 'Launch'])
+        ->searchTable()->assertCountTableRecords(1)
+        ->searchTableColumns([])->assertCountTableRecords(2)
+        ->searchTable('Launch')->searchTableColumns(['name' => 'Review'])
+        ->resetTableFilters()->assertCountTableRecords(0)
+        ->removeTableFilters()->assertCountTableRecords(2)
         ->sortTable('sponsor', 'desc')
         ->assertCanSeeTableRecords([13, 11], inOrder: true)
         ->assertTableFilterExists('sponsor_id')
