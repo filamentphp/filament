@@ -310,6 +310,78 @@ tables.NewTable().
 
 <DynamicSetting language="go" methods="EmptyStateHeading()" expressions="none" />
 
+## Allowing users to manage columns
+
+### Toggling column visibility
+
+Use `Toggleable(true)` to let users show or hide a column from the **Columns** menu. Columns with a blank label don't appear in the menu:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/tables"
+
+tables.NewTextColumn("status").
+	Toggleable(true)
+```
+
+Hiding a column doesn't restrict access to its data. If users hide the column they're sorting by, they can still change or clear that sort.
+
+#### Making toggleable columns hidden by default
+
+To hide the column by default, call `ToggledHiddenByDefault(true)` after `Toggleable(true)`:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/tables"
+
+tables.NewTextColumn("created_at").
+	Toggleable(true).
+	ToggledHiddenByDefault(true)
+```
+
+<DynamicSetting language="go" methods="Toggleable() ToggledHiddenByDefault()" expressions="server" />
+
+### Reordering columns
+
+Use `ReorderableColumns(true)` to let users drag columns or move them with the up and down buttons. Each column needs a label, including columns users can't hide:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/tables"
+
+tables.NewTable().
+	ReorderableColumns(true)
+```
+
+<DynamicSetting language="go" methods="ReorderableColumns()" expressions="none" />
+
+### Live column manager
+
+By default, users confirm their changes with **Apply columns**. Use `DeferColumnManager(false)` to apply each change immediately:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/tables"
+
+tables.NewTable().
+	ReorderableColumns(true).
+	DeferColumnManager(false)
+```
+
+**Reset** always restores the default visibility and order immediately. Use `ColumnManager(false)` to hide the menu or `AutoColumnManager()` to let Filament show it automatically for toggleable or reorderable columns.
+
+<DynamicSetting language="go" methods="DeferColumnManager() ColumnManager()" expressions="none" />
+
+### Disabling column persistence in the user's session
+
+Filament remembers each user's applied changes for that table in their session. To keep changes only for the current visit, use `PersistColumnsInSession(false)`:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/tables"
+
+tables.NewTable().
+	ReorderableColumns(true).
+	PersistColumnsInSession(false)
+```
+
+<DynamicSetting language="go" methods="PersistColumnsInSession()" expressions="none" />
+
 ## Customizing the empty state
 
 Use `EmptyState()` to customize the [empty state](../schemas/empty-states) shown when the table has no records. The callback receives `*filament.Context` and the table's default `EmptyState`, including the heading set by `EmptyStateHeading()`:

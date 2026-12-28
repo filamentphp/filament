@@ -438,6 +438,7 @@ type listRead struct {
 	override      listOverride
 	searchTerm    *string
 	table         *Table
+	arguments     *tableArguments
 	tab           *ListTab
 	sortColumns   []Column
 	controls      bool
@@ -464,6 +465,7 @@ type resolvedList struct {
 	tableRecords       tableRecords
 	activeFilters      map[string]listCondition
 	fields             map[string]resourceField
+	columns            *columnManager
 	inputs             map[string][]string
 	actionSubjects     map[string]func(*Context) (*Context, error)
 	editor             *tableEditor

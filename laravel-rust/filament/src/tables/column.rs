@@ -28,8 +28,13 @@ use crate::{Attribute, Attributes, Context};
 type Compute = Box<dyn Fn(Context, Record<String>) -> CallbackFuture<Value> + Send + Sync>;
 type Transform = Box<dyn Fn(Context, Value) -> CallbackFuture<Value> + Send + Sync>;
 
+enum State {
+    Fixed(Value),
+    Using(Compute),
+}
+
 /// A fixed cell value or a calculation on a projected record. `Kind` is inferred.
-pub struct ColumnState<Kind>(Compute, PhantomData<fn() -> Kind>);
+pub struct ColumnState<Kind>(State, PhantomData<fn() -> Kind>);
 
 impl<Kind> fmt::Debug for ColumnState<Kind> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -41,14 +46,7 @@ impl<Kind> fmt::Debug for ColumnState<Kind> {
 
 impl<T: Into<Value>> From<T> for ColumnState<()> {
     fn from(value: T) -> Self {
-        let value = value.into();
-        Self(
-            Box::new(move |_, _| {
-                let value = value.clone();
-                Box::pin(async move { Ok(value) })
-            }),
-            PhantomData,
-        )
+        Self(State::Fixed(value.into()), PhantomData)
     }
 }
 
@@ -59,7 +57,9 @@ where
 {
     fn from(compute: F) -> Self {
         Self(
-            Box::new(move |context, record| Box::pin(compute(context, record))),
+            State::Using(Box::new(move |context, record| {
+                Box::pin(compute(context, record))
+            })),
             PhantomData,
         )
     }
@@ -117,6 +117,8 @@ impl<A> Column<A> {
                 name,
                 kind,
                 label: label.into(),
+                toggleable: false.into(),
+                toggled_hidden_by_default: false.into(),
                 state: None,
                 requirements: None,
                 #[cfg(feature = "database")]
@@ -167,6 +169,20 @@ impl<A> Column<A> {
     #[must_use]
     pub fn label(mut self, label: impl Into<Prop<String>>) -> Self {
         self.cell.label = label.into();
+        self
+    }
+
+    /// Allows users to show or hide the column. Resets its default to visible.
+    #[must_use]
+    pub fn toggleable(mut self, condition: impl Into<Prop<bool>>) -> Self {
+        self.cell.toggleable = condition.into();
+        self.toggled_hidden_by_default(false)
+    }
+
+    /// Hides a toggleable column until the user chooses to show it.
+    #[must_use]
+    pub fn toggled_hidden_by_default(mut self, condition: impl Into<Prop<bool>>) -> Self {
+        self.cell.toggled_hidden_by_default = condition.into();
         self
     }
 
@@ -262,12 +278,14 @@ pub(crate) struct Cell {
     pub(super) attribute_case: Option<Arc<Attribute>>,
     pub(super) text: Option<Box<TextSettings>>,
     pub(super) editable: Option<Box<EditableColumn>>,
+    pub(super) toggleable: Prop<bool>,
+    pub(super) toggled_hidden_by_default: Prop<bool>,
     pub requirements: Option<Prop<Vec<AttributeName>>>,
     #[cfg(feature = "database")]
     pub aggregate: Option<Aggregate>,
     pub(super) kind: String,
     pub(super) label: Prop<String>,
-    state: Option<Compute>,
+    state: Option<State>,
     format: Option<Transform>,
     props: Option<Transform>,
 }
@@ -315,6 +333,11 @@ impl Cell {
     }
 
     #[cfg(feature = "database")]
+    pub fn needs_bound_attributes(&self) -> bool {
+        matches!(self.state, Some(State::Using(_)))
+    }
+
+    #[cfg(feature = "database")]
     pub(super) fn set_aggregate(&mut self, aggregate: Aggregate) {
         self.state = None;
         self.aggregate = Some(aggregate);
@@ -340,22 +363,24 @@ impl Cell {
         visible: Option<&BTreeSet<&str>>,
         options: &[SelectOption],
     ) -> laravel::Result<Node> {
-        let state = if let Some(compute) = &self.state {
-            let mut record = record.clone();
-            if let Some(visible) = visible {
-                record.attributes.retain(|name, _| {
-                    visible.contains(name.as_str())
-                        || inputs
-                            .is_some_and(|inputs| inputs.iter().any(|input| input.name == name))
-                });
+        let state = match &self.state {
+            Some(State::Fixed(value)) => value.clone(),
+            Some(State::Using(compute)) => {
+                let mut record = record.clone();
+                if let Some(visible) = visible {
+                    record.attributes.retain(|name, _| {
+                        visible.contains(name.as_str())
+                            || inputs
+                                .is_some_and(|inputs| inputs.iter().any(|input| input.name == name))
+                    });
+                }
+                compute(context.clone(), record).await?
             }
-            compute(context.clone(), record).await?
-        } else {
-            record
+            None => record
                 .attributes
                 .get(self.name.name)
                 .cloned()
-                .unwrap_or_default()
+                .unwrap_or_default(),
         };
         let badge = match self.text.as_ref().and_then(|text| text.badge.as_ref()) {
             Some(condition) if condition.is_local() => condition.resolve(context).await?,
@@ -498,6 +523,23 @@ macro_rules! column_builders {
             #[must_use]
             pub fn label(mut self, label: impl Into<$crate::props::Prop<String>>) -> Self {
                 self.column = self.column.label(label);
+                self
+            }
+
+            /// Allows users to show or hide the column. Resets its default to visible.
+            #[must_use]
+            pub fn toggleable(mut self, condition: impl Into<$crate::props::Prop<bool>>) -> Self {
+                self.column = self.column.toggleable(condition);
+                self
+            }
+
+            /// Hides a toggleable column until the user chooses to show it.
+            #[must_use]
+            pub fn toggled_hidden_by_default(
+                mut self,
+                condition: impl Into<$crate::props::Prop<bool>>,
+            ) -> Self {
+                self.column = self.column.toggled_hidden_by_default(condition);
                 self
             }
 

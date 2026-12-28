@@ -702,7 +702,8 @@ class ConformanceFixture
             ]),
             Page::make('enum-presentation')->content([
                 Table::make()->key('orders')
-                    ->columns([TextColumn::make('status')->badge(), TextColumn::make('history')])
+                    ->columns([TextColumn::make('status')->badge()->toggleable()->sortable(), TextColumn::make('history'), TextColumn::make('reference')->state('A42')->toggleable(isToggledHiddenByDefault: true)])
+                    ->reorderableColumns()
                     ->filters([SelectFilter::make('status')->options(ShippingStatus::class)])
                     ->records(static fn (array $filters): array => array_filter([
                         'first' => ['status' => ShippingStatus::AwaitingPickup, 'history' => [ShippingStatus::AwaitingPickup]],

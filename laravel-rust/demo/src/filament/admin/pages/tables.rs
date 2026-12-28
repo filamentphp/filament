@@ -58,9 +58,10 @@ pub fn page(projects: &Resource<Project, Session>) -> Page {
             .key("recent")
             .columns((
                 TextColumn::new("name").sortable(true),
-                StatusColumn::new("status"),
-                TextColumn::new("team"),
+                StatusColumn::new("status").toggleable(true),
+                TextColumn::new("team").toggleable(true),
             ))
+            .reorderable_columns(true)
             .filters(
                 [SelectFilter::new("status").options([("open", "Open"), ("closed", "Closed")])],
             )

@@ -220,6 +220,7 @@ impl ItemSelector {
 pub struct Context {
     pub(crate) panel: Arc<Settings>,
     pub(crate) component_key: Option<Arc<str>>,
+    pub(crate) table_definition_key: Option<Arc<str>>,
     #[cfg(feature = "database")]
     pub(crate) table: Option<Arc<TableRequest>>,
     pub(crate) record_action: Option<Arc<RecordActionRequest>>,
@@ -354,6 +355,7 @@ impl Context {
         Self {
             panel,
             component_key: None,
+            table_definition_key: None,
             #[cfg(feature = "database")]
             table: None,
             record_action: None,

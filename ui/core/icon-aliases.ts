@@ -101,11 +101,15 @@ export const iconAliases = {
     'schema::components.tabs.more-tabs-button': 'heroicon-m-ellipsis-horizontal',
     'schema::components.wizard.completed-step': 'heroicon-o-check',
     'section.collapse-button': 'heroicon-m-chevron-down',
+    'tables::actions.column-manager': 'heroicon-m-view-columns',
     'tables::actions.filter': 'heroicon-m-funnel',
+    'tables::column-manager.move-down': 'heroicon-m-chevron-down',
+    'tables::column-manager.move-up': 'heroicon-m-chevron-up',
     'tables::empty-state': 'heroicon-o-inbox',
     'tables::header-cell.sort-asc-button': 'heroicon-m-chevron-up',
     'tables::header-cell.sort-button': 'heroicon-m-chevron-down',
     'tables::header-cell.sort-desc-button': 'heroicon-m-chevron-down',
+    'tables::reorder.handle': 'heroicon-m-bars-2',
 } as const satisfies Record<string, string>
 
 /**

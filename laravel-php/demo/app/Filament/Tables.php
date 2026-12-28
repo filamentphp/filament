@@ -52,7 +52,8 @@ class Tables extends Page
                 return $project === null ? 'Select a project to edit it.' : 'Selected project: ' . $project['name'];
             }),
             Table::make()->key('recent')
-                ->columns([TextColumn::make('name')->sortable(), StatusColumn::make('status'), TextColumn::make('team')])
+                ->columns([TextColumn::make('name')->sortable(), StatusColumn::make('status')->toggleable(), TextColumn::make('team')->toggleable()])
+                ->reorderableColumns()
                 ->filters([SelectFilter::make('status')->options(['open' => 'Open', 'closed' => 'Closed'])])
                 ->sort('team_then_name')
                 ->defaultSort('name')

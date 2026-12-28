@@ -74,84 +74,121 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 			requested[attribute.name] = attribute
 		}
 	}
-	if read.controls {
+	var definitions attributeDefinitions
+	if resource != nil && resource.attributes != nil {
+		attributes, err := resource.attributes(ctx)
+		if err != nil {
+			return nil, nil, err
+		}
+		read.declared = map[string]bool{}
+		definitions, err = resolveAttributeGroups(ctx, attributes, read.declared)
+		if err != nil {
+			return nil, nil, err
+		}
+	}
+	var related []string
+	resolveFields := func(requested map[string]*Attribute) (map[string]resourceField, map[string]bool, error) {
+		if len(requested) == 0 {
+			return map[string]resourceField{}, nil, nil
+		}
+		names := intersectAllowed(slices.Sorted(maps.Keys(requested)), only)
+		if read.declared != nil {
+			allowed, err := definitions.readable(ctx, names)
+			if err != nil {
+				return nil, nil, err
+			}
+			names = nil
+			for _, attribute := range allowed {
+				names = append(names, attribute.name)
+				if attribute.options != nil && requested[attribute.name].options == nil {
+					column := *requested[attribute.name]
+					column.options = attribute.options
+					requested[attribute.name] = &column
+				}
+			}
+		}
+		var attributes []*Attribute
+		for _, name := range names {
+			if aggregates[name] != nil || strings.Contains(name, ".") {
+				related = append(related, name)
+			} else {
+				attributes = append(attributes, requested[name])
+			}
+		}
+		attributes, denied, err := viewableWithoutRecord(ctx, attributes)
+		if err != nil {
+			return nil, nil, err
+		}
+		fields, err := resource.modelFields(ctx, attributes)
+
+		return fields, denied, err
+	}
+	public, denied, err := resolveFields(requested)
+	if err != nil {
+		return nil, nil, err
+	}
+	read.denied = denied
+	read.checkModel = checkFilterModels[T]
+	read.modelColumn = persistenceColumn[T]
+	selection, err := read.resolveTable(ctx, &table.defaults, request, public)
+	if err != nil {
+		return nil, nil, err
+	}
+	fields := public
+	if manager := selection.columns; manager != nil {
 		for _, column := range table.columns {
+			if settings := column.columnBase(); settings.aggregate != nil {
+				aggregates[settings.name] = settings.aggregate
+			}
+		}
+		private := map[string]*Attribute{}
+		fields = map[string]resourceField{}
+		for _, column := range manager.visible {
 			settings := column.columnBase()
+			if field, ok := public[settings.name]; ok {
+				fields[settings.name] = field
+			}
+			// Requires adds private inputs to the authorized bindings State already sees.
+			if settings.stateCallback && len(fields) < len(public) {
+				maps.Copy(fields, public)
+			}
 			names, err := settings.requires.Resolve(ctx)
 			if err != nil {
 				return nil, nil, err
 			}
 			if settings.state == nil && !settings.bound() {
 				names = append(slices.Clip(names), settings.name)
-				if settings.aggregate != nil {
-					aggregates[settings.name] = settings.aggregate
-				}
 			}
 			for _, name := range names {
 				if strings.TrimSpace(name) == "" {
 					return nil, nil, errors.New("filament: Requires needs non-empty attribute names")
 				}
 				if !bound[name] {
-					requested[name] = NewAttribute(name)
+					private[name] = NewAttribute(name)
 					inputs[settings.name] = append(inputs[settings.name], name)
 				}
 			}
 		}
-	}
-	names := intersectAllowed(slices.Sorted(maps.Keys(requested)), only)
-	if resource != nil && resource.attributes != nil {
-		read.declared = map[string]bool{}
-		allowed, err := resource.selectAttributes(ctx, append([]string{}, names...), read.declared)
-		if err != nil {
-			return nil, nil, err
-		}
-		names = nil
-		for _, attribute := range allowed {
-			names = append(names, attribute.name)
-			if attribute.options != nil && requested[attribute.name].options == nil {
-				column := *requested[attribute.name]
-				column.options = attribute.options
-				requested[attribute.name] = &column
+		if len(private) > 0 {
+			additional, _, err := resolveFields(private)
+			if err != nil {
+				return nil, nil, err
 			}
+			maps.Copy(fields, additional)
 		}
-	}
-	var attributes []*Attribute
-	var related []string
-	for _, name := range names {
-		if aggregates[name] != nil || strings.Contains(name, ".") {
-			related = append(related, name)
-		} else {
-			attributes = append(attributes, requested[name])
-		}
-	}
-	attributes, denied, err := viewableWithoutRecord(ctx, attributes)
-	if err != nil {
-		return nil, nil, err
-	}
-	read.denied = denied
-	fields, err := resource.modelFields(ctx, attributes)
-	if err != nil {
-		return nil, nil, err
-	}
-	public := maps.Clone(fields)
-	maps.DeleteFunc(public, func(name string, _ resourceField) bool { return !bound[name] })
-	read.checkModel = checkFilterModels[T]
-	read.modelColumn = persistenceColumn[T]
-	selection, err := table.defaults.resolve(ctx, request, public, read)
-	if err != nil {
-		return nil, nil, err
 	}
 	selection.inputs = inputs
 	selection.source = selection.tableCursorSource(ctx, read)
 	selection.standaloneQuery = resource == nil
+	key, _ := modelKey[T]()
+	if selection.columns != nil && selection.columns.hasEditable {
+		read.withSubjects = true
+		selection.editor = newTableEditor(resource, key.Column)
+	}
 	if read.withSubjects {
 		selection.actionSubjects = make(map[string]func(*Context) (*Context, error))
 		// On overrides the request connection, which registered handlers use to reload a key.
 		selection.explicitConnection = resource == nil && !reflect.DeepEqual(query, query.On(nil))
-	}
-	key, _ := modelKey[T]()
-	if read.withSubjects && table.hasEditableColumns() {
-		selection.editor = newTableEditor(resource, key.Column)
 	}
 	if resource != nil {
 		query, err = resource.tableQuery(ctx, list, read.tab, selection.mode)

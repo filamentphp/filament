@@ -45,6 +45,12 @@ type Table struct {
 	emptyState       func(*Context, *EmptyState) (Component, error)
 	fixedEmptyState  bool
 	emptyHeading     *Prop[string]
+
+	columnManager           *Prop[bool]
+	reorderableColumns      Prop[bool]
+	deferColumnManager      Prop[bool]
+	persistColumnsInSession Prop[bool]
+
 	// pluralModelLabel names the records in the default empty state heading.
 	pluralModelLabel string
 	// list identifies the resource list for inspection and cursor validation.
@@ -58,7 +64,7 @@ type tableList struct {
 
 // NewTable starts a table without a data source.
 func NewTable() *Table {
-	table := &Table{embeddable: fixed(true)}
+	table := &Table{embeddable: fixed(true), deferColumnManager: fixed(true), persistColumnsInSession: fixed(true)}
 	table.clearWhenFiltered = fixed(true)
 	table.ComponentBase = NewLeafComponentBase(table, "a table", "emptyState", "toolbarActions")
 	table.ComponentBase.Key("table")
@@ -154,6 +160,41 @@ func (t *Table) Columns(columns ...Column) *Table {
 		seen[column.columnBase().name] = true
 	}
 	t.columns = append([]Column{}, columns...)
+
+	return t
+}
+
+// ColumnManager overrides whether the Columns menu is available.
+func (t *Table) ColumnManager[V bool | func(*Context) (bool, error)](condition V) *Table {
+	t.columnManager = new(NewProp[bool](condition))
+
+	return t
+}
+
+// AutoColumnManager restores the automatic menu for toggleable or reorderable columns.
+func (t *Table) AutoColumnManager() *Table {
+	t.columnManager = nil
+
+	return t
+}
+
+// ReorderableColumns lets users change the display order of all columns.
+func (t *Table) ReorderableColumns[V bool | func(*Context) (bool, error)](condition V) *Table {
+	t.reorderableColumns = NewProp[bool](condition)
+
+	return t
+}
+
+// DeferColumnManager waits for the user to apply their column changes.
+func (t *Table) DeferColumnManager[V bool | func(*Context) (bool, error)](condition V) *Table {
+	t.deferColumnManager = NewProp[bool](condition)
+
+	return t
+}
+
+// PersistColumnsInSession remembers applied visibility and order across visits.
+func (t *Table) PersistColumnsInSession[V bool | func(*Context) (bool, error)](condition V) *Table {
+	t.persistColumnsInSession = NewProp[bool](condition)
 
 	return t
 }
@@ -353,6 +394,9 @@ type tableArguments struct {
 	Select    jsontext.Value `json:"select,omitempty"`
 	Deselect  jsontext.Value `json:"deselect,omitempty"`
 	SelectAll jsontext.Value `json:"selectAll,omitempty"`
+
+	ColumnManager json.RawMessage `json:"columnManager,omitempty"`
+	ColumnState   json.RawMessage `json:"columnState,omitempty"`
 }
 
 // Methods reloads the selected page for reads and row opening. A list page
@@ -535,7 +579,10 @@ func (t *Table) selectedRecords(ctx *Context, arguments tableArguments, operatio
 		table: t, tab: tab,
 		sortColumns:  t.columns,
 		controls:     rendering || operation == resolveBulk,
-		withSubjects: (rendering || operation == resolveRecord) && (len(t.recordActions) > 0 || t.hasEditableColumns()),
+		withSubjects: operation == refreshRecord || (rendering || operation == resolveRecord) && len(t.recordActions) > 0,
+	}
+	if rendering {
+		read.arguments = &arguments
 	}
 	page, selection, err := t.load(ctx, request, read)
 	if err == nil && operation == getRecords && page != nil && (request.Page > 1 || request.Cursor != "") && len(page.Items()) == 0 {
@@ -591,7 +638,7 @@ func (t *Table) read(ctx *Context, arguments tableArguments, operation tableRead
 		return url, err
 	}
 
-	if resolved := ctx.where.tree; (len(t.recordActions) > 0 || t.hasEditableColumns()) && resolved != nil {
+	if resolved := ctx.where.tree; (len(t.recordActions) > 0 || selected.selection.columns.hasEditable) && resolved != nil {
 		// Row controls inherit the table's disabled state, including on getRecords reads.
 		index := resolved.indexOf(ctx.where.key)
 		if operation == getRecords {
@@ -629,6 +676,9 @@ func (t *Table) read(ctx *Context, arguments tableArguments, operation tableRead
 				break
 			}
 		}
+	}
+	if err == nil && arguments.ColumnManager != nil {
+		selected.selection.columns.persist(ctx)
 	}
 
 	return props, err
@@ -670,7 +720,7 @@ func (t *Table) load(ctx *Context, request ListOptions, read listRead) (*RecordP
 		}
 		defaults.Paginated(10).WithoutPaginationMode()
 	}
-	selection, err := defaults.resolve(ctx, request, fields, read)
+	selection, err := read.resolveTable(ctx, &defaults, request, fields)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -690,10 +740,10 @@ type visibleColumn struct {
 	options []SelectOption
 }
 
-func (p *selectedTablePage) columnVisible(ctx *Context, column Column) (bool, error) {
+func (s *resolvedList) columnVisible(ctx *Context, column Column) (bool, error) {
 	settings := column.columnBase()
 	if settings.bound() {
-		_, readable := p.selection.fields[settings.name]
+		_, readable := s.fields[settings.name]
 
 		return readable, nil
 	}
@@ -705,26 +755,20 @@ func (p *selectedTablePage) columnVisible(ctx *Context, column Column) (bool, er
 	return true, nil
 }
 
-func (t *Table) visibleColumns(ctx *Context, selected *selectedTablePage) ([]visibleColumn, error) {
-	visible := make([]visibleColumn, 0, len(t.columns))
-	for _, column := range t.columns {
-		readable, err := selected.columnVisible(ctx, column)
-		if err != nil {
-			return nil, err
-		}
-		if !readable {
-			continue
-		}
+func (p *selectedTablePage) visibleColumns() []visibleColumn {
+	columns := p.selection.columns.visible
+	visible := make([]visibleColumn, 0, len(columns))
+	for _, column := range columns {
 		settings := column.columnBase()
 		var options []SelectOption
-		if _, ok := column.(itemColumn); ok && settings.attributeCase != nil && len(selected.rows) > 0 {
-			field := selected.selection.fields[settings.name]
+		if _, ok := column.(itemColumn); ok && settings.attributeCase != nil && len(p.rows) > 0 {
+			field := p.selection.fields[settings.name]
 			options = settings.attributeCase.Attribute().displayOptions(field.columnType)
 		}
 		visible = append(visible, visibleColumn{column, options})
 	}
 
-	return visible, nil
+	return visible
 }
 
 func (t *Table) renderRecord(ctx, here *Context, selected *selectedTablePage, index int, visible []visibleColumn) (map[string]any, error) {
@@ -796,21 +840,10 @@ func (t *Table) props(ctx *Context, arguments tableArguments, selected *selected
 	if err != nil {
 		return nil, err
 	}
-	visible, err := t.visibleColumns(ctx, selected)
-	if err != nil {
-		return nil, err
-	}
-	headers := make([]map[string]any, 0, len(visible))
-	for _, column := range visible {
-		settings := column.columnBase()
-		label, err := settings.label.Resolve(ctx)
-		if err != nil {
-			return nil, err
-		}
-		headers = append(headers, map[string]any{"name": settings.name, "label": label, "sortable": selection.sortable[settings.name]})
-	}
+	manager := selection.columns
+	visible := selected.visibleColumns()
 	records := make([]map[string]any, len(rows))
-	withSubjects := len(t.recordActions) > 0 || t.hasEditableColumns()
+	withSubjects := len(t.recordActions) > 0 || manager.hasEditable
 	for index := range rows {
 		var here *Context
 		if withSubjects {
@@ -826,13 +859,16 @@ func (t *Table) props(ctx *Context, arguments tableArguments, selected *selected
 	}
 
 	props := map[string]any{
-		"columns": headers, "records": records, "filters": filters,
+		"columns": manager.headers, "records": records, "filters": filters,
 		"appliedFilters": selection.appliedFilters,
 		"sort":           arguments.Sort, "direction": *cmp.Or(arguments.Direction, new("asc")),
 		"paginationPageOptions": selection.sizes,
 		"hasRecordUrl":          t.recordURL != nil,
 	}
 	maps.Copy(props, selected.page.metadata())
+	if manager.props != nil {
+		props["columnManager"] = manager.props
+	}
 	if err := t.recordActionsProps(ctx, props); err != nil {
 		return nil, err
 	}
@@ -844,11 +880,14 @@ func (t *Table) props(ctx *Context, arguments tableArguments, selected *selected
 			return nil, err
 		}
 	}
-	if len(selection.namedSorts) > 0 {
-		sorts := make([]map[string]string, 0, len(selection.namedSorts))
-		for _, name := range selection.namedSorts {
-			sorts = append(sorts, map[string]string{"name": name, "label": defaultLabel(name)})
-		}
+	var sorts []map[string]string
+	for _, name := range selection.namedSorts {
+		sorts = append(sorts, map[string]string{"name": name, "label": defaultLabel(name)})
+	}
+	if manager.hiddenSort != nil {
+		sorts = append(sorts, manager.hiddenSort)
+	}
+	if len(sorts) > 0 {
 		props["sorts"] = sorts
 	}
 	if len(selection.filterForms) > 0 {

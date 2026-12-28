@@ -45,26 +45,35 @@ func TestTableSelectionAndRecordActionsShareViewChecksButNotTargets(t *testing.T
 	archive := actions.NewAction("archive").RecordHandler(func(_ context.Context, record *project) (int64, error) {
 		return record.ID, nil
 	})
-	table := tables.NewTable().Columns(tables.NewTextColumn("name")).Paginated(3).
+	displayReads := 0
+	table := tables.NewTable().Columns(
+		tables.NewTextColumn("name").Requires(func(*filament.Context) ([]string, error) {
+			displayReads++
+
+			return []string{"status"}, nil
+		}),
+		tables.NewTextColumn("active").Toggleable(true).ToggledHiddenByDefault(true),
+	).Paginated(3).
 		RecordActions(inspect).RecordAction("inspect").ToolbarActions(actions.NewBulkAction(archive)).
 		SelectCurrentPageOnly(true).CheckIfRecordIsSelectableUsing(func(_ *filament.Context, record filament.Record) (bool, error) {
-		return record.Key != int64(2), nil
+		return record.Attributes["active"] == true && record.Key != int64(2), nil
 	})
 	checks := 0
 	projects := filament.NewResource[project]().Table(table).Actions(archive).
 		AuthorizeRecordUsing(func(_ context.Context, record *project) error {
 			checks++
 
-			return auth.Allow(record.ID != 3)
+			return auth.Allow(record.Active && record.ID != 3)
 		})
 	page := filament.NewPage("edit").Content(filament.NewSchema(projects.GetTable()))
 	client := newClient(t, filament.NewPanel("admin").Resources(projects).Pages(page)).ActingAs(&projectUser{ID: 1})
 	for id := int64(1); id <= 3; id++ {
-		if err := model.Create(client.Context(), &project{ID: id}); err != nil {
+		if err := model.Create(client.Context(), &project{ID: id, Active: true}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	result := client.PostJSON(methodsURL, call("projects", "getRecords", map[string]any{"select": []string{"1"}}, nil)).AssertOK().
+		AssertJSONCount("result.records.0.cells", 1).
 		AssertJSONPath("result.records.0.selected", true).
 		AssertJSONPath("result.records.1.selectable", false).AssertJSONPath("result.records.1.recordAction", "projects.recordActions-32.inspect").
 		AssertJSONPath("result.records.2.selectable", false).AssertJSONMissingPath("result.records.2.recordActions").JSON[selectionResponse]().Result
@@ -81,6 +90,9 @@ func TestTableSelectionAndRecordActionsShareViewChecksButNotTargets(t *testing.T
 	client.PostJSON(methodsURL, bulk).AssertConflict()
 	bulk["table"] = map[string]any{"component": "projects", "selection": result.RecordSelection.Token}
 	client.PostJSON(methodsURL, bulk).AssertOK().AssertJSONPath("result.bulkResults", []filament.BulkActionResult{{Key: "1", Status: "completed"}})
+	if displayReads != 1 {
+		t.Fatalf("got %d display reads, want one for getRecords only", displayReads)
+	}
 }
 
 func TestTableSelectionSharesTheSelectionAndBulkActionCases(t *testing.T) {

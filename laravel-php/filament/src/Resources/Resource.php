@@ -704,8 +704,12 @@ class Resource
      *
      * @internal
      */
-    public function readableTableAttributes(Model $model, Table $table, array $requested, array $aggregates, array &$declared): array
+    public function readableTableAttributes(Model $model, Table $table, RecordList $list, array $requested, array $aggregates, array &$declared = []): array
     {
+        if ($list->hasExplicitOnly() && ($only = $list->getOnly()) !== null) {
+            $requested = array_intersect_key($requested, array_flip($only));
+        }
+
         foreach ($table->getColumns() ?? [] as $name => $column) {
             if ($column->hasAggregate() && ! isset($aggregates[$name])) {
                 unset($requested[$name]);

@@ -2,6 +2,9 @@
 
 return [
     'actions' => [
+        'column_manager' => [
+            'label' => 'Columns',
+        ],
         'filter' => [
             'label' => 'Filters',
         ],
@@ -36,6 +39,26 @@ return [
             'unattempted' => 'Unattempted',
             'unknown' => 'Unknown',
         ],
+    ],
+    'column_manager' => [
+        'actions' => [
+            'apply' => [
+                'label' => 'Apply columns',
+            ],
+            'move_down' => [
+                'label' => 'Move :column down',
+            ],
+            'move_up' => [
+                'label' => 'Move :column up',
+            ],
+            'reset' => [
+                'label' => 'Reset',
+            ],
+        ],
+        'heading' => 'Columns',
+        'position' => 'Position :position of :count.',
+        'reordered' => ':column moved to position :position of :count.',
+        'reordered_deferred' => ':column moved to position :position of :count. Apply columns to save your changes.',
     ],
     'columns' => [
         'editable' => [

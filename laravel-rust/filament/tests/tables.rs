@@ -317,7 +317,12 @@ async fn record_actions_recheck_the_group_and_custom_provider_before_applying_a_
         })
         .actions([edit]);
     let table = Table::new()
-        .columns([TextColumn::new("name")])
+        .columns([
+            TextColumn::new("name"),
+            TextColumn::new("version")
+                .toggleable(true)
+                .toggled_hidden_by_default(true),
+        ])
         .records(move |_, _| {
             let version = current.load(Ordering::Relaxed);
             async move {

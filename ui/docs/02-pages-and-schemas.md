@@ -396,7 +396,9 @@ export function Directory({ directory }: { directory: EmbeddedSchema }) {
 }
 ```
 
-Each copy keeps its own table state and field values. Edits stay local, even for `live` fields. Give each copy a stable React `key` when rendering a list. Fetch the schema again when reopening it.
+Each copy keeps its own field values, even for `live` fields. Copies of the same table share [column arrangements](custom-columns#managing-columns) saved in the session. Disable column persistence to keep them independent.
+
+Give each copy a stable React `key` when rendering a list. Fetch the schema again when reopening it.
 
 Use [`useComponentMethod().call()`](custom-components#calling-methods-on-the-server) in a custom renderer just as on a panel page. A searchable select sends its own form's current values with the search. Embedded schemas support reads only, so omit submit buttons, uploads and actions that change data.
 

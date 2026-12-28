@@ -2,6 +2,9 @@
 
 return [
     'actions' => [
+        'column_manager' => [
+            'label' => 'الأعمدة',
+        ],
         'filter' => [
             'label' => 'عوامل التصفية',
         ],
@@ -36,6 +39,26 @@ return [
             'unattempted' => 'لم يُجرّب',
             'unknown' => 'مجهول النتيجة',
         ],
+    ],
+    'column_manager' => [
+        'actions' => [
+            'apply' => [
+                'label' => 'تطبيق الأعمدة',
+            ],
+            'move_down' => [
+                'label' => 'تحريك :column لأسفل',
+            ],
+            'move_up' => [
+                'label' => 'تحريك :column لأعلى',
+            ],
+            'reset' => [
+                'label' => 'إعادة تعيين',
+            ],
+        ],
+        'heading' => 'الأعمدة',
+        'position' => 'الموضع :position من :count.',
+        'reordered' => 'تم نقل :column إلى الموضع :position من :count.',
+        'reordered_deferred' => 'تم نقل :column إلى الموضع :position من :count. طبّق الأعمدة لحفظ تغييراتك.',
     ],
     'columns' => [
         'editable' => [

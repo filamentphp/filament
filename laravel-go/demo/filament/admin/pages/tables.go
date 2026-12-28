@@ -58,7 +58,8 @@ func Tables(projectResource *filament.Resource[models.Project]) *filament.Page {
 			return "Select a project to open it.", nil
 		}),
 		tables.NewTable().Key("recent").
-			Columns(tables.NewTextColumn("name").Sortable(true), newStatusColumn("status"), tables.NewTextColumn("team")).
+			Columns(tables.NewTextColumn("name").Sortable(true), newStatusColumn("status").Toggleable(true), tables.NewTextColumn("team").Toggleable(true)).
+			ReorderableColumns(true).
 			Filters([]filament.ListFilter{
 				filters.NewSelectFilter("status").Options([][2]string{{"open", "Open"}, {"closed", "Closed"}}),
 			}).

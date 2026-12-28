@@ -6743,6 +6743,58 @@
                                 "additionalProperties": false
                             }
                         },
+                        "columnManager": {
+                            "type": "object",
+                            "properties": {
+                                "columns": {
+                                    "type": "array",
+                                    "items": {
+                                        "type": "object",
+                                        "properties": {
+                                            "name": {
+                                                "type": "string"
+                                            },
+                                            "label": {
+                                                "type": "string"
+                                            },
+                                            "toggleable": {
+                                                "type": "boolean"
+                                            },
+                                            "visible": {
+                                                "type": "boolean"
+                                            }
+                                        },
+                                        "required": [
+                                            "name",
+                                            "label",
+                                            "toggleable",
+                                            "visible"
+                                        ],
+                                        "additionalProperties": false
+                                    }
+                                },
+                                "reorderable": {
+                                    "type": "boolean"
+                                },
+                                "reordered": {
+                                    "type": "boolean"
+                                },
+                                "deferred": {
+                                    "type": "boolean"
+                                },
+                                "persists": {
+                                    "type": "boolean"
+                                }
+                            },
+                            "required": [
+                                "columns",
+                                "reorderable",
+                                "reordered",
+                                "deferred",
+                                "persists"
+                            ],
+                            "additionalProperties": false
+                        },
                         "columns": {
                             "type": "array",
                             "items": {
@@ -7045,6 +7097,58 @@
                                 "additionalProperties": false
                             }
                         },
+                        "columnManager": {
+                            "type": "object",
+                            "properties": {
+                                "columns": {
+                                    "type": "array",
+                                    "items": {
+                                        "type": "object",
+                                        "properties": {
+                                            "name": {
+                                                "type": "string"
+                                            },
+                                            "label": {
+                                                "type": "string"
+                                            },
+                                            "toggleable": {
+                                                "type": "boolean"
+                                            },
+                                            "visible": {
+                                                "type": "boolean"
+                                            }
+                                        },
+                                        "required": [
+                                            "name",
+                                            "label",
+                                            "toggleable",
+                                            "visible"
+                                        ],
+                                        "additionalProperties": false
+                                    }
+                                },
+                                "reorderable": {
+                                    "type": "boolean"
+                                },
+                                "reordered": {
+                                    "type": "boolean"
+                                },
+                                "deferred": {
+                                    "type": "boolean"
+                                },
+                                "persists": {
+                                    "type": "boolean"
+                                }
+                            },
+                            "required": [
+                                "columns",
+                                "reorderable",
+                                "reordered",
+                                "deferred",
+                                "persists"
+                            ],
+                            "additionalProperties": false
+                        },
                         "columns": {
                             "type": "array",
                             "items": {
@@ -7346,6 +7450,58 @@
                                 ],
                                 "additionalProperties": false
                             }
+                        },
+                        "columnManager": {
+                            "type": "object",
+                            "properties": {
+                                "columns": {
+                                    "type": "array",
+                                    "items": {
+                                        "type": "object",
+                                        "properties": {
+                                            "name": {
+                                                "type": "string"
+                                            },
+                                            "label": {
+                                                "type": "string"
+                                            },
+                                            "toggleable": {
+                                                "type": "boolean"
+                                            },
+                                            "visible": {
+                                                "type": "boolean"
+                                            }
+                                        },
+                                        "required": [
+                                            "name",
+                                            "label",
+                                            "toggleable",
+                                            "visible"
+                                        ],
+                                        "additionalProperties": false
+                                    }
+                                },
+                                "reorderable": {
+                                    "type": "boolean"
+                                },
+                                "reordered": {
+                                    "type": "boolean"
+                                },
+                                "deferred": {
+                                    "type": "boolean"
+                                },
+                                "persists": {
+                                    "type": "boolean"
+                                }
+                            },
+                            "required": [
+                                "columns",
+                                "reorderable",
+                                "reordered",
+                                "deferred",
+                                "persists"
+                            ],
+                            "additionalProperties": false
                         },
                         "columns": {
                             "type": "array",

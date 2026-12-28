@@ -421,7 +421,13 @@ async fn table_selection_rechecks_eligibility_and_permissions_with_validated_mod
         .actions([&review])
         .table(move |table| {
             table
-                .columns([TextColumn::new(Project::status)])
+                .columns([TextColumn::new(Project::status)
+                    .requires(|context: Context| async move {
+                        assert!(context.request().header("x-bulk").is_none());
+                        Ok([Project::budget])
+                    })
+                    .toggleable(true)
+                    .toggled_hidden_by_default(true)])
                 .toolbar_actions([
                     BulkAction::new(&review).schema([TextInput::new("status").required(true)])
                 ])
@@ -446,15 +452,19 @@ async fn table_selection_rechecks_eligibility_and_permissions_with_validated_mod
             ))
             .await
             .assert_ok()
+            .assert_json_path("result.records.0.cells", json!([]))
             .json();
         let token = &selection["result"]["recordSelection"]["token"];
         let submit = |status: &str| {
             let request = common::call("form", "submit", json!({}), json!({"status":status}));
-            app.post(common::PAGE).acting_as(&user).json(json!({
-                "component":"projects.toolbarActions.review", "method":"applySurface",
-                "table":{"component":"projects", "selection":token},
-                "arguments":{"surface":"modal", "key":"modal", "request":request}
-            }))
+            app.post(common::PAGE)
+                .acting_as(&user)
+                .header("x-bulk", "1")
+                .json(json!({
+                    "component":"projects.toolbarActions.review", "method":"applySurface",
+                    "table":{"component":"projects", "selection":token},
+                    "arguments":{"surface":"modal", "key":"modal", "request":request}
+                }))
         };
         let invalid = submit("").await.assert_ok().json();
         assert!(invalid["result"]["errors"].get("status").is_some());

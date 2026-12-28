@@ -32,8 +32,18 @@ Return the cell's content, not a `<td>`. Give it a readable text equivalent. The
 
 For an editable boolean, use the built-in `checkbox-column`. It labels the checkbox with the column and record, saves changes independently of the surrounding form and displays validation errors in the cell.
 
+## Managing columns
+
+`TableProps.columnManager.columns` lists the columns users may arrange, including hidden ones. Send each column's `name`, `label`, `toggleable` and `visible` state. Send only visible columns in `TableProps.columns` and each record's `cells`, in the same order.
+
+Set `reorderable` to allow users to move columns and `reordered` to indicate that a custom order is already applied. With `deferred` enabled, the manager waits for **Apply columns** before sending edits.
+
+The manager sends `getRecords()` a `columnManager` argument with the ordered list of `columns` (`name` and `visible`) and the `reordered` flag. For fixed columns, `visible` is `null` so their position doesn't override a future visibility default. **Reset** sends `null` instead of an arrangement.
+
+Check each name against the current user's permissions before loading data. When `persists` is `false`, the table sends the applied arrangement as `columnState` on subsequent reads instead of relying on the session.
+
 ## Sorting without a matching column
 
-For an order that doesn't correspond to a column, include its `name` and `label` in `TableProps.sorts`. The table shows these choices alongside sortable columns in the **Sort by** dropdown. Omit `sorts` when all orders have matching columns.
+For an order that doesn't correspond to a column, include its `name` and `label` in `TableProps.sorts`. Include a hidden column's sort only while it's active. The table shows these choices alongside visible sortable columns in the **Sort by** dropdown.
 
 The table sends the chosen name as `sort` and `asc` or `desc` as `direction` to `getRecords()`. Choosing **Default** sends `null` for `sort`.

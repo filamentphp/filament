@@ -1545,12 +1545,26 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
         display: Option<&DisplayPlan<'_, M>>,
     ) -> laravel::Result<(RecordPage<M::Key>, ListQuery<M, A>, Vec<M>)> {
         let prepared = self.prepare(display).await?;
+        self.read_prepared(prepared, display).await
+    }
+
+    pub(crate) async fn read_prepared(
+        self,
+        prepared: ListQuery<M, A>,
+        display: Option<&DisplayPlan<'_, M>>,
+    ) -> laravel::Result<(RecordPage<M::Key>, ListQuery<M, A>, Vec<M>)> {
         let size = prepared.list.size;
         if self.cursor.is_some() && prepared.mode != PaginationMode::Cursor {
             return Err(invalid_selection("cursor"));
         }
         let mut prepared = prepared.order(self.access)?;
         if let Some(plan) = display {
+            if let Some(projected) = &plan.projected {
+                prepared.attributes.retain(|field| {
+                    projected.contains(field.column.field)
+                        || prepared.required.contains(&field.column.field)
+                });
+            }
             prepared.attributes.extend(plan.private.iter().cloned());
             prepared.query = plan.apply(prepared.query)?;
         }

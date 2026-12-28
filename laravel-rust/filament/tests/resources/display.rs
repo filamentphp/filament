@@ -5,7 +5,7 @@ use filament::forms::{Form, TextInput};
 use filament::infolists::TextEntry;
 use filament::resources::{Api, Attribute, Record, RecordList, Resource};
 use filament::schemas::Section;
-use filament::tables::TextColumn;
+use filament::tables::{Table, TextColumn};
 use filament::{Context, Page, Panel, Schema};
 use laravel::auth;
 use laravel::db::{self, Decode, Row, values};
@@ -110,6 +110,25 @@ fn project_resource() -> Resource<Project, User> {
         })
 }
 
+fn page_columns(case: &Value) -> [TextColumn<User>; 4] {
+    [
+        TextColumn::new(Project::name),
+        TextColumn::new("organization.name")
+            .toggleable(true)
+            .toggled_hidden_by_default(case["organization"] != true),
+        TextColumn::new("tasks_count")
+            .counts(Project::tasks)
+            .toggleable(true)
+            .toggled_hidden_by_default(case["tasks"] != true),
+        TextColumn::new(Project::budget)
+            .requires(|_: Context| async {
+                Err::<[&str; 1], _>(laravel::Error::msg("hidden column input"))
+            })
+            .toggleable(true)
+            .toggled_hidden_by_default(true),
+    ]
+}
+
 fn display_panel(cases: &Value) -> Panel {
     let projects = project_resource();
     let detail = Resource::<_, User>::new(Project::query)
@@ -127,17 +146,10 @@ fn display_panel(cases: &Value) -> Panel {
         .iter()
         .enumerate()
         .map(|(index, case)| {
-            let mut columns = vec![TextColumn::new(Project::name)];
-            if case["organization"] == true {
-                columns.push(TextColumn::new("organization.name"));
-            }
-            if case["tasks"] == true {
-                columns.push(TextColumn::new("tasks_count").counts(Project::tasks));
-            }
             projects
                 .get_table()
                 .key(format!("table{index}"))
-                .columns(columns)
+                .columns(page_columns(case))
                 .paginated([case["size"].as_u64().unwrap()])
                 .lazy_loaded(true)
         })
@@ -149,7 +161,19 @@ fn display_panel(cases: &Value) -> Panel {
             .lazy_loaded(true)
             .columns([
                 TextColumn::new("any").state(false).exists(Project::tasks),
-                TextColumn::new("total").sum(Project::tasks, Task::id),
+                TextColumn::new("total")
+                    .sum(Project::tasks, Task::id)
+                    .toggleable(true)
+                    .toggled_hidden_by_default(true),
+                TextColumn::new("organization.name")
+                    .toggleable(true)
+                    .toggled_hidden_by_default(true),
+                TextColumn::new("summary")
+                    .requires(["total", "organization.name"])
+                    .state(|_, record: Record<String>| async move {
+                        let owner = record.attributes["organization.name"].as_str().unwrap();
+                        Ok(json!(format!("{owner}: {}", record.attributes["total"])))
+                    }),
                 TextColumn::new("copy")
                     .counts(Project::tasks)
                     .sum(Project::tasks, Task::id),
@@ -300,7 +324,7 @@ async fn requested_tables_and_nested_details_share_only_authorized_display_reads
             .json();
         assert_eq!(
             first_row(&summaries),
-            json!([true, 15, 15, 7.5, 8, 7, null, 0])
+            json!([true, "North: 15", 15, 7.5, 8, 7, null, 0])
         );
         assert_eq!(queries.swap(0, Ordering::Relaxed), 5);
         app.post(common::PAGE)
@@ -327,6 +351,216 @@ async fn requested_tables_and_nested_details_share_only_authorized_display_reads
     })
     .await
     .unwrap();
+}
+
+#[laravel::test]
+async fn column_preferences_follow_the_user_and_table_and_recheck_current_settings() {
+    let table = |key: &'static str| {
+        Table::new()
+            .key(key)
+            .columns([
+                TextColumn::new("name"),
+                TextColumn::new("status").toggleable(|context: Context| async move {
+                    Ok(context.request().header("x-fixed").is_none())
+                }),
+                TextColumn::new("team")
+                    .toggleable(true)
+                    .toggled_hidden_by_default(true)
+                    .toggleable(true),
+            ])
+            .column_manager(false)
+            .auto_column_manager()
+            .reorderable_columns(move |_: Context| async move { Ok(key == "first") })
+            .defer_column_manager(false)
+            .persist_columns_in_session(|context: Context| async move {
+                Ok(context.request().header("x-temporary").is_none())
+            })
+            .records(|_, _| async { Ok(Vec::new()) })
+    };
+    let page = Page::new("settings").content([table("first"), table("second")]);
+    let app = table_app(Panel::new("admin").pages([page]));
+    let user = member(1, 7);
+    let state = json!({"reordered":true,"columns":[
+        {"name":"team","visible":true},{"name":"status","visible":false}
+    ]});
+    let call = |arguments| common::call("first", "getRecords", arguments, json!({}));
+    let session = app
+        .post(common::PAGE)
+        .acting_as(&user)
+        .json(call(json!({"columnManager":state})))
+        .await;
+    session
+        .assert_ok()
+        .assert_json_path("result.columnManager.deferred", false)
+        .assert_json_path("result.columnManager.persists", true)
+        .assert_json_path("result.columns.0.name", "team");
+    let visit = |user: &User| {
+        app.get(common::PAGE)
+            .acting_as(user)
+            .with_cookies_from(&session)
+            .header("X-Inertia", "true")
+    };
+    let names = |props: &Value| {
+        props["columns"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|column| column["name"].clone())
+            .collect::<Vec<_>>()
+    };
+    let schema = &visit(&user).await.assert_ok().json()["props"]["page"]["schema"];
+    assert_eq!(names(&schema[0]["props"]), ["team", "name"]);
+    assert_eq!(names(&schema[1]["props"]), ["name", "status", "team"]);
+    let fixed = visit(&user).header("x-fixed", "1").await.assert_ok().json();
+    assert_eq!(
+        names(&fixed["props"]["page"]["schema"][0]["props"]),
+        ["team", "status", "name"]
+    );
+    visit(&member(2, 7))
+        .await
+        .assert_ok()
+        .assert_json_path("props.page.schema.0.props.columns.0.name", "name");
+    let read = |arguments| {
+        app.post(common::PAGE)
+            .acting_as(&user)
+            .with_cookies_from(&session)
+            .json(call(arguments))
+    };
+    read(json!({"columnManager":{"reordered":true,"columns":[{"name":"team","visible":0}]}}))
+        .await
+        .assert_status(422)
+        .assert_invalid(&["arguments.columnManager"]);
+    let temporary = json!({"reordered":false,"columns":[{"name":"team","visible":false}]});
+    let response = read(json!({"columnState":temporary}))
+        .header("x-temporary", "1")
+        .await;
+    response
+        .assert_ok()
+        .assert_json_path("result.columnManager.persists", false);
+    assert_eq!(names(&response.json()["result"]), ["name", "status"]);
+    read(json!({"columnState":temporary}))
+        .await
+        .assert_ok()
+        .assert_json_path("result.columns.0.name", "team");
+    read(json!({"columnManager":null})).await.assert_ok();
+    visit(&user)
+        .await
+        .assert_ok()
+        .assert_json_path("props.page.schema.0.props.columns.0.name", "name");
+}
+
+#[laravel::test]
+async fn fixed_columns_keep_their_position_without_overriding_a_new_visibility_default() {
+    let table = Table::new()
+        .columns([
+            TextColumn::new("name"),
+            TextColumn::new("status")
+                .toggleable(|context: Context| async move {
+                    Ok(context.request().header("x-fixed").is_none())
+                })
+                .toggled_hidden_by_default(true),
+        ])
+        .reorderable_columns(true)
+        .records(|_, _| async { Ok(Vec::new()) });
+    let page = Page::new("settings").content([table]);
+    let app = table_app(Panel::new("admin").pages([page]));
+    let user = member(1, 7);
+    let call = |visible| {
+        let arguments = json!({"columnManager":{"reordered":true,"columns":[
+            {"name":"status","visible":visible}, {"name":"name"}
+        ]}});
+        app.post(common::PAGE).acting_as(&user).json(common::call(
+            "table",
+            "getRecords",
+            arguments,
+            json!({}),
+        ))
+    };
+    let session = call(json!(true)).header("x-fixed", "1").await;
+    session
+        .assert_ok()
+        .assert_json_path("result.columns.0.name", "status");
+    for response in [
+        call(Value::Null).await,
+        app.post(common::PAGE)
+            .acting_as(&user)
+            .with_cookies_from(&session)
+            .json(common::call("table", "getRecords", json!({}), json!({})))
+            .await,
+    ] {
+        response
+            .assert_ok()
+            .assert_json_path("result.columnManager.columns.0.name", "status")
+            .assert_json_path("result.columnManager.columns.0.visible", false)
+            .assert_json_path("result.columns.0.name", "name");
+    }
+}
+
+#[laravel::test]
+async fn column_preferences_preserve_allowed_inputs_and_cannot_restore_unreadable_fields() {
+    let projects = Resource::<_, User>::new(super::Project::query)
+        .attributes([
+            Attribute::new("name"),
+            Attribute::new("budget").readable(false),
+            Attribute::new("status"),
+        ])
+        .table(|table| {
+            table.columns([
+                TextColumn::new("name").sortable(true).toggleable(true),
+                TextColumn::new("budget").toggleable(true),
+                TextColumn::new("summary").requires(["budget"]).state(
+                    |_, record: Record<String>| async move {
+                        assert!(!record.attributes.contains_key("budget"));
+                        assert!(!record.attributes.contains_key("status"));
+                        Ok(record.attributes["name"].clone())
+                    },
+                ),
+                TextColumn::new("details").requires(["status"]).state(
+                    |_, record: Record<String>| async move {
+                        assert!(record.attributes.contains_key("name"));
+                        Ok(record.attributes["status"].clone())
+                    },
+                ),
+            ])
+        });
+    let page = Page::new("settings").content([projects.get_table().key("table")]);
+    let app = table_app(Panel::new("admin").resources([projects]).pages([page]));
+    app.scope(super::seed).await.unwrap();
+    let user = member(1, 7);
+    let session = app
+        .post(common::PAGE)
+        .acting_as(&user)
+        .json(common::call(
+            "table",
+            "getRecords",
+            json!({
+                "columnManager":{"reordered":true,"columns":[
+                    {"name":"budget","visible":true},{"name":"name","visible":false}
+                ]}
+            }),
+            json!({}),
+        ))
+        .await;
+    session
+        .assert_ok()
+        .assert_dont_see("budget")
+        .assert_json_path("result.columnManager.reordered", false)
+        .assert_json_path("result.records.0.cells.0.props.state", "Oak")
+        .assert_json_path("result.records.0.cells.1.props.state", "open");
+    app.post(common::PAGE)
+        .acting_as(&user)
+        .with_cookies_from(&session)
+        .json(common::call(
+            "table",
+            "getRecords",
+            json!({"sort":"name"}),
+            json!({}),
+        ))
+        .await
+        .assert_ok()
+        .assert_dont_see("budget")
+        .assert_json_path("result.sorts", json!([{"name":"name","label":"Name"}]))
+        .assert_json_path("result.columns.0.name", "summary");
 }
 
 #[model(table = "projects")]

@@ -1,3 +1,4 @@
+mod column_manager;
 #[cfg(feature = "database")]
 mod selection;
 
@@ -48,6 +49,7 @@ use crate::schemas::{
     MethodMode, Node,
 };
 use crate::{Color, Context, Subject};
+use column_manager::ColumnManager;
 #[cfg(feature = "database")]
 pub(crate) use selection::TableRequest;
 #[cfg(feature = "database")]
@@ -256,6 +258,10 @@ struct EmptyStateSettings {
 pub struct Table<A = Context> {
     pub(crate) component: CustomComponent,
     is_embeddable: Prop<bool>,
+    column_manager: Option<Prop<bool>>,
+    reorderable_columns: Prop<bool>,
+    defer_column_manager: Prop<bool>,
+    persist_columns_in_session: Prop<bool>,
     pub(crate) columns: Vec<Column<A>>,
     pub(crate) defaults: RecordList<A>,
     #[cfg(feature = "database")]
@@ -292,6 +298,10 @@ impl<A> Table<A> {
         Self {
             component: CustomComponent::new("table", ()),
             is_embeddable: true.into(),
+            column_manager: None,
+            reorderable_columns: false.into(),
+            defer_column_manager: true.into(),
+            persist_columns_in_session: true.into(),
             columns: Vec::new(),
             defaults: RecordList::new(),
             #[cfg(feature = "database")]
@@ -378,6 +388,41 @@ impl<A> Table<A> {
                 .collect::<Vec<_>>()
                 .into();
         }
+        self
+    }
+
+    /// Shows or hides the column manager regardless of the columns' settings.
+    #[must_use]
+    pub fn column_manager(mut self, condition: impl Into<Prop<bool>>) -> Self {
+        self.column_manager = Some(condition.into());
+        self
+    }
+
+    /// Shows the column manager automatically for toggleable or reorderable columns.
+    #[must_use]
+    pub fn auto_column_manager(mut self) -> Self {
+        self.column_manager = None;
+        self
+    }
+
+    /// Allows users to reorder columns, including columns they can't hide.
+    #[must_use]
+    pub fn reorderable_columns(mut self, condition: impl Into<Prop<bool>>) -> Self {
+        self.reorderable_columns = condition.into();
+        self
+    }
+
+    /// Waits for confirmation before applying visibility and order changes.
+    #[must_use]
+    pub fn defer_column_manager(mut self, condition: impl Into<Prop<bool>>) -> Self {
+        self.defer_column_manager = condition.into();
+        self
+    }
+
+    /// Remembers the user's column choices for this table in the session.
+    #[must_use]
+    pub fn persist_columns_in_session(mut self, condition: impl Into<Prop<bool>>) -> Self {
+        self.persist_columns_in_session = condition.into();
         self
     }
 
@@ -883,6 +928,7 @@ impl<A> Table<A> {
         A: Send + Sync + 'static,
     {
         let caller = self.caller(context).await?;
+        arguments.rendering = !arguments.opening_url;
         let mut selection = self.select(context, &caller, &mut arguments).await?;
         let display = Display::new(self);
         if let Some(index) = arguments.selected(&selection.records.rows)? {
@@ -937,24 +983,27 @@ impl<A> Table<A> {
         let column = self
             .columns
             .iter()
-            .find(|column| column.cell.name.name == name)
+            .position(|column| column.cell.name.name == name)
             .or_abort(404)?;
-        let cell = &column.cell;
+        let cell = &self.columns[column].cell;
         let edit = cell.editable.as_ref().or_abort(404)?;
         request.get("key").and_then(Value::as_str).or_abort(404)?;
         let mut arguments: Arguments = serde_json::from_value(Value::Object(request))
             .map_err(|_| invalid_selection_input("arguments"))?;
         arguments.direction()?;
         arguments.edit = Some(ColumnEdit::Save);
+        // Both reads use the current layout. Only getRecords may apply new preferences.
+        arguments.rendering = true;
+        arguments.column_manager = None;
 
         let caller = self.caller(context).await?;
         let selection = self.select(context, &caller, &mut arguments).await?;
+        if !selection.manager.visible.contains(&column) {
+            return Err(laravel::abort(404));
+        }
         let index = arguments.selected(&selection.records.rows)?.or_abort(404)?;
         let row = selection.row(index).or_abort(404)?;
         let here = row.subject.context(context, "cell").await?;
-        if !selection.visible(cell) {
-            return Err(laravel::abort(404));
-        }
         let (here, _) = selection
             .editable_cell(&here, index, cell, edit)
             .await?
@@ -979,11 +1028,11 @@ impl<A> Table<A> {
             && let Some(row) = selection.row(index)
         {
             let display = Display::new(self);
-            let columns: Vec<_> = display
-                .cells
+            let columns: Vec<_> = selection
+                .manager
+                .visible
                 .iter()
-                .filter(|cell| selection.visible(cell))
-                .map(|cell| cell.name.name)
+                .map(|&index| display.cells[index].name.name)
                 .collect();
             let record = display
                 .render_record(context, &selection, index, Some(row))
@@ -1051,6 +1100,7 @@ impl<A> Table<A> {
             context.component_key.as_deref()
         ]);
         let scope = options.resolve_cursor(context, source).await?;
+        let manager = ColumnManager::resolve(context, self, &list, arguments).await?;
         let fetch = async |options| {
             let mut records = load(context.clone(), options).await?;
             if list.sizes.is_empty() != records.pagination.is_none() {
@@ -1078,6 +1128,7 @@ impl<A> Table<A> {
         Ok(Selection {
             records,
             list,
+            manager,
             inputs: BTreeMap::new(),
             models: None,
             #[cfg(feature = "database")]
@@ -1104,15 +1155,9 @@ impl<A> Table<A> {
         } else {
             self.named.as_deref()
         };
-        let plan = DisplayPlan::new(
-            context,
-            resource,
-            access,
-            self.layers(named),
-            &Display::new(self).cells,
-            arguments.key.is_some() && arguments.edit.is_none(),
-        )
-        .await?;
+        let cells = Display::new(self).cells;
+        let layers = self.layers(named);
+        let mut plan = DisplayPlan::new(context, resource.as_ref(), access, &layers, &cells)?;
         let defaults = arguments.filters.is_none();
         let paginate = |page, cursor: Option<&str>| -> laravel::Result<_> {
             let mut query = Paginate::new(
@@ -1143,10 +1188,21 @@ impl<A> Table<A> {
             Ok(query)
         };
 
-        let (mut page, mut query, mut models) =
-            paginate(arguments.page, arguments.cursor.as_deref())?
-                .read(Some(&plan))
-                .await?;
+        let read = paginate(arguments.page, arguments.cursor.as_deref())?;
+        let prepared = read.prepare(Some(&plan)).await?;
+        let manager = ColumnManager::resolve(context, self, &prepared.list, arguments).await?;
+        if arguments.rendering {
+            plan.project_columns(
+                resource.as_ref(),
+                access,
+                &layers,
+                &cells,
+                &manager.visible,
+                !self.selection.actions.is_empty() && self.selection.check.is_some(),
+            )
+            .await?;
+        }
+        let (mut page, mut query, mut models) = read.read_prepared(prepared, Some(&plan)).await?;
         if let Some(last) =
             arguments.last_page(page.items().is_empty(), page.total(), query.list.size)
         {
@@ -1158,6 +1214,7 @@ impl<A> Table<A> {
             page,
             query,
             models,
+            manager,
             inputs: plan.inputs,
         })
     }
@@ -1181,6 +1238,7 @@ impl<A> Table<A> {
             page,
             query,
             models,
+            manager,
             inputs,
         } = self
             .selected_records(context, source, arguments, access, resource, mode)
@@ -1193,8 +1251,7 @@ impl<A> Table<A> {
         } else {
             None
         };
-        let editing =
-            arguments.edit.is_some() || (arguments.key.is_none() && self.has_editable_columns());
+        let editing = arguments.edit.is_some() || manager.has_visible_editable_columns;
         let subjects = if (self.record_actions.is_empty() && !editing) || arguments.opening_url {
             None
         } else {
@@ -1229,6 +1286,7 @@ impl<A> Table<A> {
         Ok(Selection {
             records,
             list: query.list,
+            manager,
             inputs,
             models: subjects,
             controls,
@@ -1398,8 +1456,11 @@ enum ColumnEdit {
 #[serde(default, rename_all = "camelCase")]
 struct Arguments {
     #[cfg(feature = "database")]
-    #[serde(deserialize_with = "deserialize_tab")]
+    #[serde(deserialize_with = "explicit_value")]
     tab: Option<Value>,
+    #[serde(deserialize_with = "explicit_value")]
+    column_manager: Option<Value>,
+    column_state: Option<Value>,
     #[serde(deserialize_with = "applied_filters")]
     filters: Option<Map<String, Value>>,
     sort: Option<String>,
@@ -1415,6 +1476,9 @@ struct Arguments {
     opening_url: bool,
     #[serde(skip)]
     edit: Option<ColumnEdit>,
+    // Opening a URL or resolving a row or bulk action never applies display preferences.
+    #[serde(skip)]
+    rendering: bool,
 }
 
 impl Arguments {
@@ -1479,6 +1543,8 @@ impl Default for Arguments {
         Self {
             #[cfg(feature = "database")]
             tab: None,
+            column_manager: None,
+            column_state: None,
             filters: None,
             sort: None,
             direction: "asc".to_owned(),
@@ -1490,13 +1556,13 @@ impl Default for Arguments {
             changes: Changes::default(),
             opening_url: false,
             edit: None,
+            rendering: false,
         }
     }
 }
 
-// Explicit `null` isn't a tab key and must not fall back to the URL or default.
-#[cfg(feature = "database")]
-fn deserialize_tab<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Option<Value>, D::Error> {
+// Explicit `null` resets columns and is invalid for a tab. Neither falls back to defaults.
+fn explicit_value<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Option<Value>, D::Error> {
     Value::deserialize(input).map(Some)
 }
 
@@ -1505,12 +1571,14 @@ struct SelectedRecords<M: Model, A> {
     page: RecordPage<M::Key>,
     query: ListQuery<M, A>,
     models: Vec<M>,
+    manager: ColumnManager,
     inputs: BTreeMap<&'static str, Vec<AttributeName>>,
 }
 
 struct Selection<A> {
     records: Records,
     list: ResolvedList<A>,
+    manager: ColumnManager,
     inputs: BTreeMap<&'static str, Vec<AttributeName>>,
     // Only custom providers use the projected record itself as the subject.
     models: Option<Vec<Option<Row>>>,
@@ -1524,16 +1592,6 @@ impl<A> Selection<A> {
             Some(models) => models[index].clone(),
             None => Some(Row::custom(self.records.rows[index].clone())),
         }
-    }
-
-    fn visible(&self, cell: &Cell) -> bool {
-        !self.list.hidden_columns.contains(cell.name.name)
-            && (!cell.bound()
-                || self
-                    .list
-                    .fields
-                    .as_ref()
-                    .is_none_or(|fields| fields.contains(cell.name.name)))
     }
 
     async fn render_cell(
@@ -1603,17 +1661,11 @@ impl<'a> Display<'a> {
         &self,
         context: &Context,
         selection: &Selection<A>,
-    ) -> laravel::Result<(Vec<Value>, Vec<Value>)> {
+    ) -> laravel::Result<Vec<Value>> {
         if self.cells.is_empty() {
             return Err(laravel::Error::msg("a table needs columns"));
         }
-        let mut columns = Vec::new();
-        let mut needs_row = !self.actions.is_empty();
-        for cell in self.cells.iter().filter(|cell| selection.visible(cell)) {
-            let name = cell.name.name;
-            columns.push(json!({"name": name, "label": cell.label(context).await?, "sortable": selection.list.sortable.contains(name)}));
-            needs_row |= cell.editable.is_some();
-        }
+        let needs_row = !self.actions.is_empty() || selection.manager.has_visible_editable_columns;
         let mut rows = Vec::with_capacity(selection.records.rows.len());
         for index in 0..selection.records.rows.len() {
             let row = if needs_row {
@@ -1623,7 +1675,7 @@ impl<'a> Display<'a> {
             };
             rows.push(self.render_record(context, selection, index, row).await?);
         }
-        Ok((columns, rows))
+        Ok(rows)
     }
 
     async fn render_record<A>(
@@ -1634,9 +1686,10 @@ impl<'a> Display<'a> {
         row: Option<Row>,
     ) -> laravel::Result<Value> {
         let record = &selection.records.rows[index];
-        let mut cells = Vec::with_capacity(self.cells.len());
+        let mut cells = Vec::with_capacity(selection.manager.visible.len());
         let mut bound = None;
-        for cell in self.cells.iter().filter(|cell| selection.visible(cell)) {
+        for &column in &selection.manager.visible {
+            let cell = self.cells[column];
             let Some(edit) = &cell.editable else {
                 cells.push(selection.render_cell(context, index, cell).await?);
                 continue;
@@ -1688,10 +1741,11 @@ impl<'a> Display<'a> {
         arguments: Arguments,
         selection: Selection<A>,
     ) -> laravel::Result<Value> {
-        let (columns, rows) = self.render_rows(context, &selection).await?;
+        let rows = self.render_rows(context, &selection).await?;
         let Selection {
             records,
             mut list,
+            manager,
             #[cfg(feature = "database")]
                 controls: selection_controls,
             ..
@@ -1738,7 +1792,7 @@ impl<'a> Display<'a> {
             .render_all(&tree.roots, &filters, filters.state())
             .await?;
         let mut result = json!({
-            "columns": columns, "records": rows, "filters": controls,
+            "columns": manager.columns, "records": rows, "filters": controls,
             "appliedFilters": list.applied,
             "sort": arguments.sort, "direction": arguments.direction,
             "paginationPageOptions": list.sizes.as_ref(),
@@ -1762,7 +1816,7 @@ impl<'a> Display<'a> {
         if let Some(cursor) = arguments.cursor {
             result["cursor"] = Value::String(cursor);
         }
-        self.append_sorts(&mut result, &list);
+        self.append_sorts(&mut result, &list, &manager);
         if !list.forms.is_empty() {
             result["filterForms"] = Value::Object(list.forms);
         }
@@ -1772,10 +1826,16 @@ impl<'a> Display<'a> {
         if !indicators.is_empty() {
             result["filterIndicators"] = Value::Array(indicators);
         }
+        if arguments.column_manager.is_some() {
+            manager.persist(context)?;
+        }
+        if let Some(props) = manager.props {
+            result["columnManager"] = props;
+        }
         Ok(result)
     }
 
-    fn append_sorts<A>(&self, result: &mut Value, list: &ResolvedList<A>) {
+    fn append_sorts<A>(&self, result: &mut Value, list: &ResolvedList<A>, manager: &ColumnManager) {
         let sorts: Vec<_> = list
             .custom_sorts
             .iter()
@@ -1784,6 +1844,7 @@ impl<'a> Display<'a> {
                     && !self.cells.iter().any(|cell| cell.name.name == *name)
             })
             .map(|(name, _)| json!({"name": name, "label": default_label(name)}))
+            .chain(manager.hidden_sort.clone())
             .collect();
         if !sorts.is_empty() {
             result["sorts"] = Value::Array(sorts);

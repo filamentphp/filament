@@ -190,7 +190,12 @@ func enumPresentationConformancePage() *filament.Page {
 
 	return filament.NewPage("enum-presentation").Content(filament.NewSchema(
 		tables.NewTable().Key("orders").
-			Columns(tables.NewTextColumn("status").Badge(true), tables.NewTextColumn("history")).
+			Columns(
+				tables.NewTextColumn("status").Badge(true).Toggleable(true).Sortable(true),
+				tables.NewTextColumn("history"),
+				tables.NewTextColumn("reference").State("A42").Toggleable(true).ToggledHiddenByDefault(true),
+			).
+			ReorderableColumns(true).
 			Filters([]filament.ListFilter{filters.NewSelectFilter("status").Options(forms.SelectOptions(statuses...))}).
 			Records(func(_ *filament.Context, options filament.ListOptions) ([]filament.Record, error) {
 				var records []filament.Record

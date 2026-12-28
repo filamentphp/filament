@@ -24,6 +24,88 @@ import (
 	"go.laravel.com/schema"
 )
 
+func TestTableRemembersAppliedColumnsForTheCurrentUserAndTableAndRechecksTheirSettings(t *testing.T) {
+	table := func(key string) *tables.Table {
+		return tables.NewTable().Key(key).Columns(
+			tables.NewTextColumn("name").ToggledHiddenByDefault(true),
+			tables.NewTextColumn("status").Toggleable(func(ctx *filament.Context) (bool, error) {
+				return ctx.Request().Header.Get("X-Fixed") == "", nil
+			}),
+			tables.NewTextColumn("team").Toggleable(true).ToggledHiddenByDefault(true).Toggleable(true),
+		).ColumnManager(false).AutoColumnManager().
+			ReorderableColumns(func(*filament.Context) (bool, error) { return key == "first", nil }).
+			DeferColumnManager(false).
+			PersistColumnsInSession(func(ctx *filament.Context) (bool, error) {
+				return ctx.Request().Header.Get("X-Temporary") == "", nil
+			}).
+			Records(func(*filament.Context, filament.ListOptions) ([]filament.Record, error) {
+				return []filament.Record{{Key: 1, Attributes: map[string]any{"name": "Oak", "status": "Open", "team": "Design"}}}, nil
+			})
+	}
+	client := newClient(t, filament.NewPanel("admin").Pages(
+		filament.NewPage("edit").Content(filament.NewSchema(table("first"), table("second"))),
+		filament.NewPage("other").Content(filament.NewSchema(table("first"))),
+	))
+	first := client.ActingAs(&panelUser{ID: 1})
+	state := map[string]any{"reordered": true, "columns": []map[string]any{{"name": "team", "visible": true}, {"name": "status", "visible": false}}}
+	read := func(arguments map[string]any) map[string]any { return call("first", "getRecords", arguments, nil) }
+	first.PostJSON(editPage, read(map[string]any{"columnManager": state})).AssertOK().
+		AssertJSONPath("result.columnManager.deferred", false).AssertJSONPath("result.columnManager.persists", true).
+		AssertJSONCount("result.columns", 2).AssertJSONPath("result.columns.0.name", "team")
+	first.Get(editPage+"?project=1").AssertOK().AssertPropCount("page.schema.0.props.columns", 2).
+		AssertProp("page.schema.0.props.columns.0.name", "team").AssertPropCount("page.schema.1.props.columns", 3)
+	first.WithHeader("X-Fixed", "1").Get(editPage).AssertOK().AssertProp("page.schema.0.props.columns.1.name", "status")
+	first.Get("/admin/other").AssertOK().AssertPropCount("page.schema.0.props.columns", 3)
+	client.ActingAs(&panelUser{ID: 2}).Get(editPage).AssertOK().AssertPropCount("page.schema.0.props.columns", 3)
+
+	temporary := first.WithHeader("X-Temporary", "1")
+	temporary.Get(editPage).AssertOK().AssertPropCount("page.schema.0.props.columns", 3).AssertProp("page.schema.0.props.columnManager.persists", false)
+	temporary.PostJSON(editPage, read(map[string]any{"columnState": state})).AssertOK().AssertJSONCount("result.columns", 2)
+	temporary.PostJSON(editPage, read(map[string]any{"columnState": state, "columnManager": nil})).AssertOK().AssertJSONCount("result.columns", 3)
+	first.PostJSON(editPage, read(map[string]any{"columnManager": map[string]any{"columns": []any{}}})).AssertUnprocessable().AssertInvalid("arguments.columnManager")
+	first.PostJSON(editPage, read(map[string]any{"columnState": false})).AssertOK().AssertJSONCount("result.columns", 2)
+	first.PostJSON(editPage, read(map[string]any{"columnManager": nil})).AssertOK()
+	first.Get(editPage).AssertOK().AssertPropCount("page.schema.0.props.columns", 3).AssertProp("page.schema.0.props.columns.0.name", "name")
+}
+
+func TestTableRemembersFixedColumnPositionsWithoutOverridingNewVisibilityDefaults(t *testing.T) {
+	table := tables.NewTable().ReorderableColumns(true).Columns(
+		tables.NewTextColumn("name"),
+		tables.NewTextColumn("status").Toggleable(func(ctx *filament.Context) (bool, error) {
+			return ctx.Request().Header.Get("X-Fixed") == "", nil
+		}).ToggledHiddenByDefault(true),
+	).Records(func(*filament.Context, filament.ListOptions) ([]filament.Record, error) { return nil, nil })
+	client := newClient(t, filament.NewPanel("admin").Pages(filament.NewPage("edit").Content(filament.NewSchema(table)))).ActingAs(&panelUser{ID: 1})
+	state := map[string]any{"reordered": true, "columns": []map[string]any{{"name": "status", "visible": nil}, {"name": "name", "visible": nil}}}
+	apply := call("table", "getRecords", map[string]any{"columnManager": state}, nil)
+	client.WithHeader("X-Fixed", "1").PostJSON(editPage, apply).AssertOK().AssertJSONPath("result.columns.0.name", "status")
+	client.Get(editPage).AssertOK().AssertPropCount("page.schema.0.props.columns", 1).
+		AssertProp("page.schema.0.props.columnManager.columns.0.name", "status").AssertProp("page.schema.0.props.columnManager.columns.0.visible", false)
+	client.PostJSON(editPage, apply).AssertOK().AssertJSONCount("result.columns", 1).
+		AssertJSONPath("result.columnManager.columns.0.name", "status").AssertJSONPath("result.columnManager.columns.0.visible", false)
+}
+
+func TestTableRemembersAppliedColumnsByTenantEvenWhenASlugIsReused(t *testing.T) {
+	table := tables.NewTable().Columns(tables.NewTextColumn("name"), tables.NewTextColumn("status").Toggleable(true)).
+		Records(func(*filament.Context, filament.ListOptions) ([]filament.Record, error) { return nil, nil })
+	panel := filament.NewPanel("app").CanAccessPanel[tenantMember](true).Tenant[organization]().TenantSlugAttribute("slug").
+		Pages(filament.NewPage("projects").Content(filament.NewSchema(table)))
+	client := newClient(t, panel).ActingAs(&tenantMember{ID: 7, Memberships: []int64{1, 2}})
+	seedTenants(t, client)
+	const path = "/app/north/projects"
+	methods := client.Get(path).AssertOK().Prop[string]("page.methodsUrl")
+	client.PostJSON(methods, call("table", "getRecords", map[string]any{"columnManager": map[string]any{
+		"reordered": false, "columns": []map[string]any{{"name": "status", "visible": false}},
+	}}, nil)).AssertOK()
+	client.Get(path).AssertOK().AssertPropCount("page.schema.0.props.columns", 1)
+	for index, slug := range []string{"other", "north"} {
+		if _, err := db.Table("organizations").WhereEq("id", index+1).Update(client.Context(), db.Values{"slug": slug}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	client.Get(path).AssertOK().AssertPropCount("page.schema.0.props.columns", 2)
+}
+
 func TestTableQueriesFilterSortAndPageEligibleModelsWithoutChangingTheBuilder(t *testing.T) {
 	var cases []struct {
 		Mode           filament.PaginationMode

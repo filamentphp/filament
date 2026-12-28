@@ -269,6 +269,77 @@ Table::make()
 
 <DynamicSetting language="php" methods="emptyStateHeading()" expressions="none" />
 
+## Allowing users to manage columns
+
+### Toggling column visibility
+
+Use `toggleable()` to let users show or hide a column from the **Columns** menu. Columns with a blank label don't appear in the menu:
+
+```php
+use Filament\Tables\Columns\TextColumn;
+
+TextColumn::make('status')
+    ->toggleable();
+```
+
+Hiding a column doesn't restrict access to its data. If users hide the column they're sorting by, they can still change or clear that sort.
+
+#### Making toggleable columns hidden by default
+
+Pass `isToggledHiddenByDefault: true` to hide the column by default. You may also call `toggledHiddenByDefault()` after `toggleable()`:
+
+```php
+use Filament\Tables\Columns\TextColumn;
+
+TextColumn::make('created_at')
+    ->toggleable(isToggledHiddenByDefault: true);
+```
+
+<DynamicSetting language="php" methods="toggleable() toggledHiddenByDefault()" expressions="server" />
+
+### Reordering columns
+
+Use `reorderableColumns()` to let users drag columns or move them with the up and down buttons. Each column needs a label, including columns users can't hide:
+
+```php
+use Filament\Tables\Table;
+
+Table::make()
+    ->reorderableColumns();
+```
+
+<DynamicSetting language="php" methods="reorderableColumns()" expressions="none" />
+
+### Live column manager
+
+By default, users confirm their changes with **Apply columns**. Use `deferColumnManager(false)` to apply each change immediately:
+
+```php
+use Filament\Tables\Table;
+
+Table::make()
+    ->reorderableColumns()
+    ->deferColumnManager(false);
+```
+
+**Reset** always restores the default visibility and order immediately. Use `columnManager(false)` to hide the menu or `columnManager(null)` to let Filament show it automatically for toggleable or reorderable columns.
+
+<DynamicSetting language="php" methods="deferColumnManager() columnManager()" expressions="none" />
+
+### Disabling column persistence in the user's session
+
+Filament remembers each user's applied changes for that table in their session. To keep changes only for the current visit, use `persistColumnsInSession(false)`:
+
+```php
+use Filament\Tables\Table;
+
+Table::make()
+    ->reorderableColumns()
+    ->persistColumnsInSession(false);
+```
+
+<DynamicSetting language="php" methods="persistColumnsInSession()" expressions="none" />
+
 ## Customizing the empty state
 
 Use `emptyState()` to customize the [empty state](../schemas/empty-states) shown when the table has no records. The callback receives the table's default `EmptyState`, including the heading set by `emptyStateHeading()`:

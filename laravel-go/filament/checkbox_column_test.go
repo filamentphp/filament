@@ -144,6 +144,64 @@ func TestCheckboxColumnsCheckTheFreshResourceAndAttributeBeforeSavingAndRefreshO
 	}
 }
 
+func TestCheckboxColumnsRespectAppliedVisibilityAndOrderWhenEditing(t *testing.T) {
+	for _, test := range []struct {
+		name    string
+		persist bool
+	}{
+		{"session", true},
+		{"columnState", false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			table := tables.NewTable().Query[project](model.Query[project]()).ReorderableColumns(true).PersistColumnsInSession(test.persist).Columns(
+				// A visible calculation can read the binding even when its checkbox is hidden.
+				tables.NewTextColumn("summary").Requires("name").State(func(_ *filament.Context, record filament.Record) (any, error) {
+					if record.Attributes["active"] == true {
+						return "Active", nil
+					}
+
+					return record.Attributes["name"], nil
+				}),
+				tables.NewTextColumn("status").Toggleable(true).Requires(func(*filament.Context) ([]string, error) {
+					t.Error("a hidden column resolved its inputs")
+
+					return nil, nil
+				}),
+				tables.NewCheckboxColumn("active").Toggleable(true),
+			)
+			client := newPage(t, table).ActingAs(&panelUser{ID: 1})
+			if err := db.Table("projects").Insert(client.Context(), inactiveProject(7, "Travel")); err != nil {
+				t.Fatal(err)
+			}
+			preferences := func(visible bool) map[string]any {
+				return map[string]any{"reordered": true, "columns": []map[string]any{{"name": "active", "visible": visible}, {"name": "status", "visible": false}}}
+			}
+			hidden, shown := preferences(false), preferences(true)
+			save := func(columnState, mutation map[string]any) map[string]any {
+				if test.persist {
+					columnState = mutation // The session takes precedence over browser state.
+				}
+
+				return call("table", "updateTableColumnState", map[string]any{
+					"key": "7", "column": "active", "input": true, "columnState": columnState, "columnManager": mutation,
+				}, nil)
+			}
+			client.PostJSON(methodsURL, call("table", "getRecords", map[string]any{"columnManager": hidden}, nil)).AssertOK().
+				AssertJSONCount("result.columns", 1).AssertJSONCount("result.records.0.cells", 1)
+			client.PostJSON(methodsURL, save(hidden, shown)).AssertNotFound()
+			client.AssertDatabaseHas("projects", db.Values{"id": 7, "active": false})
+
+			client.PostJSON(methodsURL, call("table", "getRecords", map[string]any{"columnManager": shown}, nil)).AssertOK().
+				AssertJSONPath("result.columns.0.name", "active").AssertJSONPath("result.records.0.cells.0.props.state", false).
+				AssertJSONPath("result.columns.1.name", "summary").AssertJSONPath("result.records.0.cells.1.props.state", "Travel")
+			client.PostJSON(methodsURL, save(shown, hidden)).AssertOK().AssertJSONPath("result.columns", []string{"active", "summary"}).
+				AssertJSONCount("result.record.cells", 2).AssertJSONPath("result.record.cells.0.props.state", true).
+				AssertJSONPath("result.record.cells.1.props.state", "Active")
+			client.AssertDatabaseHas("projects", db.Values{"id": 7, "active": true})
+		})
+	}
+}
+
 func TestCheckboxColumnsWithComputedStateCheckAttributeVisibilityWithAndWithoutARecord(t *testing.T) {
 	for _, test := range []struct {
 		name          string

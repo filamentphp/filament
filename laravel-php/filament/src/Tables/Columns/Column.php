@@ -14,8 +14,10 @@ use Filament\Resources\Record;
 use Filament\Schemas\Concerns\HasName;
 use Filament\Subject\HasRequiredAttributes;
 use Filament\Tables\Table;
+use Illuminate\Support\Reflector;
 use Illuminate\Support\Str;
 use LogicException;
+use ReflectionFunction;
 use UnitEnum;
 
 abstract class Column
@@ -25,6 +27,12 @@ abstract class Column
     use HasRequiredAttributes;
 
     protected Attribute $attribute;
+
+    /** @var bool | Expression<bool> | Closure */
+    protected bool | Expression | Closure $isToggleable = false;
+
+    /** @var bool | Expression<bool> | Closure */
+    protected bool | Expression | Closure $isToggledHiddenByDefault = false;
 
     protected bool $hasSortable = false;
 
@@ -77,6 +85,7 @@ abstract class Column
     {
         $this->aggregate = ($relationship === null || $column === null) ? null : [$operation, $relationship, $column];
         $this->hasState = false;
+        $this->state = null;
 
         return $this;
     }
@@ -157,6 +166,69 @@ abstract class Column
     public function getLabel(Context $context): string
     {
         return $context->evaluate($this->label, parameters: ['column' => $this]) ?? static::generateDefaultLabel(Str::beforeLast($this->getName(), '.'));
+    }
+
+    /**
+     * @param bool | Expression<bool> | Closure $condition
+     * @param bool | Expression<bool> | Closure $isToggledHiddenByDefault
+     */
+    public function toggleable(bool | Expression | Closure $condition = true, bool | Expression | Closure $isToggledHiddenByDefault = false): static
+    {
+        $this->isToggleable = $condition;
+
+        return $this->toggledHiddenByDefault($isToggledHiddenByDefault);
+    }
+
+    /** @param bool | Expression<bool> | Closure $condition */
+    public function toggledHiddenByDefault(bool | Expression | Closure $condition = true): static
+    {
+        $this->isToggledHiddenByDefault = $condition;
+
+        return $this;
+    }
+
+    public function isToggleable(Context $context, Table $table): bool
+    {
+        return $context->evaluateBoolean($this->isToggleable, $table, parameters: ['column' => $this, 'table' => $table]);
+    }
+
+    public function isToggledHiddenByDefault(Context $context, Table $table): bool
+    {
+        return $context->evaluateBoolean($this->isToggledHiddenByDefault, $table, parameters: ['column' => $this, 'table' => $table]);
+    }
+
+    /** @internal */
+    public function needsBoundAttributes(): bool
+    {
+        return $this->usesRecord($this->state, hasState: false) || $this->usesRecord($this->formatStateUsing);
+    }
+
+    protected function usesRecord(mixed $setting, bool $hasState = true): bool
+    {
+        if (! $setting instanceof Closure) {
+            return false;
+        }
+
+        foreach (new ReflectionFunction($setting)->getParameters() as $parameter) {
+            $name = $parameter->getName();
+
+            if ($name === 'record') {
+                return true;
+            }
+
+            if (($name === 'column') || ($hasState && ($name === 'state'))) {
+                continue;
+            }
+
+            $class = Reflector::getParameterClassName($parameter);
+
+            // A custom `Record` binding may implement an injected interface.
+            if (($class !== null) && (is_a($class, Record::class, true) || (app()->bound(Record::class) && interface_exists($class)))) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /** @param bool | list<string> | Closure $condition */

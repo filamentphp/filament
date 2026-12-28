@@ -361,6 +361,7 @@ pub(crate) struct DisplayPlan<'a, M: Model> {
     context: &'a Context,
     pub(super) declared: BTreeSet<&'static str>,
     pub(crate) visible: BTreeSet<&'static str>,
+    pub(super) projected: Option<BTreeSet<&'static str>>,
     pub(crate) inputs: BTreeMap<&'static str, Vec<AttributeName>>,
     pub(super) private: Vec<SelectedField<M>>,
     relationships: Relationships<M>,
@@ -371,19 +372,18 @@ pub(crate) struct DisplayPlan<'a, M: Model> {
 }
 
 impl<'a, M: Model + Serialize> DisplayPlan<'a, M> {
-    pub(crate) async fn new<A>(
+    pub(crate) fn new<A>(
         context: &'a Context,
-        registered: Option<DisplaySource<'_, M, A>>,
+        registered: Option<&DisplaySource<'_, M, A>>,
         access: &A,
-        layers: ListLayers<'_, A>,
+        layers: &ListLayers<'_, A>,
         cells: &[&'a Cell],
-        opening: bool,
     ) -> laravel::Result<Self> {
-        let resource = registered.as_ref().map(|source| source.resource);
         let mut plan = Self {
             context,
             declared: BTreeSet::new(),
             visible: BTreeSet::new(),
+            projected: None,
             inputs: BTreeMap::new(),
             private: Vec::new(),
             relationships: Relationships(BTreeMap::new()),
@@ -392,30 +392,26 @@ impl<'a, M: Model + Serialize> DisplayPlan<'a, M> {
             aggregates: Vec::new(),
         };
         let mut requested = BTreeMap::new();
-        let mut aggregates = BTreeMap::new();
         for cell in cells {
             cell.name.resolve::<M>()?;
             if cell.bound() && layers.allows(cell.name.name, false) {
                 requested.insert(cell.name.name, cell.name);
-                plan.visible.insert(cell.name.name);
-            }
-            if !opening && cell.related() && layers.allows(cell.name.name, true) {
-                requested.insert(cell.name.name, cell.name);
-                if let Some(aggregate) = &cell.aggregate {
-                    aggregates.insert(cell.name.name, aggregate);
-                }
-            }
-            if !opening && let Some(requirements) = &cell.requirements {
-                let names = requirements.resolve(context).await?;
-                for field in &names {
-                    field.resolve::<M>()?;
-                    if layers.allows(field.name, true) {
-                        requested.insert(field.name, *field);
-                    }
-                }
-                plan.inputs.insert(cell.name.name, names);
             }
         }
+        for field in plan.readable(registered, access, requested, &BTreeMap::new())? {
+            plan.visible.insert(field.name);
+        }
+        Ok(plan)
+    }
+
+    fn readable<A>(
+        &mut self,
+        registered: Option<&DisplaySource<'_, M, A>>,
+        access: &A,
+        mut requested: BTreeMap<&'static str, AttributeName>,
+        aggregates: &BTreeMap<&'static str, &'a Aggregate>,
+    ) -> laravel::Result<Vec<AttributeName>> {
+        let resource = registered.map(|source| source.resource);
         // The mounted table may have been built from another resource with the same slug.
         if let Some(only) = registered.and_then(|source| source.only) {
             requested.retain(|name, _| only.iter().any(|field| field.name == *name));
@@ -428,13 +424,13 @@ impl<'a, M: Model + Serialize> DisplayPlan<'a, M> {
             resource.and_then(|resource| resource.attributes.as_ref())
         {
             let mut readable = Vec::new();
-            plan.declared =
+            self.declared =
                 Attributes::readable::<M>(Some(attributes), access, Some(&names), |attribute| {
                     let field = attribute.field;
                     if let Some(case) = &attribute.case
                         && field.name.contains('.')
                     {
-                        plan.cases.insert(field.name, Arc::clone(case));
+                        self.cases.insert(field.name, Arc::clone(case));
                     }
                     readable.push(field);
                     Ok(())
@@ -443,22 +439,67 @@ impl<'a, M: Model + Serialize> DisplayPlan<'a, M> {
         } else {
             names
         };
-        if let Some(resource) = resource
+        Ok(names)
+    }
+
+    // Filter and sort validation uses all authorized bindings. Resolve extra inputs only
+    // after the manager has selected the columns that will actually render.
+    pub(crate) async fn project_columns<A>(
+        &mut self,
+        registered: Option<&DisplaySource<'_, M, A>>,
+        access: &A,
+        layers: &ListLayers<'_, A>,
+        cells: &[&'a Cell],
+        visible: &[usize],
+        checks_selection: bool,
+    ) -> laravel::Result<()> {
+        let mut needed = BTreeSet::new();
+        let mut requested = BTreeMap::new();
+        let mut needs_bound = checks_selection;
+        for &index in visible {
+            let cell = cells[index];
+            needs_bound |= cell.needs_bound_attributes();
+            needed.insert(cell.name.name);
+            if cell.related() && layers.allows(cell.name.name, true) {
+                requested.insert(cell.name.name, cell.name);
+            }
+            if let Some(requirements) = &cell.requirements {
+                let names = requirements.resolve(self.context).await?;
+                for field in &names {
+                    field.resolve::<M>()?;
+                    if !self.visible.contains(field.name) && layers.allows(field.name, true) {
+                        requested.insert(field.name, *field);
+                    }
+                }
+                self.inputs.insert(cell.name.name, names);
+            }
+        }
+        if !needs_bound {
+            self.projected = Some(needed);
+        }
+        if requested.is_empty() {
+            return Ok(());
+        }
+        let aggregates = cells
+            .iter()
+            .filter_map(|cell| Some((cell.name.name, cell.aggregate.as_ref()?)))
+            .collect();
+        let names = self.readable(registered, access, requested, &aggregates)?;
+        if let Some(source) = registered
             && names
                 .iter()
                 .any(|field| field.name.contains('.') || aggregates.contains_key(field.name))
         {
-            plan.relationships = resource.allowed_relationships(access);
+            self.relationships = source.resource.allowed_relationships(access);
         }
-        let mut allowed = BTreeSet::new();
         for field in names {
             if let Some(aggregate) = aggregates.get(field.name) {
-                if !plan.relationships.0.contains_key(aggregate.relationship) {
+                if !self.relationships.0.contains_key(aggregate.relationship) {
                     continue;
                 }
-                plan.aggregates.push((field.name, aggregate));
+                self.aggregates.push((field.name, aggregate));
             } else if let Some((relationship, column)) = field.name.split_once('.') {
-                if !plan
+                if !self
                     .relationships
                     .0
                     .get(relationship)
@@ -466,14 +507,12 @@ impl<'a, M: Model + Serialize> DisplayPlan<'a, M> {
                 {
                     continue;
                 }
-                plan.paths.push((field.name, relationship, column));
-            } else if !plan.visible.contains(field.name) {
-                plan.private.push(SelectedField::new(field)?);
+                self.paths.push((field.name, relationship, column));
+            } else {
+                self.private.push(SelectedField::new(field)?);
             }
-            allowed.insert(field.name);
         }
-        plan.visible.retain(|name| allowed.contains(name));
-        Ok(plan)
+        Ok(())
     }
 
     /// Keeps the `visible` fields and loads the related values that `load` accepts. Each path
@@ -496,6 +535,7 @@ impl<'a, M: Model + Serialize> DisplayPlan<'a, M> {
             context,
             declared: BTreeSet::new(),
             visible,
+            projected: None,
             inputs: BTreeMap::new(),
             private: Vec::new(),
             relationships,

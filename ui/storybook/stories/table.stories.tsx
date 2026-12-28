@@ -286,7 +286,34 @@ const orderStatuses = [
     },
 ]
 
-function orders(status?: FormValue): TableProps {
+interface OrderSelection extends Selection {
+    columnManager?: {
+        columns: { name: string; visible: boolean | null }[]
+        reordered: boolean
+    } | null
+    columnState?: OrderSelection['columnManager']
+}
+
+function orders(selection?: OrderSelection): TableProps {
+    const status = selection?.filters?.status
+    const choices =
+        selection?.columnManager === undefined
+            ? selection?.columnState
+            : selection.columnManager
+    const labels = ['Order', 'Status', 'History']
+    const columns = (
+        choices?.columns ??
+        labels.map((label) => ({
+            name: label.toLowerCase(),
+            visible: label !== 'History',
+        }))
+    ).map(({ name, visible }) => ({
+        name,
+        visible: visible ?? name !== 'history',
+        label: labels.find((label) => label.toLowerCase() === name)!,
+        toggleable: name !== 'order',
+    }))
+    const shown = columns.filter((column) => column.visible)
     const records = orderStatuses
         .map(({ value, label, color, icon }, index) => ({
             key: value,
@@ -314,12 +341,22 @@ function orders(status?: FormValue): TableProps {
 
     return {
         ...firstPage,
-        columns: ['Order', 'Status', 'History'].map((label) => ({
-            name: label.toLowerCase(),
+        columnManager: {
+            columns,
+            reordered: choices?.reordered ?? false,
+            reorderable: true,
+            deferred: true,
+            persists: false,
+        },
+        columns: shown.map(({ name, label }) => ({
+            name,
             label,
             sortable: false,
         })),
-        records,
+        records: records.map(({ key, cells }) => ({
+            key,
+            cells: shown.map(({ label }) => cells[labels.indexOf(label)]),
+        })),
         filters: [
             select('status', 'Status', {
                 options: orderStatuses,
@@ -335,7 +372,7 @@ function orders(status?: FormValue): TableProps {
 export const OrderStatuses: Story = {
     parameters: {
         server: (({ arguments: selection }) => ({
-            result: orders((selection as unknown as Selection).filters.status),
+            result: orders(selection as unknown as OrderSelection),
         })) satisfies Server,
     },
     render: () => {

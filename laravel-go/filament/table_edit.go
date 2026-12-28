@@ -120,20 +120,17 @@ func (t *Table) updateTableColumnState(ctx *Context, input map[string]any) (any,
 	if err != nil {
 		return nil, err
 	}
+	// Only getRecords can apply or reset preferences. Edits use the session or columnState.
+	arguments.ColumnManager = nil
 	// Computed and related values need the same display inputs for authorization as for rendering.
 	selected, err := t.selectedRecords(ctx, arguments, refreshRecord)
 	if err != nil {
 		return nil, err
 	}
 	index := slices.Index(selected.identities, key)
-	if index < 0 {
-		return nil, auth.DenyAsNotFound()
-	}
-	shown, err := selected.columnVisible(ctx, column)
-	if err != nil {
-		return nil, err
-	}
-	if !shown {
+	if index < 0 || !slices.ContainsFunc(selected.selection.columns.visible, func(candidate Column) bool {
+		return candidate.columnBase().name == name
+	}) {
 		return nil, auth.DenyAsNotFound()
 	}
 	here, err := selected.actionContext(ctx, index)
@@ -192,10 +189,7 @@ func (t *Table) refreshEditedRecord(ctx *Context, arguments tableArguments, key 
 	if err != nil || here == nil {
 		return map[string]any{"record": nil}, err
 	}
-	visible, err := t.visibleColumns(ctx, selected)
-	if err != nil {
-		return nil, err
-	}
+	visible := selected.visibleColumns()
 	record, err := t.renderRecord(ctx, here, selected, index, visible)
 	if err != nil {
 		return nil, err

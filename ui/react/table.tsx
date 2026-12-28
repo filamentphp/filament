@@ -39,6 +39,7 @@ import { Badge } from './badge'
 import { Button } from './button'
 import { callMethod, MethodsUrlContext } from './call-method'
 import { CheckboxMark } from './checkbox'
+import { ColumnManager, columnState, type ColumnState } from './column-manager'
 import { useComponentColor } from './colors'
 import { useComponentMethod } from './component-methods'
 import { CellContext, useEditableRow } from './editable-column'
@@ -123,6 +124,7 @@ type Selection = Pick<TableProps, 'cursor' | 'sort' | 'direction'> & {
     perPage?: number
     tab?: string
     selection?: string
+    columnState?: ColumnState
     /** Omitted filters ask the server for the table's defaults. */
     filters?: Filters
 }
@@ -1017,6 +1019,7 @@ export function Table({
         if (
             selection &&
             (selection.selection ||
+                selection.columnState ||
                 Object.keys(selection.filters ?? emptyFilters).length ||
                 Object.keys(initial.appliedFilters ?? {}).length ||
                 selection.page !==
@@ -1046,6 +1049,7 @@ export function Table({
         cursor,
         perPage,
         tab: table.activeTab,
+        columnState: columnState(table.columnManager),
     }
     const selection = {
         ...displayed,
@@ -1319,8 +1323,9 @@ export function Table({
         next: Selection,
         key?: string,
         reloading = false,
-        mutation?: SelectionChange,
+        change?: SelectionChange | { columnManager: ColumnState | null },
     ) {
+        const mutation = change && !('columnManager' in change) ? change : undefined
         if (
             key === undefined &&
             refreshHolds.current &&
@@ -1345,7 +1350,7 @@ export function Table({
         automaticRead.current = reloading
         // A failed tab or filter change must leave the last accepted selection intact.
         selectionMutation.current =
-            key === undefined && !reloading && !!(mutation || token)
+            key === undefined && !reloading && !!(change || token)
         refreshing.current = reloading && !form
         const { signal } = controller
         const finishSlotRead =
@@ -1377,7 +1382,7 @@ export function Table({
                 try {
                     return await read(
                         'getRecords',
-                        { ...next, ...mutation },
+                        { ...next, ...change },
                         readSignal,
                     )
                 } catch (error) {
@@ -1445,6 +1450,7 @@ export function Table({
                     tab: page.activeTab,
                     filters: applied,
                     selection: page.recordSelection?.token,
+                    columnState: columnState(page.columnManager),
                 }
                 if (token && !page.recordSelection)
                     setAnnouncement((previous) => ({
@@ -1511,6 +1517,7 @@ export function Table({
                     throw new Error()
                 window.location.assign(result)
             }
+            return true
         } catch (error) {
             if (signal.aborted) return
             if (
@@ -1787,7 +1794,11 @@ export function Table({
     ))
 
     const retryRead =
-        retry ?? (stale && (() => requestRecords(stale, undefined, true)))
+        retry ??
+        (stale &&
+            (async () => {
+                await requestRecords(stale, undefined, true)
+            }))
     const hasFilters = table.filters.length > 0 || !!table.filterForms
     const hasSorts = !!table.sorts?.length
     const slots = visibleActions(toolbar).filter(isVisible)
@@ -1849,7 +1860,7 @@ export function Table({
             )}
             <div className="fi-ta-ctn">
                 {retryRead && <RefreshNotice retry={retryRead} />}
-                {(selectable || toolbarActions || hasSorts || hasFilters) && (
+                {(selectable || toolbarActions || hasSorts || hasFilters || table.columnManager) && (
                     <div className="fi-ta-header-toolbar">
                         {selectable && (
                             <div className="fi-ta-selection-indicator">
@@ -1935,6 +1946,16 @@ export function Table({
                                 loading={loading}
                                 apply={(filters) => load({ filters })}
                                 reset={() => load({ filters: undefined })}
+                            />
+                        )}
+                        {table.columnManager && (
+                            <ColumnManager
+                                key={`columns:${componentKey}:${table.columnManager.deferred}`}
+                                manager={table.columnManager}
+                                loading={loading || saves > 0}
+                                apply={(columnManager) =>
+                                    requestRecords(selection, undefined, false, { columnManager })
+                                }
                             />
                         )}
                     </div>

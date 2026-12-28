@@ -1250,6 +1250,18 @@ export type TableProps = Pagination & {
         /** `getTabBadges` returns the requested counts as display text keyed by tab. */
         hasBadge?: boolean
     }[]
+    columnManager?: {
+        columns: {
+            name: string
+            label: string
+            toggleable: boolean
+            visible: boolean
+        }[]
+        reorderable: boolean
+        reordered: boolean
+        deferred: boolean
+        persists: boolean
+    }
     columns: { name: string; label: string; sortable: boolean }[]
     /** Each record keeps its exact key and one cell per column, in column order. */
     records: {

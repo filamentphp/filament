@@ -95,6 +95,40 @@ it('allows a record action to remove its own row from a table inside a form', fu
     $this->postJson('/admin/overview', $request)->assertNotFound();
 });
 
+it('remembers applied columns only for the same user and table and reconciles the current definition', function (): void {
+    $table = static fn (string $key): Table => Table::make()->key($key)
+        ->columns([
+            TextColumn::make('name')->toggleable(static fn (): bool => request()->hasHeader('X-Optional'), isToggledHiddenByDefault: static fn (Table $table): bool => $table->getKey() === 'first'),
+            TextColumn::make('status')->toggleable(static fn (TextColumn $column, Table $table): bool => ($column->getName() === 'status') && ($table->getKey() === 'first') && ! request()->hasHeader('X-Fixed')),
+            TextColumn::make('team')->toggleable(isToggledHiddenByDefault: true)->toggleable(),
+        ])
+        ->reorderableColumns(static fn (Table $table): bool => $table->getKey() === 'first')
+        ->deferColumnManager(false)
+        ->persistColumnsInSession(static fn (): bool => ! request()->hasHeader('X-Temporary'))
+        ->records(static fn (): array => [['name' => 'Oak', 'status' => 'Open', 'team' => 'Design']]);
+    Panel::make('admin')->pages([Page::make('overview')->content([$table('first'), $table('second')])])->register();
+    $first = new Illuminate\Auth\GenericUser(['id' => 1]);
+    $this->actingAs($first);
+    $request = ['component' => 'first', 'method' => 'getRecords'];
+    $state = ['reordered' => true, 'columns' => [['name' => 'team', 'visible' => true], ['name' => 'status', 'visible' => false]]];
+    $this->postJson('/admin/overview', $request + ['arguments' => ['columnManager' => $state]])->assertOk()
+        ->assertJsonPath('result.columnManager.deferred', false)->assertJsonPath('result.columns.*.name', ['team', 'name']);
+    $visit = fn (array $headers = []) => $this->get('/admin/overview', ['X-Inertia' => 'true'] + $headers)->assertOk();
+    $visit()->assertJsonPath('props.page.schema.0.props.columns.*.name', ['team', 'name'])
+        ->assertJsonPath('props.page.schema.1.props.columns.*.name', ['name', 'status', 'team']);
+    $visit(['X-Fixed' => '1'])->assertJsonPath('props.page.schema.0.props.columns.*.name', ['team', 'status', 'name']);
+    $visit(['X-Optional' => '1'])->assertJsonPath('props.page.schema.0.props.columns.*.name', ['team']);
+    $visit(['X-Temporary' => '1'])->assertJsonPath('props.page.schema.0.props.columns.*.name', ['name', 'status', 'team']);
+    $this->postJson('/admin/overview', $request + ['arguments' => ['columnState' => ['reordered' => false, 'columns' => [['name' => 'team', 'visible' => false]]]]], ['X-Temporary' => '1'])
+        ->assertOk()->assertJsonPath('result.columns.*.name', ['name', 'status']);
+    $this->actingAs(new Illuminate\Auth\GenericUser(['id' => 2]));
+    $visit()->assertJsonPath('props.page.schema.0.props.columns.*.name', ['name', 'status', 'team']);
+    $this->actingAs($first);
+    $this->postJson('/admin/overview', $request)->assertJsonPath('result.columns.*.name', ['team', 'name']);
+    $this->postJson('/admin/overview', $request + ['arguments' => ['columnManager' => null]])->assertOk();
+    $visit()->assertJsonPath('props.page.schema.0.props.columns.*.name', ['name', 'status', 'team']);
+});
+
 it('refreshes a table or a parent containing it with `poll()`', function (bool $onParent): void {
     $table = Table::make()->columns([TextColumn::make('name')])->records(static fn (): array => [['id' => 1, 'name' => 'Oak']]);
     $target = $onParent ? Section::make('Projects')->key('projects')->schema([$table]) : $table->key('projects');

@@ -257,11 +257,15 @@ The build fails if an alias is already defined. Components in your app pass icon
 | `schema::components.callout.success` | `heroicon-o-check-circle` | Success callout |
 | `schema::components.callout.warning` | `heroicon-o-exclamation-circle` | Warning callout |
 | `section.collapse-button` | `heroicon-m-chevron-down` | Button to collapse a section |
+| `tables::actions.column-manager` | `heroicon-m-view-columns` | Button to manage table columns |
 | `tables::actions.filter` | `heroicon-m-funnel` | Button to open table filters |
+| `tables::column-manager.move-down` | `heroicon-m-chevron-down` | Button to move a column down |
+| `tables::column-manager.move-up` | `heroicon-m-chevron-up` | Button to move a column up |
 | `tables::empty-state` | `heroicon-o-inbox` | Empty table |
 | `tables::header-cell.sort-asc-button` | `heroicon-m-chevron-up` | Table column sorted in ascending order |
 | `tables::header-cell.sort-button` | `heroicon-m-chevron-down` | Sortable table column with no active sort |
 | `tables::header-cell.sort-desc-button` | `heroicon-m-chevron-down` | Table column sorted in descending order |
+| `tables::reorder.handle` | `heroicon-m-bars-2` | Handle to drag a table column |
 
 ## Bundling icons
 

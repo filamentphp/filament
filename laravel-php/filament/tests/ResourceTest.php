@@ -21,6 +21,7 @@ use Filament\Resources\Filters\QueryBuilder;
 use Filament\Resources\Filters\SelectFilter;
 use Filament\Resources\Filters\TextFilter;
 use Filament\Resources\InvalidSelection;
+use Filament\Resources\Pages\Page as ResourcePage;
 use Filament\Resources\Record;
 use Filament\Resources\RecordList;
 use Filament\Resources\Resource;
@@ -126,6 +127,14 @@ class ActiveProjectResource extends Resource
         return [
             'closed' => RecordList::make()->modifyQueryUsing(static fn (Builder $query) => $query->where('status', 'closed')),
         ];
+    }
+}
+
+class ProjectRow extends Record implements HasLabel
+{
+    public function getLabel(): string
+    {
+        return $this->attributes['name'] . ':' . $this->attributes['budget'];
     }
 }
 
@@ -1696,10 +1705,13 @@ it('keeps `requires()` inputs private to the calculation and respects attribute 
     expect($projects->paginate()->first()->attributes)->toBe(['name' => 'Oak']);
 })->with([true, false]);
 
-it('plans only the table requested by `filament:load`', function (): void {
+it('plans only the table requested by `filament:load`', function (bool $useInterface): void {
+    app()->bind(Record::class, ProjectRow::class);
     $projects = Resource::make(Project::class)->table(Table::make()->columns([
-        TextColumn::make('name'),
-        TextColumn::make('funded')->requires(['budget'])->state(static fn (Record $record): bool => $record->attributes['budget'] > 50),
+        TextColumn::make('name')->toggleable(isToggledHiddenByDefault: true),
+        TextColumn::make('funded')->requires(['budget'])->state($useInterface
+            ? static fn (HasLabel $row): ?string => $row->getLabel()
+            : static fn (ProjectRow $row): string => $row->getLabel()),
     ]));
     Panel::make('admin')->resources([$projects])->pages([Page::make('overview')->content([
         $projects->getTable()->lazyLoaded(),
@@ -1713,9 +1725,9 @@ it('plans only the table requested by `filament:load`', function (): void {
     expect(DB::getQueryLog())->toBeEmpty();
 
     $this->postJson('/admin/overview', ['component' => 'projects', 'method' => 'filament:load'])->assertOk()
-        ->assertJsonPath('result.props.records.0.cells.1.props.state', true);
+        ->assertJsonPath('result.props.records.0.cells.0.props.state', 'Oak:60');
     expect(DB::getQueryLog())->toHaveCount(2);
-});
+})->with([false, true]);
 
 it('keeps display relationships and counts out of ordinary resource reads', function (): void {
     DB::statement('alter table projects add column tasks_count integer default 987654');
@@ -1741,7 +1753,27 @@ it('keeps display relationships and counts out of ordinary resource reads', func
         ->assertJsonPath('props.page.schema.1.props.records.0.cells.0.props.state', 0);
 });
 
-it('loads only requested relationships and aggregates for the whole page', function (int $size, bool $owners, bool $tasks, array $first): void {
+it('rechecks access before showing saved or submitted columns', function (): void {
+    $projects = Resource::make(Project::class)
+        ->attributes([Attribute::make('name'), Attribute::make('budget')->readable(static fn (GenericUser $user): bool => $user->manager)])
+        ->table(Table::make()->columns([
+            TextColumn::make('name'),
+            TextColumn::make('budget')->toggleable(isToggledHiddenByDefault: true),
+        ])->reorderableColumns());
+    $projects->pages(['history' => ResourcePage::route('/{record}/history')->content([$projects->getTable()])]);
+    Panel::make('admin')->resources([$projects])->register();
+    $request = ['component' => 'projects', 'method' => 'getRecords', 'arguments' => ['columnManager' => [
+        'reordered' => true, 'columns' => [['name' => 'budget', 'visible' => true], ['name' => 'name', 'visible' => false]],
+    ]]];
+    $this->actingAs(new GenericUser(['id' => 1, 'manager' => true]));
+    $this->postJson('/admin/projects/1/history', $request)->assertOk()->assertJsonPath('result.records.0.cells.*.props.state', [60, 'Oak']);
+    $this->get('/admin/projects/2/history', ['X-Inertia' => 'true'])->assertOk()->assertJsonPath('props.page.schema.0.props.columns.*.name', ['budget', 'name']);
+    $this->actingAs(new GenericUser(['id' => 1, 'manager' => false]));
+    $this->get('/admin/projects/1/history', ['X-Inertia' => 'true'])->assertOk()->assertDontSee('budget');
+    $this->postJson('/admin/projects/1/history', $request)->assertOk()->assertDontSee('budget')->assertJsonPath('result.records.0.cells.*.props.state', ['Oak']);
+});
+
+it('loads only requested relationships and aggregates for the whole page', function (int $size, bool $owners, bool $tasks, array $first, bool $toggleable): void {
     $fixture = json_decode(file_get_contents(__DIR__ . '/../../../conformance/schema-reads.json'), true, flags: JSON_THROW_ON_ERROR);
     DB::statement('create table organizations (id integer primary key, name text, email text)');
     DB::table('organizations')->insert($fixture['organizations']);
@@ -1756,15 +1788,28 @@ it('loads only requested relationships and aggregates for the whole page', funct
             $loaded[$record->getTable()][] = array_keys($record->getAttributes());
         });
     }
-    $columns = [TextColumn::make('name')];
+    $columns = [TextColumn::make('name')->formatStateUsing(static fn (string $state): string => $state)];
 
-    if ($owners) {
-        $columns[] = TextColumn::make('organization.name');
+    if ($owners || $toggleable) {
+        $columns[] = TextColumn::make('organization.name')->toggleable($toggleable, isToggledHiddenByDefault: ! $owners);
     }
 
-    if ($tasks) {
-        $columns[] = TextColumn::make('tasks_count')->counts('tasks');
+    if ($tasks || $toggleable) {
+        $columns[] = TextColumn::make('tasks_count')
+            ->state(static fn (Record $record): never => throw new LogicException('Replaced state.'))
+            ->counts(static fn (): string => $tasks ? 'tasks' : throw new LogicException('Hidden aggregate.'))
+            ->toggleable($toggleable, isToggledHiddenByDefault: ! $tasks);
     }
+
+    if ($toggleable) {
+        app()->bind(Record::class, ProjectRow::class);
+        $columns[] = TextColumn::make('status')->state(ProjectStatus::Open)
+            ->formatStateUsing(static fn (HasLabel $state): ?string => $state->getLabel());
+        $first[] = 'In progress';
+        $columns[] = TextColumn::make('budget')->toggleable(isToggledHiddenByDefault: true)
+            ->requires(static fn (): never => throw new LogicException('Hidden requirements.'));
+    }
+
     $projects = Resource::make(Project::class)->relationships(['organization', 'tasks'])
         ->table(Table::make()->columns($columns)->paginated([$size]));
     Panel::make('admin')->resources([$projects])->pages([Page::make('overview')->content([$projects->getTable()])])->register();
@@ -1776,7 +1821,7 @@ it('loads only requested relationships and aggregates for the whole page', funct
         ->and($loaded['projects'][0])->toHaveCount(2 + (int) $owners + (int) $tasks)
         ->and($loaded['organizations'] ?? [])->toBe($owners ? array_fill(0, 2, ['id', 'name']) : [])
         ->and($loaded['tasks'] ?? [])->toBeEmpty();
-})->with(array_map(array_values(...), json_decode(file_get_contents(__DIR__ . '/../../../conformance/schema-reads.json'), true, flags: JSON_THROW_ON_ERROR)['pages']));
+})->with(array_map(array_values(...), json_decode(file_get_contents(__DIR__ . '/../../../conformance/schema-reads.json'), true, flags: JSON_THROW_ON_ERROR)['pages']))->with([false, true]);
 
 it('shares one authorized record and one organization only when the detail is requested', function (bool $embedded): void {
     DB::statement('create table organizations (id integer primary key, name text, email text)');

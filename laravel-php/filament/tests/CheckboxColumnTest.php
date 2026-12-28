@@ -91,6 +91,25 @@ it('rechecks resource and attribute access on a fresh record before saving one a
     expect($events)->toBe([[false, true], [true, true]])->and(Report::find(7)->approved)->toBeTrue();
 });
 
+it('edits only applied columns and refreshes cells in their displayed order', function (): void {
+    $table = Table::make()->key('reports')->query(Report::query())->reorderableColumns()->columns([
+        TextColumn::make('name'),
+        CheckboxColumn::make('approved')->toggleable(isToggledHiddenByDefault: true),
+    ]);
+    Panel::make('admin')->pages([Page::make('overview')->content([$table])])->register();
+    $state = ['reordered' => true, 'columns' => [['name' => 'approved', 'visible' => true]]];
+    $edit = $this->requestBody;
+    $edit['arguments']['columnManager'] = $state;
+    $this->postJson('/admin/overview', $edit)->assertNotFound();
+    expect(Report::find(7)->approved)->toBeFalse();
+
+    $this->postJson('/admin/overview', ['component' => 'reports', 'method' => 'getRecords', 'arguments' => ['columnManager' => $state]])
+        ->assertOk()->assertJsonPath('result.columns.*.name', ['approved', 'name']);
+    $this->postJson('/admin/overview', $this->requestBody)->assertOk()
+        ->assertJsonPath('result.columns', ['approved', 'name'])
+        ->assertJsonPath('result.record.cells.*.props.state', [true, 'Travel']);
+});
+
 it('removes the row when a saved record leaves the query and rejects stale keys', function (): void {
     $table = Table::make()->key('reports')->query(static fn (): Builder => Report::where('approved', false))
         ->columns([CheckboxColumn::make('approved')]);

@@ -91,9 +91,17 @@ pub(super) fn enum_presentation() -> Page {
         Table::new()
             .key("orders")
             .columns([
-                TextColumn::from_attribute(OrderAttribute::Status).badge(true),
+                TextColumn::from_attribute(OrderAttribute::Status)
+                    .badge(true)
+                    .toggleable(true)
+                    .sortable(true),
                 TextColumn::from_attribute(OrderAttribute::History),
+                TextColumn::new("reference")
+                    .state("A42")
+                    .toggleable(true)
+                    .toggled_hidden_by_default(true),
             ])
+            .reorderable_columns(true)
             .filters([SelectFilter::new("status").options(ShippingStatus::VARIANTS)])
             .records(|_, options| async move {
                 let mut orders = vec![

@@ -562,7 +562,11 @@ impl Tree {
         let entry = &self.entries[index];
         let mut context = self.root(&entry.context(context));
         context.component_key = match entry.component.as_ref().map(|component| &*component.0) {
-            Some(Inner::Node(node)) if node.kind == "table" => entry.key.as_deref(),
+            Some(Inner::Node(node)) if node.kind == "table" => {
+                // Preferences belong to the definition, but a cursor belongs to one item.
+                context.table_definition_key = self.definition_key(index).map(Arc::from);
+                entry.key.as_deref()
+            }
             // A timeline link cannot reconstruct a mounted surface or browser item keys.
             #[cfg(feature = "database")]
             Some(Inner::Node(node))

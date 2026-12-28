@@ -1,0 +1,182 @@
+use std::collections::BTreeMap;
+
+use laravel::routing::CurrentRoute;
+use serde_json::{Value, json};
+
+use super::{Arguments, Table};
+use crate::Context;
+use crate::resources::{ResolvedList, invalid_selection};
+use crate::support::state::sha256_hex;
+
+#[derive(Default)]
+pub(super) struct ColumnManager {
+    pub visible: Vec<usize>,
+    pub has_visible_editable_columns: bool,
+    pub columns: Vec<Value>,
+    pub hidden_sort: Option<Value>,
+    pub props: Option<Value>,
+    session_key: Option<String>,
+    preferences: Option<Value>,
+}
+
+impl ColumnManager {
+    pub async fn resolve<A>(
+        context: &Context,
+        table: &Table<A>,
+        list: &ResolvedList<A>,
+        arguments: &Arguments,
+    ) -> laravel::Result<Self> {
+        let mut manager = Self::default();
+        if !arguments.rendering {
+            return Ok(manager);
+        }
+        let mut cells = Vec::new();
+        for (index, column) in table.columns.iter().enumerate() {
+            let cell = &column.cell;
+            if list.hidden_columns.contains(cell.name.name)
+                || (cell.bound()
+                    && list
+                        .fields
+                        .as_ref()
+                        .is_some_and(|fields| !fields.contains(cell.name.name)))
+            {
+                continue;
+            }
+            cells.push((index, cell.toggleable.resolve(context).await?));
+        }
+        let reorderable = table.reorderable_columns.resolve(context).await?;
+        let enabled = match &table.column_manager {
+            Some(condition) => condition.resolve(context).await?,
+            None => reorderable || cells.iter().any(|(_, toggleable)| *toggleable),
+        };
+        let stored;
+        let state = if !enabled {
+            None
+        } else if table.persist_columns_in_session.resolve(context).await?
+            && let Ok(session) = context.request().session()
+        {
+            let key = session_key(context).await?;
+            stored = session.get::<Value>(&key);
+            manager.session_key = Some(key);
+            arguments.column_manager.as_ref().or(stored.as_ref())
+        } else {
+            arguments
+                .column_manager
+                .as_ref()
+                .or(arguments.column_state.as_ref())
+        };
+        let persists = manager.session_key.is_some();
+        let choices = Choices::parse(state)?;
+        let reordered = reorderable && choices.reordered;
+        if reordered {
+            cells.sort_by_key(|(index, _)| {
+                choices
+                    .columns
+                    .get(table.columns[*index].cell.name.name)
+                    .map_or(usize::MAX, |item| item.0)
+            });
+        }
+
+        let applying = persists
+            && arguments
+                .column_manager
+                .as_ref()
+                .is_some_and(|state| !state.is_null());
+        let mut preferences = Vec::new();
+        let mut items = Vec::new();
+        for (index, toggleable) in cells {
+            let cell = &table.columns[index].cell;
+            let name = cell.name.name;
+            let label = cell.label(context).await?;
+            let visible = if !toggleable {
+                true
+            } else if let Some((_, Some(visible))) = choices.columns.get(name) {
+                *visible
+            } else {
+                !cell.toggled_hidden_by_default.resolve(context).await?
+            };
+            let sortable = list.sortable.contains(name);
+            if visible {
+                manager
+                    .columns
+                    .push(json!({"name": name, "label": label, "sortable": sortable}));
+                manager.visible.push(index);
+                manager.has_visible_editable_columns |= cell.is_editable();
+            } else if sortable && arguments.sort.as_deref() == Some(name) {
+                manager.hidden_sort = Some(json!({"name": name, "label": label}));
+            }
+            if enabled && !label.trim().is_empty() {
+                items.push(json!({"name": name, "label": label, "toggleable": toggleable, "visible": visible}));
+                if applying {
+                    preferences
+                        .push(json!({"name": name, "visible": toggleable.then_some(visible)}));
+                }
+            } else if enabled && reorderable {
+                return Err(laravel::Error::msg(format!(
+                    "reorderable column [{name}] needs a label"
+                )));
+            }
+        }
+        if !items.is_empty() {
+            if applying {
+                manager.preferences = Some(json!({"columns": preferences, "reordered": reordered}));
+            }
+            manager.props = Some(json!({
+                "columns": items, "reorderable": reorderable, "reordered": reordered,
+                "deferred": table.defer_column_manager.resolve(context).await?, "persists": persists,
+            }));
+        }
+        Ok(manager)
+    }
+
+    pub fn persist(&self, context: &Context) -> laravel::Result<()> {
+        if let Some(key) = &self.session_key {
+            let session = context.request().session()?;
+            if let Some(preferences) = &self.preferences {
+                session.put(key, preferences);
+            } else {
+                session.forget(key);
+            }
+        }
+        Ok(())
+    }
+}
+
+#[derive(Default)]
+struct Choices<'a> {
+    reordered: bool,
+    columns: BTreeMap<&'a str, (usize, Option<bool>)>,
+}
+
+impl<'a> Choices<'a> {
+    fn parse(state: Option<&'a Value>) -> laravel::Result<Self> {
+        let Some(state) = state.filter(|state| !state.is_null()) else {
+            return Ok(Self::default());
+        };
+        let invalid = || invalid_selection("columnManager");
+        let reordered = state["reordered"].as_bool().ok_or_else(invalid)?;
+        let items = state["columns"].as_array().ok_or_else(invalid)?;
+        let mut columns = BTreeMap::new();
+        for (index, item) in items.iter().enumerate() {
+            let name = item["name"].as_str().ok_or_else(invalid)?;
+            let visible = match item.get("visible") {
+                Some(Value::Bool(visible)) => Some(*visible),
+                Some(Value::Null) | None => None,
+                _ => return Err(invalid()),
+            };
+            columns.entry(name).or_insert((index, visible)).1 = visible;
+        }
+        Ok(Self { reordered, columns })
+    }
+}
+
+async fn session_key(context: &Context) -> laravel::Result<String> {
+    let scope = serde_json::to_vec(&(
+        context.panel_id(),
+        context.viewer_key().await?,
+        context.request().current_route().map(CurrentRoute::uri),
+        context.surface_path.as_ref(),
+        context.table_definition_key.as_deref(),
+    ))?;
+    Ok(format!("filament.tables.{}.columns", sha256_hex(scope)))
+}

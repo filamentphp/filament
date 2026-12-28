@@ -479,6 +479,18 @@ test('an editable cell saves independently, restores rejected input and refreshe
                 props: {
                     ...table.props,
                     columns: reportColumns,
+                    columnManager: {
+                        columns: reportColumns.map(({ name, label }) => ({
+                            name,
+                            label,
+                            toggleable: name === 'approved',
+                            visible: true,
+                        })),
+                        reorderable: false,
+                        reordered: false,
+                        deferred: true,
+                        persists: false,
+                    },
                     records: [
                         { ...report('r7', 'Travel'), selected: true },
                         report('r9', 'Supplies', true, true),
@@ -513,6 +525,8 @@ test('an editable cell saves independently, restores rejected input and refreshe
     await checkbox.press('Space')
     await expect(checkbox).toBeChecked()
     await expect(checkbox).toHaveAttribute('aria-busy', 'true')
+    const columns = page.getByRole('button', { name: 'Columns', exact: true })
+    await expect(columns).toBeDisabled()
     await expect(
         page.getByRole('status').filter({ hasText: 'Saving' }),
     ).toHaveCount(1)
@@ -522,6 +536,7 @@ test('an editable cell saves independently, restores rejected input and refreshe
         errors: { approved: ['Receipt missing.'] },
     })
     await expect(checkbox).not.toBeChecked()
+    await expect(columns).toBeEnabled()
     await expect(checkbox).toHaveAttribute('aria-invalid', 'true')
     await expect(checkbox).toHaveAccessibleDescription(/Receipt missing/)
     await expect(checkbox).toBeFocused()
@@ -546,6 +561,13 @@ test('an editable cell saves independently, restores rejected input and refreshe
         arguments: {
             key: 'r7',
             column: 'approved',
+            columnState: {
+                reordered: false,
+                columns: [
+                    { name: 'name', visible: null },
+                    { name: 'approved', visible: true },
+                ],
+            },
             input: true,
             page: 2,
             perPage: 2,
@@ -827,6 +849,141 @@ test('editable rows with uncertain saves or lost access stay locked until refres
     await expect(page.getByRole('checkbox').first()).toBeEnabled()
     await expect(page.getByRole('checkbox').last()).toBeEnabled()
 })
+
+for (const deferred of [true, false]) {
+    test(`column manager applies ${deferred ? 'deferred' : 'live'} changes and resets immediately`, async (context) => {
+        const requests = []
+        let rejectMove = !deferred
+        const columns = table.props.columns.map(({ name, label }) => ({
+            name,
+            label,
+            toggleable: name === 'status',
+            visible: true,
+        }))
+        const props = {
+            ...table.props,
+            filters: [],
+            columnManager: {
+                columns,
+                deferred,
+                reorderable: true,
+                reordered: false,
+                persists: deferred,
+            },
+        }
+        const page = await schemaPage(
+            context,
+            [{ ...table, props }],
+            ({ arguments: selection }) => {
+                requests.push(selection)
+                const state =
+                    selection.columnManager === undefined
+                        ? selection.columnState
+                        : selection.columnManager
+                if (!state) return { result: props }
+                if (rejectMove && state.reordered) {
+                    rejectMove = false
+                    return { result: null }
+                }
+                const items = state.columns.map((item) => ({
+                    ...columns.find(({ name }) => name === item.name),
+                    visible: item.visible ?? true,
+                }))
+                const indices = items
+                    .filter(({ visible }) => visible)
+                    .map((item) =>
+                        columns.findIndex(({ name }) => name === item.name),
+                    )
+                return {
+                    result: {
+                        ...props,
+                        sort: selection.sort,
+                        direction: selection.direction,
+                        columnManager: {
+                            ...props.columnManager,
+                            ...state,
+                            columns: items,
+                        },
+                        columns: indices.map((index) => props.columns[index]),
+                        records: props.records.map(({ key, cells }) => ({
+                            key,
+                            cells: indices.map((index) => cells[index]),
+                        })),
+                    },
+                }
+            },
+        )
+        const button = (name) => page.getByRole('button', { name, exact: true })
+        const trigger = button('Columns')
+        await trigger.press('Enter')
+        const status = page.getByRole('checkbox', { name: 'Status' })
+        await expect(
+            page.getByRole('checkbox', { name: 'Name' }),
+        ).toBeDisabled()
+        await status.press('Space')
+        if (!deferred)
+            await expect(page.getByRole('columnheader')).toHaveText(['Name'])
+        await expect(status).toBeFocused()
+        const up = button('Move Status up')
+        const announcement = page.getByRole('dialog').getByRole('status')
+        if (!deferred) {
+            const rejected = page.waitForResponse(
+                (response) => response.request().method() === 'POST',
+            )
+            await up.press('Enter')
+            await rejected
+            await expect(up).toBeEnabled()
+            await expect(announcement).toBeEmpty()
+        }
+        await up.press('Enter')
+        await expect(announcement).toContainText(
+            'Status moved to position 1 of 2.',
+        )
+        await expect(up).toBeDisabled()
+        await expect(up).toBeFocused()
+        if (deferred) {
+            await page.keyboard.press('Escape')
+            await expect(trigger).toBeFocused()
+            await trigger.press('Enter')
+            await expect(status).not.toBeChecked()
+            expect(requests).toEqual([])
+            await checkAccessibility(page)
+            await button('Apply columns').press('Enter')
+            await expect(trigger).toBeFocused()
+            await trigger.click()
+        } else {
+            await expect(button('Apply columns')).toHaveCount(0)
+            await expect(button('Reset')).toBeEnabled()
+        }
+        await expect(page.getByRole('columnheader')).toHaveText(['Name'])
+        expect(requests.at(-1).columnManager).toEqual({
+            reordered: true,
+            columns: [
+                { name: 'status', visible: false },
+                { name: 'name', visible: null },
+            ],
+        })
+        if (!props.columnManager.persists) {
+            const applied = requests.at(-1).columnManager
+            await page.keyboard.press('Escape')
+            await button('Name').click()
+            await expect(page.getByRole('columnheader')).toHaveAttribute(
+                'aria-sort',
+                'ascending',
+            )
+            expect(requests.at(-1).columnState).toEqual(applied)
+            expect(requests.at(-1)).not.toHaveProperty('columnManager')
+            await trigger.click()
+        }
+        await button('Reset').click()
+        await expect(page.getByRole('columnheader')).toHaveText([
+            'Name',
+            'Status',
+        ])
+        await expect(status).toBeChecked()
+        expect(requests.at(-1).columnManager).toBeNull()
+    })
+}
 
 test('simple pagination keeps the size selector and resets the page when it changes', async (context) => {
     const { total: _total, ...props } = table.props

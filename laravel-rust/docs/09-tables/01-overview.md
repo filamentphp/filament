@@ -301,6 +301,84 @@ fn projects() -> Table {
 
 <DynamicSetting language="rust" methods="label() empty_state_heading()" expressions="server" />
 
+## Allowing users to manage columns
+
+### Toggling column visibility
+
+Use `toggleable(true)` to let users show or hide a column from the **Columns** menu. Columns with a blank label don't appear in the menu:
+
+```rust
+use filament::tables::{Table, TextColumn};
+
+Table::new()
+    .columns([
+        TextColumn::new("status")
+            .toggleable(true),
+    ])
+```
+
+Hiding a column doesn't restrict access to its data. If users hide the column they're sorting by, they can still change or clear that sort.
+
+#### Making toggleable columns hidden by default
+
+To hide the column by default, call `toggled_hidden_by_default(true)` after `toggleable(true)`:
+
+```rust
+use filament::tables::{Table, TextColumn};
+
+Table::new()
+    .columns([
+        TextColumn::new("created_at")
+            .toggleable(true)
+            .toggled_hidden_by_default(true),
+    ])
+```
+
+<DynamicSetting language="rust" methods="toggleable() toggled_hidden_by_default()" expressions="server" />
+
+### Reordering columns
+
+Use `reorderable_columns(true)` to let users drag columns or move them with the up and down buttons. Each column needs a label, including columns users can't hide:
+
+```rust
+use filament::tables::Table;
+
+Table::new()
+    .reorderable_columns(true)
+```
+
+<DynamicSetting language="rust" methods="reorderable_columns()" expressions="server" />
+
+### Live column manager
+
+By default, users confirm their changes with **Apply columns**. Use `defer_column_manager(false)` to apply each change immediately:
+
+```rust
+use filament::tables::Table;
+
+Table::new()
+    .reorderable_columns(true)
+    .defer_column_manager(false)
+```
+
+**Reset** always restores the default visibility and order immediately. Use `column_manager(false)` to hide the menu or `auto_column_manager()` to let Filament show it automatically for toggleable or reorderable columns.
+
+<DynamicSetting language="rust" methods="defer_column_manager() column_manager()" expressions="server" />
+
+### Disabling column persistence in the user's session
+
+Filament remembers each user's applied changes for that table in their session. To keep changes only for the current visit, use `persist_columns_in_session(false)`:
+
+```rust
+use filament::tables::Table;
+
+Table::new()
+    .reorderable_columns(true)
+    .persist_columns_in_session(false)
+```
+
+<DynamicSetting language="rust" methods="persist_columns_in_session()" expressions="server" />
+
 ## Customizing the empty state
 
 Use `empty_state()` to customize the [empty state](../schemas/empty-states) shown when the table has no records. The callback receives `Context` and the table's default `EmptyState`, including the heading set by `empty_state_heading()`:

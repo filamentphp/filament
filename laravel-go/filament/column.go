@@ -32,13 +32,16 @@ func (c *Context) ColumnState() any { return cloneValue(c.where.columnState) }
 
 type columnSettings struct {
 	*Attribute
-	kind      string
-	label     Prop[string]
-	state     func(*Context, Record) (any, error)
-	format    func(*Context, any) (any, error)
-	requires  Prop[[]string]
-	aggregate *columnAggregate
-	sortQuery any
+	kind                   string
+	label                  Prop[string]
+	toggleable             Prop[bool]
+	toggledHiddenByDefault Prop[bool]
+	state                  func(*Context, Record) (any, error)
+	stateCallback          bool
+	format                 func(*Context, any) (any, error)
+	requires               Prop[[]string]
+	aggregate              *columnAggregate
+	sortQuery              any
 
 	attributeCase HasAttribute
 }
@@ -71,6 +74,21 @@ func NewColumnBase[Self any](self Self, kind, name string) ColumnBase[Self] {
 // Label changes the column heading. The server works out an [Expression].
 func (c *ColumnBase[Self]) Label[V string | func(*Context) (string, error) | Expression[string]](label V) Self {
 	c.settings.label = NewProp[string](label)
+
+	return c.self
+}
+
+// Toggleable lets users hide or show this column and resets its default to visible.
+func (c *ColumnBase[Self]) Toggleable[V bool | func(*Context) (bool, error) | Expression[bool]](condition V) Self {
+	c.settings.toggleable = NewProp[bool](condition)
+	c.settings.toggledHiddenByDefault = Prop[bool]{}
+
+	return c.self
+}
+
+// ToggledHiddenByDefault hides a toggleable column until the user shows it.
+func (c *ColumnBase[Self]) ToggledHiddenByDefault[V bool | func(*Context) (bool, error) | Expression[bool]](condition V) Self {
+	c.settings.toggledHiddenByDefault = NewProp[bool](condition)
 
 	return c.self
 }
@@ -111,7 +129,9 @@ func (c *ColumnBase[Self]) SortableQuery[T any](query func(ctx context.Context, 
 // State replaces the binding with a fixed value or a callback on the projected record.
 func (c *ColumnBase[Self]) State(state any) Self {
 	c.settings.aggregate = nil
-	if callback, ok := state.(func(*Context, Record) (any, error)); ok {
+	callback, ok := state.(func(*Context, Record) (any, error))
+	c.settings.stateCallback = ok
+	if ok {
 		if callback == nil {
 			panic("filament: expected a column state callback, not nil")
 		}
@@ -179,6 +199,7 @@ func (c *ColumnBase[Self]) Max[R, C aggregateName](relationship R, column C) Sel
 
 func (c *ColumnBase[Self]) aggregate[R, C aggregateName](operation string, relationship R, column C) Self {
 	c.settings.state = nil
+	c.settings.stateCallback = false
 	c.settings.aggregate = &columnAggregate{operation, NewProp[string](relationship), NewProp[string](column)}
 
 	return c.self

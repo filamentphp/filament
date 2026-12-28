@@ -58,13 +58,11 @@ impl TableRequest {
         };
         let plan = DisplayPlan::new(
             &self.context,
-            Some(display),
+            Some(&display),
             access,
-            table.layers(named),
+            &table.layers(named),
             &Display::new(table).cells,
-            false,
-        )
-        .await?;
+        )?;
         let source = ListSource::Query {
             table,
             query: Box::new(source),

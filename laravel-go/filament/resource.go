@@ -938,7 +938,20 @@ func (r *Resource[T]) selectAttributes(ctx context.Context, only []string, decla
 }
 
 func readableDefinitions(ctx context.Context, attributes []ResourceAttribute, only []string, declared map[string]bool) ([]*Attribute, error) {
-	var readableAttributes []*Attribute
+	definitions, err := resolveAttributeGroups(ctx, attributes, declared)
+	if err != nil {
+		return nil, err
+	}
+
+	return definitions.readable(ctx, only)
+}
+
+type attributeDefinitions []*Attribute
+
+// Tables check bindings before they know which cells need additional attributes.
+// Resolve the groups once for both checks.
+func resolveAttributeGroups(ctx context.Context, attributes []ResourceAttribute, declared map[string]bool) (attributeDefinitions, error) {
+	var definitions attributeDefinitions
 	if declared == nil {
 		declared = map[string]bool{}
 	}
@@ -954,18 +967,27 @@ func readableDefinitions(ctx context.Context, attributes []ResourceAttribute, on
 			if attribute == nil || attribute.name == "" || declared[attribute.name] {
 				return nil, errors.New("filament: resource attributes need unique, non-empty names")
 			}
-			column := attribute.name
-			declared[column] = true
-			if !allowed || only != nil && !slices.Contains(only, column) {
-				continue
+			declared[attribute.name] = true
+			if allowed {
+				definitions = append(definitions, attribute)
 			}
-			readable, err := isReadable(ctx, attribute.readable, attribute.readableUsing)
-			if err != nil {
-				return nil, err
-			}
-			if !readable {
-				continue
-			}
+		}
+	}
+
+	return definitions, nil
+}
+
+func (d attributeDefinitions) readable(ctx context.Context, only []string) ([]*Attribute, error) {
+	var readableAttributes []*Attribute
+	for _, attribute := range d {
+		if only != nil && !slices.Contains(only, attribute.name) {
+			continue
+		}
+		readable, err := isReadable(ctx, attribute.readable, attribute.readableUsing)
+		if err != nil {
+			return nil, err
+		}
+		if readable {
 			readableAttributes = append(readableAttributes, attribute)
 		}
 	}

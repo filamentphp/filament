@@ -1,3 +1,4 @@
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use filament::actions::{Action, BulkAction};
@@ -224,6 +225,84 @@ async fn a_denied_column_stays_hidden_even_if_the_attribute_allows_every_record(
         .await
         .assert_not_found();
     }
+    Ok(())
+}
+
+#[laravel::test]
+async fn checkbox_edits_respect_the_current_columns_without_applying_new_preferences()
+-> laravel::Result<()> {
+    static CHECKED: AtomicBool = AtomicBool::new(false);
+    let projects = scoped_projects().authorize_edit_using(|_: &User, _: &Project| {
+        CHECKED.store(true, Ordering::Relaxed);
+        true
+    });
+    let table = projects
+        .get_table()
+        .columns((
+            TextColumn::new("summary").requires([Project::name]).state(
+                |_, record: Record<String>| async move { Ok(record.attributes["name"].clone()) },
+            ),
+            CheckboxColumn::new(Project::active).toggleable(true),
+            TextColumn::new(Project::budget)
+                .toggleable(true)
+                .toggled_hidden_by_default(true)
+                .requires(|_: Context| async {
+                    Err::<[&str; 1], _>(laravel::Error::msg("hidden column input"))
+                }),
+        ))
+        .reorderable_columns(true)
+        .persist_columns_in_session(|context: Context| async move {
+            Ok(context.request().header("x-temporary").is_none())
+        });
+    let page = Page::new("settings").content([table]);
+    let app = table_app(Panel::new("admin").resources([projects]).pages([page]));
+    app.scope(super::seed).await?;
+    let hidden = json!({"reordered":false,"columns":[{"name":"active","visible":false}]});
+    let shown = json!({"reordered":true,"columns":[{"name":"active","visible":true}]});
+    let call = |method, arguments| {
+        app.post(common::PAGE)
+            .acting_as(&editor())
+            .json(common::call("projects", method, arguments, json!({})))
+    };
+    let session = call("getRecords", json!({"columnManager":hidden})).await;
+    session
+        .assert_ok()
+        .assert_json_path("result.columnManager.persists", true);
+    assert!(!CHECKED.load(Ordering::Relaxed));
+    let edit = |preferences| {
+        call(
+            "updateTableColumnState",
+            json!({
+                "key":"1", "column":"active", "input":false,
+                "columnState":shown, "columnManager":preferences,
+            }),
+        )
+    };
+    edit(&shown)
+        .with_cookies_from(&session)
+        .await
+        .assert_not_found();
+    assert!(
+        app.scope(async || Project::find_or_fail(1).await)
+            .await?
+            .active
+    );
+
+    CHECKED.store(false, Ordering::Relaxed);
+    call("getRecords", json!({"columnState":shown}))
+        .header("x-temporary", "1")
+        .await
+        .assert_ok()
+        .assert_json_path("result.columns.0.name", "active")
+        .assert_json_path("result.records.0.cells.0.props.state", true);
+    assert!(CHECKED.load(Ordering::Relaxed));
+    edit(&hidden)
+        .header("x-temporary", "1")
+        .await
+        .assert_ok()
+        .assert_json_path("result.columns", json!(["active", "summary"]))
+        .assert_json_path("result.record.cells.0.props.state", false)
+        .assert_json_path("result.record.cells.1.props.state", "Oak");
     Ok(())
 }
 
