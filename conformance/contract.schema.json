@@ -866,6 +866,146 @@
                     "properties": {
                         "type": {
                             "type": "string",
+                            "const": "wizard"
+                        },
+                        "key": {
+                            "type": "string",
+                            "description": "The absolute key that addresses the component's methods and partial renders: the keys of the keyed components around it and its own, such as `settings.billing.city`. A field's own key is its name unless it sets one."
+                        },
+                        "hidden": {
+                            "type": "boolean",
+                            "const": false
+                        },
+                        "realtime": {
+                            "$ref": "#/definitions/RealtimeSubscription"
+                        },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
+                        },
+                        "lazyLoaded": {
+                            "$ref": "#/definitions/LazyLoading"
+                        },
+                        "hiddenWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
+                        },
+                        "itemsFrom": {
+                            "type": "string",
+                            "description": "In an item template only, the absolute path of the collection being previewed."
+                        },
+                        "props": {
+                            "$ref": "#/definitions/WizardProps"
+                        },
+                        "expressions": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/Expression"
+                            },
+                            "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
+                        },
+                        "schema": {},
+                        "surfaces": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/ModalSurfaceDefinition"
+                            }
+                        },
+                        "schemaLayout": {
+                            "$ref": "#/definitions/SchemaLayout"
+                        },
+                        "columnSpan": {
+                            "$ref": "#/definitions/ColumnSpan"
+                        },
+                        "grow": {
+                            "type": "boolean",
+                            "description": "Whether this child grows in a flex layout. Defaults to true."
+                        },
+                        "growWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "A boolean expression controlling growth in the surrounding flex layout."
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "props"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
+                            "const": "wizard-step"
+                        },
+                        "key": {
+                            "type": "string",
+                            "description": "The absolute key that addresses the component's methods and partial renders: the keys of the keyed components around it and its own, such as `settings.billing.city`. A field's own key is its name unless it sets one."
+                        },
+                        "hidden": {
+                            "type": "boolean",
+                            "const": false
+                        },
+                        "realtime": {
+                            "$ref": "#/definitions/RealtimeSubscription"
+                        },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
+                        },
+                        "lazyLoaded": {
+                            "$ref": "#/definitions/LazyLoading"
+                        },
+                        "hiddenWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
+                        },
+                        "itemsFrom": {
+                            "type": "string",
+                            "description": "In an item template only, the absolute path of the collection being previewed."
+                        },
+                        "props": {
+                            "$ref": "#/definitions/WizardStepProps"
+                        },
+                        "expressions": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/Expression"
+                            },
+                            "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
+                        },
+                        "schema": {},
+                        "surfaces": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/ModalSurfaceDefinition"
+                            }
+                        },
+                        "schemaLayout": {
+                            "$ref": "#/definitions/SchemaLayout"
+                        },
+                        "columnSpan": {
+                            "$ref": "#/definitions/ColumnSpan"
+                        },
+                        "grow": {
+                            "type": "boolean",
+                            "description": "Whether this child grows in a flex layout. Defaults to true."
+                        },
+                        "growWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "A boolean expression controlling growth in the surrounding flex layout."
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "props"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
                             "const": "inbox"
                         },
                         "key": {
@@ -4686,6 +4826,81 @@
                 "color",
                 "maxHeight",
                 "chartAssistiveContent"
+            ],
+            "additionalProperties": false
+        },
+        "WizardProps": {
+            "type": "object",
+            "properties": {
+                "label": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "startStep": {
+                    "type": "number",
+                    "description": "One-based position among the visible steps. Defaults to 1."
+                },
+                "skippable": {
+                    "type": "boolean"
+                },
+                "stepQueryStringKey": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "contained": {
+                    "type": "boolean"
+                },
+                "hiddenHeader": {
+                    "type": "boolean"
+                },
+                "usesFormActions": {
+                    "type": "boolean",
+                    "description": "The enclosing form or dialog supplies the cancel and submit actions."
+                },
+                "extraAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes"
+                }
+            },
+            "additionalProperties": false,
+            "description": "An ordered sequence of steps, with previousAction, nextAction, cancelAction and submitAction slots."
+        },
+        "WizardStepProps": {
+            "type": "object",
+            "properties": {
+                "label": {
+                    "type": "string"
+                },
+                "hiddenLabel": {
+                    "type": "boolean"
+                },
+                "description": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "icon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "completedIcon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "extraAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes"
+                }
+            },
+            "required": [
+                "label"
             ],
             "additionalProperties": false
         },
@@ -10112,6 +10327,8 @@
                             "section",
                             "chart",
                             "chart-plot",
+                            "wizard",
+                            "wizard-step",
                             "inbox",
                             "inbox-item",
                             "collaboration-center",
@@ -11089,6 +11306,12 @@
                 "chart-plot": {
                     "$ref": "#/definitions/ChartPlotProps"
                 },
+                "wizard": {
+                    "$ref": "#/definitions/WizardProps"
+                },
+                "wizard-step": {
+                    "$ref": "#/definitions/WizardStepProps"
+                },
                 "inbox": {
                     "$ref": "#/definitions/InboxProps"
                 },
@@ -11247,6 +11470,8 @@
                 "section",
                 "chart",
                 "chart-plot",
+                "wizard",
+                "wizard-step",
                 "inbox",
                 "inbox-item",
                 "collaboration-center",
@@ -11472,6 +11697,13 @@
                         ]
                     },
                     "description": "Validation messages from a form submission or action, keyed by field state path or form-relative group key. Unmatched keys appear only in the form summary. A field can show a list of failed rules' messages."
+                },
+                "validatedPaths": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "description": "Replace errors only at these state paths, even when validation succeeded."
                 },
                 "formErrors": {
                     "type": "array",
@@ -12414,6 +12646,13 @@
                         ]
                     },
                     "description": "Validation messages from a form submission or action, keyed by field state path or form-relative group key. Unmatched keys appear only in the form summary. A field can show a list of failed rules' messages."
+                },
+                "validatedPaths": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "description": "Replace errors only at these state paths, even when validation succeeded."
                 },
                 "formErrors": {
                     "type": "array",

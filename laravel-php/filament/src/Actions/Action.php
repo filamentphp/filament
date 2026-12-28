@@ -5,6 +5,7 @@ namespace Filament\Actions;
 use ArrayObject;
 use Closure;
 use Filament\Actions\Concerns\HasActionReceipts;
+use Filament\Actions\Concerns\HasWizard;
 use Filament\Actions\Concerns\RequiresApproval;
 use Filament\Actions\Concerns\RunsActions;
 use Filament\Actions\Concerns\RunsBulkActions;
@@ -39,6 +40,7 @@ use Throwable;
 class Action extends ActionTrigger
 {
     use HasActionReceipts;
+    use HasWizard;
     use RequiresApproval;
     use RunsActions;
     use RunsBulkActions;
@@ -317,6 +319,7 @@ class Action extends ActionTrigger
     /** @param list<Component | string | Htmlable> | Schema | Closure | null $components */
     public function schema(array | Schema | Closure | null $components): static
     {
+        $this->isWizard = false;
         $this->actionSchema = $components === null || $components instanceof Closure ? $components : Schema::from($components);
 
         return $this;
@@ -372,13 +375,13 @@ class Action extends ActionTrigger
                         return $action->execute($context, $context->getArguments(), $data);
                     })];
                 });
-        } elseif ($this->actionSchema !== null) {
+        } elseif (($schema = $this->getActionSchema()) !== null) {
             if ($this->hasOperation() && ! $this->action?->isWriting()) {
                 throw new LogicException('An action form requires a writing action.');
             }
 
             $modal = $modal->withActionSchema(
-                $this->actionSchema,
+                $schema,
                 $this->fillForm,
                 $this->actionMethod(),
             );

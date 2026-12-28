@@ -198,7 +198,7 @@ CustomComponent::new("template-picker", ())
     })
 ```
 
-A writing method runs after the hooks of the user's pending changes and renders the form again. A hidden component's methods fail with a `404`, and a disabled component's writing methods fail with a `403`.
+A writing method runs after the updated fields' hooks and renders the form again. A hidden component's methods fail with a `404`, and a disabled component's writing methods fail with a `403`.
 
 > [!WARNING]
 > The arguments and the form's state come from the browser unvalidated, so validate them and authorize the user from the request, as [authorizing users](../security/authorizing-users) explains.
@@ -235,3 +235,26 @@ CustomComponent::new("assign-team", ())
 ```
 
 You may also use the same controls on [your own application pages](../../../ui/docs/13-shared-controls.md#paginating-an-application-page) without a schema.
+
+### Validating part of a form
+
+In a writing method, call `context.validate_schema("order.checkout.delivery").await?` to validate the fields inside a component without submitting the form. Choose the [component key](overview#setting-component-keys) on the server. Use `.` for the component that owns the method or `./delivery` for its child, even inside a repeater item.
+
+By default, pending `after_state_updated()` hooks on parent components and the form run after the method. Use `settle_updates(true)` to run them first so the method validates the updated draft:
+
+```rust
+use filament::forms::TextInput;
+use filament::schemas::{CustomComponent, Method};
+use serde::de::IgnoredAny;
+
+let check = Method::write(|context, _: IgnoredAny| async move {
+    context.validate_schema(".").await
+})
+.settle_updates(true);
+
+CustomComponent::new("delivery-checker", ())
+    .key("delivery")
+    .schema([TextInput::new("postcode")
+        .required(true)])
+    .methods([("check", check)])
+```

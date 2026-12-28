@@ -22,6 +22,7 @@ use Filament\Resources\Resource;
 use Filament\Schema;
 use Filament\Schemas\Components\Modal;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Wizard\Step;
 use Filament\Subject\SubjectScope;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
@@ -242,6 +243,32 @@ it('prefers an explicit persistence generation over the resource generation', fu
 
     expect($mapping->getGeneration($context))->toBe('North')
         ->and($mapping->generationUsing(null)->getGeneration($context))->toBe(0);
+});
+
+it('validates a wizard step without saving or replacing the edit baseline', function (): void {
+    $this->projects->actions([EditAction::make()->steps([
+        Step::make('Project')->key('project')->schema([TextInput::make('name')->required()]),
+        Step::make('Owner')->schema([TextInput::make('owner')->required()]),
+    ])]);
+    Panel::make('studio')->resources([$this->projects])->pages([
+        Page::make('projects')->content([$this->projects->getAction('edit')->subject($this->project)]),
+    ])->register();
+    $baseline = $this->postJson('/studio/projects', openProject())->assertOk()
+        ->assertJsonPath('result.schema.0.props.state.owner', 'North')->json('result.schema.0.props.editBaseline');
+
+    $this->postJson('/studio/projects', [
+        'component' => 'edit', 'method' => 'surface',
+        'arguments' => ['surface' => 'modal', 'key' => 'modal', 'request' => [
+            'component' => 'form.wizard.nextAction.next', 'method' => 'action', 'editBaseline' => $baseline,
+            'state' => ['name' => 'Meridian', 'owner' => ''],
+            'arguments' => ['currentStepIndex' => 0, 'currentStepKey' => 'form.wizard.project'],
+        ]],
+    ])->assertOk()->assertJsonPath('result.result', true)->assertJsonPath('result.validatedPaths', ['name']);
+    expect(Project::sole()->name)->toBe('Atlas');
+
+    Project::query()->update(['owner' => 'South']);
+    $this->postJson('/studio/projects', saveProject($baseline, 'Meridian', ['owner' => 'West']))->assertOk()
+        ->assertJsonPath('result.conflict.fields.0.saved', 'South');
 });
 
 it('rejects a required approval rather than saving outside its approval round', function (): void {

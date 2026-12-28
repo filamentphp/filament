@@ -1,4 +1,5 @@
 import {
+    useContext,
     useLayoutEffect,
     useMemo,
     useRef,
@@ -14,11 +15,12 @@ import type {
 } from '../core/contract'
 import { ButtonScopeContext } from './action'
 import { FooterTargets } from './footer-action'
+import { FormActionsContext, useFormActions } from './form-actions'
 import { createLazyGroups, LazyGroupsContext } from './lazy-content'
 import { Modal, modalFieldSelector } from './modal'
 import { OperationScopeContext } from './operation-scope'
 import { Schema } from './schema'
-import type { ModalActions } from './surface-context'
+import { type ModalActions, SurfaceActivityContext } from './surface-context'
 
 export function ModalSurface({
     props,
@@ -62,6 +64,11 @@ export function ModalSurface({
     const width = props.width ?? (definition.action ? 'md' : '4xl')
     const centered = definition.action || width === 'xs' || width === 'sm'
     const autofocus = props.autofocus ?? true
+    const activity = useContext(SurfaceActivityContext)
+    const { context, navigation } = useFormActions(
+        (modalActions ?? activity)?.applyForm,
+    )
+    const { position } = context
 
     useLayoutEffect(() => {
         if (!content || !preparing.current) return
@@ -89,10 +96,32 @@ export function ModalSurface({
     )
     const footer = useMemo(
         () =>
-            content?.schema.filter(
-                (node) => node.type === 'slot' && node.props.slot === 'footer',
-            ) ?? [],
-        [content?.schema],
+            content?.schema
+                .filter(
+                    (node) =>
+                        node.type === 'slot' && node.props.slot === 'footer',
+                )
+                .map((slot) => {
+                    if (!position || slot.hidden) return slot
+                    return {
+                        ...slot,
+                        schema: slot.schema?.filter((action) => {
+                            if (action.hidden) return false
+                            if (
+                                action.key === 'footer.cancel' ||
+                                ('close' in action.props && action.props.close)
+                            )
+                                return position.first && !position.customCancel
+                            if (
+                                position.customSubmit &&
+                                action.key === 'footer.submit'
+                            )
+                                return false
+                            return !position.usesFormActions || position.last
+                        }),
+                    }
+                }) ?? [],
+        [content?.schema, position],
     )
     return (
         <Modal
@@ -127,10 +156,12 @@ export function ModalSurface({
                                     .join(' ')}
                                 disabled={pending}
                             >
-                                <Schema
-                                    schema={body}
-                                    layout={content.schemaLayout}
-                                />
+                                <FormActionsContext.Provider value={context}>
+                                    <Schema
+                                        schema={body}
+                                        layout={content.schemaLayout}
+                                    />
+                                </FormActionsContext.Provider>
                                 {afterContent}
                             </fieldset>
                         )}
@@ -138,6 +169,7 @@ export function ModalSurface({
                             value={{ busy: pending }}
                         >
                             <div className="fi-modal-footer">
+                                {!position?.first && navigation}
                                 <ButtonScopeContext.Provider
                                     value={{
                                         modalLabels: props,
@@ -149,6 +181,7 @@ export function ModalSurface({
                                 >
                                     <Schema schema={footer} />
                                 </ButtonScopeContext.Provider>
+                                {position?.first && navigation}
                             </div>
                         </OperationScopeContext.Provider>
                     </FooterTargets>

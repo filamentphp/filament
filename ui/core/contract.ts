@@ -326,6 +326,8 @@ export interface SchemaComponentProps {
     section: SectionProps
     chart: ChartProps
     'chart-plot': ChartPlotProps
+    wizard: WizardProps
+    'wizard-step': WizardStepProps
     inbox: InboxProps
     'inbox-item': InboxItemProps
     'collaboration-center': CollaborationCenterProps
@@ -604,6 +606,8 @@ export interface MethodResponse<Result = unknown> {
      * the form summary. A field can show a list of failed rules' messages.
      */
     errors?: Record<string, string | string[]>
+    /** Replace errors only at these state paths, even when validation succeeded. */
+    validatedPaths?: string[]
     /** Validation messages that cannot be assigned to a specific field. */
     formErrors?: string[]
     /** Nothing was saved. Only supplied comparisons may be displayed. */
@@ -706,6 +710,29 @@ export interface TabProps extends TabBadgeProps {
 export interface SimpleHeaderProps {
     heading: string
     logo?: string
+    extraAttributes?: ExtraAttributes
+}
+
+/** An ordered sequence of steps, with previousAction, nextAction, cancelAction and submitAction slots. */
+export interface WizardProps {
+    label?: string | null
+    /** One-based position among the visible steps. Defaults to 1. */
+    startStep?: number
+    skippable?: boolean
+    stepQueryStringKey?: string | null
+    contained?: boolean
+    hiddenHeader?: boolean
+    /** The enclosing form or dialog supplies the cancel and submit actions. */
+    usesFormActions?: boolean
+    extraAttributes?: ExtraAttributes
+}
+
+export interface WizardStepProps {
+    label: string
+    hiddenLabel?: boolean
+    description?: string | null
+    icon?: string | null
+    completedIcon?: string | null
     extraAttributes?: ExtraAttributes
 }
 

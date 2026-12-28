@@ -282,7 +282,12 @@ impl Form {
                     let from_fill = from_fill
                         && (context.view_display().is_none()
                             || tree.at(context, index).view_item_values().is_none());
-                    let value = if from_fill {
+                    let value = if self.persistence.is_some()
+                        && path.contains('.')
+                        && let Some(value) = loaded.and_then(|values| values.get(path))
+                    {
+                        Some(value.clone())
+                    } else if from_fill {
                         get_path(&filled, path).cloned()
                     } else {
                         source(&tree, index, field, path)?

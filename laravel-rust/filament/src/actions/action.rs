@@ -48,7 +48,7 @@ use crate::notifications::Notification;
 use crate::props::{Prop, Props, default_label, non_empty};
 use crate::schemas::{
     Component, ComponentSchema, CustomComponent, Method, MethodMode, ModalConfiguration, NodeProps,
-    RefreshForm, Responsive, ResultSerializationError, Schema, Span, Triggers,
+    RefreshForm, Responsive, ResultSerializationError, Schema, Span, Triggers, Wizard, WizardSteps,
 };
 #[cfg(feature = "database")]
 use crate::schemas::{Inner, Modal};
@@ -78,6 +78,7 @@ impl Lifecycle {
                 mode => mode,
             },
             validate_parent: lifecycle.validate_parent,
+            settle_pending: method.settle_pending,
             function: Arc::new(move |context, arguments| {
                 let lifecycle = Arc::clone(&lifecycle);
                 let method = method.clone();
@@ -434,7 +435,8 @@ impl Fill {
             None => None,
             Some(Self::Server(loader)) => Some(loader.fill_using.expect("action form loader")),
             Some(Self::Browser(mut bindings)) => {
-                if let Some(modal) = modal {
+                let creating = !form.protects_against_conflicts;
+                if creating || modal.is_some() {
                     // Owner expressions read the live browser draft, even for eager dialogs.
                     // Fixed values remain server defaults, including for hidden fields and resets.
                     let expressions = bindings
@@ -442,14 +444,22 @@ impl Fill {
                             !matches!(operand.0, crate::expression::Node::Value(_))
                         })
                         .collect::<BTreeMap<_, _>>();
-                    if !expressions.is_empty() {
+                    if let Some(modal) = modal
+                        && !expressions.is_empty()
+                    {
                         modal.surface.fill.insert(form.key.clone(), expressions);
                     }
                 }
                 let fill = move |context: Context| -> CallbackFuture<Value> {
                     let mut values = Map::new();
                     for (path, operand) in &bindings {
-                        crate::forms::set_path(&mut values, path, operand.0.evaluate(&context));
+                        let value = operand.0.evaluate(&context);
+                        if creating {
+                            // A dotted default targets a field, not a replacement collection.
+                            values.insert(path.clone(), value);
+                        } else {
+                            crate::forms::set_path(&mut values, path, value);
+                        }
                     }
                     Box::pin(async move { Ok(Value::Object(values)) })
                 };
@@ -515,6 +525,23 @@ pub(crate) enum ResourceAbility {
     Delete,
 }
 
+#[derive(Clone, Default)]
+struct WizardSettings {
+    enabled: bool,
+    start: Option<Prop<usize>>,
+    skippable: Option<Prop<bool>>,
+    modify: Option<Arc<dyn Fn(Wizard) -> Wizard + Send + Sync>>,
+}
+
+impl fmt::Debug for WizardSettings {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("WizardSettings")
+            .field("enabled", &self.enabled)
+            .finish_non_exhaustive()
+    }
+}
+
 /// A named schema button. Its trigger, operation and modal settings are independent.
 #[derive(Clone, Debug)]
 #[cfg_attr(
@@ -565,6 +592,7 @@ pub struct Action {
     #[cfg(feature = "database")]
     submit_form: Option<Box<(Form, Option<Action>)>>,
     pub(crate) schema: Option<Prop<Schema>>,
+    wizard: Option<Box<WizardSettings>>,
     #[cfg(feature = "database")]
     pub(crate) form_persistence: Option<Arc<crate::persistence::model::ActionForm>>,
     fill: Option<Fill>,
@@ -675,6 +703,7 @@ impl Action {
             #[cfg(feature = "database")]
             submit_form: None,
             schema: None,
+            wizard: None,
             #[cfg(feature = "database")]
             form_persistence: None,
             fill: None,
@@ -1072,6 +1101,8 @@ impl Action {
             None => self.feedback.remove("successNotification"),
         };
         self.settings.success_redirect_url = action.redirect.take();
+        // The registered schema is already part of the form. Reject only placement overrides.
+        self.schema = None;
         self.submit_form = Some(Box::new((form, another)));
         self
     }
@@ -1508,6 +1539,47 @@ impl Action {
         self.form_schema(schema.into().0)
     }
 
+    /// Replaces the action schema with a wizard. A callback resolves the steps from the draft.
+    #[must_use]
+    pub fn steps<Kind>(mut self, steps: impl Into<WizardSteps<Kind>>) -> Self {
+        self.schema = Some(steps.into().0);
+        self.wizard.get_or_insert_default().enabled = true;
+        self
+    }
+
+    /// Starts the action's wizard at this one-based position among visible steps.
+    #[must_use]
+    pub fn start_on_step(mut self, step: impl Into<Prop<usize>>) -> Self {
+        self.wizard.get_or_insert_default().start = Some(step.into());
+        self
+    }
+
+    /// Allows free navigation without skipping final validation.
+    #[must_use]
+    pub fn skippable_steps(mut self, condition: impl Into<Prop<bool>>) -> Self {
+        self.wizard.get_or_insert_default().skippable = Some(condition.into());
+        self
+    }
+
+    /// Customizes the wizard after applying the action's settings.
+    #[must_use]
+    pub fn modify_wizard_using(
+        mut self,
+        modify: impl Fn(Wizard) -> Wizard + Send + Sync + 'static,
+    ) -> Self {
+        self.wizard.get_or_insert_default().modify = Some(Arc::new(modify));
+        self
+    }
+
+    /// Removes the wizard customization without changing its steps or other settings.
+    #[must_use]
+    pub fn without_modify_wizard_using(mut self) -> Self {
+        if let Some(settings) = &mut self.wizard {
+            settings.modify = None;
+        }
+        self
+    }
+
     /// Removes the action schema without changing the form fill or modal settings.
     #[must_use]
     pub fn without_schema(mut self) -> Self {
@@ -1516,8 +1588,29 @@ impl Action {
     }
 
     pub(crate) fn form_schema(mut self, schema: Prop<Schema>) -> Self {
+        if let Some(settings) = &mut self.wizard {
+            settings.enabled = false;
+        }
         self.schema = Some(schema);
         self
+    }
+
+    pub(super) fn action_schema(&self) -> Option<Prop<Schema>> {
+        let schema = self.schema.clone()?;
+        let Some(settings) = self.wizard.as_ref().filter(|settings| settings.enabled) else {
+            return Some(schema);
+        };
+        let mut wizard = Wizard::from_schema(schema).contained(false);
+        if let Some(start) = &settings.start {
+            wizard = wizard.start_on_step(start.clone());
+        }
+        if let Some(skippable) = &settings.skippable {
+            wizard = wizard.skippable(skippable.clone());
+        }
+        if let Some(modify) = &settings.modify {
+            wizard = modify(wizard);
+        }
+        Some(Prop::fixed(Schema::new([wizard.uses_form_actions()])))
     }
 
     /// Replaces the initial fill with browser bindings applied on opening, or with a loader
@@ -1687,6 +1780,7 @@ impl Action {
                     Method {
                         mode: MethodMode::Write,
                         validate_parent: true,
+                        settle_pending: false,
                         function: Arc::new(|_, _| Box::pin(async { Ok(Value::Null.into()) })),
                     },
                 );
@@ -1902,7 +1996,8 @@ impl Action {
             return self.configure_save_form(form, another);
         }
         self.configure_call();
-        if let Some(schema) = self.schema.take() {
+        if let Some(schema) = self.action_schema() {
+            self.schema = None;
             self.requires_confirmation = None;
             let modal = self.component.surfaces.modal();
             if modal.surface.has_body()

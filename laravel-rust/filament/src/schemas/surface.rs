@@ -131,6 +131,7 @@ impl Surfaces {
         let surfaces = Arc::clone(&self.0);
         Some(Method {
             mode,
+            settle_pending: false,
             validate_parent: mode == MethodMode::Apply
                 && surfaces.values().any(|modal| {
                     modal

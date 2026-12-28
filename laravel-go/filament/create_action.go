@@ -143,7 +143,8 @@ func (r *Resource[T]) GetFormContentComponent() (*Form, error) {
 }
 
 func (a *Action) inlineForm(cancel *Action) *Form {
-	form := a.saveForm(a.GetKey(), nil)
+	button, _ := a.saveFill()
+	form := button.saveForm(a.GetKey(), nil, button.getActionSchema())
 	var actions []Component
 	if another := a.GetCreateAnotherAction(); another != nil {
 		actions = append(actions, another)

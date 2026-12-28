@@ -30,6 +30,8 @@ mod tabs;
 mod timeline;
 #[path = "common/user.rs"]
 mod user;
+#[path = "conformance/wizard.rs"]
+mod wizard;
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -235,6 +237,7 @@ fn fixture() -> Panel {
         charts::page(),
         fieldsets::page(),
         tabs::page(),
+        wizard::page(),
         actions::page(),
         actions::notifications(),
         actions::outcomes(),

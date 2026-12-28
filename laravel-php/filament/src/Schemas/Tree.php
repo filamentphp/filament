@@ -425,6 +425,12 @@ class Tree
     }
 
     /** @return list<ResolvedComponent> */
+    public function childrenOf(ResolvedComponent $parent): array
+    {
+        return $this->children[$parent->location] ?? [];
+    }
+
+    /** @return list<ResolvedComponent> */
     public function fields(): array
     {
         return array_values(array_filter($this->entries, static fn (ResolvedComponent $entry): bool => $entry->component instanceof Field));

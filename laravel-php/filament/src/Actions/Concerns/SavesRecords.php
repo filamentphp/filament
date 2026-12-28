@@ -129,7 +129,7 @@ trait SavesRecords
             throw new LogicException('Use `using()` to customize how the action saves the record.');
         }
 
-        $schema = $this->actionSchema ?? $this->resource()->getForm();
+        $schema = $this->getActionSchema() ?? $this->resource()->getForm();
 
         if (! $schema instanceof Schema) {
             throw new LogicException('The action needs a fixed schema. Put dynamic fields inside a section.');

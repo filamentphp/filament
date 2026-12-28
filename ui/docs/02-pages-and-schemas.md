@@ -261,6 +261,36 @@ Components due together share a request within their page, form or mounted modal
 
 Filament loads a deferred component or child schema when it comes into view. A [lazy entry](custom-entries#loading-entry-state-lazily) shows its label while it waits. When one entry in a group comes into view, Filament loads the group's mounted entries in the same page, form or modal together (up to 500 entries per group).
 
+## Rendering a wizard
+
+Configure a wizard in [Laravel PHP](../../laravel-php/docs/03-schemas/12-wizards.md), [Laravel Rust](../../laravel-rust/docs/03-schemas/12-wizards.md) or [Laravel Go](../../laravel-go/docs/03-schemas/12-wizards.md). Inactive steps keep their fields mounted, but deferred content waits until the step opens.
+
+Moving between steps focuses the autofocus field or the step itself. If the selected key disappears, Filament selects the same position or the last remaining step.
+
+Validation reveals and focuses the first new error, even inside repeaters and modals. **Next** prefers the current step but opens another step if the hook rejects a field there instead.
+
+A writing method's `validatedPaths` lists the field paths whose errors it replaces. Errors elsewhere remain visible when you return to their steps, unless the schema removes those fields.
+
+### Navigating from a custom component
+
+Call `useWizard()` inside a wizard to read the zero-based index of its current visible step or move to another step by its absolute key. Like the step headers, `goToStep()` only moves forward if the wizard allows skipping.
+
+```tsx
+import { Button, useWizard } from '@filament-hq/ui/react'
+
+function EditOrder() {
+    const { getCurrentStepIndex, goToStep } = useWizard()
+
+    if (getCurrentStepIndex() === 0) return null
+
+    return (
+        <Button type="button" onClick={() => goToStep('order.checkout.order')}>
+            Edit order
+        </Button>
+    )
+}
+```
+
 ## Rendering a timeline
 
 `TimelineProps.sources` contains one `TimelineSourcePage` per visible source. Each page supplies a `key`, renderer `type`, source `props`, `entries` and a `nextCursor` or `null`. An entry's `id` is unique within its source. The `text` renderer displays `entry.data.text` as plain text.

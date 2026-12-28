@@ -469,6 +469,8 @@ export const english: Record<string, string> = {
     "filament-schemas::components.timeline.values.blank": "Blank",
     "filament-schemas::components.timeline.values.not_set": "Not set",
     "filament-schemas::components.timeline.values.unavailable": "Unavailable",
+    "filament-schemas::components.wizard.header.step.statuses.completed": "Completed",
+    "filament-schemas::components.wizard.header.step.statuses.upcoming": "Upcoming",
     "filament-schemas::refresh.outdated": "This content may be out of date.",
     "filament-schemas::refresh.retry": "Try again",
     "filament-schemas::refresh.unavailable": "This content is no longer available.",

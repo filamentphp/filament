@@ -142,10 +142,7 @@ func (m *modalSettings) resolve(schema *Schema, owner *Context, mode resolveMode
 		if m.saveAction != nil {
 			button := *m.saveAction
 			button.fillUsing = fillUsing
-			if button.create != nil {
-				button.fill = nil // The browser applies all Create modal bindings.
-			}
-			form = button.saveForm("form", owner)
+			form = button.saveForm("form", owner, &m.schema)
 		} else {
 			form = NewForm("form").Schema(schema).FillUsing(fillUsing)
 		}

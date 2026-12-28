@@ -203,7 +203,7 @@ app(TemplatePicker::class)
     ]);
 ```
 
-A writing method runs after the hooks of the user's pending changes and renders the form again. A hidden component's methods fail with a `404`, and a disabled component's writing methods fail with a `403`.
+A writing method runs after the updated fields' hooks and renders the form again. A hidden component's methods fail with a `404`, and a disabled component's writing methods fail with a `403`.
 
 > [!WARNING]
 > The arguments and the form's state come from the browser unvalidated, so validate them and authorize the user from the request, as [authorizing users](../security/authorizing-users) explains. Only the methods you register are callable.
@@ -241,3 +241,28 @@ app(AssignTeam::class)
 ```
 
 You may also use the same controls on [your own application pages](../../../ui/docs/13-shared-controls.md#paginating-an-application-page) without a schema.
+
+### Validating part of a form
+
+In a writing method, call `$context->validateSchema('order.checkout.delivery')` to validate the fields inside a component without submitting the form. Choose the [component key](overview#setting-component-keys) on the server. Use `.` for the component that owns the method or `./delivery` for its child, even inside a repeater item.
+
+By default, pending `afterStateUpdated()` hooks on parent components and the form run after the method. Pass `settleUpdates: true` to `Method::write()` to run them first so the method validates the updated draft:
+
+```php
+use Filament\Context;
+use Filament\Forms\Components\TextInput;
+use Filament\Schemas\Components\Section;
+use Filament\Schemas\Method;
+
+Section::make('Delivery')
+    ->key('delivery')
+    ->schema([
+        TextInput::make('postcode')
+            ->required(),
+    ])
+    ->methods([
+        'check' => Method::write(static function (Context $context): void {
+            $context->validateSchema('.');
+        }, settleUpdates: true),
+    ]);
+```

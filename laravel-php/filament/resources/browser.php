@@ -470,6 +470,8 @@ return [
     'filament-schemas::components.timeline.values.blank',
     'filament-schemas::components.timeline.values.not_set',
     'filament-schemas::components.timeline.values.unavailable',
+    'filament-schemas::components.wizard.header.step.statuses.completed',
+    'filament-schemas::components.wizard.header.step.statuses.upcoming',
     'filament-schemas::refresh.outdated',
     'filament-schemas::refresh.retry',
     'filament-schemas::refresh.unavailable',

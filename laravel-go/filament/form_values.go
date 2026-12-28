@@ -126,6 +126,11 @@ func (f *formSettings) fillMissing(ctx context.Context, key string, values *Form
 			} else {
 				value, fromItems = getPath(filledItems, entry.path)
 			}
+			if convert && f.saveAction != nil && f.saveAction.create != nil {
+				if fixed, exists := f.saveAction.fill[entry.path]; exists {
+					value, fromItems = fixed, true
+				}
+			}
 
 			var edits partialItems
 			var changed bool

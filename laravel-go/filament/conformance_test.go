@@ -1098,6 +1098,7 @@ func conformanceFixture() *filament.Panel {
 		}),
 		filament.NewPage("validation").Content([]filament.Component{conformanceValidation()}),
 		filament.NewPage("validation-shortcuts").Content([]filament.Component{conformanceValidationShortcuts()}),
+		wizardConformancePage(),
 		filament.NewPage("lazy-entries").Content([]filament.Component{
 			infolists.NewTextEntry("health").LazyLoadedStateGroup(conformanceMetrics).LazyLoadedStateKey("score").Badge(true),
 			infolists.NewTextEntry("flag").LazyLoadedStateGroup(conformanceMetrics),

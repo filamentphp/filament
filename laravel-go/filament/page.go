@@ -412,6 +412,7 @@ type methodResponse struct {
 	Completion         *completion                `json:"completion,omitempty"`
 	Result             any                        `json:"result"`
 	State              map[string]any             `json:"state,omitzero"`
+	ValidatedPaths     []string                   `json:"validatedPaths,omitzero"`
 	EditBaseline       string                     `json:"editBaseline,omitempty"`
 	*submissionErrors
 	Conflict  *editConflict       `json:"conflict,omitempty"`

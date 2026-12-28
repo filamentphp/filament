@@ -97,6 +97,8 @@ export type {
     FontWeight,
     UnorderedListProps,
     UploadFile,
+    WizardProps,
+    WizardStepProps,
 } from '../core/contract'
 export { UploadError } from '../core/upload'
 export {
@@ -181,6 +183,7 @@ export { Section } from './section'
 export { Chart, ChartPlot, ChartCanvas, registerChartPlugin } from './chart'
 export { SimpleHeader } from './simple-header'
 export { Callout } from './callout'
+export { useWizard, Wizard, WizardStep } from './wizard'
 export { EmptyState } from './empty-state'
 export { sanitizeRichContent } from './rich-content'
 export { TextColumn } from './table'

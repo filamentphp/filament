@@ -78,6 +78,8 @@ use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\Timeline;
 use Filament\Schemas\Components\UnorderedList;
+use Filament\Schemas\Components\Wizard;
+use Filament\Schemas\Components\Wizard\Step;
 use Filament\Schemas\Contracts\TimelineSource;
 use Filament\Schemas\HeadingLevel;
 use Filament\Schemas\Method;
@@ -86,6 +88,7 @@ use Filament\Schemas\TimelinePage;
 use Filament\SimplePage;
 use Filament\Size;
 use Filament\SlideOverPosition;
+use Filament\Support\Exceptions\Halt;
 use Filament\Support\State\LazyLoadedStateGroup;
 use Filament\Tables\Columns\CheckboxColumn;
 use Filament\Tables\Columns\Column;
@@ -570,6 +573,46 @@ class ConformanceFixture
                         ->chartAssistiveContent(static fn (array $data): string => 'Sales rose to ' . $data['datasets'][0]['data'][1])
                         ->emptyState(EmptyState::make('No sales')->footer([Action::make('import')->action(static fn (): string => 'Imported')])),
                 ]),
+            ]),
+            Page::make('wizard')->registerNavigation(false)->content([
+                Form::make('editor')->schema([
+                    Wizard::make([
+                        Step::make('Project')->key('project')->description('Name your project')->icon('folder')->completedIcon('check')->columns(2)
+                            ->schema(static fn (Context $context): array => [
+                                TextInput::make('name')->required(),
+                                ...($context->get('mode') === '7' ? [
+                                    TextInput::make('code')->required(),
+                                    TextInput::make('region')->required()->default('West'),
+                                ] : []),
+                            ])
+                            ->beforeValidation(static function (Context $context): void {
+                                if ($context->get('mode') === 'paused') {
+                                    throw new Halt;
+                                }
+
+                                if ($context->get('mode') === 'verify') {
+                                    $context->set('mode', 7);
+                                }
+                            })
+                            ->afterValidation(static function (Context $context): void {
+                                if ($context->get('name') === 'Reserved') {
+                                    throw new Halt;
+                                }
+
+                                $context->set('mode', 'checked');
+                            }),
+                        Step::make('Access')->key('access')->schema(Schema::make()->lazyLoaded()->components([
+                            TextInput::make('owner')->required(),
+                        ])),
+                    ])->key('setup')->startOnStep(2)->persistStepInQueryString('stage')
+                        ->skippable(static fn (Context $context): bool => $context->get('mode') === 'draft')
+                        ->nextAction(static fn (Action $action): Action => $action->label('Continue')),
+                    TextInput::make('mode')->required(),
+                ]),
+                Action::make('invite')->steps([
+                    Step::make('Contact')->key('contact')->schema([TextInput::make('email')->required()]),
+                    Step::make('Access')->key('access')->schema([TextInput::make('role')->required()]),
+                ])->action(static fn (): string => 'Invited'),
             ]),
             Page::make('lazy-entries')->registerNavigation(false)->content([
                 TextEntry::make('health')->lazyLoadedState(group: $metrics, key: 'score')->badge(),

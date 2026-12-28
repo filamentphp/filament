@@ -49,6 +49,12 @@ class FormState
         return $this->values;
     }
 
+    /** @internal */
+    public function replaceWith(self $state): void
+    {
+        $this->values = $state->all();
+    }
+
     public static function relative(string $container, string $path): string
     {
         if (str_starts_with($path, '/')) {

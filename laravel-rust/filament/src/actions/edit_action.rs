@@ -18,7 +18,7 @@ use crate::notifications::Notification;
 use crate::persistence::{ModelPersistence, Operation};
 use crate::props::Prop;
 use crate::resources::Resource;
-use crate::schemas::{Method, ModalConfiguration};
+use crate::schemas::{Method, ModalConfiguration, Wizard, WizardSteps};
 use crate::tree::lock;
 use crate::{Context, Heroicon, Schema, Subject};
 
@@ -30,7 +30,6 @@ const BUILT_IN: HandlerKind =
 pub struct EditAction<M: Model> {
     action: Arc<Action>,
     label: Option<Prop<String>>,
-    schema: Option<Schema>,
     form: ActionForm,
     mapping: ModelPersistence<M>,
 }
@@ -52,7 +51,6 @@ impl<M: Model + Serialize> EditAction<M> {
         Self {
             action: Arc::new(action.with_handler_kind(BUILT_IN)),
             label: None,
-            schema: None,
             form: ActionForm::new(
                 "filament-actions::edit.single.notifications.saved.title",
                 "filament-actions::edit.single.notifications.failed.title",

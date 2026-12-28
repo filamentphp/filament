@@ -15,7 +15,7 @@ type saveSettings struct {
 	schema                                               func() *Schema
 	mutate                                               func(*Context, map[string]any) (map[string]any, error)
 	beforeFill, afterFill, beforeValidate, afterValidate func(*Context) error
-	persistence                                          func(*Action, map[string]any) *persistentForm
+	persistence                                          func(*formSettings, map[string]any) *persistentForm
 }
 
 type actionSuccess struct {
@@ -65,9 +65,9 @@ func (a *Action) AfterFormValidated(hook func(*Context) error) *Action {
 // GetForm builds a standalone form from a registered create or edit action placement.
 func (a *Action) GetForm() *Form {
 	if a.create == nil {
-		button, _ := a.editFill()
+		button, _ := a.saveFill()
 
-		return button.saveForm(a.GetKey(), nil).SubmitActionLabel(translated("filament-actions::edit.single.modal.actions.save.label"))
+		return button.saveForm(a.GetKey(), nil, button.getActionSchema()).SubmitActionLabel(translated("filament-actions::edit.single.modal.actions.save.label"))
 	}
 
 	return a.inlineForm(nil).SubmitActionLabel(translated("filament-actions::create.single.modal.actions.create.label"))
@@ -102,8 +102,9 @@ func (a *Action) runSave[T any](ctx context.Context, resource *Resource[T], abil
 			return nil, err
 		}
 	}
+	button, _ = button.saveFill()
 	submit := func(here *Context) (*T, error) {
-		form := button.saveForm("form", here).SubmitDirectly(true)
+		form := button.saveForm("form", here, button.getActionSchema()).SubmitDirectly(true)
 		var record *T
 		form.savedRecord = func(saved any) { record = saved.(*T) }
 		if err := form.submitOnce(here, "form", data); err != nil {
@@ -121,7 +122,6 @@ func (a *Action) runSave[T any](ctx context.Context, resource *Resource[T], abil
 		return submit(here)
 	}
 
-	button, _ = button.editFill()
 	return runActionTransaction(ctx, func(transaction context.Context) (*T, error) {
 		here := newContext(withMemo(transaction), nil)
 		if err := button.resourceAction.prepare(here, key, identifier); err != nil {
@@ -163,7 +163,7 @@ func (r *Resource[T]) bindSave(template *Action) registeredAction {
 	}
 	settings := template.saveSettings()
 	settings.schema = r.GetForm
-	settings.persistence = func(button *Action, extra map[string]any) *persistentForm {
+	settings.persistence = func(form *formSettings, extra map[string]any) *persistentForm {
 		mapping := NewModelPersistence[T]().AuthorizeUsing(func(ctx *Context, operation PersistenceOperation) error {
 			if (operation == PersistenceOperationCreate) != (template.create != nil) {
 				return auth.Allow(false)
@@ -177,7 +177,8 @@ func (r *Resource[T]) bindSave(template *Action) registeredAction {
 		if template.create == nil {
 			mapping.editResource = r
 			mapping.update = using
-			mapping.schema = button.actionSchema.value.children()
+			mapping.schema = form.schema.children()
+			button := form.saveAction
 			if button.fill == nil && button.fillUsing == nil {
 				mapping.mutateFill = button.mutateRecordDataUsing
 			}
@@ -210,21 +211,19 @@ func (r *Resource[T]) bindSave(template *Action) registeredAction {
 }
 
 func (a *ActionBase[Self]) saveModal(modal *modalSettings) error {
-	if a.actionSchema.dynamic() {
+	if modal.schema.dynamic() {
 		return errors.New("filament: a record form needs a fixed schema; put dynamic fields inside a section")
 	}
-	button := any(a.self).(*Action)
+	button, bindings := any(a.self).(*Action).saveFill()
 	modal.saveAction = button
+	modal.fill = nil
+	if len(bindings) != 0 {
+		modal.fill = map[string]map[string]any{"form": bindings}
+	}
 	if a.create == nil {
 		// Recheck the record and its permissions every time the editor opens.
 		modal.lazy = new(true)
 		modal.defaultSubmitActionLabel = "filament-actions::edit.single.modal.actions.save.label"
-		var bindings map[string]any
-		modal.saveAction, bindings = button.editFill()
-		modal.fill = nil
-		if len(bindings) != 0 {
-			modal.fill = map[string]map[string]any{"form": bindings}
-		}
 
 		return nil
 	}
@@ -238,11 +237,12 @@ func (a *ActionBase[Self]) saveModal(modal *modalSettings) error {
 
 // Fixed overrides belong to the initial draft and its baseline. Only a modal
 // can bind expressions that read the opening owner's state in the browser.
-func (a *Action) editFill() (*Action, map[string]any) {
+func (a *Action) saveFill() (*Action, map[string]any) {
 	if a.fill == nil {
 		return a, nil
 	}
-	values := NewFormState(nil)
+	button := *a
+	button.fill = map[string]any{}
 	bindings := map[string]any{}
 	for path, value := range a.fill {
 		if expression, ok := value.(interface{ binding() *expressionNode }); ok {
@@ -253,21 +253,24 @@ func (a *Action) editFill() (*Action, map[string]any) {
 			}
 			value = node.value
 		}
-		values.Set(path, value)
+		if a.create != nil {
+			// A dotted default targets a field, not a replacement collection.
+			button.fill[path] = cloneStateValue(value)
+		} else {
+			button.fill = setIn(button.fill, strings.Split(path, "."), cloneStateValue(value)).(map[string]any)
+		}
 	}
-	button := *a
-	button.fill = values.values()
 
 	return &button, bindings
 }
 
-func (a *Action) saveForm(key string, owner *Context) *Form {
-	if a.save == nil || a.isRegistered == nil || a.actionSchema == nil || a.actionSchema.dynamic() {
+func (a *Action) saveForm(key string, owner *Context, schema *Prop[*Schema]) *Form {
+	if a.save == nil || a.isRegistered == nil || schema == nil || schema.dynamic() {
 		panic("filament: use actions.Lookup for a create or edit action with a fixed schema")
 	}
-	form := NewForm(key).Schema(a.actionSchema.value).WithoutSuccessNotification()
+	form := NewForm(key).Schema(schema.value).WithoutSuccessNotification()
 	form.saveAction = a
-	form.persistence = a.save.persistence(a, nil)
+	form.persistence = a.save.persistence(&form.formSettings, nil)
 	if a.create == nil {
 		return form.Subject(a.editSubject(owner)).ProtectAgainstConflicts(true)
 	}
@@ -340,7 +343,7 @@ func (f *formSettings) submitSave(ctx *Context, source *FormState, declared []Co
 			for path := range reconciled.values() {
 				delete(extra, path)
 			}
-			mapping = settings.persistence(&action, extra)
+			mapping = settings.persistence(f, extra)
 		}
 		if err := mapping.save(writing, declared, false); err != nil {
 			return nil, err

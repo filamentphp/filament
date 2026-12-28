@@ -5,7 +5,7 @@ use filament::expression::{state, when};
 use filament::forms::TextInput;
 use filament::notifications::Notification;
 use filament::resources::{Attribute, Resource};
-use filament::schemas::{Method, Modal};
+use filament::schemas::{Method, Modal, Step};
 use filament::tables::{Table, TextColumn};
 use filament::{Attributes, Context, Page, Panel, Subject};
 use laravel::Enum;
@@ -553,6 +553,38 @@ async fn the_schema_can_read_beyond_the_table_but_not_hidden_or_restricted_colum
         .await
         .unwrap();
     }
+}
+
+#[laravel::test]
+async fn a_registered_edit_wizard_fills_steps_and_protects_against_conflicts() {
+    let edit = EditAction::new()
+        .schema([TextInput::new(Project::budget)])
+        .steps([
+            Step::new("Project").schema([TextInput::new(Project::name)]),
+            Step::new("Publishing").schema([TextInput::new(Project::status)]),
+        ])
+        .start_on_step(2);
+    let app = app(projects(), &edit);
+    app.scope(async || {
+        let mut atlas = project("Atlas").await?;
+        let content = prepare(&app, PAGE).await;
+        let form = &content["schema"][0];
+        assert_eq!(form["schema"][0]["props"]["startStep"], 2);
+        assert_eq!(form["props"]["state"]["status"], "draft");
+
+        atlas.update().status("pending").await?;
+        let request = save(&content, json!({"name":"Atlas", "status":"published"}));
+        app.post(PAGE)
+            .acting_as(&editor())
+            .json(request)
+            .await
+            .assert_ok()
+            .assert_json_path("result.conflict.fields.0.saved", "pending");
+        assert_eq!(Project::find_or_fail(1).await?.status, "pending");
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
 }
 
 #[laravel::test]

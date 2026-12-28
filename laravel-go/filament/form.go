@@ -777,9 +777,9 @@ func changedValue(sent, held any) bool {
 // SubmitUsing callback, and each repeater's as a list of its
 // items. It returns the validation messages, or nil once the handler succeeded.
 //
-// With only, it collects just the fields under one item's path, and skips
-// their rules unless only.validate is set.
-func (f *formSettings) handleSubmit(ctx context.Context, key string, state, values *FormState, request *methodRequest, surface *surfaceCall, response *methodResponse, only *itemScope) (*submissionErrors, error) {
+// An item scope collects just one item's values. A component scope validates
+// only descendants, but keeps normalized siblings for comparison rules.
+func (f *formSettings) handleSubmit(ctx context.Context, key string, state, values *FormState, request *methodRequest, surface *surfaceCall, response *methodResponse, only *submissionScope) (*submissionErrors, error) {
 	if f.saveAction != nil && f.saveAction.save.beforeValidate != nil && (response != nil || f.submitDirectly) && only == nil {
 		if err := f.saveAction.save.beforeValidate(at(ctx, whereOf(ctx), state)); err != nil {
 			if response == nil {
@@ -794,6 +794,21 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 	resolved, err := f.tree(ctx, key, state)
 	if err != nil {
 		return nil, err
+	}
+
+	owner := -1
+	if only != nil && only.path == "" {
+		owner = resolved.indexOf(only.component)
+		// A hook may remove its own component. Keep its accepted fields in
+		// that case, but evaluate their settings against the changed draft.
+		if owner < 0 && only.writingTree != nil {
+			resolved = only.writingTree
+			resolved.forget()
+			owner = resolved.indexOf(only.component)
+		}
+		if owner < 0 {
+			return nil, web.Errorf(http.StatusNotFound, "%s", localization.Get(ctx, "filament::errors.not_found"))
+		}
 	}
 
 	invalid := map[string]any{}
@@ -861,8 +876,19 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 	for _, index := range resolved.fields() {
 		entry := &resolved.entries[index]
 		field := entry.field
-		if only != nil && !strings.HasPrefix(entry.path, only.path+".") {
+		if only != nil && only.path != "" && !strings.HasPrefix(entry.path, only.path+".") {
 			continue
+		}
+		inScope := owner < 0 || inside(index, []int{owner})
+		if owner >= 0 && inScope && !only.seen[entry.path] {
+			hidden, err := resolved.schemaHidden(ctx, index, state)
+			if err != nil {
+				return nil, err
+			}
+			if !hidden {
+				only.seen[entry.path] = true
+				only.validatedPaths = append(only.validatedPaths, entry.path)
+			}
 		}
 		if entry.itemSchema() != nil {
 			// Even a numeric item key isn't a position in an omitted list.
@@ -893,7 +919,7 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 		}
 
 		// The form keeps the stored value, but a request that changes it is refused rather than ignored.
-		if fieldResolved.updateDenied {
+		if inScope && fieldResolved.updateDenied {
 			sent, ok := getPath(request.State, entry.path)
 			held := state.Get(entry.path)
 			// The browser holds a collection as its item keys.
@@ -971,11 +997,11 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 			return nil, err
 		}
 
-		validate := !optedOut && (!fromServer || submitted && field.ValidatesProtectedState()) && (only == nil || only.validate)
+		validate := inScope && !optedOut && (!fromServer || submitted && field.ValidatesProtectedState()) && (only == nil || only.validate)
 
 		if validate {
 			here.where.validationValues = validating
-			here.where.validatingItem = only != nil && only.path == join(here.repeater.path, here.repeater.itemKey)
+			here.where.validatingItem = only != nil && only.path != "" && only.path == join(here.repeater.path, here.repeater.itemKey)
 			if err := field.resolveValidation(here, state, &fieldResolved); err != nil {
 				return nil, err
 			}
@@ -1020,6 +1046,10 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 				unvalidated = append(unvalidated, index)
 			}
 
+			continue
+		}
+
+		if owner >= 0 {
 			continue
 		}
 
@@ -1091,7 +1121,25 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 	}
 
 	if len(invalid) > 0 {
+		if owner >= 0 {
+			// Keep fields revealed by a hook editable, but not if the hook
+			// removed or hid their scope. Preserve only the draft we validated.
+			only.validationDraft = nil
+			if resolved != only.writingTree {
+				hidden, _, _, err := resolved.hiddenDisabled(ctx, owner, state)
+				if err != nil {
+					return nil, err
+				}
+				if !hidden {
+					only.validationDraft = copyState(state)
+					only.validationDraft.written = maps.Clone(state.written)
+				}
+			}
+		}
 		return &submissionErrors{Errors: invalid}, nil
+	}
+	if owner >= 0 {
+		return nil, nil
 	}
 
 	// A retry must not store uploads or repeat field transformations. Fingerprint
@@ -1295,11 +1343,14 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 	return nil, err
 }
 
-// itemScope limits a submission to the fields of one repeater item, for
-// [Context.ParentRepeaterItemState].
-type itemScope struct {
-	path     string
-	validate bool
+type submissionScope struct {
+	path            string
+	validate        bool
+	component       string
+	writingTree     *tree
+	validationDraft *FormState
+	validatedPaths  []string
+	seen            map[string]bool
 }
 
 // submittedLists holds the submitted items of each collection, by its browser
@@ -1535,8 +1586,12 @@ func (f *formSettings) call(ctx context.Context, key string, request *methodRequ
 		}
 		write = &formWrite{}
 		if request.Component != key {
-			write.identities = resolved.itemIdentities(resolved.indexOf(request.Component), state)
-			write.validatingAction = resolved.validatingAction(request.Component)
+			index := resolved.indexOf(request.Component)
+			write.identities = resolved.itemIdentities(index, state)
+			write.validatesParent = resolved.validatingAction(request.Component) != nil
+			if method.settlesUpdates {
+				write.pendingMethod = &resolved.entries[index]
+			}
 		}
 	} else if request.readOnly {
 		return response, true, errForbiddenSurface(ctx)
@@ -1555,6 +1610,9 @@ func (f *formSettings) call(ctx context.Context, key string, request *methodRequ
 	}
 
 	response.setResult(applied.result, request.Method)
+	if write != nil {
+		response.ValidatedPaths = write.scope.validatedPaths
+	}
 	if request.parentValidated && response.submissionErrors == nil {
 		response.submissionErrors = &submissionErrors{Errors: map[string]any{}}
 	}
@@ -1620,8 +1678,11 @@ const MaxHookedChanges = 100
 // Preserve the original validation requirement and item identities until execution.
 type formWrite struct {
 	identities       map[string]any
-	validatingAction *entry
+	pendingMethod    *entry
+	validatesParent  bool
 	convertUnchanged bool
+	settleValidation func() (bool, error)
+	scope            submissionScope
 }
 
 // applied is what a request's changes did to a form: its values after them,
@@ -1635,7 +1696,7 @@ type applied struct {
 // applyChanges runs the request's changes in turn, on a copy of state, the
 // values the browser sent, for which resolved holds the form's components:
 // the hooks of the fields in request.Updated, in order, then the component's
-// writing method, if any. Ancestor hooks run once, before parent validation
+// writing method, if any. Ancestor hooks run once, before parent or step validation
 // or otherwise after the write. Fields without a value, such as a new item's,
 // get their defaults. ok is false when hooks removed or hid the writing method.
 func (f *formSettings) applyChanges(ctx *Context, key string, request *methodRequest, resolved *tree, state *FormState, input fieldSource, write *formWrite, original *editProof) (applied, bool, error) {
@@ -1656,9 +1717,9 @@ func (f *formSettings) applyChanges(ctx *Context, key string, request *methodReq
 		draft.State, draft.Updated = visible, request.Updated
 		input = f.submittedSource(ctx, draft.State, true)
 	}
-	settle := func(convertUnchanged bool) (*FormState, error) {
+	settle := func(convertUnchanged bool, draft *methodRequest, scope *submissionScope) (*FormState, error) {
 		written := called.State.written
-		settled, err := f.stateAfterChanges(ctx, key, input, resolved, called.State, convertUnchanged)
+		settled, err := f.stateAfterChanges(ctx, key, input, resolved, called.State, convertUnchanged, scope)
 		if err != nil || !manual {
 			return settled, err
 		}
@@ -1680,7 +1741,7 @@ func (f *formSettings) applyChanges(ctx *Context, key string, request *methodReq
 				draft.State[path] = value
 			}
 		}
-		settled, _, err = f.restoreManualDraft(ctx, key, settled, current, original, &draft, true)
+		settled, _, err = f.restoreManualDraft(ctx, key, settled, current, original, draft, true)
 
 		return settled, err
 	}
@@ -1749,10 +1810,10 @@ func (f *formSettings) applyChanges(ctx *Context, key string, request *methodReq
 			err          error
 		)
 
-		if write.validatingAction != nil && len(bubbling) > 0 {
-			// Record shared ancestors now, but don't trigger the action's own
+		if write.pendingMethod != nil && len(bubbling) > 0 {
+			// Record shared ancestors now, but don't trigger the writer's own
 			// hooks until it writes. `runMethod()` resolves it again afterwards.
-			bubbling = append(bubbling, change{components: []*entry{write.validatingAction}, pendingMethod: true})
+			bubbling = append(bubbling, change{components: []*entry{write.pendingMethod}, pendingMethod: true})
 			if err := f.runBubbled(called, key, bubbling, direct, &formHookRan); err != nil {
 				return applied{}, true, err
 			}
@@ -1761,8 +1822,8 @@ func (f *formSettings) applyChanges(ctx *Context, key string, request *methodReq
 			bubbling = nil
 
 			// A hook can reveal new fields or lock existing ones. Resolve the
-			// action against the same settled draft a submission would validate.
-			called.State, err = settle(false)
+			// method against the same settled draft a submission would validate.
+			called.State, err = settle(false, &draft, nil)
 			if err != nil {
 				return applied{}, true, err
 			}
@@ -1780,6 +1841,33 @@ func (f *formSettings) applyChanges(ctx *Context, key string, request *methodReq
 			if f.persistence != nil || manual {
 				called.State.written = map[string]bool{}
 			}
+		}
+
+		settledValues := resolved.values
+		write.settleValidation = func() (bool, error) {
+			if called.State.sameValues(settledValues) {
+				return true, nil
+			}
+			// Roll back excessive writes before trying to fill their items.
+			if over, err := f.overMaxItemsForProcessing(ctx, key, called.State, true); err != nil || over {
+				return false, err
+			}
+
+			// A later halt can still roll back the method. Keep its edits out
+			// of the manual draft until it returns, and retain the write log.
+			validation := draft
+			validation.State = maps.Clone(draft.State)
+			written := called.State.written
+			settled, err := settle(false, &validation, &write.scope)
+			called.State.written = written
+			if err != nil {
+				return false, err
+			}
+			// The writing method and its step hooks share this state handle.
+			called.State.root = settled.root
+			settledValues = settled
+
+			return true, nil
 		}
 
 		if result, methodChange.components, ok, err = f.runMethod(called, key, request, write, &render); !ok || err != nil {
@@ -1804,7 +1892,7 @@ func (f *formSettings) applyChanges(ctx *Context, key string, request *methodReq
 	}
 
 	if write != nil || hooked > 0 || !state.sameValues(called.State) {
-		settled, err := settle(write != nil && write.convertUnchanged)
+		settled, err := settle(write != nil && write.convertUnchanged, &draft, nil)
 		if err != nil {
 			return applied{}, true, err
 		}
@@ -1814,7 +1902,7 @@ func (f *formSettings) applyChanges(ctx *Context, key string, request *methodReq
 	return applied{state: called.State, render: render, result: result}, true, nil
 }
 
-func (f *formSettings) stateAfterChanges(ctx context.Context, key string, input fieldSource, before *tree, after *FormState, convertUnchanged bool) (*FormState, error) {
+func (f *formSettings) stateAfterChanges(ctx context.Context, key string, input fieldSource, before *tree, after *FormState, convertUnchanged bool, scope *submissionScope) (*FormState, error) {
 	written := after.written
 	after.written = nil
 	manual := f.persistence == nil && written != nil
@@ -1959,52 +2047,89 @@ func (f *formSettings) stateAfterChanges(ctx context.Context, key string, input 
 			return nil, err
 		}
 
+		// A removed step still needs its fields through the after hook. Settle
+		// them on every pass without replacing surviving, protected values.
+		var removed []int
+		if scope != nil && resolved.indexOf(scope.component) < 0 {
+			writing := scope.writingTree
+			owner := writing.indexOf(scope.component)
+			for _, index := range writing.fields() {
+				entry := &writing.entries[index]
+				if _, present := getPath(restored, entry.path); present || !slices.Contains(writing.ancestors(index), owner) {
+					continue
+				}
+				value, ok := getPath(after, entry.path)
+				if !ok {
+					continue
+				}
+				if entry.itemSchema() != nil {
+					value = entry.field.itemSkeleton(value)
+				} else {
+					removed = append(removed, index)
+				}
+				restored.Set(entry.path, value)
+			}
+			writing.forget()
+		}
+
 		converted := false
 		seen := map[string]bool{}
 
-		for _, index := range resolved.fields() {
-			entry := &resolved.entries[index]
-			if entry.itemSchema() != nil || seen[entry.path] {
-				continue
-			}
-
-			seen[entry.path] = true
-
-			// A revealed relationship can replace a helper row at the same path.
-			if convertUnchanged && f.persistence != nil && !reflect.DeepEqual(after.Get(entry.path), restored.Get(entry.path)) {
-				continue
-			}
-
-			value, has := originals[entry.path]
-			if !has {
-				value, has = getPath(after, entry.path)
-				previous, had := getPath(before.values, entry.path)
-				if !has || !convertUnchanged && had && reflect.DeepEqual(value, previous) {
+		convert := func(resolved *tree, indexes []int) error {
+			for _, index := range indexes {
+				entry := &resolved.entries[index]
+				if entry.itemSchema() != nil || seen[entry.path] {
 					continue
+				}
+
+				seen[entry.path] = true
+
+				// A revealed relationship can replace a helper row at the same path.
+				if convertUnchanged && f.persistence != nil && !reflect.DeepEqual(after.Get(entry.path), restored.Get(entry.path)) {
+					continue
+				}
+
+				value, has := originals[entry.path]
+				if !has {
+					value, has = getPath(after, entry.path)
+					previous, had := getPath(before.values, entry.path)
+					if !has || !convertUnchanged && had && reflect.DeepEqual(value, previous) {
+						continue
+					}
+				}
+
+				if locked, err := resolved.pathLocked(ctx, entry.path, restored); err != nil {
+					return err
+				} else if locked {
+					continue
+				}
+
+				originals[entry.path] = value
+
+				if value, err = normalize(value); err != nil {
+					return fmt.Errorf("filament: the values a method of the form %q changed: %w", key, err)
+				}
+
+				if value, err = entry.field.toBrowser(resolved.contextFor(ctx, index, restored), restored, value); err != nil {
+					return err
+				}
+
+				if !reflect.DeepEqual(value, restored.Get(entry.path)) {
+					after.Set(entry.path, value)
+					restored.Set(entry.path, value)
+					resolved.forget()
+					converted = true
 				}
 			}
 
-			if locked, err := resolved.pathLocked(ctx, entry.path, restored); err != nil {
+			return nil
+		}
+		if err := convert(resolved, resolved.fields()); err != nil {
+			return nil, err
+		}
+		if len(removed) > 0 {
+			if err := convert(scope.writingTree, removed); err != nil {
 				return nil, err
-			} else if locked {
-				continue
-			}
-
-			originals[entry.path] = value
-
-			if value, err = normalize(value); err != nil {
-				return nil, fmt.Errorf("filament: the values a method of the form %q changed: %w", key, err)
-			}
-
-			if value, err = entry.field.toBrowser(resolved.contextFor(ctx, index, restored), restored, value); err != nil {
-				return nil, err
-			}
-
-			if !reflect.DeepEqual(value, restored.Get(entry.path)) {
-				after.Set(entry.path, value)
-				restored.Set(entry.path, value)
-				resolved.forget()
-				converted = true
 			}
 		}
 
@@ -2055,6 +2180,7 @@ func (f *formSettings) lookup(ctx *Context, key string, request *methodRequest, 
 		return Method{}, nil, err != nil, err
 	}
 	if method.writes && resolved.validatingAction(request.Component) != nil {
+		method = method.SettleUpdates(true)
 		call := method.call
 		method.call = func(here *Context, arguments map[string]any) (any, error) {
 			here.parentData = NewFormState(nil)
@@ -2088,10 +2214,10 @@ func (f *formSettings) runMethod(ctx *Context, key string, request *methodReques
 	}
 
 	method, here, found, err := f.lookup(ctx, key, request, after, ctx.State)
-	if err != nil || !found || !method.writes {
+	if err != nil || !found || !method.writes || method.settlesUpdates != (write.pendingMethod != nil) {
 		return nil, nil, err != nil, err
 	}
-	if (after.validatingAction(request.Component) != nil) != (write.validatingAction != nil) {
+	if (after.validatingAction(request.Component) != nil) != write.validatesParent {
 		return nil, nil, false, nil
 	}
 	index := after.indexOf(request.Component)
@@ -2103,9 +2229,37 @@ func (f *formSettings) runMethod(ctx *Context, key string, request *methodReques
 	before.written = maps.Clone(ctx.State.written)
 
 	writing := here.writing()
+	var scopedError error
+	var scopedFailure *submissionErrors
+	writing.validateSchema = func(component string) error {
+		if component == "." {
+			component = here.where.key
+		} else if child, ok := strings.CutPrefix(component, "./"); ok {
+			component = strings.TrimRight(join(here.where.key, child), ".")
+		}
+		if write.scope.seen == nil {
+			write.scope = submissionScope{validate: true, writingTree: after, validatedPaths: []string{}, seen: map[string]bool{}}
+		}
+		write.scope.component = component
+		settled, err := write.settleValidation()
+		if err != nil {
+			return err
+		}
+		if !settled {
+			ctx.State.root = before.root
+			ctx.State.written = maps.Clone(before.written)
+		}
+		failure, err := f.handleSubmit(ctx, key, ctx.State, nil, request, nil, nil, &write.scope)
+		if err != nil || failure == nil {
+			return err
+		}
+		scopedFailure, scopedError = failure, failure.inputError(key)
+
+		return scopedError
+	}
 	writing.itemState = func(path string, validate bool) (map[string]any, error) {
 		values := NewFormState(nil)
-		failure, err := f.handleSubmit(ctx, key, copyState(ctx.State), values, request, nil, nil, &itemScope{path: path, validate: validate})
+		failure, err := f.handleSubmit(ctx, key, copyState(ctx.State), values, request, nil, nil, &submissionScope{path: path, validate: validate})
 		if err != nil {
 			return nil, err
 		}
@@ -2119,7 +2273,15 @@ func (f *formSettings) runMethod(ctx *Context, key string, request *methodReques
 
 		return item, nil
 	}
-	if result, err = method.call(writing, request.Arguments); err != nil {
+	keepDraft := false
+	result, err = method.call(writing, request.Arguments)
+	if scopedError != nil && errors.Is(err, scopedError) && web.StatusOf(err) == http.StatusUnprocessableEntity {
+		result = actionOutcome{errors: scopedFailure}
+		if write.scope.validationDraft != nil {
+			ctx.State = write.scope.validationDraft
+			keepDraft = true
+		}
+	} else if err != nil {
 		if index < 0 || request.Method != "action" {
 			return nil, nil, true, err
 		}
@@ -2138,7 +2300,7 @@ func (f *formSettings) runMethod(ctx *Context, key string, request *methodReques
 	}
 	nested, _ := result.(*methodResponse)
 	_, interrupted := result.(actionOutcome)
-	if interrupted || (nested != nil && nested.Submitted == nil) {
+	if (interrupted && !keepDraft) || (nested != nil && nested.Submitted == nil) {
 		ctx.State = before
 		render.add(nil)
 
@@ -2146,12 +2308,15 @@ func (f *formSettings) runMethod(ctx *Context, key string, request *methodReques
 	}
 	subjectsChanged := false
 	// Preserve the writing scope while the item check resolves the changed state.
-	rollback := writing.publishSubjects()
+	var rollback func()
+	if !keepDraft {
+		rollback = writing.publishSubjects()
+	}
 
 	// A method that adds items past the form's MaxItemsForProcessing, such as a
 	// repeater's add when the form holds its most items, changes nothing,
 	// as one at the field's MaxItemsForProcessing does.
-	if over, err := f.overMaxItemsForProcessing(ctx, key, ctx.State, nested != nil); err != nil || over {
+	if over, err := f.overMaxItemsForProcessing(ctx, key, ctx.State, nested != nil || write.scope.seen != nil); err != nil || over {
 		if rollback != nil {
 			rollback()
 		}
@@ -2167,7 +2332,7 @@ func (f *formSettings) runMethod(ctx *Context, key string, request *methodReques
 			nested.Schema = nested.Submitted.Schema
 			nested.Result, nested.Replacement, nested.Submitted, nested.Completion = nil, nil, nil, nil
 			nested.submissionErrors = &submissionErrors{FormErrors: []string{localization.Get(ctx, "filament-forms::validation.form.item_limit_exceeded")}}
-		} else {
+		} else if !keepDraft {
 			result = nil
 		}
 	} else {
@@ -2204,9 +2369,9 @@ func (f *formSettings) runMethod(ctx *Context, key string, request *methodReques
 	return result, changed, true, nil
 }
 
-// A handoff can replace an entire collection without going through the
-// repeater's own add or duplicate checks.
-func (f *formSettings) overMaxItemsForProcessing(ctx context.Context, key string, state *FormState, handoff bool) (bool, error) {
+// Handoffs and validation drafts can replace a collection without going
+// through the repeater's own add or duplicate checks.
+func (f *formSettings) overMaxItemsForProcessing(ctx context.Context, key string, state *FormState, checkFields bool) (bool, error) {
 	formMax, err := f.maxItemsForProcessing.resolve(ctx, nil)
 	if err != nil {
 		return false, err
@@ -2223,7 +2388,7 @@ func (f *formSettings) overMaxItemsForProcessing(ctx context.Context, key string
 		if total > formMax {
 			return true, nil
 		}
-		if handoff {
+		if checkFields {
 			maximum, err := resolved.maxItemsForProcessingAt(ctx, path)
 			if err != nil || count > maximum {
 				return count > maximum, err

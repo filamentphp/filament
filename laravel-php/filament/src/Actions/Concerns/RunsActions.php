@@ -182,7 +182,7 @@ trait RunsActions
             return null;
         }
 
-        return $this->action->isWriting() ? Method::write($this->execute(...)) : Method::make($this->execute(...));
+        return $this->action->isWriting() ? Method::write($this->execute(...), $this->action->settlesUpdates) : Method::make($this->execute(...));
     }
 
     /**

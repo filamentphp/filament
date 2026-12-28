@@ -138,6 +138,10 @@ type ActionBase[Self any] struct {
 	hiddenTrigger                                   bool
 	requiresConfirmation                            *Prop[bool]
 	actionSchema                                    *Prop[*Schema]
+	wizard                                          *Wizard
+	wizardStart                                     *Prop[int]
+	wizardSkippable                                 Prop[bool]
+	modifyWizard                                    func(*Wizard) *Wizard
 	save                                            *saveSettings
 	create                                          *createSettings
 	fill                                            map[string]any
@@ -501,6 +505,7 @@ func (a *ActionBase[Self]) CancelParentActionsOnClose[V bool | string](target V)
 func (a *ActionBase[Self]) Schema[V SchemaContent](schema V) Self {
 	setting := schemaSetting(schema)
 	a.actionSchema = &setting
+	a.wizard = nil
 
 	return a.self
 }
@@ -508,6 +513,7 @@ func (a *ActionBase[Self]) Schema[V SchemaContent](schema V) Self {
 // WithoutSchema removes the modal schema without changing the operation.
 func (a *ActionBase[Self]) WithoutSchema() Self {
 	a.actionSchema = nil
+	a.wizard = nil
 	if a.save != nil && a.save.schema != nil {
 		a.Schema(a.save.schema())
 	}
@@ -821,7 +827,7 @@ func (a *ActionBase[Self]) configuredSurfaces() (surfaceSet, error) {
 		if modal.apply != nil || modal.fill != nil || modal.hasBody() {
 			return nil, errors.New("filament: configure the schema, fill and handler on the action or the modal, not both")
 		}
-		modal.schema = *a.actionSchema
+		modal.schema = *a.getActionSchema()
 		if a.handler.writes {
 			modal.hasActionForm = true
 			modal.persistsForm = a.handler.persistsForm

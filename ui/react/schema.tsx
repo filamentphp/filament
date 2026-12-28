@@ -93,6 +93,7 @@ import { TranslationProvider, useTranslations } from './translations'
 import { UnorderedList } from './unordered-list'
 import { canCloneFiles } from './upload-queue'
 import { type SurfaceAnchor, SurfaceOwner, SurfaceTrigger } from './use-surface'
+import { Wizard, WizardStep } from './wizard'
 
 // These controls require a server-managed draft, not just local field state.
 function SyncedField({ children }: { children: ReactNode }) {
@@ -159,6 +160,20 @@ export const builtInRenderers: {
                 {children}
             </Section>
         )) satisfies ComponentRenderer<SchemaComponentProps['section']>,
+        { layoutOnly: true },
+    ),
+    wizard: Object.assign(
+        ((props, { schema, layout }) => (
+            <Wizard {...props} schema={schema} layout={layout} />
+        )) satisfies ComponentRenderer<SchemaComponentProps['wizard']>,
+        { layoutOnly: true, ownsSlots: true },
+    ),
+    'wizard-step': Object.assign(
+        ((props, { children, key }) => (
+            <WizardStep {...props} componentKey={key}>
+                {children}
+            </WizardStep>
+        )) satisfies ComponentRenderer<SchemaComponentProps['wizard-step']>,
         { layoutOnly: true },
     ),
     'simple-header': Object.assign(

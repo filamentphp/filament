@@ -195,7 +195,7 @@ func (a *ActionBase[Self]) inspectFields(run *inspectionRun) map[string]any {
 	if a.actionSchema == nil {
 		return nil
 	}
-	schema, fixed := a.actionSchema.Value()
+	schema, fixed := a.getActionSchema().Value()
 	if !fixed {
 		return map[string]any{"*": unknownFact("Schema() builds the form in a callback.")}
 	}
