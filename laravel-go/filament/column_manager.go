@@ -133,6 +133,7 @@ func (t *Table) resolveColumns(ctx *Context, selection *resolvedList, arguments 
 			if reorderable {
 				return nil, fmt.Errorf("filament: reorderable column %q needs a label", name)
 			}
+
 			continue
 		}
 		items = append(items, map[string]any{"name": name, "label": label, "toggleable": toggleable[name], "visible": visible})

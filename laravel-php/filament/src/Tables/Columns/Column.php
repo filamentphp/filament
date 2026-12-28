@@ -183,8 +183,8 @@ abstract class Column
     }
 
     /**
-     * @param bool | Expression<bool> | Closure $condition
-     * @param bool | Expression<bool> | Closure $isToggledHiddenByDefault
+     * @param  bool | Expression<bool> | Closure  $condition
+     * @param  bool | Expression<bool> | Closure  $isToggledHiddenByDefault
      */
     public function toggleable(bool | Expression | Closure $condition = true, bool | Expression | Closure $isToggledHiddenByDefault = false): static
     {
