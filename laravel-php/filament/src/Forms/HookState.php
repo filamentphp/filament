@@ -17,8 +17,8 @@ class HookState extends FormState
      */
     public function __construct(
         array $values,
-        private array $fields,
-        private array $browser,
+        private readonly array $fields,
+        private readonly array $browser,
     ) {
         parent::__construct($values);
     }

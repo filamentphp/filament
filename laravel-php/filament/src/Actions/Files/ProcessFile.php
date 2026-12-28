@@ -39,12 +39,12 @@ class ProcessFile implements ShouldBeEncrypted, ShouldQueue
 
     public int $tries = 1;
 
-    private string $locale;
+    private readonly string $locale;
 
     /** @param array<string, mixed> $payload */
     public function __construct(
-        private string $receiptId,
-        private array $payload,
+        private readonly string $receiptId,
+        private readonly array $payload,
     ) {
         $this->locale = app()->getLocale();
         array_walk_recursive($payload, static function (mixed $value): void {

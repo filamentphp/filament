@@ -15,7 +15,7 @@ class ReadContext implements Tool
 
     /** @param array<string, Closure(): mixed> $items */
     public function __construct(
-        private array $items,
+        private readonly array $items,
     ) {}
 
     public function name(): string
