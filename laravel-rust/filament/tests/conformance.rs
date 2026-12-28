@@ -263,6 +263,7 @@ fn fixture() -> Panel {
         ])]),
         entries::page(),
         entries::text(),
+        entries::dates(),
         entries::repeatable(),
         entries::key_value(),
         entries::lazy(),
@@ -5942,7 +5943,7 @@ async fn every_conformance_case_passes() {
         let panel = if name.starts_with("cases/history/") {
             history::panel()
         } else {
-            fixture()
+            fixture().middleware(common::request_locale)
         };
         let top = Panel::new("top")
             .brand_name("Support")

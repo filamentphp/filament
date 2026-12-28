@@ -50,7 +50,14 @@ pedantic = { level = "warn", priority = -1 }
 [dependencies]
 bigdecimal = "0.4"
 csv = { version = "1.4", optional = true }
+fixed_decimal = "0.7"
 html5gum = "0.9"
+icu_casemap = "2.4"
+# The date name provider API can change between ICU4X minor releases.
+icu_datetime = { version = "~2.4", default-features = false, features = ["compiled_data"] }
+icu_experimental = "0.7"
+icu_locale_core = "2.4"
+icu_provider = "2.4"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 infer = "0.22"
 jiff = "1.1"

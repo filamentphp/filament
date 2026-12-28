@@ -30,6 +30,7 @@ import (
 	"go.laravel.com/config"
 	"go.laravel.com/db"
 	"go.laravel.com/event"
+	"go.laravel.com/lang"
 	"go.laravel.com/model"
 	"go.laravel.com/routing"
 	"go.laravel.com/validation"
@@ -126,6 +127,10 @@ func (s conformanceTimelineSource) Page(_ *filament.Context, cursor, focus *stri
 		NextCursor: next,
 		Props:      map[string]any{"label": s.Key()},
 	}, nil
+}
+
+func requestLocale(request *web.Request, next web.Next) *web.Response {
+	return next(request.WithContext(lang.WithLocale(request, request.Header.Get("X-Locale"))))
 }
 
 // conformanceFixture returns the fixture panel, which
@@ -635,7 +640,7 @@ func conformanceFixture() *filament.Panel {
 	restricted := filament.NewUpload("restricted").MaxSize(1).AcceptedFileTypes("image/png").
 		ScopeUsing(func(*filament.Context) (string, error) { return "", nil })
 
-	return filament.NewPanel("admin").Pages(
+	return filament.NewPanel("admin").Middleware(web.MiddlewareFunc(requestLocale)).Pages(
 		filament.NewPage("discussions").Content([]filament.Component{
 			schemas.NewTimeline().Sources([]filament.TimelineSource{
 				collaboration.ForPage[panelUser]().AuthorizeUsing(func(*filament.Context, *panelUser) error { return nil }),
@@ -754,6 +759,7 @@ func conformanceFixture() *filament.Panel {
 		outcomesConformancePage(),
 		entriesConformancePage(),
 		textEntriesConformancePage(),
+		dateEntriesConformancePage(),
 		repeatableEntriesConformancePage(),
 		keyValueEntriesConformancePage(),
 		keyValueConformancePage(),

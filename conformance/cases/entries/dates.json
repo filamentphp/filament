@@ -1,0 +1,106 @@
+{
+    "description": "Successive requests render the same instant in New York, where it is still February. The request locale translates names and relative dates without changing the format, clock or time zone.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/date-entries",
+                "headers": { "X-Inertia": "true", "X-Locale": "ar" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "props": {
+                                        "$etc": true,
+                                        "state": null,
+                                        "tooltip": "فبراير 2026 20:30",
+                                        "items": [{ "$etc": true, "text": "فبراير 28, 2026" }]
+                                    }
+                                },
+                                {
+                                    "$etc": true,
+                                    "props": {
+                                        "$etc": true,
+                                        "tooltip": "السبت 28 فبراير 2026",
+                                        "items": [{ "$etc": true, "text": "20:30:45" }]
+                                    }
+                                },
+                                {
+                                    "$etc": true,
+                                    "props": {
+                                        "$etc": true,
+                                        "tooltip": "20:30",
+                                        "items": [{ "$etc": true, "text": "28 فبراير 2026 20:30" }]
+                                    }
+                                },
+                                { "$etc": true }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/date-entries",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "props": {
+                                        "$etc": true,
+                                        "state": null,
+                                        "tooltip": "February 2026 20:30",
+                                        "items": [{ "$etc": true, "text": "Feb 28, 2026" }]
+                                    }
+                                },
+                                {
+                                    "$etc": true,
+                                    "props": {
+                                        "$etc": true,
+                                        "tooltip": "Saturday 28 February 2026",
+                                        "items": [{ "$etc": true, "text": "20:30:45" }]
+                                    }
+                                },
+                                {
+                                    "$etc": true,
+                                    "props": {
+                                        "$etc": true,
+                                        "tooltip": "20:30",
+                                        "items": [{ "$etc": true, "text": "28 February 2026 20:30" }]
+                                    }
+                                },
+                                {
+                                    "$etc": true,
+                                    "props": {
+                                        "$etc": true,
+                                        "tooltip": "2 days ago",
+                                        "items": [{ "$etc": true, "text": "2 days ago" }]
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        }
+    ]
+}

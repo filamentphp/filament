@@ -2,6 +2,7 @@
 
 // Keep the independently distributed packages in sync with Laravel PHP's grouped files.
 use Illuminate\Support\Arr;
+use Symfony\Component\Process\Process;
 
 $root = dirname(__DIR__);
 require "$root/laravel-php/filament/vendor/autoload.php";
@@ -41,6 +42,25 @@ foreach (['en', 'ar'] as $locale) {
             throw new RuntimeException("Missing $locale translation: $key");
         }
     }
+}
+
+// Go formats English natively. Only download Unicode data when a date catalogue is missing.
+$dates = "$root/laravel-go/filament/internal/localization/dates";
+$locales = preg_grep('/^en(?:[-_]|$)/i', array_keys($catalogues), PREG_GREP_INVERT);
+$existing = array_map(static fn (string $path): string => basename($path, '.json'), glob("$dates/*.json"));
+$missing = array_diff($locales, $existing);
+$stale = array_diff($existing, $locales);
+
+if ($check && ($missing || $stale)) {
+    throw new RuntimeException('Go date locales differ from Filament translations. Run php bin/sync-neo-translations.php.');
+}
+
+if ($missing) {
+    (new Process(['python3', "$dates/generate.py", ...$missing]))->mustRun();
+}
+
+foreach ($stale as $locale) {
+    unlink("$dates/$locale.json");
 }
 
 foreach (["$root/laravel-go/filament/internal/localization", "$root/laravel-rust/filament/src"] as $directory) {

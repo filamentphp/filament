@@ -5,6 +5,9 @@ import (
 	"fmt"
 	"html"
 	"strings"
+	"time"
+
+	"go.laravel.com/date"
 
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/forms"
@@ -69,6 +72,20 @@ func textEntriesConformancePage() *filament.Page {
 		"orders":  []map[string]any{{"total": 0}, {"total": -2}, {"total": "12.50"}, {"total": nil}},
 		"returns": []map[string]any{},
 	})))
+}
+
+func dateEntriesConformancePage() *filament.Page {
+	return filament.NewPage("date-entries").Content(filament.NewSchema(
+		infolists.NewTextEntry("at").Key("date").Timezone("America/New_York").
+			Date().DateTimeTooltip().DateTimeTooltipFormat("January 2006 15:04"),
+		infolists.NewTextEntry("at").Key("time").Timezone("America/New_York").
+			Time().DateTooltip().DateTooltipFormat("Monday 2 January 2006"),
+		infolists.NewTextEntry("at").Key("combined").Timezone("America/New_York").
+			DateTime().DateTimeFormat("2 January 2006 15:04").TimeTooltip().TimeTooltipFormat("15:04"),
+		infolists.NewTextEntry("earlier").State(func(ctx *filament.Context) (any, error) {
+			return date.Now(ctx).UTC().Add(-49 * time.Hour), nil
+		}).Since().SinceTooltip(),
+	).Subject(filament.NewMapSubject(map[string]any{"at": "2026-03-01T01:30:45Z"})))
 }
 
 func keyValueEntriesConformancePage() *filament.Page {

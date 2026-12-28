@@ -1,12 +1,8 @@
-//! Formatting that produces the same English text as Laravel's `Number`, `Str` and Carbon helpers.
+//! Formatting that produces the same English text as Laravel's `Number` and `Str` helpers.
 
 use std::str::FromStr;
 
 use bigdecimal::{BigDecimal, RoundingMode};
-use jiff::civil::DateTime;
-use jiff::fmt::strtime;
-use jiff::tz::TimeZone;
-use jiff::{Timestamp, Unit, ZonedDateTime};
 use serde_json::Value;
 
 /// Currencies whose English symbol replaces the code, as ICU writes them.
@@ -136,69 +132,6 @@ pub(super) fn money(text: &str, currency: &str) -> String {
     };
 
     format!("{sign}{symbol}{space}{digits}")
-}
-
-/// The moment in a `YYYY-MM-DD HH:MM:SS` string read as UTC, an RFC 3339 string, or a Unix
-/// timestamp in seconds.
-pub(super) fn moment(value: &Value) -> Option<Timestamp> {
-    match value {
-        Value::String(text) => text.parse::<Timestamp>().ok().or_else(|| {
-            text.parse::<DateTime>()
-                .ok()
-                .and_then(|date_time| date_time.to_zoned_datetime(TimeZone::UTC).ok())
-                .map(|date_time| date_time.timestamp())
-        }),
-        Value::Number(number) => number
-            .as_i64()
-            .and_then(|seconds| Timestamp::from_second(seconds).ok()),
-        _ => None,
-    }
-}
-
-/// Writes `moment` in `time_zone` with a strftime `pattern`, or relative to now without one.
-pub(super) fn date(
-    moment: Timestamp,
-    time_zone: &str,
-    pattern: Option<&str>,
-) -> laravel::Result<String> {
-    let time_zone = TimeZone::get(time_zone)
-        .map_err(|error| laravel::Error::msg(format!("unknown timezone `{time_zone}`: {error}")))?;
-    let date = moment.to_zoned_datetime(time_zone.clone());
-
-    match pattern {
-        Some(pattern) => strtime::format(pattern, &date).map_err(|error| {
-            laravel::Error::msg(format!("invalid date format `{pattern}`: {error}"))
-        }),
-        None => since(&date, &Timestamp::now().to_zoned_datetime(time_zone)),
-    }
-}
-
-/// Describes the time between `date` and `now` in its largest whole unit, such as "2 days ago"
-/// or "1 week from now".
-fn since(date: &ZonedDateTime, now: &ZonedDateTime) -> laravel::Result<String> {
-    let (from, to, direction) = if date <= now {
-        (date, now, "ago")
-    } else {
-        (now, date, "from now")
-    };
-    let span = from
-        .until((Unit::Year, to))
-        .map_err(|error| laravel::Error::msg(format!("cannot compare dates: {error}")))?;
-    let days = i64::from(span.get_days());
-    let (count, unit) = [
-        (i64::from(span.get_years()), "year"),
-        (i64::from(span.get_months()), "month"),
-        (days / 7, "week"),
-        (days, "day"),
-        (i64::from(span.get_hours()), "hour"),
-        (span.get_minutes(), "minute"),
-    ]
-    .into_iter()
-    .find(|(count, _)| *count > 0)
-    .unwrap_or((span.get_seconds(), "second"));
-    let plural = if count == 1 { "" } else { "s" };
-
-    Ok(format!("{count} {unit}{plural} {direction}"))
 }
 
 /// Shortens text longer than `limit` characters, trimming trailing whitespace before `end`.

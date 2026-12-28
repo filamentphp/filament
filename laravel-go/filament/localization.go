@@ -7,7 +7,8 @@ import (
 
 // RegisterTranslations registers Filament's translations for applications using schemas without a panel.
 func RegisterTranslations(app *laravel.Registrar) error {
-	app.Translations(localization.Files())
+	app.Packages(localization.Translations{})
+
 	return nil
 }
 

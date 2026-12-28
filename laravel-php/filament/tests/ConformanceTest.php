@@ -101,13 +101,25 @@ use Filament\Width;
 use Illuminate\Auth\Access\Response;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Foundation\Auth\User;
+use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\HtmlString;
+use Illuminate\Support\Traits\Localizable;
 use Illuminate\Validation\ValidationException;
 use Opis\JsonSchema\Validator;
+
+class ConformanceLocale
+{
+    use Localizable;
+
+    public function handle(Request $request, Closure $next): mixed
+    {
+        return $this->withLocale($request->headers->get('X-Locale'), static fn () => $next($request));
+    }
+}
 
 class ConformanceTimelineSource implements TimelineSource
 {
@@ -475,7 +487,7 @@ class ConformanceFixture
             ->metadataRateLimit(2);
         $restricted = Upload::make('restricted')->scopeUsing(static fn (): null => null)->acceptedFileTypes(['image/png'])->maxSize(1);
 
-        return Panel::make('admin')->errorNotifications(false)->resources([
+        return Panel::make('admin')->middleware([ConformanceLocale::class])->errorNotifications(false)->resources([
             Resource::make(ConformanceEloquentPost::class)->slug('posts')->attributes([
                 Attribute::make('title')->readable(static fn (): bool => ! request()->hasHeader('X-Hide-Title')),
                 Attribute::make('owner'),
@@ -1133,6 +1145,12 @@ class ConformanceFixture
             static::customColors(),
             static::entriesPage(),
             static::textEntriesPage(),
+            Page::make('date-entries')->content(Schema::make()->subject(['at' => '2026-03-01T01:30:45Z'])->components([
+                TextEntry::make('at')->key('date')->timezone('America/New_York')->date()->dateTimeTooltip('F Y H:i'),
+                TextEntry::make('at')->key('time')->timezone('America/New_York')->time()->dateTooltip('l j F Y'),
+                TextEntry::make('at')->key('combined')->timezone('America/New_York')->dateTime('j F Y H:i')->timeTooltip('H:i'),
+                TextEntry::make('earlier')->state(static fn () => now()->subHours(49))->since()->sinceTooltip(),
+            ])),
             static::repeatableEntriesPage(),
             static::keyValueEntriesPage(),
             static::keyValuePage(),
