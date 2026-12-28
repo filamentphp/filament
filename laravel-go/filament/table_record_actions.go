@@ -15,6 +15,7 @@ import (
 // RecordActionsPosition places the actions relative to a row's cells or content.
 type RecordActionsPosition string
 
+// BeforeCells puts actions before the selection checkbox, while BeforeColumns puts them after it.
 const (
 	RecordActionsPositionAfterCells    RecordActionsPosition = "after_cells"
 	RecordActionsPositionAfterColumns  RecordActionsPosition = "after_columns"

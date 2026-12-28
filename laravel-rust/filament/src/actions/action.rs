@@ -1604,10 +1604,7 @@ impl Action {
         #[cfg(feature = "database")]
         let approvals = self.lifecycle.approvals.clone();
         self.configure_operation()?;
-        if matches!(
-            self.operation,
-            Some(Operation::Submit(_) | Operation::Close)
-        ) {
+        if let Some(Operation::Submit(_) | Operation::Close) = self.operation {
             self.component.action_node().parent_form = None;
         }
 
