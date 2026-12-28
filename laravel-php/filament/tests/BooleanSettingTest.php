@@ -2,22 +2,24 @@
 
 use Filament\Actions\Action;
 use Filament\Actions\ActionTrigger;
+use Filament\Actions\BulkAction;
 use Filament\Actions\CreateAction;
+use Filament\Actions\EditAction;
+use Filament\Actions\ExportAction;
 use Filament\Actions\ResourceAction;
+use Filament\Actions\ViewAction;
 use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Form;
-use Filament\Resources\Resource;
 use Filament\Schema;
+use Filament\Schemas\Components\Chart;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Schemas\Surface;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
-use Illuminate\Auth\GenericUser;
-use Illuminate\Foundation\Auth\User;
 use Illuminate\Http\Request;
 
 /** @return list<class-string<Component | Surface>> */
@@ -71,6 +73,10 @@ function acceptsBooleanExpression(ReflectionParameter $parameter): bool
 
 function makeBooleanSettingOwner(string $class): Component | Surface
 {
+    if ($class === Chart::class) {
+        return Chart::make('line');
+    }
+
     $owner = $class::make(...array_fill(0, new ReflectionMethod($class, 'make')->getNumberOfRequiredParameters(), 'probe'));
 
     if ($owner instanceof Section) {
@@ -85,15 +91,14 @@ function makeBooleanSettingOwner(string $class): Component | Surface
         $owner->columns([TextColumn::make('name')])->records(static fn (): array => []);
     }
 
-    if ($owner instanceof ResourceAction) {
-        test()->actingAs(new GenericUser(['id' => 1]));
-        $record = (new User)->newFromBuilder(['id' => 1]);
-
-        return Resource::make(User::class)->actions([$owner])->getAction($owner->getKey())->subject($record);
+    if ($owner instanceof CreateAction) {
+        $owner->label('Create');
     }
 
-    // An action reads `requiresConfirmation()` only once it has an operation to confirm.
-    if ($owner instanceof Action) {
+    // Only a direct operation without a form reads `requiresConfirmation()`.
+    if ($owner instanceof ExportAction) {
+        $owner->schema(null);
+    } elseif ($class === Action::class) {
         $owner->action(static fn () => null);
     }
 
@@ -111,8 +116,13 @@ function booleanSettings(): array
                 continue;
             }
 
-            // A create action always opens its form, so it rejects `requiresConfirmation()`.
-            if ($method->getName() === 'requiresConfirmation' && is_a($class, CreateAction::class, true)) {
+            // These actions always open their own surface and reject confirmation.
+            if ($method->getName() === 'requiresConfirmation' && in_array($class, [CreateAction::class, EditAction::class, ViewAction::class], true)) {
+                continue;
+            }
+
+            // `url()` would replace the bulk operation, which `BulkAction` rejects.
+            if ($method->getName() === 'url' && $class === BulkAction::class) {
                 continue;
             }
 
@@ -169,6 +179,18 @@ it('rejects an expression that returns a non-boolean in a dormant branch', funct
             return;
         }
 
+        // Read the trigger settings without mounting a resource record or a table selection.
+        if ($owner instanceof ResourceAction || $owner instanceof BulkAction) {
+            match ($method) {
+                'hidden', 'visible' => $owner->getHiddenExpression(),
+                'grow' => $owner->getGrowthProps($context),
+                'createAnother' => $owner->getCreateAnotherAction(),
+                default => $owner->getProps($context),
+            };
+
+            return;
+        }
+
         Schema::render([$owner instanceof Field ? Form::make('form')->schema([$owner]) : $owner], $context);
 
         // Display components don't render their disabled state, and some field settings only apply after rendering.
@@ -189,6 +211,17 @@ it('rejects an expression that returns a non-boolean in a dormant branch', funct
         }
     })->toThrow(LogicException::class, 'A boolean setting expression must return a boolean.');
 })->with(booleanSettings());
+
+it('rejects unsupported action settings before evaluating their conditions', function (): void {
+    $condition = Expression::state('probe')->is('yes');
+
+    expect(static fn () => EditAction::make()->requiresConfirmation($condition))
+        ->toThrow(LogicException::class, 'Edit actions always open their form')
+        ->and(static fn () => ViewAction::make()->requiresConfirmation($condition)->getSurfaces())
+        ->toThrow(LogicException::class, 'A view action only displays a record')
+        ->and(static fn () => BulkAction::make('archive')->url('/', $condition))
+        ->toThrow(LogicException::class, 'instead of replacing the bulk action');
+});
 
 it('finds the boolean settings it guards', function (): void {
     expect(booleanSettings())
