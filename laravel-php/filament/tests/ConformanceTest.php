@@ -2895,6 +2895,10 @@ class ConformanceFixture
         ]);
     }
 
+    /**
+     * @param  list<Component>  $components
+     * @param  ?array<string, mixed>  $initial
+     */
     protected static function recordingForm(string $key, array $components, ?array $initial = null): Form
     {
         $received = null;

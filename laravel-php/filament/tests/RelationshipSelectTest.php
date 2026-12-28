@@ -15,6 +15,7 @@ use Filament\Persistence\Association;
 use Filament\Persistence\ModelPersistence;
 use Filament\Persistence\SaveRejectedException;
 use Filament\Schema;
+use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Section;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -141,6 +142,7 @@ beforeEach(function (): void {
         ->searchable()->preload()->optionsLimit($this->case['limit']);
 });
 
+/** @param list<Component> $fields */
 function registerPostForm(array $fields, ?ModelPersistence $persistence = null): void
 {
     Panel::make('admin')->pages([Page::make('post')->content([
@@ -155,11 +157,13 @@ function optionsPage(string $component, ?string $search = null, int $page = 1): 
     return test()->postJson('/admin/post', ['component' => $component, 'method' => 'optionsPage', 'arguments' => ['search' => $search, 'page' => $page]]);
 }
 
+/** @param array<string, mixed> $state */
 function submitPost(array $state): TestResponse
 {
     return test()->postJson('/admin/post', ['component' => 'form', 'method' => 'submit', 'state' => $state]);
 }
 
+/** @param array<string, mixed> $state */
 function optionForm(?string $value, ?string $name, array $state = []): TestResponse
 {
     $arguments = ['surface' => 'modal', 'key' => $value === null ? 'modal' : "editOption:{$value}"];
@@ -264,6 +268,7 @@ it('honors a gate denial even with a custom option creator', function (): void {
     optionForm(null, 'Denied')->assertNotFound();
 });
 
+/** @return array<int, ?string> */
 function links(): array
 {
     return DB::table('post_tag')->where('post_id', 1)->orderBy('tag_id')->pluck('role', 'tag_id')->all();

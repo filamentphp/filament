@@ -8,6 +8,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Fluent;
 use Illuminate\Support\HtmlString;
 
+/** @param array<string, mixed> $subject */
 function renderKeyValueEntry(KeyValueEntry $entry, array $subject = []): object
 {
     return Schema::render(Schema::make()->subject($subject)->components([$entry]), new Context(Request::create('/')))[0]['props'];

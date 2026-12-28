@@ -145,7 +145,10 @@ function matches(mixed $expected, mixed $actual): bool
     return $expected === $actual;
 }
 
-/** @param array<string, mixed> $expected */
+/**
+ * @param  array<string, mixed>  $expected
+ * @param  array<string, mixed>  $facts
+ */
 function assertFacts(array $expected, array $facts): void
 {
     foreach ($expected as $path => $value) {
