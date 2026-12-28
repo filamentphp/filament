@@ -454,7 +454,7 @@ it('maps handler indexes through nested `simple()` repeaters while keeping field
                 Repeater::make('groups')->simple(Repeater::make('members')->simple(TextInput::make('email')->required()))
                     ->submitUsing(static fn (array $state): array => $state),
             ]),
-        ])->submitUsing(static function (array $data): void {
+        ])->submitUsing(static function (array $data): never {
             expect($data['mail']['groups'])->toBe([['First', 'Second'], ['Third']]);
 
             throw ValidationException::withMessages([

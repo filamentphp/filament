@@ -1072,7 +1072,7 @@ class ConformanceFixture
                 }),
                 Form::make('order')->schema([
                     TextInput::make('email'),
-                    Action::make('check')->action(static function (): void {
+                    Action::make('check')->action(static function (): never {
                         throw ValidationException::withMessages([
                             'email' => 'Choose a recipient.',
                             'delivery' => 'Check delivery.',

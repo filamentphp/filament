@@ -500,7 +500,7 @@ it('preserves validation exceptions without editable errors after rolling back',
     Panel::make('admin')->pages([Page::make('dashboard')->content([
         Form::make('order')->schema([
             TextInput::make('email'),
-            Action::make('place')->databaseTransaction()->action(static function (Set $set) use ($status): void {
+            Action::make('place')->databaseTransaction()->action(static function (Set $set) use ($status): never {
                 DB::table('orders')->insert(['name' => 'Ada']);
                 $set('email', 'discarded@example.org');
 
@@ -519,7 +519,7 @@ it('does not invite a second save when a commit callback rejects input', functio
     $place = Action::make('place')->databaseTransaction()
         ->action(static function (): void {
             DB::table('orders')->insert(['name' => 'Ada']);
-            DB::afterCommit(static function (): void {
+            DB::afterCommit(static function (): never {
                 throw ValidationException::withMessages(['email' => 'Invalid recipient.']);
             });
         });
