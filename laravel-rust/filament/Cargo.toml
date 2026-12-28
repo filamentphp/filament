@@ -67,7 +67,7 @@ url = "2"
 
 [dev-dependencies]
 axum = "0.8"
-jsonschema = { version = "0.66.1", default-features = false }
+jsonschema = { version = "0.67.0", default-features = false }
 # The tests run on SQLite, MySQL, MariaDB, or PostgreSQL, whichever `DATABASE_URL` names.
 laravel = { version = "0.7", package = "laravel-rust", default-features = false, features = ["inertia", "database-sqlite", "database-mysql", "database-postgres"] }
 proc-macro2 = { version = "1", features = ["span-locations"] }
