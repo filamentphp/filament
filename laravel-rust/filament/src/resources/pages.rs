@@ -15,6 +15,8 @@ use url::form_urlencoded;
 
 use super::{Resource, request_extension_access, request_user_access, valid_segment};
 pub use crate::Page;
+#[cfg(feature = "agents")]
+use crate::agents::{Agent, Registration, ResolveSource};
 use crate::forms::Form;
 use crate::page::{AuthorizePage, PageTitle, ResourcePage};
 use crate::panel::Settings;
@@ -190,12 +192,15 @@ pub(super) struct Pages<M: Model, A> {
     pub(super) panels: Panels,
     routes: Vec<(String, Page)>,
     authorize: Option<AuthorizePage>,
+    #[cfg(feature = "agents")]
+    agent_source: Option<ResolveSource>,
     table: Option<ListTable<M, A>>,
     create_form: Option<CreateForm<M, A>>,
     label: String,
     plural: Option<String>,
     title_case: bool,
-    navigation: Page,
+    defaults: Page,
+    protects_editors: bool,
 }
 
 impl<M: Model, A> Pages<M, A> {
@@ -204,12 +209,15 @@ impl<M: Model, A> Pages<M, A> {
             panels: Panels::default(),
             routes: Vec::new(),
             authorize: None,
+            #[cfg(feature = "agents")]
+            agent_source: None,
             table: None,
             create_form: None,
             label: M::META.name.kebab().replace('-', " "),
             plural: None,
             title_case: true,
-            navigation: Page::new(""),
+            defaults: Page::new(""),
+            protects_editors: false,
         }
     }
 }
@@ -321,8 +329,16 @@ impl<M: Model, A: 'static> Resource<M, A> {
         pages: impl IntoIterator<Item = (impl Into<String>, Page)>,
         authorize: AuthorizePage,
         table: ListTable<M, A>,
-    ) -> Self {
+    ) -> Self
+    where
+        M: Serialize,
+        A: Send + Sync,
+    {
         self.pages.authorize = Some(authorize);
+        #[cfg(feature = "agents")]
+        {
+            self.pages.agent_source = Some(Self::agent_source);
+        }
         self.pages.table = Some(table);
         self.pages.routes.clear();
         for (name, page) in pages {
@@ -394,45 +410,123 @@ impl<M: Model, A: 'static> Resource<M, A> {
         self
     }
 
+    /// Sets the default agent for this resource's pages.
+    #[cfg(feature = "agents")]
+    #[must_use]
+    pub fn agent(mut self, agent: Agent<impl laravel::ai::Agent<Output = String> + Clone>) -> Self {
+        self.pages.defaults.agent = Registration::Resource(agent.register());
+        self
+    }
+
+    /// Disables the panel agent unless a page overrides the setting.
+    #[cfg(feature = "agents")]
+    #[must_use]
+    pub fn without_agent(mut self) -> Self {
+        self.pages.defaults = self.pages.defaults.without_agent();
+        self
+    }
+
+    /// Restores the panel's default agent.
+    #[cfg(feature = "agents")]
+    #[must_use]
+    pub fn inherit_agent(mut self) -> Self {
+        self.pages.defaults = self.pages.defaults.inherit_agent();
+        self
+    }
+
+    /// Turns error notifications on or off unless a page overrides the setting.
+    #[must_use]
+    pub fn error_notifications(mut self, condition: bool) -> Self {
+        self.pages.defaults = self.pages.defaults.error_notifications(condition);
+        self
+    }
+
+    /// Sets the fallback notification for failed requests on this resource's pages.
+    #[must_use]
+    pub fn register_error_notification(
+        mut self,
+        title: impl Into<String>,
+        body: impl Into<String>,
+    ) -> Self {
+        self.pages.defaults = self.pages.defaults.register_error_notification(title, body);
+        self
+    }
+
+    /// Sets the notification for this HTTP status unless a page overrides it.
+    #[must_use]
+    pub fn register_error_notification_for(
+        mut self,
+        status_code: u16,
+        title: impl Into<String>,
+        body: impl Into<String>,
+    ) -> Self {
+        self.pages.defaults =
+            self.pages
+                .defaults
+                .register_error_notification_for(status_code, title, body);
+        self
+    }
+
+    /// Shows nothing for this status on the resource's pages.
+    #[must_use]
+    pub fn hidden_error_notification(mut self, status_code: u16) -> Self {
+        self.pages.defaults = self.pages.defaults.hidden_error_notification(status_code);
+        self
+    }
+
+    /// Leaves this status to the browser's own error handling.
+    #[must_use]
+    pub fn disabled_error_notification(mut self, status_code: u16) -> Self {
+        self.pages.defaults = self.pages.defaults.disabled_error_notification(status_code);
+        self
+    }
+
+    /// Checks eligible forms on this resource's pages for concurrent edits by default.
+    #[must_use]
+    pub fn protect_against_conflicts(mut self, condition: bool) -> Self {
+        self.pages.protects_editors = condition;
+        self
+    }
+
     /// Sets the index page's navigation label independently of its title.
     #[must_use]
     pub fn navigation_label(mut self, label: impl Into<String>) -> Self {
-        self.pages.navigation = self.pages.navigation.navigation_label(label);
+        self.pages.defaults = self.pages.defaults.navigation_label(label);
         self
     }
 
     /// Sets the icon beside the resource in navigation.
     #[must_use]
     pub fn navigation_icon(mut self, icon: impl Into<String>) -> Self {
-        self.pages.navigation = self.pages.navigation.navigation_icon(icon);
+        self.pages.defaults = self.pages.defaults.navigation_icon(icon);
         self
     }
 
     /// Sets the navigation icon while any resource page is open.
     #[must_use]
     pub fn active_navigation_icon(mut self, icon: impl Into<String>) -> Self {
-        self.pages.navigation = self.pages.navigation.active_navigation_icon(icon);
+        self.pages.defaults = self.pages.defaults.active_navigation_icon(icon);
         self
     }
 
     /// Groups the index page with other navigation items.
     #[must_use]
     pub fn navigation_group(mut self, group: impl Into<String>) -> Self {
-        self.pages.navigation = self.pages.navigation.navigation_group(group);
+        self.pages.defaults = self.pages.defaults.navigation_group(group);
         self
     }
 
     /// Sets the resource's navigation position, lowest first.
     #[must_use]
     pub fn navigation_sort(mut self, sort: i32) -> Self {
-        self.pages.navigation = self.pages.navigation.navigation_sort(sort);
+        self.pages.defaults = self.pages.defaults.navigation_sort(sort);
         self
     }
 
     /// Whether to link to the resource's index page in navigation.
     #[must_use]
     pub fn register_navigation(mut self, condition: bool) -> Self {
-        self.pages.navigation = self.pages.navigation.register_navigation(condition);
+        self.pages.defaults = self.pages.defaults.register_navigation(condition);
         self
     }
 
@@ -460,7 +554,7 @@ impl<M: Model, A: 'static> Resource<M, A> {
                 .collect::<Vec<_>>()
                 .join(" ");
         }
-        let defaults = self.pages.navigation.clone().title(&label);
+        let defaults = self.pages.defaults.clone().title(&label);
         let create = self
             .pages
             .routes
@@ -502,7 +596,10 @@ impl<M: Model, A: 'static> Resource<M, A> {
                     slug: self.slug.clone(),
                     name: name.clone(),
                     creating: matches!(kind, Kind::Create),
+                    protects_editors: self.pages.protects_editors,
                     authorize: self.pages.authorize.expect("page access"),
+                    #[cfg(feature = "agents")]
+                    agent_source: self.pages.agent_source.expect("page agent source"),
                 };
                 page.on_resource(resource, &defaults, title).prepare()
             })

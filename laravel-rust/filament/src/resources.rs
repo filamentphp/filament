@@ -1,5 +1,7 @@
 //! Panel-local, scoped reads and actions on Laravel models.
 
+#[cfg(feature = "agents")]
+mod agent;
 #[cfg(feature = "database")]
 mod api;
 #[cfg(feature = "database")]
@@ -52,6 +54,10 @@ use serde_json::{Map, Value};
 #[cfg(feature = "database")]
 use crate::actions::{Action, Actions, Placement, RegisteredAction};
 #[cfg(feature = "database")]
+use crate::collaboration::audience::Policy;
+#[cfg(feature = "agents")]
+use crate::collaboration::audience::{Target, record_target};
+#[cfg(feature = "database")]
 use crate::forms::BoxFuture;
 #[cfg(feature = "database")]
 use crate::models::{TenantOwnership, TenantScope};
@@ -63,6 +69,8 @@ use crate::panel::tenancy::Verified;
 use crate::panel::{Public, Settings};
 #[cfg(feature = "database")]
 use crate::realtime::{ListSubscription, Realtime};
+#[cfg(feature = "database")]
+use crate::schemas::presence::Participants;
 #[cfg(feature = "database")]
 use crate::subject::Instance;
 #[cfg(feature = "database")]
@@ -258,6 +266,7 @@ pub struct Resource<M: Model, A> {
     view: Option<AuthorizeRecord<M, A>>,
     edit: Option<AuthorizeRecord<M, A>>,
     delete: Option<AuthorizeRecord<M, A>>,
+    participants: BTreeMap<Option<String>, Arc<dyn Participants>>,
     attributes: Option<Attributes<A>>,
     relationships: Option<Rule<A, display::Relationships<M>>>,
     table: Option<(Arc<Table<A>>, ConfigureTable<A>)>,
@@ -297,6 +306,7 @@ impl<M: Model, A> Resource<M, A> {
             view: None,
             edit: None,
             delete: None,
+            participants: BTreeMap::new(),
             attributes: None,
             relationships: None,
             table: None,
@@ -450,6 +460,67 @@ impl<M: Model, A> Resource<M, A> {
         self.view = Some(Box::new(move |access, model| {
             Box::pin(authorize.check(Some(access), model))
         }));
+        self
+    }
+
+    /// Checks the unnamed record audience for this model across the panel.
+    #[must_use]
+    pub fn authorize_participant_using<User, F, Fut, Decision>(self, authorize: F) -> Self
+    where
+        User: Model + Authenticatable<Id = <User as Model>::Key>,
+        F: Fn(Context, User) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<Decision>> + Send + 'static,
+        Decision: Into<Access>,
+    {
+        self.participant_check(None, authorize)
+    }
+
+    /// Checks a named record audience for this model across the panel.
+    #[must_use]
+    pub fn authorize_named_participant_using<User, F, Fut, Decision>(
+        self,
+        name: impl Into<String>,
+        authorize: F,
+    ) -> Self
+    where
+        User: Model + Authenticatable<Id = <User as Model>::Key>,
+        F: Fn(Context, User) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<Decision>> + Send + 'static,
+        Decision: Into<Access>,
+    {
+        self.participant_check(Some(name.into()), authorize)
+    }
+
+    /// Removes this resource's check for the unnamed audience.
+    #[must_use]
+    pub fn without_authorize_participant_using(mut self) -> Self {
+        self.participants.remove(&None);
+        self
+    }
+
+    /// Removes this resource's check for one named audience.
+    #[must_use]
+    pub fn without_authorize_named_participant_using(mut self, name: impl Into<String>) -> Self {
+        self.participants.remove(&Some(name.into()));
+        self
+    }
+
+    fn participant_check<User, F, Fut, Decision>(
+        mut self,
+        name: Option<String>,
+        authorize: F,
+    ) -> Self
+    where
+        User: Model + Authenticatable<Id = <User as Model>::Key>,
+        F: Fn(Context, User) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<Decision>> + Send + 'static,
+        Decision: Into<Access>,
+    {
+        let policy: Policy<User> = Arc::new(move |context, participant| {
+            let decision = authorize(context, participant);
+            Box::pin(async move { decision.await.map(Into::into) })
+        });
+        self.participants.insert(name, Arc::new(policy));
         self
     }
 
@@ -1274,6 +1345,10 @@ pub struct RegisteredResource<Tenant = Public> {
 #[derive(Clone, Debug)]
 pub(crate) struct Registration {
     pub(crate) slug: String,
+    pub(crate) model: TypeId,
+    #[cfg(feature = "agents")]
+    pub(crate) record_target: Target,
+    pub(crate) participants: BTreeMap<Option<String>, Arc<dyn Participants>>,
     pub(crate) register_list: fn(&Realtime, &Settings, &str),
     pub(crate) pages: Vec<Arc<Page>>,
     pub(crate) panels: pages::Panels,
@@ -1297,6 +1372,10 @@ impl<T> RegisteredResource<T> {
         Self {
             registration: Registration {
                 slug: resource.slug.clone(),
+                model: TypeId::of::<M>(),
+                #[cfg(feature = "agents")]
+                record_target: record_target::<M>,
+                participants: resource.participants.clone(),
                 register_list: |realtime, panel, slug| {
                     let resource = panel.resource::<M, A>(slug).expect("registered resource");
                     let column = if resource.tenant_resource().is_some() {

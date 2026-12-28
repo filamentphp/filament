@@ -111,6 +111,13 @@ func (r *Resource[T]) Pages(pages map[string]*Page) *Resource[T] {
 // HasPage reports whether the resource offers a page by this name.
 func (r *Resource[T]) HasPage(name string) bool { return r.pages[name] != nil }
 
+// ProtectAgainstConflicts checks eligible forms on this resource's pages for concurrent edits by default.
+func (r *Resource[T]) ProtectAgainstConflicts(condition bool) *Resource[T] {
+	r.protectsEditors = condition
+
+	return r
+}
+
 // ModelLabel sets the singular name used to infer the plural label.
 func (r *Resource[T]) ModelLabel(label string) *Resource[T] {
 	r.modelLabel = label
@@ -253,6 +260,12 @@ func (r *Resource[T]) resourcePages() ([]*Page, error) {
 		}
 		page := *declaration
 		page.name, page.resource = name, r
+		page.protectsEditors = r.protectsEditors
+		page.errorNotifications.enabled = cmp.Or(page.errorNotifications.enabled, r.errorNotifications.enabled)
+		if len(r.errorNotifications.entries) > 0 {
+			page.errorNotifications.entries = maps.Clone(r.errorNotifications.entries)
+			maps.Copy(page.errorNotifications.entries, declaration.errorNotifications.entries)
+		}
 		page.slug = strings.TrimRight(r.slug+"/"+strings.TrimLeft(page.slug, "/"), "/")
 		records := strings.Count(page.slug, "{record}")
 		if !resourcePagePath.MatchString(page.slug) || records > 1 || name == "index" && records != 0 {

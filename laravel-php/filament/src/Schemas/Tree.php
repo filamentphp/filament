@@ -36,6 +36,8 @@ use Throwable;
 /** @internal */
 class Tree
 {
+    private bool $protectsEditorsByDefault;
+
     /** @var list<ResolvedComponent> */
     public array $entries = [];
 
@@ -128,6 +130,7 @@ class Tree
             throw new LogicException('A lazy child schema requires a keyed owner in an ordinary page or form.');
         }
 
+        $this->protectsEditorsByDefault = $schema->protectsEditorsByDefault;
         $container = $parent->path ?? ($entryFields === null ? '' : $context->getContainer());
         $this->isDisabled = $parent->tree->isDisabled ?? $isDisabled;
         $formKey = $parent->tree->root ?? $root;
@@ -141,7 +144,7 @@ class Tree
         $this->deferredSlots = [];
 
         $keys = [];
-        $targets = $root === '' ? new FormTargets($primaryForm) : $context->formTargets;
+        $targets = $root === '' ? new FormTargets($primaryForm, protectsEditorsByDefault: $this->protectsEditorsByDefault) : $context->formTargets;
 
         foreach ($this->entries as $entry) {
             if ($this->direct) {
@@ -213,6 +216,10 @@ class Tree
             // Slot visibility belongs to the owner, even when its children have their own state path.
             if ($component instanceof Slot && $parent !== null && ($hidden = $component->getHiddenExpression())) {
                 $component = (clone $component)->hidden($hidden->scopedTo($parent->container));
+            }
+
+            if ($this->protectsEditorsByDefault && $component instanceof Form) {
+                $component = $component->withDefaultConflictProtection();
             }
 
             DisplayItems::validateComponent($component, $this->entryFields !== null);

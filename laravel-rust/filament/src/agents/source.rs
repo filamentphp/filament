@@ -1,0 +1,369 @@
+use std::collections::BTreeMap;
+
+use laravel::OrAbort;
+use laravel::str::Str;
+use serde::Serialize;
+use serde_json::{Map, Value, json};
+
+use super::{Member, RegisteredAgent, Registration, SendPrompt};
+use crate::collaboration::audience::Participant;
+use crate::forms::{BoxFuture, Form};
+use crate::panel::auth::digest;
+use crate::panel::origin::PageLocation;
+use crate::schemas::Inner;
+use crate::{Context, Page};
+
+pub(crate) type ResolveSource =
+    for<'a> fn(&'a Context, &'a Page, &'a RegisteredAgent) -> BoxFuture<'a, Option<Source>>;
+
+#[derive(Serialize)]
+pub(super) struct Choice {
+    pub key: String,
+    pub kind: &'static str,
+    pub field: String,
+    pub label: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub component: Option<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub editable: bool,
+    #[serde(skip)]
+    pub is_default: bool,
+    #[serde(skip)]
+    pub value: Value,
+    #[serde(skip)]
+    pub targets: Map<String, Value>,
+}
+
+pub(crate) struct Source {
+    pub(super) prompt: SendPrompt,
+    pub(super) key: String,
+    pub(super) title: String,
+    pub(super) location: PageLocation,
+    pub(super) choices: Vec<Choice>,
+    pub(crate) participants: BTreeMap<String, Member>,
+}
+
+impl Source {
+    pub(super) fn choice(&self, key: &str) -> Option<&Choice> {
+        self.choices.iter().find(|choice| choice.key == key)
+    }
+
+    pub(super) fn agent<'a>(context: &'a Context, page: &'a Page) -> Option<&'a RegisteredAgent> {
+        if page.is_simple {
+            return None;
+        }
+        match &page.agent {
+            Registration::Inherit => context.panel.agent.as_ref(),
+            Registration::Disabled => None,
+            Registration::Page(agent) | Registration::Resource(agent) => Some(agent),
+        }
+    }
+
+    pub(super) async fn resolve(context: &Context, page: &Page) -> laravel::Result<Option<Self>> {
+        let Some(agent) = Self::agent(context, page) else {
+            return Ok(None);
+        };
+        if let Some(resource) = &page.resource {
+            return (resource.agent_source)(context, page, agent).await;
+        }
+        let Some(mut source) = Self::new(context, page, agent, Value::Null).await? else {
+            return Ok(None);
+        };
+        source.components(context, page).await?;
+        Ok(Some(source))
+    }
+
+    pub(crate) async fn new(
+        context: &Context,
+        page: &Page,
+        agent: &RegisteredAgent,
+        target: Value,
+    ) -> laravel::Result<Option<Self>> {
+        let viewer = &context
+            .request()
+            .extension::<Participant>()
+            .or_abort(404)?
+            .0;
+        if agent.members.is_some() && agent.check.is_none() {
+            return Err(laravel::Error::msg(
+                "sharing answers requires authorize_using()",
+            ));
+        }
+        let mut participants = BTreeMap::new();
+        if let Some(check) = &agent.check {
+            if check(context.clone(), viewer.clone()).await?.is_none() {
+                return Ok(None);
+            }
+            if let Some(members) = &agent.members {
+                for identity in members(context.clone()).await? {
+                    let Some(user) = check(context.clone(), identity.clone()).await? else {
+                        participants.clear();
+                        break;
+                    };
+                    participants.insert(digest(&identity), user);
+                }
+            }
+        }
+        let location = PageLocation::for_agent(context).or_abort(404)?;
+        // Falling back to the same SDK type at a broader level must not change a thread's policy.
+        let level = match page.agent {
+            Registration::Page(_) => "page",
+            Registration::Resource(_) => "resource",
+            Registration::Inherit => "panel",
+            Registration::Disabled => return Ok(None),
+        };
+        let key = digest(serde_json::to_vec(&(&location, level, agent.name, target))?);
+        let mut title = page.title_text();
+        if page.resource.is_some()
+            && let Some(record) = &location.record
+        {
+            title.push_str(" #");
+            title.push_str(record);
+        }
+        let (tools, prompt) = (agent.bind)(context.clone()).await?;
+        let mut source = Self {
+            prompt,
+            key,
+            title,
+            location,
+            choices: Vec::new(),
+            participants,
+        };
+        for name in tools {
+            source.add("tool", &name, Value::Null, None)?;
+        }
+        if let Some(settings) = &page.agent_context {
+            let defaults = settings.page.defaults.resolve(context).await?;
+            let mut optional = settings.page.optional.resolve(context).await?;
+            for (field, value) in defaults {
+                optional.remove(&field);
+                source.add("page", &field, value, None)?.is_default = true;
+            }
+            for (field, value) in optional {
+                source.add("page", &field, value, None)?;
+            }
+        }
+        Ok(Some(source))
+    }
+
+    fn add(
+        &mut self,
+        kind: &'static str,
+        field: &str,
+        value: Value,
+        component: Option<&str>,
+    ) -> laravel::Result<&mut Choice> {
+        let key = digest(serde_json::to_vec(&(&self.key, kind, component, field))?);
+        self.choices.push(Choice {
+            key,
+            kind,
+            field: field.to_owned(),
+            label: field.headline(),
+            component: component.map(str::to_owned),
+            editable: false,
+            is_default: false,
+            value,
+            targets: Map::new(),
+        });
+        Ok(self.choices.last_mut().expect("inserted choice"))
+    }
+
+    pub(crate) fn attribute(
+        &mut self,
+        kind: &'static str,
+        field: &str,
+        value: Value,
+        is_default: bool,
+    ) -> laravel::Result<()> {
+        self.add(kind, field, value, None)?.is_default = is_default;
+        Ok(())
+    }
+
+    pub(crate) async fn components(
+        &mut self,
+        context: &Context,
+        page: &Page,
+    ) -> laravel::Result<()> {
+        let Some(settings) = &page.agent_context else {
+            return Ok(());
+        };
+        if settings.table.is_none() && settings.drafts.is_empty() {
+            return Ok(());
+        }
+        let tree = page.tree(context).await?;
+        let state = context.state();
+        if let Some((key, is_default)) = &settings.table
+            && let Some(index) = tree.index_of(key)
+            && let Some(component) = &tree.entries[index].component
+            && let Inner::Node(node) = &*component.0
+            && let Some(controls) = &node.table_controls
+            && tree.hidden_disabled(index, context, state).await? == (false, false)
+        {
+            let table = controls.resolve(&tree.at(context, index)).await?;
+            let choice = self.add("table", key, Value::Null, Some(key))?;
+            choice.is_default = *is_default;
+            choice.targets = table_targets(key, &table);
+        }
+        for (key, fields) in &settings.drafts {
+            let Some(index) = tree.index_of(key) else {
+                continue;
+            };
+            let Some(form) = tree.entries[index].form() else {
+                continue;
+            };
+            if tree.hidden_disabled(index, context, state).await? != (false, false) {
+                continue;
+            }
+            let defaults = fields.defaults.resolve(context).await?;
+            let optional = fields.optional.resolve(context).await?;
+            let editable = fields.editable.resolve(context).await?;
+            let bound = form.bound(&tree.at(context, index), key).await?;
+            let Some(identity) = draft_identity(form, &bound).await? else {
+                continue;
+            };
+            let state = form.initial_state(&bound, key).await?;
+            let children = form.tree(&bound, key, &state).await?;
+            let bound = bound.sharing(&state);
+            for (index, field, path) in children.fields() {
+                let is_default = defaults.iter().any(|name| name == path);
+                let is_editable = editable.iter().any(|name| name == path);
+                if (!is_default && !is_editable && !optional.iter().any(|name| name == path))
+                    || field.item_schema().is_some()
+                    || field.upload_policy().is_some()
+                    || children.hidden_disabled(index, &bound, &state).await? != (false, false)
+                {
+                    continue;
+                }
+                let field_context = children.at(&bound, index);
+                let Some(accepts_text) = field.agent_draft(&field_context).await? else {
+                    continue;
+                };
+                let choice = self.add("draft", path, Value::Null, Some(key))?;
+                choice.label = field
+                    .base()
+                    .label
+                    .resolve_in(&field_context, &state)
+                    .await?;
+                choice.is_default = is_default;
+                if !identity.is_null() {
+                    choice.key = digest(serde_json::to_vec(&(&choice.key, &identity))?);
+                }
+                if accepts_text {
+                    choice.editable = is_editable;
+                    choice.targets.insert(
+                        format!("draft:{key}:{path}"),
+                        json!({
+                            "kind":"draft", "choice":choice.key, "component":key,
+                            "field":path, "label":choice.label,
+                        }),
+                    );
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn names(&self, viewer: &str) -> Vec<&str> {
+        self.participants
+            .iter()
+            .filter(|(key, _)| *key != viewer)
+            .map(|(_, member)| member.name.as_str())
+            .collect()
+    }
+}
+
+async fn draft_identity(form: &Form, context: &Context) -> laravel::Result<Option<Value>> {
+    let key = match &form.subject_key {
+        Some(key) => {
+            let key = key.resolve(context).await?;
+            if key.trim().is_empty() {
+                return Ok(None);
+            }
+            Some(key)
+        }
+        None => None,
+    };
+    if !context.has_subject() {
+        return Ok(Some(json!(key)));
+    }
+    // A manual subject can be any Rust type. Only a known model or an explicit key
+    // can establish that the same form still edits the same object.
+    let target = form
+        .persistence
+        .as_ref()
+        .map(|mapping| mapping.record_target)
+        .or_else(|| {
+            let model = context.subject_type()?;
+            context
+                .panel
+                .resources
+                .iter()
+                .find(|resource| resource.model == model)
+                .map(|resource| resource.record_target)
+        });
+    let record = match target {
+        Some(target) => target(context, &form.key)?,
+        None => None,
+    };
+    Ok((record.is_some() || key.is_some()).then(|| json!([record, key])))
+}
+
+fn table_targets(component: &str, table: &Value) -> Map<String, Value> {
+    let mut targets = Map::new();
+    let columns = table["columns"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|column| column["sortable"] == true);
+    for sort in columns.chain(table["sorts"].as_array().into_iter().flatten()) {
+        if let (Some(field), Some(label)) = (sort["name"].as_str(), sort["label"].as_str()) {
+            targets.insert(
+                format!("sort:{component}:{field}"),
+                json!({"kind":"sort", "component":component, "field":field, "label":label}),
+            );
+        }
+    }
+    let forms = table["filterForms"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .map(|(key, fields)| (key.as_str(), fields));
+    for (filter, fields) in std::iter::once(("", &table["filters"])).chain(forms) {
+        for control in fields.as_array().into_iter().flatten() {
+            let props = &control["props"];
+            if control["hidden"] == true
+                || control["lazyLoaded"] == true
+                || props["disabled"] == true
+                || props["readOnly"] == true
+            {
+                continue;
+            }
+            match control["type"].as_str() {
+                Some("text-input")
+                    if !matches!(
+                        props["type"].as_str(),
+                        Some("password" | "integer" | "numeric")
+                    ) => {}
+                Some("select")
+                    if props["multiple"] != true
+                        && props["searchesServer"] != true
+                        && props["searchesPages"] != true => {}
+                _ => continue,
+            }
+            let (Some(field), Some(label)) = (props["name"].as_str(), props["label"].as_str())
+            else {
+                continue;
+            };
+            let mut change =
+                json!({"kind":"filter", "component":component, "field":field, "label":label});
+            let key = if filter.is_empty() {
+                format!("filter:{component}:{field}")
+            } else {
+                change["filter"] = json!(filter);
+                format!("filter:{component}:{filter}:{field}")
+            };
+            targets.insert(key, change);
+        }
+    }
+    targets
+}

@@ -326,7 +326,7 @@ func (p *Panel) findPlacements(run *inspectionRun) *inspectionPlacements {
 		if page.resource != nil && strings.Contains(page.slug, "{record}") {
 			placements.records[page.resource] = appendPage(placements.records[page.resource], page.slug)
 		}
-		resolved, err := resolveTree(page.pageSchema(), nil, resolveMode{page: true})
+		resolved, err := resolveTree(page.pageSchema(), nil, resolveMode{page: true, protectsEditors: page.protectsEditors})
 		if err != nil {
 			placements.markUnknown(page.slug)
 
@@ -396,7 +396,7 @@ func (s *inspectionPlacements) walk(resolved *tree, page string) {
 			for _, action := range modal.extraFooterActions {
 				components = append(components, action)
 			}
-			surface, err := resolveTree(NewSchema(components...), nil, resolveMode{modal: modal})
+			surface, err := resolveTree(NewSchema(components...), nil, resolveMode{modal: modal, protectsEditors: resolved.protectsEditors})
 			if err != nil {
 				s.markUnknown(page)
 

@@ -83,6 +83,7 @@ type formSettings struct {
 	saveAction              *Action
 	savedRecord             func(any)
 	protectAgainstConflicts bool
+	conflictProtectionSet   bool
 	realtime                Prop[bool]
 	hidden                  Prop[bool]
 	grow                    *Prop[bool]
@@ -248,6 +249,7 @@ func (f *FormBase[Self]) WithoutPersistence() Self {
 // and check the subject's version atomically when saving. See [ErrEditConflict].
 func (f *FormBase[Self]) ProtectAgainstConflicts(condition bool) Self {
 	f.protectAgainstConflicts = condition
+	f.conflictProtectionSet = true
 
 	return f.self
 }
@@ -257,6 +259,24 @@ func (f *FormBase[Self]) Realtime[V bool | func(ctx *Context) (bool, error)](con
 	f.realtime = NewProp[bool](condition)
 
 	return f.self
+}
+
+func (f *formSettings) checkConflictProtection() error {
+	if f.submitDirectly {
+		return errors.New("filament: ProtectAgainstConflicts cannot be combined with SubmitDirectly")
+	}
+	if f.persistence != nil {
+		return nil
+	}
+	subject := f.subject.value
+	if subject == nil || subject.resolve == nil || subject.fixed || f.subjectKey == nil || f.fillUsing == nil || (f.submitUsing == nil && !f.submittedByAction) {
+		return errors.New("filament: ProtectAgainstConflicts requires model persistence or a subject with ResolveUsing, SubjectKey, FillUsing and SubmitUsing")
+	}
+	if key, fixed := f.subjectKey.Value(); fixed && strings.TrimSpace(key) == "" {
+		return errors.New("filament: SubjectKey must not be blank")
+	}
+
+	return nil
 }
 
 func (f *formSettings) checkHandlers() error {

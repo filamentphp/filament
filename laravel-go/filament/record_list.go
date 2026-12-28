@@ -521,6 +521,7 @@ type listRead struct {
 	tab           *ListTab
 	sortColumns   []Column
 	controls      bool
+	controlsOnly  bool // Resolve the filters, sorts and their forms without reading records.
 	withSubjects  bool
 	unpaginated   bool
 	describe      bool

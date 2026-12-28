@@ -365,25 +365,25 @@ abstract class Component
             return $this->methods;
         }
 
-        $resolve = function (array $arguments) use ($surfaces): array {
+        $resolve = function (Context $context, array $arguments) use ($surfaces): array {
             $name = $arguments['surface'] ?? null;
 
             if (! is_string($name) || ! isset($surfaces[$name])) {
                 abort(404);
             }
-            $surfaces[$name]->validate($this);
+            $surfaces[$name]->validate($this, $context->formTargets->protectsEditorsByDefault ?? false);
 
             return [$name, $surfaces[$name]];
         };
         $call = function (Context $context, array $arguments, bool $reading = false, bool $applying = false) use ($resolve): array {
-            [$name, $surface] = $resolve($arguments);
+            [$name, $surface] = $resolve($context, $arguments);
 
             return $surface->call($context, $arguments, $this, $name, $reading, $applying);
         };
 
         return [...$this->methods,
             'prepareSurface' => Method::make(function (Context $context, array $arguments) use ($resolve): array {
-                [$name, $surface] = $resolve($arguments);
+                [$name, $surface] = $resolve($context, $arguments);
                 abort_if(isset($arguments['key']) && $arguments['key'] !== ($surface->getKey() ?? $name), 404);
 
                 return $surface->prepare($context, $surface->mountArguments($arguments), $this, $name);

@@ -83,7 +83,8 @@ impl ColumnManager {
                 !cell.toggled_hidden_by_default.resolve(context).await?
             };
             let sortable = list.sortable.contains(name);
-            if visible {
+            // An applied sort can outlive its visible column. Controls have no current sort.
+            if visible || arguments.controls_only {
                 let mut column = json!({"name": name, "label": label, "sortable": sortable});
                 if list.search.individual.contains_key(name) {
                     column["individuallySearchable"] = true.into();

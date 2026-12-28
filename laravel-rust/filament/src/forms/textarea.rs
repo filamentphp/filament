@@ -139,6 +139,11 @@ impl Field for Textarea {
         Box::pin(async { Ok(true) })
     }
 
+    #[cfg(feature = "agents")]
+    fn agent_draft<'a>(&'a self, context: &'a Context) -> BoxFuture<'a, Option<bool>> {
+        Box::pin(async move { Ok((!self.read_only.resolve(context).await?).then_some(true)) })
+    }
+
     fn supports_local_items(&self) -> bool {
         self.placeholder.is_local()
             && self.lengths.min.is_local()

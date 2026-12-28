@@ -1699,15 +1699,28 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
         display: Option<&DisplayPlan<'_, M>>,
     ) -> laravel::Result<(RecordPage<M::Key>, ListQuery<M, A>, Vec<M>)> {
         let prepared = self.prepare(display).await?;
-        self.read_prepared(prepared, display).await
+        self.read_prepared(prepared, display, false).await
     }
 
     pub(crate) async fn read_prepared(
         self,
         prepared: ListQuery<M, A>,
         display: Option<&DisplayPlan<'_, M>>,
+        controls_only: bool,
     ) -> laravel::Result<(RecordPage<M::Key>, ListQuery<M, A>, Vec<M>)> {
         let size = prepared.list.size;
+        if controls_only {
+            return Ok((
+                RecordPage {
+                    records: Vec::new(),
+                    page: self.page,
+                    size,
+                    pagination: Pagination::Counted(0),
+                },
+                prepared,
+                Vec::new(),
+            ));
+        }
         if self.cursor.is_some() && prepared.mode != PaginationMode::Cursor {
             return Err(invalid_selection("cursor"));
         }

@@ -164,6 +164,13 @@ class MethodController
         // Associative decoding loses the distinction between an empty object and an explicit empty list.
         $context->wireRequest = $body;
 
+        if ($decoded['component'] === 'filament:agent') {
+            abort_if($readOnly, 403);
+            $conversations = Panel::fromRequest($request)->getAgentConversations($context, $page) ?? abort(404);
+
+            return response()->json(['result' => $conversations->handle($decoded['method'], $decoded['arguments'])]);
+        }
+
         if ($decoded['component'] === 'filament:databaseNotifications') {
             $notifications = Panel::fromRequest($request)->getDatabaseNotifications($context) ?? abort(404);
 

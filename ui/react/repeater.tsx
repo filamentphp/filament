@@ -28,7 +28,7 @@ import { lcfirstPreservingAcronyms } from '../core/string'
 import { reorderList } from '../core/reorder-list'
 import { ButtonScope } from './action'
 import { useComponentMethod, useField } from './component-methods'
-import { components } from './components'
+import { getComponent } from './components'
 import { DisabledFieldsetContext, useDisclosureReveal } from './disclosure'
 import { FieldWrapper } from './field-wrapper'
 import { withInputAttributes } from './input-attributes'
@@ -40,6 +40,7 @@ import {
 } from './form-updates'
 import { Icon } from './icon'
 import { type OperationOptions, OperationScopeContext } from './operation-scope'
+import { PanelIdContext } from './panel-id'
 import { RepeatableTable, RepeatableTableCells } from './repeatable-table'
 import { gridStyle, Schema } from './schema'
 import { useTranslations } from './translations'
@@ -673,10 +674,11 @@ class ReorderAnimation extends Component<{
 function canClone(
     schema: SchemaComponent[],
     values: Record<string, FormValue>,
+    panel?: string,
 ): boolean {
     return schema.every((component) => {
         if (component.hidden) return true
-        const check = components.get(component.type)?.canCloneValue
+        const check = getComponent(component.type, panel)?.canCloneValue
         const { props } = component
         if (
             check &&
@@ -686,7 +688,7 @@ function canClone(
         ) {
             return false
         }
-        return !component.schema || canClone(component.schema, values)
+        return !component.schema || canClone(component.schema, values, panel)
     })
 }
 
@@ -721,6 +723,7 @@ export function RepeaterItem({
 }) {
     const t = useTranslations()
     const repeater = useContext(RepeaterContext)
+    const panelId = useContext(PanelIdContext)
     const owner = useContext(OperationScopeContext)
     const form = useFormContext()
     const drop = useRef<((items: string[]) => void) | null>(null)
@@ -859,7 +862,7 @@ export function RepeaterItem({
                       ),
                       icon: 'forms::components.repeater.actions.clone',
                       edit: () => ({ name, copy: item }),
-                      unavailable: !canClone(schema, form.values),
+                      unavailable: !canClone(schema, form.values, panelId),
                       focus: 'added' as const,
                       action: action('clone', { item }),
                   },

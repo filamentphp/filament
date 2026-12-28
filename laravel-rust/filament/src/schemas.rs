@@ -881,6 +881,8 @@ pub struct CustomComponent {
     pub(crate) resource_reads: Arc<[(String, Option<String>)]>,
     #[cfg(feature = "database")]
     pub(crate) table: Option<Instance>,
+    #[cfg(feature = "agents")]
+    pub(crate) table_controls: Option<Arc<Prop<Value>>>,
     pub(crate) subject: Option<Subject>,
     pub(crate) kind: String,
     pub(crate) key: Option<String>,
@@ -1059,6 +1061,8 @@ impl CustomComponent {
             resource_reads: Arc::default(),
             #[cfg(feature = "database")]
             table: None,
+            #[cfg(feature = "agents")]
+            table_controls: None,
             subject: None,
             kind: kind.into(),
             key: None,

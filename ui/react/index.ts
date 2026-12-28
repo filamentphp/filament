@@ -3,8 +3,15 @@
 export { sendNotification, closeNotification } from './notification-queue'
 export { NotificationContent, Notifications } from './notifications'
 export { TranslationProvider, useTranslations } from './translations'
+export { Agent, AgentScope } from './agent'
+export { AgentWorkspaceContext } from './agent-context'
 export type {
     Localization,
+    AgentProps,
+    AgentConversation,
+    AgentContextChoice,
+    AgentSuggestion,
+    AgentTableChange,
     Notification,
     NotificationContentProps,
     NotificationSettings,

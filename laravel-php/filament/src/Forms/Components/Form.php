@@ -64,7 +64,7 @@ class Form extends Component
 
     protected ?ModelPersistence $persistence = null;
 
-    protected bool $shouldProtectAgainstConflicts = false;
+    protected ?bool $shouldProtectAgainstConflicts = null;
 
     /** @var array{array<string, mixed>, array<string, mixed>} | null */
     protected ?array $openedFrom = null;
@@ -150,7 +150,26 @@ class Form extends Component
 
     public function shouldProtectAgainstConflicts(): bool
     {
-        return $this->shouldProtectAgainstConflicts;
+        return $this->shouldProtectAgainstConflicts ?? false;
+    }
+
+    /** @internal */
+    public function withDefaultConflictProtection(): static
+    {
+        if ($this->shouldProtectAgainstConflicts !== null || $this->shouldSubmitDirectly() || ! $this->subjectBinding?->canSupplyInstance()) {
+            return $this;
+        }
+
+        if ($this->persistence === null && ! $this->isManualEditor()) {
+            return $this;
+        }
+
+        return (clone $this)->protectAgainstConflicts();
+    }
+
+    private function isManualEditor(): bool
+    {
+        return $this->subjectBinding?->isDynamic() && filled($this->subjectKey) && $this->fillUsing !== null && $this->submitUsing !== null;
     }
 
     /**
@@ -187,7 +206,7 @@ class Form extends Component
         }
 
         if ($this->persistence === null) {
-            if ($this->shouldProtectAgainstConflicts() && (! $this->subjectBinding?->isDynamic() || blank($this->subjectKey) || $this->fillUsing === null || $this->submitUsing === null)) {
+            if ($this->shouldProtectAgainstConflicts() && ! $this->isManualEditor()) {
                 throw new LogicException('Without model persistence, `protectAgainstConflicts()` requires a `subject()` resolver, `subjectKey()`, `fillUsing()` and `submitUsing()`.');
             }
 

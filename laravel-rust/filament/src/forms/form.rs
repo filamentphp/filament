@@ -112,7 +112,7 @@ pub struct Form {
     // An action can own the write after its modal form resolves edit conflicts.
     pub(crate) submits_to_action: bool,
     subject: Option<Subject>,
-    subject_key: Option<Arc<Prop<String>>>,
+    pub(crate) subject_key: Option<Arc<Prop<String>>>,
     realtime: Option<Arc<Prop<bool>>>,
     pub(crate) persistence: Option<Box<PersistentForm>>,
     #[cfg(feature = "database")]
@@ -120,6 +120,7 @@ pub struct Form {
     #[cfg(feature = "database")]
     pub(crate) action: Option<Arc<ActionForm>>,
     pub(crate) protects_against_conflicts: bool,
+    conflict_protection_set: bool,
     opened_from: Option<Arc<Opening>>,
     pub(crate) hidden: Prop<bool>,
     pub(crate) grow: Option<Prop<bool>>,
@@ -164,6 +165,7 @@ impl Form {
             #[cfg(feature = "database")]
             action: None,
             protects_against_conflicts: false,
+            conflict_protection_set: false,
             opened_from: None,
             hidden: Prop::fixed(false),
             grow: None,
@@ -338,6 +340,7 @@ impl Form {
     #[must_use]
     pub fn protect_against_conflicts(mut self, condition: bool) -> Self {
         self.protects_against_conflicts = condition;
+        self.conflict_protection_set = true;
         self
     }
 
@@ -392,6 +395,31 @@ impl Form {
             .is_some_and(ActionForm::requires_request_id)
     }
 
+    fn is_manual_editor(&self) -> bool {
+        self.subject
+            .as_ref()
+            .is_some_and(Subject::resolves_instance)
+            && self
+                .subject_key
+                .as_ref()
+                .is_some_and(|key| key.value().is_none_or(|key| !key.trim().is_empty()))
+            && self.fill_using.is_some()
+            && (self.submit_using.is_some() || self.submits_to_action)
+    }
+
+    pub(crate) fn inherits_conflict_protection(&self) -> bool {
+        if self.conflict_protection_set || self.submits_directly {
+            return false;
+        }
+        if self.persistence.is_some() {
+            return self
+                .subject
+                .as_ref()
+                .is_some_and(Subject::resolves_instance);
+        }
+        self.is_manual_editor()
+    }
+
     pub(crate) fn check_conflict_protection(&self) -> laravel::Result<()> {
         #[cfg(feature = "database")]
         if self.submits_directly && self.requires_request_id() {
@@ -419,18 +447,7 @@ impl Form {
                 "subject_key() does not accept an expression",
             ));
         }
-        if self.protects_against_conflicts
-            && self.persistence.is_none()
-            && (!self
-                .subject
-                .as_ref()
-                .is_some_and(Subject::resolves_instance)
-                || self
-                    .subject_key
-                    .as_ref()
-                    .is_none_or(|key| key.value().is_some_and(|key| key.trim().is_empty()))
-                || self.fill_using.is_none()
-                || (self.submit_using.is_none() && !self.submits_to_action))
+        if self.protects_against_conflicts && self.persistence.is_none() && !self.is_manual_editor()
         {
             return Err(laravel::Error::msg(
                 "protect_against_conflicts() requires model persistence or a subject() resolver, a nonblank subject_key(), fill_using() and submit_using() without submit_directly()",
@@ -3138,8 +3155,18 @@ impl Form {
     /// What's wrong with the setup of the form and its fields, each with its location, such as
     /// `field "owner": ...`. `key` is the form's absolute key. Components that only a
     /// `schema()` callback returns aren't checked, and a repeater's items show as `*`.
-    pub(crate) async fn problems(&self, key: &str) -> laravel::Result<Vec<String>> {
-        let tree = tree::resolve(&self.schema, &levels(key), &[], Mode::Static).await?;
+    pub(crate) async fn problems(
+        &self,
+        key: &str,
+        protects_editors: bool,
+    ) -> laravel::Result<Vec<String>> {
+        let tree = tree::resolve(
+            &self.schema,
+            &levels(key),
+            &[],
+            Mode::Static(protects_editors),
+        )
+        .await?;
         let keys: Vec<&str> = tree
             .entries
             .iter()

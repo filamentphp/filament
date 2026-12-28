@@ -5,7 +5,7 @@ import type {
 } from '../core/contract'
 import { evaluate, sameValue } from '../core/expression'
 import { ownValue } from '../core/object'
-import { type ComponentRenderer, components } from './components'
+import { type ComponentRenderer, getComponent } from './components'
 
 /** Resolves a component's browser expressions against the fields the server shows. */
 export function componentProps(
@@ -36,6 +36,7 @@ export function reconcileValues(
     previousValues: Record<string, FormValue>,
     schema: SchemaComponent[],
     values: Record<string, FormValue>,
+    panel?: string,
     preserveRepresentations?: ReadonlySet<string>,
 ): { values: Record<string, FormValue>; changed: Set<string> } {
     const fields = (
@@ -75,10 +76,7 @@ export function reconcileValues(
                     fieldCounts.set(name, (fieldCounts.get(name) ?? 0) + 1)
                 }
                 const identity = [...parent, keys[index]!]
-                const convert = (
-                    components.get(component.type) as
-                        ComponentRenderer | undefined
-                )?.convertValue
+                const convert = getComponent(component.type, panel)?.convertValue
                 if (convert) {
                     const props = componentProps(component, shown)
                     if (typeof props.name === 'string') {

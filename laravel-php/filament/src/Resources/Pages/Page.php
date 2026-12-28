@@ -80,6 +80,11 @@ class Page extends BasePage
         return filled($this->title) ? $this->title : Str::headline($this->getName());
     }
 
+    protected function getErrorNotificationDefaults(): Resource
+    {
+        return $this->getResource();
+    }
+
     public function shouldRegisterNavigation(): bool
     {
         return ($this->getName() === 'index') && parent::shouldRegisterNavigation() && $this->getResource()->shouldRegisterNavigation();

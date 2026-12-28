@@ -93,6 +93,7 @@ export const iconAliases = {
     'schemas::collaboration-center.empty-state':
         'heroicon-o-chat-bubble-left-right',
     'schemas::refresh-notice': 'heroicon-m-exclamation-triangle',
+    'panels::topbar.open-agent-button': 'heroicon-o-sparkles',
     'panels::topbar.open-database-notifications-button': 'heroicon-o-bell',
     'schema::components.callout.danger': 'heroicon-o-x-circle',
     'schema::components.callout.info': 'heroicon-o-information-circle',

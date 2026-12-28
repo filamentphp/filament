@@ -749,8 +749,8 @@ func (t *Table) load(ctx *Context, request ListOptions, read listRead) (*RecordP
 		defaults.Paginated(10).WithoutPaginationMode()
 	}
 	selection, err := read.resolveTable(ctx, &defaults, request, fields)
-	if err != nil {
-		return nil, nil, err
+	if err != nil || read.controlsOnly {
+		return nil, selection, err
 	}
 	if err := selection.resolveCursor(ctx, selection.tableCursorSource(ctx, read)); err != nil {
 		return nil, nil, err
@@ -857,14 +857,55 @@ func (t *Table) renderRecord(ctx, here *Context, selected *selectedTablePage, in
 	return record, nil
 }
 
-func (t *Table) props(ctx *Context, arguments tableArguments, selected *selectedTablePage) (map[string]any, error) {
-	selection, rows := selected.selection, selected.rows
-	state := NewFormState(selection.appliedFilters)
-	controls, err := resolveTree(NewSchema(selection.controls...), nil, resolveMode{live: true, direct: true, ctx: ctx.Context, state: state})
+// controls resolves the table's columns, filters and filter forms without reading records.
+func (t *Table) controls(ctx *Context) (map[string]any, error) {
+	if len(t.columns) == 0 {
+		return nil, errors.New("filament: a table needs columns")
+	}
+	tab, err := t.activeTab(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	read := listRead{table: t, tab: tab, arguments: &tableArguments{}, controls: true, controlsOnly: true, sortColumns: t.columns}
+	_, selection, err := t.load(ctx, ListOptions{}, read)
+	if err != nil {
+		return nil, err
+	}
+
+	return selection.controlProps(ctx)
+}
+
+func (s *resolvedList) controlProps(ctx *Context) (map[string]any, error) {
+	state := NewFormState(s.appliedFilters)
+	controls, err := resolveTree(NewSchema(s.controls...), nil, resolveMode{live: true, direct: true, ctx: ctx.Context, state: state})
 	if err != nil {
 		return nil, err
 	}
 	filters, err := controls.renderRoots(ctx.Context, state)
+	if err != nil {
+		return nil, err
+	}
+	props := map[string]any{"columns": s.columns.headers, "filters": filters}
+	var sorts []map[string]string
+	for _, name := range s.namedSorts {
+		sorts = append(sorts, map[string]string{"name": name, "label": defaultLabel(name)})
+	}
+	if s.columns.hiddenSort != nil {
+		sorts = append(sorts, s.columns.hiddenSort)
+	}
+	if len(sorts) > 0 {
+		props["sorts"] = sorts
+	}
+	if len(s.filterForms) > 0 {
+		props["filterForms"] = s.filterForms
+	}
+
+	return props, nil
+}
+
+func (t *Table) props(ctx *Context, arguments tableArguments, selected *selectedTablePage) (map[string]any, error) {
+	selection, rows := selected.selection, selected.rows
+	props, err := selection.controlProps(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -886,13 +927,11 @@ func (t *Table) props(ctx *Context, arguments tableArguments, selected *selected
 		}
 	}
 
-	props := map[string]any{
-		"columns": manager.headers, "records": records, "filters": filters,
-		"appliedFilters": selection.appliedFilters,
-		"sort":           arguments.Sort, "direction": *cmp.Or(arguments.Direction, new("asc")),
-		"paginationPageOptions": selection.sizes,
-		"hasRecordUrl":          t.recordURL != nil,
-	}
+	props["records"] = records
+	props["appliedFilters"] = selection.appliedFilters
+	props["sort"], props["direction"] = arguments.Sort, *cmp.Or(arguments.Direction, new("asc"))
+	props["paginationPageOptions"] = selection.sizes
+	props["hasRecordUrl"] = t.recordURL != nil
 	maps.Copy(props, selected.page.metadata())
 	if manager.props != nil {
 		props["columnManager"] = manager.props
@@ -908,21 +947,8 @@ func (t *Table) props(ctx *Context, arguments tableArguments, selected *selected
 			return nil, err
 		}
 	}
-	var sorts []map[string]string
-	for _, name := range selection.namedSorts {
-		sorts = append(sorts, map[string]string{"name": name, "label": defaultLabel(name)})
-	}
-	if manager.hiddenSort != nil {
-		sorts = append(sorts, manager.hiddenSort)
-	}
-	if len(sorts) > 0 {
-		props["sorts"] = sorts
-	}
 	if err := t.searchProps(ctx, selection, props); err != nil {
 		return nil, err
-	}
-	if len(selection.filterForms) > 0 {
-		props["filterForms"] = selection.filterForms
 	}
 	if len(selection.filterDrafts) > 0 {
 		props["filterDrafts"] = selection.filterDrafts

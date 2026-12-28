@@ -83,6 +83,38 @@ Use the same audience check everywhere you show the same discussion. To keep sep
 
 The name is also the timeline source key. `WithoutName()` restores the unnamed discussion and its default key, `discussion`. Source keys must be unique within the timeline, nonblank and free of colons.
 
+## Sharing a participant check
+
+Use `AuthorizeParticipantUsing()` on a resource to share a participant check between its record discussions and [presence](09-presence.md). Use `AuthorizeNamedParticipantUsing()` for a named audience:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"go.laravel.com/auth"
+
+	"app/models"
+)
+
+var _ = filament.NewResource[models.Project]().
+	AuthorizeParticipantUsing(func(ctx *filament.Context, participant *models.User) error {
+		project, err := ctx.Subject[models.Project]()
+		if err != nil {
+			return err
+		}
+
+		return auth.Allow(project != nil && project.Owner == participant.AuthIdentifier())
+	}).
+	AuthorizeNamedParticipantUsing("staff", func(_ *filament.Context, participant *models.User) error {
+		return auth.Allow(participant.IsAdmin)
+	})
+```
+
+The check applies to the same model and audience name on every resource and custom page in that panel. Use `collaboration.ForRecord[models.User]()` and `schemas.PresenceForRecord()` for the default audience, or add `Name("staff")` to both for the staff audience.
+
+Register each audience on only one resource. Use `WithoutAuthorizeParticipantUsing()` or `WithoutAuthorizeNamedParticipantUsing()` to remove a check.
+
+Use `AuthorizeUsing()` on the component only when no check is registered for that audience, including when the model has no resource. Without either check, Filament hides record discussions and presence. Page discussions still require `AuthorizeUsing()`.
+
 ## Mentioning people
 
 Use `MentionableUsersUsing()` to return users matching the search. The callback receives the current participant reloaded from the database. Filament checks candidates' access again before saving a mention and hides names when people lose access.

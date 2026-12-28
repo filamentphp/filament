@@ -10,6 +10,8 @@ use std::sync::Arc;
 
 use serde_json::Value;
 
+#[cfg(feature = "agents")]
+use crate::collaboration::audience::Target;
 use crate::forms::CallbackFuture;
 use crate::tree::Tree;
 use crate::{Context, Schema, Subject};
@@ -34,6 +36,8 @@ pub(crate) struct PersistentForm {
     /// The subject of a form without its own `subject()`: the model's type, for creating.
     pub subject: Subject,
     pub model: std::any::TypeId,
+    #[cfg(feature = "agents")]
+    pub record_target: Target,
     #[cfg(feature = "database")]
     pub connection: Option<&'static str>,
     #[cfg(feature = "database")]

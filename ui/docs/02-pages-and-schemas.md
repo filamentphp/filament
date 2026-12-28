@@ -10,7 +10,7 @@ Filament for Laravel PHP, Laravel Rust and Laravel Go send the same Inertia prop
 
 Every panel page renders the Inertia page `filament/Page` with these props:
 
-- `panel`: the panel's `id`, `path`, `brandName`, optional `actions` schema, optional `tenantMenu` and `navigation`, a list of groups. Each group has optional `key`, `label` and `icon` properties and a list of `items`.
+- `panel`: the panel's `id`, `path`, `brandName`, optional `actions` schema, optional `tenantMenu` and `agent`, and `navigation`, a list of groups. Each group has optional `key`, `label` and `icon` properties and a list of `items`.
 - `page`: the page's `title`, `heading`, optional `subheading`, `schema`, optional `schemaLayout` and `methodsUrl`.
 - `localization`: the request's `locale`, `direction` (`ltr` or `rtl`) and `translations` for browser controls. When a plural line comes from a fallback language, `pluralLocales` maps its key to that language.
 
@@ -108,6 +108,24 @@ export function NotificationBell({ panel, page }: { panel: Panel; page: Page }) 
 }
 ```
 
+### Placing the assistant
+
+When the server sends `panel.agent`, Filament shows **Ask assistant** in the topbar. In a custom layout, wrap the [assistant](custom-components#replacing-the-assistant) and page content in the same `AgentScope` so the assistant can access the page's forms, tables and collaboration center:
+
+```tsx
+import { Agent, AgentScope, type Panel, type Page } from '@filament-hq/ui/react'
+import type { ReactNode } from 'react'
+
+export function Workspace({ panel, page, children }: { panel: Panel; page: Page; children: ReactNode }) {
+    return (
+        <AgentScope agent={panel.agent} methodsUrl={page.methodsUrl}>
+            {panel.agent && <Agent {...panel.agent} />}
+            {children}
+        </AgentScope>
+    )
+}
+```
+
 ### Rendering page headers
 
 Filament renders `page.headerActions` beside the heading, or below it on narrow screens. Server actions call the page's `methodsUrl` with keys such as `headerActions.export`.
@@ -130,11 +148,13 @@ The browser filters the items by assignee type and ID. **Mine** includes people 
 
 ### Rendering a collaboration center
 
-The `collaboration-center` component receives `CollaborationCenterProps` with `counts` for all four tabs and the first page of **Joined** in `items`. **Joined** and **Following** show one item per discussion, while **Unread** and **Mentions** show individual messages.
+The `collaboration-center` component receives `CollaborationCenterProps` with `counts` for the four discussion tabs and the first page of **Joined** in `items`. **Joined** and **Following** show one item per discussion, while **Unread** and **Mentions** show individual messages.
 
 Each item links to the discussion using its `url` without marking the message as read. Send a plain-text `preview` and an `occurredAt` timestamp, or `null` for both when a followed discussion has no messages.
 
-Changing tabs or pages calls `getDiscussions` with `tab` (`joined`, `following`, `unread` or `mentions`) and `page` (starting at `1`, with 25 items per page). Return the same props, limiting both counts and items to discussions the viewer can still access.
+Changing discussion tabs or pages calls `getDiscussions` with `tab` (`joined`, `following`, `unread` or `mentions`) and `page` (starting at `1`, with 25 items per page). Return the same props, limiting both counts and items to discussions the viewer can still access.
+
+When `panel.agent` is present, **Conversations** calls the assistant's `list` method separately. Selecting a conversation opens it in the assistant without prompting the agent again.
 
 ### Rendering simple pages
 

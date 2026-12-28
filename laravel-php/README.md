@@ -26,6 +26,7 @@ Follow the [installation guide](docs/01-introduction/02-installation.md) to add 
 - [Timelines](docs/03-schemas/09-timeline.md) for activity from independently authorized sources
 - [Presence](docs/03-schemas/09-presence.md) for participants on a page or record and the fields they have in focus
 - [Discussions](docs/03-schemas/10-discussions.md) for conversations on pages and records
+- [Agents](docs/02-panels/10-agents.md) for conversations with your Laravel AI SDK agent, reversible draft edits and suggestions for drafts and tables
 - [Collaboration center](docs/03-schemas/11-collaboration-center.md) for joined and followed discussions, unread messages and mentions
 - [Record history](docs/03-schemas/11-record-history.md) for tracking changes and optionally restoring retained previous values through a shared action
 - [Infolists](docs/05-infolists/01-overview.md) with text entries, [key-value entries](docs/05-infolists/05-key-value-entry.md) and [repeatable entries](docs/05-infolists/03-repeatable-entry.md)

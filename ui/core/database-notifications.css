@@ -1,3 +1,4 @@
+.fi-topbar-agent-btn,
 .fi-topbar-database-notifications-btn {
     @apply rounded-fi relative flex size-9 shrink-0 cursor-pointer items-center justify-center border-0 bg-transparent p-0;
 

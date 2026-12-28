@@ -15,6 +15,7 @@
         "openspout/openspout": "^5.18.1"
     },
     "require-dev": {
+        "laravel/ai": "^1.7",
         "laravel/fortify": "^1.45",
         "laravel/pint": "^1.27",
         "league/flysystem-aws-s3-v3": "^3.0",

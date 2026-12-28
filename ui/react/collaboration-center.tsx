@@ -1,11 +1,14 @@
 import { router } from '@inertiajs/react'
 import { Tabs, TabsList, TabsPanel, TabsTab } from '@ui-sdk/react/tabs'
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useContext, useLayoutEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 
 import type { CollaborationCenterProps } from '../core/contract'
+import { Conversations } from './agent'
+import { AgentWorkspaceContext } from './agent-context'
 import { Badge } from './badge'
 import { Button } from './button'
+import { CollaborationTime } from './collaboration-time'
 import { useComponentMethod } from './component-methods'
 import { EmptyState } from './empty-state'
 import { followFragment } from './follow-fragment'
@@ -40,6 +43,8 @@ export function CollaborationCenter({
     const t = useTranslations()
     const method = useComponentMethod(component)
     const inForm = !!useFieldState()
+    const workspace = useContext(AgentWorkspaceContext)
+    const [conversations, setConversations] = useState(false)
     const pending = useRef<AbortController | null>(null)
     const selected = useRef<HTMLButtonElement>(null)
     const [view, setView] = useState<View>({
@@ -89,14 +94,20 @@ export function CollaborationCenter({
             if (!event.persisted) return
             pending.current?.abort()
             // Remove private content before the browser freezes the page.
-            flushSync(() => setView({ tab, page }))
+            flushSync(() => {
+                setConversations(false)
+                setView({ tab, page })
+            })
         }
         function show(event: PageTransitionEvent) {
             if (event.persisted) void load(tab, page)
         }
         const unsubscribe = router.on('navigate', ({ detail }) => {
             if (detail.type === 'history' || detail.cached) {
-                flushSync(() => void load(tab, page))
+                flushSync(() => {
+                    setConversations(false)
+                    void load(tab, page)
+                })
             }
         })
         window.addEventListener('pagehide', hide)
@@ -187,18 +198,24 @@ export function CollaborationCenter({
                 className: 'fi-collaboration-center',
             })}
         >
-            <Tabs
-                value={tab}
+            <Tabs<Tab | 'conversations'>
+                value={workspace && conversations ? 'conversations' : tab}
                 activation="manual"
                 onValueChange={(next) => {
+                    setConversations(next === 'conversations')
+                    if (next === 'conversations') return
                     if (next) void load(next, 1, displayed)
                 }}
             >
                 <TabsList
                     className="fi-tabs"
-                    aria-label={t(
-                        'filament-schemas::components.collaboration_center.tabs.label',
-                    )}
+                    aria-label={
+                        workspace
+                            ? t('filament-panels::agent.history.collaboration')
+                            : t(
+                                  'filament-schemas::components.collaboration_center.tabs.label',
+                              )
+                    }
                 >
                     {tabs.map((value) => (
                         <TabsTab
@@ -217,7 +234,22 @@ export function CollaborationCenter({
                             </Badge>
                         </TabsTab>
                     ))}
+                    {workspace && (
+                        <TabsTab value="conversations" className="fi-tabs-item">
+                            {t('filament-panels::agent.history.tab')}
+                        </TabsTab>
+                    )}
                 </TabsList>
+                {workspace && (
+                    <TabsPanel value="conversations">
+                        {conversations && (
+                            <Conversations
+                                workspace={workspace}
+                                onSelect={workspace.open}
+                            />
+                        )}
+                    </TabsPanel>
+                )}
                 {tabs.map((value) => (
                     <TabsPanel
                         key={value}
@@ -265,17 +297,7 @@ function DiscussionList({ items }: Pick<CollaborationCenterProps, 'items'>) {
                             )}
                             <bdi>{title}</bdi>
                         </span>
-                        {occurredAt && (
-                            <time dateTime={occurredAt} dir="auto">
-                                {new Date(occurredAt).toLocaleString(
-                                    undefined,
-                                    {
-                                        dateStyle: 'medium',
-                                        timeStyle: 'short',
-                                    },
-                                )}
-                            </time>
-                        )}
+                        {occurredAt && <CollaborationTime value={occurredAt} />}
                         <span className="fi-collaboration-center-preview">
                             <bdi>
                                 {preview ??

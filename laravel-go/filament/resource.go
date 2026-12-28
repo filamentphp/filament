@@ -64,6 +64,7 @@ type ResourceReader interface {
 	verifiedTenant(context.Context) (*identifiedTenant, error)
 	resourcePanels() []*Panel
 	tenantScopedModel() reflect.Type
+	participantChecks() (reflect.Type, map[string]*participantAuthorization)
 	listOwner(*Panel) (reflect.Type, db.Field, error)
 }
 
@@ -77,6 +78,9 @@ type Resource[T any] struct {
 	pluralModelLabel    string
 	titleCaseModelLabel bool
 	navigation          pageNavigation
+	errorNotifications  errorNotifications
+	protectsEditors     bool
+	agent               agentRegistration
 	isScopedToTenant    bool
 	ownership           string
 	key                 db.Field
@@ -89,6 +93,7 @@ type Resource[T any] struct {
 	authorizeRecord     func(context.Context, *T) error
 	authorizeEdit       func(context.Context, *T) error
 	authorizeDelete     func(context.Context, *T) error
+	participants        map[string]*participantAuthorization
 	version             func(context.Context, *T) (string, error)
 	attributes          func(context.Context) ([]ResourceAttribute, error)
 	attributesUsing     bool

@@ -1,0 +1,222 @@
+---
+title: Agents
+---
+
+## Adding an agent to a panel
+
+Use `agent()` to add **Ask assistant** to the topbar. Pass the class of your application's [Laravel AI SDK agent](https://laravel.com/docs/ai-sdk) to `Agent::make()`:
+
+```php
+use App\Ai\Agents\ProjectAssistant;
+use App\Models\User;
+use Filament\Agents\Agent;
+use Filament\Panel;
+
+Panel::make('admin')
+    ->agent(
+        Agent::make(ProjectAssistant::class)
+            ->authorizeUsing(static fn (User $participant): bool => $participant->can('askAboutProjects')),
+    );
+```
+
+Configure the panel's [authentication](05-authentication.md) and `canAccessPanel()` check. Your agent must implement `Conversational` and use the SDK's `Promptable` and `RemembersConversations` traits. Leave `messages()` to the SDK so new conversations start without private history.
+
+Use the SDK's database conversation store or a store that implements `VerifiesConversationOwnership`. Only resume panel conversations through Filament so it can check access to previously shared values.
+
+Install the SDK and publish its migrations if you haven't already. Publish the Filament migration for the panel, tenant, participants and original page of each conversation:
+
+```bash
+composer require laravel/ai:^1.7
+php artisan vendor:publish --provider="Laravel\Ai\AiServiceProvider"
+php artisan vendor:publish --tag=filament-agents-migrations
+php artisan migrate
+```
+
+## Choosing an agent for a resource or page
+
+A new conversation uses the page's agent, then the resource's agent, then the panel's. You may enable an agent on just one page or resource without setting one on the panel:
+
+```php
+use App\Ai\Agents\EditingAssistant;
+use App\Ai\Agents\ProjectAssistant;
+use App\Models\Project;
+use Filament\Agents\Agent;
+use Filament\Resources\Pages\Page;
+use Filament\Resources\Resource;
+
+Resource::make(Project::class)
+    ->agent(Agent::make(ProjectAssistant::class))
+    ->pages([
+        'index' => Page::route('/'),
+        'edit' => Page::route('/{record}/edit')
+            ->agent(Agent::make(EditingAssistant::class)),
+        'billing' => Page::route('/{record}/billing')
+            ->agent(false),
+    ]);
+```
+
+Use `agent(false)` to disable new conversations and context sharing on a page or resource. Use `agent(null)` to inherit again.
+
+If you disable a page's agent, change its class or move its registration between the page, resource and panel, users can't reopen conversations that started there or used context from that page.
+
+Opening a second project leaves the conversation with the original agent and project. Use **New conversation** to switch. **History** and the [collaboration center](../03-schemas/11-collaboration-center.md) reopen conversations without asking the agent again.
+
+While an answer is pending, you may read previous answers but can't send another question or apply suggestions. If the answer fails, start a new conversation to continue.
+
+## Choosing what users can share
+
+In your page class, use `configureAgentContext()` to choose what appears under **Access**. By default, the assistant starts with no page data selected:
+
+```php
+use Filament\Agents\AgentContext;
+use Filament\Resources\Pages\Page;
+
+class EditProject extends Page
+{
+    public function configureAgentContext(AgentContext $context): AgentContext
+    {
+        return $context
+            ->page(['currency' => 'GBP'])
+            ->record(['name', 'description'])
+            ->draft('edit', ['name']);
+    }
+}
+```
+
+Filament sends the question without adding selected values to the prompt. The agent can use `readContext` to read one permitted item at a time. Each answer shows which items the agent read and which application tools ran.
+
+Filament checks access again on every read and returns current page and record values.
+
+`record()` uses readable resource attributes. `draft()` takes a form key and state paths for visible, editable fields with scalar values, excluding passwords and uploads.
+
+If the form edits a subject that Filament can't identify as a saved record, set a stable `subjectKey()` on the form. Without it, Filament omits those fields.
+
+In a private conversation, users may allow reads from another page without changing the original agent or record. Drafts come only from the current page, and application tools and table suggestions only from the original page.
+
+Removing a choice from a message stops new reads, not access to earlier messages. Use `agentContext(null)` to clear settings passed to the page's `agentContext()` or `table(null)` on the context to remove just the table.
+
+Filament rechecks all previously shared pages, fields and tools before reopening a conversation or showing a new answer. Keep routes and record keys stable, and check additional restrictions against the supplied `$participant` in `authorizeUsing()`.
+
+## Preselecting context for a new conversation
+
+Use `defaultDraft()` to allow the assistant to read a field in a new private conversation. For example, users can ask for a better project name without first selecting it, and allow access to their notes if needed:
+
+```php
+use Filament\Agents\AgentContext;
+
+AgentContext::make()
+    ->defaultDraft('edit', ['name'])
+    ->draft('edit', ['notes']);
+```
+
+Users can expand **Access** to change what the agent may read before sending. Opening another page, resuming a conversation or sharing answers never adds that page's defaults.
+
+Use `defaultPage()`, `defaultRecord()` or `defaultTable()` in place of `page()`, `record()` or `table()` to preselect those items. Users always choose individual records and tools themselves.
+
+<DynamicSetting language="php" methods="defaultPage() defaultRecord() defaultDraft()" expressions="none" />
+
+## Allowing edits to an unsaved draft
+
+Use `editableDraft()` to let users ask the agent to change a textarea or non-numeric text input on the original page. Add `defaultDraft()` for the same field to preselect it in **Access**:
+
+```php
+use Filament\Agents\AgentContext;
+
+AgentContext::make()
+    ->editableDraft('edit', ['name'])
+    ->defaultDraft('edit', ['name']);
+```
+
+<DynamicSetting language="php" methods="editableDraft()" expressions="none" />
+
+The agent chooses `editDraft` for an explicit edit request and `suggestChange` for proposals or unclear requests. Use `draft()` alone to always require review.
+
+Filament shows the change with **Undo** and never submits the form. If the field changed while the agent was working, the user can review the suggestion instead. Reopening a conversation never repeats an edit.
+
+## Reviewing suggestions
+
+When a user shares a textarea or a non-numeric text input, the agent may suggest a replacement. The reply shows the current draft and lets the user edit the proposed value. **Apply to draft** changes that field without submitting the form. Saving still uses the form's validation and permissions.
+
+If a reviewer must approve the change, use [`requestApproval()`](../06-actions/09-approvals.md#requesting-approval) on the action with the values the user confirmed. Sharing an approval doesn't share the conversation.
+
+Use `selection()` to offer individual records from a set of keys. Pass the table's component key to `table()` to let the agent read applied filters and sorting and suggest changes:
+
+```php
+use App\Models\Project;
+use Filament\Agents\AgentContext;
+use Filament\Resources\Pages\ListRecords;
+use Filament\Resources\Resource;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Table;
+
+Resource::make(Project::class)
+    ->table(Table::make()
+        ->columns([
+            TextColumn::make('name')
+                ->sortable(),
+        ]))
+    ->pages([
+        'index' => ListRecords::route('/')
+            ->agentContext(AgentContext::make()
+                ->selection([4, 12], ['name'])
+                ->table('projects')),
+    ]);
+```
+
+<DynamicSetting language="php" methods="page() record() draft() selection()" expressions="none" />
+
+The browser sends permitted drafts and applied table controls to Filament with the question. The agent can read these snapshots on demand.
+
+Table access excludes rows, pending filter edits and bulk selections. Away from the original page, the agent can still suggest changes but can't read the table's current settings.
+
+The `suggestChange` tool can propose a sortable column, a named sort, or a change to a non-numeric text filter or single select with local options. For search, use a [custom filter form](../tables/filters#using-a-custom-filter-form).
+
+Applying a suggestion reloads the original table on page 1 without selecting additional records.
+
+## Offering read-only tools
+
+Use `tools()` to offer specific Laravel AI tools under **Access** in private conversations. Filament replaces the agent's declared tools with the user's choices from the original page and the applicable built-in tools:
+
+```php
+use App\Ai\Agents\ProjectAssistant;
+use App\Ai\Tools\ProjectSummary;
+use Filament\Agents\Agent;
+
+Agent::make(ProjectAssistant::class)
+    ->tools([ProjectSummary::class]);
+```
+
+<DynamicSetting language="php" methods="tools()" expressions="none" />
+
+Accept `Filament\Context $context` in the tool's constructor to use the original page's subject and verified tenant. Check the caller's permission in the shared action each time the tool runs, and return only the permitted fields.
+
+Give each tool a unique, nonblank name other than `readContext`, `suggestChange` or `editDraft`. Use `tools([])` to remove all application tools.
+
+Only offer trusted, read-only tools while the caller may read their results. Removing a tool hides conversations that used it, even after deselection.
+
+Don't add tools or private history through the agent's instructions or middleware. Provider-hosted tools run outside Filament's permission checks. Filament withholds answers that use them or need SDK tool approval. SDK approval doesn't confirm a suggestion or grant business approval.
+
+## Sharing answers
+
+Conversations are private by default. To offer a separate conversation with shared answers, return the whole audience, including the person asking, from `audienceUsing()`. Check each participant's permission to see the answers with `authorizeUsing()`:
+
+```php
+use App\Ai\Agents\ProjectAssistant;
+use App\Models\Project;
+use App\Models\User;
+use Filament\Agents\Agent;
+
+Agent::make(ProjectAssistant::class)
+    ->authorizeUsing(static fn (User $participant, Project $subject): bool => $participant->can('view', $subject))
+    ->audienceUsing(static fn (Project $subject) => $subject->members);
+```
+
+Register this agent on a project resource page with a `{record}` route parameter. Filament checks the model's `viewAny` policy for each participant on resource pages and `view` on record pages.
+
+Include any extra resource restrictions in `authorizeUsing()`. The agent's check is separate from the [discussion and presence check](../03-schemas/10-discussions.md#sharing-a-participant-check).
+
+Sharing requires the author and at least one other authorized participant. If the audience changes or anyone loses access, the shared conversation becomes unavailable to everyone, including the author.
+
+Shared conversations exclude private history, page data and tools. Other participants can read answers but can't continue the conversation or see the questions, unless the answers quote them.
+
+Use `audienceUsing(null)` to stop offering shared answers. You may [replace the assistant](../../../ui/docs/03-custom-components.md#replacing-the-assistant) for one panel or the whole application.

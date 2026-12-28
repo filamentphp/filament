@@ -29,6 +29,9 @@ class Schema
     use CanBeLazyLoaded;
     use HasSubject;
 
+    /** @internal */
+    public bool $protectsEditorsByDefault = false;
+
     /** @var list<Component> */
     protected array $components = [];
 
@@ -304,8 +307,9 @@ class Schema
     public static function validate(array | self $components, bool $isPage = true, ?FormTargets $targets = null): void
     {
         $keys = [];
-        $targets ??= new FormTargets;
-        static::validateComponents(static::from($components)->getRootComponents(), '', $keys, $targets, allowsUpdates: $isPage);
+        $schema = static::from($components);
+        $targets ??= new FormTargets(protectsEditorsByDefault: $schema->protectsEditorsByDefault);
+        static::validateComponents($schema->getRootComponents(), '', $keys, $targets, allowsUpdates: $isPage);
         $targets->validate();
     }
 
@@ -332,6 +336,10 @@ class Schema
 
             if (! $allowsFields && ($enclosingForm !== null) && $component instanceof Form) {
                 throw new LogicException('This slot cannot nest a form inside another form.');
+            }
+
+            if ($targets->protectsEditorsByDefault && $component instanceof Form) {
+                $component = $component->withDefaultConflictProtection();
             }
 
             DisplayItems::validateComponent($component, $displayOnly);
@@ -362,7 +370,7 @@ class Schema
             $component->getPollingMilliseconds();
 
             foreach ($component->getSurfaces() as $surface) {
-                $surface->validate($component);
+                $surface->validate($component, $targets->protectsEditorsByDefault);
             }
 
             $key = static::absoluteKey($parentKey, $component->getKey());

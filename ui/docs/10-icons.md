@@ -148,7 +148,7 @@ filament({
 })
 ```
 
-The build fails if an alias isn't in the list below, or if no registered set or Heroicon provides the icon name. Replacements apply to every panel.
+The build fails if neither Filament nor a package defines the alias, or if no registered set or Heroicon provides the icon name. `iconAliases` applies to every panel by default.
 
 To draw a built-in icon in your own component, so that it follows the app's replacements, pass `Icon` its alias instead of a name:
 
@@ -158,6 +158,22 @@ import { Icon } from '@filament-hq/ui/react'
 export function CloseIcon() {
     return <Icon alias="modal.close-button" />
 }
+```
+
+### Replacing icons for one panel
+
+Pass `panelIconAliases` to `filament()`, keyed by panel ID. Filament ignores unknown panel IDs. Each panel uses its own replacements first, then `iconAliases`, then the default icons:
+
+```ts
+import filament from '@filament-hq/ui-vite-plugin'
+
+filament({
+    path: '../filament/ui',
+    iconAliases: { 'modal.close-button': 'heroicon-o-x-circle' },
+    panelIconAliases: {
+        admin: { 'modal.close-button': 'heroicon-m-x-circle' },
+    },
+})
 ```
 
 ### Defining icon aliases in a package
@@ -269,7 +285,7 @@ The build fails if an alias is already defined. Components in your app pass icon
 
 ## Bundling icons
 
-The initial bundle includes the icon of every alias: its replacement, or else its default. Other icons load the first time the browser renders one. Pass `bundledIcons` to `filament()` to include more icons in the initial bundle, such as navigation icons that every page shows:
+The initial bundle includes each alias's application-wide replacement or default, plus all panel replacements. Other icons load the first time the browser renders one. Pass `bundledIcons` to `filament()` to include more icons in the initial bundle, such as navigation icons that every page shows:
 
 ```js
 import filament from '@filament-hq/ui-vite-plugin'

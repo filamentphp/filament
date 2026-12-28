@@ -65,38 +65,34 @@ func originError(err error) error {
 	return err
 }
 
-func (o ComponentOrigin) bind(ctx context.Context, panel *Panel) (*boundComponentOrigin, error) {
-	// Notification recipients must not inherit the sender's query or their current page's.
-	return o.bindWithQuery(ctx, panel, "")
-}
-
-func (o ComponentOrigin) bindWithQuery(ctx context.Context, panel *Panel, rawQuery string) (*boundComponentOrigin, error) {
-	index := slices.IndexFunc(panel.pages, func(page *Page) bool { return panel.pageRouteName(page) == o.Page })
+// bindPage rebuilds a fresh visit to the page and record for the current viewer.
+func bindPage(ctx context.Context, panel *Panel, routeName, record, rawQuery string) (context.Context, *Page, error) {
+	index := slices.IndexFunc(panel.pages, func(page *Page) bool { return panel.pageRouteName(page) == routeName })
 	if index < 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
 	page := panel.pages[index]
-	if strings.Contains(page.slug, "{record}") != (o.Record != "") || strings.ContainsAny(o.Record, `/\`) || o.Record == "." || o.Record == ".." {
-		return nil, nil
+	if strings.Contains(page.slug, "{record}") != (record != "") || strings.ContainsAny(record, `/\`) || record == "." || record == ".." {
+		return nil, nil, nil
 	}
 
 	// Keep the viewer's authenticated services and verified tenant.
 	current := memoOf(ctx).request
 	base := panel.requestPath(ctx)
-	path := strings.Replace(pageURL(base, page), "{record}", url.PathEscape(o.Record), 1)
+	path := strings.Replace(pageURL(base, page), "{record}", url.PathEscape(record), 1)
 	// A literal page added since the message was posted wins over a record route.
-	if o.Record != "" && slices.ContainsFunc(panel.pages, func(other *Page) bool { return pageURL(base, other) == path }) {
-		return nil, nil
+	if record != "" && slices.ContainsFunc(panel.pages, func(other *Page) bool { return pageURL(base, other) == path }) {
+		return nil, nil, nil
 	}
 	request, err := http.NewRequestWithContext(current.Context(), http.MethodGet, path, nil)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	request.URL.RawQuery = rawQuery
 	request.Host, request.RequestURI = current.Host, request.URL.RequestURI()
 	request.TLS = current.TLS
 	request.SetPathValue("tenant", current.PathValue("tenant"))
-	request.SetPathValue("record", o.Record)
+	request.SetPathValue("record", record)
 	// `web.NewRequest()` installs an empty kernel's application scope.
 	origin := web.NewRequest(request).WithContext(current.Context())
 	if current.HasSession() {
@@ -106,9 +102,23 @@ func (o ComponentOrigin) bindWithQuery(ctx context.Context, panel *Panel, rawQue
 	if panel.HasTenancy() && panel.tenancy.domain == "" {
 		pattern = panel.tenantPrefix(pattern) + "{tenant}"
 	}
-	origin.SetRoute(web.Route{Name: o.Page, URI: pageURL(pattern, page), Domain: current.Route().Domain, Fields: current.Route().Fields, Methods: []string{http.MethodGet, http.MethodHead}})
+	origin.SetRoute(web.Route{Name: routeName, URI: pageURL(pattern, page), Domain: current.Route().Domain, Fields: current.Route().Fields, Methods: []string{http.MethodGet, http.MethodHead}})
 	ctx = panel.withMemo(origin, page)
 	if allowed, err := resourceAllowed(page.authorize(ctx)); err != nil || !allowed {
+		return nil, nil, err
+	}
+
+	return ctx, page, nil
+}
+
+func (o ComponentOrigin) bind(ctx context.Context, panel *Panel) (*boundComponentOrigin, error) {
+	// Notification recipients must not inherit the sender's query or their current page's.
+	return o.bindWithQuery(ctx, panel, "")
+}
+
+func (o ComponentOrigin) bindWithQuery(ctx context.Context, panel *Panel, rawQuery string) (*boundComponentOrigin, error) {
+	ctx, page, err := bindPage(ctx, panel, o.Page, o.Record, rawQuery)
+	if err != nil || page == nil {
 		return nil, err
 	}
 	bound, err := o.bindComponent(ctx, page)

@@ -1,0 +1,353 @@
+import {
+    type AgentConversation,
+    type AgentProps,
+    AgentScope,
+    type AgentSuggestion,
+    type TableProps,
+} from '@filament-hq/ui/react'
+import type { Meta, StoryObj } from '@storybook/react-vite'
+import { within } from 'storybook/test'
+
+import { component, form, SchemaStory, textInput } from './support/schema'
+import { methodsUrl, type MethodRequest, type Server } from './support/server'
+
+const agent = {
+    scope: 'projects',
+    source: {
+        key: 'project-7',
+        title: 'Station entrance',
+        audience: { key: 'project-team', names: ['Maya', 'Sam'] },
+        defaults: ['project-name'],
+        choices: [
+            {
+                key: 'project-name',
+                kind: 'draft',
+                component: 'project',
+                field: 'name',
+                label: 'Name',
+                editable: true,
+            },
+            {
+                key: 'project-notes',
+                kind: 'draft',
+                component: 'project',
+                field: 'notes',
+                label: 'Notes',
+            },
+            {
+                key: 'project-tasks',
+                kind: 'table',
+                component: 'tasks',
+                field: 'tasks',
+                label: 'Tasks',
+            },
+            {
+                key: 'project-summary',
+                kind: 'tool',
+                field: 'projectSummary',
+                label: 'Project summary',
+            },
+        ],
+    },
+} satisfies AgentProps
+
+const fields = [textInput('name', 'Name'), textInput('notes', 'Notes')]
+const discussions = {
+    counts: { joined: 0, following: 0, unread: 0, mentions: 0 },
+    items: [],
+}
+const conversations = new Map<string, AgentConversation>()
+
+function reply(input: MethodRequest['arguments']) {
+    const { key, title, choices } = agent.source
+    const id =
+        typeof input.id === 'string' ? input.id : String(conversations.size + 1)
+    const previous = conversations.get(id)
+    const audience =
+        input.audience === agent.source.audience.key
+            ? agent.source.audience.names
+            : previous?.audience
+    const attached = choices
+        .filter(
+            ({ key }) =>
+                !audience &&
+                Array.isArray(input.choices) &&
+                input.choices.includes(key),
+        )
+        .map((choice) => ({ ...choice, title }))
+    const suggestions: AgentSuggestion[] = []
+    for (const choice of attached) {
+        if (choice.kind === 'table') {
+            suggestions.push(
+                {
+                    kind: 'filter',
+                    component: 'tasks',
+                    filter: 'search',
+                    field: 'query',
+                    label: 'Keywords',
+                    value: 'lights',
+                },
+                {
+                    kind: 'sort',
+                    component: 'tasks',
+                    field: 'title',
+                    label: 'Task',
+                    value: 'desc',
+                },
+            )
+        } else if (choice.kind === 'draft') {
+            const draft = input.draft as Record<string, string | null>
+            suggestions.push({
+                kind: 'draft',
+                choice: choice.key,
+                component: choice.component,
+                field: choice.field,
+                label: choice.label,
+                original: draft[choice.key],
+                value:
+                    choice.field === 'name'
+                        ? 'West station entrance'
+                        : 'Check door widths before ordering the frames.',
+            })
+        }
+    }
+    const editing =
+        attached.some(({ key }) => key === 'project-name') &&
+        String(input.question).startsWith('Change the name')
+    const messages = previous?.messages ?? []
+    messages.push({
+        question: String(input.question),
+        answer: audience
+            ? 'Check the entrance width and emergency lighting before opening.'
+            : editing
+              ? 'I added the location to the name.'
+              : suggestions.length
+                ? 'Here are the changes I suggest. Review each one before applying it.'
+                : attached.some(({ kind }) => kind === 'tool')
+                  ? 'The project covers the station entrance and lighting.'
+                  : 'Allow access to a draft to refine its wording, or to Tasks to find the lighting work.',
+        coverage: attached.map((choice) => ({
+            ...choice,
+            ...(choice.kind === 'tool' && { ran: true }),
+        })),
+        suggestions,
+    })
+    const conversation = {
+        id,
+        title,
+        origin: key,
+        revision: messages.length,
+        audience,
+        attached,
+        messages,
+    }
+    conversations.set(id, conversation)
+    return editing ? { ...conversation, edits: ['project-name'] } : conversation
+}
+
+function tasks({
+    filters,
+    sort,
+    direction,
+}: MethodRequest['arguments'] = {}): TableProps {
+    const search = (filters as { search?: { query?: string } })?.search
+    const query = search?.query?.toLowerCase() ?? ''
+    const titles = [
+        'Inspect doors',
+        'Install lights',
+        'Paint signs',
+        'Test lights',
+    ].filter((title) => title.toLowerCase().includes(query))
+    if (sort && direction === 'desc') titles.reverse()
+    return {
+        columns: [{ name: 'title', label: 'Task', sortable: true }],
+        records: titles.map((title) => ({
+            key: title,
+            cells: [component('text-column', { state: title })],
+        })),
+        filters: [],
+        filterForms: { search: [textInput('query', 'Keywords')] },
+        appliedFilters: search ? { search } : {},
+        sort: sort ? 'title' : null,
+        direction: direction === 'desc' ? 'desc' : 'asc',
+        page: 1,
+        perPage: 10,
+        paginationPageOptions: [],
+        total: titles.length,
+        hasRecordUrl: false,
+    }
+}
+
+const server: Server = ({ method, arguments: input, state }) => {
+    switch (method) {
+        case 'list':
+            return {
+                result: {
+                    items: Array.from(
+                        conversations.values(),
+                        ({ id, title, messages, audience }) => ({
+                            id,
+                            title,
+                            shared: !!audience,
+                            updatedAt: new Date().toISOString(),
+                            preview: audience
+                                ? messages[0].answer
+                                : messages[0].question,
+                        }),
+                    ),
+                    hasMore: false,
+                },
+            }
+        case 'open':
+            return { result: conversations.get(String(input.id)) ?? null }
+        case 'send':
+            return { result: reply(input) }
+        case 'getDiscussions':
+            return { result: discussions }
+        case 'getRecords':
+            return { result: tasks(input) }
+        case 'afterStateUpdated':
+            return { result: null, schema: fields }
+        case 'submit':
+            return { result: null, submitted: { schema: fields, state } }
+        default:
+            return { result: null }
+    }
+}
+
+const meta = {
+    title: 'Overlays/Agent',
+    parameters: { server },
+    beforeEach() {
+        conversations.clear()
+        reply({
+            question: 'Can you make the project name more specific?',
+            choices: ['project-name'],
+            draft: { 'project-name': 'Entrance' },
+        })
+    },
+    render: () => (
+        <AgentScope agent={agent} methodsUrl={methodsUrl}>
+            <SchemaStory
+                schema={[
+                    component('agent', agent, { key: 'filament:agent' }),
+                    form(
+                        fields,
+                        { name: 'West entrance', notes: 'Check door widths.' },
+                        { key: 'project' },
+                    ),
+                    component('table', tasks(), { key: 'tasks' }),
+                    component('collaboration-center', discussions, {
+                        key: 'collaborationCenter',
+                    }),
+                ]}
+            />
+        </AgentScope>
+    ),
+} satisfies Meta
+
+export default meta
+
+export const ManageContext: StoryObj<typeof meta> = {
+    play: async ({ canvas, canvasElement, userEvent }) => {
+        await userEvent.click(
+            canvas.getByRole('button', { name: 'Ask assistant' }),
+        )
+        const body = within(canvasElement.ownerDocument.body)
+        await userEvent.click(
+            await body.findByRole('button', {
+                name: 'Access · Editable draft: Name',
+            }),
+        )
+    },
+}
+
+export const EditDraft: StoryObj<typeof meta> = {
+    play: async ({ canvas, canvasElement, userEvent }) => {
+        await userEvent.click(
+            canvas.getByRole('button', { name: 'Ask assistant' }),
+        )
+        const body = within(canvasElement.ownerDocument.body)
+        await userEvent.type(
+            await body.findByRole('textbox', { name: 'Message' }),
+            'Change the name to West station entrance.',
+        )
+        await userEvent.click(body.getByRole('button', { name: 'Send' }))
+        await body.findByRole('button', { name: 'Undo' })
+    },
+}
+
+export const ShareAnswers: StoryObj<typeof meta> = {
+    play: async ({ canvas, canvasElement, userEvent }) => {
+        await userEvent.click(
+            canvas.getByRole('button', { name: 'Ask assistant' }),
+        )
+        const body = within(canvasElement.ownerDocument.body)
+        await userEvent.click(
+            await body.findByRole('switch', {
+                name: 'Share answers with Maya, Sam',
+            }),
+        )
+    },
+}
+
+export const ReviewSuggestions: StoryObj<typeof meta> = {
+    play: async ({ canvas, canvasElement, userEvent }) => {
+        await userEvent.click(
+            canvas.getByRole('tab', { name: 'Conversations' }),
+        )
+        await userEvent.click(
+            await canvas.findByRole('button', { name: /Station entrance/ }),
+        )
+        const body = within(canvasElement.ownerDocument.body)
+        await body.findByRole('button', { name: 'Apply to draft' })
+    },
+}
+
+export const FailedSend: StoryObj<typeof meta> = {
+    parameters: {
+        server: (request: MethodRequest) =>
+            request.method === 'send' ? { result: null } : server(request),
+    },
+    play: async ({ canvas, canvasElement, userEvent }) => {
+        await userEvent.click(
+            canvas.getByRole('button', { name: 'Ask assistant' }),
+        )
+        const body = within(canvasElement.ownerDocument.body)
+        await userEvent.type(
+            await body.findByRole('textbox', { name: 'Message' }),
+            'Shorten the project name.',
+        )
+        await userEvent.click(body.getByRole('button', { name: 'Send' }))
+        await body.findByRole('alert')
+    },
+}
+
+export const SharedAnswer: StoryObj<typeof meta> = {
+    beforeEach() {
+        conversations.clear()
+        const thread = reply({
+            question: 'What should we check?',
+            audience: agent.source.audience.key,
+        })
+        conversations.set(thread.id, {
+            ...thread,
+            readOnly: true,
+            messages: thread.messages.map(({ answer }) => ({
+                answer,
+                coverage: [],
+            })),
+        })
+    },
+    play: async ({ canvas, canvasElement, userEvent }) => {
+        await userEvent.click(
+            canvas.getByRole('tab', { name: 'Conversations' }),
+        )
+        await userEvent.click(
+            await canvas.findByRole('button', { name: /Shared answer/ }),
+        )
+        await within(canvasElement.ownerDocument.body).findByText(
+            /Only the person who asked/,
+        )
+    },
+}

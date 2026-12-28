@@ -15,8 +15,13 @@ include = ["src/**", "Cargo.toml", "README.md", "LICENSE.md"]
 name = "filament"
 
 [features]
+agents = ["database", "laravel/ai", "tokio/macros", "tokio/sync"]
 database = ["laravel/database", "dep:csv", "dep:laravel-database", "dep:rust_xlsxwriter", "dep:tempfile", "dep:tower", "dep:tokio", "dep:tokio-util", "dep:ulid"]
 s3 = ["laravel/s3"]
+
+[[test]]
+name = "agents"
+required-features = ["agents"]
 
 [[test]]
 name = "conformance"

@@ -14,6 +14,7 @@ use Filament\Panel;
 use Filament\Resources\Pages\Page as ResourcePage;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\CollaborationCenter;
+use Filament\Schemas\Components\Presence;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Timeline;
 use Filament\Subject\SubjectScope;
@@ -27,6 +28,7 @@ use Illuminate\Notifications\Notifiable;
 use Illuminate\Routing\Route;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
+use LogicException;
 use RuntimeException;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
@@ -238,6 +240,79 @@ it('finds older messages after a follow only in the original tenant', function (
         ->assertJsonPath('result.items.0.url', url('/admin/north/orders') . '#timeline=timeline&source=discussion&entry=1');
     $unread('south')->assertJsonPath('result.items.0.preview', 'Southern order')->assertJsonPath('result.counts.following', 0);
 });
+
+it('shares each named record audience across resources and custom pages in the panel', function (): void {
+    $components = static fn (Model $record): array => [
+        Timeline::make()->subject(static fn () => $record)->sources([
+            Discussion::forRecord()->mentionableUsersUsing(static fn () => Member::query()->get()),
+            Discussion::forRecord()->name('private'),
+        ]),
+        Presence::forRecord()->subject(static fn () => $record),
+        Presence::forRecord()->key('private')->name('private')->subject(static fn () => $record),
+    ];
+    $content = $components((new Project)->newFromBuilder(['id' => 42]));
+    $projects = Resource::make(Project::class)
+        ->authorizeParticipantUsing(static fn (Member $participant, Project $subject): Response => $participant->allowed && $subject->getKey() === 42 ? Response::allow() : Response::deny())
+        ->pages([
+            'activity' => ResourcePage::route('/activity')->content($content),
+            'other' => ResourcePage::route('/other')->content($components($this->alice)),
+        ]);
+    $archive = Resource::make(Project::class)->slug('archive')
+        ->authorizeParticipantUsing(static fn (Member $participant): bool => ! $participant->allowed, name: 'private')
+        ->pages(['activity' => ResourcePage::route('/activity')->content($content)]);
+    Panel::make('admin')->canAccessPanel(static fn (Member $user): bool => (bool) $user->staff)
+        ->resources([$projects, $archive])->pages([Page::make('outside')->content($content)])->register();
+    Panel::make('other')->canAccessPanel(true)->pages([Page::make('outside')->content($content)])->register();
+
+    $path = '/admin/projects/activity';
+    $open = fn (string $url) => $this->actingAs($this->alice->refresh())->get($url, ['X-Inertia' => 'true'])->assertOk();
+    $scope = $open($path)->assertJsonCount(1, 'props.page.schema.0.props.sources')
+        ->assertJsonPath('props.page.schema.0.props.sources.0.key', 'discussion')
+        ->assertJsonMissingPath('props.page.schema.2.props.subscription')
+        ->assertJsonStructure(['props' => ['page' => ['schema' => [1 => ['props' => ['subscription' => ['scope']]]]]]])
+        ->json('props.page.schema.0.props.sources.0.props.scope');
+    $mentions = fn () => $this->postJson($path, [
+        'component' => 'timeline', 'method' => 'discussion:searchMentions', 'arguments' => ['scope' => $scope, 'search' => 'Bo'],
+    ]);
+    $mentions()->assertOk()->assertJsonCount(1, 'result')->assertJsonPath('result.0.name', 'Bob');
+    $this->bob->forceFill(['allowed' => false])->save();
+    $mentions()->assertOk()->assertJsonPath('result', []);
+    $this->bob->forceFill(['allowed' => true, 'staff' => false])->save();
+    $mentions()->assertOk()->assertJsonPath('result', []);
+
+    foreach (['/admin/projects/other', '/other/outside'] as $url) {
+        $open($url)->assertJsonPath('props.page.schema.0.props.sources', [])->assertJsonMissingPath('props.page.schema.1.props.subscription');
+    }
+
+    foreach (['/admin/outside', '/admin/archive/activity'] as $url) {
+        $open($url)->assertJsonPath('props.page.schema.0.props.sources.0.key', 'discussion')->assertJsonMissingPath('props.page.schema.2.props.subscription');
+    }
+
+    $this->alice->forceFill(['allowed' => false])->save();
+
+    foreach ([$path, '/admin/outside', '/admin/archive/activity'] as $url) {
+        $open($url)->assertJsonCount(1, 'props.page.schema.0.props.sources')->assertJsonPath('props.page.schema.0.props.sources.0.key', 'private')->assertJsonMissingPath('props.page.schema.1.props.subscription');
+    }
+
+    $mentions()->assertNotFound();
+});
+
+it('rejects competing participant checks for the same record audience', function (): void {
+    Panel::make('admin')->resources([
+        Resource::make(Project::class)->authorizeParticipantUsing(static fn (): bool => true, name: 'staff'),
+        Resource::make(Project::class)->slug('archive')->authorizeParticipantUsing(static fn (): bool => false, name: 'staff'),
+    ])->register();
+})->throws(LogicException::class, 'more than one participant check');
+
+it('rejects a local override of a registered participant check', function (): void {
+    $this->withoutExceptionHandling();
+    Panel::make('admin')->canAccessPanel(true)
+        ->resources([Resource::make(Project::class)->authorizeParticipantUsing(static fn (): bool => false)])
+        ->pages([Page::make('outside')->content([
+            Presence::forRecord()->subject(static fn () => (new Project)->newFromBuilder(['id' => 42]))->authorizeUsing(static fn (): bool => true),
+        ])])->register();
+    $this->actingAs($this->alice)->get('/admin/outside', ['X-Inertia' => 'true']);
+})->throws(LogicException::class, 'already has a participant check');
 
 it('labels a record discussion inside a form with the enclosing section heading', function (): void {
     $form = Form::make('details')

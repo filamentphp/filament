@@ -54,6 +54,8 @@ use self::plugin::RegisteredPlugin;
 #[cfg(feature = "database")]
 use crate::actions::files::Download;
 use crate::actions::{Action, Actions, RegisteredAction};
+#[cfg(feature = "agents")]
+use crate::agents::{Agent, Conversations, RegisteredAgent};
 #[cfg(feature = "database")]
 use crate::collaboration::audience::{PageSlug, Participant};
 #[cfg(feature = "database")]
@@ -140,6 +142,8 @@ impl Panel {
                 error_notifications: ErrorNotifications::default(),
                 #[cfg(feature = "database")]
                 database_notifications: None,
+                #[cfg(feature = "agents")]
+                agent: None,
                 #[cfg(feature = "database")]
                 origin_routes: OnceLock::new(),
                 vite_theme: None,
@@ -222,6 +226,22 @@ impl<User, Tenant> Panel<User, Tenant> {
     #[must_use]
     pub fn notification_duration(mut self, milliseconds: u32) -> Self {
         self.settings.notifications.get_or_insert_default().duration = Some(milliseconds);
+        self
+    }
+
+    /// Sets the default agent for authenticated panel pages.
+    #[cfg(feature = "agents")]
+    #[must_use]
+    pub fn agent(mut self, agent: Agent<impl laravel::ai::Agent<Output = String> + Clone>) -> Self {
+        self.settings.agent = Some(agent.register());
+        self
+    }
+
+    /// Removes the panel's default agent.
+    #[cfg(feature = "agents")]
+    #[must_use]
+    pub fn without_agent(mut self) -> Self {
+        self.settings.agent = None;
         self
     }
 
@@ -434,7 +454,7 @@ impl<User, Tenant> Panel<User, Tenant> {
     ///
     /// # Panics
     ///
-    /// Panics for duplicate slugs, invalid API route segments, unknown or duplicate API lists,
+    /// Panics for duplicate slugs or record audience checks, invalid API route segments, unknown or duplicate API lists,
     /// attribute schemas for columns from another model, or if the same resource instance is
     /// registered both with and without tenant scoping.
     #[cfg(feature = "database")]
@@ -457,6 +477,7 @@ impl<User, Tenant> Panel<User, Tenant> {
             self.settings.resources.push(resource);
         }
         let mut slugs = BTreeSet::new();
+        let mut audiences = BTreeSet::new();
         for resource in &self.settings.resources {
             resource.definition.validate_api(&self.settings.id);
             assert!(
@@ -465,6 +486,14 @@ impl<User, Tenant> Panel<User, Tenant> {
                 resource.slug,
                 self.settings.id
             );
+            for name in resource.participants.keys() {
+                assert!(
+                    audiences.insert((resource.model, name)),
+                    "panel [{}] has more than one participant check for the model of [{}] and audience {name:?}",
+                    self.settings.id,
+                    resource.slug
+                );
+            }
         }
         self
     }
@@ -554,6 +583,8 @@ pub(crate) struct Settings {
     error_notifications: ErrorNotifications,
     #[cfg(feature = "database")]
     pub(crate) database_notifications: Option<crate::props::Prop<bool>>,
+    #[cfg(feature = "agents")]
+    pub(crate) agent: Option<RegisteredAgent>,
     #[cfg(feature = "database")]
     origin_routes: OnceLock<laravel::axum::Router>,
     vite_theme: Option<String>,
@@ -755,6 +786,13 @@ impl Settings {
                 Some(mailbox) => Some(mailbox.props().await?),
                 None => None,
             },
+            #[cfg(feature = "agents")]
+            agent: match current {
+                Some(page) => Conversations::current(context, page)
+                    .await?
+                    .map(|agent| agent.props()),
+                None => None,
+            },
             navigation: match current {
                 Some(page) => {
                     self.navigation(context)
@@ -854,7 +892,7 @@ impl Settings {
             ("logout_action", self.actions.get()),
         ] {
             let Some(actions) = actions else { continue };
-            let tree = tree::resolve(actions, &[], &[], Mode::Static).await?;
+            let tree = tree::resolve(actions, &[], &[], Mode::Static(false)).await?;
             for problem in Page::tree_problems(&tree, None).await? {
                 problems.push(format!("{panel}, {name}(){problem}"));
             }
@@ -1523,12 +1561,20 @@ async fn dispatch(
     let input: MethodRequest = request.parse()?;
     input.require()?;
     #[cfg(feature = "database")]
-    if input.component == database_notifications::COMPONENT {
-        // Embedded schemas never expose the recipient's notifications.
-        if !matches!(dispatch, Dispatch::Page) {
-            return Err(laravel::abort(404));
+    match (input.component.as_str(), dispatch) {
+        #[cfg(feature = "agents")]
+        ("filament:agent", Dispatch::Page) => {
+            return Box::pin(Conversations::respond(context, page, input))
+                .await
+                .map(Some);
         }
-        return Mailbox::respond(context, input).await.map(Some);
+        #[cfg(feature = "agents")]
+        ("filament:agent", _) => return Err(laravel::abort(403)),
+        (database_notifications::COMPONENT, Dispatch::Page) => {
+            return Mailbox::respond(context, input).await.map(Some);
+        }
+        (database_notifications::COMPONENT, _) => return Err(laravel::abort(404)),
+        _ => {}
     }
     let mut response = Box::pin(page.call(context, input, dispatch))
         .await?
@@ -1619,6 +1665,9 @@ struct PanelProps {
     #[cfg(feature = "database")]
     #[serde(skip_serializing_if = "Option::is_none")]
     database_notifications: Option<Value>,
+    #[cfg(feature = "agents")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    agent: Option<Value>,
     navigation: Vec<GroupProps>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     top_navigation: bool,

@@ -571,14 +571,14 @@ class Table extends Component
      * @param  array<array-key, mixed>  $arguments
      * @return array{array<array-key, Record>, array<string, mixed>, ListSelection, array<array-key, SubjectScope>, ?\Filament\Resources\Resource, ?Builder<Model>, ?string, array<array-key, SubjectScope>, ?ColumnManager}
      */
-    private function selectedRecords(Context $context, array $arguments, bool $opening = false, bool $withSubjects = false, bool $keyed = false, bool $rendering = false): array
+    private function selectedRecords(Context $context, array $arguments, bool $opening = false, bool $withSubjects = false, bool $keyed = false, bool $rendering = false, bool $controlsOnly = false): array
     {
         [$filters, $sort, $direction, $page, $perPage, $cursor, $activeTab] = $this->selectionInput($context, $arguments);
 
         try {
-            [$rows, $pagination, $selection, $models, $resource, $query, $manager] = $this->loadRecords($context, $filters, $sort, $direction, $page, $perPage, $opening, $cursor, $activeTab, $withSubjects, $arguments, $rendering);
+            [$rows, $pagination, $selection, $models, $resource, $query, $manager] = $this->loadRecords($context, $filters, $sort, $direction, $page, $perPage, $opening, $cursor, $activeTab, $withSubjects, $arguments, $rendering, $controlsOnly);
 
-            if (! $opening && ! $keyed && ($rows === []) && (($page > 1) || ($cursor !== null))) {
+            if (! $opening && ! $keyed && ! $controlsOnly && ($rows === []) && (($page > 1) || ($cursor !== null))) {
                 $lastPage = is_int($pagination['total'] ?? null) ? max(1, (int) ceil($pagination['total'] / $selection->perPage)) : 1;
 
                 if (($cursor !== null) || ($page > $lastPage)) {
@@ -715,11 +715,11 @@ class Table extends Component
      * @param  array<array-key, mixed>  $arguments
      * @return array<string, mixed>
      */
-    private function read(Context $context, array $arguments): array
+    private function read(Context $context, array $arguments, bool $controlsOnly = false): array
     {
-        $actions = $this->getRecordActions();
+        $actions = $controlsOnly ? [] : $this->getRecordActions();
         $schema = $actions === [] ? null : Schema::from($actions);
-        [$records, $pagination, $selection, $subjects, $resource, $query, $activeTab, $readOnly, $manager] = $this->selectedRecords($context, $arguments, withSubjects: $schema !== null, rendering: true);
+        [$records, $pagination, $selection, $subjects, $resource, $query, $activeTab, $readOnly, $manager] = $this->selectedRecords($context, $arguments, withSubjects: $schema !== null, rendering: true, controlsOnly: $controlsOnly);
         assert($manager instanceof ColumnManager);
         $columns = array_values($manager->visible);
         $sorts = [];
@@ -727,12 +727,12 @@ class Table extends Component
         foreach ($selection->sorts as $name) {
             if (! isset($this->tableColumns[$name])) {
                 $sorts[] = ['name' => $name, 'label' => Str::ucfirst(str_replace(['-', '_'], ' ', Str::kebab($name)))];
-            } elseif ((($arguments['sort'] ?? null) === $name) && ! isset($manager->visible[$name]) && isset($manager->labels[$name])) {
+            } elseif (($controlsOnly || (($arguments['sort'] ?? null) === $name)) && ! isset($manager->visible[$name]) && isset($manager->labels[$name])) {
                 $sorts[] = ['name' => $name, 'label' => $manager->labels[$name]];
             }
         }
 
-        [$controls, $checkboxes] = $this->toolbarActions === [] ? [[], []] : $this->selectionControls($context, $arguments, $records, $pagination, $selection, $resource, $query, $activeTab);
+        [$controls, $checkboxes] = $controlsOnly || ($this->toolbarActions === []) ? [[], []] : $this->selectionControls($context, $arguments, $records, $pagination, $selection, $resource, $query, $activeTab);
         $search = $selection->search;
 
         $tabs = [];
@@ -771,6 +771,16 @@ class Table extends Component
         }
 
         return $result;
+    }
+
+    /**
+     * @return array<string, mixed>
+     *
+     * @internal
+     */
+    public function getControls(Context $context): array
+    {
+        return $this->read($context, [], controlsOnly: true);
     }
 
     /**
@@ -919,7 +929,7 @@ class Table extends Component
      * @param  array<array-key, mixed>  $arguments
      * @return array{list<Record>, array<string, mixed>, ListSelection, array<array-key, Model>, ?\Filament\Resources\Resource, ?Builder<Model>, ?ColumnManager}
      */
-    private function loadRecords(Context $context, array $filters, ?string $sort, string $direction, int $page, ?int $perPage, bool $opening, ?string $cursor, ?string $activeTab, bool $withSubjects, array $arguments, bool $rendering): array
+    private function loadRecords(Context $context, array $filters, ?string $sort, string $direction, int $page, ?int $perPage, bool $opening, ?string $cursor, ?string $activeTab, bool $withSubjects, array $arguments, bool $rendering, bool $controlsOnly = false): array
     {
         $tab = $this->tabs[$activeTab] ?? null;
         $listName = $tab === null ? $this->listName : $tab->getList();
@@ -930,6 +940,10 @@ class Table extends Component
             $model = $query->getModel();
             $inputs = clone $selection;
             $manager = $rendering ? app(ColumnManager::class, compact('context', 'selection', 'arguments') + ['table' => $this]) : null;
+
+            if ($controlsOnly) {
+                return [[], [], $selection, [], null, null, $manager];
+            }
 
             if ($manager !== null) {
                 $needed = $manager->visible;
@@ -1034,6 +1048,11 @@ class Table extends Component
         $selection = $list->select($this->getBoundAttributes(), $filters, $sort, $direction, $page, $perPage, table: $this, tableContext: $context, useDefaults: ! array_key_exists('filters', $arguments));
         $search = $selection->search = $this->resolveSearch($context, $selection->attributes, [], $arguments);
         $manager = $rendering ? app(ColumnManager::class, compact('context', 'selection', 'arguments') + ['table' => $this]) : null;
+
+        if ($controlsOnly) {
+            return [[], [], $selection, [], null, null, $manager];
+        }
+
         $position = $selection->resolveCursor($scope, $page, $cursor);
         $results = $context->evaluate($this->records, $this, [
             'filters' => $selection->values,

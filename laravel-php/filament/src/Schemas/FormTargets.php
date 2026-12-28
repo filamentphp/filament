@@ -21,6 +21,7 @@ class FormTargets
     public function __construct(
         public ?string $primary = null,
         public ?string $footerKey = null,
+        public bool $protectsEditorsByDefault = false,
     ) {}
 
     public function register(string $key, Form $form): void

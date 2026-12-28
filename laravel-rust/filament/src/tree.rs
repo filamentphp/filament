@@ -25,6 +25,7 @@ use crate::forms::{
     item_keys, join, written_items,
 };
 use crate::infolists::{EntryScope, LazyLoadedState, LoadedState};
+use crate::page::ResourcePage;
 use crate::props::{Prop, Props, attributes};
 use crate::realtime::{Realtime, Subscription};
 use crate::schemas::display_items;
@@ -45,8 +46,8 @@ use crate::{Context, Schema, Upload};
 #[derive(Clone, Copy)]
 pub(crate) enum Mode<'a> {
     /// For the startup checks: `schema()` callbacks don't run, each repeater has one item,
-    /// `*`, and forms are entered.
-    Static,
+    /// `*`, and forms are entered. Carries the resource's conflict protection default.
+    Static(bool),
     /// For a request, with the values of the form being walked. Forms aren't entered, since
     /// each holds its own values.
     Live {
@@ -55,6 +56,32 @@ pub(crate) enum Mode<'a> {
         discover_hidden_schemas: bool,
         schemas_hidden: bool,
     },
+}
+
+impl Mode<'_> {
+    fn protects_editors(self) -> bool {
+        match self {
+            Self::Static(protects_editors) => protects_editors,
+            Self::Live { context, .. } => context
+                .request()
+                .extension::<ResourcePage>()
+                .is_some_and(|page| page.protects_editors),
+        }
+    }
+
+    fn inherited_form(self, component: &Component) -> Option<Component> {
+        let Inner::Form(form) = &*component.0 else {
+            return None;
+        };
+        if !self.protects_editors() || !form.inherits_conflict_protection() {
+            return None;
+        }
+
+        // Converting the form into a component again would rebuild its submit action.
+        Some(Component(Arc::new(Inner::Form(
+            form.clone().protect_against_conflicts(true),
+        ))))
+    }
 }
 
 /// One component of a [`Tree`], or one repeater item.
@@ -411,7 +438,7 @@ impl Entry {
         item: Option<(&str, usize, usize)>,
     ) -> Vec<Component> {
         match mode {
-            Mode::Static => Vec::new(),
+            Mode::Static(_) => Vec::new(),
             Mode::Live { context, state, .. } => {
                 field.slots(&self.context(context).with_state(state.snapshot()), item)
             }
@@ -512,6 +539,7 @@ pub(crate) fn from_server(inherited: &Inherited, own: &OwnFlags) -> bool {
 /// Components resolved for one request, in definition order, each before those inside it.
 pub(crate) struct Tree {
     pub(crate) entries: Vec<Entry>,
+    pub(crate) protects_editors: bool,
     pub(crate) persistent: bool,
     /// The values the components were resolved for.
     pub(crate) values: Arc<Map<String, Value>>,
@@ -2554,7 +2582,7 @@ pub(crate) async fn resolve<'a>(
         Mode::Live { state: values, .. } => {
             settle(&mut entries, &children, keys, state, values, mode).await?
         }
-        Mode::Static => {
+        Mode::Static(_) => {
             walk(&mut entries, &children, keys, state, None, mode).await?;
             Arc::default()
         }
@@ -2583,11 +2611,7 @@ pub(crate) async fn resolve<'a>(
             && !surfaces.is_empty()
         {
             surfaces
-                .validate(
-                    entry.key.as_deref(),
-                    &entry.methods(),
-                    matches!(mode, Mode::Static),
-                )
+                .validate(entry.key.as_deref(), &entry.methods(), mode)
                 .await?;
         }
 
@@ -2626,11 +2650,12 @@ pub(crate) async fn resolve<'a>(
             }
             browser_paths(&entries, &by_path, &items, context, state).await?
         }
-        Mode::Static => Default::default(),
+        Mode::Static(_) => Default::default(),
     };
 
     let tree = Tree {
         entries,
+        protects_editors: mode.protects_editors(),
         persistent: matches!(mode, Mode::Live { context, .. } if context.persistence != PersistenceMode::None),
         values,
         flags: Mutex::default(),
@@ -2863,6 +2888,8 @@ fn walk<'f>(
                 None => position.to_string(),
             };
 
+            let inherited_form = mode.inherited_form(component);
+            let component = inherited_form.as_ref().unwrap_or(component);
             check_component(component, children, entries, parent, mode)?;
 
             #[cfg(feature = "database")]
@@ -2927,7 +2954,7 @@ fn walk<'f>(
                         },
                     );
 
-                    if matches!(mode, Mode::Static) {
+                    if matches!(mode, Mode::Static(_)) {
                         walk(
                             entries,
                             &Children::from(&form.schema),
@@ -2976,7 +3003,7 @@ fn check_component(
         if let Inner::Form(_) = &*component.0 {
             // Startup enters forms, but a request resolves each form's tree separately.
             let nested = match mode {
-                Mode::Static => iter::successors(parent, |index| entries[*index].parent)
+                Mode::Static(_) => iter::successors(parent, |index| entries[*index].parent)
                     .any(|index| entries[index].form().is_some()),
                 Mode::Live { context, .. } => context.form_key.is_some(),
             };
@@ -3136,7 +3163,7 @@ async fn walk_node(
     let mut inherited = entries[index].defaults.clone();
     let mut slots = node.slots.as_slice();
     if node.display_items.is_some() {
-        if let (Mode::Static, Some(schema)) = (mode, node.schema.value()) {
+        if let (Mode::Static(_), Some(schema)) = (mode, node.schema.value()) {
             node.validate_item_schema(schema.components.len(), None)?;
         }
         if !slots.is_empty() {
@@ -3161,7 +3188,7 @@ async fn walk_node(
 
     let schema = match (node.schema.value(), mode) {
         (Some(schema), _) => schema.clone(),
-        (None, Mode::Static) => Schema::default(),
+        (None, Mode::Static(_)) => Schema::default(),
         (None, _) if hidden_while_resolving(entries, index, mode).await? => Schema::default(),
         (
             None,
@@ -3220,7 +3247,7 @@ async fn walk_record_actions(
     let mut missing = None;
     let mut schema = actions.schema.clone();
     match mode {
-        Mode::Static => inner_keys.push("recordActions-*".to_owned()),
+        Mode::Static(_) => inner_keys.push("recordActions-*".to_owned()),
         Mode::Live {
             context,
             state: values,
@@ -3345,11 +3372,11 @@ async fn walk_field(
     if !field.base().surfaces.is_empty() && field.key().is_empty() {
         return Err(laravel::Error::msg("a surface owner needs a key"));
     }
-    if let Mode::Static = mode
+    if let Mode::Static(_) = mode
         && let Some(forms) = &field.base().wrapper.action_forms
     {
         forms
-            .validate(Some(field.key()), &BTreeMap::new(), true)
+            .validate(Some(field.key()), &BTreeMap::new(), mode)
             .await?;
     }
     let container = state;
@@ -3389,7 +3416,7 @@ async fn walk_field(
 
     let body = Schema::default();
     // The wrapper's slots read state in the field's container, as its siblings do.
-    let wrapper = field.base().wrapper_slots(matches!(mode, Mode::Static));
+    let wrapper = field.base().wrapper_slots(matches!(mode, Mode::Static(_)));
     if !wrapper.is_empty() {
         let children = Children::new(
             &wrapper,
@@ -3467,7 +3494,7 @@ async fn walk_items(
     path: &[String],
     mode: Mode<'_>,
 ) -> laravel::Result<()> {
-    if let (Mode::Static, Some(schema)) = (mode, schema.value()) {
+    if let (Mode::Static(_), Some(schema)) = (mode, schema.value()) {
         field.validate_item_schema(schema.components.len(), None)?;
     }
 
@@ -3478,7 +3505,7 @@ async fn walk_items(
     let may_submit_when_hidden = entries[index].may_submit_when_hidden;
     let location = entries[index].location.clone();
     let items: Vec<String> = match mode {
-        Mode::Static => vec!["*".to_owned()],
+        Mode::Static(_) => vec!["*".to_owned()],
         Mode::Live { state, .. } => live_items(field, state, &path.join("."))?,
     };
     // An opt-in needs the same protected fields during fill, updates and submission.
@@ -3503,7 +3530,7 @@ async fn walk_items(
             item_subject(entries, index, field, mode, keys, &item_state, position).await?;
         let schema = match (schema.value(), mode) {
             (Some(schema), _) => schema.clone(),
-            (None, Mode::Static) => continue,
+            (None, Mode::Static(_)) => continue,
             (None, _) if hidden => Schema::default(),
             (None, Mode::Live { context, state, .. }) => {
                 schema

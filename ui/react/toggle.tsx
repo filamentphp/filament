@@ -11,7 +11,7 @@ import { Icon } from './icon'
 import { withInputAttributes } from './input-attributes'
 
 // Both the track's edge and the thumb's position must remain distinguishable.
-const trackColors: ColorMap = {
+export const trackColors: ColorMap = {
     authored: '--fi-toggle-bg',
     light: [
         {

@@ -186,7 +186,7 @@ impl Menu {
     ) -> laravel::Result<()> {
         for group in self.groups(panel, None).await? {
             let schema = Schema::new(group.into_iter().map(Action::url_only).collect::<Vec<_>>());
-            let tree = tree::resolve(&schema, &[], &[], Mode::Static).await?;
+            let tree = tree::resolve(&schema, &[], &[], Mode::Static(false)).await?;
             for problem in Page::tree_problems(&tree, None).await? {
                 problems.push(format!(
                     "panel \"{}\", tenant_menu_items(){problem}",

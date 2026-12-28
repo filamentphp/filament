@@ -65,7 +65,7 @@ impl Surfaces {
         &self,
         key: Option<&str>,
         methods: &BTreeMap<String, Method>,
-        startup: bool,
+        mode: Mode<'_>,
     ) -> laravel::Result<()> {
         if self.is_empty() {
             return Ok(());
@@ -90,11 +90,11 @@ impl Surfaces {
                 return Err(laravel::Error::msg("a surface key cannot be empty"));
             }
             modal.validate_footer()?;
-            if startup {
+            if let Mode::Static(_) = mode {
                 let tree = Box::pin(modal.surface.tree(
                     modal.surface.schema.value().cloned().unwrap_or_default(),
                     modal.footer_schema(),
-                    Mode::Static,
+                    mode,
                 ))
                 .await?;
                 let problems = Box::pin(Page::tree_problems(&tree, None)).await?;
@@ -328,7 +328,7 @@ impl Surface {
         self.validate_tree(&tree)?;
         tree.validate_refresh_targets(
             match mode {
-                Mode::Static => None,
+                Mode::Static(_) => None,
                 Mode::Live { context, .. } => Some(context),
             },
             Some(self),
@@ -336,7 +336,7 @@ impl Surface {
 
         for (key, children) in bound {
             let index = tree.index_of(&key);
-            if matches!(mode, Mode::Static)
+            if matches!(mode, Mode::Static(_))
                 && index.is_none()
                 && !key.is_empty()
                 && (self.schema.value().is_none() || tree.may_be_dynamic(&key))

@@ -1132,6 +1132,9 @@ impl<A> Table<A> {
             .await?;
         let manager = ColumnManager::resolve(context, self, &list, arguments).await?;
         let fetch = async |options| {
+            if arguments.controls_only {
+                return Ok(Vec::new().into());
+            }
             let mut records = load(context.clone(), options).await?;
             if list.sizes.is_empty() != records.pagination.is_none() {
                 return Err(laravel::Error::msg(
@@ -1218,7 +1221,7 @@ impl<A> Table<A> {
         let read = paginate(arguments.page, arguments.cursor.as_deref())?;
         let prepared = read.prepare(Some(&plan)).await?;
         let manager = ColumnManager::resolve(context, self, &prepared.list, arguments).await?;
-        if arguments.rendering {
+        if arguments.rendering && !arguments.controls_only {
             plan.project_columns(
                 resource.as_ref(),
                 access,
@@ -1229,7 +1232,9 @@ impl<A> Table<A> {
             )
             .await?;
         }
-        let (mut page, mut query, mut models) = read.read_prepared(prepared, Some(&plan)).await?;
+        let (mut page, mut query, mut models) = read
+            .read_prepared(prepared, Some(&plan), arguments.controls_only)
+            .await?;
         if let Some(last) =
             arguments.last_page(page.items().is_empty(), page.total(), query.list.size)
         {
@@ -1270,7 +1275,10 @@ impl<A> Table<A> {
         } = self
             .selected_records(context, source, arguments, access, resource, mode)
             .await?;
-        let controls = if arguments.key.is_none() && !self.selection.actions.is_empty() {
+        let controls = if !arguments.controls_only
+            && arguments.key.is_none()
+            && !self.selection.actions.is_empty()
+        {
             Some(
                 self.selection_controls(context, access, arguments, tab, &page, &query)
                     .await?,
@@ -1279,7 +1287,10 @@ impl<A> Table<A> {
             None
         };
         let editing = arguments.edit.is_some() || manager.has_visible_editable_columns;
-        let subjects = if (self.record_actions.is_empty() && !editing) || arguments.opening_url {
+        let subjects = if arguments.controls_only
+            || (self.record_actions.is_empty() && !editing)
+            || arguments.opening_url
+        {
             None
         } else {
             Some(
@@ -1409,6 +1420,25 @@ impl<A: Send + Sync + 'static> From<Table<A>> for Component {
             component.table = Some(table.clone());
             component = component.slot("toolbarActions", table.selection.actions.clone());
         }
+        #[cfg(feature = "agents")]
+        {
+            // Revalidate reads and suggestions against authorized controls without loading rows.
+            let controls = Arc::clone(&table);
+            component.table_controls = Some(Arc::new(Prop::from(move |context: Context| {
+                let table = Arc::clone(&controls);
+                async move {
+                    table
+                        .read(
+                            &context,
+                            Arguments {
+                                controls_only: true,
+                                ..Arguments::default()
+                            },
+                        )
+                        .await
+                }
+            })));
+        }
         let initial = Arc::clone(&table);
         component = component.props(move |context: Context| {
             let table = Arc::clone(&initial);
@@ -1488,6 +1518,8 @@ struct Arguments {
     #[serde(deserialize_with = "explicit_value")]
     column_manager: Option<Value>,
     column_state: Option<Value>,
+    #[serde(skip)]
+    controls_only: bool,
     #[serde(deserialize_with = "applied_filters")]
     filters: Option<Map<String, Value>>,
     search: Option<Value>,
@@ -1612,6 +1644,7 @@ impl Default for Arguments {
             tab: None,
             column_manager: None,
             column_state: None,
+            controls_only: false,
             filters: None,
             search: None,
             column_searches: None,

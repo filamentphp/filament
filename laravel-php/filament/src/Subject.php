@@ -39,6 +39,11 @@ class Subject
         return $this->value instanceof Closure;
     }
 
+    public function canSupplyInstance(): bool
+    {
+        return is_object($this->value) || is_array($this->value);
+    }
+
     /**
      * @param  class-string  $subjectType
      *

@@ -159,7 +159,7 @@ func (r *Resource[T]) resolveExport(ctx *Context, settings *exportSettings, stor
 		return nil, err
 	}
 	if visibleOnly {
-		manager, err := table.resolveColumns(here, list, &tableArguments{ColumnState: arguments.ColumnState})
+		manager, err := table.resolveColumns(here, list, &tableArguments{ColumnState: arguments.ColumnState}, false)
 		if err != nil {
 			return nil, err
 		}

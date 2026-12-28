@@ -1,4 +1,6 @@
 import {
+    type AgentProps,
+    AgentScope,
     Badge,
     Entry,
     type EntryProps,
@@ -242,16 +244,22 @@ registerComponents({
     ),
 })
 
+const agent = window.exampleSchema.find(({ type }) => type === 'agent')?.props as
+    | AgentProps
+    | undefined
+
 const example = (
     <Notifications>
         <MethodsUrlContext.Provider value="/">
             <main>
                 <h1>Workspace settings</h1>
-                <Schema
-                    schema={window.exampleSchema}
-                    localization={window.exampleLocalization}
-                    layout={{ columns: { lg: 2 } }}
-                />
+                <AgentScope agent={agent} methodsUrl="/">
+                    <Schema
+                        schema={window.exampleSchema}
+                        localization={window.exampleLocalization}
+                        layout={{ columns: { lg: 2 } }}
+                    />
+                </AgentScope>
             </main>
         </MethodsUrlContext.Provider>
     </Notifications>

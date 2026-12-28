@@ -59,6 +59,36 @@ To add a navigation item and display the resource's table, [register a list page
 
 Signed-in users with access to the panel and resource can [embed the default table](../schemas/embedding) even without a list page or API. To opt out, call `embeddable(false)` on the table.
 
+## Configuring error notifications
+
+Use the [page error notification methods](../panels/overview#configuring-a-pages-error-notifications) on a resource to override the panel's defaults for its pages. A page may still override `errorNotifications()` or the notification for an individual status code:
+
+```php
+use App\Models\Project;
+use Filament\Resources\Resource;
+
+Resource::make(Project::class)
+    ->errorNotifications()
+    ->registerErrorNotification('Project not found', statusCode: 404)
+    ->hiddenErrorNotification(403);
+```
+
+On a resource class, you may also register notifications in `setUpErrorNotifications()`.
+
+## Protecting editors against conflicts
+
+Use `protectAgainstConflicts()` to check for [concurrent edits](../forms/persistence#resolving-concurrent-edits) by default on the resource's pages, including in modals. This applies to forms editing existing records with `ModelPersistence` and [manual editors](../forms/subjects#protecting-manual-edits) with a subject resolver, a subject key and both fill and submit callbacks:
+
+```php
+use App\Models\Project;
+use Filament\Resources\Resource;
+
+Resource::make(Project::class)
+    ->protectAgainstConflicts();
+```
+
+Direct submissions don't inherit protection. An explicit `protectAgainstConflicts(false)` or `protectAgainstConflicts()` on a form overrides the resource.
+
 ## Authorizing resource access
 
 Direct calls to a resource don't run panel middleware or check [`canAccessPanel()`](../panels/authentication). Check the caller's access before reading records outside the panel.

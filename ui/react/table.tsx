@@ -15,9 +15,11 @@ import {
 import {
     Fragment,
     type ReactNode,
+    type Ref,
     type RefObject,
     useContext,
     useId,
+    useImperativeHandle,
     useLayoutEffect,
     useMemo,
     useRef,
@@ -26,6 +28,7 @@ import {
 
 import type {
     ActionProps,
+    AgentTableChange,
     BulkActionResult,
     FieldProps,
     FormValue,
@@ -37,9 +40,20 @@ import type {
 } from '../core/contract'
 import { ownValue } from '../core/object'
 import { ButtonScope } from './action'
+import { type AgentTable, AgentWorkspaceContext } from './agent-context'
+import {
+    describeFilter,
+    describeSort,
+    filterControl,
+    sortChoices,
+} from './agent-table'
 import { Badge } from './badge'
 import { Button } from './button'
-import { callMethod, MethodsUrlContext } from './call-method'
+import {
+    callMethod,
+    EmbeddedSchemaContext,
+    MethodsUrlContext,
+} from './call-method'
 import { CheckboxMark } from './checkbox'
 import { ColumnManager, columnState, type ColumnState } from './column-manager'
 import { useComponentColor } from './colors'
@@ -68,7 +82,10 @@ import {
 } from './schema'
 import { componentProps, fieldNames, shownValues } from './schema-values'
 import { flattenOptions, plainLabel, Select, toSingle } from './select'
-import { MethodTransportContext } from './surface-context'
+import {
+    MethodTransportContext,
+    SurfaceActivityContext,
+} from './surface-context'
 import { ListTabs } from './tabs'
 import { textColors } from './text'
 import { useTranslations, type Translate, withDetails } from './translations'
@@ -212,10 +229,22 @@ function bulkFeedback(response: MethodResponse, t: Translate): MethodResponse {
 
 const emptyFilters: Filters = {}
 
-function fields(value: FormValue | undefined): Filters {
+function fields(values: Filters, name?: string): Filters {
+    if (name === undefined) return values
+    const value = ownValue(values, name)
     return value && typeof value === 'object' && !Array.isArray(value)
         ? value
         : emptyFilters
+}
+
+function setFilter(
+    values: Filters,
+    field: string,
+    value: FormValue,
+    name?: string,
+) {
+    const next = { ...fields(values, name), [field]: value }
+    return name === undefined ? next : { ...values, [name]: next }
 }
 
 function removeFilter(values: Filters, name: string, field: string | null) {
@@ -223,7 +252,7 @@ function removeFilter(values: Filters, name: string, field: string | null) {
     if (field === null) {
         delete next[name]
     } else {
-        const remaining = { ...fields(ownValue(values, name)) }
+        const remaining = { ...fields(values, name) }
         delete remaining[field]
         if (Object.keys(remaining).length) next[name] = remaining
         else delete next[name]
@@ -348,7 +377,13 @@ function SearchField({
     )
 }
 
+interface FilterDraft {
+    values: Filters
+    setValues: (update: (values: Filters) => Filters) => void
+}
+
 function TableToolbar({
+    ref,
     componentKey,
     searchField,
     columnManager,
@@ -364,6 +399,7 @@ function TableToolbar({
     apply,
     reset,
 }: {
+    ref: Ref<FilterDraft>
     componentKey: string
     searchField: ReactNode
     columnManager: ReactNode
@@ -395,13 +431,14 @@ function TableToolbar({
         setValues({ ...drafts, ...applied })
     }
     const shown = shownValues(values, fieldNames(schema))
+    useImperativeHandle(ref, () => ({ values, setValues }))
 
     useLayoutEffect(() => {
         if (errors) setOpen(true)
     }, [errors])
 
     function renderFields(components: SchemaComponent[], name?: string) {
-        const data = name ? fields(ownValue(values, name)) : values
+        const data = fields(values, name)
         const prefix = name
             ? `arguments.filters.${name}.`
             : 'arguments.filters.'
@@ -416,15 +453,7 @@ function TableToolbar({
                 errorPrefix={prefix}
                 setValue={(field, value) => {
                     setValues((current) =>
-                        name
-                            ? {
-                                  ...current,
-                                  [name]: {
-                                      ...fields(ownValue(current, name)),
-                                      [field]: value,
-                                  },
-                              }
-                            : { ...current, [field]: value },
+                        setFilter(current, field, value, name),
                     )
                     return undefined
                 }}
@@ -444,7 +473,7 @@ function TableToolbar({
         const next = { ...shown }
         for (const [name, components] of Object.entries(forms)) {
             const data = shownValues(
-                fields(ownValue(values, name)),
+                fields(values, name),
                 fieldNames(components),
             )
             if (
@@ -628,10 +657,10 @@ function TableSorting({
     loading: boolean
     load: (change: Partial<Selection>) => void
 }) {
-    const { sorts = [], columns, sort, direction } = table
+    const { sort, direction } = table
     const t = useTranslations()
     const sortBy = t('filament-tables::table.sorting.fields.column.label')
-    const choices = [...sorts, ...columns.filter((column) => column.sortable)]
+    const choices = sortChoices(table)
     const selectProps = {
         wrapper: { hiddenLabel: true },
         extraInputAttributes: { form: '' },
@@ -1006,6 +1035,10 @@ export function Table({
     const { read } = useComponentMethod(componentKey)
     const errorNotifications = useContext(ErrorNotificationsContext)
     const form = useContext(FormContext)
+    const workspace = useContext(AgentWorkspaceContext)
+    const embedded = useContext(EmbeddedSchemaContext)
+    const surface = useContext(SurfaceActivityContext)
+    const draft = useRef<FilterDraft>(null)
     const isVisible = useSchemaVisibility()
     const [loaded, setLoaded] = useState<TableProps | null>(null)
     const [filters, setFilters] = useState(
@@ -1203,7 +1236,7 @@ export function Table({
                 selection.sort !== initial.sort ||
                 selection.direction !== initial.direction)
         ) {
-            void requestRecords(selection, undefined, true)
+            void requestRecords(selection, { reloading: true })
         } else {
             showInitial()
         }
@@ -1255,10 +1288,11 @@ export function Table({
             deferred.current = null
             void requestRecords(
                 pending?.next ?? wanted.current ?? selection,
-                undefined,
-                !pending && !completed,
-                pending?.mutation,
-                activeTab,
+                {
+                    reloading: !pending && !completed,
+                    change: pending?.mutation,
+                    activeTab,
+                },
             )
         }
     })
@@ -1504,10 +1538,19 @@ export function Table({
 
     async function requestRecords(
         next: Selection,
-        key?: string,
-        reloading = false,
-        change?: SelectionChange | { columnManager: ColumnState | null },
-        activeTab = table.activeTab,
+        {
+            key,
+            reloading = false,
+            change,
+            activeTab = table.activeTab,
+            onApplied,
+        }: {
+            key?: string
+            reloading?: boolean
+            change?: SelectionChange | { columnManager: ColumnState | null }
+            activeTab?: string
+            onApplied?: (filters: Filters) => void
+        } = {},
     ) {
         const mutation = change && !('columnManager' in change) ? change : undefined
         if (
@@ -1727,6 +1770,7 @@ export function Table({
                 setFilters(applied)
                 if (!next.filters || switching)
                     setFilterResets((count) => count + 1)
+                onApplied?.(applied)
             } else {
                 if (typeof result !== 'string' || !isSafeUrl(result))
                     throw new Error()
@@ -1808,14 +1852,14 @@ export function Table({
         }
     }
 
-    function load(change: Partial<Selection>) {
+    function load(change: Partial<Selection>, onApplied?: (filters: Filters) => void) {
         void requestRecords({
             // Blur can start a search just before a sort or tab click.
             ...(searching ? pending : selection),
             cursor: undefined,
             page: page === undefined ? undefined : 1,
             ...change,
-        })
+        }, { onApplied })
     }
 
     function applySearch(value: string, name?: string) {
@@ -1849,6 +1893,123 @@ export function Table({
                 : saves > 0 ? undefined : () => applySearch('', name),
         })
     }
+
+    function applySuggestedFilter({ field, filter, value }: AgentTableChange) {
+        const next =
+            value === ''
+                ? removeFilter(
+                      filters,
+                      filter ?? field,
+                      filter === undefined ? null : field,
+                  )
+                : setFilter(filters, field, value, filter)
+        const readValue = (values: Filters) =>
+            ownValue(fields(values, filter), field) ?? null
+
+        load({ filters: next }, (applied) => {
+            // Keep unrelated edits and any change made while the records were loading.
+            draft.current?.setValues((values) =>
+                (readValue(values) ?? '') === (readValue(filters) ?? '')
+                    ? setFilter(values, field, readValue(applied), filter)
+                    : values,
+            )
+        })
+    }
+
+    useLayoutEffect(() => {
+        if (!workspace || form || embedded || surface) return
+
+        const available = () =>
+            workspace.tables.get(componentKey) === target &&
+            root.current?.checkVisibility({
+                visibilityProperty: true,
+            }) &&
+            !target.isLoading()
+
+        const review = (change: AgentTableChange) => {
+            if (!available()) return
+            const { kind, field, filter, value } = change
+            if (kind === 'sort') {
+                if (
+                    filter !== undefined ||
+                    (value !== 'asc' && value !== 'desc')
+                )
+                    return
+                const description = describeSort(t, table, field, value)
+                if (!description) return
+                return {
+                    description,
+                    apply: () => load({ sort: field, direction: value }),
+                }
+            }
+
+            if (
+                kind !== 'filter' ||
+                typeof value !== 'string' ||
+                !draft.current
+            )
+                return
+            const schema =
+                filter === undefined
+                    ? table.filters
+                    : ownValue(table.filterForms ?? {}, filter)
+            if (!schema) return
+            const description = describeFilter(
+                t,
+                change,
+                schema,
+                fields(filters, filter),
+                fields(draft.current.values, filter),
+            )
+            if (!description) return
+            return { description, apply: () => applySuggestedFilter(change) }
+        }
+
+        const target: AgentTable = {
+            isLoading: () =>
+                refreshHolds.current > 0 ||
+                (!!request.current && !refreshing.current),
+            read: () => {
+                if (!available()) return
+                const controls: Record<string, string> = {}
+                if (
+                    sort &&
+                    sortChoices(table).some(({ name }) => name === sort)
+                )
+                    controls[`sort:${componentKey}:${sort}`] = direction
+
+                for (const [filter, schema] of Object.entries({
+                    ...table.filterForms,
+                    '': table.filters,
+                })) {
+                    const applied = fields(filters, filter || undefined)
+                    const shown = shownValues(applied, fieldNames(schema))
+                    for (const node of schema) {
+                        const name = filterControl(node, shown)?.name
+                        if (typeof name !== 'string') continue
+                        const value = ownValue(applied, name)
+                        if (typeof value === 'string' && value !== '')
+                            controls[
+                                `filter:${componentKey}:${filter ? `${filter}:` : ''}${name}`
+                            ] = value
+                    }
+                }
+                return controls
+            },
+            describe: (change) => review(change)?.description,
+            apply: (change) => {
+                const proposal = review(change)
+                if (!proposal) return false
+                proposal.apply()
+                return true
+            },
+        }
+        workspace.tables.set(componentKey, target)
+        return () => {
+            if (workspace.tables.get(componentKey) === target)
+                workspace.tables.delete(componentKey)
+        }
+    })
 
     const headings = columns.map(({ name, label, sortable }) => {
         const order = sort === name ? direction : null
@@ -1906,12 +2067,9 @@ export function Table({
                 ),
             )
         if (!keys.length) return
-        void requestRecords(
-            selection,
-            undefined,
-            false,
-            checked ? { select: keys } : { deselect: keys },
-        )
+        void requestRecords(selection, {
+            change: checked ? { select: keys } : { deselect: keys },
+        })
     }
 
     function selectionCell({
@@ -2005,7 +2163,7 @@ export function Table({
             selectionCell={selectionCell(record)}
             before={before}
             showActions={showActions}
-            open={() => void requestRecords(selection, record.key)}
+            open={() => void requestRecords(selection, { key: record.key })}
             beginSave={() => holdRefresh('save')}
             replace={(row, label, reload) => {
                 setLoaded((previous) => {
@@ -2034,11 +2192,9 @@ export function Table({
                     queued.current = true
                     wanted.current ??= selection
                 } else
-                    void requestRecords(
-                        wanted.current ?? selection,
-                        undefined,
-                        true,
-                    )
+                    void requestRecords(wanted.current ?? selection, {
+                        reloading: true,
+                    })
             }}
         />
     ))
@@ -2047,7 +2203,7 @@ export function Table({
         retry ??
         (stale &&
             (async () => {
-                await requestRecords(stale, undefined, true)
+                await requestRecords(stale, { reloading: true })
             }))
     const hasFilters = table.filters.length > 0 || !!table.filterForms
     const hasSorts = !!table.sorts?.length
@@ -2142,12 +2298,11 @@ export function Table({
                                                 disabled={loading}
                                                 focusableWhenDisabled
                                                 onClick={() =>
-                                                    requestRecords(
-                                                        selection,
-                                                        undefined,
-                                                        false,
-                                                        { selectAll: true },
-                                                    )
+                                                    requestRecords(selection, {
+                                                        change: {
+                                                            selectAll: true,
+                                                        },
+                                                    })
                                                 }
                                             >
                                                 {t(
@@ -2189,6 +2344,7 @@ export function Table({
                             />
                         )}
                         <TableToolbar
+                            ref={draft}
                             key={componentKey}
                             componentKey={componentKey}
                             searches={searches}
@@ -2199,7 +2355,7 @@ export function Table({
                                         manager={table.columnManager}
                                         loading={loading || saves > 0}
                                         apply={(columnManager) =>
-                                            requestRecords(selection, undefined, false, { columnManager })
+                                            requestRecords(selection, { change: { columnManager } })
                                         }
                                     />
                                 )

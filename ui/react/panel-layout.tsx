@@ -237,9 +237,23 @@ export function PanelLayout({ panel, page, children }: PanelLayoutProps) {
                                 })}
                             </ul>
                         )}
-                    {(panel.databaseNotifications ||
+                    {(panel.agent ||
+                        panel.databaseNotifications ||
                         !!panel.actions?.length) && (
                         <div className="fi-topbar-end">
+                            {panel.agent && (
+                                <Schema
+                                    unwrapped
+                                    methodsUrl={page.methodsUrl}
+                                    schema={[
+                                        {
+                                            type: 'agent',
+                                            key: 'filament:agent',
+                                            props: panel.agent,
+                                        },
+                                    ]}
+                                />
+                            )}
                             {panel.databaseNotifications && (
                                 <DatabaseNotifications
                                     {...panel.databaseNotifications}

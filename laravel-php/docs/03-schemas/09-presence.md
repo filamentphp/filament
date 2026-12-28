@@ -53,6 +53,8 @@ Use `forPage()` for focus on forms without a subject. For forms with a subject, 
 
 Presence doesn't send draft values, lock fields, grant access or replace [conflict protection](../forms/persistence#resolving-concurrent-edits).
 
+You may [share a participant check](10-discussions.md#sharing-a-participant-check) with record discussions by calling `authorizeParticipantUsing()` on the resource.
+
 ## Separating audiences
 
 Give each audience a distinct `name()` when different groups work on the same page or record. If you place two presence components in the same schema, give them different [keys](overview#setting-component-keys):

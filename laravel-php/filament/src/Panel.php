@@ -3,7 +3,11 @@
 namespace Filament;
 
 use BackedEnum;
+use Closure;
 use Filament\Actions\Concerns\HasActions;
+use Filament\Agents\Agent;
+use Filament\Agents\Concerns\HasAgent;
+use Filament\Agents\Conversations;
 use Filament\Auth\Pages\AuthPage;
 use Filament\Http\AuthenticatePanel;
 use Filament\Http\DownloadFile;
@@ -31,6 +35,7 @@ use Filament\Panel\Concerns\HasTopNavigation;
 use Filament\Resources\Pages\CreateRecord;
 use Filament\Resources\Pages\Page as ResourcePage;
 use Filament\Resources\Resource;
+use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -45,6 +50,7 @@ class Panel
 {
     use CanBeInspected;
     use HasActions;
+    use HasAgent;
     use HasAuth;
     use HasDataSources;
     use HasErrorNotifications;
@@ -77,6 +83,9 @@ class Panel
 
     /** @var array<string, Resources\Resource> */
     protected array $resources = [];
+
+    /** @var array<string, array<string, Closure>> */
+    protected array $participantAuthorization = [];
 
     /** @var list<Schema> */
     protected array $embeddableSchemas = [];
@@ -273,6 +282,12 @@ class Panel
         return $resource;
     }
 
+    /** @internal */
+    public function getParticipantAuthorizationCallback(Model $record, ?string $name): ?Closure
+    {
+        return $this->participantAuthorization[$record->getMorphClass()][json_encode($name, JSON_THROW_ON_ERROR)] ?? null;
+    }
+
     public function register(): void
     {
         if (app()->bound('filament.panels.' . $this->id)) {
@@ -291,6 +306,18 @@ class Panel
 
         foreach ($this->resources as $resource) {
             app(Realtime::class)->registerResource($this, $resource);
+
+            if ($checks = $resource->getParticipantAuthorizationCallbacks()) {
+                $model = app($resource->getModel())->getMorphClass();
+
+                foreach ($checks as $name => $check) {
+                    if (isset($this->participantAuthorization[$model][$name])) {
+                        throw new LogicException("Panel [{$this->id}] has more than one participant check for [{$model}] and audience [{$name}].");
+                    }
+
+                    $this->participantAuthorization[$model][$name] = $check;
+                }
+            }
 
             foreach ($resource->getPages() as $name => $page) {
                 $page = (clone $page)->registerOnResource($resource, $name);
@@ -536,6 +563,22 @@ class Panel
         return route("filament.{$this->id}.resources.{$resource->getSlug()}.{$name}", $parameters, $isAbsolute);
     }
 
+    /** @internal */
+    public function getAgentConversations(Context $context, Page $page): ?Conversations
+    {
+        $user = $context->request->user();
+
+        if (! $user instanceof Authenticatable || $page->isSimple() || ! $context->request->route('filamentPage')) {
+            return null;
+        }
+
+        if (! array_any($this->pages, fn (Page $candidate): bool => Agent::forPage($this, $candidate) !== null)) {
+            return null;
+        }
+
+        return new Conversations($context, $page, $user);
+    }
+
     /** @param array<string, mixed> $panel */
     protected function renderPage(Request $request, Page $page, string $url, array $panel): Response
     {
@@ -554,6 +597,10 @@ class Panel
 
         if ($database) {
             $panel['databaseNotifications'] = ['scope' => $database->token(), 'unreadCount' => $database->unreadCount()];
+        }
+
+        if ($conversations = $this->getAgentConversations($context, $page)) {
+            $panel['agent'] = $conversations->props();
         }
 
         $response = Inertia::render('filament/Page', [

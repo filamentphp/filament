@@ -45,6 +45,8 @@ type Panel struct {
 	notifications            notificationSettings
 	errorNotifications       errorNotifications
 	databaseNotifications    Prop[bool]
+	agent                    *Agent
+	participantChecks        map[participantAudience]*participantAuthorization
 	viteTheme                string
 	middlewareGroup          *web.Stack
 	middleware               []web.Middleware
@@ -341,6 +343,9 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 		}
 		p.pages = append(p.pages, pages...)
 	}
+	if err := p.registerParticipantChecks(); err != nil {
+		return err
+	}
 
 	var screens []authScreen
 	var registerAuthRoutes func(*routing.Router, map[*Page]int64)
@@ -631,6 +636,7 @@ type panelProps struct {
 	BrandName             string                     `json:"brandName"`
 	Notifications         notificationSettings       `json:"notifications,omitzero"`
 	DatabaseNotifications *databaseNotificationProps `json:"databaseNotifications,omitempty"`
+	Agent                 *agentProps                `json:"agent,omitempty"`
 	Actions               []wireNode                 `json:"actions,omitempty"`
 
 	TopNavigation                    bool              `json:"topNavigation,omitzero"`
@@ -715,6 +721,13 @@ func (p *Panel) renderPage(r *web.Request, page *Page, view pageView) *web.Respo
 		panel.DatabaseNotifications, pending, err = p.notificationProps(ctx, r)
 		if err != nil {
 			return web.Fail(err)
+		}
+		conversations, err := p.agentConversations(ctx, page)
+		if err != nil {
+			return web.Fail(err)
+		}
+		if conversations != nil {
+			panel.Agent = conversations.props()
 		}
 	}
 	if messages := append(pullNotifications(r), pending...); len(messages) > 0 {
@@ -1033,6 +1046,14 @@ func (p *Panel) callMethod(page *Page, afterSubmit web.Handler) web.Handler {
 		body.loadedSchemas, ok = parseLoadedSchemas(body.LoadedSchemas)
 		if !ok {
 			return web.Fail(wire.InvalidArguments("loadedSchemas", localization.Get(r.Context(), "filament-schemas::validation.loaded_schemas")))
+		}
+
+		if body.Component == "filament:agent" {
+			if body.readOnly {
+				return localization.Abort(r.Context(), http.StatusForbidden)
+			}
+
+			return p.callAgent(p.withMemo(r, page), &body)
 		}
 
 		if body.Component == "filament:databaseNotifications" {

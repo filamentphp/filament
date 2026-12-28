@@ -88,6 +88,36 @@ For a [tenant panel](../panels/tenancy#scoping-resource-reads), use `Panel<User,
 
 Register the same `Arc` you pass to `for_subject()` on the tenant panel. Use a separate resource instance for a panel without tenancy unless the resource uses `scope_to_tenant(false)`.
 
+## Configuring error notifications
+
+Use the [page error notification methods](../panels/overview#configuring-a-pages-error-notifications) on a resource to override the panel's defaults for its pages. A page may still override `error_notifications()` or the notification for an individual status code:
+
+```rust
+use filament::resources::Resource;
+
+use crate::models::{Project, User};
+
+Resource::<_, User>::new(Project::query)
+    .error_notifications(true)
+    .register_error_notification_for(404, "Project not found", "")
+    .hidden_error_notification(403)
+```
+
+## Protecting editors against conflicts
+
+Use `protect_against_conflicts(true)` to check for [concurrent edits](../forms/persistence#resolving-concurrent-edits) by default on the resource's pages, including in modals. This applies to forms editing existing records with `ModelPersistence` and [manual editors](../forms/subjects#protecting-manual-edits) with a subject resolver, a subject key and both fill and submit callbacks:
+
+```rust
+use filament::resources::Resource;
+
+use crate::models::{Project, User};
+
+Resource::<_, User>::new(Project::query)
+    .protect_against_conflicts(true)
+```
+
+Direct submissions don't inherit protection. An explicit `protect_against_conflicts(false)` or `protect_against_conflicts(true)` on a form overrides the resource.
+
 ## Authorizing resource access
 
 Direct calls to a resource don't run panel middleware or check `can_access_panel()`. Check the caller's access before reading records outside the panel.

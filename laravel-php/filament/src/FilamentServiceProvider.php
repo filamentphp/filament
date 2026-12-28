@@ -2,12 +2,15 @@
 
 namespace Filament;
 
+use Filament\Agents\Conversations;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Blade;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
+use Laravel\Ai\Events\InvokingTool;
 
 class FilamentServiceProvider extends ServiceProvider
 {
@@ -18,6 +21,12 @@ class FilamentServiceProvider extends ServiceProvider
             $this->loadTranslationsFrom($path, $namespace);
             $this->publishes([$path => lang_path("vendor/{$namespace}")], "{$namespace}-translations");
         }
+
+        Event::listen(InvokingTool::class, Conversations::authorizeTool(...));
+
+        $this->publishesMigrations([
+            __DIR__ . '/../database/stubs/create_filament_agent_conversations.php.stub' => database_path('migrations/2026_12_26_000000_create_filament_agent_conversations.php'),
+        ], 'filament-agents-migrations');
 
         $this->publishesMigrations([
             __DIR__ . '/../database/migrations/2026_12_21_000000_create_filament_action_receipts_table.php' => database_path('migrations/2026_12_21_000000_create_filament_action_receipts_table.php'),

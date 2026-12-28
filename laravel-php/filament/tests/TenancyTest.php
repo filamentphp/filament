@@ -46,6 +46,7 @@ use Filament\Resources\Record;
 use Filament\Resources\RecordList;
 use Filament\Resources\Resource;
 use Filament\Schema;
+use Filament\Schemas\Components\Modal;
 use Filament\Schemas\Components\Presence;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\Timeline;
@@ -716,6 +717,71 @@ it('scopes search callbacks and their alternatives to the list before counting m
         ]])->assertOk()->assertJsonPath('result.total', count($matches));
         expect($response->json('result.records.*.key'))->toBe($matches)
             ->and($seen)->toBe([['one', $visible], ['two', $visible], ['full phrase', $visible]]);
+    }
+});
+
+it('applies resource defaults without changing shared forms or explicit overrides', function (): void {
+    config(['app.debug' => false]);
+    $cases = json_decode(file_get_contents(__DIR__ . '/../../../conformance/resource-pages.json'), true, flags: JSON_THROW_ON_ERROR);
+    DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer)');
+    DB::table('projects')->insert($this->tenancy['projects']);
+    $manual = static fn (string $key): Form => Form::make($key)
+        ->subject(static fn (): array => ['notes' => 'Original'])->subjectKey('project.11')
+        ->fillUsing(static fn (array $subject): array => $subject)->submitUsing(static function (): void {})
+        ->schema([TextInput::make('notes')]);
+    $forms = [
+        Form::make('project')->subject(static fn (): Project => Project::findOrFail(11))
+            ->persistence(ModelPersistence::make()->authorizeUsing(static fn (): bool => true))->schema([TextInput::make('sponsor_id')]),
+        $manual('notes'),
+        $manual('explicit')->protectAgainstConflicts(),
+        $manual('optOut')->protectAgainstConflicts(false),
+        $manual('direct')->submitDirectly(),
+        $manual('incomplete')->subjectKey(null),
+        Form::make('search'),
+        Form::make('create')->subject(Project::class)
+            ->persistence(ModelPersistence::make()->authorizeUsing(static fn (): bool => true))->schema([TextInput::make('sponsor_id')]),
+        Action::make('open')->modal(Modal::make()->schema([$manual('modal')])),
+    ];
+    $projects = Resource::make(Project::class)->errorNotifications()->hiddenErrorNotification(403)
+        ->registerErrorNotification('Project missing', statusCode: 404)->pages([
+            'edit' => ResourcePage::route('/{record}/edit')->content($forms)->headerActions([Action::make('refresh')->refreshForm('notes')]),
+            'quiet' => ResourcePage::route('/{record}/quiet')->errorNotifications(false)->content($forms),
+        ])->protectAgainstConflicts();
+    $catalogue = Resource::make(Project::class)->slug('catalogue')->errorNotifications(false)->hiddenErrorNotification(403)
+        ->registerErrorNotification('Record missing', statusCode: 404)->pages([
+            'edit' => ResourcePage::route('/{record}/edit')->errorNotifications()->disabledErrorNotification(403)
+                ->registerErrorNotification('Entry missing', statusCode: 404)->content($forms),
+        ]);
+    Panel::make('staff')->errorNotifications(false)->disabledErrorNotification(503)->resources([$projects, $catalogue])->register();
+
+    foreach ($cases['defaults'] as $case) {
+        $page = $this->get($case['path'], ['X-Inertia' => 'true'])->assertOk()->json('props.page');
+
+        if ($case['notifications'] === null) {
+            expect($page)->not->toHaveKey('errorNotifications');
+        } else {
+            foreach ($case['notifications'] as $status => $expected) {
+                expect($page['errorNotifications'][$status])->toBe($expected);
+            }
+        }
+
+        $protected = array_filter($page['schema'], static fn (array $node): bool => isset($node['props']['editBaseline']));
+        expect(array_column($protected, 'key'))->toBe($case['protected']);
+        $modal = $this->postJson($page['methodsUrl'], [
+            'component' => 'open', 'method' => 'prepareSurface', 'arguments' => ['surface' => 'modal'],
+        ])->assertOk()->json('result.schema.0.props');
+        expect(isset($modal['editBaseline']))->toBe($case['protectedModal']);
+        $notes = $page['schema'][1]['props'];
+        $response = $this->postJson($page['methodsUrl'], [
+            'component' => 'notes', 'method' => 'filament:refreshForm', 'state' => ['notes' => 'Draft'],
+            ...array_intersect_key($notes, ['editBaseline' => true]),
+        ]);
+
+        if (in_array('notes', $case['protected'], true)) {
+            $response->assertOk()->assertJsonPath('state.notes', 'Draft');
+        } else {
+            $response->assertNotFound();
+        }
     }
 });
 

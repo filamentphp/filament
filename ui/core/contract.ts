@@ -33,6 +33,55 @@ export interface DatabaseNotificationsProps {
     unreadCount: number
 }
 
+export interface AgentContextChoice {
+    key: string
+    kind: 'page' | 'record' | 'draft' | 'selection' | 'table' | 'tool'
+    field: string
+    component?: string
+    label: string
+    editable?: true
+}
+
+export type AgentTableChange = {
+    kind: 'filter' | 'sort'
+    field: string
+    filter?: string
+    value: string
+}
+
+export type AgentSuggestion = { component: string; label: string } & (
+    | { kind: 'draft'; choice: string; field: string; original: string | null; value: string }
+    | AgentTableChange
+)
+
+export interface AgentProps {
+    scope: string
+    source?: {
+        key: string
+        title: string
+        choices: AgentContextChoice[]
+        defaults?: string[]
+        audience?: { key: string; names: string[] }
+    }
+}
+
+export interface AgentConversation {
+    id: string
+    revision: number
+    title: string
+    origin: string
+    audience?: string[]
+    readOnly?: boolean
+    edits?: string[]
+    attached: (AgentContextChoice & { title: string })[]
+    messages: {
+        question?: string
+        answer: string
+        coverage: (Pick<AgentContextChoice, 'kind' | 'label' | 'component'> & { title: string; ran?: boolean })[]
+        suggestions?: AgentSuggestion[]
+    }[]
+}
+
 export interface DatabaseNotificationList {
     items: {
         id: string
@@ -51,6 +100,7 @@ export interface Panel {
     brandName: string
     notifications?: NotificationSettings
     databaseNotifications?: DatabaseNotificationsProps
+    agent?: AgentProps
     /** Actions in the top bar or below a simple page. */
     actions?: SchemaComponent[]
     /** Absent without tenancy or when the panel hides the menu. */
@@ -333,6 +383,7 @@ export interface SchemaComponentProps {
     inbox: InboxProps
     'inbox-item': InboxItemProps
     'collaboration-center': CollaborationCenterProps
+    agent: AgentProps
     'simple-header': SimpleHeaderProps
     'multi-factor-authentication': MultiFactorAuthenticationProps
     callout: CalloutProps

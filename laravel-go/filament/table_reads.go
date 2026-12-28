@@ -187,8 +187,8 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 	read.checkModel = checkFilterModels[T]
 	read.modelColumn = persistenceColumn[T]
 	selection, err := read.resolveTable(ctx, &table.defaults, request, public)
-	if err != nil {
-		return nil, nil, err
+	if err != nil || read.controlsOnly {
+		return nil, selection, err
 	}
 	fields := public
 	if manager := selection.columns; manager != nil {

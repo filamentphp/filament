@@ -15,6 +15,8 @@ use laravel_http::routing::{Router, Routing};
 use serde::{Deserialize, Serialize};
 use tower::ServiceExt;
 use tower::layer::util::Identity;
+#[cfg(feature = "agents")]
+use url::form_urlencoded;
 
 use super::{Page, Settings, TenantRoute, tenancy};
 use crate::Context;
@@ -125,24 +127,41 @@ impl Settings {
     }
 }
 
-#[derive(Serialize, Deserialize, PartialEq, Eq, Hash)]
-pub(crate) struct Location {
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq, Hash)]
+pub(crate) struct PageLocation {
     page: String,
-    record: Option<String>,
-    component: String,
+    pub(crate) record: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    query: Option<String>,
 }
 
-impl Location {
-    pub(crate) fn capture(context: &Context, component: &str) -> Option<Self> {
+impl PageLocation {
+    pub(crate) fn capture(context: &Context) -> Option<Self> {
         let request = context.request();
         Some(Self {
             page: request.extension::<Origin>()?.slug.clone(),
             record: request.route("record").map(str::to_owned),
-            component: component.to_owned(),
+            query: None,
         })
     }
 
-    pub(crate) async fn bind(&self, context: &Context) -> laravel::Result<Option<Binding>> {
+    #[cfg(feature = "agents")]
+    pub(crate) fn for_agent(context: &Context) -> Option<Self> {
+        let mut location = Self::capture(context)?;
+        // `continuation()` restores the exact signed query before page callbacks run.
+        if let Some(query) = context.request().uri().query() {
+            if form_urlencoded::parse(query.as_bytes()).any(|(name, _)| name == "_filament") {
+                return None;
+            }
+            location.query = Some(query.to_owned());
+        }
+        Some(location)
+    }
+
+    pub(crate) async fn bind<'a>(
+        &self,
+        context: &'a Context,
+    ) -> laravel::Result<Option<(&'a Page, Context)>> {
         let Some(page) = context
             .panel
             .pages
@@ -151,18 +170,36 @@ impl Location {
         else {
             return Ok(None);
         };
-        let Some(context) = accessible(
-            rebind(context, page, self.record.as_deref())
-                .await
-                .map(Some),
-        )?
-        else {
+        let Some(context) = accessible(rebind(context, page, self).await.map(Some))? else {
             return Ok(None);
         };
         // A denial makes this origin unavailable, but a failed policy must still surface.
         if !page.can_access(&context).await? {
             return Ok(None);
         }
+        Ok(Some((page, context)))
+    }
+}
+
+#[derive(Serialize, Deserialize, PartialEq, Eq, Hash)]
+pub(crate) struct Location {
+    #[serde(flatten)]
+    page: PageLocation,
+    component: String,
+}
+
+impl Location {
+    pub(crate) fn capture(context: &Context, component: &str) -> Option<Self> {
+        Some(Self {
+            page: PageLocation::capture(context)?,
+            component: component.to_owned(),
+        })
+    }
+
+    pub(crate) async fn bind(&self, context: &Context) -> laravel::Result<Option<Binding>> {
+        let Some((page, context)) = self.page.bind(context).await? else {
+            return Ok(None);
+        };
         accessible(self.bind_component(page, context).await)
     }
 
@@ -259,15 +296,24 @@ pub(crate) fn accessible<T>(result: laravel::Result<Option<T>>) -> laravel::Resu
     }
 }
 
-async fn rebind(context: &Context, page: &Page, record: Option<&str>) -> laravel::Result<Context> {
+async fn rebind(
+    context: &Context,
+    page: &Page,
+    location: &PageLocation,
+) -> laravel::Result<Context> {
     let panel = &context.panel;
     let recipient = context.request();
     let prefix = panel.current_path(recipient).trim_end_matches('/');
+    let record = location.record.as_deref();
     let mut slug = page.slug().to_owned();
     if slug.contains("{record}") {
         slug = slug.replace("{record}", &tenancy::segment(record.or_abort(404)?)?);
     }
-    let url = format!("{prefix}/{slug}");
+    let mut url = format!("{prefix}/{slug}");
+    if let Some(query) = &location.query {
+        url.push('?');
+        url.push_str(query);
+    }
     let origin = recipient.origin();
     let (scheme, host) = origin.split_once("://").or_abort(404)?;
     let make_request = || {

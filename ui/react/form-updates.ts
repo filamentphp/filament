@@ -288,6 +288,7 @@ export function outcomeMessage(
 
 export interface FormUpdatesOptions {
     t?: Translate
+    panel?: string
     /** The form's values now, by state path. */
     values: () => Record<string, FormValue>
     /** The current schema, including identity metadata omitted by partial renders. */
@@ -391,6 +392,8 @@ export interface WriteOptions {
 export class FormUpdates {
     // Each changed field's state path, in the order of its last change.
     private changes: string[] = []
+    private readonly suggestions = new Set<string>()
+    private readonly generated = new Map<string, FormValue>()
     private batch = 0
     private queue: Promise<unknown> = Promise.resolve()
     private resetVersion = 0
@@ -474,6 +477,7 @@ export class FormUpdates {
             current,
             schema,
             next,
+            this.options.panel,
         )
         if (preview !== undefined && changed.size) return
 
@@ -491,10 +495,13 @@ export class FormUpdates {
             // original context recovers the whole selection.
             const source =
                 field?.choice === 'saved' ? this.serverValues : current
-            const restored = reconcileValues(schema, values, schema, {
-                ...source,
-                [name]: values[name],
-            })
+            const restored = reconcileValues(
+                schema,
+                values,
+                schema,
+                { ...source, [name]: values[name] },
+                this.options.panel,
+            )
             if (sameValue(ownValue(restored.values, name), intended)) continue
 
             this.setReview({
@@ -557,7 +564,10 @@ export class FormUpdates {
     }
 
     /** Adds `name` to the changes to send and returns their batch for a delayed update. */
-    changed(name: string): number {
+    changed(name: string, suggested = false): number {
+        this.generated.delete(name)
+        if (suggested) this.suggestions.add(name)
+        else this.suggestions.delete(name)
         this.trackChange(name)
         this.invalidateChoices(name)
 
@@ -684,6 +694,7 @@ export class FormUpdates {
                         current,
                         schema,
                         next,
+                        this.options.panel,
                     )
                     const baseline =
                         this.options.baseline?.() ?? this.serverValues
@@ -987,6 +998,21 @@ export class FormUpdates {
             return null
         }
 
+        // A hook may regenerate its own values, but not replace another unsaved edit.
+        const protectedDraft =
+            isUpdate && updated.some((name) => this.suggestions.has(name))
+                ? {
+                      ...this.options.baseline?.(),
+                      ...Object.fromEntries(
+                          Object.entries(sent).filter(
+                              ([name, value]) =>
+                                  this.suggestions.has(name) ||
+                                  sameValue(this.generated.get(name), value),
+                          ),
+                      ),
+                  }
+                : undefined
+        this.suggestions.clear()
         this.batch++
 
         // Cancellation cannot undo server work, but a disposed owner must not
@@ -1234,18 +1260,29 @@ export class FormUpdates {
             if (reloaded) {
                 merged = mergeReloadedState(current, sent, reloaded, replaced)
             } else if (changedNames.length) {
+                const returned = protectedDraft
+                    ? Object.fromEntries(
+                          Object.entries(state).filter(([path]) =>
+                              sameValue(
+                                  ownValue(sent, path),
+                                  ownValue(protectedDraft, path),
+                              ),
+                          ),
+                      )
+                    : state
                 merged = withoutRemovedItems(
-                    mergeReturnedState(current, sent, state, replaced),
+                    mergeReturnedState(current, sent, returned, replaced),
                     current,
-                    changedNames,
+                    Object.keys(returned),
                 )
             }
 
             if (
-                current !== sent &&
-                (response.conflict ||
-                    (protectedEdit &&
-                        (reloaded || hasValidationErrors(response))))
+                protectedDraft ||
+                (current !== sent &&
+                    (response.conflict ||
+                        (protectedEdit &&
+                            (reloaded || hasValidationErrors(response)))))
             ) {
                 // Preview the same conversions as `setValues()` before replacing
                 // the editor. A changed field can discard part of a newer value.
@@ -1254,13 +1291,19 @@ export class FormUpdates {
                     current,
                     returnedSchema,
                     merged,
+                    this.options.panel,
                 )
                 if (
-                    unsavedEdits(current, sent, values, replaced).length ||
+                    unsavedEdits(
+                        current,
+                        protectedDraft ?? sent,
+                        values,
+                        replaced,
+                    ).length ||
                     changedUnidentifiedList(
                         currentSchema ?? returnedSchema,
                         current,
-                        sent,
+                        protectedDraft ?? sent,
                         server,
                     )
                 ) {
@@ -1300,6 +1343,7 @@ export class FormUpdates {
                 }
                 if (this.review) this.setReview()
                 this.resetVersion++
+                this.generated.clear()
                 this.serverValues = reloaded
                 this.options.setValues(merged, returnedSchema, response)
                 // Even without conflicts, completing a mounted action would discard
@@ -1312,6 +1356,19 @@ export class FormUpdates {
                     this.setReview({ refilled: true, fields })
             } else {
                 this.serverValues = server
+                if (isUpdate) {
+                    for (const path of changedNames) {
+                        if (
+                            !sameValue(ownValue(sent, path), state[path]) &&
+                            sameValue(
+                                ownValue(current, path),
+                                ownValue(sent, path),
+                            ) &&
+                            sameValue(ownValue(merged, path), state[path])
+                        )
+                            this.generated.set(path, state[path])
+                    }
+                }
 
                 if (
                     changedNames.length ||

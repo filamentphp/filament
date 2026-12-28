@@ -1,3 +1,4 @@
+use std::any::Any;
 use std::collections::HashMap;
 use std::fmt;
 use std::sync::Arc;
@@ -12,7 +13,8 @@ use serde_json::{Value, json};
 use super::{Component, CustomComponent, Inner};
 use crate::Context;
 use crate::collaboration::audience::{
-    Audience, PAGE_TARGET, PageSlug, Policy, Target, display_name, identify, record_target,
+    Audience, PageSlug, Policy, Target, display_name, identify, record_target,
+    resource_participants,
 };
 use crate::forms::BoxFuture;
 use crate::panel::MethodRequest;
@@ -81,10 +83,9 @@ impl From<Presence> for Component {
         component
             .validate_using(|component| {
                 if component.get_key().is_none_or(|key| key.trim().is_empty())
-                    || component
-                        .presence
-                        .as_ref()
-                        .is_none_or(|settings| settings.check.is_none())
+                    || component.presence.as_ref().is_none_or(|settings| {
+                        settings.record.is_none() && settings.check.is_none()
+                    })
                 {
                     return Err(vec![
                         "presence requires a key and an authorize_using() callback".to_owned(),
@@ -104,18 +105,22 @@ pub(crate) struct Settings {
 }
 
 impl Settings {
+    async fn viewer<'a>(&'a self, context: &'a Context) -> laravel::Result<Option<Viewer<'a>>> {
+        let Some(check) = self.check.as_ref().or_else(|| {
+            self.record
+                .and_then(|_| resource_participants(context, self.name.as_deref()))
+        }) else {
+            return Ok(None);
+        };
+        check.viewer(self, context).await
+    }
+
     pub(crate) async fn subscription(
         &self,
         context: &Context,
         key: &str,
     ) -> laravel::Result<Option<Subscription>> {
-        let Some(viewer) = self
-            .check
-            .as_ref()
-            .or_abort(403)?
-            .viewer(self, context)
-            .await?
-        else {
+        let Some(viewer) = self.viewer(context).await? else {
             return Ok(None);
         };
         Ok(Some(viewer.subscription(key)?))
@@ -131,7 +136,9 @@ impl fmt::Debug for Settings {
     }
 }
 
-trait Participants: Send + Sync {
+pub(crate) trait Participants: Send + Sync {
+    fn policy(&self) -> &dyn Any;
+
     fn viewer<'a>(
         &'a self,
         settings: &'a Settings,
@@ -140,6 +147,10 @@ trait Participants: Send + Sync {
 }
 
 impl<User: Model + Authenticatable<Id = <User as Model>::Key>> Participants for Policy<User> {
+    fn policy(&self) -> &dyn Any {
+        self
+    }
+
     fn viewer<'a>(
         &'a self,
         settings: &'a Settings,
@@ -148,8 +159,8 @@ impl<User: Model + Authenticatable<Id = <User as Model>::Key>> Participants for 
         Box::pin(async move {
             let Some(audience) = Audience::resolve(
                 context,
-                settings.record.unwrap_or(PAGE_TARGET),
-                self,
+                settings.record,
+                settings.check.as_ref().map(|_| self),
                 settings.name.as_deref(),
             )?
             else {
@@ -195,7 +206,7 @@ impl<User: Model + Authenticatable<Id = <User as Model>::Key>> Participants for 
     }
 }
 
-struct Viewer<'a> {
+pub(crate) struct Viewer<'a> {
     page: &'a str,
     surface: &'a [(String, String)],
     identity: String,
@@ -209,6 +220,14 @@ impl Viewer<'_> {
         let channel = format!("private-{}", self.channel);
         let scope = realtime::signature((&channel, self.page, self.surface, key, &self.identity))?;
         Ok(Subscription { channel, scope })
+    }
+}
+
+impl fmt::Debug for dyn Participants {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("Participants")
+            .finish_non_exhaustive()
     }
 }
 
@@ -241,13 +260,7 @@ pub(crate) async fn handle(
         return Err(laravel::abort(404));
     }
     let here = tree.at(context, index);
-    let viewer = settings
-        .check
-        .as_ref()
-        .or_abort(403)?
-        .viewer(&settings, &here)
-        .await?
-        .or_abort(403)?;
+    let viewer = settings.viewer(&here).await?.or_abort(403)?;
     let subscription = viewer.subscription(&tree.definition_key(index).or_abort(404)?)?;
     let arguments = request.arguments.unwrap_or_default();
     if arguments.get("scope").and_then(Value::as_str) != Some(&subscription.scope) {

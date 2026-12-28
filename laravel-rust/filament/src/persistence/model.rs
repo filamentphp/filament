@@ -15,6 +15,8 @@ use serde_json::{Map, Value};
 
 use super::PersistentForm;
 use super::edit::{EditSnapshot, StructureConflict, item, singular_path};
+#[cfg(feature = "agents")]
+use crate::collaboration::audience::record_target;
 use crate::context::PersistenceMode;
 use crate::forms::{
     Association, CallbackFuture, FormState, ItemPermissions, RESOLVE_LIMIT, get_path, join,
@@ -1154,6 +1156,8 @@ impl<M: Model> ModelPersistence<M> {
         PersistentForm {
             subject: Subject::of::<M>(),
             model: TypeId::of::<M>(),
+            #[cfg(feature = "agents")]
+            record_target: record_target::<M>,
             connection: M::META.connection,
             lock: Arc::new(move |context| {
                 let mapping = Arc::clone(&lock);

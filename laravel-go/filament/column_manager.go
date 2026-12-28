@@ -35,12 +35,12 @@ func (r listRead) resolveTable(ctx *Context, defaults *RecordList, request ListO
 	if err != nil || r.arguments == nil {
 		return selection, err
 	}
-	selection.columns, err = r.table.resolveColumns(ctx, selection, r.arguments)
+	selection.columns, err = r.table.resolveColumns(ctx, selection, r.arguments, r.controlsOnly)
 
 	return selection, err
 }
 
-func (t *Table) resolveColumns(ctx *Context, selection *resolvedList, arguments *tableArguments) (*columnManager, error) {
+func (t *Table) resolveColumns(ctx *Context, selection *resolvedList, arguments *tableArguments, controlsOnly bool) (*columnManager, error) {
 	manager := &columnManager{headers: make([]map[string]any, 0, len(t.columns))}
 	columns := map[string]Column{}
 	toggleable := map[string]bool{}
@@ -118,6 +118,9 @@ func (t *Table) resolveColumns(ctx *Context, selection *resolvedList, arguments 
 			_, editable := column.(editableColumn)
 			manager.hasEditable = manager.hasEditable || editable
 			manager.visible = append(manager.visible, column)
+		}
+		// A sort can outlive the visible column, and controls-only reads have no current sort.
+		if visible || controlsOnly {
 			header := map[string]any{"name": name, "label": label, "sortable": selection.sortable[name]}
 			if _, ok := selection.search.individual[name]; ok {
 				header["individuallySearchable"] = true

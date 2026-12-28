@@ -29,6 +29,7 @@ import { sameValue } from '../core/expression'
 import { validationMessages } from '../core/object'
 import { ButtonScopeContext } from './action'
 import { navigationUrl } from './action-effects'
+import { AgentWorkspaceContext, draftField } from './agent-context'
 import { redirectWithNotifications } from './notification-queue'
 import { Button } from './button'
 import {
@@ -66,6 +67,7 @@ import { withAttributes } from './input-attributes'
 import { createLazyGroups, type LazyGroups } from './lazy-content'
 import { Modal, modalFieldSelector } from './modal'
 import { OperationScopeContext } from './operation-scope'
+import { PanelIdContext } from './panel-id'
 import { subscribeToForm } from './realtime'
 import { replaceNodes } from './replace-nodes'
 import { Schema } from './schema'
@@ -576,6 +578,7 @@ export function Form({
     useLayoutEffect(() => {
         latestTranslate.current = t
     }, [t])
+    const panel = useContext(PanelIdContext)
     const methodsUrl = useContext(MethodsUrlContext)
     const embedded = useContext(EmbeddedSchemaContext) !== null
     const submitDirectly = !embedded && direct
@@ -794,6 +797,7 @@ export function Form({
             latestValues.current,
             nextSchema,
             next,
+            panel,
         )
         latestValues.current = reconciled.values
         setValuesState(reconciled.values)
@@ -832,6 +836,7 @@ export function Form({
         const created = new FormUpdates(
             {
                 t: (...args) => latestTranslate.current(...args),
+                panel,
                 values: () => latestValues.current,
                 schema: () => latestSchema.current,
                 localItems,
@@ -995,6 +1000,7 @@ export function Form({
             created.destroy()
         }
     }, [
+        panel,
         send,
         componentKey,
         submissionBlock,
@@ -1132,28 +1138,86 @@ export function Form({
         }
     }, [submitDirectly, schema, values])
 
+    function setFieldValue(name: string, value: FormValue, suggested = false) {
+        if (detached) return
+        setValues(
+            { ...latestValues.current, [name]: value },
+            submitDirectly ? schema : latestSchema.current,
+        )
+        const pending = updates.current
+        if (!pending) return
+
+        const batch = pending.changed(name, suggested)
+        return () => {
+            // The form shows the failure.
+            pending.update(batch).catch(() => {})
+        }
+    }
+
     const fields: FieldState = {
         componentKey,
         submitting: blocked,
         values,
         shownValues: shown,
         errors,
-        setValue: (name, value) => {
-            if (detached) return
-            setValues(
-                { ...latestValues.current, [name]: value },
-                submitDirectly ? schema : latestSchema.current,
-            )
-            const pending = updates.current
-            if (!pending) return
-
-            const batch = pending.changed(name)
-            return () => {
-                // The form shows the failure.
-                pending.update(batch).catch(() => {})
-            }
-        },
+        setValue: setFieldValue,
     }
+
+    const workspace = useContext(AgentWorkspaceContext)
+    const draftSession = useMemo(() => Symbol(), [resetVersion, state])
+    useLayoutEffect(() => {
+        if (
+            !workspace ||
+            activity ||
+            detached ||
+            embedded ||
+            blocked ||
+            reviewing
+        )
+            return
+        workspace.forms.set(componentKey, {
+            session: draftSession,
+            read: (name, editing) => {
+                if (
+                    element.current?.checkVisibility({
+                        visibilityProperty: true,
+                    })
+                )
+                    return draftField(schema, shown, name, editing)?.value
+            },
+            apply: (name, value) => {
+                const current = latestValues.current
+                const schema = latestSchema.current
+                const field = draftField(schema, shown, name, true)
+                if (!field) return false
+                const next = reconcileValues(
+                    schema,
+                    current,
+                    schema,
+                    { ...current, [name]: value },
+                    panel,
+                )
+                // A dependent select may drop values when it switches to single selection.
+                if (next.changed.size) {
+                    const restored = reconcileValues(
+                        schema,
+                        next.values,
+                        schema,
+                        { ...next.values, [name]: current[name] },
+                        panel,
+                    )
+                    if (!sameValue(restored.values, current)) return false
+                }
+                const update = setFieldValue(name, value, true)
+                if (field.live && update)
+                    setTimeout(update, field.live.debounce ?? 0)
+                return true
+            },
+        })
+        return () => {
+            workspace.forms.delete(componentKey)
+        }
+    })
 
     if (submitDirectly) {
         if (!methodsUrl)

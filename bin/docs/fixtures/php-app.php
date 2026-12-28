@@ -28,7 +28,10 @@ namespace App\Models {
 
     class Organization extends Model {}
 
-    /** @property string $name */
+    /**
+     * @property string $name
+     * @property-read \Illuminate\Database\Eloquent\Collection<int, User> $members
+     */
     class Project extends Model {}
 
     /** @property int $refunded_amount */
@@ -53,6 +56,32 @@ namespace App\Filament\Resources\Orders {
     use Filament\Resources\Resource;
 
     class OrderResource extends Resource {}
+}
+
+namespace App\Ai\Agents {
+    use Laravel\Ai\Concerns\RemembersConversations;
+    use Laravel\Ai\Contracts\Agent;
+    use Laravel\Ai\Contracts\Conversational;
+    use Laravel\Ai\Promptable;
+
+    class ProjectAssistant implements Agent, Conversational
+    {
+        use Promptable;
+        use RemembersConversations;
+
+        public function instructions(): string
+        {
+            return 'Answer questions about projects.';
+        }
+    }
+
+    class EditingAssistant extends ProjectAssistant {}
+}
+
+namespace App\Ai\Tools {
+    use Laravel\Ai\Contracts\Tool;
+
+    interface ProjectSummary extends Tool {}
 }
 
 namespace App\Actions {

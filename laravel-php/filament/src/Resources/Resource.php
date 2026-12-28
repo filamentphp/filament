@@ -4,9 +4,11 @@ namespace Filament\Resources;
 
 use Closure;
 use Filament\Actions\Concerns\HasActions;
+use Filament\Agents\Concerns\HasAgent;
 use Filament\Auth\ModelAuthorization;
 use Filament\Context;
 use Filament\Contracts\HasAttribute;
+use Filament\Pages\Concerns\HasErrorNotifications;
 use Filament\Panel;
 use Filament\Schema;
 use Filament\Subject\DisplaySubject;
@@ -41,6 +43,8 @@ class Resource
     use Concerns\HasPages;
     use Concerns\ReadsModels;
     use HasActions;
+    use HasAgent;
+    use HasErrorNotifications;
 
     /** @var class-string<Model> | null */
     protected ?string $model = null;
@@ -66,6 +70,9 @@ class Resource
     protected ?Closure $authorizeRecordUsing = null;
 
     protected ?Closure $authorizeEditUsing = null;
+
+    /** @var array<string, Closure> */
+    protected array $participantAuthorization = [];
 
     protected ?Closure $authorizeDeleteUsing = null;
 
@@ -183,6 +190,29 @@ class Resource
         $this->authorizeRecordUsing = $callback;
 
         return $this;
+    }
+
+    public function authorizeParticipantUsing(?Closure $callback, ?string $name = null): static
+    {
+        $key = json_encode($name, JSON_THROW_ON_ERROR);
+
+        if ($callback === null) {
+            unset($this->participantAuthorization[$key]);
+        } else {
+            $this->participantAuthorization[$key] = $callback;
+        }
+
+        return $this;
+    }
+
+    /**
+     * @return array<string, Closure>
+     *
+     * @internal
+     */
+    public function getParticipantAuthorizationCallbacks(): array
+    {
+        return $this->participantAuthorization;
     }
 
     public function authorizeDeleteUsing(Closure $callback): static

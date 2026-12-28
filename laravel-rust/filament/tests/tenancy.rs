@@ -23,7 +23,7 @@ use filament::realtime;
 use filament::resources::filters::{Filter, QueryBuilder, SelectFilter};
 use filament::resources::pages::{CreateRecord, ListRecords, ListTab};
 use filament::resources::{Attribute, Record, RecordList, Resource};
-use filament::schemas::{Method, Section, Text, Timeline};
+use filament::schemas::{Method, Modal, Section, Text, Timeline};
 use filament::tables::{CheckboxColumn, PaginationMode, Table, TextColumn};
 use filament::testing::{acting_as, page};
 use filament::{Context, HasTenants, History, Page, Panel, Realtime, Schema, Subject, Upload};
@@ -1835,6 +1835,160 @@ async fn resource_page_tabs_scope_records_row_links_and_deferred_counts() -> lar
         .assert_json_path("result", "/project");
     open("12").await.assert_not_found();
     open("13").await.assert_not_found();
+    Ok(())
+}
+
+fn resource_defaults_app() -> Application {
+    let manual = |key: &str| {
+        Form::new(key)
+            .subject(
+                Subject::of::<Value>().resolve_using(|_| async { Ok(json!({"notes":"Original"})) }),
+            )
+            .subject_key("project.11")
+            .fill_using(
+                |context| async move { Ok((*context.subject::<Value>()?.unwrap()).clone()) },
+            )
+            .submit_using(|_, _: Value| async { Ok(()) })
+            .schema([TextInput::new("notes")])
+    };
+    let forms = Schema::new((
+        Form::new("project")
+            .subject(
+                Subject::of::<Project>()
+                    .resolve_using(|_| async { Project::find_or_fail(11).await }),
+            )
+            .persistence(
+                ModelPersistence::<Project>::new().authorize_using(|_, _| async { Ok(()) }),
+            )
+            .schema([TextInput::new(Project::sponsor_id)]),
+        manual("notes"),
+        manual("explicit").protect_against_conflicts(true),
+        manual("optOut").protect_against_conflicts(false),
+        manual("direct").submit_directly(true),
+        manual("incomplete").without_subject_key(),
+        Form::new("search"),
+        Form::new("create")
+            .subject(Subject::of::<Project>())
+            .persistence(
+                ModelPersistence::<Project>::new().authorize_using(|_, _| async { Ok(()) }),
+            )
+            .schema([TextInput::new(Project::sponsor_id)]),
+        Action::new("open").modal(Modal::new().schema([manual("modal")])),
+    ));
+    let projects = Resource::<_, User>::new(Project::query)
+        .error_notifications(true)
+        .hidden_error_notification(403)
+        .register_error_notification_for(404, "Project missing", "")
+        .pages([
+            (
+                "edit",
+                Page::route("/{record}/edit")
+                    .content(forms.clone())
+                    .header_actions([Action::new("refresh").refresh_form("notes")]),
+            ),
+            (
+                "quiet",
+                Page::route("/{record}/quiet")
+                    .error_notifications(false)
+                    .content(forms.clone()),
+            ),
+        ])
+        .protect_against_conflicts(true);
+    let catalogue = Resource::<_, User>::new(Project::query)
+        .slug("catalogue")
+        .error_notifications(false)
+        .hidden_error_notification(403)
+        .register_error_notification_for(404, "Record missing", "")
+        .pages([(
+            "edit",
+            Page::route("/{record}/edit")
+                .error_notifications(true)
+                .disabled_error_notification(403)
+                .register_error_notification_for(404, "Entry missing", "")
+                .content(forms),
+        )]);
+    common::configure([Panel::new("staff")
+        .error_notifications(false)
+        .disabled_error_notification(503)
+        .resources([projects, catalogue])])
+    .with_env("APP_DEBUG", "false")
+    .with_migrations(migrations())
+    .create()
+}
+
+#[laravel::test]
+async fn resource_defaults_preserve_shared_forms_and_explicit_overrides() -> laravel::Result<()> {
+    let cases: Value =
+        serde_json::from_str(include_str!("../../../conformance/resource-pages.json"))?;
+    let app = resource_defaults_app();
+    app.scope(seed_projects).await?;
+    for case in cases["defaults"].as_array().unwrap() {
+        let path = case["path"].as_str().unwrap();
+        let props = app
+            .get(path)
+            .acting_as(&member())
+            .await
+            .assert_ok()
+            .assert_inertia();
+        if let Some(notifications) = case["notifications"].as_object() {
+            for (status, expected) in notifications {
+                props.equals(
+                    &format!("page.errorNotifications.{status}"),
+                    expected.clone(),
+                );
+            }
+        } else {
+            props.missing("page.errorNotifications");
+        }
+        let schema = props.prop("page.schema").unwrap();
+        let protected: Value = schema
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|node| node["props"].get("editBaseline").is_some())
+            .map(|node| node["key"].clone())
+            .collect();
+        assert_eq!(protected, case["protected"]);
+        let modal = app
+            .post(path)
+            .acting_as(&member())
+            .json(common::call(
+                "open",
+                "prepareSurface",
+                json!({"surface":"modal"}),
+                json!({}),
+            ))
+            .await
+            .assert_ok()
+            .json();
+        assert_eq!(
+            case["protectedModal"],
+            modal["result"]["schema"][0]["props"]
+                .get("editBaseline")
+                .is_some()
+        );
+        let mut request = common::call(
+            "notes",
+            "filament:refreshForm",
+            json!({}),
+            json!({"notes":"Draft"}),
+        );
+        if let Some(baseline) = schema[1]["props"].get("editBaseline") {
+            request["editBaseline"] = baseline.clone();
+            app.post(path)
+                .acting_as(&member())
+                .json(request)
+                .await
+                .assert_ok()
+                .assert_json_path("state.notes", "Draft");
+        } else {
+            app.post(path)
+                .acting_as(&member())
+                .json(request)
+                .await
+                .assert_not_found();
+        }
+    }
     Ok(())
 }
 

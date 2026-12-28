@@ -8,6 +8,16 @@ The [localization cases](localization.json) request the same panel in Arabic and
 
 The [presence cases](presence.json) use two signed-in sessions on one page. Ada (1) and Ben (2) each keep one tab open. Every request returns only other participants and their visible focused fields. Native HTTP tests resolve each participant's own subscription before replaying the steps.
 
+The [agent cases](agents.json) use each host's Laravel AI SDK fake for the `answer` to each `question`. Each new prompt is exactly the question. Fake `readContext` calls for the items in `reads` and check their returned values and answer coverage. Resolve scope, source and choice keys from the page.
+
+Start with project 1 (Atlas), then open the same conversation on project 2 (Orion). Keep the original agent and select only Atlas's name for `resume`. Retry that send at `replay.revision`, then explicitly select both names for `compare` and neither for `detach`. Revoke access to Orion after detaching it: check `list` against `revoked.items` and both `open` and `send` against `revoked.status`. Rejected requests must not prompt the agent.
+
+For `read`, offer a read-only tool backed by the project's shared action. Start on Atlas without selecting any tools. From Orion, reject Orion's tool, then fake a call to the selected Atlas tool. Check that the action returned `read.result` exactly once even after reopening the conversation. Removing the tool must remove access to that history.
+
+On project 1's `edit` form, check that `source.defaults` contains only the choice keys for `draft.defaults`, even if the application also preselects the password. Send both draft values with no choices, then try selecting `secret` with the `shared` question (`invalidStatus`), then select only `name`. Only the last turn offers `readContext` for `draft.shared.item`. For `suggestion`, fake the SDK tool call with `arguments` before returning the answer. Check the suggested change from `draft.name` to `arguments.value` without saving the project.
+
+For `edit`, allow edits to `name` and start with a null value. Only the fresh response includes its choice key in `edits`. Reopening the conversation keeps the suggestion without repeating the edit. If both tools target `name` in one turn, only the proposal remains for review.
+
 The [record attributes](attributes.json) describe an order independently of any resource. Each host lists the fields in declaration order and checks their settings, accumulated rule count, inferred nullability and enum choices.
 
 The [attribute component cases](attribute-components.json) build fields, table columns, an infolist entry and filters from an invoice's total, status, notes and country. Each host checks the case each component keeps, its label, whether columns sort and which options filters permit. Fields are submitted over HTTP: an override replaces the label, component rules add to the attribute's rules, and a rule group applies only when its condition holds.
@@ -29,6 +39,8 @@ The [schema read cases](schema-reads.json) vary the organization name and task c
 The [resource page cases](resource-pages.json) use the [tenancy fixtures](tenancy.json). On the staff panel, blocked callers can still see the catalogue but cannot open project pages or call their components. On the app panel, the same list page shows each tenant's own projects and a shared catalogue. Use the application test helpers to check the initial table's record count and order, then send `getRecords` to the methods URL returned by the page.
 
 The `tabs` cases use the `filtered` page. Its default `recent` tab selects the `latest` list (`id > 12`), `all` uses the default list and `first-two` adds `id = 11 OR id = 12`. Check `getTabBadges` separately from the records: `recent` can show zero, while `first-two` has no badge. Switch tabs with `getRecords` sorted by `sponsor_id`.
+
+The `defaults` cases share forms across projects and the catalogue. Projects enable error notifications and conflict protection, the quiet page turns notifications off, and the catalogue's edit page turns them back on with its own status overrides. Check which forms receive an `editBaseline` and refresh `notes` with an unsaved draft. Only protected editors can refresh.
 
 The [standalone query table cases](query-table.json) use the same projects with no registered resource. The query selects organization 7. The table displays name and status, sorts by name by default and offers page sizes 2 and 5. The status filter matches exactly, `activeOnly` restricts the base query and `cost` accepts inclusive integer budget bounds. The `queryBuilder` filter offers text constraints on name and status, with blank and filled checks on name only. It allows three rules and two levels of groups, including the root. Each case configures the table's `mode` (counted by default), calls `getRecords` and checks the page of keys, pagination fields and any expected indicators or the error status and optional `errorField`.
 
