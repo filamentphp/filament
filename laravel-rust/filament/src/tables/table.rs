@@ -952,6 +952,32 @@ impl<A> Table<A> {
         }
     }
 
+    fn record_action_schema(self: &Arc<Self>) -> Option<Arc<RecordActionSchema>>
+    where
+        A: Send + Sync + 'static,
+    {
+        if self.record_actions.is_empty() {
+            return None;
+        }
+        let source = Arc::clone(self);
+        Some(Arc::new(RecordActionSchema {
+            schema: self.record_actions.schema.clone(),
+            subject: Prop::from(move |context: Context| {
+                let table = Arc::clone(&source);
+                async move {
+                    let request = context.record_action.as_ref().expect("row action request");
+                    let arguments: Arguments = serde_json::from_value(request.selection.clone())
+                        .map_err(|_| invalid_selection_input("arguments"))?;
+                    arguments.direction().map_err(selection_error)?;
+                    table
+                        .resolve_record(&context, arguments)
+                        .await
+                        .map_err(selection_error)
+                }
+            }),
+        }))
+    }
+
     async fn read(&self, context: &Context, mut arguments: Arguments) -> laravel::Result<Value>
     where
         A: Send + Sync + 'static,
@@ -1382,26 +1408,7 @@ impl<A: Send + Sync + 'static> From<Table<A>> for Component {
                 .methods
                 .insert("updateTableColumnState".to_owned(), edit);
         }
-        if !table.record_actions.is_empty() {
-            let source = Arc::clone(&table);
-            component.record_actions = Some(Arc::new(RecordActionSchema {
-                schema: table.record_actions.schema.clone(),
-                subject: Prop::from(move |context: Context| {
-                    let table = Arc::clone(&source);
-                    async move {
-                        let request = context.record_action.as_ref().expect("row action request");
-                        let arguments: Arguments =
-                            serde_json::from_value(request.selection.clone())
-                                .map_err(|_| invalid_selection_input("arguments"))?;
-                        arguments.direction().map_err(selection_error)?;
-                        table
-                            .resolve_record(&context, arguments)
-                            .await
-                            .map_err(selection_error)
-                    }
-                }),
-            }));
-        }
+        component.record_actions = table.record_action_schema();
         component = if let Some(content) = table.fixed_empty_state() {
             component.slot("emptyState", [content])
         } else {

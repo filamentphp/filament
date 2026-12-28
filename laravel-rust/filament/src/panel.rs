@@ -1497,35 +1497,11 @@ async fn dispatch(
         .content()
         .filter(|body| body.len() > MAX_METHOD_BODY)
     {
-        let mut size = content.len();
-        if form.is_none() && default_form.is_none() && is_json(request) {
-            let mut target = &input;
-            loop {
-                if let Some(Value::String(baseline)) = target.get("editBaseline") {
-                    size = size.saturating_sub(baseline.len());
-                    if let Some(Value::Object(choices)) = target.get("resolutions") {
-                        for choice in choices.values() {
-                            if let Some(token) = choice["token"].as_str() {
-                                size = size.saturating_sub(token.len());
-                            }
-                        }
-                    }
-                }
-                if !matches!(
-                    target.get("method").and_then(Value::as_str),
-                    Some("surface" | "readSurface" | "applySurface")
-                ) {
-                    break;
-                }
-                let Some(nested) = target
-                    .get("arguments")
-                    .and_then(|arguments| arguments["request"].as_object())
-                else {
-                    break;
-                };
-                target = nested;
-            }
-        }
+        let size = if form.is_none() && default_form.is_none() && is_json(request) {
+            size_without_edit_tokens(content.len(), &input)
+        } else {
+            content.len()
+        };
         if size > MAX_METHOD_BODY {
             return Err(laravel::abort_with(
                 413,
@@ -1583,6 +1559,34 @@ async fn dispatch(
         response["notifications"] = Value::Array(messages);
     }
     Ok(Some(Json(response).into_response()))
+}
+
+fn size_without_edit_tokens(mut size: usize, mut target: &Map<String, Value>) -> usize {
+    loop {
+        if let Some(Value::String(baseline)) = target.get("editBaseline") {
+            size = size.saturating_sub(baseline.len());
+            if let Some(Value::Object(choices)) = target.get("resolutions") {
+                for choice in choices.values() {
+                    if let Some(token) = choice["token"].as_str() {
+                        size = size.saturating_sub(token.len());
+                    }
+                }
+            }
+        }
+        if !matches!(
+            target.get("method").and_then(Value::as_str),
+            Some("surface" | "readSurface" | "applySurface")
+        ) {
+            return size;
+        }
+        let Some(nested) = target
+            .get("arguments")
+            .and_then(|arguments| arguments["request"].as_object())
+        else {
+            return size;
+        };
+        target = nested;
+    }
 }
 
 /// Laravel's default validation redirect would flash sensitive fields as old input.

@@ -2447,6 +2447,17 @@ impl<'a> Children<'a> {
         children
     }
 
+    fn location(&self, parent: Option<&Entry>, position: usize) -> String {
+        match parent {
+            // A collection's slot at position zero and its item keyed `0` are distinct.
+            Some(parent) if parent.field().is_some() => {
+                format!("{}/@{}", parent.location, position + self.offset)
+            }
+            Some(parent) => format!("{}/{position}", parent.location),
+            None => position.to_string(),
+        }
+    }
+
     fn bind_lazy_schema(
         &self,
         entries: &mut [Entry],
@@ -2875,18 +2886,7 @@ fn walk<'f>(
             .chain(children.body.components.iter())
             .enumerate()
         {
-            let location = match parent {
-                // A collection's slot at position zero and its item keyed `0` are distinct.
-                Some(parent) if entries[parent].field().is_some() => {
-                    format!(
-                        "{}/@{}",
-                        entries[parent].location,
-                        position + children.offset
-                    )
-                }
-                Some(parent) => format!("{}/{position}", entries[parent].location),
-                None => position.to_string(),
-            };
+            let location = children.location(parent.map(|index| &entries[index]), position);
 
             let inherited_form = mode.inherited_form(component);
             let component = inherited_form.as_ref().unwrap_or(component);

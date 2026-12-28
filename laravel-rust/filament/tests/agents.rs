@@ -75,6 +75,10 @@ impl Advisor {
             .clone()
     }
 
+    fn assert_no_tools(&self, question: &str) {
+        assert_eq!(self.step(question).tools, Vec::<ai::ToolDefinition>::new());
+    }
+
     fn assert_reads(&self, question: &str, expected: &Value) {
         let step = self.step(question);
         let mut reads = json!({});
@@ -562,13 +566,21 @@ async fn resuming_keeps_the_origin_and_rechecks_even_detached_sources() -> larav
             .advisor
             .assert_reads(question, &cases[name]["reads"]);
     }
-    assert!(
-        fixture
-            .advisor
-            .step(cases["detach"]["question"].as_str().unwrap())
-            .tools
-            .is_empty()
-    );
+    fixture
+        .advisor
+        .assert_no_tools(cases["detach"]["question"].as_str().unwrap());
+    assert_resumed_history(&fixture, &home, id).await?;
+    fake.assert_prompted_times::<Advisor>(4);
+    fake.assert_not_prompted::<General>();
+    Ok(())
+}
+
+async fn assert_resumed_history(
+    fixture: &Fixture,
+    home: &Visit<'_>,
+    id: &Value,
+) -> laravel::Result<()> {
+    let cases = &fixture.cases;
     let list = home.call("list", json!({})).await.assert_ok().json()["result"].clone();
     assert_eq!(list["hasMore"], false);
     let [item] = list["items"].as_array().unwrap().as_slice() else {
@@ -603,8 +615,6 @@ async fn resuming_keeps_the_origin_and_rechecks_even_detached_sources() -> larav
     )
     .await
     .assert_not_found();
-    fake.assert_prompted_times::<Advisor>(4);
-    fake.assert_not_prompted::<General>();
     Ok(())
 }
 
@@ -863,15 +873,7 @@ async fn only_chosen_tools_can_read_the_original_project_and_revocation_hides_hi
                         return Ok(Tools::new().with(read_tool("projectNotes")));
                     }
                     Ok(Tools::new()
-                        .with(Tool::dynamic(
-                            "projectSummary",
-                            "Read the current project name.",
-                            json!({"type":"object","properties":{},"additionalProperties":false}),
-                            move |_, _| {
-                                reads.lock().unwrap().push(project.name.clone());
-                                ready(Ok(ToolOutput::text(project.name.clone())))
-                            },
-                        ))
+                        .with(project_summary(project.name.clone(), reads))
                         .with(read_tool("projectNotes")))
                 }
             }),
@@ -948,6 +950,18 @@ async fn only_chosen_tools_can_read_the_original_project_and_revocation_hides_hi
     fake.assert_prompted_times::<Advisor>(3);
     assert_eq!(*reads.lock().unwrap(), [read["result"].as_str().unwrap()]);
     Ok(())
+}
+
+fn project_summary(name: String, reads: Arc<Mutex<Vec<String>>>) -> Tool<Advisor> {
+    Tool::dynamic(
+        "projectSummary",
+        "Read the current project name.",
+        json!({"type":"object","properties":{},"additionalProperties":false}),
+        move |_, _| {
+            reads.lock().unwrap().push(name.clone());
+            ready(Ok(ToolOutput::text(name.clone())))
+        },
+    )
 }
 
 fn read_tool(name: &str) -> Tool<Advisor> {
@@ -1547,7 +1561,7 @@ async fn shared_answers_and_additional_pages_never_offer_draft_edits() -> larave
     .assert_status(422);
     let response = page.start(json!({"question":"Hello"})).await;
     let id = &response.assert_ok().json()["result"]["id"];
-    assert!(fixture.advisor.step("Hello").tools.is_empty());
+    fixture.advisor.assert_no_tools("Hello");
     let other_name = other.choice("draft")["key"].as_str().unwrap();
     other
         .start(json!({
@@ -1975,7 +1989,7 @@ async fn shared_answers_have_separate_history_and_recheck_every_participant_befo
     .assert_status(422);
     let input = json!({"question":"Share", "audience":audience});
     let id = page.start(input.clone()).await.assert_ok().json()["result"]["id"].clone();
-    assert!(fixture.advisor.step("Share").tools.is_empty());
+    fixture.advisor.assert_no_tools("Share");
     let bob = fixture.visit(&fixture.bob, "north/home").await;
     bob.call("list", json!({}))
         .await
