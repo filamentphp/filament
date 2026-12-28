@@ -12,6 +12,7 @@ use std::task::Poll;
 use filament::actions::{
     Action, ActionFailed, ActionReceipt, ActionReceipts, Approval, ApprovalContext, ApprovalRounds,
     Approvals, BulkAction, CreateAction, DeleteAction, EditAction, ResultContext, StaleRecord,
+    ViewAction,
 };
 use filament::forms::{FileUpload, Form, Repeater, Select, TextInput};
 use filament::history::Tracking;
@@ -1954,6 +1955,51 @@ async fn resource_page_tabs_count_only_requested_scopes_before_table_filters() -
             .await
             .assert_not_found();
     }
+    Ok(())
+}
+
+#[laravel::test]
+async fn view_actions_recheck_the_route_record_in_the_current_tenant() -> laravel::Result<()> {
+    let resource = |slug, scoped| -> laravel::Result<_> {
+        let projects = Resource::<_, User>::new(Project::query)
+            .slug(slug)
+            .scope_to_tenant(scoped)
+            .form([TextInput::new(Project::id)])
+            .actions([&ViewAction::new()]);
+        let page = Page::route("/{record}").header_actions([projects.action("view")?]);
+        Ok(projects.pages([("details", page)]))
+    };
+    let app = app([panel()
+        .resources([resource("projects", true)?, resource("catalogue", false)?])
+        .pages([])]);
+    app.scope(seed_projects).await?;
+    let open = |url: &str| {
+        app.post(url).acting_as(&member()).json(common::call(
+            "headerActions.view",
+            "prepareSurface",
+            json!({"surface":"modal", "mount":{"record":13}}),
+            json!({}),
+        ))
+    };
+    let north = methods_url(&app, "/app/north/projects/11").await;
+    let south = methods_url(&app, "/app/south/projects/12").await;
+    let shared = methods_url(&app, "/app/north/catalogue/12").await;
+    for (url, id) in [(&north, "11"), (&south, "12"), (&shared, "12")] {
+        open(url)
+            .await
+            .assert_ok()
+            .assert_json_path("result.schema.0.props.state.id", json!(id));
+    }
+    app.scope(async || {
+        let mut project = Project::find_or_fail(11).await?;
+        update!(project {
+            organization_id: 2_u64
+        })
+        .await?;
+        Ok::<_, laravel::Error>(())
+    })
+    .await?;
+    open(&north).await.assert_not_found();
     Ok(())
 }
 

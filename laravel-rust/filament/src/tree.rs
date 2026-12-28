@@ -201,19 +201,50 @@ impl Entry {
         };
         self.subject = match setting {
             Some(subject) => {
+                // Only a direct, permitted relationship may resolve its native subject.
+                // Without a parent the normal resolver binds the child type but loads no row.
+                #[cfg(feature = "database")]
+                let mut projection = None;
+                #[cfg(feature = "database")]
+                let inherited = if let Inner::Node(node) = &*component.0
+                    && let Some(relationship) = &node.relationship
+                {
+                    let parent = context.with_subject(inherited.clone());
+                    let allowed = match parent.view_display() {
+                        Some(display) => {
+                            projection = display
+                                .0
+                                .related_projection(&parent, relationship.name)
+                                .await?;
+                            projection.is_some()
+                        }
+                        None => context.view_display().is_none(),
+                    };
+                    if allowed { inherited } else { None }
+                } else {
+                    inherited
+                };
                 let context = context
                     .at(&self.container)
                     .with_state(values.snapshot())
                     .with_subject(inherited)
                     .with_entry_scope(&self.defaults);
                 self.defaults.subject_path = None;
-                subject
+                let bound = subject
                     .context(
                         &context,
                         &format!("{}/{}/{own_key}", self.keys.join("."), self.location),
                     )
-                    .await?
-                    .subject
+                    .await?;
+                #[cfg(feature = "database")]
+                if let Some(project) = projection
+                    && let Some(record) = bound.subject_instance()
+                {
+                    let values = project(record.as_ref())?;
+                    self.subject = Some(context.view_item(record, Arc::new(values)));
+                    return Ok(());
+                }
+                bound.subject
             }
             None => inherited,
         };
@@ -2684,6 +2715,10 @@ async fn browser_paths(
                 .and_then(|parent| entries[parent].field())
                 .and_then(Field::item_identity)
         {
+            #[cfg(feature = "database")]
+            if context.view_display().is_some() {
+                continue;
+            }
             selectors.insert(
                 format!("{path}.{identity}"),
                 ItemSelector {
@@ -2917,6 +2952,15 @@ fn check_component(
     mode: Mode<'_>,
 ) -> laravel::Result<()> {
     let display_only = children.defaults.display_only;
+    #[cfg(feature = "database")]
+    if let Inner::Form(_) = &*component.0
+        && let Mode::Live { context, .. } = mode
+        && context.view_display().is_some()
+    {
+        return Err(laravel::Error::msg(
+            "a view action schema cannot contain a form",
+        ));
+    }
     if let Some(placement) = parent.and_then(|parent| entries[parent].field_restriction) {
         if let Inner::Field(field) = &*component.0 {
             return Err(laravel::Error::msg(format!(
@@ -3367,6 +3411,48 @@ async fn walk_field(
     walk_items(entries, index, field, schema, &keys, &state, mode).await
 }
 
+#[cfg(feature = "database")]
+async fn item_subject(
+    entries: &[Entry],
+    index: usize,
+    field: &dyn Field,
+    mode: Mode<'_>,
+    keys: &[String],
+    item_state: &[String],
+    position: usize,
+) -> laravel::Result<Option<Arc<Scope>>> {
+    let entry = &entries[index];
+    let (Some(relationship), Mode::Live { context, state, .. }) =
+        (&field.base().relationship, mode)
+    else {
+        return Ok(entry.subject.clone());
+    };
+    let (item, path) = item_state.split_last().expect("repeater item");
+    if let Some(display) = context.view_display() {
+        return Ok(display
+            .0
+            .view_item(&path.join("."), position)
+            .map(|(record, values)| context.view_item(record, values)));
+    }
+    let owner = if context.persistence == PersistenceMode::None {
+        entry.subject.clone()
+    } else {
+        entry.owner(entries, context)
+    };
+    Ok(relationship
+        .subject
+        .context(
+            &context
+                .at(item_state)
+                .with_state(state.snapshot())
+                .with_entry_scope(&entry.defaults)
+                .with_subject(owner),
+            &format!("relationship/{}/{}/{item}", keys.join("."), entry.location),
+        )
+        .await?
+        .subject)
+}
+
 async fn walk_items(
     entries: &mut Vec<Entry>,
     index: usize,
@@ -3405,31 +3491,11 @@ async fn walk_items(
     for (position, item) in items.into_iter().enumerate() {
         let item_keys = with(keys, &item);
         let item_state = with(path, &item);
+        #[cfg(not(feature = "database"))]
         let subject = entries[index].subject.clone();
         #[cfg(feature = "database")]
-        let subject = if let (Some(relationship), Mode::Live { context, state, .. }) =
-            (&field.base().relationship, mode)
-        {
-            let owner = if context.persistence == PersistenceMode::None {
-                subject
-            } else {
-                entries[index].owner(entries, context)
-            };
-            relationship
-                .subject
-                .context(
-                    &context
-                        .at(&item_state)
-                        .with_state(state.snapshot())
-                        .with_entry_scope(&entries[index].defaults)
-                        .with_subject(owner),
-                    &format!("relationship/{}/{location}/{item}", keys.join(".")),
-                )
-                .await?
-                .subject
-        } else {
-            subject
-        };
+        let subject =
+            item_subject(entries, index, field, mode, keys, &item_state, position).await?;
         let schema = match (schema.value(), mode) {
             (Some(schema), _) => schema.clone(),
             (None, Mode::Static) => continue,

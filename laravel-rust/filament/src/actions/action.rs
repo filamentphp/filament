@@ -35,6 +35,8 @@ use super::receipts::BoundReceipts;
 use super::resource_action::Prebuilt;
 #[cfg(feature = "database")]
 use super::save_record::ActionForm;
+#[cfg(feature = "database")]
+use super::view_action::ViewForm;
 use super::{ActionHandle, Actions, Handler, RegisteredAction};
 #[cfg(feature = "database")]
 use crate::context::{ActionState, ActionStop, UNCOMMITTED};
@@ -375,7 +377,7 @@ where
 }
 
 #[derive(Clone, Debug)]
-enum Fill {
+pub(super) enum Fill {
     Browser(BTreeMap<String, Operand>),
     Server(Box<Form>),
 }
@@ -404,6 +406,28 @@ async fn render_feedback(
 
 #[cfg(feature = "database")]
 impl Fill {
+    pub(super) async fn view_data(&self, context: &Context) -> laravel::Result<Map<String, Value>> {
+        match self {
+            Self::Server(loader) => {
+                let load = loader.fill_using.as_ref().expect("action form loader");
+                let Value::Object(data) = load(context.clone()).await? else {
+                    return Err(laravel::Error::msg(
+                        "a view action fill callback must return an object",
+                    ));
+                };
+                Ok(data)
+            }
+            Self::Browser(bindings) => {
+                let owner = context.mount_owner();
+                let mut values = Map::new();
+                for (path, operand) in bindings {
+                    crate::forms::set_path(&mut values, path, operand.0.evaluate(&owner));
+                }
+                Ok(values)
+            }
+        }
+    }
+
     fn apply_to_form(fill: Option<Self>, form: &mut Form, modal: Option<&mut Modal>) {
         let persistence = form.persistence.as_mut().expect("action mapping");
         let fill = match fill {
@@ -487,6 +511,7 @@ pub(crate) enum HandlerKind {
 pub(crate) enum ResourceAbility {
     Create,
     Edit,
+    View,
     Delete,
 }
 
@@ -805,6 +830,10 @@ impl Action {
 
     fn replace_operation(&mut self, operation: Option<Operation>) {
         #[cfg(feature = "database")]
+        if self
+            .prebuilt
+            .as_ref()
+            .is_none_or(|defaults| defaults.view.is_none())
         {
             self.api = None;
             self.approval = None;
@@ -994,6 +1023,17 @@ impl Action {
     pub(super) fn with_handler_kind(mut self, kind: HandlerKind) -> Self {
         self.handler_kind = Some(kind);
         self
+    }
+
+    #[cfg(feature = "database")]
+    pub(super) fn is_edit(&self) -> bool {
+        matches!(
+            self.handler_kind,
+            Some(
+                HandlerKind::BuiltIn(_, ResourceAbility::Edit)
+                    | HandlerKind::Using(ResourceAbility::Edit)
+            )
+        )
     }
 
     pub(super) fn bind(
@@ -1538,6 +1578,14 @@ impl Action {
         let has_form = self.schema.is_some();
         #[cfg(feature = "database")]
         let has_form = has_form || self.submit_form.is_some();
+        #[cfg(feature = "database")]
+        if self
+            .prebuilt
+            .as_ref()
+            .is_some_and(|defaults| defaults.view.is_some())
+        {
+            return Ok(());
+        }
         if self.fill.is_some() && (!has_form || self.operation.is_none()) {
             return Err("filling an action form requires a schema and a writing action");
         }
@@ -1806,8 +1854,48 @@ impl Action {
         Ok(())
     }
 
+    #[cfg(feature = "database")]
+    fn configure_view(&mut self, mut view: ViewForm) -> Result<(), &'static str> {
+        if self.operation.is_some()
+            || self
+                .requires_confirmation
+                .as_ref()
+                .is_some_and(|required| required.value() != Some(&false))
+            || self.component.action_node().refresh_form.is_some()
+        {
+            return Err("a view action only displays a record");
+        }
+        let edit = view.edit.take().map(|edit| {
+            if matches!(edit.cancel_parent_actions, ParentActions::All(false)) {
+                edit.cancel_parent_actions(self.name()).into()
+            } else {
+                (*edit).into()
+            }
+        });
+        let modal = self.component.surfaces.modal();
+        if modal.surface.has_body()
+            || modal.surface.apply.is_some()
+            || !modal.surface.fill.is_empty()
+        {
+            return Err("configure the read-only schema on the view action, not the modal");
+        }
+        modal.surface.lazy = Some(true);
+        modal.surface.discard = false;
+        modal.with_default_extra_footer_action(edit);
+        modal.surface.schema = view.body(self.schema.take(), self.fill.take())?;
+        Ok(())
+    }
+
     fn configure_operation(&mut self) -> Result<(), &'static str> {
         self.reject_browser_modal()?;
+        #[cfg(feature = "database")]
+        if let Some(view) = self
+            .prebuilt
+            .as_mut()
+            .and_then(|defaults| defaults.view.take())
+        {
+            return self.configure_view(view);
+        }
         #[cfg(feature = "database")]
         if let Some(bound) = self.submit_form.take() {
             let (form, another) = *bound;

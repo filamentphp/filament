@@ -27,6 +27,8 @@ mod resource_action;
 mod reviewer;
 #[cfg(feature = "database")]
 mod save_record;
+#[cfg(feature = "database")]
+mod view_action;
 
 #[cfg(feature = "database")]
 pub use crate::persistence::model::{SaveData as CreateData, SaveData as EditData};
@@ -71,6 +73,8 @@ pub use receipts::{ActionReceipt, ActionReceiptIdentity, ActionReceipts, ResultC
 pub(crate) use save_record::ActionForm;
 #[cfg(feature = "database")]
 pub use save_record::PreservedData;
+#[cfg(feature = "database")]
+pub use view_action::ViewAction;
 
 /// Adds the methods that choose how an action or an action group is drawn.
 macro_rules! trigger_methods {

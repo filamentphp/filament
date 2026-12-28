@@ -19,6 +19,8 @@ mod display;
 mod edit;
 #[path = "resources/receipts.rs"]
 mod receipts;
+#[path = "resources/view.rs"]
+mod view;
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicUsize, Ordering};

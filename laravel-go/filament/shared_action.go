@@ -99,7 +99,9 @@ func LookupAction(source ActionSource, name string) (*Action, error) {
 	action.lookup = &actionLookup{source: source, name: name, template: registered.template}
 	action.api = nil
 	action.requiresReadIdentifier = false
-	if registered.method.call != nil {
+	if action.isView() {
+		action.isRegistered = registered.isRegistered
+	} else if registered.method.call != nil {
 		action.Action(registered.method)
 		action.resourceAction = registered.template.resourceAction
 		action.requiresRecordLock = registered.template.requiresRecordLock
@@ -191,6 +193,9 @@ type recordHandler[T, Input, Result any] struct {
 // Handler attaches a typed operation to a resource action. Run fetches a fresh
 // record in the resource scope. The handler must authorize and validate the write.
 func (a *Action) Handler[T, Input, Result any](call func(context.Context, *T, Input) (Result, error)) *recordHandler[T, Input, Result] {
+	if a.isView() {
+		panic("filament: a view action only displays a record")
+	}
 	if call == nil {
 		panic("filament: Handler takes a callback, not nil")
 	}

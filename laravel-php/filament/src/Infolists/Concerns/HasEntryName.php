@@ -87,7 +87,7 @@ trait HasEntryName
 
     protected function getSubjectState(Context $context): mixed
     {
-        $state = $context->getSubject();
+        $state = $context->getSubjectScope()?->getDisplaySubject()?->read([$this->getEntryPath($context)]) ?? $context->getSubject();
 
         // Native array keys distinguish canonical list indices from literal map keys such as `01`.
         foreach (explode('.', $this->getEntryPath($context)) as $segment) {

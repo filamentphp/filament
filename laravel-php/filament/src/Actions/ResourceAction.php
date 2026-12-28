@@ -22,12 +22,14 @@ abstract class ResourceAction extends Action
 {
     protected ?Closure $using = null;
 
+    protected bool $refreshesRecord = false;
+
     abstract protected function resourceAuthorizationResponse(Resource $resource, ?Model $record): Response;
 
     /** @internal */
     public function requiresExistingRecord(): bool
     {
-        return $this->requiresRecordLock;
+        return $this->refreshesRecord || $this->requiresRecordLock;
     }
 
     public function using(?Closure $using): static
@@ -65,11 +67,48 @@ abstract class ResourceAction extends Action
     {
         $context = parent::bindSubjectContext($context, $address);
 
-        if (! $this->requiresRecordLock || $this->subjectBinding !== null || $context->getSubjectScope() !== null || ($key = $this->pageRecordKey($context)) === null) {
+        if (! $this->requiresExistingRecord()) {
             return $context;
         }
 
         $resource = $this->resource();
+
+        if ($this->subjectBinding !== null || $context->getSubjectScope() !== null) {
+            $isRecordAction = $context->getResolvedComponent()?->isRecordAction();
+
+            if (! $this->refreshesRecord || ($isRecordAction && $context->getSubjectScope()?->resource === $resource)) {
+                return $context;
+            }
+
+            $record = $context->getSubject();
+            $model = $resource->getModel();
+
+            if (! $record instanceof $model || ! $record->exists || ! Context::currentUser() || ! $resource->canViewAny()) {
+                return $context->withSubjectScope(null);
+            }
+
+            $key = $record->getKey();
+
+            if (! is_int($key) && ! is_string($key)) {
+                return $context->withSubjectScope(null);
+            }
+
+            try {
+                $fresh = $resource->resolveActionRecord($key);
+            } catch (ModelNotFoundException) {
+                return $context->withSubjectScope(null);
+            }
+
+            if ($isRecordAction && ! $record->is($fresh)) {
+                return $context->withSubjectScope(null);
+            }
+
+            return $context->withSubjectScope(new SubjectScope($model, $fresh, $context->getSubjectScope()?->parent));
+        }
+
+        if (($key = $this->pageRecordKey($context)) === null) {
+            return $context;
+        }
 
         return Subject::related($resource->getModel(), static function () use ($resource, $key): ?Model {
             if (! Context::currentUser() || ! $resource->canViewAny()) {
@@ -77,10 +116,19 @@ abstract class ResourceAction extends Action
             }
 
             $query = $resource->scopedQuery();
-            $model = $query->getModel();
 
-            return $model->resolveRouteBindingQuery($query, $key)->first();
+            return $query->getModel()->resolveRouteBindingQuery($query, $key)->first();
         }, $this)->resolve($context, $address);
+    }
+
+    protected function recordTitle(Context $context): string
+    {
+        $resource = $this->resource();
+        $record = $context->getSubject();
+        $attribute = $resource->getRecordTitleAttribute();
+        $title = $record instanceof Model && $attribute !== null && $resource->canReadFormAttribute($record, $attribute) ? $record->getAttribute($attribute) : null;
+
+        return is_scalar($title) && filled($title) ? (string) $title : $resource->getTitleCaseModelLabel();
     }
 
     public function isAuthorized(Context $context): bool
@@ -93,7 +141,7 @@ abstract class ResourceAction extends Action
 
         $record = null;
 
-        if ($this->requiresRecordLock) {
+        if ($this->requiresExistingRecord()) {
             $record = $context->getSubject();
             $model = $resource->getModel();
 

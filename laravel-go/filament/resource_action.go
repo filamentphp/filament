@@ -22,6 +22,7 @@ type resourceAction struct {
 	authorize  func(*Context) error
 	prepare    func(*Context, any, *string) error
 	defaults   func(*Context, map[string]any) error
+	viewModal  func(*Action, *modalSettings) error
 	heading    anyProp
 	failure    string
 	// builtIn names the constructor of the built-in operation, for inspection.
@@ -37,6 +38,7 @@ const (
 	abilityCreate resourceAbility = iota + 1
 	abilityEdit
 	abilityDelete
+	abilityView
 )
 
 // Using replaces a built-in operation without replacing its policy or hooks.
@@ -162,7 +164,7 @@ func (a *Action) FindApproval[T any](resource *Resource[T], id string) *Approval
 func (a *Action) registeredResourceAction(source ActionSource, key any) (registeredAction, error) {
 	registered := source.action(a.GetKey())
 	template := registered.template
-	if template == nil || template.resourceAction == nil || template.resourceAction.definition != a || template.requiresRecordLock != (key != nil) {
+	if template == nil || registered.method.call == nil || template.resourceAction == nil || template.resourceAction.definition != a || template.requiresRecordLock != (key != nil) {
 		return registeredAction{}, fmt.Errorf("filament: expected a registered record action and key for %q", a.GetKey())
 	}
 
@@ -251,13 +253,18 @@ func (r *Resource[T]) bindResourceAction(template *Action, policy func(context.C
 	registered := registeredAction{template: template, owner: r, method: handler, approvals: r.resourceApprovalMethods(template, handler)}
 	if template.requiresRecordLock {
 		registered.binding = &recordBinding{required: template.requiresReadIdentifier, identifier: r.actionIdentifier}
+	}
+	if template.requiresRecordLock || template.isView() {
 		action.subject = NewSubject[T]()
 		action.subject.resolverType = reflect.TypeFor[T]()
 		action.subject.resolve = func(ctx *Context) (any, error) {
 			if auth.ID(ctx) == "" {
 				return nil, nil
 			}
-			if action.ability == abilityEdit {
+			if action.ability == abilityEdit || template.isView() {
+				if template.isView() && (memoOf(ctx).panel.resources[r.slug] != r || !registered.isRegistered(ctx)) {
+					return nil, nil
+				}
 				if allowed, err := r.CanViewAny(ctx); err != nil || !allowed {
 					return nil, err
 				}
@@ -296,11 +303,13 @@ func (r *Resource[T]) bindResourceAction(template *Action, policy func(context.C
 		if auth.ID(ctx) == "" {
 			return auth.Allow(false)
 		}
-		if err := r.AuthorizeViewAny(ctx); err != nil {
-			return err
-		}
-		if !template.requiresRecordLock {
-			return policy(ctx, nil)
+		if !template.isView() {
+			if err := r.AuthorizeViewAny(ctx); err != nil {
+				return err
+			}
+			if !template.requiresRecordLock {
+				return policy(ctx, nil)
+			}
 		}
 		if _, err := r.actionSubjectKey(ctx); err != nil {
 			return auth.Allow(false)

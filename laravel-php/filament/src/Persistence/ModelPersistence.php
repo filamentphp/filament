@@ -462,6 +462,24 @@ class ModelPersistence
         }
     }
 
+    /**
+     * @internal
+     *
+     * @return list<Model>
+     */
+    public function getDisplayRecords(Context $context, Model $parent, string $name): array
+    {
+        $this->validate(true, $parent->getConnection());
+        $relationship = $this->relationship($context, $parent, ['name' => $name, 'many' => true, 'mapping' => $this]);
+        $records = $this->loadedRecords($context, $relationship);
+
+        foreach ($records as $record) {
+            $this->authorize($this->recordContext($context, $record), Operation::Read);
+        }
+
+        return $records;
+    }
+
     /** @internal */
     public function loadField(Context $context, FormState $state, ResolvedComponent $entry, bool &$exists, ?EditSnapshot $snapshot = null): mixed
     {

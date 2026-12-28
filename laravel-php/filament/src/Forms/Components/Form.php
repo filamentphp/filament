@@ -606,6 +606,7 @@ class Form extends Component
         $attributeCollections = [];
         $defaultCollections = [];
         $itemSources = new FormState;
+        $display = $convert ? $context->getSubjectScope()?->display : null;
 
         for ($pass = 0; $pass < 32; $pass++) {
             $tree = $this->tree($context, $state, $key, isBrowserInput: $isBrowserInput);
@@ -645,6 +646,8 @@ class Form extends Component
                 if ($filling && isset($replaced[$entry->path])) {
                     $has = false;
                     $value = null;
+                } elseif ($display !== null && ($sourceDisplay = $entry->subject?->display) !== null && (! $fromFill || $sourceDisplay !== $display)) {
+                    [$has, $value] = $sourceDisplay->fieldValue($entry->context($context, $state), $entry);
                 } elseif ($fromFill) {
                     // A hook can write one field before the browser has ever seen its row.
                     $provided = $isBrowserInput && $source instanceof Closure ? $source($entry->path, $field, true) : [false, null];

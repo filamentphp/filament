@@ -13,7 +13,6 @@ import (
 
 type saveSettings struct {
 	schema                                               func() *Schema
-	mutateRecord                                         func(*Context, map[string]any) (map[string]any, error)
 	mutate                                               func(*Context, map[string]any) (map[string]any, error)
 	beforeFill, afterFill, beforeValidate, afterValidate func(*Context) error
 	persistence                                          func(*Action, map[string]any) *persistentForm
@@ -180,7 +179,7 @@ func (r *Resource[T]) bindSave(template *Action) registeredAction {
 			mapping.update = using
 			mapping.schema = button.actionSchema.value.children()
 			if button.fill == nil && button.fillUsing == nil {
-				mapping.mutateFill = button.save.mutateRecord
+				mapping.mutateFill = button.mutateRecordDataUsing
 			}
 		} else if using != nil {
 			mapping.CreateUsing(func(ctx *Context, record *T, _ db.Values) error {

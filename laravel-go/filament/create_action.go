@@ -7,7 +7,6 @@ import (
 	"slices"
 
 	"github.com/filamentphp/filament-laravel-go/internal/localization"
-	"go.laravel.com/str"
 )
 
 type createSettings struct {
@@ -176,17 +175,8 @@ func (r *Resource[T]) inheritCreateDefaults(button *Action) {
 	}
 	button.resourceAction = new(*button.resourceAction)
 	button.resourceAction.heading = NewProp[string](func(ctx *Context) (string, error) {
-		return localization.Get(ctx, "filament-actions::create.single.modal.heading", "label", r.createTitleLabel()), nil
+		return localization.Get(ctx, "filament-actions::create.single.modal.heading", "label", r.titleCaseSingularLabel()), nil
 	})
-}
-
-func (r *Resource[T]) createTitleLabel() string {
-	label := r.singularLabel()
-	if r.titleCaseModelLabel {
-		label = str.Title(label)
-	}
-
-	return label
 }
 
 func (r *Resource[T]) bindCreate(template *Action) registeredAction {

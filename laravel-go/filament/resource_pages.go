@@ -185,6 +185,15 @@ func (r *Resource[T]) singularLabel() string {
 	return cmp.Or(r.modelLabel, strings.ReplaceAll(str.Kebab(reflect.TypeFor[T]().Name()), "-", " "))
 }
 
+func (r *Resource[T]) titleCaseSingularLabel() string {
+	label := r.singularLabel()
+	if r.titleCaseModelLabel {
+		return str.Title(label)
+	}
+
+	return label
+}
+
 func (r *Resource[T]) pluralLabel() string {
 	return cmp.Or(r.pluralModelLabel, str.Plural(r.singularLabel()))
 }
@@ -263,7 +272,7 @@ func (r *Resource[T]) resourcePages() ([]*Page, error) {
 			}
 		case page.createRecord:
 			page.titleKey = "filament-panels::resources/pages/create-record.title"
-			page.titleReplacements = []any{"label", r.createTitleLabel()}
+			page.titleReplacements = []any{"label", r.titleCaseSingularLabel()}
 			if page.content == nil {
 				form, err := r.GetFormContentComponent()
 				if err != nil {

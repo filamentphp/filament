@@ -16,20 +16,25 @@ use super::{
     AttributeName, Attributes, ListLayers, Record, RecordList, Resource, Rule, SelectedField,
     attribute_value, project, request_extension_access, request_user_access,
 };
-use crate::forms::BoxFuture;
-use crate::infolists::{DisplaySubject, ReadDisplay};
+use crate::forms::{Association, BoxFuture, get_path, set_path};
+use crate::infolists::{DisplaySubject, OptionFilter, ReadDisplay, RelatedProjection};
+use crate::persistence::model::{ColumnBinding, RelationshipSubject};
 use crate::props::Prop;
+use crate::schemas::Inner;
 use crate::subject::Instance;
 use crate::tables::{Cell, ResolveAccess};
-use crate::tree::lock;
+use crate::tree::{Tree, lock};
 use crate::{Context, Subject};
 
 type With<M> = dyn Fn(&Context, Builder<M>) -> laravel::Result<Builder<M>> + Send + Sync;
 type Load<M> = dyn for<'a> Fn(&'a Context, &'a [M]) -> BoxFuture<'a, Vec<Value>> + Send + Sync;
+type ProjectItem<M> = dyn Fn(&M, &dyn Any) -> laravel::Result<Value> + Send + Sync;
 
 struct Relationship<M> {
     load: Box<Load<M>>,
     has_field: Box<dyn Fn(&str) -> bool + Send + Sync>,
+    fields: fn() -> BTreeSet<&'static str>,
+    project_item: Box<ProjectItem<M>>,
 }
 
 fn name<M: Model>(relation: impl Relation<M>) -> &'static str {
@@ -51,7 +56,6 @@ async fn related<M: Model + Serialize, R: Relation<M>>(
     parents: &[M],
     relation: R,
 ) -> laravel::Result<Vec<Value>> {
-    let name = name(relation);
     let definition = relation.__relation();
     let models = if definition.parent_setter().is_some() {
         owners(context, parents, relation).await?
@@ -65,20 +69,38 @@ async fn related<M: Model + Serialize, R: Relation<M>>(
             let Some(model) = model else {
                 return Ok(Value::Null);
             };
-            let mut record = parent.__without_relations();
-            definition.put(&mut record, vec![model.clone()])?;
-            let published = serde_json::to_value(record)?;
-            let mut verified = Map::new();
-            for field in R::Related::META.columns {
-                if let Some(value) = published[name].get(field.field)
-                    && attribute_value((field.value)(&model))? == *value
-                {
-                    verified.insert(field.field.to_owned(), value.clone());
-                }
-            }
-            Ok(Value::Object(verified))
+            published_related(parent, relation, &model)
         })
         .collect()
+}
+
+fn published_related<M: Model + Serialize, R: Relation<M>>(
+    parent: &M,
+    relation: R,
+    model: &R::Related,
+) -> laravel::Result<Value> {
+    let mut record = parent.__without_relations();
+    let definition = relation.__relation();
+    definition.put(&mut record, vec![model.clone()])?;
+    let published = serde_json::to_value(record)?;
+    let related = &published[name(relation)];
+    let item = if definition.holds_one() {
+        related
+    } else {
+        &related[0]
+    };
+    if !item.is_object() {
+        return Ok(Value::Null);
+    }
+    let mut verified = Map::new();
+    for field in R::Related::META.columns {
+        if let Some(value) = item.get(field.field)
+            && attribute_value((field.value)(model))? == *value
+        {
+            verified.insert(field.field.to_owned(), value.clone());
+        }
+    }
+    Ok(Value::Object(verified))
 }
 
 async fn owners<M: Model, R: Relation<M>>(
@@ -199,6 +221,17 @@ impl<M: Model + Serialize> Relationships<M> {
                             .columns
                             .iter()
                             .any(|column| column.field == field)
+                }),
+                fields: || {
+                    R::Related::META
+                        .columns
+                        .iter()
+                        .map(|column| column.field)
+                        .collect()
+                },
+                project_item: Box::new(move |parent, item| {
+                    let model = item.downcast_ref::<R::Related>().or_abort(404)?;
+                    published_related(parent, relation, model)
                 }),
             },
         );
@@ -625,25 +658,162 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
         Subject::of::<DisplaySubject>().resolve_using(move |_| {
             let subject = RecordSubject::<M, A> {
                 slug: slug.clone(),
-                key: key.clone(),
+                key: Some(key.clone()),
                 caller,
                 root: OnceLock::new(),
                 related: Mutex::default(),
+                items: Mutex::default(),
+                values: None,
+                replaces_data: false,
             };
             async move { Ok(DisplaySubject(Box::new(subject))) }
         })
     }
 }
 
-struct RecordSubject<M: Model, A> {
+impl<M: Model + Serialize, A: Authenticatable> Resource<M, A> {
+    // View actions have already resolved and authorized the record through this resource.
+    pub(crate) fn view_subject(&self, record: Arc<M>) -> RecordSubject<M, A> {
+        RecordSubject {
+            slug: self.slug.clone(),
+            key: None,
+            caller: request_user_access::<A>,
+            root: OnceLock::from(record),
+            related: Mutex::default(),
+            items: Mutex::default(),
+            values: None,
+            replaces_data: false,
+        }
+    }
+
+    pub(crate) async fn view_heading(&self, context: &Context) -> laravel::Result<String> {
+        let mut label = self.title_case_label();
+        if let Some(attribute) = self.record_title_attribute {
+            let record = context.subject::<M>()?.or_abort(404)?;
+            let values = self
+                .view_subject(record)
+                .read(context, Some(&[attribute]))
+                .await?;
+            if let Some(value) = values
+                .as_object()
+                .and_then(|values| get_path(values, attribute.name))
+            {
+                match value {
+                    Value::String(title) if !title.trim().is_empty() => label.clone_from(title),
+                    Value::Number(_) | Value::Bool(_) => label = value.to_string(),
+                    _ => {}
+                }
+            }
+        }
+        Ok(crate::localization::replace(
+            "filament-actions::view.single.modal.heading",
+            &[("label", label)],
+        ))
+    }
+}
+
+type ViewItem = (Instance, Arc<Value>);
+
+pub(crate) struct RecordSubject<M: Model, A> {
     slug: String,
-    key: Prop<M::Key>,
+    key: Option<Prop<M::Key>>,
     caller: ResolveAccess<A>,
     root: OnceLock<Arc<M>>,
     related: Mutex<BTreeMap<&'static str, Value>>,
+    items: Mutex<BTreeMap<String, Vec<ViewItem>>>,
+    pub(crate) values: Option<Map<String, Value>>,
+    pub(crate) replaces_data: bool,
 }
 
 impl<M: Model + Serialize, A: Send + Sync + 'static> RecordSubject<M, A> {
+    pub(crate) async fn retain_view_values(
+        &self,
+        context: &Context,
+        changed: &mut Map<String, Value>,
+        readable: &Map<String, Value>,
+    ) -> laravel::Result<()> {
+        let resource = context.panel.resource::<M, A>(&self.slug)?;
+        let access = (self.caller)(context).await?;
+        let relationships = resource.allowed_relationships(&access);
+        changed.retain(|name, value| {
+            if let Some(original) = readable.get(name) {
+                if let (Value::Object(values), Value::Object(original)) = (value, original) {
+                    values.retain(|name, _| original.contains_key(name));
+                }
+                return true;
+            }
+            resource.attributes.is_none()
+                && !name.contains('.')
+                && !relationships.0.contains_key(name.as_str())
+                && !M::META.columns.iter().any(|column| {
+                    column.name == name
+                        || column.field == name
+                        || column.relations.contains(&name.as_str())
+                })
+        });
+        Ok(())
+    }
+
+    async fn view_relationship(
+        &self,
+        context: &Context,
+        name: &str,
+    ) -> laravel::Result<Option<(Relationship<M>, BTreeSet<&'static str>)>> {
+        let resource = context.panel.resource::<M, A>(&self.slug)?;
+        let access = (self.caller)(context).await?;
+        let Some(relation) = resource.allowed_relationships(&access).0.remove(name) else {
+            return Ok(None);
+        };
+        let columns = (relation.fields)();
+        let Some(attributes) = &resource.attributes else {
+            return Ok(Some((relation, columns)));
+        };
+        let model = &**self.root(context, resource, &access).await?;
+        let mut readable = BTreeSet::new();
+        for (field, case) in attributes.names::<M>(&access, None)? {
+            let Some((relationship, column)) = field.name.split_once('.') else {
+                continue;
+            };
+            if relationship != name || !columns.contains(column) {
+                continue;
+            }
+            if let Some(case) = case
+                && !case
+                    .view_authorization_response(Some(model))
+                    .await?
+                    .allowed()
+            {
+                continue;
+            }
+            readable.insert(column);
+        }
+        Ok((!readable.is_empty()).then_some((relation, readable)))
+    }
+
+    async fn view_rows(
+        &self,
+        context: &Context,
+        here: Context,
+        binding: &RelationshipSubject,
+    ) -> laravel::Result<Vec<ViewItem>> {
+        let mut rows = Vec::new();
+        if here.view_display().is_some()
+            && let Some((relation, readable)) =
+                self.view_relationship(context, binding.name).await?
+        {
+            let parent = self.root.get().or_abort(404)?;
+            for record in (binding.view_items)(here).await? {
+                let mut values = (relation.project_item)(parent, record.as_ref())?;
+                let Some(columns) = values.as_object_mut() else {
+                    continue;
+                };
+                columns.retain(|name, _| readable.contains(name.as_str()));
+                rows.push((record, Arc::new(values)));
+            }
+        }
+        Ok(rows)
+    }
+
     /// Finds the record once, as the caller may view it.
     async fn root(
         &self,
@@ -651,9 +821,11 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> RecordSubject<M, A> {
         resource: &Resource<M, A>,
         access: &A,
     ) -> laravel::Result<&Arc<M>> {
-        if self.root.get().is_none() {
+        if let Some(key) = &self.key
+            && self.root.get().is_none()
+        {
             let record = resource
-                .find_viewable(access, self.key.resolve(context).await?, false)
+                .find_viewable(access, key.resolve(context).await?, false)
                 .await?
                 .or_abort(404)?;
             let _ = self.root.set(Arc::new(record));
@@ -663,6 +835,175 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> RecordSubject<M, A> {
 }
 
 impl<M: Model + Serialize, A: Send + Sync + 'static> ReadDisplay for RecordSubject<M, A> {
+    fn view_record(&self) -> Option<(TypeId, Instance)> {
+        self.key.is_none().then(|| {
+            (
+                TypeId::of::<M>(),
+                self.root.get().expect("view record").clone() as Instance,
+            )
+        })
+    }
+
+    fn related_projection<'a>(
+        &'a self,
+        context: &'a Context,
+        name: &'a str,
+    ) -> BoxFuture<'a, Option<RelatedProjection>> {
+        Box::pin(async move {
+            let Some((relation, readable)) = self.view_relationship(context, name).await? else {
+                return Ok(None);
+            };
+            let parent = self.root.get().or_abort(404)?.clone();
+            let resource = context.panel.resource::<M, A>(&self.slug)?;
+            let changed = self
+                .values
+                .as_ref()
+                .filter(|_| self.replaces_data || resource.attributes.is_some())
+                .map(|data| data.get(name).cloned().unwrap_or_default());
+            Ok(Some(Box::new(move |record: &dyn Any| {
+                let mut values = (relation.project_item)(&parent, record)?;
+                if let Some(columns) = values.as_object_mut() {
+                    columns.retain(|column, value| {
+                        if !readable.contains(column.as_str()) {
+                            return false;
+                        }
+                        if let Some(changed) = &changed {
+                            let Some(replacement) = changed.get(column) else {
+                                return false;
+                            };
+                            value.clone_from(replacement);
+                        }
+                        true
+                    });
+                }
+                Ok(values)
+            }) as RelatedProjection))
+        })
+    }
+
+    fn view_item(&self, path: &str, position: usize) -> Option<ViewItem> {
+        lock(&self.items).get(path)?.get(position).cloned()
+    }
+
+    fn option_filter<'a>(
+        &'a self,
+        context: &'a Context,
+        name: &'a str,
+        key: &'static str,
+        title: &'static str,
+    ) -> BoxFuture<'a, Option<OptionFilter>> {
+        Box::pin(async move {
+            let Some((relation, readable)) = self.view_relationship(context, name).await? else {
+                return Ok(None);
+            };
+            if !readable.contains(key) {
+                return Ok(None);
+            }
+            let parent = self.root.get().or_abort(404)?.clone();
+            Ok(Some(Box::new(move |item: &dyn Any| {
+                let values = (relation.project_item)(&parent, item)?;
+                Ok(values.get(key).is_some() && values.get(title).is_some())
+            }) as OptionFilter))
+        })
+    }
+
+    fn read_fields<'a>(&'a self, context: &'a Context, tree: &'a Tree) -> BoxFuture<'a, Value> {
+        Box::pin(async move {
+            let mut fields = Vec::new();
+            let mut state = Map::new();
+            'fields: for (index, field, path) in tree.state_fields() {
+                let here = tree.at(context, index);
+                if !field.can_preserve_value(&here).await? {
+                    continue;
+                }
+                if let Some(case) = field.base().attribute_case()
+                    && !case.view_access(&here).await?.allowed()
+                {
+                    continue;
+                }
+                if let Some(binding) = &field.base().relationship {
+                    if !lock(&self.items).contains_key(path) {
+                        let rows = self.view_rows(context, here, binding).await?;
+                        lock(&self.items).insert(path.to_owned(), rows);
+                    }
+                    let count = lock(&self.items)[path].len();
+                    set_path(
+                        &mut state,
+                        path,
+                        Value::Array(vec![Value::Object(Map::new()); count]),
+                    );
+                    continue;
+                }
+                let mut name = field.name().to_owned();
+                let association = field.base().association.as_ref();
+                if let Some(association) = association
+                    && association.foreign().is_none()
+                {
+                    if here.view_display().is_some() {
+                        set_path(&mut state, path, association.linked_value(&here).await?);
+                    }
+                    continue;
+                }
+                if let Some(row) = here.view_item_values() {
+                    if let Some(value) = row.get(&name)
+                        && (match association {
+                            Some(association) => association.linked_value(&here).await? == *value,
+                            None => true,
+                        })
+                    {
+                        set_path(&mut state, path, value.clone());
+                    }
+                    continue;
+                }
+                if let Some(binding) = association
+                    .and_then(Association::foreign)
+                    .or_else(|| field.base().attribute.as_ref().map(ColumnBinding::name))
+                    && let Some(column) =
+                        M::META.columns.iter().find(|column| column.name == binding)
+                {
+                    column.field.clone_into(&mut name);
+                }
+                for ancestor in tree.ancestors(index) {
+                    if tree.entries[ancestor].item.is_some() {
+                        continue 'fields;
+                    }
+                    if let Some(Inner::Node(node)) = tree.entries[ancestor]
+                        .component
+                        .as_ref()
+                        .map(|component| &*component.0)
+                        && let Some(relation) = &node.relationship
+                    {
+                        if !tree.at(context, ancestor).has_subject() {
+                            continue 'fields;
+                        }
+                        name = format!("{}.{name}", relation.name);
+                    }
+                }
+                fields.push((index, path, name, association));
+            }
+            if fields.is_empty() {
+                return Ok(Value::Object(state));
+            }
+            let paths: Vec<_> = fields
+                .iter()
+                .map(|(_, _, name, _)| name.as_str().into())
+                .collect();
+            if let Value::Object(data) = self.read(context, Some(&paths)).await? {
+                for (index, path, name, association) in fields {
+                    if let Some(value) = get_path(&data, &name) {
+                        if let Some(association) = association
+                            && association.linked_value(&tree.at(context, index)).await? != *value
+                        {
+                            continue;
+                        }
+                        set_path(&mut state, path, value.clone());
+                    }
+                }
+            }
+            Ok(Value::Object(state))
+        })
+    }
+
     fn read<'a>(
         &'a self,
         context: &'a Context,
@@ -670,21 +1011,66 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> ReadDisplay for RecordSubje
     ) -> BoxFuture<'a, Value> {
         Box::pin(async move {
             let resource = context.panel.resource::<M, A>(&self.slug)?;
+            let mut values = Map::new();
+            if let Some(changed) = &self.values {
+                let Some(paths) = paths else {
+                    return Ok(Value::Object(changed.clone()));
+                };
+                for path in paths {
+                    let name = path.resolve::<M>()?;
+                    if let Some(value) = get_path(changed, name) {
+                        set_path(&mut values, name, value.clone());
+                    }
+                }
+                // Inferred relationships aren't part of the root data passed to the
+                // mutation. Keep loading them only when a component asks for them.
+                if self.replaces_data
+                    || resource.attributes.is_some()
+                    || !paths.iter().any(|path| path.name.contains('.'))
+                {
+                    return Ok(Value::Object(values));
+                }
+            }
             let access = (self.caller)(context).await?;
             let model = &**self.root(context, resource, &access).await?;
-            let (Some(attributes), table) = resource.readable_attributes() else {
+            let (attributes, table) = resource.readable_attributes();
+            // The view schema, not the list table, selects display attributes. An explicit
+            // resource declaration still limits both the values and callback inputs.
+            let names = if self.key.is_none() && resource.attributes.is_none() {
+                let requested = paths.map_or_else(
+                    || {
+                        M::META
+                            .columns
+                            .iter()
+                            .map(|column| column.field.into())
+                            .collect()
+                    },
+                    <[_]>::to_vec,
+                );
+                let mut names = Vec::new();
+                for field in requested {
+                    let name = field.resolve::<M>()?;
+                    if name.contains('.')
+                        || (self.values.is_none()
+                            && M::META.columns.iter().any(|column| column.field == name))
+                    {
+                        names.push((field, None));
+                    }
+                }
+                names
+            } else if let Some(attributes) = attributes {
+                attributes.names::<M>(&access, paths)?
+            } else {
                 return Ok(Value::Object(Map::new()));
             };
-            let names = attributes.names::<M>(&access, paths)?;
             let relationships = resource.allowed_relationships(&access);
             let mut fields = Vec::new();
-            let mut values = Map::new();
             for (field, case) in names {
                 if let Some((name, column)) = field.name.split_once('.') {
-                    let Some(relation) = relationships
+                    let Some((&name, relation)) = relationships
                         .0
-                        .get(name)
-                        .filter(|relation| (relation.has_field)(column))
+                        .get_key_value(name)
+                        .filter(|(_, relation)| (relation.has_field)(column))
                     else {
                         continue;
                     };

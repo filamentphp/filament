@@ -1,0 +1,12 @@
+{
+    "label": "View",
+    "heading": "View Atlas",
+    "close": "Close",
+    "denied": 404,
+    "project": {
+        "id": 1,
+        "name": "Atlas",
+        "notes": "Ready for review",
+        "cost": "private amount"
+    }
+}

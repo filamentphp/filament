@@ -146,6 +146,8 @@ func (r registeredAction) inspectHandler() map[string]any {
 
 func (a *ActionBase[Self]) inspectConfirmation(run *inspectionRun) map[string]any {
 	switch {
+	case a.isView():
+		return fixedFact("dialog")
 	case a.actionSchema != nil:
 		return fixedFact("form")
 	case a.surfaces["modal"] != nil:

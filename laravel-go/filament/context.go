@@ -221,6 +221,8 @@ type where struct {
 	hidden     bool
 	disabled   bool
 	entryScope entryScope
+	// A view action projects entry values without replacing the callback's model.
+	displayValues map[string]any
 	// entryState is local to an entry's render, including its prop callbacks.
 	entryState  any
 	columnState any

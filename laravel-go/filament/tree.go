@@ -230,13 +230,42 @@ type resolveMode struct {
 	owner *subjectScope
 }
 
-func (m *resolveMode) bindRelationship(ctx *Context, relationship *relationshipSetting, address string) (*Context, error) {
+func (m *resolveMode) bindRelationship(ctx *Context, relationship *relationshipSetting, address string, collection bool) (*Context, error) {
+	if ctx.subject != nil && ctx.subject.view != nil {
+		if collection {
+			m.entryScope.subjectPath = ""
+			row := ctx.subject.view.rows[ctx.where.path]
+			if row == nil || row.subjectType != relationship.subject.subjectType || row.parent != ctx.subject {
+				row = &subjectScope{subjectType: relationship.subject.subjectType, parent: ctx.subject}
+			}
+			ctx.subject = row
+
+			return ctx, nil
+		}
+		m.entryScope.subjectPath = join(m.entryScope.subjectPath, relationship.name)
+		read, err := ctx.subject.view.relationship(ctx, relationship.name)
+		if err != nil {
+			return nil, err
+		}
+		if read == nil || read.many || read.model != relationship.subject.subjectType {
+			ctx.subject = &subjectScope{subjectType: relationship.subject.subjectType, parent: ctx.subject}
+
+			return ctx, nil
+		}
+	}
 	ctx.subject = cmp.Or(m.owner, ctx.subject)
 	bound, err := (subjectSetting{set: true, value: relationship.subject}).context(ctx, address+"/relationship")
 	if err != nil {
 		return nil, err
 	}
-	m.entryScope.subjectPath = ""
+	if ctx.subject != nil && ctx.subject.view != nil {
+		// Keep projecting values through the root resource, not the related model.
+		if bound.subject.instance != nil {
+			bound.subject.view = ctx.subject.view
+		}
+	} else {
+		m.entryScope.subjectPath = ""
+	}
 	if m.owner != nil {
 		m.owner = bound.subject
 	}
@@ -688,7 +717,7 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 				ownKey = settings.ownKey()
 				if relationship != nil && (!setting.set || mode.owner != nil) {
 					source := at(mode.ctx, place, copyState(mode.state))
-					bound, err := mode.bindRelationship(source, relationship, strings.Join(keys, ".")+"/"+location+"/"+ownKey)
+					bound, err := mode.bindRelationship(source, relationship, strings.Join(keys, ".")+"/"+location+"/"+ownKey, false)
 					if err != nil {
 						return err
 					}
@@ -853,7 +882,7 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 					itemMode.owner = nil
 				} else if mode.live {
 					source := at(mode.ctx, where{container: fieldState, path: strings.Join(itemState, "."), entryScope: mode.entryScope}, mode.state)
-					bound, err := itemMode.bindRelationship(source, relationship, strings.Join(itemKeys, "."))
+					bound, err := itemMode.bindRelationship(source, relationship, strings.Join(itemKeys, "."), true)
 					if err != nil {
 						return err
 					}
@@ -1340,6 +1369,9 @@ func (t *tree) browserPaths(ctx context.Context, state *FormState) (*browserPath
 
 		entry := &t.entries[index]
 		shown.fields[entry.path] = true
+		if entry.subject != nil && entry.subject.view != nil {
+			continue // Display-only rows never need a persistence selector.
+		}
 		// A plain collection can share the path of a hidden collection
 		// without exposing the hidden collection's selectors.
 		if identity := entry.field.ItemIdentity(); identity != "" {

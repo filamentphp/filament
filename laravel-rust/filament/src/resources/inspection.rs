@@ -399,6 +399,14 @@ impl<M: Model, A: 'static> Resource<M, A> {
 
     async fn policy_fact(&self, ability: ResourceAbility, inspector: &Inspector) -> Value {
         match ability {
+            ResourceAbility::View => {
+                decided(
+                    "authorize_record_using() callback",
+                    self.view.is_some(),
+                    None,
+                )
+                .await
+            }
             ResourceAbility::Create => {
                 let decision = match (&self.create, inspector.caller::<A>()) {
                     (Some(authorize), Some(caller)) => Some(authorize(caller)),

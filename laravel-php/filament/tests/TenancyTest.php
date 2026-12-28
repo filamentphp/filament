@@ -11,6 +11,7 @@ use Filament\Actions\BulkAction;
 use Filament\Actions\CreateAction;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
+use Filament\Actions\ViewAction;
 use Filament\Context;
 use Filament\Facades\FilamentHistory;
 use Filament\Facades\FilamentRealtime;
@@ -634,6 +635,24 @@ it('creates once per submission on the current tenant’s create page and rechec
         $this->postJson($url, $request, $blocked)->assertStatus($cases['denied']);
     }
     expect(DB::table('projects')->count())->toBe(4);
+});
+
+it('opens the route record only in its current tenant, ignoring browser record keys', function (): void {
+    DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer)');
+    DB::table('projects')->insert($this->tenancy['projects']);
+    $projects = Resource::make(Project::class)->actions([ViewAction::make()->schema([TextInput::make('id')])]);
+    $projects->pages(['details' => ResourcePage::route('/{record}')->headerActions([$projects->getAction('view')])]);
+    Panel::make('app')->tenant(Organization::class, 'slug')->resources([$projects])->register();
+    Panel::make('staff')->resources([$projects])->register();
+    $open = ['component' => 'headerActions.view', 'method' => 'prepareSurface', 'arguments' => ['surface' => 'modal', 'record' => 13]];
+
+    foreach (['/app/north/projects/11' => 11, '/app/south/projects/12' => 12, '/staff/projects/12' => 12] as $path => $id) {
+        $urls[$path] = $this->get($path, ['X-Inertia' => 'true'])->assertOk()->json('props.page.methodsUrl');
+        $this->postJson($urls[$path], $open)->assertOk()->assertJsonPath('result.schema.0.props.state.id', (string) $id);
+    }
+
+    DB::table('projects')->where('id', 11)->update(['organization_id' => 2]);
+    $this->postJson($urls['/app/north/projects/11'], $open)->assertNotFound();
 });
 
 it('deletes only the current tenant’s project and redirects to its list', function (): void {

@@ -16,6 +16,8 @@ use Illuminate\Auth\Access\Response;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Query\Grammars\SQLiteGrammar;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\CursorPaginator;
@@ -58,6 +60,8 @@ class Resource
     protected ?Closure $authorizeCreateUsing = null;
 
     protected ?Schema $form = null;
+
+    protected ?Schema $infolist = null;
 
     protected ?Closure $authorizeRecordUsing = null;
 
@@ -397,6 +401,23 @@ class Resource
         return $schema;
     }
 
+    public function infolist(?Schema $infolist): static
+    {
+        $this->infolist = $infolist;
+
+        return $this;
+    }
+
+    public function getInfolist(): Schema
+    {
+        return $this->configureInfolist($this->infolist === null ? Schema::make() : Schema::forConfiguration($this->infolist));
+    }
+
+    public function configureInfolist(Schema $schema): Schema
+    {
+        return $schema;
+    }
+
     public function table(?Table $table): static
     {
         $this->table = $table;
@@ -497,10 +518,80 @@ class Resource
      * @param  array<array-key, mixed> | null  $paths
      * @param  array<array-key, mixed>  $preloaded
      * @return array<string, mixed>
+     *
+     * @internal
      */
-    private function displayValues(Model $record, ?array $paths, array $preloaded): array
+    public function getViewData(Model $record, ?array $paths, array $preloaded = []): array
     {
-        $attributes = $this->viewableAttributes($this->readableDisplayAttributes($record, $paths === null ? null : array_values(array_filter($paths, is_string(...)))), $record);
+        if ($this->hasDeclaredAttributes()) {
+            $attributes = $this->viewableAttributes($this->readableDisplayAttributes($record, $paths === null ? null : array_values(array_filter($paths, is_string(...)))), $record);
+
+            // Collection fields load their own authorized rows and options, never a scalar column.
+            foreach (array_keys($attributes) as $path) {
+                $name = Str::before($path, '.');
+
+                if ($name !== $path && method_exists($record, $name) && in_array((string) (new ReflectionMethod($record, $name))->getReturnType(), [HasMany::class, BelongsToMany::class], true)) {
+                    unset($attributes[$path]);
+                }
+            }
+
+            return $this->displayValues($record, $paths, $preloaded, $attributes);
+        }
+
+        $paths ??= array_keys($record->getAttributes());
+        $attributes = [];
+
+        foreach (array_filter($paths, is_string(...)) as $path) {
+            $attributes[$path] = Attribute::make($path);
+        }
+
+        return $this->displayValues($record, $paths, $preloaded, $this->visibleAttributes($record, $attributes));
+    }
+
+    /** @internal */
+    public function canViewRelationship(Model $record, string $name, ?string $field = null): bool
+    {
+        if (! in_array($name, $this->getRelationships(), true)) {
+            return false;
+        }
+
+        $path = $field === null ? $name : $name . '.' . $field;
+
+        if (! $this->hasDeclaredAttributes()) {
+            return (bool) $this->visibleAttributes($record, [$path => Attribute::make($path)]);
+        }
+
+        return array_any($this->readableDisplayAttributes($record, $field === null ? null : [$path]), static fn (Attribute $attribute): bool => str_starts_with($attribute->getName(), $name . '.') && $attribute->canViewAttribute($record));
+    }
+
+    /** @internal */
+    public function getViewItem(Model $parent, string $name, Model $item): DisplaySubject
+    {
+        return app(DisplaySubject::class, [
+            'record' => static fn (): Model => $item,
+            'read' => function (?array $paths) use ($parent, $name, $item): array {
+                $values = [];
+
+                foreach ($paths ?? array_keys($item->getAttributes()) as $field) {
+                    if (is_string($field) && $item->hasAttribute($field) && $this->visibleAttributes($item, [$field => Attribute::make($field)]) && $this->canViewRelationship($parent, $name, $field)) {
+                        $values[$field] = $item->getAttributeValue($field);
+                    }
+                }
+
+                return $values;
+            },
+        ]);
+    }
+
+    /**
+     * @param  array<array-key, mixed> | null  $paths
+     * @param  array<array-key, mixed>  $preloaded
+     * @param  array<string, Attribute> | null  $attributes
+     * @return array<string, mixed>
+     */
+    private function displayValues(Model $record, ?array $paths, array $preloaded, ?array $attributes = null): array
+    {
+        $attributes ??= $this->viewableAttributes($this->readableDisplayAttributes($record, $paths === null ? null : array_values(array_filter($paths, is_string(...)))), $record);
         $columns = $this->getTableDefinition()->getColumns() ?? [];
         $relationships = null;
 
@@ -527,7 +618,7 @@ class Resource
 
         foreach ($attributes as $path => $attribute) {
             if (str_contains($path, '.')) {
-                $values[$path] = $this->relatedValue($record, $path);
+                $values += $this->relatedValues($record, $path);
             } elseif ($record->hasAttribute($path)) {
                 $values[$path] = $record->getAttributeValue($path);
             }

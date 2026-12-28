@@ -332,6 +332,13 @@ impl Modal {
         }
     }
 
+    #[cfg(feature = "database")]
+    pub(crate) fn with_default_extra_footer_action(&mut self, action: Option<Component>) {
+        if self.surface.footer.is_none() && self.extra_footer_actions.is_empty() {
+            self.extra_footer_actions.extend(action);
+        }
+    }
+
     pub(crate) fn footer_schema(&self) -> Schema {
         if let Some(footer) = &self.surface.footer {
             return footer.clone();

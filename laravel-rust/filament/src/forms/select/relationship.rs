@@ -797,6 +797,22 @@ async fn collect_options<N: Model>(
         .iter()
         .find(|field| field.name == title)
         .expect("title column");
+    let filter = if let Some(display) = context.view_display()
+        && let Some(binding) = &settings.binding
+        && binding.sync.is_some()
+    {
+        let key = AttributeName::<&str>::from(N::META.key);
+        let Some(filter) = display
+            .0
+            .option_filter(context, binding.name, key.name, field.field)
+            .await?
+        else {
+            return Ok(Vec::new());
+        };
+        Some(filter)
+    } else {
+        None
+    };
     let authorize = settings
         .authorize
         .as_ref()
@@ -812,6 +828,11 @@ async fn collect_options<N: Model>(
                 continue;
             }
             if !authorize(context.clone(), record.clone()).await?.allowed() {
+                continue;
+            }
+            if let Some(filter) = &filter
+                && !filter(&record)?
+            {
                 continue;
             }
             if skip > 0 {

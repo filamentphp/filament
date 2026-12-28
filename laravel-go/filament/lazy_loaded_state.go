@@ -169,8 +169,8 @@ func planMetadata(source *displaySubject, entry *entry, required []string) []str
 func lazyStateContext(here *Context, entry *entry) (*Context, error) {
 	member, lazy := entry.component.(lazyStateEntry)
 	settings := settingsOf(entry.component)
-	source, bound := here.subjectInstance().(*displaySubject)
-	if !lazy || !bound || !settings.lazyState.configured() || !lazyMetadataDynamic(member, settings) {
+	source := here.subject.display()
+	if !lazy || source == nil || here.subject.view != nil || !settings.lazyState.configured() || !lazyMetadataDynamic(member, settings) {
 		return here, nil
 	}
 	paths, err := planLazyMetadata(here, entry, member, source)
@@ -389,7 +389,7 @@ func loadGroup(keys []string, digest string, targets map[string]loadTarget, upda
 		if err != nil {
 			return nil, true, err
 		}
-		if source, ok := here.subjectInstance().(*displaySubject); ok {
+		if source := here.subject.display(); source != nil {
 			required, err := member.requiredAttributes(here)
 			if err != nil {
 				return nil, true, err

@@ -294,7 +294,7 @@ impl<A> Attributes<A> {
 }
 
 impl<M: Model> SelectedField<M> {
-    pub(super) fn new(attribute: AttributeName) -> laravel::Result<Self> {
+    pub(super) fn new(attribute: AttributeName<&str>) -> laravel::Result<Self> {
         let name = attribute.resolve::<M>()?;
         let mut columns = M::META.columns.iter().filter(|column| column.field == name);
         let column = columns

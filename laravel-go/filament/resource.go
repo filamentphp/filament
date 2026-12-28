@@ -83,6 +83,7 @@ type Resource[T any] struct {
 	keyType             reflect.Type
 	modifiers           []func(context.Context, *model.Builder[T]) *model.Builder[T]
 	form                *Schema
+	infolist            *Schema
 	authorizeCreate     func(context.Context) error
 	authorizeResource   func(context.Context) error
 	authorizeRecord     func(context.Context, *T) error

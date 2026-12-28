@@ -202,6 +202,18 @@ class Modal extends Surface
         return $this;
     }
 
+    /** @internal */
+    public function withDefaultExtraFooterAction(Action $action): static
+    {
+        $modal = clone $this;
+
+        if ($modal->extraFooterActions === []) {
+            $modal->extraFooterActions[] = $action;
+        }
+
+        return $modal;
+    }
+
     public function submitAction(Closure | false | null $action): static
     {
         $this->submitAction = $action;

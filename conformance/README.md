@@ -86,6 +86,8 @@ The native database tests use [shared action cases](shared-actions.json) to rena
 
 The [reviewer-applied approval cases](reviewer-applied.json) request a price change through a registered action. Each host stores the request without changing the product and sends the popup identified by `notifications.requestId` to refresh the timeline. After a later stock edit, the reviewer approves and applies the change. Only the price changes on approval. Submitting unchanged values fails with the `unchanged` message.
 
+The [view action case](view-action.json) opens a stale project, checks the current title and readable values in the disabled form, and rejects a forged submission. Revoking view permission prevents the dialog from opening again.
+
 The [delete action cases](delete-action.json) check the confirmation dialog, the current tenant's list URL and the remaining projects after each deletion.
 
 The [background action cases](accepted-actions.json) distinguish acceptance from the result reported by a native queue worker. Check the pending receipt before running the job, then check the outcome and permitted data without repeating the action. Revoking access must prevent later reads.

@@ -33,6 +33,7 @@ type modalSettings struct {
 	hasActionForm                            bool
 	persistsForm                             bool
 	saveAction                               *Action
+	viewDetails                              func(*Context, *Schema) (*Schema, error)
 	fillUsing                                func(*Context) (any, error)
 	footer                                   *Schema
 	extraFooterActions                       []ActionGroupItem

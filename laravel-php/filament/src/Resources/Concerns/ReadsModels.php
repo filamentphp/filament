@@ -550,13 +550,14 @@ trait ReadsModels
         return array_filter($attributes, static fn (Attribute $attribute): bool => $attribute->canViewAttribute($record));
     }
 
-    private function relatedValue(Model $record, string $path): mixed
+    /** @return array<string, mixed> */
+    private function relatedValues(Model $record, string $path): array
     {
         [$relationship, $field] = explode('.', $path, 2);
 
         $related = $record->getRelations()[$relationship] ?? null;
 
-        return $related instanceof Model && $this->visibleAttributes($related, [$field => Attribute::make($field)]) && $related->hasAttribute($field) ? $related->getAttributeValue($field) : null;
+        return $related instanceof Model && $this->visibleAttributes($related, [$field => Attribute::make($field)]) && $related->hasAttribute($field) ? [$path => $related->getAttributeValue($field)] : [];
     }
 
     /**
@@ -583,7 +584,7 @@ trait ReadsModels
             }
 
             if (str_contains($attribute, '.')) {
-                $values[$attribute] = $this->relatedValue($record, $attribute);
+                $values[$attribute] = $this->relatedValues($record, $attribute)[$attribute] ?? null;
 
                 continue;
             }

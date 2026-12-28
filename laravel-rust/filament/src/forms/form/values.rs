@@ -247,6 +247,10 @@ impl Form {
                     (persistence.load)(context.with_state(state.snapshot()), self.schema.clone())
                         .await?
                 }
+                #[cfg(feature = "database")]
+                (true, None) if let Some(display) = context.view_display() => {
+                    display.0.read_fields(context, &tree).await?
+                }
                 _ => Value::Null,
             };
             let loaded = loaded.as_object();
@@ -272,6 +276,12 @@ impl Form {
                 if replaced.contains(path) || get_path(values, path).is_none() {
                     let from_fill = filled_items.iter().any(|parent| inside(path, parent))
                         && !input.is_some_and(|input| input.wrote(path));
+                    // View collections supply just the row positions. Read each child
+                    // from its restricted record after its own schema has resolved.
+                    #[cfg(feature = "database")]
+                    let from_fill = from_fill
+                        && (context.view_display().is_none()
+                            || tree.at(context, index).view_item_values().is_none());
                     let value = if from_fill {
                         get_path(&filled, path).cloned()
                     } else {

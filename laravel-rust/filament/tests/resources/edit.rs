@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use filament::actions::{Action, ActionFailed, EditAction};
+use filament::actions::{Action, ActionFailed, EditAction, ViewAction};
 use filament::expression::{state, when};
 use filament::forms::TextInput;
 use filament::notifications::Notification;
@@ -121,13 +121,15 @@ fn assert_outcome(case: &Value, fixture: &Value, body: &Value) {
 }
 
 #[laravel::test]
-async fn record_actions_check_the_edit_resource_before_filling_a_query_row_modal() {
-    let edit = EditAction::new();
-    let projects = projects().actions([&edit]);
+async fn record_actions_check_the_resource_before_filling_a_query_row_modal() {
+    let projects = projects().actions([&EditAction::new(), &ViewAction::new()]);
     let table = Table::new()
         .query(Project::query())
         .columns([TextColumn::new(Project::name)])
-        .record_actions([projects.action("edit").unwrap()]);
+        .record_actions([
+            projects.action("edit").unwrap(),
+            projects.action("view").unwrap(),
+        ]);
     let app = table_app(
         Panel::new("admin")
             .resources([projects])
@@ -135,21 +137,28 @@ async fn record_actions_check_the_edit_resource_before_filling_a_query_row_modal
     );
     app.scope(async || {
         let mut record = project("Atlas").await?;
-        let mut request = open();
-        request["component"] = json!(common::record_action_component("table", "1", "edit"));
-        request["table"] = json!({"component":"table", "key":"1"});
-        app.post(common::PAGE)
-            .acting_as(&editor())
-            .json(request.clone())
-            .await
-            .assert_ok()
-            .assert_json_path("result.schema.0.props.state.name", "Atlas");
+        let requests = ["edit", "view"].map(|action| {
+            let mut request = open();
+            request["component"] = json!(common::record_action_component("table", "1", action));
+            request["table"] = json!({"component":"table", "key":"1"});
+            request
+        });
+        for request in &requests {
+            app.post(common::PAGE)
+                .acting_as(&editor())
+                .json(request.clone())
+                .await
+                .assert_ok()
+                .assert_json_path("result.schema.0.props.state.name", "Atlas");
+        }
         record.update().organization_id(9).await?;
-        app.post(common::PAGE)
-            .acting_as(&editor())
-            .json(request)
-            .await
-            .assert_not_found();
+        for request in requests {
+            app.post(common::PAGE)
+                .acting_as(&editor())
+                .json(request)
+                .await
+                .assert_not_found();
+        }
         Ok::<_, laravel::Error>(())
     })
     .await

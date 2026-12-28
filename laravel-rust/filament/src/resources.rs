@@ -250,6 +250,7 @@ pub struct Resource<M: Model, A> {
     tenant_registration: OnceLock<Option<Weak<Self>>>,
     scopes: Vec<Scope<M, A>>,
     form: Schema,
+    infolist: Schema,
     create: Option<AuthorizeResource<A>>,
     placements: BTreeMap<String, Placement<Self>>,
     view_any: Option<AuthorizeResource<A>>,
@@ -288,6 +289,7 @@ impl<M: Model, A> Resource<M, A> {
             tenant_registration: OnceLock::new(),
             scopes: Vec::new(),
             form: Schema::default(),
+            infolist: Schema::default(),
             create: None,
             placements: BTreeMap::new(),
             view_any: None,
@@ -376,6 +378,25 @@ impl<M: Model, A> Resource<M, A> {
     #[must_use]
     pub fn get_form(&self) -> Schema {
         self.form.clone()
+    }
+
+    /// Sets the read-only schema used instead of the form when viewing a record.
+    #[must_use]
+    pub fn infolist(mut self, schema: impl Into<Schema>) -> Self {
+        self.infolist = schema.into();
+        self
+    }
+
+    /// Returns the resource's infolist, empty by default.
+    #[must_use]
+    pub fn get_infolist(&self) -> Schema {
+        self.infolist.clone()
+    }
+
+    /// Restores the form as the default when viewing a record.
+    #[must_use]
+    pub fn without_infolist(self) -> Self {
+        self.infolist(Schema::default())
     }
 
     /// Checks the create policy in addition to resource access.
