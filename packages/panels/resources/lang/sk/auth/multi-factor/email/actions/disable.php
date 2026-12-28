@@ -10,13 +10,13 @@ return [
 
         'heading' => 'Vypnúť e-mailové overovacie kódy',
 
-        'description' => 'Naozaj chcete prestať dostávať e-mailové overovacie kódy? Vypnutím odstránite ďalšiu vrstvu zabezpečenia Vášho účtu.',
+        'description' => 'Naozaj chcete prestať dostávať e-mailové overovacie kódy? Vypnutím odstránite ďalšiu vrstvu zabezpečenia vášho účtu.',
 
         'form' => [
 
             'code' => [
 
-                'label' => 'Zadajte 6-miestny kód, ktorý sme Vám poslali e-mailom',
+                'label' => 'Zadajte 6-miestny kód, ktorý sme vám poslali e-mailom',
 
                 'validation_attribute' => 'kód',
 
@@ -29,7 +29,7 @@ return [
                         'notifications' => [
 
                             'resent' => [
-                                'title' => 'Poslali sme Vám nový kód e-mailom',
+                                'title' => 'Poslali sme vám nový kód e-mailom',
                             ],
 
                             'throttled' => [

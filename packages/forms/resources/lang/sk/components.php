@@ -6,6 +6,12 @@ return [
 
     'builder' => [
 
+        'reordering' => [
+            'item' => 'Blok',
+            'position' => ':label, pozícia :position z :count',
+            'moved' => ':label je teraz na pozícii :position z :count',
+        ],
+
         'actions' => [
 
             'clone' => [
@@ -89,19 +95,19 @@ return [
             ],
 
             'collapse' => [
-                'label' => 'Zabaliť',
+                'label' => 'Skryť',
             ],
 
             'expand' => [
-                'label' => 'Rozbaliť',
+                'label' => 'Zobraziť',
             ],
 
             'collapse_all' => [
-                'label' => 'Zbaliť všetko',
+                'label' => 'Skryť všetko',
             ],
 
             'expand_all' => [
-                'label' => 'Rozbaliť všetko',
+                'label' => 'Zobraziť všetko',
             ],
 
         ],
@@ -117,6 +123,8 @@ return [
     ],
 
     'checkbox_list' => [
+
+        'required_description' => 'Vyberte aspoň jednu možnosť.',
 
         'actions' => [
 
@@ -135,6 +143,18 @@ return [
     'color_picker' => [
 
         'panel_label' => 'Výber farby',
+
+        'actions' => [
+
+            'eye_dropper' => [
+                'label' => 'Vybrať farbu z obrazovky',
+            ],
+
+        ],
+
+        'preset_colors' => [
+            'label' => 'Prednastavené farby',
+        ],
 
     ],
 
@@ -163,6 +183,8 @@ return [
     ],
 
     'file_upload' => [
+
+        'placeholder' => 'Žiadne nahrané súbory',
 
         'actions' => [
 
@@ -195,11 +217,11 @@ return [
                 ],
 
                 'flip_horizontal' => [
-                    'label' => 'Prevrátiť obrázok vodorovne',
+                    'label' => 'Preklopiť obrázok horizontálne',
                 ],
 
                 'flip_vertical' => [
-                    'label' => 'Otočiť obrázok vertikálne',
+                    'label' => 'Preklopiť obrázok vertikálne',
                 ],
 
                 'move_down' => [
@@ -316,6 +338,14 @@ return [
                 'label' => 'Odstrániť riadok',
             ],
 
+            'move_down' => [
+                'label' => 'Presunúť dole',
+            ],
+
+            'move_up' => [
+                'label' => 'Presunúť hore',
+            ],
+
             'reorder' => [
                 'label' => 'Presunúť riadok',
             ],
@@ -346,6 +376,12 @@ return [
 
         ],
 
+        'reordering' => [
+            'row' => 'Riadok',
+            'position' => ':label, pozícia :position z :count',
+            'moved' => ':label je teraz na pozícii :position z :count',
+        ],
+
     ],
 
     'markdown_editor' => [
@@ -364,7 +400,7 @@ return [
             'italic' => 'Kurzíva',
             'link' => 'Odkaz',
             'ordered_list' => 'Číslovaný zoznam',
-            'redo' => 'Prerobenie',
+            'redo' => 'Vpred',
             'strike' => 'Prečiarknutie',
             'table' => 'Tabuľka',
             'undo' => 'Späť',
@@ -404,6 +440,12 @@ return [
     ],
 
     'repeater' => [
+
+        'reordering' => [
+            'item' => 'Položka',
+            'position' => ':label, pozícia :position z :count',
+            'moved' => ':label je teraz na pozícii :position z :count',
+        ],
 
         'columns' => [
 
@@ -448,19 +490,19 @@ return [
             ],
 
             'collapse' => [
-                'label' => 'Zabaliť',
+                'label' => 'Skryť',
             ],
 
             'expand' => [
-                'label' => 'Rozbaliť',
+                'label' => 'Zobraziť',
             ],
 
             'collapse_all' => [
-                'label' => 'Zabaliť všetko',
+                'label' => 'Skryť všetko',
             ],
 
             'expand_all' => [
-                'label' => 'Rozbaliť všetko',
+                'label' => 'Zobraziť všetko',
             ],
 
         ],
@@ -546,14 +588,14 @@ return [
                             'placeholder' => 'Žiadne',
 
                             'options' => [
-                                'two' => 'Dve',
+                                'two' => 'Dva',
                                 'three' => 'Tri',
                                 'four' => 'Štyri',
                                 'five' => 'Päť',
-                                'two_start_third' => 'Dve (Začiatok tretej)',
-                                'two_end_third' => 'Dve (Koniec tretej)',
-                                'two_start_fourth' => 'Dve (Začiatok štvrtej)',
-                                'two_end_fourth' => 'Dve (Koniec štvrtej)',
+                                'two_start_third' => 'Dva (prvý zaberá tretinu)',
+                                'two_end_third' => 'Dva (druhý zaberá tretinu)',
+                                'two_start_fourth' => 'Dva (prvý zaberá štvrtinu)',
+                                'two_end_fourth' => 'Dva (druhý zaberá štvrtinu)',
                             ],
                         ],
 
@@ -596,7 +638,7 @@ return [
 
             'link' => [
 
-                'label' => 'Upraviť',
+                'label' => 'Odkaz',
 
                 'modal' => [
 
@@ -699,7 +741,7 @@ return [
 
         'file_attachments_max_size_message' => 'Nahrané súbory nesmú byť väčšie ako :max kilobajtov.',
 
-        'no_merge_tag_search_results_message' => 'Nenašli sa žiadne výsledky pre značky zlúčenia.',
+        'no_merge_tag_search_results_message' => 'Žiadne výsledky pre značky zlučovania.',
 
         'mentions' => [
             'no_options_message' => 'Nie sú dostupné žiadne možnosti.',
@@ -742,7 +784,7 @@ return [
             'merge_tags' => 'Zlúčiť značky',
             'ordered_list' => 'Číslovaný zoznam',
             'paragraph' => 'Odsek',
-            'redo' => 'Prerobiť',
+            'redo' => 'Vpred',
             'small' => 'Malý text',
             'strike' => 'Prečiarknutie',
             'subscript' => 'Dolný index',
@@ -791,7 +833,7 @@ return [
                         ],
 
                         'create_another' => [
-                            'label' => 'Vytvoriť & vytvoriť ďalšie',
+                            'label' => 'Vytvoriť a pridať ďalšie',
                         ],
 
                     ],
@@ -831,6 +873,8 @@ return [
             'false' => 'Nie',
         ],
 
+        'error_message' => 'Možnosti sa nepodarilo načítať. Skúste to prosím znova.',
+
         'loading_message' => 'Načítam...',
 
         'max_items_message' => 'Maximálny počet pre výber je: :count.',
@@ -840,6 +884,8 @@ return [
         'no_search_results_message' => 'Žiadne možnosti neodpovedajú vášmu hľadaniu.',
 
         'placeholder' => 'Vyberte možnosť',
+
+        'required_description' => 'Vyberte možnosť.',
 
         'searching_message' => 'Hľadám...',
 
@@ -889,6 +935,8 @@ return [
     ],
 
     'toggle_buttons' => [
+
+        'required_description' => 'Vyberte aspoň jednu možnosť.',
 
         'boolean' => [
             'true' => 'Áno',

@@ -24,7 +24,7 @@ return [
     'form' => [
 
         'email' => [
-            'label' => 'Emailová adresa',
+            'label' => 'E-mailová adresa',
         ],
 
         'password' => [
@@ -79,7 +79,7 @@ return [
 
         'throttled' => [
             'title' => 'Príliš veľa pokusov o prihlásenie',
-            'body' => 'Prosím počkajte :seconds sekúnd.',
+            'body' => 'Skúste to znova o :seconds s.',
         ],
 
     ],

@@ -6,4 +6,8 @@ return [
 
     'breadcrumb' => 'Prehľad',
 
+    'tabs' => [
+        'label' => 'Filtrovať záznamy',
+    ],
+
 ];

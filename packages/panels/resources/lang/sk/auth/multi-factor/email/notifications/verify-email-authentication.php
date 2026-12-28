@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 return [
-    'subject' => 'Tu je Váš prihlasovací kód',
+    'subject' => 'Tu je váš prihlasovací kód',
 
     'lines' => [
         'Váš prihlasovací kód je: :code',

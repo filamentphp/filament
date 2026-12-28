@@ -22,7 +22,7 @@ return [
 
         'open_database_notifications' => [
             'label' => 'Zobraziť notifikácie',
-            'label_with_unread_count' => '{1} Notifikácie, :count neprečítaná notifikácia|[2,*] Notifikácie, :count neprečítané notifikácie',
+            'label_with_unread_count' => '{1} Notifikácie, :count neprečítaná notifikácia|[2,4] Notifikácie, :count neprečítané notifikácie|[0,*] Notifikácie, :count neprečítaných notifikácií',
         ],
 
         'open_user_menu' => [

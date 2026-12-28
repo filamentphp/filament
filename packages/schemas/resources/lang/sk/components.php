@@ -31,12 +31,24 @@ return [
 
     ],
 
+    'tabs' => [
+
+        'actions' => [
+
+            'more' => [
+                'label' => 'Ďalšie záložky',
+            ],
+
+        ],
+
+    ],
+
     'wizard' => [
 
         'actions' => [
 
             'previous_step' => [
-                'label' => 'Spať',
+                'label' => 'Späť',
             ],
 
             'next_step' => [

@@ -11,7 +11,7 @@ return [
     'form' => [
 
         'email' => [
-            'label' => 'Emailová adresa',
+            'label' => 'E-mailová adresa',
         ],
 
         'password' => [
@@ -37,7 +37,7 @@ return [
 
         'throttled' => [
             'title' => 'Príliš veľa pokusov',
-            'body' => 'Prosím skúste to znovu o :seconds sekúnd.',
+            'body' => 'Skúste to prosím znova o :seconds s.',
         ],
 
     ],

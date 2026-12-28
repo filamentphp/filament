@@ -36,7 +36,7 @@ return [
 
             'recovery_codes' => [
 
-                'instruction' => 'Uložte si nasledujúce záložné kódy na bezpečné miesto. Budú zobrazené iba raz, ale budete ich potrebovať, ak stratíte prístup k overovacej aplikácii:',
+                'instruction' => 'Uložte si prosím nasledujúce obnovovacie kódy na bezpečné miesto. Budú zobrazené iba raz, ale budete ich potrebovať, ak stratíte prístup k overovacej aplikácii:',
 
             ],
 

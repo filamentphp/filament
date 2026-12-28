@@ -13,7 +13,7 @@ return [
 
         'failed' => [
             'title' => 'Nepodarilo sa zablokovať zmenu e-mailovej adresy',
-            'body' => 'Žiaľ, nepodarilo sa Vám zabrániť zmene e-mailovej adresy na :email, pretože už bola overená pred zablokovaním. Ak ste o zmenu nepožiadali, kontaktujte nás prosím okamžite.',
+            'body' => 'Žiaľ, nepodarilo sa vám zabrániť zmene e-mailovej adresy na :email, pretože už bola overená pred zablokovaním. Ak ste o zmenu nepožiadali, kontaktujte nás prosím okamžite.',
         ],
 
     ],

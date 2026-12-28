@@ -9,7 +9,7 @@ return [
     'form' => [
 
         'email' => [
-            'label' => 'Emailová adresa',
+            'label' => 'E-mailová adresa',
         ],
 
         'name' => [
@@ -50,7 +50,7 @@ return [
 
         'email_change_verification_sent' => [
             'title' => 'Požiadavka na zmenu e-mailovej adresy bola odoslaná',
-            'body' => 'Požiadavka na zmenu Vašej e-mailovej adresy bola odoslaná na :email. Skontrolujte si e-mail a overte zmenu.',
+            'body' => 'Požiadavka na zmenu vašej e-mailovej adresy bola odoslaná na :email. Skontrolujte si e-mail a overte zmenu.',
         ],
 
         'saved' => [
@@ -58,8 +58,8 @@ return [
         ],
 
         'throttled' => [
-            'title' => 'Príliš veľa požiadaviek. Skúste to znova za :seconds sekúnd.',
-            'body' => 'Skúste to znova za :seconds sekúnd.',
+            'title' => 'Príliš veľa požiadaviek. Skúste to znova o :seconds s.',
+            'body' => 'Skúste to znova o :seconds s.',
         ],
     ],
 

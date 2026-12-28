@@ -67,8 +67,8 @@ return [
         ],
 
         'started' => [
-            'title' => 'Import zahájený',
-            'body' => 'Import bol zahájený a 1 riadok sa spracuje na pozadí.|Import bol zahájený a :count riadky sa spracujú na pozadí.|Import bol zahájený a :count riadkov sa spracuje na pozadí.',
+            'title' => 'Import bol spustený',
+            'body' => 'Import bol spustený a na pozadí bude spracovaný 1 riadok.|Import bol spustený a na pozadí budú spracované :count riadky.|Import bol spustený a na pozadí bude spracovaných :count riadkov.',
         ],
 
     ],
