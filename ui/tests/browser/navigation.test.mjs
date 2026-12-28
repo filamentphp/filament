@@ -30,6 +30,7 @@ test('marks the current child and its group and keeps custom links outside Inert
         version: null,
         props: {
             errors: {},
+            localization: { locale: 'en', direction: 'ltr', translations: {} },
             panel: {
                 id: 'shop',
                 path: '/shop',

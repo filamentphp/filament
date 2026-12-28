@@ -82,10 +82,13 @@ test('shared colors preserve authored surfaces and pairs, measure palettes and f
         content: bundle.outputFiles.find((file) => file.path.endsWith('.js'))
             .text,
     })
-    const navy = page.getByText('Navy stays navy', { exact: true })
-    const authored = page.getByText('Authored low contrast', { exact: true })
-    const measured = page.getByText('Measured brand text', { exact: true })
-    const neutral = page.getByText('Checked neutral label', { exact: true })
+    const text = page.locator('.fi-sc-text')
+    const badges = page.locator('.fi-badge')
+    const navy = badges.filter({ hasText: 'Navy stays navy' })
+    const authored = text.filter({ hasText: 'Authored low contrast' })
+    const measured = text.filter({ hasText: 'Measured brand text' })
+    const neutral = badges.filter({ hasText: 'Checked neutral label' })
+    const alpha = badges.filter({ hasText: 'Composited label' })
     for (const name of ['Conflicting background', 'Conflicting label']) {
         await expect(page.getByRole('button', { name })).toHaveAttribute(
             'data-color-diagnostic',
@@ -106,7 +109,7 @@ test('shared colors preserve authored surfaces and pairs, measure palettes and f
         'color',
         'rgb(0, 0, 0)',
     )
-    await expect(page.getByText('Inherited ink')).toHaveAttribute(
+    await expect(text.filter({ hasText: 'Inherited ink' })).toHaveAttribute(
         'data-color-diagnostic',
         'authored-contrast-below-aa',
     )
@@ -122,10 +125,9 @@ test('shared colors preserve authored surfaces and pairs, measure palettes and f
         'data-color-diagnostic',
         /^invalid-map:/,
     )
-    await expect(page.getByText('Dependent surface')).toHaveAttribute(
-        'data-color-diagnostic',
-        'self-dependent-color',
-    )
+    await expect(
+        badges.filter({ hasText: 'Dependent surface' }),
+    ).toHaveAttribute('data-color-diagnostic', 'self-dependent-color')
     const label = page.getByText('Authored label on black')
     await expect(label).toHaveCSS('background-color', 'rgb(0, 0, 0)')
     await expect(label).not.toHaveAttribute('data-color-diagnostic')
@@ -172,13 +174,7 @@ test('shared colors preserve authored surfaces and pairs, measure palettes and f
                       : 'rgb(28, 57, 142)',
             )
             // Independent WCAG computation from actual browser colors.
-            for (const element of [
-                navy,
-                measured,
-                neutral,
-                page.getByText('Composited label', { exact: true }),
-                authored,
-            ]) {
+            for (const element of [navy, measured, neutral, alpha, authored]) {
                 const ratio = await element.evaluate((element) => {
                     const canvas = document.createElement('canvas')
                     canvas.width = canvas.height = 1
@@ -239,10 +235,11 @@ test('shared colors preserve authored surfaces and pairs, measure palettes and f
             }
         }
     }
-    await expect(
-        page.getByText('Missing token', { exact: true }),
-    ).toHaveAttribute('data-color-diagnostic', 'missing-or-unsupported-css')
-    const unknown = page.getByText('Unknown color', { exact: true })
+    await expect(text.filter({ hasText: 'Missing token' })).toHaveAttribute(
+        'data-color-diagnostic',
+        'missing-or-unsupported-css',
+    )
+    const unknown = text.filter({ hasText: 'Unknown color' })
     await expect(unknown).toHaveAttribute(
         'data-color-diagnostic',
         'missing-or-unsupported-css',
@@ -257,7 +254,6 @@ test('shared colors preserve authored surfaces and pairs, measure palettes and f
     )
     await expect(authored).toHaveCSS('color', 'rgb(238, 238, 238)')
     await expect(authored).not.toHaveAttribute('data-color-diagnostic')
-    const alpha = page.getByText('Composited label', { exact: true })
     for (const element of [navy, alpha, measured]) {
         await element.evaluate((element) =>
             element.parentElement.style.setProperty(
@@ -284,7 +280,7 @@ test('shared colors preserve authored surfaces and pairs, measure palettes and f
     await expect(page.locator('script')).toHaveCount(1)
     assert.equal(await navy.getAttribute('role'), null)
     assert.equal(await navy.getAttribute('tabindex'), null)
-    const dynamic = page.getByText('Dynamic label', { exact: true })
+    const dynamic = badges.filter({ hasText: 'Dynamic label' })
     const contextualFirst = page.getByRole('img', {
         name: 'First contextual label',
     })
@@ -302,8 +298,9 @@ test('shared colors preserve authored surfaces and pairs, measure palettes and f
     await expect(dynamic).toHaveCSS('font-size', '18px')
     await expect(dynamic).toHaveCSS('font-weight', '700')
     await page.getByRole('button', { name: 'Toggle badge' }).click()
-    await expect(dynamic).toHaveCSS('color', 'rgb(28, 57, 142)')
-    await expect(dynamic).toHaveAttribute(
+    const plain = text.filter({ hasText: 'Dynamic label' })
+    await expect(plain).toHaveCSS('color', 'rgb(28, 57, 142)')
+    await expect(plain).toHaveAttribute(
         'data-color-diagnostic',
         'authored-contrast-below-aa',
     )
@@ -331,15 +328,12 @@ test('shared colors preserve authored surfaces and pairs, measure palettes and f
     )
     await expect(dynamic).toHaveCSS('font-size', '18px')
     await page.getByRole('button', { name: 'Change color' }).click()
-    await expect(page.getByText('Dynamic label', { exact: true })).toHaveCSS(
-        'background-color',
-        'rgb(128, 128, 128)',
-    )
+    await expect(dynamic).toHaveCSS('background-color', 'rgb(128, 128, 128)')
     await page.getByRole('button', { name: 'Clear color' }).click()
     await expect(dynamic).toHaveCSS('background-color', 'rgb(9, 9, 11)')
     const requests = []
     page.on('request', (request) => requests.push(request.url()))
-    const expression = page.getByText('Expression label', { exact: true })
+    const expression = badges.filter({ hasText: 'Expression label' })
     await page.getByLabel('Expression color').fill('insufficient')
     await expect(expression).toHaveCSS('background-color', 'rgb(128, 128, 128)')
     await page.getByLabel('Expression color').clear()
@@ -370,10 +364,8 @@ test('shared colors preserve authored surfaces and pairs, measure palettes and f
     const before = await page.evaluate(() => ({ ...window.colorWork }))
     await page.getByRole('button', { name: 'Toggle repeated labels' }).click()
     const repeated = page.getByRole('article', { name: 'Repeated labels' })
-    await expect(repeated.getByText('Customer 199', { exact: true })).toHaveCSS(
-        'background-color',
-        'rgb(219, 234, 254)',
-    )
+    const last = repeated.locator('.fi-badge', { hasText: 'Customer 199' })
+    await expect(last).toHaveCSS('background-color', 'rgb(219, 234, 254)')
     const after = await page.evaluate(() => ({ ...window.colorWork }))
     assert.equal(
         after.surfaceReads,
@@ -394,10 +386,7 @@ test('shared colors preserve authored surfaces and pairs, measure palettes and f
         () => window.colorWork.containmentChecks,
     )
     await page.getByRole('button', { name: 'Toggle label size' }).click()
-    await expect(repeated.getByText('Customer 199', { exact: true })).toHaveCSS(
-        'font-size',
-        '18px',
-    )
+    await expect(last).toHaveCSS('font-size', '18px')
     assert.ok(
         (await page.evaluate(() => window.colorWork.containmentChecks)) -
             containmentChecks <
@@ -411,10 +400,7 @@ test('shared colors preserve authored surfaces and pairs, measure palettes and f
             'color-mix(in srgb, #ffffff 70%, #000000)',
         ),
     )
-    await expect(repeated.getByText('Customer 199', { exact: true })).toHaveCSS(
-        'background-color',
-        'rgb(179, 179, 179)',
-    )
+    await expect(last).toHaveCSS('background-color', 'rgb(179, 179, 179)')
     const mixedAfter = await page.evaluate(() => window.colorWork)
     assert.ok(
         mixedAfter.readbacks - mixedBefore.readbacks <= 1 &&
@@ -422,10 +408,7 @@ test('shared colors preserve authored surfaces and pairs, measure palettes and f
         'absolute color expressions should share browser resolution across repeated cells',
     )
     await page.evaluate(() => document.documentElement.classList.add('dark'))
-    await expect(repeated.getByText('Customer 199', { exact: true })).toHaveCSS(
-        'background-color',
-        'rgb(30, 58, 138)',
-    )
+    await expect(last).toHaveCSS('background-color', 'rgb(30, 58, 138)')
     await expect(preferred).toHaveCSS('background-color', 'rgb(30, 58, 138)')
     await expect(
         page.getByText('Nested surface label', { exact: true }),
