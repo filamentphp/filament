@@ -536,10 +536,14 @@ class Upload
         $ticket = 'stage:' . Crypt::encryptString(json_encode([
             'disk' => $this->temporaryDisk,
             'expires' => now()->addHour()->getTimestamp(),
-            ...compact('object', 'id', 'uploadId', 'size', 'chunkBytes'),
+            'object' => $object,
+            'id' => $id,
+            'uploadId' => $uploadId,
+            'size' => $size,
+            'chunkBytes' => $chunkBytes,
         ], JSON_THROW_ON_ERROR));
 
-        return compact('ticket');
+        return ['ticket' => $ticket];
     }
 
     /** @return array{url: string, headers: object} */
@@ -859,7 +863,7 @@ class Upload
             return $reference;
         }
 
-        $stored = $this->evaluate($this->context(), $callback, compact('reference'));
+        $stored = $this->evaluate($this->context(), $callback, ['reference' => $reference]);
 
         if (! is_string($stored) || preg_match('/\S/u', $stored) !== 1 || str_starts_with($stored, 'tmp:') || str_starts_with($stored, 'stage:')) {
             throw new LogicException('saveUploadedFileUsing() must return a permanent file ID.');
@@ -1120,7 +1124,7 @@ class Upload
                     $this->fail(404);
                 }
 
-                $path = $this->evaluate($context, $this->resolveExistingUsing, compact('reference', 'scope'));
+                $path = $this->evaluate($context, $this->resolveExistingUsing, ['reference' => $reference, 'scope' => $scope]);
             }
 
             if (! is_string($path) || ! $this->isPermanentPath($path)) {
@@ -1188,7 +1192,7 @@ class Upload
             }
 
             if ($this->acceptUsing !== null) {
-                $parameters = compact('mimeType');
+                $parameters = ['mimeType' => $mimeType];
 
                 if (array_any(new ReflectionFunction($this->acceptUsing)->getParameters(), static fn (ReflectionParameter $parameter): bool => $parameter->getName() === 'contents')) {
                     $parameters['contents'] = $this->streamContents($stream, $size);
@@ -1245,7 +1249,7 @@ class Upload
     /** @return UploadFile */
     protected function metadata(Context $context, string $reference, string $disk, string $path, int $size, string $mimeType): array
     {
-        $file = compact('reference', 'size', 'mimeType');
+        $file = ['reference' => $reference, 'size' => $size, 'mimeType' => $mimeType];
 
         foreach (['previewUrl' => $this->previewUrlUsing, 'openUrl' => $this->getOpenableFileUrlUsing, 'thumbnailUrl' => $this->thumbnailUrlUsing, 'downloadUrl' => $this->getDownloadableFileUrlUsing] as $key => $callback) {
             if ($callback === null) {
