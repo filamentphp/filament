@@ -29,6 +29,8 @@ trait HasRecords
 
     protected bool $shouldApplyTableColumnRelationshipAggregates = true;
 
+    protected bool $shouldFilterTableQueryForExport = true;
+
     #[Unexposed]
     public function getFilteredTableQuery(): ?Builder
     {
@@ -97,8 +99,10 @@ trait HasRecords
             $query->addSelect("{$this->getQualifiedTablePivotKeyName()} as filament_pivot_key");
         }
 
-        $this->applyFiltersToTableQuery($query);
-        $this->applySearchToTableQuery($query);
+        if ($this->shouldFilterTableQueryForExport) {
+            $this->applyFiltersToTableQuery($query);
+            $this->applySearchToTableQuery($query);
+        }
 
         foreach ($this->getTable()->getVisibleColumns() as $column) {
             $column->applyRelationshipAggregates($query);
@@ -111,6 +115,22 @@ trait HasRecords
         }
 
         return $query;
+    }
+
+    #[Unexposed]
+    public function getSelectedTableRecordsQueryForExport(): Builder
+    {
+        $shouldFilterTableQueryForExport = $this->shouldFilterTableQueryForExport;
+
+        // Records can stay selected after the filters or search have changed, so
+        // they must not be excluded from the export by the current ones.
+        $this->shouldFilterTableQueryForExport = $this->getTable()->shouldDeselectAllRecordsWhenFiltered();
+
+        try {
+            return $this->getTableQueryForExport();
+        } finally {
+            $this->shouldFilterTableQueryForExport = $shouldFilterTableQueryForExport;
+        }
     }
 
     protected function hydratePivotRelationForTableRecords(EloquentCollection | Paginator | CursorPaginator $records): EloquentCollection | Paginator | CursorPaginator

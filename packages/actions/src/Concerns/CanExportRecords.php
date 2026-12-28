@@ -184,7 +184,9 @@ trait CanExportRecords
             $exporter = $action->getExporter();
 
             if ($livewire instanceof HasTable) {
-                $query = $livewire->getTableQueryForExport();
+                $query = $action instanceof ExportBulkAction
+                    ? $livewire->getSelectedTableRecordsQueryForExport()
+                    : $livewire->getTableQueryForExport();
             } else {
                 $query = $exporter::getModel()::query();
             }
