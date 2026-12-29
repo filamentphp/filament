@@ -201,8 +201,8 @@ class ImporterClassGenerator extends ClassGenerator
             ])) {
                 $columnData['rules'][0][] = ($type['name'] === 'integer') ? 'integer' : 'numeric';
                 $columnData['numeric'] = [];
-            } elseif (isset($type['length'])) {
-                $columnData['rules'][0][] = "max:{$type['length']}";
+            } elseif (($length = $this->getColumnTypeLength($column, $type, $model)) !== null) {
+                $columnData['rules'][0][] = "max:{$length}";
             }
 
             // Move rules to the end of the column definition.

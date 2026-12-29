@@ -219,8 +219,10 @@ trait CanGenerateModelForms
                 TextInput::class,
                 Textarea::class,
             ])) {
-                if (isset($type['length'])) {
-                    $componentData['maxLength'] = [$type['length']];
+                $length = $this->getColumnTypeLength($column, $type, $model);
+
+                if ($length !== null) {
+                    $componentData['maxLength'] = [$length];
                 }
 
                 if (filled($column['default'])) {
