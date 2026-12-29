@@ -264,6 +264,7 @@ fn fixture() -> Panel {
         entries::page(),
         entries::text(),
         entries::dates(),
+        entries::icon(),
         entries::repeatable(),
         entries::key_value(),
         entries::lazy(),

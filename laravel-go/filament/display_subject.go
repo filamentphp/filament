@@ -4,6 +4,7 @@ import (
 	"context"
 	"maps"
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -12,6 +13,7 @@ import (
 )
 
 type displaySubject struct {
+	modelType    reflect.Type
 	load         func(*Context, []string) (map[string]any, error)
 	relationship func(*Context, string) (*viewRelationship, error)
 	rows         map[string]*subjectScope
@@ -80,6 +82,7 @@ func (r *Resource[T]) GetRecordSubject(key any) *Subject {
 			return record, nil
 		}
 		subject := newDisplaySubject()
+		subject.modelType = reflect.TypeFor[T]()
 		subject.record = func(ctx *Context) (any, error) {
 			found, err := find(ctx)
 			if err != nil {

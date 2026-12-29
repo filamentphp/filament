@@ -7,21 +7,18 @@ use Closure;
 use Filament\Color;
 use Filament\Context;
 use Filament\Expression;
-use Filament\IconSize;
 use Filament\Schemas\Concerns\HasIcon;
-use LogicException;
+use Filament\Schemas\Concerns\HasIconSize;
 
 class Icon extends Component
 {
     use HasIcon;
+    use HasIconSize;
 
     protected const bool CAN_CONTAIN_CHILDREN = false;
 
     /** @var string | BackedEnum | Expression<string | BackedEnum | null> | Closure(mixed ...): (string | BackedEnum | null) | null */
     protected string | BackedEnum | Expression | Closure | null $color = null;
-
-    /** @var IconSize | string | Expression<IconSize | string | null> | Closure(mixed ...): (IconSize | string | null) | null */
-    protected IconSize | string | Expression | Closure | null $size = null;
 
     /** @var string | Expression<string | null> | Closure(mixed ...): (string | null) | null */
     protected string | Expression | Closure | null $tooltip = null;
@@ -42,14 +39,6 @@ class Icon extends Component
     public function color(string | BackedEnum | Expression | Closure | null $color): static
     {
         $this->color = $color instanceof Expression ? $color->orIfNull('primary') : $color;
-
-        return $this;
-    }
-
-    /** @param IconSize | string | Expression<IconSize | string | null> | Closure | null $size */
-    public function size(IconSize | string | Expression | Closure | null $size): static
-    {
-        $this->size = $size;
 
         return $this;
     }
@@ -75,21 +64,7 @@ class Icon extends Component
         ];
 
         if ($this->size !== null) {
-            $normalize = static function (mixed $size): ?string {
-                if (($size === null) || ($size === '')) {
-                    return null;
-                }
-
-                $size = $size instanceof IconSize ? $size->value : $size;
-
-                if (! is_string($size) || IconSize::tryFrom($size) === null) {
-                    throw new LogicException(sprintf('Unsupported icon size [%s].', var_export($size, true)));
-                }
-
-                return $size;
-            };
-            $size = $this->size instanceof Expression ? $this->size->mapResults($normalize) : $this->size;
-            $props['size'] = $normalize($context->prop('size', $size, $this));
+            $props['size'] = $this->getSize($context);
         }
 
         if ($this->tooltip !== null) {

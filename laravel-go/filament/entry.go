@@ -85,6 +85,24 @@ func NewEntryLabelBase[Self any](self Self, name string) EntryLabelBase[Self] {
 // EntryName returns the entry's declared path relative to its container.
 func (e *EntryLabelBase[Self]) EntryName() string { return e.name }
 
+// EntryAttributeType returns the declared type of the entry's model field,
+// ignoring pointers. A map subject or an unknown field has no declared type.
+func (e *EntryLabelBase[Self]) EntryAttributeType(ctx *Context) reflect.Type {
+	record := ctx.SubjectType()
+	if ctx.subject != nil && ctx.subject.modelType != nil {
+		record = ctx.subject.modelType
+	}
+	if record == nil || record.Kind() != reflect.Struct {
+		return nil
+	}
+	attribute := NewAttribute(join(ctx.where.entryScope.subjectPath, e.name))
+	if e.attributeCase != nil {
+		attribute = e.attributeCase.Attribute()
+	}
+
+	return attribute.Type(reflect.New(record).Interface())
+}
+
 // EntryDisplayItems reads a collection on a map subject, or previews the
 // corresponding visible field when [Schema.FromState] is enabled.
 func (e *EntryLabelBase[Self]) EntryDisplayItems(ctx *Context) (DisplayItems, error) {
@@ -335,7 +353,7 @@ func (e *EntryLabelBase[Self]) Slot[V SlotContent](name string, components V) Se
 	case "aboveLabel", "belowLabel", "beforeLabel", "afterLabel", "aboveContent", "belowContent", "beforeContent", "afterContent":
 	default:
 		kind := any(e.self).(Component).Node().Type
-		if kind == "repeatable-entry" || kind == "key-value-entry" || (kind == "text-entry" && name != "prefixActions" && name != "suffixActions") {
+		if kind == "repeatable-entry" || kind == "key-value-entry" || kind == "icon-entry" || (kind == "text-entry" && name != "prefixActions" && name != "suffixActions") {
 			panic(fmt.Sprintf("filament: unsupported slot [%s] on [%s]", name, kind))
 		}
 	}
@@ -665,7 +683,7 @@ func (e *EntryBase[Self]) resolveState(ctx *Context) (resolvedEntryState, error)
 func (e *EntryBase[Self]) normalizeState(ctx *Context, state any) (any, any, error) {
 	values, ok := any(e.self).(EntryStateNormalizer)
 	if !ok {
-		wireState, err := e.wireState(state)
+		wireState, err := e.EntryWireState(state)
 		if err != nil || wireState == nil {
 			return nil, nil, err
 		}
@@ -730,11 +748,13 @@ func (e *EntryBase[Self]) wireExpression(node *expressionNode, setting *entrySet
 			value = decoded
 		}
 
-		return e.wireState(value)
+		return e.EntryWireState(value)
 	})
 }
 
-func (e *EntryBase[Self]) wireState(state any) (any, error) {
+// EntryWireState checks a scalar value, such as one item of a list, and
+// returns its browser representation, or nil for a blank value.
+func (e *EntryBase[Self]) EntryWireState(state any) (any, error) {
 	wireState, ok := entryWireState(state)
 	if !ok {
 		return nil, fmt.Errorf("filament: entry %q requires a scalar value or nil, got %T", e.name, state)

@@ -31,11 +31,13 @@ class DisplaySubject
     /**
      * @param  Closure(list<string>|null): array<string, mixed>  $read
      * @param  (Closure(): (object | null)) | null  $record
+     * @param  class-string<Model> | null  $model
      */
     public function __construct(
         private readonly Closure $read,
         private readonly ?Closure $record = null,
         private readonly ?Resource $resource = null,
+        public readonly ?string $model = null,
     ) {}
 
     public function canViewRelationship(string $name): bool

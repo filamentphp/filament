@@ -30,7 +30,7 @@ impl<A> StatusColumn<A> {
 filament::column_builders!(StatusColumn);
 
 #[derive(Clone, Copy, Serialize, Deserialize, Enum)]
-enum ShippingStatus {
+pub(super) enum ShippingStatus {
     #[serde(rename = "pending")]
     AwaitingPickup,
     #[serde(rename = "sent")]
@@ -71,7 +71,7 @@ struct Order {
 }
 
 #[derive(Serialize, Deserialize, Enum)]
-enum OrderAttribute {
+pub(super) enum OrderAttribute {
     Status,
     History,
 }

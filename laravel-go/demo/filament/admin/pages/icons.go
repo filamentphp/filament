@@ -3,6 +3,7 @@ package pages
 import (
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/infolists"
 	"github.com/filamentphp/filament-laravel-go/schemas"
 )
 
@@ -31,6 +32,21 @@ func Icons() *filament.Page {
 				schemas.NewIcon(filament.HeroiconXCircle).Color(filament.ColorDanger).Size(filament.IconSizeLarge).
 					Tooltip("Deployment blocked"),
 			})),
+		schemas.NewSection("Order status").
+			Schema(filament.NewSchema(
+				infolists.NewIconEntry("paid").State(true).Boolean(true),
+				infolists.NewIconEntry("shipped").State(false).Boolean(true),
+				infolists.NewIconEntry("delivered").Boolean(true).Placeholder("Not checked"),
+				infolists.NewIconEntry("checks").State([]bool{true, false, true}).
+					TrueIcon(filament.HeroiconCheckBadge).FalseIcon(filament.HeroiconClock).FalseColor(filament.ColorWarning).
+					Tooltip(func(ctx *filament.Context) (string, error) {
+						if ctx.EntryState() == true {
+							return "Passed", nil
+						}
+
+						return "Pending", nil
+					}),
+			).Columns(4)),
 		schemas.NewSection("Review status").
 			Description("Approve the changes to update the icon and its tooltip.").
 			Schema([]filament.Component{

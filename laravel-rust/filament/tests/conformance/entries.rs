@@ -3,16 +3,18 @@ use std::sync::Arc;
 
 use filament::expression::{state, when};
 use filament::forms::{Form, Repeater, TextInput};
-use filament::infolists::{Entry, KeyValueEntry, RepeatableEntry, TextEntry};
+use filament::infolists::{Entry, IconEntry, KeyValueEntry, RepeatableEntry, TextEntry};
 use filament::schemas::{Breakpoint, Component, CustomComponent, Section, TableColumn};
 use filament::support::state::LazyLoadedStateGroup;
 use filament::{
-    Alignment, Color, Context, FontFamily, FontWeight, HtmlString, IconPosition, Page, Schema,
-    TextSize,
+    Alignment, Color, Context, FontFamily, FontWeight, Heroicon, HtmlString, IconPosition,
+    IconSize, Page, Schema, TextSize,
 };
 use jiff::Timestamp;
 use laravel::str::Str;
 use serde_json::{Value, json};
+
+use super::tables::{OrderAttribute, ShippingStatus};
 
 pub(super) fn page() -> Page {
     let received = Arc::default();
@@ -263,6 +265,88 @@ pub(super) fn dates() -> Page {
     .subject(json!({ "at": "2026-03-01T01:30:45Z" }));
 
     Page::new("date-entries").content(schema)
+}
+
+pub(super) fn icon() -> Page {
+    let tracked = state("tracking").is_filled();
+    let preview = Schema::new((
+        TextInput::new("tracking"),
+        IconEntry::new("tracking")
+            .true_icon(when(tracked.clone(), Heroicon::Truck, Heroicon::Clock))
+            .without_false_icon()
+            .true_color(Color::Info)
+            .false_color(Color::Warning)
+            .boolean(tracked.clone())
+            .size(when(
+                tracked.clone(),
+                IconSize::ExtraSmall,
+                IconSize::TwoExtraLarge,
+            )),
+        IconEntry::new("checks")
+            .state(when(tracked, "sent", ""))
+            .default(json!([true, null, false]))
+            .true_icon(Heroicon::CheckBadge)
+            .true_color(Color::Info)
+            .without_false_icon()
+            .wrap(false)
+            .list_with_line_breaks(true),
+    ))
+    .from_state(true);
+
+    let schema = Schema::new((
+        IconEntry::new("approved").boolean(true).default(true),
+        IconEntry::new("archived")
+            .boolean(|_| async { panic!("empty boolean") })
+            .placeholder("Unknown")
+            .empty_tooltip("Not checked")
+            .url("/check")
+            .icon(|_| async { panic!("empty icon") })
+            .color(|_| async { panic!("empty color") })
+            .size(|_| async { panic!("empty size") })
+            .tooltip(|_| async { panic!("empty tooltip") }),
+        IconEntry::new("published")
+            .state(json!([null, " "]))
+            .default(false)
+            .false_icon(Heroicon::Clock)
+            .false_color(Color::Warning),
+        IconEntry::from_attribute(OrderAttribute::Status)
+            .state(json!(ShippingStatus::Shipped))
+            .size(IconSize::ExtraLarge),
+        IconEntry::new("stages")
+            .state(json!(["sent", "pending"]))
+            .icon(|context: Context| async move {
+                Ok(if context.entry_state() == "sent" {
+                    Heroicon::Truck.into()
+                } else {
+                    Heroicon::Clock.into()
+                })
+            })
+            .color(|context: Context| async move {
+                Ok(if context.entry_state() == "sent" {
+                    Color::Success
+                } else {
+                    Color::Warning
+                })
+            })
+            .size(|context: Context| async move {
+                Ok(if context.entry_state() == "sent" {
+                    IconSize::Large
+                } else {
+                    IconSize::Small
+                })
+            })
+            .tooltip(|context: Context| async move {
+                Ok(context.entry_state().as_str().expect("stage").upper_first())
+            })
+            .url(|context: Context| async move {
+                let stage = context.entry_state().as_str().expect("stage");
+                Ok(format!("/orders/{stage}"))
+            }),
+        Form::new("preview").schema(preview),
+    ))
+    .subject(json!({"approved": false}));
+
+    Page::new("icon-entries").content(schema)
 }
 
 pub(super) fn key_value() -> Page {

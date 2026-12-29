@@ -4,7 +4,7 @@ use crate::Color;
 use crate::forms::SelectOption;
 use crate::props::Prop;
 
-/// Presentation shared by an enum's options, text columns and text entries.
+/// Presentation shared by an enum's options, text columns, text entries and icon entries.
 ///
 /// ```
 /// use filament::HasLabel;
@@ -60,6 +60,11 @@ pub(crate) struct TextStyle {
 }
 
 impl TextStyle {
+    pub fn is_local(&self) -> bool {
+        self.color.as_ref().is_none_or(Prop::is_local)
+            && self.icon.as_ref().is_none_or(Prop::is_local)
+    }
+
     pub fn color(&self, option: Option<&SelectOption>) -> Prop<Option<Color>> {
         self.color.clone().unwrap_or_else(|| {
             Prop::fixed(

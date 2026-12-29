@@ -1041,7 +1041,8 @@ class Tree
             $paths = $entry->displayPaths === false ? $component->displayAttributes($here) : $entry->displayPaths;
         }
 
-        return $here->withSubjectScope(new SubjectScope(null, $paths === [] ? [] : $source->read($paths), $entry->subject->parent));
+        // Preserve cast metadata without exposing the model as the callback subject.
+        return $here->withSubjectScope(new SubjectScope(null, $paths === [] ? [] : $source->read($paths), $entry->subject->parent, displayModel: $source->model));
     }
 
     /**

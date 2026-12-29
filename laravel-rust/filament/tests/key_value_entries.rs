@@ -5,22 +5,11 @@ mod common;
 use filament::expression::{state, when};
 use filament::infolists::KeyValueEntry;
 use filament::schemas::CustomComponent;
-use filament::{Page, Panel, Schema};
+use filament::{Page, Panel};
 use laravel::testing::prelude::*;
 use serde_json::Value;
 
-use common::PAGE;
-
-async fn render(entries: Vec<KeyValueEntry>) -> Value {
-    let page = Page::new("settings").content(Schema::new(entries));
-    common::app([Panel::new("admin").pages([page])])
-        .get(PAGE)
-        .header("X-Inertia", "true")
-        .await
-        .assert_ok()
-        .json()["props"]["page"]["schema"]
-        .clone()
-}
+use common::{PAGE, render_entries as render};
 
 #[laravel::test]
 async fn rows_keep_list_order_plain_text_and_large_numbers_exact() {

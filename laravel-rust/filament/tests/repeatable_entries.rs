@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use filament::actions::{Action, ActionGroup};
 use filament::expression::{case, state, switch};
 use filament::forms::{Form, Repeater, Select, TextInput};
-use filament::infolists::{RepeatableEntry, TextEntry};
+use filament::infolists::{IconEntry, RepeatableEntry, TextEntry};
 use filament::schemas::{Breakpoint, Component, Modal, Section, TableColumn, Text};
 use filament::{Alignment, Context, Page, Panel, Schema};
 use laravel::testing::prelude::*;
@@ -283,7 +283,10 @@ async fn local_previews_bind_to_external_scalar_paths_without_copying_their_valu
                     .disabled(true)
                     .default("Actual title"),
                 Repeater::new("teams"),
-                RepeatableEntry::new("teams").schema([TextEntry::new("/title")]),
+                RepeatableEntry::new("teams").schema((
+                    TextEntry::new("/title"),
+                    IconEntry::new("/title").boolean(true).without_false_icon(),
+                )),
             ))
             .from_state(true),
         ),
@@ -298,11 +301,14 @@ async fn local_previews_bind_to_external_scalar_paths_without_copying_their_valu
     assert_eq!(props["state"]["title"], "Actual title");
     let local = &props["localItems"];
     assert!(!local.to_string().contains("Actual title"));
-    let entry = &local["schema"][2]["schema"][0]["schema"][0];
-    assert_eq!(
-        entry["expressions"]["state"]["entryState"][0]["state"],
-        "title"
-    );
+    let entries = &local["schema"][2]["schema"][0]["schema"];
+    for index in [0, 1] {
+        assert_eq!(
+            entries[index]["expressions"]["state"]["entryState"][0]["state"],
+            "title"
+        );
+    }
+    assert_eq!(entries[1]["props"]["falseIcon"], false);
 }
 
 #[laravel::test]
@@ -315,6 +321,9 @@ async fn unsupported_previews_keep_structural_edits_on_the_server() {
         RepeatableEntry::new("teams").schema([TextEntry::new("name").state(|_: Context| async {
             panic!("a preview callback must not run for a synthetic row")
         })]),
+        RepeatableEntry::new("teams").schema([IconEntry::new("name").true_icon(
+            |_: Context| async { panic!("an icon callback must not run for a synthetic row") },
+        )]),
     ] {
         let app = common::form_app(
             Form::new("settings").schema(

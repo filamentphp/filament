@@ -44,6 +44,7 @@ use Filament\History\Tracking;
 use Filament\IconPosition;
 use Filament\IconSize;
 use Filament\Infolists\Components\Entry;
+use Filament\Infolists\Components\IconEntry;
 use Filament\Infolists\Components\KeyValueEntry;
 use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Infolists\Components\TextEntry;
@@ -1155,6 +1156,7 @@ class ConformanceFixture
                 TextEntry::make('at')->key('combined')->timezone('America/New_York')->dateTime('j F Y H:i')->timeTooltip('H:i'),
                 TextEntry::make('earlier')->state(static fn () => now()->subHours(49))->since()->sinceTooltip(),
             ])),
+            static::iconEntriesPage(),
             static::repeatableEntriesPage(),
             static::keyValueEntriesPage(),
             static::keyValuePage(),
@@ -1460,6 +1462,34 @@ class ConformanceFixture
                 ]),
             ]),
         ]);
+    }
+
+    protected static function iconEntriesPage(): Page
+    {
+        $tracked = Expression::state('tracking')->isFilled();
+        $unused = static fn (): never => throw new RuntimeException('Unexpected empty entry callback');
+
+        return Page::make('icon-entries')->content(Schema::make()->subject(['approved' => false])->components([
+            IconEntry::make('approved')->boolean()->default(true),
+            IconEntry::make('archived')->boolean($unused)->placeholder('Unknown')->emptyTooltip('Not checked')->url('/check')
+                ->icon($unused)->color($unused)->size($unused)->tooltip($unused),
+            IconEntry::make('published')->state([null, ' '])->default(false)->falseIcon(Heroicon::Clock)->falseColor('warning'),
+            IconEntry::make('status')->state(ShippingStatus::Shipped)->size(IconSize::ExtraLarge),
+            IconEntry::make('stages')->state(['sent', 'pending'])
+                ->icon(static fn (string $state): Heroicon => $state === 'sent' ? Heroicon::Truck : Heroicon::Clock)
+                ->color(static fn (string $state): string => $state === 'sent' ? 'success' : 'warning')
+                ->size(static fn (string $state): IconSize => $state === 'sent' ? IconSize::Large : IconSize::Small)
+                ->tooltip(static fn (string $state): string => ucfirst($state))
+                ->url(static fn (string $state): string => '/orders/' . $state),
+            Form::make('preview')->schema(Schema::make()->fromState()->components([
+                TextInput::make('tracking'),
+                IconEntry::make('tracking')->trueIcon(Expression::when($tracked, then: Heroicon::Truck, otherwise: Heroicon::Clock))
+                    ->falseIcon(false)->trueColor('info')->falseColor('warning')->boolean($tracked)
+                    ->size(Expression::when($tracked, then: IconSize::ExtraSmall, otherwise: IconSize::TwoExtraLarge)),
+                IconEntry::make('checks')->state(Expression::when($tracked, then: 'sent', otherwise: ''))->default([true, null, false])
+                    ->trueIcon(Heroicon::CheckBadge)->trueColor('info')->falseIcon(false)->wrap(false)->listWithLineBreaks(),
+            ])),
+        ]));
     }
 
     protected static function keyValueEntriesPage(): Page

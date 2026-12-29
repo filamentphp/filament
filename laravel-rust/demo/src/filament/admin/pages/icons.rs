@@ -1,7 +1,9 @@
 use filament::expression::{state, when};
 use filament::forms::{Checkbox, Form};
+use filament::infolists::IconEntry;
 use filament::schemas::{Icon, Section};
-use filament::{Color, Heroicon, IconSize, Page, Schema};
+use filament::{Color, Context, Heroicon, IconSize, Page, Schema};
+use serde_json::json;
 
 pub fn page() -> Page {
     let approved = state("approved").is_true();
@@ -37,6 +39,22 @@ pub fn page() -> Page {
                     .size(IconSize::Large)
                     .tooltip("Deployment blocked"),
             ))),
+        Section::new("Order status").columns(4).schema([
+            IconEntry::new("paid").state(true).boolean(true),
+            IconEntry::new("shipped").state(false).boolean(true),
+            IconEntry::new("delivered")
+                .boolean(true)
+                .placeholder("Not checked"),
+            IconEntry::new("checks")
+                .state(json!([true, false, true]))
+                .true_icon(Heroicon::CheckBadge)
+                .false_icon(Heroicon::Clock)
+                .false_color(Color::Warning)
+                .tooltip(|context: Context| async move {
+                    let passed = context.entry_state() == true;
+                    Ok(if passed { "Passed" } else { "Pending" }.to_owned())
+                }),
+        ]),
         Section::new("Review status")
             .description("Approve the changes to update the icon and its tooltip.")
             .schema([Form::new("review")

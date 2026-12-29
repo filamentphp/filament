@@ -15,6 +15,9 @@ use Filament\FontWeight;
 use Filament\Html;
 use Filament\IconPosition;
 use Filament\Infolists\Concerns\CanAggregateRelatedModels;
+use Filament\Infolists\Concerns\HasColor;
+use Filament\Infolists\Concerns\HasEntryList;
+use Filament\Infolists\Concerns\HasIcon;
 use Filament\Localization;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Concerns\HasTextSize;
@@ -24,13 +27,15 @@ use Illuminate\Support\Number;
 use Illuminate\Support\Str;
 use LogicException;
 use Stringable;
-use Traversable;
 use UnitEnum;
 
 class TextEntry extends Entry
 {
     use CanAggregateRelatedModels;
     use CanFormatDates;
+    use HasColor;
+    use HasEntryList;
+    use HasIcon;
     use HasTextSize;
 
     protected const array DEFAULT_TEXT_PROPS = [
@@ -61,12 +66,6 @@ class TextEntry extends Entry
 
     protected bool | Expression | Closure $isProse = false;
 
-    /** @var string | BackedEnum | Expression<string | BackedEnum | null> | Closure(mixed ...): (string | BackedEnum | false | null) | false | null */
-    protected string | BackedEnum | Expression | Closure | false | null $color = null;
-
-    /** @var string | BackedEnum | Expression<string | BackedEnum | null> | Closure(mixed ...): (string | BackedEnum | false | null) | false | null */
-    protected string | BackedEnum | Expression | Closure | false | null $icon = null;
-
     /** @var string | BackedEnum | Expression<string | BackedEnum | null> | Closure(mixed ...): (string | BackedEnum | null) | null */
     protected string | BackedEnum | Expression | Closure | null $iconColor = null;
 
@@ -85,18 +84,12 @@ class TextEntry extends Entry
     protected int | Closure | null $lineClamp = null;
 
     /** @var bool | Expression<bool> | Closure(mixed ...): bool */
-    protected bool | Expression | Closure $canWrap = true;
-
-    /** @var bool | Expression<bool> | Closure(mixed ...): bool */
     protected bool | Expression | Closure $isCopyable = false;
 
     protected string | Closure | null $copyableState = null;
 
     /** @var string | Expression<string | null> | Closure(mixed ...): (string | null) | null */
     protected string | Expression | Closure | null $copyMessage = null;
-
-    /** @var bool | Expression<bool> | Closure(mixed ...): bool */
-    protected bool | Expression | Closure $isListWithLineBreaks = false;
 
     /** @var bool | Expression<bool> | Closure(mixed ...): bool */
     protected bool | Expression | Closure $isBulleted = false;
@@ -106,12 +99,6 @@ class TextEntry extends Entry
     protected bool | Closure $isLimitedListExpandable = false;
 
     protected string | Closure | null $separator = null;
-
-    public function supportsLocalItems(bool $fromState): bool
-    {
-        return static::class === self::class && ($fromState || $this->hasState) && ! $this->hasLazyLoadedStateConfiguration() && $this->hasFixedItemSettings() && $this->canDisplayStateInBrowser()
-            && ($this->attributeCase === null || ($this->hasState && ! $this->state instanceof Expression));
-    }
 
     public function getType(): string
     {
@@ -265,22 +252,6 @@ class TextEntry extends Entry
         return $this;
     }
 
-    /** @param string | BackedEnum | Expression<string | BackedEnum | null> | Closure | false | null $color */
-    public function color(string | BackedEnum | Expression | Closure | false | null $color): static
-    {
-        $this->color = $color;
-
-        return $this;
-    }
-
-    /** @param string | BackedEnum | Expression<string | BackedEnum | null> | Closure | false | null $icon */
-    public function icon(string | BackedEnum | Expression | Closure | false | null $icon): static
-    {
-        $this->icon = $icon;
-
-        return $this;
-    }
-
     /** @param string | BackedEnum | Expression<string | BackedEnum | null> | Closure | null $color */
     public function iconColor(string | BackedEnum | Expression | Closure | null $color): static
     {
@@ -329,14 +300,6 @@ class TextEntry extends Entry
     }
 
     /** @param bool | Expression<bool> | Closure $condition */
-    public function wrap(bool | Expression | Closure $condition = true): static
-    {
-        $this->canWrap = $condition;
-
-        return $this;
-    }
-
-    /** @param bool | Expression<bool> | Closure $condition */
     public function copyable(bool | Expression | Closure $condition = true): static
     {
         $this->isCopyable = $condition;
@@ -355,14 +318,6 @@ class TextEntry extends Entry
     public function copyMessage(string | Expression | Closure | null $message): static
     {
         $this->copyMessage = $message;
-
-        return $this;
-    }
-
-    /** @param bool | Expression<bool> | Closure $condition */
-    public function listWithLineBreaks(bool | Expression | Closure $condition = true): static
-    {
-        $this->isListWithLineBreaks = $condition;
 
         return $this;
     }
@@ -439,22 +394,7 @@ class TextEntry extends Entry
             }
         }
 
-        // A keyed array is usually a record, so only a list displays its items.
-        if ((is_array($state) && array_is_list($state)) || ($state instanceof Traversable)) {
-            $items = [];
-
-            foreach ($state instanceof Traversable ? iterator_to_array($state, preserve_keys: false) : $state as $item) {
-                $item = $this->normalizeItem($item);
-
-                if ($item !== null) {
-                    $items[] = $item;
-                }
-            }
-
-            return $items === [] ? null : $items;
-        }
-
-        return $this->normalizeItem($state);
+        return $this->normalizeList($state);
     }
 
     protected function normalizeItem(mixed $state): mixed
@@ -481,17 +421,6 @@ class TextEntry extends Entry
 
         if ($case !== null || $cases !== []) {
             $context->setEntryStateExpression(null);
-        }
-
-        $color = $this->color;
-        $icon = $this->icon;
-
-        if ($case !== null && $color instanceof Expression) {
-            $color = $color->mapResults(static fn (mixed $value): ?string => EnumPresentation::color($value, $case, 'text entry'));
-        }
-
-        if ($case !== null && $icon instanceof Expression) {
-            $icon = $icon->mapResults(static fn (mixed $value): ?string => EnumPresentation::icon($value, $case));
         }
 
         $isBadge = $this->evaluateBoolean($this->isBadge, $context, 'badge', $parameters);
@@ -525,8 +454,8 @@ class TextEntry extends Entry
                 'url' => null,
                 'openUrlInNewTab' => $this->evaluateBoolean($this->shouldOpenUrlInNewTab, $context, 'openUrlInNewTab', $parameters),
             ] : parent::getValueProps($context, $state, $parameters)),
-            'color' => $isList ? null : EnumPresentation::color($context->prop('color', $color, $this, $parameters), $case, 'text entry'),
-            'icon' => $isList ? null : EnumPresentation::icon($context->prop('icon', $icon, $this, $parameters), $case),
+            'color' => $isList ? null : $this->getColor($context, $state, $case),
+            'icon' => $isList ? null : $this->getIcon($context, $state, $case),
             'iconColor' => $isList ? null : $this->resolveColor($this->iconColor, $context, 'iconColor', $parameters),
             'iconPosition' => $this->resolveOption($this->iconPosition, $context, 'iconPosition', $parameters, array_column(IconPosition::cases(), 'value'), 'icon position') ?? 'before',
             'badge' => $isBadge,
@@ -593,8 +522,8 @@ class TextEntry extends Entry
 
         return [
             ...$this->formatItem($context, $item, $isHtml, $case),
-            'color' => EnumPresentation::color($this->evaluate($this->color, $context, $parameters), $case, 'text entry'),
-            'icon' => EnumPresentation::icon($this->evaluate($this->icon, $context, $parameters), $case),
+            'color' => $this->getColor($context, $item, $case),
+            'icon' => $this->getIcon($context, $item, $case),
             'iconColor' => $this->resolveColor($this->iconColor, $context, null, $parameters),
             'url' => $this->resolveText($this->url, $context, $parameters),
             'tooltip' => $this->resolveText($this->tooltip, $context, $parameters),

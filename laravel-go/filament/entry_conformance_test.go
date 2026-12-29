@@ -88,6 +88,58 @@ func dateEntriesConformancePage() *filament.Page {
 	).Subject(filament.NewMapSubject(map[string]any{"at": "2026-03-01T01:30:45Z"})))
 }
 
+func iconEntriesConformancePage() *filament.Page {
+	tracked := filament.State("tracking").IsFilled()
+	unused := func(*filament.Context) (string, error) { panic("empty entry callback") }
+
+	return filament.NewPage("icon-entries").Content(filament.NewSchema(
+		infolists.NewIconEntry("approved").Boolean(true).Default(true),
+		infolists.NewIconEntry("archived").Placeholder("Unknown").EmptyTooltip("Not checked").URL("/check").
+			Icon(unused).Tooltip(unused).
+			Boolean(func(*filament.Context) (bool, error) { panic("empty boolean") }).
+			Color(func(*filament.Context) (filament.Color, error) { panic("empty color") }).
+			Size(func(*filament.Context) (filament.IconSize, error) { panic("empty size") }),
+		infolists.NewIconEntry("published").State([]any{nil, " "}).Default(false).FalseIcon(filament.HeroiconClock).FalseColor(filament.ColorWarning),
+		infolists.NewIconEntry("status").State(shipped).Size(filament.IconSizeExtraLarge),
+		infolists.NewIconEntry("stages").State([]string{"sent", "pending"}).
+			Icon(func(ctx *filament.Context) (string, error) {
+				if ctx.EntryState() == "sent" {
+					return filament.HeroiconTruck, nil
+				}
+
+				return filament.HeroiconClock, nil
+			}).
+			Color(func(ctx *filament.Context) (filament.Color, error) {
+				if ctx.EntryState() == "sent" {
+					return filament.ColorSuccess, nil
+				}
+
+				return filament.ColorWarning, nil
+			}).
+			Size(func(ctx *filament.Context) (filament.IconSize, error) {
+				if ctx.EntryState() == "sent" {
+					return filament.IconSizeLarge, nil
+				}
+
+				return filament.IconSizeSmall, nil
+			}).
+			Tooltip(func(ctx *filament.Context) (string, error) {
+				state := ctx.EntryState().(string)
+
+				return strings.ToUpper(state[:1]) + state[1:], nil
+			}).
+			URL(func(ctx *filament.Context) (string, error) { return "/orders/" + ctx.EntryState().(string), nil }),
+		forms.NewForm("preview").Schema(filament.NewSchema(
+			forms.NewTextInput("tracking"),
+			infolists.NewIconEntry("tracking").TrueIcon(filament.When(tracked, filament.HeroiconTruck, filament.HeroiconClock)).
+				WithoutFalseIcon().TrueColor(filament.ColorInfo).FalseColor(filament.ColorWarning).Boolean(tracked).
+				Size(filament.When(tracked, filament.IconSizeExtraSmall, filament.IconSizeTwoExtraLarge)),
+			infolists.NewIconEntry("checks").State(filament.When(tracked, "sent", "")).Default([]any{true, nil, false}).
+				TrueIcon(filament.HeroiconCheckBadge).TrueColor(filament.ColorInfo).WithoutFalseIcon().Wrap(false).ListWithLineBreaks(true),
+		).FromState(true)),
+	).Subject(filament.NewMapSubject(map[string]any{"approved": false})))
+}
+
 func keyValueEntriesConformancePage() *filament.Page {
 	return filament.NewPage("key-value-entries").Content(filament.NewSchema(
 		infolists.NewKeyValueEntry("meta"),

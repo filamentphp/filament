@@ -86,7 +86,7 @@ infolists.NewTextEntry("status").
 
 Both components also use the enum's label, color and icon without `Badge(true)` and for each value in a list. Sorting, searching and filtering still use the stored value, `sent`.
 
-When a text entry previews an enum from a form, use `Live(true)` on the field so the server can format the new value.
+To show just the icon, use [`infolists.NewIconEntry("status")`](../infolists/icon-entry). When a text or icon entry previews an enum from a form, use `Live(true)` on the field so the server can format the new value.
 
 Use `Color()` or `Icon()` to override the enum on one component, or `WithoutColor()` or `WithoutIcon()` to suppress it:
 
