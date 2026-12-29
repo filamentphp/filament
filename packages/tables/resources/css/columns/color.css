@@ -9,9 +9,16 @@
             @apply mx-auto;
         }
 
-        &.fi-align-end,
-        &.fi-align-right {
+        &.fi-align-end {
             @apply ms-auto;
+        }
+
+        &.fi-align-left {
+            @apply mr-auto;
+        }
+
+        &.fi-align-right {
+            @apply ml-auto;
         }
 
         &::after {
@@ -47,18 +54,24 @@
         @apply p-0 sm:px-3 sm:py-4;
     }
 
-    &.fi-align-start,
-    &.fi-align-left {
+    &.fi-align-start {
         @apply justify-start;
+    }
+
+    &.fi-align-left {
+        justify-content: left;
     }
 
     &.fi-align-center {
         @apply justify-center;
     }
 
-    &.fi-align-end,
-    &.fi-align-right {
+    &.fi-align-end {
         @apply justify-end;
+    }
+
+    &.fi-align-right {
+        justify-content: right;
     }
 
     &.fi-align-justify,

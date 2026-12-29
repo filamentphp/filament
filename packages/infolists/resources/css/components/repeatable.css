@@ -31,9 +31,16 @@
                         @apply text-center;
                     }
 
-                    &.fi-align-end,
-                    &.fi-align-right {
+                    &.fi-align-end {
                         @apply text-end;
+                    }
+
+                    &.fi-align-left {
+                        @apply text-left;
+                    }
+
+                    &.fi-align-right {
+                        @apply text-right;
                     }
 
                     &.fi-wrapped {

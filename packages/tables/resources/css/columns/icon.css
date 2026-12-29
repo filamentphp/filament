@@ -9,9 +9,16 @@
             @apply mx-auto;
         }
 
-        &.fi-align-end,
-        &.fi-align-right {
+        &.fi-align-end {
             @apply ms-auto;
+        }
+
+        &.fi-align-left {
+            @apply mr-auto;
+        }
+
+        &.fi-align-right {
+            @apply ml-auto;
         }
 
         &::after {
@@ -41,6 +48,46 @@
 
     &.fi-ta-icon-has-line-breaks {
         @apply flex-col;
+
+        &.fi-align-center,
+        &.fi-align-end,
+        &.fi-align-left,
+        &.fi-align-right {
+            @apply justify-start;
+        }
+
+        & > .fi-icon,
+        & > a > .fi-icon {
+            @apply block;
+        }
+
+        &.fi-align-center {
+            & > .fi-icon,
+            & > a > .fi-icon {
+                @apply mx-auto;
+            }
+        }
+
+        &.fi-align-end {
+            & > .fi-icon,
+            & > a > .fi-icon {
+                @apply ms-auto;
+            }
+        }
+
+        &.fi-align-left {
+            & > .fi-icon,
+            & > a > .fi-icon {
+                @apply mr-auto;
+            }
+        }
+
+        &.fi-align-right {
+            & > .fi-icon,
+            & > a > .fi-icon {
+                @apply ml-auto;
+            }
+        }
     }
 
     &:not(.fi-inline) {
@@ -51,18 +98,24 @@
         @apply p-0 sm:px-3 sm:py-4;
     }
 
-    &.fi-align-start,
-    &.fi-align-left {
+    &.fi-align-start {
         @apply justify-start;
+    }
+
+    &.fi-align-left {
+        justify-content: left;
     }
 
     &.fi-align-center {
         @apply justify-center;
     }
 
-    &.fi-align-end,
-    &.fi-align-right {
+    &.fi-align-end {
         @apply justify-end;
+    }
+
+    &.fi-align-right {
+        justify-content: right;
     }
 
     &.fi-align-justify,

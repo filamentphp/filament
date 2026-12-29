@@ -27,7 +27,7 @@ input.fi-input {
     }
 
     &.fi-align-right {
-        @apply text-end;
+        @apply text-right;
     }
 
     &.fi-align-justify,
