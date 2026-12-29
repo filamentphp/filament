@@ -264,7 +264,9 @@ test('live notifications catch up after reconnects and writes without replaying 
         window.receive({ popup: 'delivery' })
         window.receive({})
     })
-    await expect(page.getByText('Live popup')).toBeVisible()
+    await expect(
+        page.getByRole('listitem', { name: 'Live popup' }),
+    ).toBeVisible()
     await expect(bell).toHaveAccessibleName('Notifications, 2 unread')
     await page.getByRole('button', { name: 'Dismiss notification' }).click()
     await bell.click()
@@ -295,7 +297,9 @@ test('live notifications catch up after reconnects and writes without replaying 
     await page.evaluate(() => window.showBell(false))
     await expect(bell).toHaveCount(0)
     await page.evaluate(() => window.receive({ popup: 'delivery' }))
-    await expect(page.getByText('Live popup')).toBeVisible()
+    await expect(
+        page.getByRole('listitem', { name: 'Live popup' }),
+    ).toBeVisible()
     await page.getByRole('button', { name: 'Dismiss notification' }).click()
     await page.evaluate(() => window.showBell(true))
     await bell.click()
