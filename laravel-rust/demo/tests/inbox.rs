@@ -8,7 +8,10 @@ async fn calls_and_their_actions_follow_the_workspace_owner_and_current_assignme
     app: Application,
 ) -> laravel::Result<()> {
     app.seed(seeders::admin).await;
-    let admin = User::query().first_or_fail().await?;
+    let admin = User::query()
+        .filter(User::email.eq("admin@example.com"))
+        .first_or_fail()
+        .await?;
     let north = Organization::query()
         .filter(Organization::slug.eq("north"))
         .first_or_fail()

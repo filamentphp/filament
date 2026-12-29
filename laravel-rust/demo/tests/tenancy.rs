@@ -71,7 +71,10 @@ async fn members_share_templates_but_only_admins_can_open_their_own_organization
     app: Application,
 ) -> laravel::Result<()> {
     app.seed(seeders::admin).await;
-    let admin = User::query().first_or_fail().await?;
+    let admin = User::query()
+        .filter(User::email.eq("admin@example.com"))
+        .first_or_fail()
+        .await?;
     let member = User::factory().create().await?;
     create!(Organization {
         user_id: member.id,
