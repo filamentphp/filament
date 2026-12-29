@@ -25,7 +25,7 @@ return [
         'notifications' => [
 
             'detached' => [
-                'title' => 'Odobrať',
+                'title' => 'Odobrané',
             ],
 
         ],
@@ -53,7 +53,7 @@ return [
         'notifications' => [
 
             'detached' => [
-                'title' => 'Odobrať',
+                'title' => 'Odobrané',
             ],
 
         ],

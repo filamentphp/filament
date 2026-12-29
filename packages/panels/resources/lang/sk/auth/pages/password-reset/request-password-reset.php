@@ -19,13 +19,13 @@ return [
     'form' => [
 
         'email' => [
-            'label' => 'Emailová adresa',
+            'label' => 'E-mailová adresa',
         ],
 
         'actions' => [
 
             'request' => [
-                'label' => 'Odoslať email',
+                'label' => 'Odoslať odkaz na obnovenie hesla',
             ],
 
         ],
@@ -39,8 +39,8 @@ return [
         ],
 
         'throttled' => [
-            'title' => 'Príliš veľa pokusov',
-            'body' => 'Prosím skúste to znovu o :seconds sekúnd.',
+            'title' => 'Príliš veľa požiadaviek',
+            'body' => 'Skúste to prosím znova o :seconds s.',
         ],
 
     ],

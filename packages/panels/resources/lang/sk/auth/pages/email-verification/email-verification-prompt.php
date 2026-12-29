@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 return [
 
-    'title' => 'Potvrďte svoju emailovú adresu',
+    'title' => 'Overte svoju e-mailovú adresu',
 
-    'heading' => 'Potvrďte svoju emailovú adresu',
+    'heading' => 'Overte svoju e-mailovú adresu',
 
     'actions' => [
 
@@ -17,19 +17,19 @@ return [
     ],
 
     'messages' => [
-        'notification_not_received' => 'Nedostali ste email?',
-        'notification_sent' => 'Poslali sme email na adresu :email s inštrukciami na overenie emailovej adresy.',
+        'notification_not_received' => 'Nedostali ste e-mail, ktorý sme poslali?',
+        'notification_sent' => 'Na Vašu e-mailovú adresu :email sme zaslali správu s pokynmi na overenie tejto adresy.',
     ],
 
     'notifications' => [
 
         'notification_resent' => [
-            'title' => 'Znovu sme odoslali email.',
+            'title' => 'Overovací e-mail bol odoslaný',
         ],
 
         'notification_resend_throttled' => [
             'title' => 'Príliš veľa pokusov',
-            'body' => 'Vyskúšajte to znovu o :seconds sekúnd.',
+            'body' => 'Skúste to prosím znova o :seconds s.',
         ],
 
     ],

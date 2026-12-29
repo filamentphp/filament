@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 return [
     'actions' => [
-        'Kliknite pre',
+        'Kliknutím môžete',
         'copy' => [
             'label' => 'kopírovať',
         ],

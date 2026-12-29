@@ -43,7 +43,7 @@ return [
             'actions' => [
 
                 'delete' => [
-                    'label' => 'Odstránené',
+                    'label' => 'Odstrániť',
                 ],
 
             ],

@@ -24,7 +24,7 @@ return [
 
                     'resend' => [
 
-                        'label' => 'Poslať nový kód e-mailom',
+                        'label' => 'Odoslať nový kód e-mailom',
 
                         'notifications' => [
 

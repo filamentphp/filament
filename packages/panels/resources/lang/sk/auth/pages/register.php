@@ -20,7 +20,7 @@ return [
     'form' => [
 
         'email' => [
-            'label' => 'Emailová adresa',
+            'label' => 'E-mailová adresa',
         ],
 
         'name' => [
@@ -39,7 +39,7 @@ return [
         'actions' => [
 
             'register' => [
-                'label' => 'Prihlásiť sa',
+                'label' => 'Zaregistrovať sa',
             ],
 
         ],
@@ -50,7 +50,7 @@ return [
 
         'throttled' => [
             'title' => 'Príliš veľa pokusov o registráciu',
-            'body' => 'Prosím vyskúšajte to o :seconds sekúnd.',
+            'body' => 'Skúste to prosím znova o :seconds s.',
         ],
 
     ],

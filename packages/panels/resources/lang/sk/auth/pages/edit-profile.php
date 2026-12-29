@@ -9,7 +9,7 @@ return [
     'form' => [
 
         'email' => [
-            'label' => 'Emailová adresa',
+            'label' => 'E-mailová adresa',
         ],
 
         'name' => [
@@ -58,8 +58,8 @@ return [
         ],
 
         'throttled' => [
-            'title' => 'Príliš veľa požiadaviek. Skúste to znova za :seconds sekúnd.',
-            'body' => 'Skúste to znova za :seconds sekúnd.',
+            'title' => 'Príliš veľa požiadaviek. Skúste to znova o :seconds s.',
+            'body' => 'Skúste to znova o :seconds s.',
         ],
     ],
 

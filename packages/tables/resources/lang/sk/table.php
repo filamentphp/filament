@@ -8,10 +8,30 @@ return [
 
         'heading' => 'Stĺpce',
 
+        'position' => 'Pozícia :position z :count.',
+
+        'position_in_group' => 'Pozícia :position z :count v skupine :group.',
+
+        'reordered' => ':column je teraz na pozícii :position z :count.',
+
+        'reordered_deferred' => ':column je teraz na pozícii :position z :count. Zmeny uložíte tlačidlom Použiť stĺpce.',
+
+        'reordered_in_group' => ':column je teraz na pozícii :position z :count v skupine :group.',
+
+        'reordered_in_group_deferred' => ':column je teraz na pozícii :position z :count v skupine :group. Zmeny uložíte tlačidlom Použiť stĺpce.',
+
         'actions' => [
 
             'apply' => [
                 'label' => 'Použiť stĺpce',
+            ],
+
+            'move_up' => [
+                'label' => 'Presunúť :column nahor',
+            ],
+
+            'move_down' => [
+                'label' => 'Presunúť :column nadol',
             ],
 
             'reorder' => [
@@ -32,6 +52,13 @@ return [
             'label' => 'Akcia|Akcie|Akcie',
         ],
 
+        'editable' => [
+            'saving' => 'Ukladá sa zmena...',
+            'saved' => 'Zmena uložená.',
+            'failure' => 'Uloženie sa nepodarilo potvrdiť. Pred ďalším pokusom obnovte stránku.',
+            'unavailable' => 'Túto položku už nie je možné upraviť.',
+        ],
+
         'icon' => [
 
             'boolean' => [
@@ -47,13 +74,13 @@ return [
 
             'no_options_message' => 'Nie sú dostupné žiadne možnosti.',
 
-            'no_search_results_message' => 'Žiadne možnosti nezodpovedajú vášmu vyhľadávaniu.',
+            'no_search_results_message' => 'Žiadne možnosti nezodpovedajú Vášmu vyhľadávaniu.',
 
             'placeholder' => 'Vyberte možnosť',
 
             'searching_message' => 'Vyhľadáva sa...',
 
-            'search_prompt' => 'Začnite písať pre vyhľadávanie...',
+            'search_prompt' => 'Začnite písať...',
 
         ],
 
@@ -64,7 +91,7 @@ return [
                 'expand_list' => 'Zobraziť o :count viac',
             ],
 
-            'more_list_items' => 'a ďalších :count',
+            'more_list_items' => 'a 1 ďalší|a :count ďalšie|a :count ďalších',
 
         ],
 
@@ -134,6 +161,14 @@ return [
             'label' => 'Presunúť položku :key',
         ],
 
+        'move_record_up' => [
+            'label' => 'Presunúť :label nahor',
+        ],
+
+        'move_record_down' => [
+            'label' => 'Presunúť :label nadol',
+        ],
+
         'filter' => [
             'label' => 'Filter',
         ],
@@ -147,7 +182,7 @@ return [
         ],
 
         'column_manager' => [
-            'label' => 'Prepnúť stĺpce',
+            'label' => 'Skryť/zobraziť stĺpce',
         ],
 
         'toggle_record_content' => [
@@ -158,7 +193,7 @@ return [
 
     'empty' => [
 
-        'heading' => 'Žiadny :model',
+        'heading' => 'Nenašli sa žiadne záznamy',
 
         'description' => 'Pre pokračovanie vytvorte :model.',
 
@@ -211,7 +246,7 @@ return [
 
             'only_trashed' => 'Iba odstránené záznamy',
 
-            'with_trashed' => 'Spolu s ostránenými záznamami',
+            'with_trashed' => 'Vrátane odstránených záznamov',
 
             'without_trashed' => 'Bez odstránených záznamov',
 
@@ -246,7 +281,12 @@ return [
 
     'reorder_indicator' => 'Ťahaním presuňte záznamy do požadovaného poradia.',
 
-    'result_count' => '{0} Žiadne výsledky|{1} :count výsledok|[2,*] :count výsledkov',
+    'reordering' => [
+        'position' => ':label, pozícia :position z :count.',
+        'moved' => ':label je teraz na pozícii :position z :count.',
+    ],
+
+    'result_count' => '{0} Žiadne výsledky|{1} :count výsledok|[2,4] :count výsledky|[5,*] :count výsledkov',
 
     'selection_indicator' => [
 
@@ -255,11 +295,11 @@ return [
         'actions' => [
 
             'select_all' => [
-                'label' => 'Označiť všetkých :count',
+                'label' => 'Vybrať všetko (:count)',
             ],
 
             'deselect_all' => [
-                'label' => 'Zrušiť označenie všetkých',
+                'label' => 'Zrušiť výber',
             ],
 
         ],

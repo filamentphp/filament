@@ -23,7 +23,7 @@ return [
                     ],
 
                     'deselect_all' => [
-                        'label' => 'Zrušiť výber všetkých',
+                        'label' => 'Zrušiť výber',
                     ],
 
                 ],
@@ -85,8 +85,8 @@ return [
         ],
 
         'started' => [
-            'title' => 'Export zahájený',
-            'body' => 'Export bol zahájený a 1 riadok sa spracuje na pozadí.|Export bol zahájený a :count riadky sa spracujú na pozadí.|Export bol zahájený a :count riadkov sa spracuje na pozadí.',
+            'title' => 'Export bol spustený',
+            'body' => 'Export bol spustený a na pozadí bude spracovaný 1 riadok. Po dokončení dostanete notifikáciu s odkazom na stiahnutie.|Export bol spustený a na pozadí budú spracované :count riadky. Po dokončení dostanete notifikáciu s odkazom na stiahnutie.|Export bol spustený a na pozadí bude spracovaných :count riadkov. Po dokončení dostanete notifikáciu s odkazom na stiahnutie.',
         ],
 
     ],

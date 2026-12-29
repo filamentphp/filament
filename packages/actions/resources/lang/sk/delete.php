@@ -63,7 +63,7 @@ return [
             ],
 
             'deleted_none' => [
-                'title' => 'Odstránenie zlyhalo',
+                'title' => 'Nepodarilo sa odstrániť',
                 'missing_authorization_failure_message' => 'Nemáte oprávnenie odstrániť :count.',
                 'missing_processing_failure_message' => ':count sa nepodarilo odstrániť.',
             ],

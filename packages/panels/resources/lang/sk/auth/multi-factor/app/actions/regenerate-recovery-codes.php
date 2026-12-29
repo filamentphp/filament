@@ -4,13 +4,13 @@ declare(strict_types=1);
 
 return [
 
-    'label' => 'Obnoviť obnovovacie kódy',
+    'label' => 'Vygenerovať nové obnovovacie kódy',
 
     'modal' => [
 
-        'heading' => 'Obnoviť obnovovacie kódy pre overovaciu aplikáciu',
+        'heading' => 'Vygenerovať nové obnovovacie kódy pre overovaciu aplikáciu',
 
-        'description' => 'Ak stratíte svoje obnovovacie kódy, môžete ich tu obnoviť. Vaše staré obnovovacie kódy budú okamžite zneplatnené.',
+        'description' => 'Ak stratíte svoje obnovovacie kódy, môžete si tu vygenerovať nové. Vaše staré obnovovacie kódy budú okamžite zneplatnené.',
 
         'form' => [
 
@@ -43,7 +43,7 @@ return [
         'actions' => [
 
             'submit' => [
-                'label' => 'Obnoviť obnovovacie kódy',
+                'label' => 'Vygenerovať nové obnovovacie kódy',
             ],
 
         ],
