@@ -9,6 +9,7 @@ import (
 // FiltersLayout determines where a table displays its filter controls.
 type FiltersLayout string
 
+// FiltersLayoutDropdown is the default. Collapsible panels start closed.
 const (
 	FiltersLayoutDropdown                 FiltersLayout = "dropdown"
 	FiltersLayoutModal                    FiltersLayout = "modal"

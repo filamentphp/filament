@@ -6,6 +6,7 @@
 use laravel::model::model;
 use serde_json::json;
 
+use crate::Context;
 use crate::resources::filters::{BaseFilter, SelectFilter, TextFilter};
 use crate::resources::{Api, Attribute, InvalidSelection, RecordList, Resource};
 use crate::tables::Direction;
@@ -19,8 +20,8 @@ struct Project {
     estimate: Option<f32>,
 }
 
-#[test]
-fn typed_filters_reject_numbers_that_round_to_zero_or_infinity() -> laravel::Result<()> {
+#[laravel::test]
+async fn typed_filters_reject_numbers_that_round_to_zero_or_infinity() -> laravel::Result<()> {
     // tenantquery:allow query: An unregistered resource reads no tenant-owned records.
     let projects = Resource::new(Project::query)
         .attributes([
@@ -31,10 +32,12 @@ fn typed_filters_reject_numbers_that_round_to_zero_or_infinity() -> laravel::Res
             TextFilter::new(Project::rating),
             TextFilter::new(Project::estimate),
         ]));
+    let context = Context::current();
     for name in ["rating", "estimate"] {
         for value in [json!("1e-100"), json!(1e-100), json!("1e50"), json!(1e50)] {
             let query = projects.paginate(&()).filter(name, value);
             let (mut list, fields) = query.selection(&query.layers()?, None)?;
+            query.resolve_filter_input(&mut list, &context).await?;
             // tenantquery:allow query: Build filters on an unexecuted query.
             let Err(error) = query.query(Project::query(), &mut list, &fields) else {
                 panic!("out-of-range filter for {name} was accepted")
@@ -43,6 +46,7 @@ fn typed_filters_reject_numbers_that_round_to_zero_or_infinity() -> laravel::Res
         }
         let query = projects.paginate(&()).filter(name, "0.0e-100");
         let (mut list, fields) = query.selection(&query.layers()?, None)?;
+        query.resolve_filter_input(&mut list, &context).await?;
         // tenantquery:allow query: Build filters on an unexecuted query.
         let _ = query.query(Project::query(), &mut list, &fields)?;
     }
@@ -166,12 +170,16 @@ fn inherited_filters_keep_their_native_keys_and_bindings_on_named_routes() -> la
             BaseFilter::Filter(_) | BaseFilter::QueryBuilder(_) => panic!("expected a comparison"),
         })
         .collect();
-    assert_eq!(filters[0].value(&(), &json!("7"))?, &json!(7));
-    assert!(filters[0].value(&(), &json!("8")).is_err());
+    assert_eq!(filters[0].value(&(), &json!("7"))?, Some(&json!(7)));
+    assert!(filters[0].bind(&(), fields[0].column, &json!("8")).is_err());
     assert!(filters[1].binding(fields[1].column).is_some());
-    assert!(filters[1].value(&(), &json!("closed")).is_err());
-    assert_eq!(filters[2].value(&(), &json!("7"))?, &json!("7"));
-    assert!(filters[2].value(&(), &json!("8")).is_err());
+    assert!(
+        filters[1]
+            .bind(&(), fields[1].column, &json!("closed"))
+            .is_err()
+    );
+    assert_eq!(filters[2].value(&(), &json!("7"))?, Some(&json!("7")));
+    assert!(filters[2].bind(&(), fields[1].column, &json!("8")).is_err());
     filters[3].bind(&(), fields[1].column, &json!("7"))?;
     Ok(())
 }
