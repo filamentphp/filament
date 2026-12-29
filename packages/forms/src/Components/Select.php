@@ -1248,7 +1248,8 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
                 ($relationship instanceof BelongsToMany) ||
                 ($relationship instanceof HasOneOrManyThrough)
             ) {
-                $relatedKeys = $relatedRecords
+                // A `HasOneThrough` relationship returns a single record.
+                $relatedKeys = Collection::wrap($relatedRecords)
                     ->pluck(($relationship instanceof BelongsToMany) ? $relationship->getRelatedKeyName() : $relationship->getRelated()->getKeyName())
                     ->map(static fn ($key): string => strval($key));
 
@@ -1307,8 +1308,8 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
         ) {
             $this->modifyRelationshipQuery($relationship->getQuery());
 
-            /** @var Collection $relatedRecords */
-            $relatedRecords = $relationship->getResults();
+            // A `HasOneThrough` relationship returns a single record.
+            $relatedRecords = Collection::wrap($relationship->getResults());
 
             // Cast the related keys to a string, otherwise
             // JavaScript can't handle deselection.
@@ -1504,6 +1505,12 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
 
             foreach ($this->getSearchColumns() ?? [] as $searchColumn) {
                 $whereClause = $isFirst ? 'where' : 'orWhere';
+
+                // The relationship query can join an intermediate or pivot table with the same column.
+                // Columns that are passed to `searchable()` may belong to that table instead.
+                if ($this->searchColumns === null) {
+                    $searchColumn = $query->qualifyColumn($searchColumn);
+                }
 
                 apply_search_constraint(
                     $query,
@@ -1812,12 +1819,9 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
             return $relationship->getQualifiedRelatedKeyName();
         }
 
-        if ($relationship instanceof HasOneOrManyThrough) {
-            return $relationship->getQualifiedForeignKeyName();
-        }
-
         if (
             ($relationship instanceof HasOneOrMany) ||
+            ($relationship instanceof HasOneOrManyThrough) ||
             ($relationship instanceof BelongsToThrough)
         ) {
             return $relationship->getRelated()->getQualifiedKeyName();

@@ -457,7 +457,8 @@ describe('options and properties', function (): void {
         'belongs to' => [Post::class, 'author', 'users.id', 'related_alias.id'],
         'belongs to many' => [User::class, 'teams', 'teams.id', 'related_alias.id'],
         'has one through' => [Post::class, 'teamThroughAuthor', 'teams.id', 'related_alias.id'],
-        'has one through foreign key' => [User::class, 'setting', 'settings.profile_id', 'related_alias.profile_id'],
+        'has one through with default keys' => [User::class, 'setting', 'settings.id', 'related_alias.id'],
+        'has many through' => [Team::class, 'posts', 'posts.id', 'related_alias.id'],
         'belongs to through' => [Post::class, 'team', 'teams.id', 'teams.id'],
         'has one fallback' => [Post::class, 'metadata', null, null],
     ]);
@@ -1354,6 +1355,35 @@ describe('relationship options and labels', function (): void {
             ->assertCanSeeTableRecords($postsForTeam1)
             ->assertCanNotSeeTableRecords($postsForTeam2);
     });
+
+    it('filters by the records of a `HasManyThrough` relationship', function (): void {
+        User::factory()->count(3)->create();
+
+        [$team, $otherTeam] = Team::factory()->count(2)->create();
+        $author = User::factory()->create(['team_id' => $team->getKey()]);
+        $otherAuthor = User::factory()->create(['team_id' => $otherTeam->getKey()]);
+        $posts = Post::factory()->count(2)->sequence(['title' => 'First post'], ['title' => 'Second post'])->create(['author_id' => $author->getKey()]);
+        $otherPost = Post::factory()->create(['title' => 'Third post', 'author_id' => $otherAuthor->getKey()]);
+
+        livewire(TestTableWithHasManyThroughFilter::class)
+            ->assertTableFilterExists('posts', function (SelectFilter $filter) use ($otherPost, $posts): bool {
+                $select = $filter->getFormField()->container(
+                    Schema::make(TestLivewireFixture::make())->model(Team::class),
+                );
+
+                expect($filter->getOptionsFromRelationship($select))->toBe([
+                    $posts[0]->getKey() => 'First post',
+                    $posts[1]->getKey() => 'Second post',
+                    $otherPost->getKey() => 'Third post',
+                ]);
+
+                return true;
+            })
+            ->filterTable('posts', $posts[1]->getKey())
+            ->assertCanSeeTableRecords([$team])
+            ->assertCanNotSeeTableRecords([$otherTeam])
+            ->assertSee('Posts: Second post');
+    });
 });
 
 class TestTableWithPreloadedEmptyRelationshipFilter extends Component implements HasActions, HasSchemas, Tables\Contracts\HasTable
@@ -1691,6 +1721,32 @@ class TestTableWithBelongsToThroughFilter extends Component implements HasAction
             ->filters([
                 SelectFilter::make('team')
                     ->relationship('team', 'id')
+                    ->preload(),
+            ]);
+    }
+
+    public function render(): View
+    {
+        return view('livewire.table');
+    }
+}
+
+class TestTableWithHasManyThroughFilter extends Component implements HasActions, HasSchemas, Tables\Contracts\HasTable
+{
+    use InteractsWithActions;
+    use InteractsWithSchemas;
+    use Tables\Concerns\InteractsWithTable;
+
+    public function table(Table $table): Table
+    {
+        return $table
+            ->query(Team::query())
+            ->columns([
+                Tables\Columns\TextColumn::make('name'),
+            ])
+            ->filters([
+                SelectFilter::make('posts')
+                    ->relationship('posts', 'title')
                     ->preload(),
             ]);
     }

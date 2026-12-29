@@ -79,7 +79,8 @@ class IsRelatedToOperator extends Operator
         $values = $relationshipQuery
             ->when(
                 $this->getRelationship() instanceof BelongsToThrough,
-                fn (Builder $query) => $query->distinct(),
+                // PostgreSQL cannot compare the other columns if one of them is `json`.
+                fn (Builder $query) => $query->select($query->qualifyColumn($this->getTitleAttribute()))->distinct(),
             )
             ->whereKey($values)
             ->pluck($relationshipQuery->qualifyColumn($this->getTitleAttribute()))

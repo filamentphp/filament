@@ -95,7 +95,8 @@ class SelectFilter extends BaseFilter
                         ...$relationshipQuery
                             ->when(
                                 $filter->getRelationship() instanceof BelongsToThrough,
-                                fn (Builder $query) => $query->distinct(),
+                                // PostgreSQL cannot compare the other columns if one of them is `json`.
+                                fn (Builder $query) => $query->select($query->qualifyColumn($filter->getRelationshipTitleAttribute()))->distinct(),
                             )
                             ->when(
                                 $filter->getQualifiedRelatedKeyNameForRelationship(),

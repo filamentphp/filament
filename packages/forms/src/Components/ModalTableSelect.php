@@ -835,12 +835,9 @@ class ModalTableSelect extends Field implements Contracts\HasNestedRecursiveVali
             return $relationship->getQualifiedRelatedKeyName();
         }
 
-        if ($relationship instanceof HasOneOrManyThrough) {
-            return $relationship->getQualifiedForeignKeyName();
-        }
-
         if (
             ($relationship instanceof HasOneOrMany) ||
+            ($relationship instanceof HasOneOrManyThrough) ||
             ($relationship instanceof BelongsToThrough)
         ) {
             return $relationship->getRelated()->getQualifiedKeyName();
