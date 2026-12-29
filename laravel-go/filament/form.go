@@ -1818,7 +1818,7 @@ func (f *formSettings) call(ctx context.Context, key string, request *methodRequ
 		response.submissionErrors = &submissionErrors{Errors: map[string]any{}}
 	}
 
-	changes, held, err := f.changedState(ctx, key, request.State, applied.state)
+	changes, held, err := f.changedState(ctx, key, request.State, applied.state, &applied.render)
 	if err != nil {
 		return response, true, err
 	}

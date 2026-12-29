@@ -308,7 +308,11 @@ async fn links() -> Value {
 async fn link_tags(count: u64) -> laravel::Result<()> {
     seed().await?;
     let post = Post::create().title("Original").await?;
-    for id in 6..6 + count {
+    add_tags(post.id, 6..6 + count).await
+}
+
+async fn add_tags(post_id: u64, ids: impl Iterator<Item = u64>) -> laravel::Result<()> {
+    for id in ids {
         db::table("tags")
             .insert(db::values! {
                 id: id,
@@ -318,7 +322,7 @@ async fn link_tags(count: u64) -> laravel::Result<()> {
             })
             .await?;
         Link::create()
-            .post_id(post.id)
+            .post_id(post_id)
             .tag_id(id)
             .role("reader")
             .await?;
@@ -624,6 +628,68 @@ async fn exactly_100_distinct_manageable_links_can_be_edited_but_101_cannot_be_s
             links().await,
             json!([[4, "reader"], [5, "reader"], [6, "editor"]])
         );
+    })
+    .await;
+}
+
+#[laravel::test]
+async fn partial_updates_refresh_relationship_controls_when_crossing_the_link_limit() {
+    let [_, tags] = fields();
+    let app = edit_app(
+        Form::new("settings").schema((
+            TextInput::new(Post::title)
+                .live(true)
+                .partially_render_after_state_updated(true),
+            tags.hidden(|context: Context| async move { Ok(context.get("title") == "Hidden") }),
+        )),
+    );
+    app.scope(async || {
+        link_tags(2).await.unwrap();
+        let response = app.get(PAGE).await;
+        let mut draft = response
+            .assert_ok()
+            .assert_inertia()
+            .prop("page.schema.0.props.state")
+            .unwrap()
+            .clone();
+        assert_eq!(draft["tags"].as_array().unwrap().len(), 2);
+        draft["title"] = json!("Changed");
+        let update = |draft: &Value| app.post(METHODS).json(common::update("title", draft));
+        let partial = update(&draft).await.assert_ok().json();
+        assert_eq!(common::rendered_keys(&partial), ["settings.title"]);
+
+        add_tags(1, 8..107).await.unwrap();
+        let mut hidden = draft.clone();
+        hidden["title"] = json!("Hidden");
+        update(&hidden)
+            .await
+            .assert_ok()
+            .assert_json_missing_path("state.tags");
+        let locked = update(&draft).await.assert_ok().json();
+        assert_eq!(locked["state"].get("tags"), Some(&Value::Null));
+        assert_eq!(locked["schema"][1]["props"]["disabled"], true);
+        assert_eq!(
+            locked["schema"][1]["props"]["helperText"],
+            fixture()["oversized"]["helperText"]
+        );
+        draft["tags"] = locked["state"]["tags"].clone();
+
+        Link::query()
+            .filter(Link::tag_id.eq(106))
+            .delete()
+            .await
+            .unwrap();
+        let remaining = links().await;
+        let unlocked = update(&draft).await.assert_ok().json();
+        assert_eq!(unlocked["state"]["tags"].as_array().unwrap().len(), 100);
+        assert_eq!(unlocked["schema"][1]["props"]["disabled"], false);
+
+        app.post(METHODS)
+            .json(common::submit(draft))
+            .await
+            .assert_submitted();
+        assert_eq!(Post::find_or_fail(1).await.unwrap().title, "Changed");
+        assert_eq!(links().await, remaining);
     })
     .await;
 }

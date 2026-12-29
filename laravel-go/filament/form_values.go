@@ -1108,9 +1108,9 @@ func (f *formSettings) filled(ctx context.Context, key string) (*FormState, erro
 }
 
 // changedState returns the changes to send and the full browser state to
-// render. A locked field gets its authorized value only if derived or missing
-// from the browser, and a server-hidden field is omitted from both.
-func (f *formSettings) changedState(ctx context.Context, key string, input map[string]any, after *FormState) (map[string]any, map[string]any, error) {
+// render. Locked fields normally keep the browser's value, except for derived
+// fields and unavailable links. Server-hidden fields are omitted from both.
+func (f *formSettings) changedState(ctx context.Context, key string, input map[string]any, after *FormState, render *rendering) (map[string]any, map[string]any, error) {
 	resolved, err := f.tree(ctx, key, after)
 	if err != nil {
 		return nil, nil, err
@@ -1178,8 +1178,16 @@ func (f *formSettings) changedState(ctx context.Context, key string, input map[s
 				sent = field.flat(sent)
 			}
 
-			if !reflect.DeepEqual(sent, value) && (!isLocked || field.deriveUsing != nil) {
+			// Send the read-only marker together with the select's disabled
+			// state. An editable select would submit null as an explicit clear.
+			_, wasList := sent.([]any)
+			_, isList := value.([]any)
+			becameReadOnly := wasList && field.linksUnavailable
+			if !reflect.DeepEqual(sent, value) && (!isLocked || field.deriveUsing != nil || becameReadOnly) {
 				changes[entry.path] = value
+				if becameReadOnly || sent == nil && isList && field.linkedKeys != nil {
+					render.add(nil)
+				}
 			}
 		} else {
 			changes[entry.path] = value

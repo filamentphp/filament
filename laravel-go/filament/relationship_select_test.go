@@ -464,6 +464,33 @@ func TestRelationshipSelectPreservesLinksForAStaleReadOnlyDraftButAllowsAnExplic
 	client.AssertDatabaseEmpty("choice_links")
 }
 
+func TestRelationshipSelectClearsStaleIDsWhenALiveUpdateFindsTooManyLinks(t *testing.T) {
+	cases, _, tags := relationshipSelects(t)
+	client := newPage(t, choiceEdit(forms.NewTextInput("title").Live(true).PartiallyRenderAfterStateUpdated(true), tags))
+	cases.linkTags(t, client, cases.Oversized.Remaining-1)
+	draft := client.Get(editPage).AssertOK().AssertProp("page.schema.0.schema.1.props.disabled", false).Prop[map[string]any]("page.schema.0.props.state")
+	client.PostJSON(methodsURL, update("title", draft)).AssertOK().AssertJSONMissingPath("schema").AssertJSONCount("nodes", 1)
+	if err := db.Table("choice_links").Insert(client.Context(),
+		db.Values{"post_id": 1, "tag_id": 1, "role": "reader"},
+		db.Values{"post_id": 1, "tag_id": 2, "role": "reader"},
+	); err != nil {
+		t.Fatal(err)
+	}
+	draft["title"] = "Changed"
+	response := client.PostJSON(methodsURL, update("title", draft)).AssertOK().
+		AssertJSONPath("state.tags", nil).AssertJSONPath("schema.1.props.disabled", true).AssertJSONMissingPath("nodes")
+	draft = holding(draft, response.JSON[map[string]any]()["state"].(map[string]any))
+	if _, err := db.Table("choice_links").WhereEq("tag_id", 2).Delete(client.Context()); err != nil {
+		t.Fatal(err)
+	}
+	client.PostJSON(methodsURL, update("title", draft)).AssertOK().AssertJSONPath("schema.1.props.disabled", false).
+		AssertJSONCount("state.tags", cases.Oversized.Remaining).AssertJSONMissingPath("nodes")
+	// Saving the read-only draft instead of refreshing it must preserve every link.
+	assertSubmitted(t, submit(client, draft))
+	client.AssertDatabaseHas("choice_posts", db.Values{"title": "Changed"}).AssertDatabaseCount("choice_links", cases.Oversized.Remaining).
+		AssertDatabaseHas("choice_links", db.Values{"tag_id": 1, "role": "reader"}).AssertDatabaseMissing("choice_links", db.Values{"role": "editor"})
+}
+
 func TestRelationshipSelectRejectsNullForARequiredEmptySelection(t *testing.T) {
 	_, _, tags := relationshipSelects(t)
 	client := newPage(t, choiceEdit(forms.NewTextInput("title"), tags.Required(true)))

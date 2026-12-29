@@ -2246,7 +2246,8 @@ impl Form {
             }
             response["savedPaths"] = saved.into();
         }
-        let changes = boxed(|| self.changed_state(context, key, &input, &after)).await?;
+        let (changes, selection_limit_changed) =
+            boxed(|| self.changed_state(context, key, &input, &after)).await?;
 
         if !changes.is_empty() {
             response["state"] = Value::Object(changes.clone());
@@ -2274,6 +2275,7 @@ impl Form {
         let settled = boxed(|| self.tree(context, key, &after)).await?;
         // A dynamic schema can remove or introduce a preview, so check both trees.
         if render_form
+            || selection_limit_changed
             || (collection_write && (tree.has_display_items() || settled.has_display_items()))
         {
             render = Render::Form;

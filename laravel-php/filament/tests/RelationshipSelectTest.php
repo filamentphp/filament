@@ -565,6 +565,42 @@ it('counts distinct authorized links within the options query and still rejects 
     expect(links())->toBe([4 => 'reader', 5 => 'reader', 6 => 'editor']);
 });
 
+it('preserves links when a live update makes an editable selection read-only before it shrinks', function (bool $partial): void {
+    DB::table('posts')->insert(['title' => 'Original']);
+    Post::sole()->tags()->attach([1, 2], ['role' => 'reader']);
+    registerPostForm([TextInput::make('title')->live()->partiallyRenderAfterStateUpdated($partial), $this->tags]);
+    $draft = $this->get('/admin/post', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.props.state');
+    expect($draft['tags'])->toHaveCount(2);
+
+    linkTags(Post::sole(), 99);
+    $draft['title'] = 'Changed';
+    $update = $this->postJson('/admin/post', [
+        'component' => 'form', 'method' => 'afterStateUpdated', 'updated' => ['title'], 'state' => $draft,
+    ])->assertOk()->assertJsonPath('schema.1.props.disabled', true)->assertJsonPath('state.tags', null);
+
+    Post::sole()->tags()->detach(104);
+    $remaining = links();
+    $draft = [...$draft, ...$update->json('state')];
+    $this->postJson('/admin/post', [
+        'component' => 'form', 'method' => 'afterStateUpdated', 'updated' => ['title'], 'state' => $draft,
+    ])->assertOk()->assertJsonPath('schema.1.props.disabled', false)->assertJsonCount(100, 'state.tags');
+
+    submitPost($draft)->assertOk()->assertJsonStructure(['submitted']);
+    expect(Post::sole()->title)->toBe('Changed')->and(links())->toBe($remaining);
+})->with([true, false]);
+
+it('refreshes a selection that becomes read-only on an invalid submit without pending edits', function (): void {
+    DB::table('posts')->insert(['title' => 'Original']);
+    Post::sole()->tags()->attach([1, 2], ['role' => 'reader']);
+    registerPostForm([TextInput::make('title')->required(), $this->tags]);
+    $draft = $this->get('/admin/post', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.props.state');
+
+    linkTags(Post::sole(), 99);
+    $draft['title'] = '';
+    submitPost($draft)->assertOk()->assertJsonStructure(['errors' => ['title'], 'state' => ['tags']])
+        ->assertJsonPath('state.tags', null)->assertJsonPath('schema.1.props.disabled', true);
+});
+
 it('does not treat a stale read-only draft as an explicit clear when the selection becomes editable', function (): void {
     $case = $this->case['oversized'];
     DB::table('posts')->insert(['title' => 'Original']);

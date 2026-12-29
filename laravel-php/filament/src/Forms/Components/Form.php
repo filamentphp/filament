@@ -1792,14 +1792,34 @@ class Form extends Component
         $changes = [];
         $replaced = [];
         $flat = $afterTree->flat($context, $browserState);
-        $derivedPaths = [];
+        $serverValues = [];
+        $selectionAvailabilityChanged = false;
 
         foreach ($afterTree->fields() as $entry) {
-            if ($entry->component instanceof Field && $entry->component->hasDerivedState()) {
-                $derivedPaths[$entry->path] = true;
+            if (! $entry->component instanceof Field) {
+                continue;
             }
 
-            if (! $entry->component instanceof Field || ($identity = $entry->component->getItemIdentity()) === null) {
+            if ($entry->component->hasDerivedState()) {
+                $serverValues[$entry->path] = true;
+            }
+
+            // The read-only `null` marker needs the select's new props, even on a partial render.
+            $sent = $request['state'][$entry->path] ?? null;
+            $current = $flat[$entry->path] ?? null;
+
+            if (
+                ((is_array($sent) && $current === null) || ($sent === null && is_array($current)))
+                && $entry->component->getAssociation() !== null
+            ) {
+                $selectionAvailabilityChanged = true;
+
+                if ($current === null) {
+                    $serverValues[$entry->path] = true;
+                }
+            }
+
+            if (($identity = $entry->component->getItemIdentity()) === null) {
                 continue;
             }
 
@@ -1813,7 +1833,7 @@ class Form extends Component
         }
 
         foreach ($flat as $path => $value) {
-            if (! array_key_exists($path, $request['state']) || ($value !== $request['state'][$path] && (! isset($locked[$path]) || isset($derivedPaths[$path])))) {
+            if (! array_key_exists($path, $request['state']) || ($value !== $request['state'][$path] && (! isset($locked[$path]) || isset($serverValues[$path])))) {
                 $changes[$path] = $value;
             }
 
@@ -1915,7 +1935,7 @@ class Form extends Component
         }
 
         $forceFullRender = ($isForm && $request['method'] === 'afterStateUpdated' && ($request['arguments']['render'] ?? false) === true)
-            || $subjectsChanged || $result instanceof Submission || $collectionHooked || ($method !== null && $tree->hasDisplayItems())
+            || $selectionAvailabilityChanged || $subjectsChanged || $result instanceof Submission || $collectionHooked || ($method !== null && $tree->hasDisplayItems())
             || ($collectionUpdated && ($tree->hasDisplayItems() || $afterTree->hasDisplayItems()));
 
         return [...$response, ...$this->renderAfter($context, $browserState, $key, $updated, $method !== null ? $request['component'] : null, $forceFullRender, $request['loadedSchemas'] ?? [])];

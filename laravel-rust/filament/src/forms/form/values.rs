@@ -955,18 +955,20 @@ impl Form {
     /// values restored from the authorized fill, in the type the frontend sends, as filled values are,
     /// and a repeater's as its item keys. The user can't change a disabled field, or one hidden
     /// by a fixed value or a closure, so neither can a hook. The browser gets nothing for a path
-    /// that [`Tree::path_withheld`] withholds.
+    /// that [`Tree::path_withheld`] withholds. Also reports whether a relationship selection
+    /// crossed its editable limit, so the browser receives its new controls with the value.
     pub(crate) async fn changed_state(
         &self,
         context: &Context,
         key: &str,
         input: &Map<String, Value>,
         after: &FormState,
-    ) -> laravel::Result<Map<String, Value>> {
+    ) -> laravel::Result<(Map<String, Value>, bool)> {
         let tree = self.tree(context, key, after).await?;
         // An update hook may have revealed a mapped collection.
         self.check_collection_keys(&tree, input)?;
         let mut changes = Map::new();
+        let mut selection_limit_changed = false;
         let mut held = Map::new();
         let mut replaced = Vec::new();
 
@@ -1015,6 +1017,11 @@ impl Form {
                     || over_limit
                     || field.base().derive_using.is_some())
             {
+                selection_limit_changed |= own.persisted_selection.is_some()
+                    && matches!(
+                        (sent.as_ref(), &value),
+                        (Some(Value::Array(_)), Value::Null) | (Some(Value::Null), Value::Array(_))
+                    );
                 changes.insert(path.to_owned(), value);
             }
 
@@ -1040,7 +1047,7 @@ impl Form {
             held.into_iter()
                 .filter(|(path, _)| replaced.iter().any(|prefix| path.starts_with(prefix))),
         );
-        Ok(changes)
+        Ok((changes, selection_limit_changed))
     }
 
     /// The form's state as the browser holds it: each field's, by state path, and a
