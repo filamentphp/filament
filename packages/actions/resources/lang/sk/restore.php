@@ -63,7 +63,7 @@ return [
             ],
 
             'restored_none' => [
-                'title' => 'Obnovenie zlyhalo',
+                'title' => 'Nepodarilo sa obnoviť',
                 'missing_authorization_failure_message' => 'Nemáte oprávnenie obnoviť :count.',
                 'missing_processing_failure_message' => ':count sa nepodarilo obnoviť.',
             ],

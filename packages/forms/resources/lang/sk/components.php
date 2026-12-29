@@ -746,8 +746,8 @@ return [
         'mentions' => [
             'no_options_message' => 'Nie sú dostupné žiadne možnosti.',
             'no_search_results_message' => 'Žiadne výsledky nezodpovedajú Vášmu hľadaniu.',
-            'search_prompt' => 'Začnite písať na vyhľadávanie...',
-            'searching_message' => 'Hľadám...',
+            'search_prompt' => 'Začnite písať...',
+            'searching_message' => 'Vyhľadáva sa...',
         ],
 
         'toolbar' => [
@@ -875,7 +875,7 @@ return [
 
         'error_message' => 'Možnosti sa nepodarilo načítať. Skúste to prosím znova.',
 
-        'loading_message' => 'Načítam...',
+        'loading_message' => 'Načítava sa...',
 
         'max_items_message' => 'Vybrať možno najviac :count.',
 
@@ -887,7 +887,7 @@ return [
 
         'required_description' => 'Vyberte možnosť.',
 
-        'searching_message' => 'Hľadám...',
+        'searching_message' => 'Vyhľadáva sa...',
 
         'search_label' => 'Hľadať',
 

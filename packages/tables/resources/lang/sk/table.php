@@ -80,7 +80,7 @@ return [
 
             'searching_message' => 'Vyhľadáva sa...',
 
-            'search_prompt' => 'Začnite písať pre vyhľadávanie...',
+            'search_prompt' => 'Začnite písať...',
 
         ],
 
