@@ -161,7 +161,7 @@ test('an action modal focuses the selected card and keeps rich descriptions non-
         descriptions: {
             1: {
                 plain: 'Public',
-                html: '<a href="/public"><strong>Public</strong></a>',
+                html: '<a href="/public"><span class="text-blue-500"><strong>Public</strong></span></a>',
             },
         },
     }).schema
@@ -175,6 +175,6 @@ test('an action modal focuses the selected card and keeps rich descriptions non-
     await expect(
         dialog.getByRole('radio', { name: 'Published Public' }),
     ).toBeFocused()
-    await expect(dialog.locator('strong')).toHaveText('Public')
+    await expect(dialog.locator('.text-blue-500 strong')).toHaveText('Public')
     await expect(dialog.getByRole('link')).toHaveCount(0)
 })

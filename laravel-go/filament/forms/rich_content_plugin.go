@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/filamentphp/filament-laravel-go"
 	"golang.org/x/net/html"
@@ -108,11 +110,15 @@ func (r *RichEditor) DefaultActions(ctx *filament.Context) (map[string]filament.
 
 var (
 	unsafeRichAttribute  = regexp.MustCompile(`(?i)^(?:on|style$|src|href$|class$|formaction$|__proto__$|prototype$|constructor$)`)
-	richAttributeValue   = regexp.MustCompile(`^[\pL\pM\pN _.,#%+-]+$`)
 	richDisplayAttribute = regexp.MustCompile(`^(?:data-[a-z0-9_-]+|title|datetime)$`)
 	richDisplayClass     = regexp.MustCompile(`^[a-zA-Z0-9_-]+(?: [a-zA-Z0-9_-]+)*$`)
 	richDisplayTags      = strings.Fields("p div span br hr blockquote ul ol li pre code h1 h2 h3 h4 h5 h6 table thead tbody tfoot tr th td details summary a small sub sup mark strong em b i s u del ins kbd abbr time cite q aside section article figure figcaption")
 )
+
+// Declared text is document data. Validate the HTML the extension emits separately.
+func validRichAttributeText(value string) bool {
+	return value != "" && utf8.ValidString(value) && strings.IndexFunc(value, unicode.IsControl) < 0
+}
 
 func (e TipTapExtension) attributes(attributes map[string]any) map[string]any {
 	clean := map[string]any{}
@@ -129,7 +135,7 @@ func (e TipTapExtension) attributes(attributes map[string]any) map[string]any {
 		}
 		switch value := value.(type) {
 		case string:
-			if len(value) <= 256 && richAttributeValue.MatchString(value) {
+			if len(value) <= 256 && validRichAttributeText(value) {
 				clean[name] = value
 			}
 		case bool:
@@ -275,5 +281,5 @@ func safeDisplayAttribute(tag, name, value string) bool {
 		return false
 	}
 
-	return richDisplayAttribute.MatchString(name) && len(value) <= 512 && richAttributeValue.MatchString(value)
+	return richDisplayAttribute.MatchString(name) && utf8.RuneCountInString(value) <= 512 && validRichAttributeText(value)
 }

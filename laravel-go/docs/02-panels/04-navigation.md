@@ -143,7 +143,7 @@ Groups you don't register come after the registered ones, in the order of their 
 
 ## Registering custom navigation items
 
-Use `NavigationItems()` to add relative or HTTP(S) links alongside your pages. Custom links open in the browser and come before pages with the same sort:
+Use `NavigationItems()` to add relative, HTTP(S), `mailto:` or `tel:` links alongside your pages. Custom links open in the browser and come before pages with the same sort:
 
 ```go
 import (

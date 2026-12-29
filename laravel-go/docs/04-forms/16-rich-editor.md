@@ -339,7 +339,7 @@ infolists.NewTextEntry("body").
 
 Use [TextEntry](../infolists/text-entry#rendering-html) with `RichContent()` for whole documents, including colors, alignment, grids and tables. For inline formatting with a plain text fallback, use [Text](../schemas/primes#rendering-html) with `schemas.NewText(renderer.ToHTML())`.
 
-Both components keep only relative and HTTP(S) links. `RichContent()` preserves new-tab links. The `filament.HTMLString` returned by `ToHTML()` preserves the renderer's allowed links and new-tab settings.
+Both components support relative, HTTP(S), `mailto:` and `tel:` links allowed by the renderer. `RichContent()` preserves new-tab links. The `filament.HTMLString` returned by `ToHTML()` preserves the renderer's allowed links and new-tab settings.
 
 Use `ToText()` for plain text or `ToArray()` for the document. Use `Content()` to replace the HTML or document, or `WithoutContent()` to clear it without changing the renderer's settings.
 
@@ -532,4 +532,6 @@ You may also call `Plugins()` on an individual field or renderer to add plugins 
 
 <DynamicSetting language="go" methods="Plugins()" expressions="none" />
 
-Filament filters plugin output before displaying it. Treat document attributes as untrusted and validate them in your extensions. Never put executable JavaScript or extension URLs in the field settings.
+Declared text attributes may contain punctuation, such as `ABC/123` or `O'Reilly`. Use nonempty values up to 256 UTF-8 bytes without control characters.
+
+Treat document attributes as user input. The default renderer escapes their values. In `RenderHTML`, use `html.EscapeString()` for values you interpolate into HTML and validate link destinations. Never put executable JavaScript or extension URLs in the field settings.

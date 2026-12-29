@@ -773,7 +773,7 @@ Select::new("author_id")
     ])
 ```
 
-Filament sanitizes inline HTML and removes links. Escape user input before including it in HTML. Local search, screen readers, `SelectOption::label()` and `disable_option_when()` use the text without markup.
+Filament keeps inline formatting and CSS classes but removes links. Escape user input before including it in HTML. Local search, screen readers, `SelectOption::label()` and `disable_option_when()` use the text without markup.
 
 ## Wrap or truncate option labels
 

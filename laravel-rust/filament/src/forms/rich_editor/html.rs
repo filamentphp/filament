@@ -483,8 +483,8 @@ fn safe_attribute(tag: &str, key: &str, value: &str, attributes: &Value) -> bool
         },
         _ => {
             (matches!(key, "title" | "datetime") || key.strip_prefix("data-").is_some_and(token))
-                && value.len() <= 512
-                && plugin::safe_text(value)
+                && value.chars().count() <= 512
+                && plugin::valid_text(value)
         }
     }
 }

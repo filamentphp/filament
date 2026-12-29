@@ -333,7 +333,7 @@ TextEntry::new("body")
 
 Use [TextEntry](../infolists/text-entry#rendering-html) with `rich_content()` for whole documents, including colors, alignment, grids and tables. For inline formatting with a plain text fallback, use [Text](../schemas/primes) with `Text::new(renderer)`.
 
-Both components keep only relative and HTTP(S) links. `rich_content()` preserves new-tab links. The HTML returned by `to_html()` preserves the renderer's allowed links and new-tab settings.
+Both components support relative, HTTP(S), `mailto:` and `tel:` links allowed by the renderer. `rich_content()` preserves new-tab links. The HTML returned by `to_html()` preserves the renderer's allowed links and new-tab settings.
 
 Use `to_html()` for an HTML string, `to_text()` for plain text or `to_array()` for the document. Use `content()` to replace the HTML or document, or `without_content()` to clear it without changing the renderer's settings.
 
@@ -517,4 +517,6 @@ You may also call `plugins()` on an individual field or renderer to add plugins 
 
 <DynamicSetting language="rust" methods="plugins()" expressions="none" />
 
-Filament filters plugin output before displaying it. Treat document attributes as untrusted and validate them in your extensions. Never put executable JavaScript or extension URLs in the field settings.
+Declared text attributes may contain punctuation, such as `ABC/123` or `O'Reilly`. Use nonempty values up to 256 UTF-8 bytes without control characters.
+
+Treat document attributes as user input. The default renderer escapes their values. In `render_html_using()`, escape any values you interpolate into HTML and validate link destinations. Never put executable JavaScript or extension URLs in the field settings.

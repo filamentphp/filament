@@ -10,6 +10,7 @@ use Filament\Forms\Components\RichEditor\TextColor;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Html;
+use Filament\Infolists\Components\TextEntry;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Schemas\Components\Section;
@@ -91,8 +92,9 @@ it('bounds resized cell widths and the expanded table without losing the text', 
     }
 });
 
-it('imports and renders plugin marks and nodes through TipTap without trusting their attributes or HTML', function (): void {
-    $plugin = new class implements RichContentPlugin
+function richEditorTestPlugin(): RichContentPlugin
+{
+    return new class implements RichContentPlugin
     {
         public function getTipTapPhpExtensions(): array
         {
@@ -119,6 +121,25 @@ it('imports and renders plugin marks and nodes through TipTap without trusting t
                         return ['kbd', ['onclick' => 'attack()', 'style' => 'display:none'], 0];
                     }
                 },
+                new class extends Mark
+                {
+                    public static $name = 'citation';
+
+                    public function addAttributes(): array
+                    {
+                        return ['data-ref' => []];
+                    }
+
+                    public function parseHTML(): array
+                    {
+                        return [['tag' => 'cite[data-ref]']];
+                    }
+
+                    public function renderHTML($mark, $HTMLAttributes = []): array
+                    {
+                        return ['cite', ['class' => 'reference'] + $HTMLAttributes, 0];
+                    }
+                },
                 new class extends Node
                 {
                     public static $name = 'note';
@@ -130,7 +151,10 @@ it('imports and renders plugin marks and nodes through TipTap without trusting t
 
                     public function addAttributes(): array
                     {
-                        return ['data-kind' => [], 'onclick' => [], 'style' => [], 'title' => []];
+                        return [
+                            'data-kind' => [], 'title' => [], 'source' => [], 'data-color' => [],
+                            'onclick' => [], 'style' => [], 'href' => [], 'class' => [], 'constructor' => [],
+                        ];
                     }
 
                     public function renderHTML($node, $HTMLAttributes = []): array
@@ -152,7 +176,7 @@ it('imports and renders plugin marks and nodes through TipTap without trusting t
 
         public function getTipTapJsExtensions(): array
         {
-            return [];
+            return ['citation'];
         }
 
         public function getEditorTools(): array
@@ -165,6 +189,61 @@ it('imports and renders plugin marks and nodes through TipTap without trusting t
             return [];
         }
     };
+}
+
+it('round trips declared plugin text through browser state, JSON and escaped HTML', function (string $reference): void {
+    $shared = RichContent::make()->plugins([richEditorTestPlugin()]);
+    $editor = RichEditor::make('body')->richContent($shared);
+    $context = app(Context::class);
+    $document = ['type' => 'doc', 'content' => [[
+        'type' => 'paragraph', 'content' => [[
+            'type' => 'text', 'text' => 'Source', 'marks' => [['type' => 'citation', 'attrs' => ['data-ref' => $reference]]],
+        ]],
+    ]]];
+    $html = '<p><cite class="reference" data-ref="' . htmlentities($reference) . '">Source</cite></p>';
+    $state = $editor->toBrowser($context, $document);
+
+    expect(json_decode($state['document'], associative: true, flags: JSON_THROW_ON_ERROR))->toBe($document)
+        ->and($editor->toSubmitted($context, $state))->toBe($html)
+        ->and($editor->toBrowser($context, $html))->toBe($state)
+        ->and($editor->json()->toSubmitted($context, $state))->toBe($document)
+        ->and($shared->getRenderer($document)->toHtml())->toBe($html)
+        ->and($shared->getRenderer($html)->toArray())->toBe($document);
+})->with(['ABC/123', "O'Reilly", '2026-12-04T09:30:00Z', 'A & B"><img src=x onerror="attack()">', str_repeat('é', 128)]);
+
+it('distinguishes renderer output from ordinary formatter strings on a rich entry', function (): void {
+    $content = RichContent::make()->plugins([richEditorTestPlugin()]);
+    $source = '<p><cite data-ref="ABC/123" class="hidden" onclick="attack()">Source</cite></p>';
+    $rendered = '<p><cite class="reference" data-ref="ABC/123">Source</cite></p>';
+    Panel::make('admin')->pages([Page::make('edit')->content([
+        TextEntry::make('preview')->state($source)->richContent($content),
+        TextEntry::make('formatted')->state($source)->richContent($content)
+            ->formatStateUsing(static fn (): string => $source),
+    ])])->register();
+
+    $this->get('/admin/edit', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.props.items.0.text', ['html' => $rendered, 'plain' => 'Source'])
+        ->assertJsonPath('props.page.schema.1.props.items.0.text', $source);
+});
+
+it('bounds declared plugin data independently of allowed HTML attributes', function (): void {
+    $shared = RichContent::make()->plugins([richEditorTestPlugin()]);
+    $renderer = $shared->getRenderer(['type' => 'doc', 'content' => [[
+        'type' => 'note', 'attrs' => [
+            'data-kind' => 'tip', 'source' => 'book/1:2', 'title' => str_repeat('é', 129), 'data-color' => 'red; position:fixed',
+            'onclick' => 'attack()', 'style' => 'position:fixed', 'href' => 'javascript:attack()', 'class' => 'hidden', 'constructor' => 'bad',
+        ],
+    ], [
+        'type' => 'note', 'attrs' => ['data-kind' => 'tip', 'title' => "invalid\u{0085}text"],
+    ]]]);
+
+    expect($renderer->toArray()['content'][0]['attrs'])->toBe(['data-kind' => 'tip', 'source' => 'book/1:2'])
+        ->and($renderer->toArray()['content'][1]['attrs'])->toBe(['data-kind' => 'tip'])
+        ->and($renderer->toHtml())->toBe(str_repeat('<aside data-kind="tip"></aside>', 2));
+});
+
+it('imports and renders plugin marks and nodes through TipTap without trusting their attributes or HTML', function (): void {
+    $plugin = richEditorTestPlugin();
     $shared = RichContent::make()->plugins([$plugin]);
     $inline = '<aside data-kind="tip"><strong data-kind="city">New</strong> <em>York</em></aside>';
     $inlineRenderer = $shared->getRenderer($inline);

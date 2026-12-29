@@ -53,7 +53,10 @@
                                         "items": [
                                             {
                                                 "$etc": true,
-                                                "text": "<p>Forest</p>"
+                                                "text": {
+                                                    "html": "<p>Forest</p>",
+                                                    "plain": "Forest"
+                                                }
                                             }
                                         ]
                                     }

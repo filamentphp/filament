@@ -51,6 +51,21 @@ func richEditorFormattingPage() *filament.Page {
 	})
 }
 
+func TestRichContentEntriesKeepOrdinaryFormatterStringsSeparateFromRenderedHTML(t *testing.T) {
+	content := forms.NewRichContent().Plugins([]forms.RichContentPlugin{citationPlugin{}})
+	const source = `<p><cite data-ref="ABC/123" onclick="attack()">Source</cite></p>`
+	const markup = `<p><cite data-ref="ABC/123">Source</cite></p>`
+	newPage(t,
+		infolists.NewTextEntry("preview").RichContent(content).State(source),
+		infolists.NewTextEntry("formatted").RichContent(content).State(source).
+			FormatStateUsing(func(_ *filament.Context, state any) (string, error) {
+				return "Formatted: " + state.(string), nil
+			}),
+	).Get(editPage).AssertOK().
+		AssertProp("page.schema.0.props.items.0.text", map[string]any{"html": markup, "plain": "Source"}).
+		AssertProp("page.schema.1.props.items.0.text", "Formatted: "+markup)
+}
+
 func TestRichContentImportsStoredHTMLWithBrowserRecoveryAndSafeLinks(t *testing.T) {
 	data, err := os.ReadFile("../../conformance/rich-editor.json")
 	if err != nil {

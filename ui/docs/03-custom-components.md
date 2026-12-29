@@ -248,21 +248,23 @@ export function OrderNotes({ content }: { content: TextContent }) {
         return <p>{plain}</p>
     }
 
-    const { html } = sanitizeRichContent(source, { inline: true })
+    const { html } = sanitizeRichContent(source, { inline: true, applicationHtml: true })
 
     return html ? <p dangerouslySetInnerHTML={{ __html: html }} /> : <p>{plain}</p>
 }
 ```
 
-The browser filters HTML with DOMPurify. For Markdown sources, `markdown: true` converts Markdown to HTML with `marked` first. `inline: true` keeps `a`, `b`, `br`, `code`, `em`, `i` and `strong`. Block content also allows `blockquote`, `del`, `div`, `h1` through `h6`, `hr`, `li`, `ol`, `p`, `pre`, `s`, `span`, `sub`, `sup`, `table`, `tbody`, `td`, `tfoot`, `th`, `thead`, `tr`, `u` and `ul`.
+The browser filters HTML with DOMPurify. For Markdown sources, `markdown: true` converts Markdown to HTML with `marked` first. It preserves list numbering, shows task states as `[x]` and `[ ]`, and shows image descriptions instead of loading images.
 
-By default, only links keep an attribute, `href`, for HTTP, HTTPS or relative URLs. Use `links: false` inside another control to keep link text without adding a second interactive element.
+By default, `inline: true` keeps `a`, `b`, `br`, `code`, `em`, `i` and `strong`. The only attribute kept by default is `href` on relative, HTTP(S), `mailto:` and `tel:` links. Use `links: false` inside a control to keep the text without nesting interactive elements.
+
+Use `applicationHtml: true` only for explicit HTML from your application, such as a view with escaped values. It keeps CSS classes on supported elements and allows inline formatting such as `span`, `mark` and `kbd`. Block content also supports images, table headers and `data-*` attributes. Never enable this option for a stored string or from a value the browser sends.
 
 For HTML from the backend's [rich editor](custom-fields#reusing-the-rich-editor) renderer, use `sanitizeRichContent(source, { richContent: true })` to preserve supported colors, alignment, grids, table spans, images and new-tab links. This option has no effect with `inline: true` or `markdown: true`.
 
 Pass the renderer's output, never the stored document. Only the server can authorize attachment IDs. The browser keeps relative and HTTP(S) image URLs, alternative text and a display width, and includes alternative text in `plain`.
 
-For plugin output, the rich editor also supports `details`, `summary`, `aside`, `section`, `article`, `figure`, `figcaption`, `mark`, `small`, `ins`, `kbd`, `abbr`, `time`, `cite` and `q`. Style these elements directly. The browser removes custom classes, styles and `data-*` attributes, even when the server keeps them for editing.
+For plugin output, the rich editor also supports `details`, `summary`, `aside`, `section`, `article`, `figure`, `figcaption`, `mark`, `small`, `ins`, `kbd`, `abbr`, `time`, `cite` and `q`. To keep your plugin's classes and data attributes, pass `applicationHtml: true` on the server renderer's output as `TextEntry` does. Treat the values of document attributes as untrusted data, even after filtering.
 
 Your app must authorize the content, escape interpolated data and decide which destinations to allow.
 

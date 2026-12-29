@@ -245,7 +245,7 @@ async fn filled_ids_are_reauthorized_for_metadata_display_and_submission_even_wi
         assert_eq!(state["body"], raw(r#"<img data-id="7" alt="Forest">"#));
         assert_eq!(
             form["schema"][1]["props"]["items"][0]["text"],
-            r#"<p><img src="/preview/7" alt="Forest"></p>"#
+            json!({"html":r#"<p><img src="/preview/7" alt="Forest"></p>"#, "plain":""})
         );
         app.post(METHODS)
             .header("x-member", "1")
@@ -279,7 +279,10 @@ async fn filled_ids_are_reauthorized_for_metadata_display_and_submission_even_wi
             .header("x-member", "2")
             .await
             .assert_inertia()
-            .equals("page.schema.0.schema.1.props.items.0.text", "<p>Forest</p>");
+            .equals(
+                "page.schema.0.schema.1.props.items.0.text",
+                json!({"html":"<p>Forest</p>", "plain":"Forest"}),
+            );
         app.post(METHODS)
             .header("x-member", "2")
             .json(common::submit(state.clone()))
@@ -339,11 +342,19 @@ impl RichContentPlugin for CitationPlugin {
             TipTapExtension::mark("keyboard", "kbd").render_html_using(|_, content| {
                 format!("<kbd onclick='attack()'>{content}</kbd>")
             }),
+            TipTapExtension::mark("citation", "cite").attributes(["data-ref", "title", "datetime"]),
             TipTapExtension::node("note", "aside")
-                .attributes(["data-kind", "onclick", "style", "title"])
+                .attributes([
+                    "data-kind", "title", "source", "data-color", "onclick", "style", "href",
+                    "class", "constructor",
+                ])
                 .parse_html_using(|attributes| {
                     attributes.contains_key("data-kind").then(|| attributes.clone())
                 }),
+            TipTapExtension::node("metadata", "article").render_html_using(|_, _| {
+                let text = "🙂".repeat(512);
+                format!("<article data-ref='{text}' title='{text}x' data-extra='a\u{85}b' class='bad/class' data-color='red;position:fixed' style='display:none'></article>")
+            }),
             TipTapExtension::node("raw", "section").render_html_using(|_, _| {
                 "<script>attack()</script><a href='javascript:alert(1)'>Keep</a><img src=x onerror='attack()'>".to_owned()
             }),
@@ -550,6 +561,99 @@ async fn the_toolbar_controls_new_uploads_unless_a_contextual_setting_overrides_
         .attach("file", Attachment::from_data(png(), "photo.png"))
         .await
         .assert_status(403);
+}
+
+#[laravel::test]
+async fn rich_content_entries_mark_rendered_plugin_html_but_not_formatter_strings_as_html() {
+    let content = RichContent::new().plugins([CitationPlugin]);
+    let stored = r#"<p><cite data-ref="ABC/123" onclick="attack()">A &amp; B</cite></p>"#;
+    let app = common::form_app(
+        Form::new("settings").schema([
+            TextEntry::new("saved").rich_content(&content).state(stored),
+            TextEntry::new("formatted")
+                .rich_content(content)
+                .state(stored)
+                .format_state_using(|_, _| async { Ok("<strong>Custom</strong>") }),
+        ]),
+    );
+    app.get(PAGE)
+        .await
+        .assert_inertia()
+        .equals(
+            "page.schema.0.schema.0.props.items.0.text",
+            json!({"html":r#"<p><cite data-ref="ABC/123">A &amp; B</cite></p>"#, "plain":"A & B"}),
+        )
+        .equals(
+            "page.schema.0.schema.1.props.items.0.text",
+            "<strong>Custom</strong>",
+        );
+}
+
+#[laravel::test]
+async fn plugin_text_round_trips_through_browser_state_json_and_escaped_html() {
+    let content = RichContent::new().plugins([CitationPlugin]);
+    let submitted = Submitted::default();
+    let app = common::form_app(submitted.form().schema([
+        RichEditor::new("html").rich_content(&content),
+        RichEditor::new("json").rich_content(&content).json(true),
+    ]));
+    let limit = "é".repeat(128);
+    for (reference, escaped) in [
+        ("ABC/123", "ABC/123"),
+        ("O'Reilly", "O&#039;Reilly"),
+        ("&quot;", "&amp;quot;"),
+        (
+            r#"A & B"><img src=x onerror="attack()">"#,
+            "A &amp; B&quot;&gt;&lt;img src=x onerror=&quot;attack()&quot;&gt;",
+        ),
+        (limit.as_str(), limit.as_str()),
+    ] {
+        let document = json!({"type":"doc", "content":[{"type":"paragraph", "content":[{
+            "type":"text", "text":"Source", "marks":[{"type":"citation", "attrs":{
+                "data-ref":reference, "title":"A & B", "datetime":"2026-12-04T09:30:00Z"
+            }}]
+        }]}]});
+        let html = format!(
+            r#"<p><cite data-ref="{escaped}" title="A &amp; B" datetime="2026-12-04T09:30:00Z">Source</cite></p>"#
+        );
+        let state = json!({"document":document.to_string()});
+        app.post(METHODS)
+            .json(common::submit(json!({"html":state, "json":state})))
+            .await
+            .assert_submitted();
+        assert_eq!(
+            submitted.get().unwrap(),
+            json!({"html":html, "json":document})
+        );
+        assert_eq!(content.renderer(document.clone()).to_html(), html);
+        assert_eq!(content.renderer(html).to_array(), document);
+    }
+}
+
+#[test]
+fn plugin_document_attributes_and_display_html_have_separate_limits() {
+    let content = RichContent::new().plugins([CitationPlugin]);
+    for title in [
+        "",
+        "invalid\ntext",
+        "invalid\u{85}text",
+        &format!("{}x", "é".repeat(128)),
+    ] {
+        let renderer = content.renderer(json!({"type":"doc", "content":[{"type":"note", "attrs":{
+            "data-kind":"tip", "source":"book/1:2", "title":title, "data-color":"red; position:fixed",
+            "onclick":"attack()", "style":"position:fixed", "href":"javascript:attack()",
+            "class":"hidden", "constructor":"bad", "data-undeclared":"bad"
+        }}]}));
+        assert_eq!(
+            renderer.to_array()["content"][0]["attrs"],
+            json!({"data-kind":"tip", "source":"book/1:2"})
+        );
+        assert_eq!(renderer.to_html(), r#"<aside data-kind="tip"></aside>"#);
+    }
+    assert_eq!(
+        content.renderer("<article></article>").to_html(),
+        format!(r#"<article data-ref="{}"></article>"#, "🙂".repeat(512))
+    );
 }
 
 #[test]

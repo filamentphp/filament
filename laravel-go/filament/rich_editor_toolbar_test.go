@@ -20,7 +20,14 @@ func (citationPlugin) TipTapGoExtensions() []forms.TipTapExtension {
 		{Name: "keyboard", Mark: true, Tag: "kbd", RenderHTML: func(_ map[string]any, content string) string {
 			return `<kbd onclick="attack()" style="display:none">` + content + `</kbd>`
 		}},
-		{Name: "note", Tag: "aside", Attributes: []string{"data-kind", "title", "onclick", "style"}},
+		{Name: "citation", Mark: true, Tag: "cite", Attributes: []string{"data-ref"}},
+		{Name: "note", Tag: "aside", Attributes: []string{
+			"data-kind", "title", "source", "data-color", "onclick", "style", "href", "class", "constructor",
+		}},
+		{Name: "timestamp", RenderHTML: func(map[string]any, string) string {
+			return `<time datetime="2026-12-04T09:30:00Z" data-ref="` + strings.Repeat("🙂", 512) +
+				`" title="` + strings.Repeat("🙂", 513) + `" data-note="bad` + "\u0085" + `text" class="bad/class" onclick="attack()">Today</time>`
+		}},
 		{Name: "highlight", Mark: true, Attributes: []string{"color"}, ParseHTML: func(element *html.Node) (map[string]any, bool) {
 			if element.Data == "mark" {
 				for _, attribute := range element.Attr {
@@ -64,6 +71,55 @@ func (citationPlugin) EnabledToolbarButtons() forms.ToolbarButtons {
 }
 
 func (citationPlugin) DisabledToolbarButtons() []string { return []string{"bold"} }
+
+func TestRichEditorRoundTripsDeclaredPluginTextThroughJSONAndEscapedHTML(t *testing.T) {
+	var received map[string]any
+	content := forms.NewRichContent().Plugins([]forms.RichContentPlugin{citationPlugin{}})
+	editor := forms.NewRichEditor("body").RichContent(content)
+	client := newPage(t, recordingForm(&received).Schema(filament.NewSchema(
+		editor, forms.NewRichEditor("copy").RichContent(content).JSON(true),
+	)))
+	for _, test := range []struct{ reference, escaped string }{
+		{"ABC/123", "ABC/123"},
+		{"O'Reilly", "O&#039;Reilly"},
+		{"2026-12-04T09:30:00Z", "2026-12-04T09:30:00Z"},
+		{`A & B"><img src=x onerror="attack()">`, `A &amp; B&quot;&gt;&lt;img src=x onerror=&quot;attack()&quot;&gt;`},
+		{strings.Repeat("é", 128), strings.Repeat("é", 128)},
+	} {
+		mark := map[string]any{"type": "citation", "attrs": map[string]any{"data-ref": test.reference}}
+		document := map[string]any{"type": "doc", "content": []any{
+			map[string]any{"type": "paragraph", "content": []any{
+				map[string]any{"type": "text", "text": "Source", "marks": []any{mark}},
+			}},
+		}}
+		markup := `<p><cite data-ref="` + test.escaped + `">Source</cite></p>`
+		state, err := editor.BrowserState(nil, document)
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertSubmitted(t, submit(client, map[string]any{"body": state, "copy": state}))
+		assertJSONEqual(t, received, map[string]any{"body": markup, "copy": document})
+		assertJSONEqual(t, string(content.Renderer(document).ToHTML()), markup)
+		assertJSONEqual(t, content.Renderer(markup).ToArray(), document)
+	}
+}
+
+func TestRichContentBoundsDeclaredPluginTextSeparatelyFromDisplayAttributes(t *testing.T) {
+	content := forms.NewRichContent().Plugins([]forms.RichContentPlugin{citationPlugin{}})
+	for _, title := range []string{"", "bad\xfftext", "bad\ntext", "bad\u0085text", strings.Repeat("é", 128) + "x"} {
+		renderer := content.Renderer(map[string]any{"type": "doc", "content": []any{
+			map[string]any{"type": "note", "attrs": map[string]any{
+				"data-kind": "tip", "source": "book/1:2", "title": title, "data-color": "red; position:fixed",
+				"onclick": "attack()", "style": "position:fixed", "href": "javascript:attack()", "class": "hidden", "constructor": "bad",
+			}},
+		}})
+		assertJSONEqual(t, renderer.ToArray()["content"].([]any)[0].(map[string]any)["attrs"], map[string]any{"data-kind": "tip", "source": "book/1:2"})
+		assertJSONEqual(t, string(renderer.ToHTML()), `<aside data-kind="tip"></aside>`)
+	}
+
+	timestamp := content.Renderer(map[string]any{"type": "doc", "content": []any{map[string]any{"type": "timestamp"}}})
+	assertJSONEqual(t, string(timestamp.ToHTML()), `<time datetime="2026-12-04T09:30:00Z" data-ref="`+strings.Repeat("🙂", 512)+`">Today</time>`)
+}
 
 func TestRichContentFiltersPluginAttributesHTMLAndNodeProcessors(t *testing.T) {
 	content := forms.NewRichContent().Plugins([]forms.RichContentPlugin{citationPlugin{}})

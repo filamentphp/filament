@@ -1,34 +1,35 @@
 import DOMPurify from 'dompurify'
-import { marked } from 'marked'
+import { Marked } from 'marked'
 import { useMemo, useSyncExternalStore } from 'react'
 
 import type { TextContent } from '../core/contract'
+import { navigationUrl } from './action-effects'
 import { isSafeUrl } from './infolists/entry'
 
+// Preserve task state without putting form controls inside entries or links.
+const parser = new Marked({
+    renderer: {
+        checkbox: ({ checked }) => (checked ? '[x] ' : '[ ] '),
+    },
+})
+
 const inlineTags = ['a', 'b', 'br', 'code', 'em', 'i', 'strong']
+const formattingTags = ['del', 's', 'span', 'sub', 'sup', 'u']
 const breaks =
-    'br, hr, p, div, ul, ol, li, blockquote, pre, h1, h2, h3, h4, h5, h6, table, td, th'
+    'br, hr, p, div, ul, ol, li, blockquote, pre, h1, h2, h3, h4, h5, h6, table, caption, td, th'
 const blockTags = [
     ...inlineTags,
+    ...formattingTags,
     ...breaks.split(', '),
-    'del',
-    's',
-    'span',
-    'sub',
-    'sup',
     'tbody',
     'tfoot',
     'thead',
     'tr',
-    'u',
 ]
 
 const editorBlocks =
     'details, summary, aside, section, article, figure, figcaption'
-const editorTags = [
-    ...blockTags,
-    ...editorBlocks.split(', '),
-    'img',
+const editorInlineTags = [
     'mark',
     'small',
     'ins',
@@ -38,9 +39,22 @@ const editorTags = [
     'cite',
     'q',
 ]
+const applicationInlineTags = [
+    ...inlineTags,
+    ...formattingTags,
+    ...editorInlineTags,
+]
+const applicationTags = [
+    ...blockTags,
+    ...editorInlineTags,
+    ...editorBlocks.split(', '),
+]
 const editorAttributes = [
     'href',
     'target',
+    'title',
+    'datetime',
+    'scope',
     'src',
     'alt',
     'width',
@@ -76,8 +90,8 @@ export function safeColor(value: unknown) {
     )
 }
 
-// Rebuild only the editor's formatting on the detached, sanitized tree.
-function formatEditorElement(element: HTMLElement) {
+// Rebuild editor styles on the detached tree, keeping the application's own classes.
+function formatEditorElement(element: HTMLElement, applicationHtml: boolean) {
     const tag = element.localName
     if (!element.attributes.length && tag !== 'img') return
     const attributes = Object.fromEntries(
@@ -87,7 +101,17 @@ function formatEditorElement(element: HTMLElement) {
     const darkColor = element.style.getPropertyValue('--dark-color').trim()
     const alignment = element.style.textAlign
     const highlight = element.style.backgroundColor
-    for (const name of Object.keys(attributes)) element.removeAttribute(name)
+    for (const name of Object.keys(attributes)) {
+        if (
+            applicationHtml &&
+            (name === 'class' ||
+                name === 'title' ||
+                name === 'datetime' ||
+                /^data-[a-z0-9_-]+$/.test(name))
+        )
+            continue
+        element.removeAttribute(name)
+    }
 
     if (tag === 'img') {
         if (!isSafeImageUrl(attributes.src)) {
@@ -155,6 +179,11 @@ function formatEditorElement(element: HTMLElement) {
         else if (attributes['data-type'] === 'detailsContent')
             element.dataset.type = 'detailsContent'
     } else if (tag === 'td' || tag === 'th') {
+        if (
+            tag === 'th' &&
+            /^(col|row|colgroup|rowgroup)$/.test(attributes.scope)
+        )
+            element.setAttribute('scope', attributes.scope)
         for (const name of ['rowspan', 'colspan']) {
             const span = Number(attributes[name])
             if (Number.isInteger(span) && span > 1 && span <= 100)
@@ -182,20 +211,37 @@ export function sanitizeRichContent(
         inline = false,
         links = true,
         richContent = false,
+        applicationHtml = false,
     } = {},
 ) {
     if (!DOMPurify.isSupported) {
         return { html: '', plain: '', blocks: false }
     }
 
-    const parse = inline ? marked.parseInline : marked.parse
+    const parse = inline ? parser.parseInline : parser.parse
     const markup = markdown ? parse(source, { async: false }) : source
     const editor = richContent && !inline && !markdown
+    const application = applicationHtml && !markdown
+    const formatted = editor || application
+    const blockSelector = formatted ? `${breaks}, ${editorBlocks}` : breaks
     const body = DOMPurify.sanitize(markup, {
         RETURN_DOM: true,
-        ALLOWED_TAGS: editor ? editorTags : blockTags,
-        ALLOWED_ATTR: editor ? editorAttributes : ['href'],
-        ALLOW_DATA_ATTR: false,
+        ALLOWED_TAGS: formatted
+            ? inline
+                ? applicationTags
+                : [...applicationTags, 'img']
+            : markdown
+              ? [...blockTags, 'img']
+              : blockTags,
+        ALLOWED_ATTR:
+            application && inline
+                ? ['href', 'class', 'title', 'datetime']
+                : formatted
+                  ? editorAttributes
+                  : markdown
+                    ? ['href', 'alt', 'start']
+                    : ['href'],
+        ALLOW_DATA_ATTR: application && !inline,
         ALLOW_ARIA_ATTR: false,
     })
 
@@ -203,19 +249,25 @@ export function sanitizeRichContent(
         return { html: '', plain: '', blocks: false }
     }
 
+    const allowedInlineTags = application ? applicationInlineTags : inlineTags
     for (const element of body.querySelectorAll<HTMLElement>('*')) {
-        if (editor) formatEditorElement(element)
         const tag = element.localName
+        if (markdown && tag === 'img') {
+            element.replaceWith(element.getAttribute('alt') ?? '')
+            continue
+        }
+        if (formatted || markdown) formatEditorElement(element, application)
         if (
-            (inline && !inlineTags.includes(tag)) ||
+            (inline && !allowedInlineTags.includes(tag)) ||
+            (!links && (tag === 'details' || tag === 'summary')) ||
             (tag === 'a' &&
                 (!links ||
                     (!element.textContent.trim() &&
                         !element.querySelector('img[alt]:not([alt=""])')) ||
-                    !isSafeUrl(element.getAttribute('href'))))
+                    !navigationUrl(element.getAttribute('href'))))
         ) {
             // Keep adjacent paragraphs and list items separate when flattening blocks.
-            if (element.matches(breaks)) {
+            if (element.matches(blockSelector)) {
                 element.before(' ')
                 element.after(' ')
             }
@@ -229,7 +281,6 @@ export function sanitizeRichContent(
     }
 
     const html = body.innerHTML
-    const blockSelector = editor ? `${breaks}, ${editorBlocks}` : breaks
     // A link or button must cover blocks, such as paragraphs and lists, instead of wrapping them.
     const blocks = !!body.querySelector(
         blockSelector
@@ -270,7 +321,12 @@ export function useInlineContent(content: TextContent | null, links = true) {
     )
     const html = useMemo(
         () =>
-            source && sanitizeRichContent(source, { inline: true, links }).html,
+            source &&
+            sanitizeRichContent(source, {
+                inline: true,
+                links,
+                applicationHtml: true,
+            }).html,
         [source, links],
     )
 

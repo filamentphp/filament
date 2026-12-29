@@ -754,13 +754,13 @@ fn render_extension(extension: &TipTapExtension, node: &Value, content: &str) ->
     let tag = &extension.tag;
     let mut output = format!("<{tag}");
     for (name, value) in node["attrs"].as_object().into_iter().flatten() {
-        let _ = write!(
-            output,
-            " {name}=\"{}\"",
-            value
-                .as_str()
-                .map_or_else(|| value.to_string(), str::to_owned)
-        );
+        let _ = write!(output, " {name}=\"");
+        if let Some(text) = value.as_str() {
+            escape_into(text, &mut output);
+        } else {
+            let _ = write!(output, "{value}");
+        }
+        output.push('"');
     }
     let _ = write!(output, ">{content}</{tag}>");
     output

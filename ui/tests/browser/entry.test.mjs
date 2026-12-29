@@ -189,6 +189,71 @@ test('`IconEntry` aligns wrapped rows and different-sized stacked icons in both 
     }
 })
 
+test('entry views keep their styling, while stored HTML and Markdown cannot supply it', async (context) => {
+    const html = `<div class="paid"><strong>Paid</strong><img src="/receipt.png" alt="Receipt" onerror="alert(1)"></div>
+        <a href="tel:123">Call</a><a href="javascript:alert(1)">Unsafe</a><script>ignored()</script>`
+    const page = await renderEntries(context, [
+        entry('View', null, { items: [{ text: { html, plain: 'Paid' } }] }),
+        entry('Stored', html, { html: true }),
+        entry('Formatted string', null, {
+            richContent: true,
+            items: [{ text: html }],
+        }),
+        entry('Citation', null, {
+            richContent: true,
+            items: [
+                {
+                    text: {
+                        html: '<cite class="reference" data-ref="ABC/123&quot; onmouseover=&quot;attack()">Source</cite>',
+                        plain: 'Source',
+                    },
+                },
+            ],
+        }),
+        entry(
+            'Steps',
+            '4. Prepare\n5. Publish\n\n- [x] Reviewed\n- [ ] Approved\n\n![Map of exits](/exits.png)\n\n<span class="paid">Note</span>',
+            { markdown: true },
+        ),
+        entry('Contact', 'Email', { url: 'mailto:help@example.org' }),
+    ])
+    const view = page.getByRole('group', { name: 'View' })
+    await expect(view.locator('.paid strong')).toHaveText('Paid')
+    await expect(view.getByRole('img', { name: 'Receipt' })).toHaveAttribute(
+        'src',
+        '/receipt.png',
+    )
+    await expect(
+        page.locator(
+            '.fi-in-text-html [onerror], .fi-in-text-html script, a[href^="javascript:"]',
+        ),
+    ).toHaveCount(0)
+    await expect(page.locator('.paid')).toHaveCount(1)
+    await expect(page.locator('.fi-in-text-html img')).toHaveCount(1)
+    const reference = page.locator('cite.reference')
+    await expect(reference).toHaveAttribute(
+        'data-ref',
+        'ABC/123" onmouseover="attack()',
+    )
+    await expect(reference).not.toHaveAttribute('onmouseover')
+    await expect(view.getByRole('link', { name: 'Call' })).toHaveAttribute(
+        'href',
+        'tel:123',
+    )
+    await expect(page.getByRole('link', { name: 'Email' })).toHaveAttribute(
+        'href',
+        'mailto:help@example.org',
+    )
+    const steps = page.getByRole('group', { name: 'Steps' })
+    await expect(steps.locator('ol')).toHaveAttribute('start', '4')
+    await expect(steps.locator('ul li')).toHaveText([
+        '[x] Reviewed',
+        '[ ] Approved',
+    ])
+    await expect(steps).toContainText('Map of exits')
+    await expect(steps.locator('input')).toHaveCount(0)
+})
+
 test('`TextEntry` only keeps editor formatting for rich content and discards unrelated styles', async (context) => {
     const markup = `
         <div class="grid-layout" data-cols="3" data-from-breakpoint="default" style="position:fixed">

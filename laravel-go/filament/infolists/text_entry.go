@@ -66,7 +66,7 @@ type TextEntry struct {
 
 var _ filament.EntryStateNormalizer = (*TextEntry)(nil)
 
-// Only a formatter result opts into HTML. The same type in raw entry state is literal text.
+// Only a formatter or the rich content renderer opts into HTML. Raw entry state is literal text.
 type formattedHTML struct{ filament.HTMLString }
 
 // numberFormat holds the settings [TextEntry.Numeric] reads. Nil leaves one unset.
@@ -603,7 +603,7 @@ func (e *TextEntry) NormalizeEntryState(ctx *filament.Context, state any) (any, 
 			return nil, err
 		}
 
-		return e.normalizeItem(string(markup))
+		return e.normalizeScalar(string(markup))
 	}
 	if text, ok := state.(string); ok && isSet(e.separator) {
 		separator, err := e.separator.Resolve(ctx)
@@ -843,6 +843,9 @@ func (e *TextEntry) formatItem(ctx *filament.Context, value any, formatted bool,
 			return item, err
 		}
 		_, label = enums.Resolve(ctx, value, nil)
+	} else if markup, ok := value.(string); e.richContent != nil && ok {
+		value = formattedHTML{filament.HTMLString(markup)}
+		label = ""
 	}
 	if label != "" {
 		value = label

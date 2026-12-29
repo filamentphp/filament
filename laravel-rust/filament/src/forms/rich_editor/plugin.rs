@@ -193,7 +193,7 @@ impl TipTapExtension {
                         .is_some_and(|number| number.unsigned_abs() <= 2_147_483_647)
                     || value
                         .as_str()
-                        .is_some_and(|text| text.len() <= 256 && safe_text(text))
+                        .is_some_and(|text| text.len() <= 256 && valid_text(text))
             };
             if valid {
                 node["attrs"][key] = value.clone();
@@ -212,11 +212,9 @@ impl Debug for TipTapExtension {
     }
 }
 
-pub(super) fn safe_text(text: &str) -> bool {
-    !text.is_empty()
-        && text
-            .chars()
-            .all(|character| character.is_alphanumeric() || " _.,#%+-".contains(character))
+// Declared text is document data. Escape and filter the extension's HTML separately.
+pub(super) fn valid_text(text: &str) -> bool {
+    !text.is_empty() && !text.contains(char::is_control)
 }
 
 pub(super) fn extensions(plugins: &Plugins) -> Vec<TipTapExtension> {

@@ -1091,6 +1091,7 @@ impl TextSettings {
     ) -> laravel::Result<TextItem> {
         let mut formatted = match &self.format {
             Some(format) => self.apply(format, context, item).await?,
+            None if self.rich_content.is_some() => HtmlString::new(format::text(item)?).into(),
             None if let Some(option) = option => TextItem::from(option.label().into_owned()),
             None => TextItem::from(format::text(item)?),
         };
@@ -1172,10 +1173,7 @@ impl TextSettings {
         match format {
             Format::Using(callback) => match callback(context.clone(), item.clone()).await? {
                 FormattedState::Scalar(value) => Ok(format::text(&value)?.into()),
-                FormattedState::Html(html) => Ok(TextItem {
-                    text: json!(html),
-                    ..TextItem::default()
-                }),
+                FormattedState::Html(html) => Ok(html.into()),
             },
             Format::Date(date) => match self
                 .format_date(&self.date_formats, *date, context, item)
@@ -1358,6 +1356,15 @@ impl From<String> for TextItem {
     fn from(text: String) -> Self {
         Self {
             text: text.into(),
+            ..Self::default()
+        }
+    }
+}
+
+impl From<HtmlString> for TextItem {
+    fn from(html: HtmlString) -> Self {
+        Self {
+            text: json!(html),
             ..Self::default()
         }
     }

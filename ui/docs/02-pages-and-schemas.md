@@ -38,7 +38,7 @@ Use `TopbarItem`, `SidebarItem` or `NavigationMenuItem` from `@filament-hq/ui/re
 
 For your own renderer, show the optional `icon`, `badge`, `badgeColor` and `badgeTooltip`. A badge of `"0"` is visible. A parent can omit `url`.
 
-Only link to relative or HTTP(S) URLs. Render `custom` links as ordinary anchors with their `extraAttributes`, and use `target="_blank"` and `rel="noopener noreferrer"` when `openUrlInNewTab` is set. Use Inertia for page links.
+Render `custom` links as ordinary anchors with their `extraAttributes`, and use `target="_blank"` and `rel="noopener noreferrer"` when `openUrlInNewTab` is set. Allow relative, HTTP(S), `mailto:` and `tel:` links. Use Inertia only for page links.
 
 ### Translating browser controls
 

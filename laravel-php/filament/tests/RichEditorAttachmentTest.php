@@ -202,7 +202,7 @@ it('rechecks filled image IDs for the editor, submission and saved content even 
     $state = $this->get($url, ['X-Inertia' => 'true'])->assertOk()
         ->assertJsonPath('props.page.schema.0.schema.0.props.fileAttachments.enabled', false)
         ->assertJsonPath('props.page.schema.0.schema.0.props.toolbarButtons.4', ['table'])
-        ->assertJsonPath('props.page.schema.1.props.items.0.text', '<p><img src="/preview/7" alt="Forest"></p>')
+        ->assertJsonPath('props.page.schema.1.props.items.0.text.html', '<p><img src="/preview/7" alt="Forest"></p>')
         ->json('props.page.schema.0.props.state');
     expect($state['body']['document'])->not->toContain('src', 'forged');
     $this->post($url, $this->target + ['file' => UploadedFile::fake()->createWithContent('photo.png', $this->png)], $this->multipart)->assertForbidden();
@@ -210,7 +210,7 @@ it('rechecks filled image IDs for the editor, submission and saved content even 
     $this->postJson($url, $this->target + ['reference' => '7'], $headers)->assertOk()->assertJsonPath('previewUrl', '/preview/7');
     $this->postJson($url, $this->submit + ['state' => $state])->assertOk()->assertJsonStructure(['submitted']);
     $denied = '/admin/edit?member=2';
-    $this->get($denied, ['X-Inertia' => 'true'])->assertOk()->assertJsonPath('props.page.schema.1.props.items.0.text', '<p>Forest</p>');
+    $this->get($denied, ['X-Inertia' => 'true'])->assertOk()->assertJsonPath('props.page.schema.1.props.items.0.text', ['html' => '<p>Forest</p>', 'plain' => 'Forest']);
     $this->postJson($denied, $this->target + ['reference' => '7'], $headers)->assertNotFound();
     $this->postJson($denied, $this->submit + ['state' => $state])->assertOk()->assertJsonStructure(['errors' => ['body']]);
     $context = app(Context::class, ['request' => Request::create($url)]);

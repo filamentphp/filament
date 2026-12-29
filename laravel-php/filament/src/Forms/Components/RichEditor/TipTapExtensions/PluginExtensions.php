@@ -134,6 +134,7 @@ class PluginExtensions
         /** @var array<string, mixed> $definitions */
         $definitions = $extension->addAttributes();
 
+        // Declared text is document data. Validate the HTML the extension emits separately.
         foreach (array_intersect_key($attributes, $definitions) as $name => $value) {
             if (preg_match('/^(?:on|style$|src|href$|class$|formaction$|__proto__$|prototype$|constructor$)/i', $name)) {
                 continue;
@@ -143,7 +144,7 @@ class PluginExtensions
                 if (is_string($value) && TextColorExtension::isColor($value)) {
                     $safe[$name] = $value;
                 }
-            } elseif (is_string($value) && strlen($value) <= 256 && preg_match('/^[\pL\pM\pN _.,#%+-]+$/uD', $value)) {
+            } elseif (is_string($value) && strlen($value) <= 256 && preg_match('/^[^\p{Cc}]+$/uD', $value)) {
                 $safe[$name] = $value;
             } elseif (is_bool($value) || (is_int($value) && abs($value) <= 2147483647)) {
                 $safe[$name] = $value;
@@ -203,7 +204,7 @@ class PluginExtensions
                     'style' => self::safeStyle($tag, $value),
                     'class' => preg_match('/^[a-z0-9_-]+(?: [a-z0-9_-]+)*$/iD', $value),
                     'data-color' => TextColorExtension::isColor($value) || preg_match('/^[a-z0-9_-]{1,128}$/iD', $value),
-                    default => preg_match('/^(?:data-[a-z0-9_-]+|title|datetime)$/D', $name) && preg_match('/^[\pL\pM\pN _.,#%+-]{1,512}$/uD', $value),
+                    default => preg_match('/^(?:data-[a-z0-9_-]+|title|datetime)$/D', $name) && preg_match('/^[^\p{Cc}]{1,512}$/uD', $value),
                 }) {
                     $attributes[$name] = $value;
                 }

@@ -3,6 +3,7 @@ import { MenuGroup, MenuGroupLabel } from '@ui-sdk/react/menu'
 import { type ReactNode, useState } from 'react'
 
 import type { NavigationItem } from '../core/contract'
+import { navigationUrl } from './action-effects'
 import { Badge } from './badge'
 import { Dropdown, DropdownItem, useActionGroup } from './dropdown'
 import { Icon } from './icon'
@@ -47,17 +48,18 @@ function link(
     children?: ReactNode,
     collapsed = false,
 ) {
-    if (!isSafeUrl(item.url)) return null
+    const href = navigationUrl(item.url)
+    if (!href) return null
 
     const props = {
-        href: item.url,
+        href,
         'aria-current': item.active ? ('page' as const) : undefined,
         'aria-label': collapsed ? item.label : undefined,
         className,
         children,
     }
 
-    return item.custom ? (
+    return item.custom || !isSafeUrl(href) ? (
         <a
             {...withAttributes(item.extraAttributes, {
                 ...props,

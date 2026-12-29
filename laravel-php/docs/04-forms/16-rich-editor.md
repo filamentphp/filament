@@ -310,7 +310,7 @@ TextEntry::make('body')
 
 Use [TextEntry](../infolists/text-entry#rendering-html) with `richContent()` for whole documents, including colors, alignment, grids and tables. For inline formatting with a plain text fallback, use [Text](../schemas/primes) with `Text::make($renderer)`.
 
-Both components keep only relative and HTTP(S) links. `richContent()` preserves new-tab links. In a Blade view, `{{ $renderer }}` preserves the renderer's allowed links and new-tab settings.
+Both components support relative, HTTP(S), `mailto:` and `tel:` links allowed by the renderer. `richContent()` preserves new-tab links. In a Blade view, `{{ $renderer }}` preserves the renderer's allowed links and new-tab settings.
 
 Use `toHtml()` for an HTML string, `toText()` for plain text or `toArray()` for the document. Use `content()` to replace the HTML or document, or `content(null)` to clear it without changing the renderer's settings.
 
@@ -521,4 +521,6 @@ You may also call `plugins()` on an individual field or renderer to add plugins 
 
 <DynamicSetting language="php" methods="plugins()" expressions="none" />
 
-Filament filters plugin output before displaying it. Treat document attributes as untrusted and validate them in your extensions. Never put executable JavaScript or extension URLs in the field settings.
+Declared text attributes may contain punctuation, such as `ABC/123` or `O'Reilly`. Use nonempty values up to 256 UTF-8 bytes without control characters.
+
+Treat document attributes as user input. Return them in TipTap's attribute array so it escapes their values. Validate destinations before using them as links. Never put executable JavaScript or extension URLs in the field settings.

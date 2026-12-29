@@ -340,7 +340,7 @@ Panel::make('app')
 
 ## Registering custom navigation items
 
-Use `navigationItems()` to add relative or HTTP(S) links alongside your pages. Custom links open in the browser and come before pages with the same sort:
+Use `navigationItems()` to add relative, HTTP(S), `mailto:` or `tel:` links alongside your pages. Custom links open in the browser and come before pages with the same sort:
 
 ```php
 use App\Models\User;

@@ -24,6 +24,7 @@ use Filament\Schemas\Components\Component;
 use Filament\Schemas\Concerns\HasTextSize;
 use Filament\TextSize;
 use Illuminate\Contracts\Support\Htmlable;
+use Illuminate\Support\HtmlString;
 use Illuminate\Support\Number;
 use Illuminate\Support\Str;
 use LogicException;
@@ -553,7 +554,11 @@ class TextEntry extends Entry
     {
         $parameters = ['state' => $item];
         $context = $context->inside('');
-        $text = $this->formatStateUsing === null ? ($case ?? $item) : $this->evaluate($this->formatStateUsing, $context, $parameters);
+        $text = match (true) {
+            $this->formatStateUsing !== null => $this->evaluate($this->formatStateUsing, $context, $parameters),
+            ($this->richContent !== null) && is_string($item) => new HtmlString($item),
+            default => $case ?? $item,
+        };
         $text = $text instanceof Htmlable ? Html::content($text) : $this->stringify($text);
 
         if (! $isHtml && is_string($text)) {

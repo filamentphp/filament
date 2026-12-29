@@ -135,10 +135,10 @@ test('`Fieldset` keeps labelled nested groups, responsive columns and field erro
     await expect(contact).toHaveJSProperty('tagName', 'FIELDSET')
     await expect(contact.locator(':scope > legend')).toHaveText('Contact')
     await expect(address.locator(':scope > legend')).toHaveText('Address')
-    await expect(address.locator('legend strong')).toHaveText('Address')
+    await expect(address.locator('legend strong.unsafe')).toHaveText('Address')
     await expect(
         address.locator(
-            'legend [onclick], legend [class], legend div, legend img, legend script',
+            'legend [onclick], legend div, legend img, legend script',
         ),
     ).toHaveCount(0)
     expect(await page.evaluate(() => globalThis.fieldsetUnsafe)).toBeUndefined()

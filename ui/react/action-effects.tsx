@@ -44,11 +44,11 @@ export function notifyOutcome(
 }
 
 export function navigationUrl(url?: string | null) {
+    const protocol =
+        url?.trim() && URL.parse(url, 'https://filament.invalid')?.protocol
     return url &&
-        URL.canParse(url, 'https://filament.invalid') &&
-        ['http:', 'https:', 'mailto:', 'tel:'].includes(
-            new URL(url, 'https://filament.invalid').protocol,
-        )
+        protocol &&
+        ['http:', 'https:', 'mailto:', 'tel:'].includes(protocol)
         ? url
         : null
 }

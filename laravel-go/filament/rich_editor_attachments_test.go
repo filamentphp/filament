@@ -208,7 +208,9 @@ func TestRichEditorValidatesAndStoresImagesAtTheDocumentDepthLimit(t *testing.T)
 		t.Fatal(err)
 	}
 	assertJSONEqual(t, reopened, received["body"])
-	client.Get(editPage+"?member=1").AssertOK().AssertProp("page.schema.1.props.items.0.text", start+`<img src="/tree.png" alt="">`+end)
+	client.Get(editPage+"?member=1").AssertOK().AssertProp("page.schema.1.props.items.0.text", map[string]any{
+		"html": start + `<img src="/tree.png" alt="">` + end, "plain": "",
+	})
 }
 
 func TestRichEditorSeparatesEditingExistingImagesFromEnablingNewUploads(t *testing.T) {
@@ -259,7 +261,8 @@ func TestRichEditorChecksFilledImagesForEveryReaderAndSubmissionWithUploadsDisab
 	const text = "page.schema.1.props.items.0.text"
 	state := client.Get(target).AssertOK().AssertProp(editor+"props.fileAttachments.enabled", false).
 		AssertProp(editor+"props.toolbarButtons.4", []string{"table"}).
-		AssertPropMissing(editor+"props.fileAttachments.previews").AssertProp(text, `<p><img src="/preview/7" alt="Forest"></p>`).
+		AssertPropMissing(editor+"props.fileAttachments.previews").
+		AssertProp(text, map[string]any{"html": `<p><img src="/preview/7" alt="Forest"></p>`, "plain": ""}).
 		Prop[map[string]any]("page.schema.0.props.state")
 	assertJSONEqual(t, state["body"], richEditorState(t, `<img data-id="7" alt="Forest">`))
 	uploadFile(client, target, "form.body", image).AssertForbidden()
@@ -268,7 +271,7 @@ func TestRichEditorChecksFilledImagesForEveryReaderAndSubmissionWithUploadsDisab
 	request := call("form", "submit", nil, state)
 	assertSubmitted(t, client.PostJSON(target, request))
 	assertJSONEqual(t, received["body"], `<p><img data-id="7" alt="Forest"></p>`)
-	client.Get(denied).AssertOK().AssertProp(text, "<p>Forest</p>")
+	client.Get(denied).AssertOK().AssertProp(text, map[string]any{"html": "<p>Forest</p>", "plain": "Forest"})
 	metadata(client, denied, "form.body", "7").AssertNotFound()
 	assertErrors(t, client.PostJSON(denied, request), "body")
 	assertErrors(t, client.PostJSON(methodsURL, request), "body")

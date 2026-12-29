@@ -321,7 +321,7 @@ TextEntry::new("reference")
     })
 ```
 
-Escape values you insert into the markup. Filament sanitizes `HtmlString` too, without parsing it as Markdown.
+Filament sanitizes `HtmlString` without parsing it as Markdown. It can include CSS classes and images, so escape interpolated values and check image URLs. Use ordinary strings for user content.
 
 For [rich editor content](../forms/rich-editor#rendering-rich-content), pass the editor's `RichContent` configuration to `rich_content()` to display HTML or a TipTap document with its colors, alignment, grids and tables. Ordinary `html(true)` removes inline styles.
 

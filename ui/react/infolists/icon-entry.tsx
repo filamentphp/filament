@@ -1,4 +1,5 @@
 import type { IconEntryProps } from '../../core/contract'
+import { navigationUrl } from '../action-effects'
 import { hasIcon } from '../icon'
 import { SchemaIcon } from '../schema-icon'
 import { useTranslations } from '../translations'
@@ -6,7 +7,6 @@ import {
     EntryLayout,
     EntryPlaceholder,
     EntryValue,
-    isSafeUrl,
     type EntryComponentProps,
 } from './entry'
 
@@ -64,7 +64,7 @@ export function IconEntry(props: EntryComponentProps & IconEntryProps) {
                 ? t('filament-infolists::components.entries.icon.true')
                 : t('filament-infolists::components.entries.icon.false')
             : String(state)
-        const linked = isSafeUrl(item.url) || !!slots?.action
+        const linked = navigationUrl(item.url) !== null || !!slots?.action
         const graphic = (
             <SchemaIcon
                 key={index}

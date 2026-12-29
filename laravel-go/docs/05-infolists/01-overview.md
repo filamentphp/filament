@@ -426,7 +426,7 @@ infolists.NewTextEntry("account_owner").
 
 To align the value, use `AlignStart()` (the default), `AlignCenter()`, `AlignEnd()`, `AlignLeft()`, `AlignRight()`, `AlignJustify()` or `AlignBetween()`, or pass a `filament.Alignment` constant, such as `filament.AlignmentEnd`, to `Alignment()`. The shortcuts take no argument, so use `Alignment()` for a callback or expression. `OpenURLInNewTab(true)` opens the link in a new tab, and `false` undoes `HiddenLabel()`, `InlineLabel()` or `OpenURLInNewTab()`.
 
-`URL()` links the value or placeholder. The browser allows only relative and HTTP(S) URLs, so check which hosts you link to. Don't put essential information only in a tooltip.
+`URL()` links the value or placeholder. The browser allows relative, HTTP(S), `mailto:` and `tel:` links. Check the destination before linking to user-provided URLs. Don't put essential information only in a tooltip.
 
 <DynamicSetting language="go" methods="Label() HiddenLabel() InlineLabel() Alignment() Tooltip() URL() OpenURLInNewTab()" expressions="browser" />
 

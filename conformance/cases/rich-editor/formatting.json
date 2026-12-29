@@ -79,7 +79,10 @@
                                         "items": [
                                             {
                                                 "$etc": true,
-                                                "text": "<p style=\"text-align: end;\"><span data-color=\"brand\" class=\"color\" style=\"--color: #123456; --dark-color: #abcdef\">News</span></p>"
+                                                "text": {
+                                                    "html": "<p style=\"text-align: end;\"><span data-color=\"brand\" class=\"color\" style=\"--color: #123456; --dark-color: #abcdef\">News</span></p>",
+                                                    "plain": "News"
+                                                }
                                             }
                                         ]
                                     }

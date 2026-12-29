@@ -86,7 +86,7 @@ export function TextEntry({
             if (typeof text !== 'string') {
                 displayed = sanitizeRichContent(text.html, {
                     links,
-                    richContent,
+                    applicationHtml: true,
                 })
             } else if (numberLocale) {
                 displayed = {
@@ -97,7 +97,8 @@ export function TextEntry({
                 displayed = sanitizeRichContent(text, {
                     markdown,
                     links,
-                    richContent,
+                    // Formatters can return ordinary strings even on a rich entry.
+                    richContent: richContent && !items,
                 })
             } else {
                 displayed = { plain: text, html: null }
@@ -117,8 +118,9 @@ export function TextEntry({
         .filter(
             (value) =>
                 value.plain.trim() ||
+                /<img\b/.test(value.text.html ?? '') ||
                 (richContent &&
-                    /<(hr|table|details|img)\b/.test(value.text.html ?? '')),
+                    /<(hr|table|details)\b/.test(value.text.html ?? '')),
         )
     const item = (value: (typeof values)[number]) => (
         <TextEntryValue

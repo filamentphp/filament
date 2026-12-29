@@ -699,7 +699,7 @@ export const keyValueEntry = (
 
 /** A formatted value of a `text-entry`'s `items`, with no decorations unless given. */
 export function entryItem(
-    text: string,
+    text: TextEntryItem['text'],
     props: Partial<TextEntryItem> = {},
 ): TextEntryItem {
     return {
