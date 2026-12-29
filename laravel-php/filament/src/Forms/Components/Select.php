@@ -752,7 +752,7 @@ class Select extends Field implements Association
         $optionsLimit = $this->getOptionsLimit($context);
 
         if (! $overLimit && ! $this->hasDisabledOptions() && $this->options instanceof Expression) {
-            $context->prop('options', $this->options, $this);
+            $context->prop('options', $this->options->mapResults($this->normalizeOptions(...)), $this);
         }
 
         $props = parent::getProps($context);
