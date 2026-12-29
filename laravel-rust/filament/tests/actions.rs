@@ -762,6 +762,10 @@ async fn default_footer_customizations_keep_local_keys_and_skip_unused_callbacks
 }
 
 #[laravel::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "each footer action and group submits its own selection of drafts"
+)]
 async fn default_footer_actions_and_groups_share_only_their_selected_drafts() {
     let editor = Form::new("editor").schema([TextInput::new("title").default("Draft")]);
     let tools = ActionGroup::new("tools")

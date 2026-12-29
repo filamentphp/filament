@@ -1437,7 +1437,7 @@ impl Form {
             && matches!(&submit, Some(Submit::Method { dispatch, .. }) if dispatch.applies())
         {
             // Keep the declared draft, including nested item keys and pending uploads.
-            values = (*state.snapshot()).clone();
+            values.clone_from(&state.snapshot());
             scalars.clear();
             repeaters.clear();
         }

@@ -2464,6 +2464,10 @@ impl<'a, A> Display<'a, A> {
         Ok(result)
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one response holds the records with their columns, tabs, sorting, pagination and filters"
+    )]
     async fn render(
         &self,
         context: &Context,

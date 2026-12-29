@@ -53,7 +53,7 @@ impl Builder {
     #[must_use]
     pub fn new(name: impl Into<FieldName>) -> Self {
         let mut repeating = Repeater::new(name).add_between(true).item_numbers(true);
-        repeating.field.kind = "builder".to_owned();
+        "builder".clone_into(&mut repeating.field.kind);
         repeating.action_label = actions::label;
         Self {
             repeating,
@@ -335,6 +335,10 @@ impl Field for Builder {
     fn item_identity(&self) -> Option<&str> {
         Some("type")
     }
+    #[expect(
+        clippy::unnecessary_literal_bound,
+        reason = "the trait lets other fields return a path they own"
+    )]
     fn item_data_path(&self) -> &str {
         "data"
     }

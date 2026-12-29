@@ -323,12 +323,12 @@ async fn a_section_save_requires_a_refill_before_storing_a_temporary_upload() {
             .await
             .assert_status(500);
         assert!(submitted.get().is_none());
-        assert!(
+        assert_eq!(
             disk.all_files("uploads")
                 .try_collect::<Vec<_>>()
                 .await
-                .expect("files")
-                .is_empty()
+                .expect("files"),
+            Vec::<String>::new()
         );
         app.post(METHODS)
             .json(common::submit(state))

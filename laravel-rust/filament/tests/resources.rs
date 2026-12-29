@@ -3325,7 +3325,7 @@ async fn standalone_tables_filter_sort_and_page_fixed_and_contextual_queries() {
             Ok(projects(user.organization_id))
         },
     );
-    let page = Page::new("settings").content([
+    let page = Page::new("settings").content(vec![
         project_table(fixed),
         project_table(contextual),
         project_table(Table::new().key("simple").query(projects(7)))
@@ -4016,7 +4016,7 @@ async fn named_list_tables_key_by_slug_and_list_and_name_the_plural_model_label_
             ),
         ])
         .table(|table| table.columns([TextColumn::new(Project::name)]));
-    let content = [
+    let content = vec![
         projects.get_table(),
         projects.get_table_for_list("open"),
         projects.get_table_for_list("closed"),

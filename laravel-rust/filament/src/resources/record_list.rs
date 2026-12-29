@@ -1811,6 +1811,10 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
             .collect()
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the page resolves its display, pagination, grouping, sort, filters and search in order"
+    )]
     pub(crate) async fn prepare_page(
         &self,
         display: Option<&DisplayPlan<'_, M>>,

@@ -1530,6 +1530,10 @@ impl Action {
 
     /// Validates and saves one component of the enclosing form, by its key relative
     /// to the form. Target the whole repeater rather than a component in an item.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the key is empty.
     #[must_use]
     pub fn save_form_component_only(mut self, key: impl Into<String>) -> Self {
         let key = key.into();

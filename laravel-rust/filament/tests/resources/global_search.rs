@@ -373,8 +373,7 @@ async fn hides_the_field_and_method_without_an_accessible_opted_in_resource() {
                 .record_title_attribute(Project::name)
                 .attributes([Attribute::new(Project::name).searchable(true)])
         };
-        let app = table_app(
-            Panel::new("staff").global_search(enabled).resources([
+        let app = table_app(Panel::new("staff").global_search(enabled).resources(vec![
                 resource(),
                 resource()
                     .slug("disabled")
@@ -393,8 +392,7 @@ async fn hides_the_field_and_method_without_an_accessible_opted_in_resource() {
                     .globally_searchable(true)
                     .relationships([Project::organization])
                     .attributes([Attribute::new("organization.name").searchable(true)]),
-            ]),
-        );
+            ]));
         app.get("/staff/dashboard")
             .acting_as(&editor())
             .await

@@ -345,6 +345,10 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
 
     /// Where each item's schema holds its values. Its selector, props and slots stay at the
     /// item root. An empty path puts the fields at that root too.
+    #[expect(
+        clippy::unnecessary_literal_bound,
+        reason = "implementations can return a path they own"
+    )]
     fn item_data_path(&self) -> &str {
         ""
     }

@@ -73,6 +73,10 @@ fn fetch(scope: &Value, id: &Value) -> Value {
 }
 
 #[laravel::test]
+#[expect(
+    clippy::large_futures,
+    reason = "nested transactions run once in a test"
+)]
 async fn only_committed_deliveries_signal_the_recipient_in_the_shared_broadcast_cases()
 -> laravel::Result<()> {
     let app = common::configure([])

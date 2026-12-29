@@ -148,6 +148,10 @@ async fn repeaters_sharing_a_path_enforce_the_lower_limit_in_either_order() {
 }
 
 #[laravel::test]
+#[expect(
+    clippy::large_stack_arrays,
+    reason = "the test builds each repeater once"
+)]
 async fn default_items_obey_the_strictest_limit_before_allocation_or_fill() {
     for members in [
         Repeater::new("members").default_items(|_: Context| async { Ok(usize::MAX) }),

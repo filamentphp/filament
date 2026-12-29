@@ -305,6 +305,7 @@ fn many<M: Model, R: Relation<M>>(
         let related = db::col(format!("{}.{}", join.table, join.related_column));
         query = query
             .join(join.table, related.eq(R::Related::META.key.expr()))
+            // tenantquery:allow all: `db::all()` combines the relationship's own conditions.
             .filter(db::all(filters.iter().cloned()));
         db::col(format!("{}.{}", join.table, join.parent_column))
     } else {
@@ -665,6 +666,7 @@ impl Aggregate {
                 let scope = direct_query(context, relation)?;
                 // Keep joins added by the callback, but enforce the original filters even on a replacement builder.
                 let query =
+                    // tenantquery:allow all: `db::all()` combines the scope's own conditions.
                     modify(context, scope.clone()).filter(db::all(scope.filters().iter().cloned()));
                 Ok(definition.aggregate_subquery(query, calculate(field)))
             }),

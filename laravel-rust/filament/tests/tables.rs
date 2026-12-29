@@ -42,6 +42,10 @@ fn table_layout_rejects_duplicate_names_across_nested_groups() {
 }
 
 #[laravel::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "the nested cells and the controls they hide share one table"
+)]
 async fn table_layout_resolves_nested_custom_cells_without_exposing_row_only_controls() {
     let table = Table::new()
         .columns((
@@ -100,7 +104,7 @@ async fn table_layout_resolves_nested_custom_cells_without_exposing_row_only_con
         .stacked_on_mobile(|_: Context| async { panic!("explicit layout") })
         .column_manager(|_: Context| async { panic!("explicit layout") })
         .records(|_, options| async move {
-            assert!(options.search_columns.is_empty());
+            assert_eq!(options.search_columns, Vec::<&str>::new());
             Ok(vec![
                 Record::new("a".to_owned(), [("summary", json!("shown"))]),
                 Record::new("b".to_owned(), [("summary", json!("hidden"))]),
@@ -595,17 +599,19 @@ async fn record_actions_customize_only_new_ungrouped_actions_and_reset_settings_
             .record_url("/projects")
             .record_action("view")
     };
-    let app = common::app([Panel::new("admin").pages([Page::new("settings").content([
-        table("projects").without_record_url(),
-        table("linked").record_action(|_: Context| async { panic!("URL wins") }),
-        table("reset")
-            .without_record_url()
-            .without_record_action()
-            .without_record_actions_position()
-            .without_record_actions_alignment()
-            .without_record_actions_column_label(),
-        table("removed").without_record_actions(),
-    ])])]);
+    let app = common::app([
+        Panel::new("admin").pages([Page::new("settings").content(vec![
+            table("projects").without_record_url(),
+            table("linked").record_action(|_: Context| async { panic!("URL wins") }),
+            table("reset")
+                .without_record_url()
+                .without_record_action()
+                .without_record_actions_position()
+                .without_record_actions_alignment()
+                .without_record_actions_column_label(),
+            table("removed").without_record_actions(),
+        ])]),
+    ]);
     let page = app.get(common::PAGE).await.assert_ok().assert_inertia();
     let projects = page.prop("page.schema.0.props").unwrap();
     assert_eq!(projects["recordActionsPosition"], "before_cells");
@@ -1354,7 +1360,7 @@ async fn filter_panels_customize_the_table_trigger_on_initial_and_refreshed_layo
     };
     let page = app.get(common::PAGE).await.assert_ok().assert_inertia();
     check(
-        &page.prop("page.schema.0.schema.1.schema.1").unwrap(),
+        page.prop("page.schema.0.schema.1.schema.1").unwrap(),
         "More",
     );
     let response = app
@@ -1547,16 +1553,14 @@ async fn clearing_filter_settings_restores_the_layout_defaults() {
             .hidden_filter_indicators(false)
             .records(|_, _| async { Ok(Vec::new()) })
     };
-    let app = common::form_app(
-        Form::new("settings").schema([
+    let app = common::form_app(Form::new("settings").schema(vec![
             table().key("above").without_filters_form_columns(),
             table().key("dropdown").without_filters_layout(),
             table()
                 .key("responsive")
                 .filters_form_columns([(Breakpoint::Md, 2)]),
             table().key("single").filters_form_columns(1),
-        ]),
-    );
+        ]));
     app.get(common::PAGE)
         .await
         .assert_inertia()

@@ -82,6 +82,10 @@ impl Mode<'_> {
 }
 
 /// One component of a [`Tree`], or one repeater item.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag records an independent fact about the component"
+)]
 pub(crate) struct Entry {
     pub(crate) subject: Option<Arc<Scope>>,
     pub(crate) defaults: EntryScope,
@@ -2466,9 +2470,9 @@ impl Tree {
         let schema = self.render_all(children, context, state).await?;
         if let Some(items) = &node.display_items {
             let inside = self.display_items_context(index, context, state);
-            let content = items.render(node, entry, &inside, schema).await?;
-            at.entry_state.clone_from(&content.0.entry_state);
-            return Ok(content);
+            let rendered = items.render(node, entry, &inside, schema).await?;
+            at.entry_state.clone_from(&rendered.0.entry_state);
+            return Ok(rendered);
         }
         let mut props = node.props.resolve(at.with_state(state.snapshot())).await?;
         at.entry_state.clone_from(&props.entry_state);

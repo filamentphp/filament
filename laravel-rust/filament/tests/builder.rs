@@ -18,6 +18,10 @@ use serde_json::Value;
 use common::{METHODS, PAGE, Submission, Submitted};
 
 #[laravel::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "the catalogue, labels and lazy fields share one builder"
+)]
 async fn the_catalogue_resolves_beside_the_builder_and_labels_and_lazy_fields_inside_the_block() {
     let body = Builder::new("body")
         .block_icons(true)
@@ -408,6 +412,10 @@ impl Field for Sections {
     fn item_identity(&self) -> Option<&str> {
         Some("type")
     }
+    #[expect(
+        clippy::unnecessary_literal_bound,
+        reason = "the `Field` trait lets other fields return a path they own"
+    )]
     fn item_data_path(&self) -> &str {
         "fields"
     }
@@ -518,25 +526,25 @@ async fn cloning_refreshes_nested_keys_and_clears_record_selectors_but_preserves
             .await
             .assert_ok()
             .json();
-        let patch = &cloned["state"];
-        let copy = patch["body"][1].as_str().unwrap();
+        let returned = &cloned["state"];
+        let copy = returned["body"][1].as_str().unwrap();
         if typed {
-            assert_eq!(patch[format!("body.{copy}.type")], "group");
+            assert_eq!(returned[format!("body.{copy}.type")], "group");
         }
-        let key = patch[format!("body.{copy}.{path}")][0].as_str().unwrap();
+        let key = returned[format!("body.{copy}.{path}")][0].as_str().unwrap();
         assert_ne!(key, "child");
         let child = format!("body.{copy}.{path}.{key}");
-        assert_eq!(patch[format!("{child}.type")], "content");
-        let link = patch[format!("{child}.data.links")][0].as_str().unwrap();
-        let note = patch[format!("{child}.data.notes")][0].as_str().unwrap();
+        assert_eq!(returned[format!("{child}.type")], "content");
+        let link = returned[format!("{child}.data.links")][0].as_str().unwrap();
+        let note = returned[format!("{child}.data.notes")][0].as_str().unwrap();
         assert_ne!(link, "link");
         assert_ne!(note, "note");
-        assert!(patch[format!("{child}.data.links.{link}._record")].is_null());
+        assert!(returned[format!("{child}.data.links.{link}._record")].is_null());
         assert_eq!(
-            patch[format!("{child}.data.links.{link}.url")],
+            returned[format!("{child}.data.links.{link}.url")],
             "example.com"
         );
-        assert_eq!(patch[format!("{child}.data.notes.{note}.text")], "Hello");
+        assert_eq!(returned[format!("{child}.data.notes.{note}.text")], "Hello");
     }
 }
 

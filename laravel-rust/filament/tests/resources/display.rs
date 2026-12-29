@@ -801,6 +801,10 @@ async fn related_mappings_stay_relative_and_preserve_explicit_search_paths_and_o
 }
 
 #[laravel::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "each kind of related value joins the same fifty rows"
+)]
 async fn related_collections_and_counts_share_a_single_query_for_fifty_rows() -> laravel::Result<()>
 {
     let projects = Resource::<_, User>::new(Work::query)

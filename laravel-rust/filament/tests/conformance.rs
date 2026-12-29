@@ -6181,7 +6181,7 @@ async fn every_conformance_case_passes() {
             .brand_name("Support")
             .error_notifications(false)
             .top_navigation(true);
-        let builder = user::configure([panel, navigation(), sidebar(), top, shop(), plugins()])
+        let builder = user::configure(vec![panel, navigation(), sidebar(), top, shop(), plugins()])
             .with_routing(|routing, _| {
                 routing.web(|route| directory().register(route));
             })

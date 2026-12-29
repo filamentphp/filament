@@ -389,6 +389,7 @@ impl<User: Model + Authenticatable<Id = <User as Model>::Key>> Conversation<User
             .or_abort(404)?;
         // Native resource queries use the unit of work's verified tenant, not just the request.
         let work = LaravelContext::expect("discussion agent");
+        // tenantquery:allow fresh: a new Laravel context in the same transaction, not a model reload.
         work.fresh()
             .with_locale(work.locale())
             .run_work(async {

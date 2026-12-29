@@ -355,7 +355,7 @@ async fn table_from_schema_builds_headers_from_fixed_fields_without_items_until_
     let app = common::form_app(
         Form::new("settings")
             .fill_using(|_| async { Ok(json!({"members": []})) })
-            .schema([
+            .schema(vec![
                 fields("members").table_from_schema(),
                 fields("explicit").table_from_schema().table([
                     TableColumn::new("Member"),
@@ -526,8 +526,7 @@ async fn table_from_schema_rejects_schemas_it_cannot_build_headers_from_at_start
 #[laravel::test]
 async fn simple_and_table_replace_each_other_but_an_empty_list_only_clears_headers() {
     let submitted = Submitted::default();
-    let app = common::form_app(
-        submitted.form().schema([
+    let app = common::form_app(submitted.form().schema(vec![
             Repeater::new("tags")
                 .table(|_: Context| async {
                     Err::<Vec<TableColumn>, _>(laravel::Error::msg("unused table"))
@@ -542,8 +541,7 @@ async fn simple_and_table_replace_each_other_but_an_empty_list_only_clears_heade
             Repeater::new("members")
                 .simple(TextInput::new("name"))
                 .table(|_: Context| async { Ok(Vec::new()) }),
-        ]),
-    );
+        ]));
     app.get(PAGE)
         .await
         .assert_inertia()

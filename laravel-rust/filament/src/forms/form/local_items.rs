@@ -257,6 +257,10 @@ impl LocalItems {
 
     // Inspect complete declarations, even when no real rows exist. A branch
     // can reuse existing keys without being able to manufacture a new row.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "each kind of component declares its items differently"
+    )]
     fn inspect(&mut self, branch: &mut Branch, component: &Component, parent: &str) -> Option<()> {
         let (schema, nested) = match &*component.0 {
             Inner::Form(_) => return None,
