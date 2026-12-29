@@ -1364,17 +1364,18 @@ describe('`RelationshipConstraint` operators', function () use ($applyQueryBuild
     })->with([false, true])->with(['query', 'summary']);
 
     it('can filter records by the owner key of a relationship with is related to operators', function (string $operator) use ($applyQueryBuilderFilter): void {
-        $otherAuthor = User::factory()->create(['name' => 'Other author', 'status' => 'active', 'score' => 100]);
-        $author = User::factory()->create(['name' => 'Selected author', 'status' => 'active', 'score' => $otherAuthor->id]);
-        $posts = Post::factory()->count(2)->create(['rating' => $author->score]);
-        $otherPosts = Post::factory()->count(2)->create(['rating' => $otherAuthor->score]);
+        $otherAuthor = User::factory()->create(['name' => 'Other author']);
+        $otherAuthor->update(['score' => $otherAuthor->id + 1]);
+        $author = User::factory()->create(['name' => 'Selected author', 'score' => $otherAuthor->id]);
+        $posts = Post::factory()->count(2)->create(['sort' => $author->score]);
+        $otherPosts = Post::factory()->count(2)->create(['sort' => $otherAuthor->score]);
 
         [$matchingPosts, $nonMatchingPosts] = ($operator === 'isRelatedTo') ? [$posts, $otherPosts] : [$otherPosts, $posts];
 
         livewire(PostsQueryBuilderTable::class)
             ->tap($applyQueryBuilderFilter([
                 [
-                    'type' => 'activeAuthorByScore',
+                    'type' => 'authorBySort',
                     'data' => [
                         'operator' => $operator,
                         'settings' => ['value' => $author->score],
@@ -1383,11 +1384,12 @@ describe('`RelationshipConstraint` operators', function () use ($applyQueryBuild
             ]))
             ->assertCanSeeTableRecords($matchingPosts)
             ->assertCanNotSeeTableRecords($nonMatchingPosts)
-            ->assertSee(($operator === 'isRelatedTo') ? 'Active author by score is Selected author' : 'Active author by score is not Selected author');
+            ->assertSee(($operator === 'isRelatedTo') ? 'Author by sort is Selected author' : 'Author by sort is not Selected author');
     })->with(['isRelatedTo', 'isRelatedTo.inverse']);
 
     it('filters by the related key of a `BelongsToMany` relationship using `IsRelatedToOperator`', function (): void {
-        $otherUser = User::factory()->create(['score' => 100]);
+        $otherUser = User::factory()->create();
+        $otherUser->update(['score' => $otherUser->id + 1]);
         $user = User::factory()->create(['score' => $otherUser->id]);
         $otherTicket = Ticket::factory()->create();
         $otherTicket->usersByScore()->attach($otherUser->score);
@@ -1402,6 +1404,26 @@ describe('`RelationshipConstraint` operators', function () use ($applyQueryBuild
         expect($operator->applyToBaseQuery(Ticket::query())->pluck('id')->all())->toBe([$ticket->id])
             ->and($operator->getSummary())->toContain($user->name)
             ->not->toContain($otherUser->name);
+    });
+
+    it('filters by the foreign key of a `HasManyThrough` relationship using `IsRelatedToOperator`', function (): void {
+        $team = Team::factory()->create();
+        $otherTeam = Team::factory()->create();
+        $otherPost = Post::factory()->create(['title' => 'Other post']);
+        $otherAuthor = User::factory()->create(['team_id' => $otherTeam->id, 'score' => $otherPost->id + 1]);
+        $otherPost->update(['sort' => $otherAuthor->score]);
+        $author = User::factory()->create(['team_id' => $team->id, 'score' => $otherPost->id]);
+        Post::factory()->create(['sort' => $author->score, 'title' => 'Selected post']);
+
+        // The `Select` field keys `HasManyThrough` options by the foreign key, which is the post's sort here.
+        $operator = IsRelatedToOperator::make()
+            ->constraint(RelationshipConstraint::make('postsBySort')->model(Team::class))
+            ->titleAttribute('title')
+            ->settings(['value' => $author->score]);
+
+        expect($operator->applyToBaseQuery(Team::query())->pluck('id')->all())->toBe([$team->id])
+            ->and($operator->getSummary())->toContain('Selected post')
+            ->not->toContain('Other post');
     });
 
     it('applies `modifyRelationshipQueryUsing()` inside `IsEmptyOperator` count check', function () use ($applyQueryBuilderFilter): void {

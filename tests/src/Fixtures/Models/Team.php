@@ -36,6 +36,11 @@ class Team extends Model implements HasAvatar
         return $this->hasManyThrough(Post::class, User::class, 'team_id', 'author_id');
     }
 
+    public function postsBySort(): HasManyThrough
+    {
+        return $this->hasManyThrough(Post::class, User::class, 'team_id', 'sort', 'id', 'score');
+    }
+
     protected static function newFactory()
     {
         return TeamFactory::new();

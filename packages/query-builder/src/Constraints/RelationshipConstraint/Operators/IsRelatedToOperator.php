@@ -14,6 +14,7 @@ use Filament\Support\Services\RelationshipJoiner;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasOneOrManyThrough;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Support\Arr;
 use LogicException;
@@ -224,16 +225,15 @@ class IsRelatedToOperator extends Operator
         );
     }
 
-    /**
-     * The value contains the keys of the options in the `Select` field, which are not
-     * the primary keys if the relationship has a custom owner key or related key.
-     */
     protected function whereRelatedKey(Builder $query, mixed $value): Builder
     {
+        // The value holds the keys of the `Select` field's options, which match
+        // `Select::getQualifiedRelatedKeyNameForRelationship()` and are not always primary keys.
         $relationship = filled($this->getConstraint()->getModel()) ? $this->getRelationship() : null;
 
         $relatedKeyName = match (true) {
             $relationship instanceof BelongsToMany => $relationship->getRelatedKeyName(),
+            $relationship instanceof HasOneOrManyThrough => $relationship->getForeignKeyName(),
             $relationship instanceof BelongsTo => $relationship->getOwnerKeyName(),
             default => null,
         };
