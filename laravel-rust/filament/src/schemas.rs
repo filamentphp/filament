@@ -1333,16 +1333,14 @@ impl CustomComponent {
         self
     }
 
-    /// Connects this component's state path and descendants to an owned singular relationship.
+    /// Connects this component's state path and descendants to a singular relationship.
     #[cfg(feature = "database")]
     #[must_use]
-    pub fn relationship<M, N, R>(mut self, relation: R) -> Self
-    where
-        M: laravel::model::Model,
-        N: laravel::model::Model,
-        R: laravel::model::Relation<M, Related = N> + Fn(&M) -> laravel::db::Builder<N>,
-    {
-        self.relationship_binding.relation(relation, false);
+    pub fn relationship<M, Q>(
+        mut self,
+        relation: impl crate::persistence::LayoutRelationship<M, Q>,
+    ) -> Self {
+        relation.bind(&mut self);
         self.relationship = self.relationship_binding.subject(None);
         self
     }
@@ -1351,18 +1349,39 @@ impl CustomComponent {
     /// relationship. It may come before or after [`CustomComponent::relationship`].
     #[cfg(feature = "database")]
     #[must_use]
-    pub fn relationship_persistence<N: laravel::model::Model>(
+    pub fn relationship_persistence(
         mut self,
-        persistence: crate::persistence::ModelPersistence<N>,
+        persistence: impl Into<crate::persistence::RelationshipPersistence>,
     ) -> Self {
         self.relationship_binding.persistence(persistence);
         self.relationship = self.relationship_binding.subject(None);
         self
     }
 
-    /// Whether submitted singular relationship data creates or updates its owned record.
-    /// Defaults to `true`. When `false`, an existing record is recursively deleted with
-    /// authorization. Absent or excluded data stays unchanged; reads never evaluate this.
+    /// Chooses the type to create for a missing polymorphic record.
+    #[cfg(feature = "database")]
+    #[must_use]
+    pub fn relationship_related_model<E, T>(mut self, model: impl Into<Prop<T>>) -> Self
+    where
+        E: laravel::model::Morph,
+        T: Into<Option<laravel::model::MorphType<E>>> + Clone + Send + Sync + 'static,
+    {
+        self.relationship_binding.related_model(model.into());
+        self.relationship = self.relationship_binding.subject(None);
+        self
+    }
+
+    /// Only update existing polymorphic records.
+    #[cfg(feature = "database")]
+    #[must_use]
+    pub fn without_relationship_related_model(mut self) -> Self {
+        self.relationship_binding.without_related_model();
+        self.relationship = self.relationship_binding.subject(None);
+        self
+    }
+
+    /// A false condition deletes an owned record or unlinks an independent one.
+    /// Absent or excluded data stays unchanged; reads never evaluate this.
     #[cfg(feature = "database")]
     #[must_use]
     pub fn relationship_condition(mut self, condition: impl Into<Prop<bool>>) -> Self {

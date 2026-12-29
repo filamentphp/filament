@@ -346,7 +346,7 @@ class EditSnapshot
         return [$owner, $relative];
     }
 
-    /** @param array<string, true> $submitted */
+    /** @param array<string, bool> $submitted */
     public function conflictsWithSubmission(Context $context, FormState $state, Tree $tree, array $submitted): bool
     {
         if ($this->changedChildren === [] && $this->blockedCollections === [] && $this->items === []) {

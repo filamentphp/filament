@@ -4,7 +4,7 @@ title: Model persistence
 
 ## Introduction
 
-You may load and save a model's attributes from your fields and owned relationships using the `persistence()` method. The `ModelPersistence` you pass names the model, and the form's `subject()` supplies the record: without one it creates a record, and with one that resolves a saved record, it updates that record. For plain structs, use a [subject](subjects) with your own handlers.
+You may load and save a model's attributes and relationships using the `persistence()` method. The `ModelPersistence` you pass names the model, and the form's `subject()` supplies the record: without one it creates a record, and with one that resolves a saved record, it updates that record. For plain structs, use a [subject](subjects) with your own handlers.
 
 Model persistence needs Filament's `database` feature and a Laravel database driver, such as `database-sqlite`.
 
@@ -136,6 +136,112 @@ ModelPersistence::<Post>::new()
 ## Linking existing records
 
 Use a [relationship select](select#integrating-with-a-model-relationship) to choose an author or several tags. Filament saves the foreign key or pivot rows in the same transaction as the parent. Removing a choice never deletes the related record.
+
+## Saving linked records
+
+To edit a customer's details on an order form, pass the order's `#[belongs_to]` relationship to `relationship()` on a section or another layout. Authorize reading, creating and updating the customer separately, even when the user can edit the order:
+
+```rust
+use filament::forms::TextInput;
+use filament::persistence::ModelPersistence;
+use filament::schemas::Section;
+use laravel::model::{BelongsTo, model};
+use laravel::OrAbort;
+
+use crate::models::User;
+
+#[model]
+struct Customer {
+    id: u64,
+    name: String,
+    email: String,
+}
+
+#[model]
+struct Order {
+    id: u64,
+    customer_id: Option<u64>,
+    #[belongs_to]
+    customer: BelongsTo<Option<Customer>>,
+}
+
+let customers = ModelPersistence::<Customer>::new()
+    .authorize_using(|context, _| async move {
+        let user = context.request().user::<User>().await?.or_abort(401)?;
+
+        user.is_admin.then_some(()).or_abort(403)
+    });
+
+Section::new("Customer")
+    .relationship(Order::customer)
+    .relationship_persistence(customers)
+    .schema([
+        TextInput::new(Customer::name),
+        TextInput::new(Customer::email)
+            .email(),
+    ])
+```
+
+Use the layout on a form with `persistence()` or in a resource's create or edit form.
+
+Filament saves the order first, then updates its customer or creates one and saves the link on the order. Make `customer_id` nullable and use the same database connection for both models so a failed write or denied permission rolls back the whole save.
+
+Filament ignores changes to a hidden, disabled or omitted section. If the order already has a link but the customer can't be found or is outside the current tenant, Filament ignores the section's changes and keeps the link. An authorization denial fails the request.
+
+### Making a linked record optional
+
+To link a customer only when the name is filled, call `relationship_condition(state("customer.name").is_filled())` on the section. A false condition or a `null` value for the entire section clears the link without creating or deleting a customer.
+
+### Creating a polymorphic record
+
+For a `#[morph_to]` relationship, make both `customer_id` and `customer_type` nullable. Pass an authorized `ModelPersistence` for each variant of the morph enum, up to 16 variants.
+
+For each shared field, pass a tuple of columns with the same name, one per model. For example, `TextInput::new((User::name, Organization::name))` edits the name on either type of customer.
+
+Use `relationship_related_model(MorphType::<Customer>::of::<Organization>())` to create an organization, or choose the model from form state. For example, place `Checkbox::new("is_company").submitted(false)` alongside the section to choose the type without saving the checkbox on the order:
+
+```rust
+use filament::Context;
+use filament::forms::TextInput;
+use filament::persistence::ModelPersistence;
+use filament::schemas::Section;
+use laravel::model::{MorphTo, MorphType, model, morph};
+
+use crate::models::{Organization, User};
+
+#[morph]
+enum Customer {
+    User(User),
+    Organization(Organization),
+}
+
+#[model]
+struct Order {
+    id: u64,
+    customer_id: Option<u64>,
+    customer_type: Option<MorphType<Customer>>,
+    #[morph_to]
+    customer: MorphTo<Option<Customer>>,
+}
+
+fn customer_section(people: ModelPersistence<User>, companies: ModelPersistence<Organization>) -> Section {
+    Section::new("Customer")
+        .relationship(Order::customer)
+        .relationship_persistence((people, companies))
+        .relationship_related_model(|context: Context| async move {
+            Ok(if context.get("is_company") == true {
+                MorphType::<Customer>::of::<Organization>()
+            } else {
+                MorphType::<Customer>::of::<User>()
+            })
+        })
+        .schema([TextInput::new((User::name, Organization::name))])
+}
+```
+
+<DynamicSetting language="rust" methods="relationship_related_model()" expressions="server" />
+
+Filament always edits an existing customer using its stored type. To leave a missing customer unlinked, omit `relationship_related_model()`, return `Ok(None::<MorphType<Customer>>)` from its callback, or call `without_relationship_related_model()`.
 
 ## Saving owned relationships
 

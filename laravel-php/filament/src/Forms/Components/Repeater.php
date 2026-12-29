@@ -17,6 +17,7 @@ use Filament\Schemas\Columns;
 use Filament\Schemas\Concerns\HasTable;
 use Filament\Schemas\Slot;
 use Filament\Schemas\TableColumn;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Str;
 use LogicException;
 
@@ -95,9 +96,9 @@ class Repeater extends Field
      * @param  bool | Expression<bool> | Closure  $condition
      * @param  ModelPersistence | Closure(ModelPersistence): (ModelPersistence | null) | null  $persistence
      */
-    public function relationship(?string $name = null, bool | Expression | Closure $condition = true, ModelPersistence | Closure | null $persistence = null): static
+    public function relationship(?string $name = null, bool | Expression | Closure $condition = true, ModelPersistence | Closure | null $persistence = null, string | Closure | null $relatedModel = null): static
     {
-        return parent::relationship($name ?? $this->getName(), $condition, $persistence);
+        return parent::relationship($name ?? $this->getName(), $condition, $persistence, $relatedModel);
     }
 
     /** Saves each item's position to `$column` of its related record, and lets a relationship repeater be reordered. */
@@ -114,10 +115,10 @@ class Repeater extends Field
     }
 
     /**
-     * @param  class-string | null  $parentModel
+     * @param  class-string | Model | null  $parentModel
      * @return ($parentModel is null ? array{name: string, mapping: ModelPersistence | null} | null : array{name: string, mapping: ModelPersistence} | null)
      */
-    public function getRelationship(?string $parentModel = null): ?array
+    public function getRelationship(string | Model | null $parentModel = null): ?array
     {
         $relationship = parent::getRelationship($parentModel);
 

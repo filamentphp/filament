@@ -67,6 +67,28 @@ func (f *formSettings) fillMissing(ctx context.Context, key string, values *Form
 			}
 		}
 
+		// A linked policy with a fill hook needs the whole layout before the
+		// individual fields convert their values. An action override fills it itself.
+		if convert && source == nil {
+			for _, fill := range resolved.linkedFills {
+				entry := &resolved.entries[fill.index]
+				if _, exists := getPath(filledItems, entry.path); exists {
+					continue
+				}
+				here := resolved.contextFor(ctx, fill.index, values)
+				here.subject = entry.owner
+				var schema []Component
+				for _, index := range entry.children {
+					schema = append(schema, resolved.entries[index].component)
+				}
+				data, err := fill.model.load(here, here, schema, fill.record)
+				if err != nil {
+					return nil, err
+				}
+				filledItems.Set(entry.path, data)
+			}
+		}
+
 		// Each field's value is placed first, so that converting one, or
 		// working out a default, reads the earlier ones as converted or
 		// defaulted, and the later ones as the source has them.
@@ -415,10 +437,12 @@ func (f *formSettings) initialState(ctx context.Context, key string) (*FormState
 		if err != nil {
 			return nil, err
 		}
-		source = func(_ *formField, path string) (any, bool, error) {
-			value, ok := getPath(filled, path)
+		if filled != nil {
+			source = func(_ *formField, path string) (any, bool, error) {
+				value, ok := getPath(filled, path)
 
-			return value, ok, nil
+				return value, ok, nil
+			}
 		}
 	}
 

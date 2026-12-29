@@ -1427,7 +1427,7 @@ impl Form {
         let conditions = HashMap::new();
         #[cfg(feature = "database")]
         let conditions = if self.persistence.is_some() || self.action_persistence.is_some() {
-            tree.relationship_conditions(context, state, &values, "", &submitted)
+            tree.relationship_conditions(context, state, &values, "", &submitted, Some(input))
                 .await?
         } else {
             conditions

@@ -37,7 +37,7 @@ const (
 )
 
 // ModelPersistence supplies an opt-in model policy. The schema declares the fields
-// and owned relationships to load and write. Each Form owns its own root.
+// and relationships to load and write. Each Form owns its own root.
 type ModelPersistence[T any] struct {
 	authorize     func(*Context, PersistenceOperation) error
 	generation    func(*Context, *T) (any, error)
@@ -72,8 +72,8 @@ type ModelPersistence[T any] struct {
 	position      int
 }
 
-// NewModelPersistence configures a new root record, or an owned related model.
-// Roots require explicit AuthorizeUsing rules. Owned relationships inherit
+// NewModelPersistence configures persistence for a root or related model.
+// Roots and linked records require explicit AuthorizeUsing rules. Owned relationships inherit
 // the form's authorization and may add their own checks.
 func NewModelPersistence[T any]() *ModelPersistence[T] {
 	return &ModelPersistence[T]{}
@@ -807,6 +807,16 @@ func (p *ModelPersistence[T]) write(parent *Context, record *T, values *FormStat
 	if err != nil {
 		return nil, err
 	}
+	for _, relation := range p.related {
+		if relation.link == nil {
+			continue
+		}
+		for _, field := range relation.link.columns {
+			if ownership.ownsColumn(field.Column) || slices.ContainsFunc(p.attributes, func(attribute persistenceAttribute) bool { return attribute.column == field.Column }) || slices.ContainsFunc(p.associations, func(association persistedAssociation) bool { return association.ForeignKey == field.Column }) {
+				return nil, errors.New("filament: a linked layout requires its own foreign key columns")
+			}
+		}
+	}
 	foreignKeys, err := p.associationValues(ctx, record, values, ownership)
 	if err != nil {
 		return nil, err
@@ -995,6 +1005,9 @@ func (p *ModelPersistence[T]) write(parent *Context, record *T, values *FormStat
 	var pending []func() error
 	for _, relation := range p.related {
 		if value, present := getPath(values, relation.path); present && relation.prepare != nil {
+			if relation.link != nil && !reflect.DeepEqual(relation.original, relation.link.values(saved)) {
+				return nil, errEditStructure
+			}
 			save, err := relation.prepare(ctx, saved, value)
 			if err != nil {
 				return nil, err
@@ -1198,18 +1211,21 @@ type persistenceAttribute struct {
 }
 
 type persistedRelation[T any] struct {
-	path    string
-	check   func() error
-	load    func(*Context, *T) (any, error)
-	prepare func(*Context, *T, any) (func() error, error)
-	capture func(*Context, *T, *editSnapshot, string) error
-	remove  func(*Context, *T) error
+	path     string
+	link     *linkedLayout
+	original db.Values
+	check    func() error
+	load     func(*Context, *T) (any, error)
+	prepare  func(*Context, *T, any) (func() error, error)
+	capture  func(*Context, *T, *editSnapshot, string) error
+	remove   func(*Context, *T) error
 }
 
 type relationshipSetting struct {
 	err            error
 	parent         reflect.Type
 	name           string
+	link           *linkedLayout
 	viewRows       func(*Context) ([]any, error)
 	capture        func(*Context, *editSnapshot, string, string) error
 	checkMembers   func(*Context, string) error
@@ -1228,10 +1244,13 @@ type relationshipSetting struct {
 // which may be set in either order.
 type relationshipBinding struct {
 	// build makes the relationship's setting from the persistence, if any.
-	build func(persistence any) *relationshipSetting
+	build func(*relationshipBinding) *relationshipSetting
 	// persistenceType is the *ModelPersistence the relationship needs.
 	persistenceType reflect.Type
-	persistence     any
+	persistence     relationshipPolicy
+	others          []relationshipPolicy
+	relatedModel    *Prop[string]
+	morph           bool
 	hasPersistence  bool
 	hasCondition    bool
 	singular        bool
@@ -1239,12 +1258,29 @@ type relationshipBinding struct {
 
 // bindRelationship sets the relationship's builder, keeping any persistence.
 func bindRelationship[Parent, Related any](binding *relationshipBinding, name string, collection bool) *relationshipSetting {
-	binding.build = func(persistence any) *relationshipSetting {
+	binding.morph = false
+	binding.build = func(binding *relationshipBinding) *relationshipSetting {
 		// A nil or mismatched persistence is a startup problem, which
 		// [relationshipBinding.validate] reports, so it's left out here.
-		configured, _ := persistence.(*ModelPersistence[Related])
+		configured, _ := binding.persistence.(*ModelPersistence[Related])
 
 		return newRelationship[Parent, Related](name, configured, collection)
+	}
+	if !collection {
+		for field := range reflect.TypeFor[Parent]().Fields() {
+			if db.ColumnName(field.Name) != db.ColumnName(name) {
+				continue
+			}
+			kind, options, _ := strings.Cut(field.Tag.Get("model"), ",")
+			if kind == "belongs_to" || kind == "morph_to" {
+				binding.morph = kind == "morph_to"
+				binding.build = func(binding *relationshipBinding) *relationshipSetting {
+					return newLinkedRelationship[Parent, Related](field, options, binding)
+				}
+			}
+
+			break
+		}
 	}
 	binding.persistenceType = reflect.TypeFor[*ModelPersistence[Related]]()
 	binding.singular = !collection
@@ -1258,7 +1294,7 @@ func (b *relationshipBinding) setting() *relationshipSetting {
 		return nil
 	}
 
-	return b.build(b.persistence)
+	return b.build(b)
 }
 
 // validate reports a RelationshipPersistence that is nil, has no
@@ -1266,18 +1302,20 @@ func (b *relationshipBinding) setting() *relationshipSetting {
 // singular relationship or replaces the insert.
 func (b *relationshipBinding) validate() error {
 	switch {
+	case !b.morph && (b.relatedModel != nil || len(b.others) != 0):
+		return errors.New("only a morph_to relationship supports RelationshipRelatedModel or multiple persistence policies")
 	case !b.hasPersistence:
 		return nil
 	case reflect.ValueOf(b.persistence).IsNil():
 		return errors.New("its RelationshipPersistence is nil")
 	case b.build == nil:
 		return errors.New("it has RelationshipPersistence without Relationship")
-	case reflect.TypeOf(b.persistence) != b.persistenceType:
+	case !b.morph && reflect.TypeOf(b.persistence) != b.persistenceType:
 		return fmt.Errorf("its RelationshipPersistence is a %s, but its Relationship needs a %s", reflect.TypeOf(b.persistence), b.persistenceType)
-	case b.singular && b.persistence.(interface{ modifiesRecords() bool }).modifiesRecords():
+	case b.singular && b.persistence.modifiesRecords():
 		// A filtered-out record would leave the relationship looking empty, so saving would add a second record.
 		return errors.New("a singular relationship doesn't support ModifyQueryUsing() or ModifyRecordsUsing()")
-	case b.persistence.(interface{ createsUsing() bool }).createsUsing():
+	case b.persistence.createsUsing():
 		return errors.New("related persistence cannot configure a CreateUsing hook")
 	}
 
@@ -2121,6 +2159,19 @@ func (p *ModelPersistence[T]) configured(ctx *Context, record *T, values *FormSt
 				if path == "" || relationship.parent != reflect.TypeFor[T]() {
 					return errors.New("filament: a relationship requires a state path and the enclosing persistence model as Parent")
 				}
+				if relationship.err != nil {
+					return relationship.err
+				}
+				if relationship.link != nil {
+					if p.deleting {
+						continue
+					}
+					if p.editResource != nil {
+						if err := relationship.link.checkRead(ctx, p.editResource.canReadFormAttribute); err != nil {
+							return err
+						}
+					}
+				}
 				source := relationship.source
 				if source == nil {
 					containerPath := base
@@ -2156,6 +2207,9 @@ func (p *ModelPersistence[T]) configured(ctx *Context, record *T, values *FormSt
 				relation := relationship.build(path, body.children(), relationship.itemSchemas, relationship.itemSelectors, source, p.reconstruct, condition, guards).(persistedRelation[T])
 				if relationship.excluded && !p.deleting {
 					relation.prepare = nil
+				} else if relationship.link != nil && !loading {
+					relation.link = relationship.link
+					relation.original = relationship.link.values(record)
 				}
 				if err := relation.check(); err != nil {
 					return err

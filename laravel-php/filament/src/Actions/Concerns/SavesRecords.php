@@ -153,7 +153,7 @@ trait SavesRecords
             });
     }
 
-    /** @param array<string, true> $submitted */
+    /** @param array<string, bool> $submitted */
     private function submitForm(Context $context, FormState $source, Tree $tree, array $submitted, ?ActionReceipt $receipt): Closure
     {
         $action = clone $this;

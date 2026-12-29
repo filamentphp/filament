@@ -36,6 +36,7 @@ type tree struct {
 	// fieldIndexes the fields, in definition order.
 	roots        []int
 	fieldIndexes []int
+	linkedFills  []linkedFill
 	// values are the values the components were resolved for.
 	values *FormState
 	// Schema callbacks can inspect ancestors before the tree is complete.
@@ -243,7 +244,9 @@ type resolveMode struct {
 	fieldRestriction error
 	// Only the persistent form and mapped relationships change the owner.
 	// A plain layout can override or clear its callbacks' subject independently.
-	owner *subjectScope
+	owner        *subjectScope
+	canRead      func(*Context, string) (bool, error)
+	missingMorph *linkedLayout
 }
 
 func (m *resolveMode) bindRelationship(ctx *Context, relationship *relationshipSetting, address string, collection bool) (*Context, error) {
@@ -270,9 +273,33 @@ func (m *resolveMode) bindRelationship(ctx *Context, relationship *relationshipS
 		}
 	}
 	ctx.subject = cmp.Or(m.owner, ctx.subject)
+	if m.missingMorph != nil {
+		// The choice runs only on creation. A nested relationship can already
+		// resolve against its declared parent type, without a record to query.
+		for _, target := range m.missingMorph.models {
+			if target.typeOf == relationship.parent {
+				ctx.subject = &subjectScope{subjectType: relationship.parent, parent: ctx.subject.parent}
+				break
+			}
+		}
+		m.missingMorph = nil
+	}
+	if relationship.link != nil && m.canRead != nil {
+		if err := relationship.link.checkRead(ctx, m.canRead); err != nil {
+			return nil, err
+		}
+	}
 	bound, err := (subjectSetting{set: true, value: relationship.subject}).context(ctx, address+"/relationship")
 	if err != nil {
 		return nil, err
+	}
+	if relationship.link != nil {
+		bound.subject.subjectType = relationship.subject.subjectType
+		if bound.subject.instance != nil {
+			bound.subject.subjectType = reflect.TypeOf(bound.subject.instance).Elem()
+		} else if bound.subject.subjectType.Kind() == reflect.Interface && m.owner != nil {
+			m.missingMorph = relationship.link
+		}
 	}
 	if ctx.subject != nil && ctx.subject.view != nil {
 		// Keep projecting values through the root resource, not the related model.
@@ -284,6 +311,7 @@ func (m *resolveMode) bindRelationship(ctx *Context, relationship *relationshipS
 	}
 	if m.owner != nil {
 		m.owner = bound.subject
+		m.canRead = nil
 	}
 
 	return bound, nil
@@ -993,6 +1021,13 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 
 			here.dynamic = settings.schema.dynamic()
 			index := t.push(here)
+			if relationship != nil && relationship.link != nil && mode.owner != nil && mode.owner.instance != nil {
+				for _, target := range relationship.link.models {
+					if target.mutatesFill && target.typeOf == mode.owner.subjectType {
+						t.linkedFills = append(t.linkedFills, linkedFill{index, target, mode.owner.instance})
+					}
+				}
+			}
 
 			children, _ := settings.schema.Value()
 			mode.fieldRestriction = cmp.Or(settings.fieldRestriction, mode.fieldRestriction)
@@ -1645,15 +1680,17 @@ func (t *tree) mayBeDynamic(key string) bool {
 }
 
 // A sibling can submit under the same state path without participating in
-// this relationship. Only fields inside the relationship count.
-func (t *tree) hasSubmittedField(index int, submitted map[int]bool) bool {
+// this relationship. Only fields inside the relationship count. A linked
+// layout also needs input, not just the fields restored during validation.
+func (t *tree) hasSubmittedField(index int, submitted map[int]bool, linked bool) bool {
 	for _, slot := range t.entries[index].slots {
-		if t.hasSubmittedField(slot, submitted) {
+		if t.hasSubmittedField(slot, submitted, linked) {
 			return true
 		}
 	}
 	for _, child := range t.entries[index].children {
-		if submitted[child] || t.hasSubmittedField(child, submitted) {
+		sent, participates := submitted[child]
+		if participates && (!linked || sent) || t.hasSubmittedField(child, submitted, linked) {
 			return true
 		}
 	}
@@ -1676,7 +1713,7 @@ func (t *tree) persistenceSchema(ctx context.Context, state *FormState, indexes 
 				}
 				components = append(components, slots...)
 			}
-			if !submitted[index] {
+			if _, participates := submitted[index]; !participates {
 				continue
 			}
 			field := &persistenceField{Field: entry.field.Field, settings: *entry.field.fieldSettings, source: t.contextFor(ctx, index, copyState(state))}
@@ -1721,7 +1758,14 @@ func (t *tree) persistenceSchema(ctx context.Context, state *FormState, indexes 
 				relationship := *local.relationship
 				relationship.source = t.contextFor(ctx, index, copyState(state))
 				local.relationship = &relationship
-				relationship.excluded = !t.hasSubmittedField(index, submitted)
+				relationship.excluded = !t.hasSubmittedField(index, submitted, relationship.link != nil)
+				if relationship.link != nil && !relationship.excluded {
+					hidden, disabled, _, err := t.hiddenDisabled(ctx, index, state)
+					if err != nil {
+						return nil, err
+					}
+					relationship.excluded = hidden || disabled
+				}
 				if !relationship.excluded {
 					condition, err = local.relationshipCondition.resolve(relationship.source, state)
 					if err != nil {

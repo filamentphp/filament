@@ -747,6 +747,7 @@ impl Tree {
         submitted: &Map<String, Value>,
         prefix: &str,
         submitted_fields: &HashSet<usize>,
+        input: Option<&Map<String, Value>>,
     ) -> laravel::Result<HashMap<usize, bool>> {
         let mut conditions = HashMap::new();
 
@@ -755,7 +756,12 @@ impl Tree {
             else {
                 continue;
             };
-            if node.relationship.is_none() {
+            let Some(relationship) = &node.relationship else {
+                continue;
+            };
+            if relationship.linked
+                && self.hidden_disabled(index, context, state).await? != (false, false)
+            {
                 continue;
             }
 
@@ -768,8 +774,10 @@ impl Tree {
                     .unwrap_or(path)
             };
             if get_path(submitted, relative).is_none()
-                || !self.fields().any(|(field_index, _, _)| {
+                || !self.fields().any(|(field_index, _, path)| {
                     submitted_fields.contains(&field_index)
+                        // A linked layout's defaults alone must not create or unlink a record.
+                        && (!relationship.linked || input.is_none_or(|input| input.contains_key(path)))
                         && self.ancestors(field_index).contains(&index)
                 })
                 || self

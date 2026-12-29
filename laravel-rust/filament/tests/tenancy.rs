@@ -76,6 +76,14 @@ struct Project {
     partner: BelongsTo<Option<Organization>>,
 }
 
+#[model]
+struct ProjectTask {
+    id: u64,
+    project_id: Option<u64>,
+    #[belongs_to]
+    project: BelongsTo<Option<Project>>,
+}
+
 #[model(table = "projects", hooks)]
 struct HookedProject {
     id: u64,
@@ -3242,6 +3250,53 @@ fn projects_form(persistence: ModelPersistence<Project>) -> Form {
         .relationship(Organization::projects)
         .relationship_persistence(persistence)
         .schema([TextInput::new(Project::name)])])
+}
+
+#[laravel::test]
+async fn a_linked_layout_cannot_read_update_or_replace_another_tenants_project()
+-> laravel::Result<()> {
+    let projects = ModelPersistence::<Project>::new().authorize_using(|_, _| async { Ok(()) });
+    let form = Form::new("settings")
+        .subject(
+            Subject::of::<ProjectTask>()
+                .resolve_using(|_| async { ProjectTask::query().sole().await }),
+        )
+        .persistence(
+            ModelPersistence::<ProjectTask>::new().authorize_using(|_, _| async { Ok(()) }),
+        )
+        .schema([Section::new("Project")
+            .relationship(ProjectTask::project)
+            .relationship_persistence(projects)
+            .schema([TextInput::new(Project::name)])]);
+    let app = app([panel()
+        .scope_model_to_tenant::<Project>()
+        .pages([Page::new("tasks").content([form])])]);
+    app.scope(async || {
+        seed_projects().await?;
+        ProjectTask::create().project_id(12_u64).await
+    })
+    .await?;
+
+    for (tenant, expected, saved) in [("north", "", "Launch"), ("south", "Launch", "Edited")] {
+        let path = format!("/app/{tenant}/tasks");
+        let response = app.get(&path).acting_as(&member()).await;
+        let page = response.assert_ok().assert_inertia();
+        assert_eq!(
+            page.prop("page.schema.0.props.state").unwrap()["project.name"],
+            expected
+        );
+        app.post(page.prop("page.methodsUrl").unwrap().as_str().unwrap())
+            .acting_as(&member())
+            .json(common::submit(json!({"project.name":"Edited"})))
+            .await
+            .assert_submitted();
+        app.assert_database_has("project_tasks", json!({"project_id":12}))
+            .await;
+        app.assert_database_count("projects", 3).await;
+        app.assert_database_has("projects", json!({"id":12, "name":saved}))
+            .await;
+    }
+    Ok(())
 }
 
 #[laravel::test]

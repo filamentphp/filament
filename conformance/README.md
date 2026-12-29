@@ -1,5 +1,9 @@
 # Filament conformance cases
 
+The [linked layout cases](linked-layouts.json) submit a parent with a belongs-to section. An `initial` name means the parent already exists and links to that record. Save the submitted `name` when filled, otherwise clear the link. Check the link and the independent record's `stored` name separately. Denied child writes must roll back the parent change too.
+
+For `omitted` cases, submit only the parent title. Use a true condition on create and a false condition on update. Neither should change the link.
+
 The [recovery case](recovery.json) reverses an address change through a registered action. The same write changed a code tracked without values. Each host opens the preview, changes the address during review, confirms the refreshed comparison and checks that the new history entry leaves a later phone correction and the code alone.
 
 The [action testing cases](testing-actions.json) submit an archive dialog through each host's application testing helpers. The reason selects a reported outcome and the expected notification, if any.

@@ -67,7 +67,7 @@ abstract class ActionTrigger extends Component implements RendersDisabledState
         return $this->canGrow === null ? ['grow' => false] : parent::getGrowthProps($context);
     }
 
-    public function relationship(string $name, bool | Expression | Closure $condition = true, ModelPersistence | Closure | null $persistence = null): static
+    public function relationship(string $name, bool | Expression | Closure $condition = true, ModelPersistence | Closure | null $persistence = null, string | Closure | null $relatedModel = null): static
     {
         throw new LogicException('Actions and action groups cannot configure a relationship.');
     }

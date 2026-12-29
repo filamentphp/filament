@@ -174,7 +174,7 @@ func (c *componentSettings) validateActionSettings() error {
 		return errors.New("actions and action groups cannot set StatePath")
 	case c.afterUpdatedSet:
 		return errors.New("actions and action groups cannot register or clear AfterStateUpdated hooks")
-	case c.relationship != nil || c.relationshipBinding.hasCondition || c.relationshipBinding.hasPersistence:
+	case c.relationship != nil || c.relationshipBinding.hasCondition || c.relationshipBinding.hasPersistence || c.relationshipBinding.relatedModel != nil:
 		return errors.New("actions and action groups cannot configure a Relationship")
 	}
 

@@ -48,6 +48,7 @@ use Filament\Resources\Resource;
 use Filament\Schema;
 use Filament\Schemas\Components\Modal;
 use Filament\Schemas\Components\Presence;
+use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\Timeline;
 use Filament\Tables\Columns\CheckboxColumn;
@@ -1135,6 +1136,31 @@ it('scopes application queries by model and resource queries by their own relati
                 ->assertJsonPath('props.page.schema.5.props.content', (string) count($visit['projects']))
                 ->assertJsonPath('props.page.schema.6.props.content', implode(',', $visit['projects']));
         }
+    }
+});
+
+it('leaves a linked project outside the current tenant untouched', function (): void {
+    DB::statement('create table assignments (id integer primary key, project_id integer)');
+    DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer, name text)');
+    DB::table('projects')->insert([...$this->tenancy['projects'][1], 'name' => 'South']);
+    $assignment = Assignment::forceCreate(['project_id' => 12]);
+    $page = Page::make('projects')->content([
+        Form::make('form')->subject($assignment)->persistence(ModelPersistence::make()->authorizeUsing(static fn (): bool => true))->schema([
+            Section::make('Project')->relationship('project', persistence: ModelPersistence::make()->authorizeUsing(static fn (): bool => true))
+                ->schema([TextInput::make('name')]),
+        ]),
+    ]);
+    Panel::make('app')->tenant(Organization::class, 'slug')->scopeModelToTenant(Project::class, 'organization')->pages([$page])->register();
+    Panel::make('shared')->tenant(Organization::class)->pages([$page])->register();
+
+    foreach (['/app/north/projects' => null, '/app/south/projects' => 'South', '/shared/1/projects' => 'Updated'] as $path => $name) {
+        $response = $this->get($path, ['X-Inertia' => 'true'])->assertOk();
+        expect($response->json('props.page.schema.0.props.state')['project.name'])->toBe($name ?? '');
+        $this->postJson($response->json('props.page.methodsUrl'), [
+            'component' => 'form', 'method' => 'submit', 'state' => ['project.name' => $name === null ? 'Forged' : 'Updated'],
+        ])->assertOk()->assertJsonStructure(['submitted']);
+        expect(DB::table('assignments')->sole()->project_id)->toBe(12)
+            ->and(DB::table('projects')->sole()->name)->toBe($name === null ? 'South' : 'Updated');
     }
 });
 

@@ -471,6 +471,12 @@ pub(crate) fn validate_field(field: &dyn Field) -> Result<(), Vec<String>> {
     let base = field.base();
     problems.extend(base.relationship_problems());
     #[cfg(feature = "database")]
+    if let Some(attribute) = &base.attribute
+        && let Some(problem) = attribute.problem()
+    {
+        problems.push(problem.to_owned());
+    }
+    #[cfg(feature = "database")]
     if let Some(association) = &base.association {
         problems.extend(association.problems());
     }

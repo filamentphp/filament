@@ -34,6 +34,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Database\Eloquent\Relations\MorphTo;
 use Illuminate\Database\Eloquent\Relations\Pivot;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
@@ -48,6 +49,7 @@ use Throwable;
  *
  * @phpstan-type LoadedAssociation array{name: string, keys: mixed, value: int|string|list<int|string>|null}
  * @phpstan-type Associations array<string, array{field: Association, context: Context, loaded?: LoadedAssociation}>
+ * @phpstan-type Relationships array<string, array{name: string, many: bool, mapping: self, component: Component, condition: Closure(): bool, relatedModel: Closure(): ?string}>
  */
 class ModelPersistence
 {
@@ -90,6 +92,9 @@ class ModelPersistence
 
     private bool $dynamicRelationship = false;
 
+    /** @var list<string> Foreign key and optional morph type on the parent of a linked layout. */
+    private array $linkColumns = [];
+
     /** @var list<Component> | Schema | Component */
     protected array | Schema | Component $schema = [];
 
@@ -128,20 +133,49 @@ class ModelPersistence
     }
 
     /**
-     * @param  class-string  $parentModel
+     * @param  class-string | Model  $parentModel
      *
      * @internal
      */
-    public static function related(string $parentModel, string $name, ?self $persistence, object $identity): self
+    public static function related(string | Model $parentModel, string $name, ?self $persistence, object $identity, bool $hasRelatedModel): self
     {
-        if (! is_subclass_of($parentModel, Model::class)) {
+        $mapping = $persistence === null ? static::make() : clone $persistence;
+        $mapping->relationshipIdentity = $persistence ?? $identity;
+
+        // Resolve nested relationships once the missing morph parent has a concrete type.
+        if ($parentModel === Model::class) {
+            $mapping->model = Model::class;
+
+            return $mapping;
+        }
+
+        if (is_string($parentModel) && ! is_subclass_of($parentModel, Model::class)) {
             throw new LogicException('A relationship requires an Eloquent parent model.');
         }
-        $relationship = static::resolveRelationship(app($parentModel), $name);
-        $model = $relationship->getRelated()::class;
-        $mapping = ($persistence ?? static::make())->withModel($model);
-        $mapping->relationshipIdentity = $persistence ?? $identity;
-        $mapping->authorizeUsing ??= static fn (): bool => true;
+        $parent = is_string($parentModel) ? app($parentModel) : $parentModel;
+        $relationship = static::resolveRelationship($parent, $name);
+
+        if ($hasRelatedModel && ! $relationship instanceof MorphTo) {
+            throw new LogicException('Only a `MorphTo` relationship can specify `relatedModel`.');
+        }
+
+        // A `MorphTo` with no type uses the parent's query as a placeholder, never as a creation target.
+        $mapping->model = $relationship instanceof MorphTo && $parent->getAttribute($relationship->getMorphType()) === null
+            ? Model::class : $relationship->getRelated()::class;
+
+        if ($relationship instanceof BelongsTo) {
+            if ($mapping->authorizeUsing === null) {
+                throw new LogicException('A linked relationship requires explicit authorization with `authorizeUsing()`.');
+            }
+
+            $mapping->linkColumns = [$relationship->getForeignKeyName()];
+
+            if ($relationship instanceof MorphTo) {
+                $mapping->linkColumns[] = $relationship->getMorphType();
+            }
+        } else {
+            $mapping->authorizeUsing ??= static fn (): bool => true;
+        }
 
         return $mapping;
     }
@@ -320,7 +354,7 @@ class ModelPersistence
             throw new LogicException('Related persistence cannot configure a createUsing() hook.');
         }
 
-        if (! isset($this->model)) {
+        if (! isset($this->model) || $this->model === Model::class) {
             return;
         }
         $model = app($this->model);
@@ -405,7 +439,7 @@ class ModelPersistence
                 if ($context->editSnapshot?->locking) {
                     $query->lockForUpdate();
                 }
-                $record = $query->first();
+                $record = $query instanceof BelongsTo ? ($this->loadedRecords($context, $query)[0] ?? null) : $query->first();
             }
 
             if ($record !== null) {
@@ -539,7 +573,7 @@ class ModelPersistence
         return $exists ? $record->getAttribute($field->getAttribute()) : null;
     }
 
-    /** @param array<string, true> $submitted */
+    /** @param array<string, bool> $submitted */
     public function save(Context $context, FormState $source, Tree $tree, array $submitted, ?Change $change = null): void
     {
         $record = $context->getSubject($this->model);
@@ -770,12 +804,16 @@ class ModelPersistence
     }
 
     /**
-     * @param  HasOne<Model, Model> | HasMany<Model, Model>  $relationship
+     * @param  HasOne<Model, Model> | HasMany<Model, Model> | BelongsTo<Model, Model>  $relationship
      * @return list<Model>
      */
-    protected function loadedRecords(Context $context, HasOne | HasMany $relationship): array
+    protected function loadedRecords(Context $context, HasOne | HasMany | BelongsTo $relationship): array
     {
-        if ($relationship instanceof HasOne) {
+        if ($relationship instanceof BelongsTo && ($relationship->getParentKey() === null || $this->model === Model::class)) {
+            return [];
+        }
+
+        if (! $relationship instanceof HasMany) {
             $records = $relationship->limit(1)->get();
         } else {
             if ($this->orderColumn !== null) {
@@ -910,7 +948,7 @@ class ModelPersistence
     /**
      * @param  array<array-key, mixed>  $data
      * @param  HasOne<Model, Model> | HasMany<Model, Model> | null  $owner
-     * @param  array<string, array<string, list<int>>>  $submitted
+     * @param  array<string, array<string, array<int, bool>>>  $submitted
      */
     protected function write(Context $parent, ?Model $record, array $data, Connection $connection, ?Tree $tree, HasOne | HasMany | null $owner = null, ?Context $source = null, array $submitted = [], ?int $position = null): Model
     {
@@ -930,8 +968,22 @@ class ModelPersistence
         $source = $schemaSource->withoutItem();
         $mapping = $tree === null ? $this->mapping($schemaSource->withSubjectScope($context->getSubjectScope())) : $this->resolvedMapping($tree, $source, $submitted);
         $conditions = [];
+        $links = [];
+        $target = $record ?? app($this->model);
 
         foreach ($mapping['relationships'] as $path => $configuration) {
+            $columns = $configuration['mapping']->linkColumns;
+
+            if ($columns !== [] && Arr::has($data, $path)) {
+                foreach ($columns as $column) {
+                    if ($column === $target->getKeyName() || $column === $owner?->getForeignKeyName() || in_array($column, $mapping['attributes'], true) || array_key_exists($column, $this->values)) {
+                        throw new LogicException('A linked layout requires its own foreign key columns.');
+                    }
+                    abort_unless($this->canReadAttribute($target, $column), 404);
+                }
+                $links[$path] = $target->only($columns);
+            }
+
             if ($record !== null && $context->editSnapshot !== null && Arr::has($data, $path)) {
                 $checked = $context->editSnapshot->loaded($record, $configuration['name'], $path);
 
@@ -964,7 +1016,6 @@ class ModelPersistence
         $ownership = $this->tenantOwnership($context->request);
         $foreignKeys = [];
         $pivots = [];
-        $target = $record ?? app($this->model);
 
         foreach ($mapping['associations'] as $path => ['field' => $field, 'context' => $here]) {
             if (! Arr::has($data, $path) || $context->editSnapshot?->preserves(FormState::relative($source->getContainer(), $path))) {
@@ -1113,14 +1164,74 @@ class ModelPersistence
                 $existing = $records[0] ?? null;
                 $childSource = $source->at($source->state, FormState::relative($source->getContainer(), $path));
 
-                if ($value === null) {
+                if ($value !== null && ! is_array($value)) {
+                    throw ValidationException::withMessages([$path => Localization::get('filament-forms::validation.relationship_object')]);
+                }
+
+                $relationship = $this->relationship($context, $saved, $configuration, modified: false);
+
+                if ($relationship instanceof BelongsTo) {
+                    // A custom parent save or another field must not redirect the submitted edits.
+                    if ($saved->only($mapping->linkColumns) !== $links[$path]) {
+                        throw new EditConflict;
+                    }
+
+                    if ($context->newQuery($saved)->whereKey($saved->getKey())->where($links[$path])->lockForUpdate()->first() === null) {
+                        throw new SaveRejectedException('The stored relationship changed before saving.');
+                    }
+
+                    if ($existing === null && array_any($links[$path], static fn (mixed $key): bool => $key !== null)) {
+                        // A filtered, trashed or inaccessible target isn't an empty link.
+                        continue;
+                    }
+
+                    if ($value === null) {
+                        if ($existing === null) {
+                            continue;
+                        }
+                        $relationship->dissociate();
+                    } else {
+                        if ($relationship instanceof MorphTo && $existing === null) {
+                            $model = $configuration['relatedModel']();
+
+                            if ($model === null) {
+                                continue;
+                            }
+                            $mapping = $mapping->withModel($model);
+                            $mapping->validate(true, $connection);
+                        }
+
+                        $linked = $mapping->write($context, $existing, $value, $connection, $tree, null, $childSource, $submitted);
+
+                        if ($existing === null || ! $relationship instanceof MorphTo) {
+                            $relationship->associate($linked);
+                        } else {
+                            // Keep the stored morph alias when updating a custom owner key.
+                            $saved->setAttribute($relationship->getForeignKeyName(), $linked->getAttribute($relationship->getOwnerKeyName()));
+                        }
+
+                        if ($relationship->getParentKey() === null) {
+                            throw new SaveRejectedException('The linked record has no owner key.');
+                        }
+                    }
+
+                    // A model event or database trigger can discard the association without failing the save.
+                    $expected = $saved->only($mapping->linkColumns);
+
+                    if (($saved->isDirty($mapping->linkColumns) && ! $saved->save())
+                        || $context->newQuery($saved)->whereKey($saved->getKey())->where($expected)->lockForUpdate()->first() === null) {
+                        throw new SaveRejectedException('The parent rejected the relationship change.');
+                    }
+
+                    if ($value !== null) {
+                        $this->relationship($context, $saved, $configuration)->whereKey($linked->getKey())->lockForUpdate()->firstOrFail();
+                    }
+                } elseif ($value === null) {
                     if ($existing !== null) {
                         $mapping->remove($context, $existing, $connection, $childSource);
                     }
-                } elseif (is_array($value)) {
-                    $mapping->write($context, $existing, $value, $connection, $tree, $this->relationship($context, $saved, $configuration, modified: false), $childSource, $submitted);
                 } else {
-                    throw ValidationException::withMessages([$path => Localization::get('filament-forms::validation.relationship_object')]);
+                    $mapping->write($context, $existing, $value, $connection, $tree, $relationship, $childSource, $submitted);
                 }
 
                 continue;
@@ -1216,7 +1327,12 @@ class ModelPersistence
                 if ($sourceKey === null) {
                     $childSource->state->set($childPath, $item);
                 }
-                $child = $mapping->write($context, $existing, $item, $connection, $sourceKey === null ? null : $tree, $this->relationship($context, $saved, $configuration, modified: false), $childSource, $submitted, $index + 1);
+                $collection = $this->relationship($context, $saved, $configuration, modified: false);
+
+                if (! $collection instanceof HasMany) {
+                    throw new LogicException('A collection requires a HasMany relationship.');
+                }
+                $child = $mapping->write($context, $existing, $item, $connection, $sourceKey === null ? null : $tree, $collection, $childSource, $submitted, $index + 1);
                 $retained[$mapping->recordKey($child)] = true;
             }
 
@@ -1273,7 +1389,7 @@ class ModelPersistence
         }
     }
 
-    /** @return array<string, array{name: string, many: bool, mapping: self, component: Component, condition: Closure(): bool}> */
+    /** @return Relationships */
     private function deletionRelationships(Context $context, Model $record): array
     {
         $context->state->set($context->getContainer(), []);
@@ -1283,7 +1399,7 @@ class ModelPersistence
             $mapping = $this->mapping($context, $record, reconstruct: true);
 
             if ($context->state->all() === $before) {
-                return $mapping['relationships'];
+                return array_filter($mapping['relationships'], static fn (array $configuration): bool => $configuration['mapping']->linkColumns === []);
             }
         }
 
@@ -1413,8 +1529,8 @@ class ModelPersistence
     }
 
     /**
-     * @param  array<string, true>  $submitted
-     * @return array<string, array<string, list<int>>>
+     * @param  array<string, bool>  $submitted
+     * @return array<string, array<string, array<int, bool>>>
      */
     private function submittedScopes(Tree $tree, array $submitted): array
     {
@@ -1454,7 +1570,7 @@ class ModelPersistence
             }
 
             if (isset($submitted[$entry->location])) {
-                $scopes[$location][$container][] = $index;
+                $scopes[$location][$container][$index] = $submitted[$entry->location];
             }
         }
 
@@ -1462,8 +1578,8 @@ class ModelPersistence
     }
 
     /**
-     * @param  array<string, array<string, list<int>>>  $submitted
-     * @return array{attributes: array<string, string>, associations: Associations, relationships: array<string, array{name: string, many: bool, mapping: self, component: Component, condition: Closure(): bool}>}
+     * @param  array<string, array<string, array<int, bool>>>  $submitted
+     * @return array{attributes: array<string, string>, associations: Associations, relationships: Relationships}
      */
     protected function resolvedMapping(Tree $tree, Context $source, array $submitted): array
     {
@@ -1472,13 +1588,18 @@ class ModelPersistence
         $relationships = [];
         $prefix = $source->getContainer() === '' ? '' : $source->getContainer() . '.';
 
-        foreach ($submitted[$this->relationshipLocation][$source->getContainer()] ?? [] as $index) {
+        foreach ($submitted[$this->relationshipLocation][$source->getContainer()] ?? [] as $index => $provided) {
             $entry = $tree->entries[$index];
             $component = $entry->component;
             $path = substr($entry->path, strlen($prefix));
 
             if (($relationship = $component->getRelationship($this->model)) !== null) {
                 $mapping = $relationship['mapping']->withSchema($component, $component instanceof Field && $entry->isServerHidden($source, $source->state));
+
+                if ($mapping->linkColumns !== [] && (! $provided || $entry->isHidden($source, $source->state) || $entry->isDisabled($source, $source->state))) {
+                    continue;
+                }
+
                 $mapping->maySubmitWhenHidden = $entry->maySubmitWhenHidden();
                 $mapping->relationshipLocation = $entry->location;
                 $mapping->dynamicRelationship = $entry->isFromDynamicSchema();
@@ -1489,6 +1610,7 @@ class ModelPersistence
                     'mapping' => $mapping,
                     'component' => $component,
                     'condition' => static fn (): bool => $component->getRelationshipCondition($entry->context($source, $source->state)),
+                    'relatedModel' => static fn (): ?string => $component->getRelatedModel($entry->context($source, $source->state)),
                 ];
             } elseif ($component instanceof Field && ($association = $component->getAssociation()) !== null) {
                 $associations[$path] = ['field' => $association, 'context' => $entry->context($source, $source->state)];
@@ -1512,7 +1634,7 @@ class ModelPersistence
     /**
      * @param  list<Component> | Schema | null  $schema
      * @param  list<Component>  $slots
-     * @return array{attributes: array<string, string>, associations: Associations, relationships: array<string, array{name: string, many: bool, mapping: self, component: Component, condition: Closure(): bool}>, dynamicSchema: bool, withheldSchema: bool}
+     * @return array{attributes: array<string, string>, associations: Associations, relationships: Relationships, dynamicSchema: bool, withheldSchema: bool}
      */
     protected function mapping(?Context $context = null, ?Model $loading = null, array | Schema | null $schema = null, string $container = '', bool $insideAttributeCollection = false, bool $reconstruct = false, bool $hidden = false, bool $disabled = false, bool $schemasHidden = false, array $slots = [], ?SubjectScope $owner = null): array
     {
@@ -1573,7 +1695,7 @@ class ModelPersistence
                 continue;
             }
             $path = trim($container . '.' . ($component instanceof Field ? $component->getName() : $component->getStatePath()), '.');
-            $relationship = $component->getRelationship($this->model);
+            $relationship = $component->getRelationship($loading ?? $this->model);
             $here = $context?->at($context->state, FormState::relative($context->getContainer(), $container));
 
             if ($component instanceof Field && $here !== null && $loading === null && ! $reconstruct) {
@@ -1631,6 +1753,7 @@ class ModelPersistence
                         $context->withSubjectScope($owner)->at(clone $context->state, FormState::relative($context->getContainer(), $container)),
                         'persistence:' . FormState::relative($context->getContainer(), $path),
                     )),
+                    'relatedModel' => static fn (): ?string => $here === null ? null : $component->getRelatedModel($here),
                 ];
 
                 if (! $component instanceof Field) {
@@ -1746,18 +1869,20 @@ class ModelPersistence
 
     /**
      * @param  array{name: string, many: bool, mapping: self}  $configuration
-     * @return HasOne<Model, Model> | HasMany<Model, Model>
+     * @return HasOne<Model, Model> | HasMany<Model, Model> | BelongsTo<Model, Model>
      */
-    private function validatedRelationship(Model $record, array $configuration): HasOne | HasMany
+    private function validatedRelationship(Model $record, array $configuration): HasOne | HasMany | BelongsTo
     {
         $relationship = static::resolveRelationship($record, $configuration['name']);
 
-        if (($configuration['many'] && ! $relationship instanceof HasMany) || (! $configuration['many'] && ! $relationship instanceof HasOne)) {
-            throw new LogicException('ModelPersistence requires the mapped native has-one or has-many relationship.');
+        if ($configuration['many'] !== ($relationship instanceof HasMany)) {
+            throw new LogicException('A collection requires HasMany and a layout requires HasOne, BelongsTo or MorphTo.');
         }
 
-        if ($relationship->getRelated()::class !== $configuration['mapping']->model) {
-            throw new LogicException('ModelPersistence requires the mapped native has-one or has-many relationship.');
+        if ($relationship instanceof MorphTo && $record->getAttribute($relationship->getMorphType()) !== null) {
+            $configuration['mapping']->model = $relationship->getRelated()::class;
+        } elseif (! $relationship instanceof MorphTo && $relationship->getRelated()::class !== $configuration['mapping']->model) {
+            throw new LogicException('The relationship must match the mapped model.');
         }
 
         $configuration['mapping']->validate(true, $record->getConnection());
@@ -1772,11 +1897,23 @@ class ModelPersistence
 
     /**
      * @param  array{name: string, many: bool, mapping: self}  $configuration
-     * @return HasOne<Model, Model> | HasMany<Model, Model>
+     * @return HasOne<Model, Model> | HasMany<Model, Model> | BelongsTo<Model, Model>
      */
-    protected function relationship(Context $context, Model $record, array $configuration, bool $modified = true): HasOne | HasMany
+    protected function relationship(Context $context, Model $record, array $configuration, bool $modified = true): HasOne | HasMany | BelongsTo
     {
         $relationship = $this->validatedRelationship($record, $configuration);
+
+        foreach ($configuration['mapping']->linkColumns as $column) {
+            abort_unless($this->canReadAttribute($record, $column), 404);
+        }
+
+        if ($relationship instanceof BelongsTo && $relationship->getParentKey() !== null && $configuration['mapping']->model !== Model::class) {
+            // Keep the link constraint outside any `orWhere()` clauses declared by the relationship.
+            $relationship->getQuery()->withGlobalScope('filament_link', static fn (Builder $query) => $query->where(
+                $relationship->getQualifiedOwnerKeyName(),
+                $relationship->getParentKey(),
+            ));
+        }
         $ownership = $configuration['mapping']->tenantOwnership($context->request);
 
         if ($ownership !== null) {
@@ -1802,8 +1939,8 @@ class ModelPersistence
         return $relationship;
     }
 
-    /** @return HasOne<Model, Model> | HasMany<Model, Model> */
-    protected static function resolveRelationship(Model $record, string $name): HasOne | HasMany
+    /** @return HasOne<Model, Model> | HasMany<Model, Model> | BelongsTo<Model, Model> */
+    protected static function resolveRelationship(Model $record, string $name): HasOne | HasMany | BelongsTo
     {
         $method = method_exists($record, $name) ? new ReflectionMethod($record, $name) : null;
         $type = $method?->getReturnType();
@@ -1812,14 +1949,14 @@ class ModelPersistence
             || ! $method->getDeclaringClass()->isSubclassOf(Model::class)
             || $method->getNumberOfRequiredParameters() !== 0
             || ! $type instanceof ReflectionNamedType
-            || (! is_a($type->getName(), HasOne::class, true) && ! is_a($type->getName(), HasMany::class, true))) {
-            throw new LogicException('A relationship must be a public model method with a declared HasOne or HasMany return type and no required parameters.');
+            || (! is_a($type->getName(), HasOne::class, true) && ! is_a($type->getName(), HasMany::class, true) && ! is_a($type->getName(), BelongsTo::class, true))) {
+            throw new LogicException('A relationship must be a public model method with a declared HasOne, HasMany, BelongsTo or MorphTo return type and no required parameters.');
         }
 
         $relationship = $record->{$name}();
 
-        if (! $relationship instanceof HasOne && ! $relationship instanceof HasMany) {
-            throw new LogicException('ModelPersistence requires an owned native has-one or has-many relationship.');
+        if (! $relationship instanceof HasOne && ! $relationship instanceof HasMany && ! $relationship instanceof BelongsTo) {
+            throw new LogicException('ModelPersistence requires a native HasOne, HasMany, BelongsTo or MorphTo relationship.');
         }
 
         return $relationship;

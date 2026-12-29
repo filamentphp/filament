@@ -627,6 +627,7 @@ func (f *formSettings) tree(ctx context.Context, key string, state *FormState) (
 	mode := resolveMode{live: true, direct: f.submitDirectly, ctx: ctx, state: state}
 	if f.persistence != nil {
 		mode.owner = ctx.(*Context).subject
+		mode.canRead = f.persistence.canRead
 	}
 	resolved, err := resolveTree(f.schemaWithActions(), levels(key), mode)
 	if err != nil {
@@ -832,6 +833,8 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 	}
 
 	invalid := map[string]any{}
+	// Membership means the field participates. The value distinguishes an
+	// explicit submission (including null) from a restored or defaulted value.
 	persisted := map[int]bool{}
 	paths := submittedLists{}
 
@@ -1073,6 +1076,7 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 			continue
 		}
 
+		_, persisted[index] = request.State[entry.path]
 		if entry.itemSchema() != nil {
 			// Check the attribute only if its own repeater submits, before the
 			// relationship takes over the shared list's selectors below.
@@ -1097,13 +1101,11 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 			if field.submitUsing != nil {
 				transforms[entry.path] = append(transforms[entry.path], index)
 			}
-			persisted[index] = true
 
 			continue
 		}
 
 		pending = append(pending, index)
-		persisted[index] = true
 	}
 
 	// Rules read a field with items as callbacks do, when they read another
@@ -1234,7 +1236,9 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 		items := make(Items, 0, len(held))
 		for _, item := range held {
 			if !slices.ContainsFunc(resolved.fieldsAt(entry.path), func(owner int) bool {
-				return persisted[owner] && !resolved.entries[owner].field.ShouldSubmitItem(item.Values)
+				_, participates := persisted[owner]
+
+				return participates && !resolved.entries[owner].field.ShouldSubmitItem(item.Values)
 			}) {
 				items = append(items, item)
 			}

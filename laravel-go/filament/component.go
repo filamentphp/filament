@@ -178,7 +178,7 @@ func (c *ComponentBase[Self]) WithoutPolling() Self {
 	return c.self
 }
 
-// Relationship loads and saves an owned singular relationship at StatePath,
+// Relationship loads and saves a singular relationship at StatePath,
 // which defaults to the relationship's column name, such as `metadata` for
 // "Metadata". Parent is explicit because the native model APIs require its
 // static type. [ComponentBase.RelationshipPersistence] customizes it.
@@ -193,16 +193,35 @@ func (c *ComponentBase[Self]) Relationship[Parent, Related any](name string) Sel
 
 // RelationshipPersistence adds checks or custom persistence to the
 // [ComponentBase.Relationship], within the form's authorization, before or
-// after it's set. Its model must be the relationship's related model.
-func (c *ComponentBase[Self]) RelationshipPersistence[Related any](persistence *ModelPersistence[Related]) Self {
+// after it's set. Linked records require explicit authorization. For a morph_to
+// relationship, pass one policy for each allowed concrete model.
+func (c *ComponentBase[Self]) RelationshipPersistence[Related any](persistence *ModelPersistence[Related], others ...relationshipPolicy) Self {
 	c.relationshipBinding.persistence, c.relationshipBinding.hasPersistence = persistence, true
+	c.relationshipBinding.others = slices.Clone(others)
+	c.relationship = c.relationshipBinding.setting()
+
+	return c.self
+}
+
+// RelationshipRelatedModel chooses the native morph name to create for a missing link.
+func (c *ComponentBase[Self]) RelationshipRelatedModel[V string | func(ctx *Context) (string, error)](name V) Self {
+	setting := NewProp[string](name)
+	c.relationshipBinding.relatedModel = &setting
+	c.relationship = c.relationshipBinding.setting()
+
+	return c.self
+}
+
+// WithoutRelationshipRelatedModel restores update-only morph_to persistence.
+func (c *ComponentBase[Self]) WithoutRelationshipRelatedModel() Self {
+	c.relationshipBinding.relatedModel = nil
 	c.relationship = c.relationshipBinding.setting()
 
 	return c.self
 }
 
 // RelationshipCondition controls writes of submitted singular relationship data.
-// False skips creation or deletes an existing owned record after authorization.
+// False skips creation, unlinks an independent record or deletes an owned record.
 // It does not affect loading, visibility, disabled state or validation.
 func (c *ComponentBase[Self]) RelationshipCondition[V bool | func(ctx *Context) (bool, error) | Expression[bool]](condition V) Self {
 	c.relationshipCondition = NewProp[bool](condition)

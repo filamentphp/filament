@@ -4,7 +4,7 @@ title: Model persistence
 
 ## Introduction
 
-You may load and save Eloquent attributes from your fields and owned relationships using the `persistence()` method. The form's `subject()` supplies its model: a class creates a record, and an existing saved object updates that record. For plain PHP objects, use a [subject](subjects) with your own handlers.
+You may load and save Eloquent attributes from your fields and relationships using the `persistence()` method. The form's `subject()` supplies its model: a class creates a record, and an existing saved object updates that record. For plain PHP objects, use a [subject](subjects) with your own handlers.
 
 ```php
 use App\Models\Post;
@@ -122,6 +122,71 @@ ModelPersistence::make()
 ## Linking existing records
 
 Use a [relationship select](select#integrating-with-an-eloquent-relationship) to choose an author or several tags. Filament saves the foreign key or pivot rows in the same transaction as the parent. Removing a choice never deletes the related record.
+
+## Saving linked records
+
+To edit a customer's details on an order form, pass the name of the order's `BelongsTo` relationship to `relationship()` on a section or another layout. Authorize reading, creating and updating the customer separately, even when the user can edit the order:
+
+```php
+use Filament\Forms\Components\TextInput;
+use Filament\Persistence\ModelPersistence;
+use Filament\Persistence\Operation;
+use Filament\Schemas\Components\Section;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Gate;
+
+$customers = ModelPersistence::make()
+    ->authorizeUsing(static fn (Operation $operation, ?Model $subject, string $subjectType) => Gate::authorize(
+        $operation === Operation::Read ? 'view' : $operation->value,
+        $subject ?? $subjectType,
+    ));
+
+Section::make('Customer')
+    ->relationship('customer', persistence: $customers)
+    ->schema([
+        TextInput::make('name'),
+        TextInput::make('email')
+            ->email(),
+    ]);
+```
+
+Declare the relationship as a public method with no required arguments and a `BelongsTo` or `MorphTo` return type. Use the layout on a form with `persistence()` or in a resource's create or edit form.
+
+Filament saves the order first, then updates its customer or creates one and saves the link on the order. Make `customer_id` nullable and use the same database connection for both models so a failed write or denied permission rolls back the whole save.
+
+Filament ignores changes to a hidden, disabled or omitted section. If the order already has a link but the customer can't be found or is outside the current tenant, Filament ignores the section's changes and keeps the link. An authorization denial fails the request.
+
+### Making a linked record optional
+
+To link a customer only when the name is filled, pass `condition: Expression::state('customer.name')->isFilled()` to `relationship()`. A false condition or a `null` value for the entire section clears the link without creating or deleting a customer.
+
+### Creating a polymorphic record
+
+For a `MorphTo` relationship, make both `customer_id` and `customer_type` nullable. Pass `relatedModel: Organization::class` to create an organization, or choose the model from form state.
+
+For example, place `Checkbox::make('is_company')->submitted(false)` alongside the section to choose the type without saving the checkbox on the order:
+
+```php
+use App\Models\Organization;
+use App\Models\User;
+use Filament\Forms\Components\TextInput;
+use Filament\Forms\Get;
+use Filament\Persistence\ModelPersistence;
+use Filament\Schemas\Components\Section;
+
+function customerSection(ModelPersistence $customers): Section
+{
+    return Section::make('Customer')
+        ->relationship(
+            'customer',
+            persistence: $customers,
+            relatedModel: static fn (Get $get): string => $get('is_company') ? Organization::class : User::class,
+        )
+        ->schema([TextInput::make('name')]);
+}
+```
+
+Filament always edits an existing customer using its stored type. Without `relatedModel`, or if the callback returns `null`, Filament leaves a missing customer unlinked.
 
 ## Saving owned relationships
 

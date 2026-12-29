@@ -2253,7 +2253,7 @@ it('rejects model operations as relationships before invoking them', function (s
     DB::enableQueryLog();
     expect(fn () => registerPersistenceForm(Form::make('form')->subject(PersistedPost::class)->persistence(postMapping())->schema([
         Repeater::make('items')->relationship($name)->schema([TextInput::make('body')]),
-    ])))->toThrow(LogicException::class, 'A relationship must be a public model method with a declared HasOne or HasMany return type and no required parameters.');
+    ])))->toThrow(LogicException::class, 'A relationship must be a public model method with a declared HasOne, HasMany, BelongsTo or MorphTo return type and no required parameters.');
     expect(DB::getQueryLog())->toBe([]);
 })->with(['push', 'touch', 'delete', 'getTable', 'where', 'missing']);
 

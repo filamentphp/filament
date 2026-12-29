@@ -58,8 +58,12 @@ trait HasRelationshipOptions
      * @param  string | bool | Expression<bool> | Closure | null  $titleAttribute
      * @param  ModelPersistence | Closure | null  $modifyQueryUsing  A callback receiving the related query and optional search text.
      */
-    public function relationship(string | Closure | null $name = null, string | bool | Expression | Closure | null $titleAttribute = null, ModelPersistence | Closure | null $modifyQueryUsing = null, bool $ignoreRecord = false): static
+    public function relationship(string | Closure | null $name = null, string | bool | Expression | Closure | null $titleAttribute = null, ModelPersistence | Closure | null $modifyQueryUsing = null, bool | string | Closure | null $ignoreRecord = false): static
     {
+        if (! is_bool($ignoreRecord)) {
+            throw new LogicException('The `ignoreRecord` argument of a select relationship must be a boolean.');
+        }
+
         if (is_bool($titleAttribute) || $titleAttribute instanceof Expression || $modifyQueryUsing instanceof ModelPersistence) {
             throw new LogicException('A select changes associations, not owned records.');
         }

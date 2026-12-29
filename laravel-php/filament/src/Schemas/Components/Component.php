@@ -21,6 +21,7 @@ use Filament\Subject;
 use Filament\Upload;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Contracts\View\View;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Str;
 use LogicException;
 
@@ -53,6 +54,8 @@ abstract class Component
     /** @var bool | Expression<bool> | Closure(mixed ...): bool */
     protected bool | Expression | Closure $relationshipCondition = true;
 
+    protected string | Closure | null $relatedModel = null;
+
     /**
      * `$persistence` customizes how the related records load and save, as a `ModelPersistence` or a callback that
      * receives a new one to configure, returning it or nothing.
@@ -60,8 +63,16 @@ abstract class Component
      * @param  bool | Expression<bool> | Closure  $condition
      * @param  ModelPersistence | Closure(ModelPersistence): (ModelPersistence | null) | null  $persistence
      */
-    public function relationship(string $name, bool | Expression | Closure $condition = true, ModelPersistence | Closure | null $persistence = null): static
+    public function relationship(string $name, bool | Expression | Closure $condition = true, ModelPersistence | Closure | null $persistence = null, string | Closure | null $relatedModel = null): static
     {
+        if ($this instanceof Field && $relatedModel !== null) {
+            throw new LogicException('Only singular relationship layouts support a related model.');
+        }
+
+        if (is_string($relatedModel) && ! is_subclass_of($relatedModel, Model::class)) {
+            throw new LogicException('The related model must be an Eloquent model class.');
+        }
+
         if ($this instanceof Field && $condition !== true) {
             throw new LogicException('Only singular relationship layouts support a relationship condition.');
         }
@@ -74,20 +85,32 @@ abstract class Component
 
         $this->relationship = ['name' => $name, 'mapping' => $persistence];
         $this->relationshipCondition = $condition;
+        $this->relatedModel = $relatedModel;
 
         return $this;
     }
 
+    public function getRelatedModel(Context $context): ?string
+    {
+        $model = $this->evaluate($this->relatedModel, $context, ['state' => $context->get($this->getStatePath())]);
+
+        if ($model !== null && (! is_string($model) || ! is_subclass_of($model, Model::class))) {
+            throw new LogicException('The related model must be an Eloquent model class or null.');
+        }
+
+        return $model;
+    }
+
     /**
-     * @param  class-string | null  $parentModel
+     * @param  class-string | Model | null  $parentModel
      * @return ($parentModel is null ? array{name: string, mapping: ModelPersistence | null} | null : array{name: string, mapping: ModelPersistence} | null)
      */
-    public function getRelationship(?string $parentModel = null): ?array
+    public function getRelationship(string | Model | null $parentModel = null): ?array
     {
         $relationship = $this->relationship;
 
         if ($relationship !== null && $parentModel !== null) {
-            $relationship['mapping'] = ModelPersistence::related($parentModel, $relationship['name'], $relationship['mapping'], $this);
+            $relationship['mapping'] = ModelPersistence::related($parentModel, $relationship['name'], $relationship['mapping'], $this, $this->relatedModel !== null);
         }
 
         return $relationship;
@@ -95,7 +118,7 @@ abstract class Component
 
     public function getRelationshipCondition(Context $context): bool
     {
-        return $this->evaluateBoolean($this->relationshipCondition, $context);
+        return $this->evaluateBoolean($this->relationshipCondition, $context, parameters: ['state' => $context->get($this->getStatePath())]);
     }
 
     protected ?string $key = null;
@@ -253,7 +276,9 @@ abstract class Component
             return $context;
         }
 
-        if (($relationship = $this->getRelationship($context->getSubjectType())) !== null) {
+        $parent = $context->getSubject();
+
+        if (($relationship = $this->getRelationship($parent instanceof Model ? $parent : $context->getSubjectType())) !== null) {
             if ($this->subjectBinding !== null) {
                 throw new LogicException('A relationship component cannot also configure a subject.');
             }

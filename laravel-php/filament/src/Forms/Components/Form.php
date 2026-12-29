@@ -117,7 +117,7 @@ class Form extends Component
         return $this;
     }
 
-    public function relationship(string $name, bool | Expression | Closure $condition = true, ModelPersistence | Closure | null $persistence = null): static
+    public function relationship(string $name, bool | Expression | Closure $condition = true, ModelPersistence | Closure | null $persistence = null, string | Closure | null $relatedModel = null): static
     {
         throw new LogicException('A form starts a fresh state boundary. Put the relationship on a layout inside the form.');
     }
@@ -320,7 +320,7 @@ class Form extends Component
     /**
      * @internal
      *
-     * @param  Closure(Context, FormState, Tree, array<string, true>, ?ActionReceipt): mixed  $callback
+     * @param  Closure(Context, FormState, Tree, array<string, bool>, ?ActionReceipt): mixed  $callback
      */
     public function submitActionUsing(Closure $callback, ?Closure $formHook = null): static
     {
@@ -2228,8 +2228,11 @@ class Form extends Component
 
         foreach ($submitted as [$entry, $value]) {
             if ($this->persistence !== null || $this->submitActionUsing !== null || $afterSubmit !== null) {
+                // A participating field can come from a default rather than the request.
+                $provided = array_key_exists($entry->path, $input);
+
                 foreach ([...$entry->ancestors, $entry] as $owner) {
-                    $submittedLocations[$owner->location] = true;
+                    $submittedLocations[$owner->location] = $provided || ($submittedLocations[$owner->location] ?? false);
                 }
             }
 
