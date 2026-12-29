@@ -1,10 +1,10 @@
 <?php
 
 use Filament\Forms\Commands\FileGenerators\FormSchemaClassGenerator;
+use Filament\Tests\Fixtures\Models\FormGeneratorItem;
 use Filament\Tests\Fixtures\Models\Post;
 use Filament\Tests\Fixtures\Models\PostWithHiddenLocation;
 use Filament\Tests\TestCase;
-use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
@@ -113,8 +113,3 @@ it('can generate a form schema class for a model in a nested directory', functio
             ->toMatchSnapshot();
     }
 });
-
-class FormGeneratorItem extends Model
-{
-    protected $table = 'form_generator_items';
-}
