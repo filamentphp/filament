@@ -219,7 +219,7 @@ func (a *PanelLogin[U]) checkAuth() []error {
 	var problems []error
 	at := location{"panel", a.id}
 	if a.allows == nil {
-		problems = append(problems, at.problem("Login requires an explicit CanAccessPanel decision"))
+		problems = append(problems, at.problem("panel authentication requires an explicit CanAccessPanel decision"))
 	}
 	if a.multiFactor.condition != nil {
 		if condition, ok := a.multiFactor.condition.(func(*U) bool); !ok || condition == nil {

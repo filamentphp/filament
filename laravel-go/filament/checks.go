@@ -90,9 +90,11 @@ func (p *Panel) check(filesystems config.Filesystems, screens []authScreen) (map
 	}
 	if p.login {
 		slugs["logout"] = 1
-	} else if p.registration || p.passwordReset || p.verification || p.loginPage != nil || p.logoutAction != nil || p.registrationPage != nil ||
-		p.requestPasswordResetPage != nil || p.resetPasswordPage != nil || p.emailVerificationPage != nil {
-		list(location{"panel", p.id}.problem("built-in account pages require Login"))
+	} else if p.registration || p.passwordReset || p.loginPage != nil || p.logoutAction != nil || p.registrationPage != nil ||
+		p.requestPasswordResetPage != nil || p.resetPasswordPage != nil {
+		list(location{"panel", p.id}.problem("login page settings, Registration, PasswordReset and LogoutAction require Login"))
+	} else if p.emailVerificationPage != nil && !p.verification {
+		list(location{"panel", p.id}.problem("EmailVerificationPage requires EmailVerification"))
 	}
 
 	for _, page := range pages {

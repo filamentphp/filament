@@ -329,6 +329,66 @@ it('can check the host user without installing account routes', function (): voi
     $this->postJson('/projects/dashboard')->assertForbidden();
 });
 
+it('verifies the application session without installing panel login or logout routes', function (): void {
+    Panel::make('projects')->canAccessPanel(true)->emailVerification()->register();
+    Route::getRoutes()->refreshNameLookups();
+    $user = User::forceCreate(['name' => 'Asha', 'email' => $this->credentials['email'], 'password' => Hash::make($this->credentials['password'])]);
+    Auth::login($user);
+
+    $this->get('/projects/login')->assertNotFound();
+    $this->post('/projects/logout')->assertNotFound();
+    $this->get('/projects/dashboard?project=harbour')->assertRedirect('/projects/email-verification/prompt');
+    $this->postJson('/projects/dashboard')->assertForbidden();
+    $prompt = $this->get('/projects/email-verification/prompt')->assertOk()->viewData('page');
+    expect($prompt['props']['panel'])->not->toHaveKey('actions');
+    $this->postJson($prompt['props']['page']['methodsUrl'], ['component' => 'resend', 'method' => 'action'])->assertOk();
+
+    $link = Notification::sent($user, VerifyEmail::class)->sole()->toMail($user)->actionUrl;
+    $this->get($link . '&extra=1')->assertForbidden();
+    expect($user->refresh()->hasVerifiedEmail())->toBeFalse();
+    $this->get($link)->assertRedirect('/projects/dashboard?project=harbour');
+    expect($user->refresh()->hasVerifiedEmail())->toBeTrue();
+    $this->get('/projects/dashboard')->assertOk();
+});
+
+it('requires the admitted application user on the prompt, resend and signed verification routes', function (): void {
+    Panel::make('projects')->canAccessPanel(static fn (User $user): bool => $user->name === 'Asha')->emailVerification()->register();
+    Route::getRoutes()->refreshNameLookups();
+    $user = User::forceCreate(['name' => 'Ben', 'email' => 'ben@example.com', 'password' => Hash::make(Str::random(20))]);
+    $link = app(VerifyEmail::class, ['panel' => 'projects'])->toMail($user)->actionUrl;
+    $prompt = '/projects/email-verification/prompt';
+    $resend = ['component' => 'resend', 'method' => 'action'];
+
+    $this->get('/projects/dashboard')->assertUnauthorized();
+    $this->get($prompt)->assertUnauthorized();
+    $this->postJson($prompt, $resend)->assertUnauthorized();
+    $this->get($link)->assertUnauthorized();
+
+    $this->actingAs($user)->get($prompt)->assertForbidden();
+    $this->postJson($prompt, $resend)->assertForbidden();
+    $this->get($link)->assertForbidden();
+    Notification::assertNothingSent();
+
+    $other = User::forceCreate(['name' => 'Asha', 'email' => $this->credentials['email'], 'password' => Hash::make($this->credentials['password'])]);
+    $this->actingAs($other)->get($link)->assertForbidden();
+    expect($user->refresh()->hasVerifiedEmail())->toBeFalse()
+        ->and($other->refresh()->hasVerifiedEmail())->toBeFalse();
+});
+
+it('throttles verification resends without a panel login page', function (): void {
+    Panel::make('projects')->canAccessPanel(true)->emailVerification()->register();
+    $user = User::forceCreate(['name' => 'Asha', 'email' => $this->credentials['email'], 'password' => Hash::make($this->credentials['password'])]);
+    $this->actingAs($user);
+    $resend = ['component' => 'resend', 'method' => 'action'];
+
+    foreach (range(1, 6) as $attempt) {
+        $this->postJson('/projects/email-verification/prompt', $resend)->assertOk();
+    }
+
+    $this->postJson('/projects/email-verification/prompt', $resend)->assertTooManyRequests();
+    Notification::assertSentToTimes($user, VerifyEmail::class, 6);
+});
+
 it('checks access before creating a session and on each subsequent request', function (): void {
     $user = User::forceCreate(['name' => 'Asha', 'email' => $this->credentials['email'], 'password' => Hash::make($this->credentials['password'])]);
     Panel::make('staff')->login()->canAccessPanel(false)->register();

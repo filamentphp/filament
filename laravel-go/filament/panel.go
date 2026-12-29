@@ -356,6 +356,9 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 	if p.profile && p.auth == nil {
 		return location{"panel", p.id}.problem("Profile requires an explicit CanAccessPanel decision")
 	}
+	if p.verification && p.auth == nil {
+		return location{"panel", p.id}.problem("EmailVerification requires an explicit CanAccessPanel decision")
+	}
 	if p.multiFactor.required && (!p.HasMultiFactorAuthentication() || p.multiFactor.withoutSetup) {
 		return location{"panel", p.id}.problem("required multi-factor authentication needs a provider and a setup page")
 	}
@@ -367,7 +370,7 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 			return err
 		}
 	}
-	if p.login || p.profile || p.HasMultiFactorAuthentication() {
+	if p.login || p.profile || p.verification || p.HasMultiFactorAuthentication() {
 		screens, registerAuthRoutes = p.auth.authScreens(cmp.Or(p.brandName, app.Config().App.Name))
 	}
 	var profileScreen authScreen

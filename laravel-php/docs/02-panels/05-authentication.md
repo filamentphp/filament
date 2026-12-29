@@ -122,6 +122,24 @@ Panel::make('app')
 
 Filament sends a verification link on registration and lets signed-in users request another. Listen for `Filament\Auth\Events\Registered` for registrations through the panel and `Illuminate\Auth\Events\Verified` for successful verification.
 
+### Verifying email addresses without a login page
+
+If your application signs users in, you may use `emailVerification()` with `canAccessPanel()` without enabling `login()`:
+
+```php
+use App\Models\User;
+use Filament\Panel;
+
+Panel::make('projects')
+    ->canAccessPanel(static fn (User $user): bool => $user->can('access-projects'))
+    ->emailVerification()
+    ->register();
+```
+
+Users who haven't verified their address can request a link from the verification prompt. They must be signed in to the same account to open the link. Without `login()`, guests receive `401` instead of a redirect to a login page.
+
+The built-in registration, password reset and sign-out features still require `login()`.
+
 ### Making email verification optional
 
 Use `emailVerification(isRequired: false)` to send verification links without blocking access to the panel. To require verification for some users, pass a callback to `requiresEmailVerification()`:

@@ -130,7 +130,11 @@ func TestAccountPagesRequireLoginAnExplicitDecisionAndTheirOwnSlugs(t *testing.T
 		{filament.NewPanel("staff").LoginPage(func(page *filament.LoginPage) { page.Title("Staff") }), "require Login"},
 		{filament.NewPanel("staff").PasswordReset(), "require Login"},
 		{filament.NewPanel("staff").Registration(), "require Login"},
-		{filament.NewPanel("staff").EmailVerification[panelUser](), "require Login"},
+		{filament.NewPanel("staff").EmailVerification[panelUser](), "explicit CanAccessPanel"},
+		{filament.NewPanel("staff").CanAccessPanel[panelUser](true).EmailVerification[profileMember](), "must name the panel's user type"},
+		{filament.NewPanel("staff").CanAccessPanel[panelUser](true).EmailVerification[panelUser]().Registration(), "require Login"},
+		{filament.NewPanel("staff").CanAccessPanel[panelUser](true).EmailVerification[panelUser]().PasswordReset(), "require Login"},
+		{filament.NewPanel("staff").CanAccessPanel[panelUser](true).EmailVerification[panelUser]().LogoutAction(func(*filament.Action) {}), "require Login"},
 		{filament.NewPanel("staff").Login[tenantMember]().CanAccessPanel(true).PasswordReset(), "mail.Recipient"},
 		{loginPanel("staff").CanAccessPanel(true).EmailVerification[profileMember](), "must name the panel's user type"},
 		{loginPanel("staff").EmailVerification[panelUser]().RequiresEmailVerification((func(*panelUser) bool)(nil)).CanAccessPanel(true), "non-nil condition"},
@@ -163,6 +167,91 @@ func TestPanelAccessCanUseTheApplicationSessionWithoutAccountRoutes(t *testing.T
 	member.Get("/staff/dashboard").AssertForbidden()
 	member.PostJSON("/staff/dashboard", nil).AssertForbidden()
 	client.ActingAs(&panelUser{Membership: "staff"}).Get("/staff/dashboard").AssertOK().AssertPropMissing("panel.actions")
+}
+
+func TestEmailVerificationUsesTheApplicationSessionWithoutPanelLoginOrLogout(t *testing.T) {
+	panel := filament.NewPanel("projects").Middleware(auth.Session[panelUser]{}).
+		CanAccessPanel[panelUser](true).EmailVerification[panelUser]().
+		EmailVerificationPage(func(page *filament.EmailVerificationPage) { page.Title("Verify your address") })
+	user := panelUser{Name: "Asha", Email: "asha@example.com"}
+	client := newClient(t, panel, webRoutes(func(route *routing.Router) {
+		route.Post("/sign-in", func(r *web.Request) *web.Response {
+			if err := auth.Login(r, &user, false); err != nil {
+				return web.Fail(err)
+			}
+
+			return web.Text("Signed in")
+		}).Middleware(auth.Session[panelUser]{})
+	})).WithoutRedirects()
+	if err := model.Create(client.Context(), &user); err != nil {
+		t.Fatal(err)
+	}
+	emails := mailtest.New(client)
+	client.Post("/sign-in", nil).AssertOK().AssertAuthenticated()
+	client.Get("/projects/login").AssertNotFound()
+	client.Post("/projects/logout", nil).AssertNotFound()
+	const prompt = "/projects/email-verification/prompt"
+	client.Get("/projects/dashboard?project=harbour").AssertRedirect(prompt)
+	client.PostJSON("/projects/dashboard", nil).AssertForbidden()
+	client.Get(prompt).AssertOK().AssertProp("page.title", "Verify your address").AssertProp("page.methodsUrl", prompt).AssertPropMissing("panel.actions")
+	client.PostJSON(prompt, call("resend", "action", nil, nil)).AssertOK()
+	emails.AssertQueuedTimes[auth.VerificationEmail](1)
+	link, err := url.Parse(emails.Queued[auth.VerificationEmail]()[0].Mailable.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.Get(link.RequestURI() + "&extra=1").AssertForbidden()
+	client.AssertDatabaseHas("panel_users", db.Values{"id": user.ID, "email_verified_at": nil})
+	client.Get(link.RequestURI()).AssertRedirect("/projects/dashboard?project=harbour")
+	client.Get("/projects/dashboard").AssertOK().AssertPropMissing("panel.actions")
+}
+
+func TestEmailVerificationRequiresTheSameAdmittedApplicationUserWithoutPanelLogin(t *testing.T) {
+	panel := filament.NewPanel("projects").Middleware(auth.Session[panelUser]{}).
+		CanAccessPanel[panelUser](func(user *panelUser) bool { return user.Membership == "staff" }).EmailVerification[panelUser]()
+	client := newClient(t, panel).WithoutRedirects()
+	emails := mailtest.New(client)
+	user := panelUser{Name: "Asha", Email: "asha@example.com", Membership: "staff"}
+	other := panelUser{Name: "Ben", Email: "ben@example.com", Membership: "staff"}
+	for _, account := range []*panelUser{&user, &other} {
+		if err := model.Create(client.Context(), account); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const prompt = "/projects/email-verification/prompt"
+	resend := call("resend", "action", nil, nil)
+	client.ActingAs(&user).PostJSON(prompt, resend).AssertOK()
+	emails.AssertQueuedTimes[auth.VerificationEmail](1)
+	link, err := url.Parse(emails.Queued[auth.VerificationEmail]()[0].Mailable.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.Get("/projects/dashboard").AssertUnauthorized()
+	client.Get(prompt).AssertUnauthorized()
+	client.PostJSON(prompt, resend).AssertUnauthorized()
+	client.Get(link.RequestURI()).AssertUnauthorized()
+	user.Membership = "former"
+	denied := client.ActingAs(&user)
+	denied.Get(prompt).AssertForbidden()
+	denied.PostJSON(prompt, resend).AssertForbidden()
+	denied.Get(link.RequestURI()).AssertForbidden()
+	client.ActingAs(&other).Get(link.RequestURI()).AssertForbidden()
+	emails.AssertQueuedTimes[auth.VerificationEmail](1)
+	client.AssertDatabaseHas("panel_users", db.Values{"id": user.ID, "email_verified_at": nil})
+	client.AssertDatabaseHas("panel_users", db.Values{"id": other.ID, "email_verified_at": nil})
+}
+
+func TestEmailVerificationThrottlesResendsWithoutPanelLogin(t *testing.T) {
+	panel := filament.NewPanel("projects").Middleware(auth.Session[panelUser]{}).CanAccessPanel[panelUser](true).EmailVerification[panelUser]()
+	client := newClient(t, panel).ActingAs(&panelUser{ID: 1, Email: "asha@example.com"})
+	emails := mailtest.New(client)
+	const prompt = "/projects/email-verification/prompt"
+	resend := call("resend", "action", nil, nil)
+	for range 6 {
+		client.PostJSON(prompt, resend).AssertOK()
+	}
+	client.PostJSON(prompt, resend).AssertTooManyRequests()
+	emails.AssertQueuedTimes[auth.VerificationEmail](6)
 }
 
 func TestLogoutActionsRequireAURLWithoutSurfaces(t *testing.T) {

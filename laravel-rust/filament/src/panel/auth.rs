@@ -119,6 +119,7 @@ impl<User: Authenticatable, Tenant> Panel<User, Tenant> {
     }
 
     /// Requires verified email and enables the verification prompt and resend action.
+    /// Works with the application's sign-in or the panel's `login()` page.
     /// Call [`verify_email`] from your application's marked verification handler.
     #[must_use]
     pub fn email_verification(mut self) -> Self
@@ -126,7 +127,7 @@ impl<User: Authenticatable, Tenant> Panel<User, Tenant> {
         User: MustVerifyEmail,
         for<'a> &'a User: Into<Address>,
     {
-        self.account_pages_mut().verification = Some(Verification::new());
+        self.accounts_mut().verification = Some(Verification::new());
         self.requires_email_verification(true)
     }
 
