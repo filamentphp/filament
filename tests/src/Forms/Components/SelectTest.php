@@ -1606,7 +1606,8 @@ describe('relationship options and search', function (): void {
             ])
             ->fill([]);
 
-        expect($select->getSearchResults('alp'))->toBe([$alphaRecord->id => 'Alpha'])
+        // MySQL and MariaDB compare JSON values case-sensitively, so the search term matches the case of the value.
+        expect($select->getSearchResults('Alp'))->toBe([$alphaRecord->id => 'Alpha'])
             ->and($select->getOptionLabels())->toBe([$alphaRecord->id => 'Alpha', $betaRecord->id => 'Beta']);
     })->with(['`HasManyThrough`' => 'posts', '`BelongsToMany`' => 'users']);
 
