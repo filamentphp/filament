@@ -117,25 +117,6 @@
         @apply flex-wrap;
     }
 
-    &.fi-align-start,
-    &.fi-align-left {
-        @apply justify-start;
-    }
-
-    &.fi-align-center {
-        @apply justify-center;
-    }
-
-    &.fi-align-end,
-    &.fi-align-right {
-        @apply justify-end;
-    }
-
-    &.fi-align-justify,
-    &.fi-align-between {
-        @apply justify-between;
-    }
-
     &.fi-stacked {
         & .fi-in-image-limited-remaining-text {
             @apply rounded-full bg-gray-100 dark:bg-gray-800;

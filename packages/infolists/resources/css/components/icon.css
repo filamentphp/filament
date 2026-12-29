@@ -9,7 +9,9 @@
         @apply flex-col;
 
         &.fi-align-center,
-        &.fi-align-end {
+        &.fi-align-end,
+        &.fi-align-left,
+        &.fi-align-right {
             @apply justify-start;
         }
 
@@ -20,25 +22,14 @@
         &.fi-align-end .fi-icon {
             @apply ms-auto block;
         }
-    }
 
-    &.fi-align-start,
-    &.fi-align-left {
-        @apply justify-start;
-    }
+        &.fi-align-left .fi-icon {
+            @apply mr-auto block;
+        }
 
-    &.fi-align-center {
-        @apply justify-center;
-    }
-
-    &.fi-align-end,
-    &.fi-align-right {
-        @apply justify-end;
-    }
-
-    &.fi-align-justify,
-    &.fi-align-between {
-        @apply justify-between;
+        &.fi-align-right .fi-icon {
+            @apply ml-auto block;
+        }
     }
 
     & > .fi-icon,
