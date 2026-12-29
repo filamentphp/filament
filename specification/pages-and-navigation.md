@@ -37,6 +37,22 @@ A resource's navigation entry points to one of its pages. You can customize the 
 
 Hiding an entry conditionally only changes the menu. Someone with a bookmark can still try to visit the page, so the page must check access directly. Navigation has no bearing on what an API client or agent can do.
 
+### Clusters
+
+Use a **cluster** to give several resources and custom pages one entry in the panel and their own sub-navigation. For example, Catalogue can sit alongside Orders in the Shop navigation group. Inside Catalogue, users switch between Products, Categories, Brands, and Settings. Each member's navigation label, group, and order apply within Catalogue.
+
+When you add a resource to a cluster, all its pages belong to that cluster. The cluster's slug prefixes its members' page URLs. For example, the Products list moves from `/admin/products` to `/admin/catalogue/products`. The resource's API and agent tools stay unchanged. Grouping or nesting entries in the panel menu alone doesn't change URLs or add sub-navigation.
+
+The cluster's sub-navigation includes only visible entries the user can visit for the [current tenant](panels-and-resources.md#tenancy). A [nested resource](panels-and-resources.md#nested-resources) also needs a known, accessible parent. Joining a cluster never grants access or changes a resource's tenant scope.
+
+Opening `/admin/catalogue` redirects to the first of those entries in menu order. If none remain, Filament hides the cluster and denies direct visits to its URL.
+
+You can set the cluster's navigation label, breadcrumb, and slug independently. Filament adds the cluster once to the start of an existing default breadcrumb trail, as in “Catalogue › Products › List”. The breadcrumb links to the cluster when it has a destination. Custom and hidden trails, page titles, and headings stay unchanged.
+
+Custom panel pages and resource lists show the cluster's sub-navigation, even on small screens. It appears at the start of the page by default. You can move it to the end, show it as tabs above the content, or hide it without changing where the cluster opens.
+
+A page's own sub-navigation replaces the cluster's. Resource pages other than lists show only their own sub-navigation, if any. For example, users editing a product switch between Edit and History for that product. Where the panel menu shows Catalogue, it stays active on its members' pages and gives users a way back even when the breadcrumbs are hidden.
+
 ---
 
 [Back to the specification index](README.md)
