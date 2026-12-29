@@ -249,6 +249,34 @@ export const plans: ComponentRenderer<RadioFieldProps> = (props, context) => (
 
 The [conflict review modal](#reviewing-concurrent-edits) uses the registered `radio` renderer too. If you replace it, keep each option's description visible and bind the choice with `useField()`. The review stores choices separately from the draft.
 
+## Previewing builder blocks
+
+When you enable block previews, [register a component](custom-components#introduction) under the name you give the block's `preview()` method. For example, `preview('heading')` passes the block's field values as props to the `heading` renderer:
+
+```tsx
+import { registerComponents } from '@filament-hq/ui/react'
+
+registerComponents({
+    heading: ({ text }: { text: string | null }) => (
+        <h2>{text || 'Untitled'}</h2>
+    ),
+})
+```
+
+React escapes the text in this example. Sanitize untrusted HTML before rendering it as markup.
+
+Clicking a preview opens the block's Edit action. Enable interactive previews on the builder to let users follow links or press buttons inside the preview instead. Blocks without a preview show their fields inline.
+
+### Reusing the builder renderer
+
+Use `builtInRenderers.builder` with `BuilderFieldProps` and `builder-item` children with `BuilderItemProps`. Set `itemIdentity: 'type'` on the field. Filament reserves `type` for block types, which can repeat. Choose a different selector for record identities.
+
+Each block has its own key, even when several blocks share a `type`. For example, the `text` prop above comes from `body.first.data.text`, and `body.first.type` holds the block type. Nested field paths stay relative to `data`, with dots between segments.
+
+The `blocks` prop lists the types available to add. The picker passes the selected name as `block` to the `addButton` or `addBetweenButton` action. Actions targeting an existing item send its type as `identity`. When inserting between items, `identity` identifies the type of the preceding block and `block` names the new type.
+
+An existing block with `visible: false` stays in the form state. Check permissions and validate block types and data on the server.
+
 ## Reusing the rule builder
 
 Use `builtInRenderers['rule-builder']` for a table filter that sends `RuleBuilderProps`. Each constraint offers operators with a `schema` and `defaults` for their settings. Custom fields in an operator's schema bind to the local setting name with `useField()`, such as `text`, not the path of the rule.

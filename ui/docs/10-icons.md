@@ -215,8 +215,14 @@ The build fails if an alias is already defined. Components in your app pass icon
 | `actions::action-group.dropdown-indicator` | `heroicon-c-chevron-down` | Indicator on the trigger button of an action group's dropdown |
 | `actions::action-group.submenu-indicator` | `heroicon-c-chevron-right` | Indicator on the trigger of a nested action group |
 | `badge.delete-button` | `heroicon-c-x-mark` | Button to remove a badge, such as a chosen option of a multiple select |
-| `forms::components.builder.actions.clone` | `heroicon-m-square-2-stack` | Button to clone a rule or a group of rules |
-| `forms::components.builder.actions.delete` | `heroicon-m-trash` | Button to delete a rule or a group of rules |
+| `forms::components.builder.actions.clone` | `heroicon-m-square-2-stack` | Button to clone a block, rule or group of rules |
+| `forms::components.builder.actions.collapse` | `heroicon-m-chevron-up` | Button to collapse a block |
+| `forms::components.builder.actions.delete` | `heroicon-m-trash` | Button to delete a block, rule or group of rules |
+| `forms::components.builder.actions.edit` | `heroicon-m-pencil-square` | Button to edit a block |
+| `forms::components.builder.actions.expand` | `heroicon-m-chevron-down` | Button to expand a block |
+| `forms::components.builder.actions.move-down` | `heroicon-m-arrow-down` | Button to move a block down |
+| `forms::components.builder.actions.move-up` | `heroicon-m-arrow-up` | Button to move a block up |
+| `forms::components.builder.actions.reorder` | `heroicon-m-arrows-up-down` | Handle to reorder a block |
 | `forms::components.file-upload.actions.download` | `heroicon-o-arrow-down-tray` | Button to download a file in a file upload field |
 | `forms::components.file-upload.actions.edit` | `heroicon-o-pencil-square` | Button to edit an image in a file upload field |
 | `forms::components.file-upload.actions.open` | `heroicon-o-arrow-top-right-on-square` | Button to open a file in a file upload field |

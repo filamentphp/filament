@@ -3,42 +3,20 @@
 namespace Filament\Forms\Components;
 
 use Closure;
-use Filament\Actions\Action;
-use Filament\Alignment;
 use Filament\Context;
 use Filament\Expression;
-use Filament\Forms\Components\Concerns\HasItemActions;
-use Filament\Forms\Concerns\CanLimitItemCount;
 use Filament\Forms\Items;
-use Filament\Localization;
 use Filament\Persistence\ModelPersistence;
 use Filament\Schema;
 use Filament\Schemas\Columns;
 use Filament\Schemas\Concerns\HasTable;
-use Filament\Schemas\Slot;
 use Filament\Schemas\TableColumn;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Support\Str;
 use LogicException;
 
-class Repeater extends Field
+class Repeater extends RepeatingField
 {
-    use CanLimitItemCount;
-    use HasItemActions {
-        getItemSlots as protected getItemActionSlots;
-        isAllowed as protected isOperationAllowed;
-    }
     use HasTable;
-
-    /** The item operations, in the order their buttons appear on an item. */
-    protected const array ITEM_ACTIONS = ['reorder', 'moveUp', 'moveDown', 'clone', 'delete', 'collapse', 'expand', 'addBetween'];
-
-    /** The repeater's own buttons. */
-    protected const array ACTIONS = ['add', 'collapseAll', 'expandAll'];
-
-    protected const array ITEM_METHODS = ['add', 'delete', 'clone', 'reorder'];
-
-    protected const bool KEEPS_ITEM = false;
 
     protected bool $hasRecordIdentity = false;
 
@@ -50,47 +28,14 @@ class Repeater extends Field
 
     protected int | Closure | null $defaultItems = 1;
 
-    /** @var string | Expression<string> | Closure(mixed ...): string | null */
-    protected string | Expression | Closure | null $addBetweenActionLabel = null;
-
-    /** @var Alignment | Expression<Alignment | string> | Closure(mixed ...): (Alignment | string) */
-    protected Alignment | Expression | Closure $addActionAlignment = Alignment::Center;
-
-    /** @var bool | Expression<bool> | Closure(mixed ...): bool */
-    protected bool | Expression | Closure $isReorderableWithDragAndDrop = true;
-
-    /** @var bool | Expression<bool> | Closure(mixed ...): bool */
-    protected bool | Expression | Closure $isReorderableWithButtons = false;
-
-    /** @var bool | Expression<bool> | Closure(mixed ...): bool | null  `null` makes items collapsible once `collapsed()` is called. */
-    protected bool | Expression | Closure | null $isCollapsible = null;
-
-    /** @var bool | Expression<bool> | Closure(mixed ...): bool */
-    protected bool | Expression | Closure $isCollapsed = false;
-
     /** @var string | Expression<string | null> | Closure(mixed ...): ?string | null */
     protected string | Expression | Closure | null $itemLabel = null;
-
-    /** @var bool | Expression<bool> | Closure(mixed ...): bool */
-    protected bool | Expression | Closure $hasItemNumbers = false;
-
-    /** @var bool | Expression<bool> | Closure(mixed ...): bool */
-    protected bool | Expression | Closure $hasItemHeaders = true;
-
-    /** @var bool | Expression<bool> | Closure(mixed ...): bool */
-    protected bool | Expression | Closure $isItemLabelTruncated = true;
-
-    /** @var string | Expression<string | null> | Closure(mixed ...): ?string | null */
-    protected string | Expression | Closure | null $labelBetweenItems = null;
 
     /** @var array<string, int> | Closure(mixed ...): (array<string, int> | int) */
     protected array | Closure $grid = [];
 
     /** @var bool | Expression<bool> | Closure(mixed ...): bool */
     protected bool | Expression | Closure $isCompact = false;
-
-    /** @var list<Action> | Closure(mixed ...): list<Action> */
-    protected array | Closure $extraItemActions = [];
 
     /**
      * @param  bool | Expression<bool> | Closure  $condition
@@ -139,81 +84,6 @@ class Repeater extends Field
     public function getItemIdentity(): ?string
     {
         return $this->hasRecordIdentity ? '_record' : parent::getItemIdentity();
-    }
-
-    public function addBetweenAction(?Closure $callback): static
-    {
-        return $this->actionUsing('addBetween', $callback);
-    }
-
-    public function cloneAction(?Closure $callback): static
-    {
-        return $this->actionUsing('clone', $callback);
-    }
-
-    public function moveUpAction(?Closure $callback): static
-    {
-        return $this->actionUsing('moveUp', $callback);
-    }
-
-    public function moveDownAction(?Closure $callback): static
-    {
-        return $this->actionUsing('moveDown', $callback);
-    }
-
-    public function collapseAction(?Closure $callback): static
-    {
-        return $this->actionUsing('collapse', $callback);
-    }
-
-    public function expandAction(?Closure $callback): static
-    {
-        return $this->actionUsing('expand', $callback);
-    }
-
-    public function collapseAllAction(?Closure $callback): static
-    {
-        return $this->actionUsing('collapseAll', $callback);
-    }
-
-    public function expandAllAction(?Closure $callback): static
-    {
-        return $this->actionUsing('expandAll', $callback);
-    }
-
-    /** @param list<Action> | Closure(mixed ...): list<Action> $actions */
-    public function extraItemActions(array | Closure $actions): static
-    {
-        $this->extraItemActions = $actions;
-
-        return $this;
-    }
-
-    public function getItemSlots(string $item, int $index): array
-    {
-        $slots = $this->getItemActionSlots($item, $index);
-
-        if ($this->extraItemActions !== []) {
-            $slots[] = app(Slot::class, ['name' => 'extraItemActions', 'owner' => $this])
-                ->key('@extraItemActions')
-                ->statePath('')
-                ->schema(function (Context $context): array {
-                    $actions = $this->evaluate($this->extraItemActions, $context->forComponent($this)->inside(''));
-
-                    return array_map(static fn (Action $action): Action => (clone $action)->link(), $actions);
-                });
-        }
-
-        return $slots;
-    }
-
-    protected function getActionSlotLabel(string $operation, Context $scope): string | Expression
-    {
-        return match ($operation) {
-            'add' => $this->getScopedLabel($scope, $this->addActionLabel, $this->getDefaultAddActionLabel($scope)),
-            'addBetween' => $this->getScopedLabel($scope, $this->addBetweenActionLabel, Localization::get('filament-forms::components.repeater.actions.add_between.label')),
-            default => Localization::get('filament-forms::components.repeater.actions.' . Str::snake($operation) . '.label'),
-        };
     }
 
     public function getType(): string
@@ -375,79 +245,6 @@ class Repeater extends Field
         return $this;
     }
 
-    /** @param Alignment | Expression<Alignment | string> | Closure $alignment */
-    public function addActionAlignment(Alignment | Expression | Closure $alignment): static
-    {
-        $this->addActionAlignment = $alignment;
-
-        return $this;
-    }
-
-    /** @param bool | Expression<bool> | Closure $condition */
-    public function addBetween(bool | Expression | Closure $condition = true): static
-    {
-        $this->canAddBetween = $condition;
-
-        return $this;
-    }
-
-    /** @param string | Expression<string> | Closure | null $label */
-    public function addBetweenActionLabel(string | Expression | Closure | null $label): static
-    {
-        $this->addBetweenActionLabel = $label;
-
-        return $this;
-    }
-
-    /**
-     * Evaluated for each item, as `deletable()` is. Copies start without record selectors.
-     *
-     * @param  bool | Expression<bool> | Closure  $condition
-     */
-    public function cloneable(bool | Expression | Closure $condition = true): static
-    {
-        $this->isCloneable = $condition;
-
-        return $this;
-    }
-
-    /** @param bool | Expression<bool> | Closure $condition */
-    public function reorderableWithDragAndDrop(bool | Expression | Closure $condition = true): static
-    {
-        $this->isReorderableWithDragAndDrop = $condition;
-
-        return $this;
-    }
-
-    /** @param bool | Expression<bool> | Closure $condition */
-    public function reorderableWithButtons(bool | Expression | Closure $condition = true): static
-    {
-        $this->isReorderableWithButtons = $condition;
-
-        return $this;
-    }
-
-    /** @param bool | Expression<bool> | Closure $condition */
-    public function collapsible(bool | Expression | Closure $condition = true): static
-    {
-        $this->isCollapsible = $condition;
-
-        return $this;
-    }
-
-    /**
-     * Collapses every item when the page loads, and makes the items collapsible unless `collapsible()` was called.
-     *
-     * @param  bool | Expression<bool> | Closure  $condition
-     */
-    public function collapsed(bool | Expression | Closure $condition = true): static
-    {
-        $this->isCollapsed = $condition;
-        $this->isCollapsible ??= true;
-
-        return $this;
-    }
-
     /**
      * Evaluated for each item, inside it, so `$get('name')` reads the item's `name`.
      *
@@ -480,14 +277,6 @@ class Repeater extends Field
     public function truncateItemLabel(bool | Expression | Closure $condition = true): static
     {
         $this->isItemLabelTruncated = $condition;
-
-        return $this;
-    }
-
-    /** @param string | Expression<string | null> | Closure | null $label */
-    public function labelBetweenItems(string | Expression | Closure | null $label): static
-    {
-        $this->labelBetweenItems = $label;
 
         return $this;
     }
@@ -531,11 +320,6 @@ class Repeater extends Field
         return Items::keyed($value);
     }
 
-    protected function getTypeRules(Context $context): array
-    {
-        return [fn (string $attribute, mixed $value, Closure $fail): bool => $this->validateItemCount($context, is_array($value) ? count($value) : 0, $fail)];
-    }
-
     public function getProps(Context $context): array
     {
         $props = parent::getProps($context);
@@ -543,26 +327,9 @@ class Repeater extends Field
             ? array_map(fn (Field $field): array => $field->getTableColumn($context->inside(''))->getProps($context, $this, []), $this->getTableFieldsFromSchema())
             : $this->getTableProps($context);
         $grid = $this->grid instanceof Closure ? Columns::normalize($this->evaluate($this->grid, $context->inside(''))) : $this->grid;
-        $labelBetweenItems = $context->prop('labelBetweenItems', $this->labelBetweenItems, $this);
 
         return [
             ...$props,
-            ...$this->getItemCountProps($context),
-            'addActionLabel' => $this->getLabelProp($context, 'addActionLabel', $this->addActionLabel, $this->label instanceof Expression ? '' : $this->getDefaultAddActionLabel($context)),
-            'addable' => $this->evaluateBoolean($this->isAddable, $context, 'addable'),
-            'cloneable' => $this->isCloneable !== false,
-            'reorderable' => $this->isReorderable($context, 'reorderable'),
-            'reorderableWithDragAndDrop' => $this->evaluateBoolean($this->isReorderableWithDragAndDrop, $context, 'reorderableWithDragAndDrop'),
-            'reorderableWithButtons' => $this->evaluateBoolean($this->isReorderableWithButtons, $context, 'reorderableWithButtons'),
-            'addBetween' => $this->evaluateBoolean($this->canAddBetween, $context, 'addBetween'),
-            'addBetweenActionLabel' => $this->getLabelProp($context, 'addBetweenActionLabel', $this->addBetweenActionLabel, Localization::get('filament-forms::components.repeater.actions.add_between.label')),
-            'addActionAlignment' => Alignment::resolve($this->addActionAlignment, $context, 'addActionAlignment', $this),
-            'collapsible' => $this->evaluateBoolean($this->isCollapsible ?? false, $context, 'collapsible'),
-            'collapsed' => $this->evaluateBoolean($this->isCollapsed, $context, 'collapsed'),
-            'itemNumbers' => $this->evaluateBoolean($this->hasItemNumbers, $context, 'itemNumbers'),
-            'itemHeaders' => $this->evaluateBoolean($this->hasItemHeaders, $context, 'itemHeaders'),
-            'truncateItemLabel' => $this->evaluateBoolean($this->isItemLabelTruncated, $context, 'truncateItemLabel'),
-            'labelBetweenItems' => is_string($labelBetweenItems) && $labelBetweenItems !== '' ? $labelBetweenItems : null,
             'compact' => $this->evaluateBoolean($this->isCompact, $context, 'compact'),
             'simple' => $this->simpleItem !== null,
             ...($grid === [] ? [] : ['grid' => $grid]),
@@ -570,45 +337,21 @@ class Repeater extends Field
         ];
     }
 
-    /** The item's label, whether it can be deleted unless it always can, and whether it can be cloned when cloning is on. */
     public function getItemProps(Context $context): array
     {
-        $props = [];
-        $parameters = ['state' => $context->get('../')];
-
-        if ($this->isDeletable !== true) {
-            $props['deletable'] = $this->evaluateBoolean($this->isDeletable, $context, 'deletable', $parameters);
-        }
-
-        if (! is_bool($this->isCloneable)) {
-            $props['cloneable'] = $this->evaluateBoolean($this->isCloneable, $context, 'cloneable', $parameters);
-        }
+        $props = parent::getItemProps($context);
 
         if ($this->itemLabel !== null) {
-            $label = $context->prop('label', $this->itemLabel, $this, $parameters);
+            $label = $context->prop('label', $this->itemLabel, $this, ['state' => $context->get('../')]);
             $props['label'] = is_string($label) && $label !== '' ? $label : null;
         }
 
         return $props;
     }
 
-    protected function getDefaultAddActionLabel(Context $context): string
-    {
-        return Localization::get('filament-forms::components.repeater.actions.add.label', ['label' => static::lcfirstPreservingAcronyms($this->getLabel($context))]);
-    }
-
     /** Reordering is allowed until `reorderable()` prevents it, except for a relationship without an `orderColumn()`. */
     protected function isReorderable(Context $context, ?string $prop = null): bool
     {
         return $this->evaluateBoolean($this->isReorderable ?? ($this->getRelationship() === null || $this->orderColumn !== null), $context, $prop);
-    }
-
-    protected function isAllowed(string $operation, Context $context, ?Context $itemContext, bool $isBetween, int $count): bool
-    {
-        if (in_array($operation, ['add', 'clone'], true) && ($maximum = $this->getMaxItems($context->inside(''))) !== null && $count >= $maximum) {
-            return false;
-        }
-
-        return $this->isOperationAllowed($operation, $context, $itemContext, $isBetween, $count);
     }
 }

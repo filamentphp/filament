@@ -5887,6 +5887,164 @@
                     "properties": {
                         "type": {
                             "type": "string",
+                            "const": "builder"
+                        },
+                        "key": {
+                            "type": "string",
+                            "description": "The absolute key that addresses the component's methods and partial renders: the keys of the keyed components around it and its own, such as `settings.billing.city`. A field's own key is its name unless it sets one."
+                        },
+                        "hidden": {
+                            "type": "boolean",
+                            "const": false
+                        },
+                        "realtime": {
+                            "$ref": "#/definitions/RealtimeSubscription"
+                        },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
+                        },
+                        "lazyLoaded": {
+                            "$ref": "#/definitions/LazyLoading"
+                        },
+                        "hiddenWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
+                        },
+                        "itemsFrom": {
+                            "type": "string",
+                            "description": "In an item template only, the absolute path of the collection being previewed."
+                        },
+                        "props": {
+                            "$ref": "#/definitions/BuilderFieldProps"
+                        },
+                        "expressions": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/Expression"
+                            },
+                            "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
+                        },
+                        "schema": {},
+                        "surfaces": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/ModalSurfaceDefinition"
+                            }
+                        },
+                        "schemaLayout": {
+                            "$ref": "#/definitions/SchemaLayout"
+                        },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
+                        "columnSpan": {
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
+                        },
+                        "grow": {
+                            "type": "boolean",
+                            "description": "Whether this child grows in a flex layout. Defaults to true."
+                        },
+                        "growWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "A boolean expression controlling growth in the surrounding flex layout."
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "props"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
+                            "const": "builder-item"
+                        },
+                        "key": {
+                            "type": "string",
+                            "description": "The absolute key that addresses the component's methods and partial renders: the keys of the keyed components around it and its own, such as `settings.billing.city`. A field's own key is its name unless it sets one."
+                        },
+                        "hidden": {
+                            "type": "boolean",
+                            "const": false
+                        },
+                        "realtime": {
+                            "$ref": "#/definitions/RealtimeSubscription"
+                        },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
+                        },
+                        "lazyLoaded": {
+                            "$ref": "#/definitions/LazyLoading"
+                        },
+                        "hiddenWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
+                        },
+                        "itemsFrom": {
+                            "type": "string",
+                            "description": "In an item template only, the absolute path of the collection being previewed."
+                        },
+                        "props": {
+                            "$ref": "#/definitions/BuilderItemProps"
+                        },
+                        "expressions": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/Expression"
+                            },
+                            "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
+                        },
+                        "schema": {},
+                        "surfaces": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/ModalSurfaceDefinition"
+                            }
+                        },
+                        "schemaLayout": {
+                            "$ref": "#/definitions/SchemaLayout"
+                        },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
+                        "columnSpan": {
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
+                        },
+                        "grow": {
+                            "type": "boolean",
+                            "description": "Whether this child grows in a flex layout. Defaults to true."
+                        },
+                        "growWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "A boolean expression controlling growth in the surrounding flex layout."
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "props"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
                             "const": "key-value"
                         },
                         "key": {
@@ -6079,6 +6237,13 @@
                     "items": {
                         "type": "string"
                     }
+                },
+                "typedCollections": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "description": "Deferred collections whose type selectors belong to the draft."
                 }
             },
             "required": [
@@ -12202,7 +12367,7 @@
                 },
                 "itemIdentity": {
                     "type": "string",
-                    "description": "An untrusted selector at `<name>.<item>.{itemIdentity}` for each rendered item."
+                    "description": "Untrusted selector at `<name>.<item>.{itemIdentity}`. `type` is reserved for repeatable block types."
                 },
                 "label": {
                     "type": "string"
@@ -12473,7 +12638,7 @@
                 },
                 "itemIdentity": {
                     "type": "string",
-                    "description": "An untrusted selector at `<name>.<item>.{itemIdentity}` for each rendered item."
+                    "description": "Untrusted selector at `<name>.<item>.{itemIdentity}`. `type` is reserved for repeatable block types."
                 },
                 "label": {
                     "type": "string"
@@ -12663,7 +12828,7 @@
                 },
                 "itemIdentity": {
                     "type": "string",
-                    "description": "An untrusted selector at `<name>.<item>.{itemIdentity}` for each rendered item."
+                    "description": "Untrusted selector at `<name>.<item>.{itemIdentity}`. `type` is reserved for repeatable block types."
                 },
                 "label": {
                     "type": "string"
@@ -12785,7 +12950,7 @@
                 },
                 "itemIdentity": {
                     "type": "string",
-                    "description": "An untrusted selector at `<name>.<item>.{itemIdentity}` for each rendered item."
+                    "description": "Untrusted selector at `<name>.<item>.{itemIdentity}`. `type` is reserved for repeatable block types."
                 },
                 "label": {
                     "type": "string"
@@ -12913,7 +13078,7 @@
                 },
                 "itemIdentity": {
                     "type": "string",
-                    "description": "An untrusted selector at `<name>.<item>.{itemIdentity}` for each rendered item."
+                    "description": "Untrusted selector at `<name>.<item>.{itemIdentity}`. `type` is reserved for repeatable block types."
                 },
                 "label": {
                     "type": "string"
@@ -13074,7 +13239,7 @@
                 },
                 "itemIdentity": {
                     "type": "string",
-                    "description": "An untrusted selector at `<name>.<item>.{itemIdentity}` for each rendered item."
+                    "description": "Untrusted selector at `<name>.<item>.{itemIdentity}`. `type` is reserved for repeatable block types."
                 },
                 "label": {
                     "type": "string"
@@ -13253,7 +13418,7 @@
                 },
                 "itemIdentity": {
                     "type": "string",
-                    "description": "An untrusted selector at `<name>.<item>.{itemIdentity}` for each rendered item."
+                    "description": "Untrusted selector at `<name>.<item>.{itemIdentity}`. `type` is reserved for repeatable block types."
                 },
                 "label": {
                     "type": "string"
@@ -13663,7 +13828,7 @@
                 },
                 "itemIdentity": {
                     "type": "string",
-                    "description": "An untrusted selector at `<name>.<item>.{itemIdentity}` for each rendered item."
+                    "description": "Untrusted selector at `<name>.<item>.{itemIdentity}`. `type` is reserved for repeatable block types."
                 },
                 "label": {
                     "type": "string"
@@ -13986,7 +14151,7 @@
                 },
                 "itemIdentity": {
                     "type": "string",
-                    "description": "An untrusted selector at `<name>.<item>.{itemIdentity}` for each rendered item."
+                    "description": "Untrusted selector at `<name>.<item>.{itemIdentity}`. `type` is reserved for repeatable block types."
                 },
                 "label": {
                     "type": "string"
@@ -14204,7 +14369,7 @@
                 },
                 "itemIdentity": {
                     "type": "string",
-                    "description": "An untrusted selector at `<name>.<item>.{itemIdentity}` for each rendered item."
+                    "description": "Untrusted selector at `<name>.<item>.{itemIdentity}`. `type` is reserved for repeatable block types."
                 },
                 "label": {
                     "type": "string"
@@ -14439,6 +14604,365 @@
             ],
             "description": "The `props` of a `repeater-item` component: its key in its repeater, and whether the user can delete it, allowed when left out, whether the user can clone it, which follows the repeater's `cloneable` when left out, and its label. Copies start without record selectors."
         },
+        "BuilderFieldProps": {
+            "type": "object",
+            "properties": {
+                "hint": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "hintIcon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "A Heroicon name, or a custom icon's name."
+                },
+                "hintIconTooltip": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "hintColor": {
+                    "$ref": "#/definitions/Color",
+                    "description": "The color of the hint and its icon."
+                },
+                "name": {
+                    "type": "string"
+                },
+                "itemIdentity": {
+                    "type": "string",
+                    "description": "Untrusted selector at `<name>.<item>.{itemIdentity}`. `type` is reserved for repeatable block types."
+                },
+                "label": {
+                    "type": "string"
+                },
+                "helperText": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "required": {
+                    "type": "boolean"
+                },
+                "disabled": {
+                    "type": "boolean"
+                },
+                "live": {
+                    "anyOf": [
+                        {
+                            "type": "object",
+                            "properties": {
+                                "onBlur": {
+                                    "type": "boolean"
+                                },
+                                "debounce": {
+                                    "anyOf": [
+                                        {
+                                            "$ref": "#/definitions/LiveDebounce"
+                                        },
+                                        {
+                                            "type": "null"
+                                        }
+                                    ]
+                                }
+                            },
+                            "required": [
+                                "onBlur",
+                                "debounce"
+                            ],
+                            "additionalProperties": false
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "description": "How a live field sends its changes at once, through its form's `afterStateUpdated` method, which runs the pending hooks and renders the form again; `null` for a field that isn't live. `debounce` is in milliseconds, and `null` leaves it to the field."
+                },
+                "extraInputAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes",
+                    "description": "HTML attributes for the field's input element, by attribute name, sent only when there are some. `true` adds an attribute without a value. The field's own attributes win, except `class` and `aria-describedby`, which join, and event handler attributes are ignored."
+                },
+                "extraAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes",
+                    "description": "HTML attributes for the field's outer element, such as a text input's input wrapper."
+                },
+                "extraFieldWrapperAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes",
+                    "description": "HTML attributes for the field wrapper around the label and content."
+                },
+                "markedAsRequired": {
+                    "type": "boolean",
+                    "description": "Whether the label shows the required mark; follows `required` when absent."
+                },
+                "hiddenLabel": {
+                    "type": "boolean",
+                    "description": "Hides the label visually, keeping it for screen readers."
+                },
+                "inlineLabel": {
+                    "type": "boolean",
+                    "description": "Shows the label beside the content instead of above it."
+                },
+                "autofocus": {
+                    "type": "boolean",
+                    "description": "Focuses the field's control when the page loads."
+                },
+                "allowHtmlValidationMessages": {
+                    "type": "boolean",
+                    "description": "Renders the field's validation messages as HTML, which the browser sanitizes."
+                },
+                "addActionLabel": {
+                    "type": "string",
+                    "description": "An empty string uses “Add to” and the current expression-driven field label."
+                },
+                "addable": {
+                    "type": "boolean",
+                    "description": "Whether the user can add items."
+                },
+                "cloneable": {
+                    "type": "boolean",
+                    "description": "Whether items can be cloned, unless an item's own `cloneable` says otherwise."
+                },
+                "reorderable": {
+                    "type": "boolean",
+                    "description": "Whether the user can reorder the items."
+                },
+                "reorderableWithDragAndDrop": {
+                    "type": "boolean",
+                    "description": "Whether the user can drag items to reorder them, with hidden move buttons for keyboard users."
+                },
+                "reorderableWithButtons": {
+                    "type": "boolean",
+                    "description": "Whether each item shows move up and move down buttons."
+                },
+                "addBetween": {
+                    "type": "boolean",
+                    "description": "Whether the user can add an item between two others, with `add` and `{ after }`."
+                },
+                "addBetweenActionLabel": {
+                    "type": "string",
+                    "description": "The label of the buttons that add an item between two others."
+                },
+                "addActionAlignment": {
+                    "$ref": "#/definitions/Alignment",
+                    "description": "Where the add button sits under the items."
+                },
+                "minItems": {
+                    "type": [
+                        "number",
+                        "null"
+                    ],
+                    "description": "The fewest and most items the form accepts. The add and clone buttons hide at the maximum."
+                },
+                "maxItems": {
+                    "type": [
+                        "number",
+                        "null"
+                    ]
+                },
+                "collapsible": {
+                    "type": "boolean",
+                    "description": "Whether the user can collapse and expand items, which stays in the browser."
+                },
+                "collapsed": {
+                    "type": "boolean",
+                    "description": "Whether items start collapsed."
+                },
+                "itemNumbers": {
+                    "type": "boolean",
+                    "description": "Whether each item's header shows its position."
+                },
+                "itemHeaders": {
+                    "type": "boolean",
+                    "description": "Whether items have a header for their label and actions."
+                },
+                "truncateItemLabel": {
+                    "type": "boolean",
+                    "description": "Whether a long item label is cut short on one line."
+                },
+                "labelBetweenItems": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "Text shown between items, or null for none."
+                },
+                "compact": {
+                    "type": "boolean",
+                    "description": "Whether a table repeater uses less padding."
+                },
+                "grid": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "number"
+                    },
+                    "description": "Columns of items at each breakpoint, when the items sit in a grid."
+                },
+                "simple": {
+                    "type": "boolean",
+                    "description": "Whether each item holds one field, shown beside its actions where space allows, without its label."
+                },
+                "table": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/TableColumn"
+                    },
+                    "description": "One heading per immediate component in the item schema, excluding the actions."
+                },
+                "blocks": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "name": {
+                                "type": "string"
+                            },
+                            "label": {
+                                "type": "string"
+                            },
+                            "icon": {
+                                "type": [
+                                    "string",
+                                    "null"
+                                ]
+                            },
+                            "group": {
+                                "type": [
+                                    "string",
+                                    "null"
+                                ]
+                            }
+                        },
+                        "required": [
+                            "name",
+                            "label",
+                            "icon",
+                            "group"
+                        ],
+                        "additionalProperties": false
+                    },
+                    "description": "Only the blocks the user can currently add, in picker order."
+                },
+                "blockLabels": {
+                    "type": "boolean"
+                },
+                "blockPreviews": {
+                    "type": "boolean"
+                },
+                "interactiveBlockPreviews": {
+                    "type": "boolean"
+                },
+                "searchable": {
+                    "type": "boolean"
+                },
+                "searchPrompt": {
+                    "type": "string"
+                },
+                "noSearchResultsMessage": {
+                    "type": "string"
+                },
+                "blockPickerColumns": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "number"
+                    }
+                },
+                "blockPickerWidth": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                }
+            },
+            "required": [
+                "addActionAlignment",
+                "addActionLabel",
+                "addBetween",
+                "addBetweenActionLabel",
+                "addable",
+                "blockLabels",
+                "blockPickerColumns",
+                "blockPickerWidth",
+                "blockPreviews",
+                "blocks",
+                "cloneable",
+                "collapsed",
+                "collapsible",
+                "compact",
+                "disabled",
+                "helperText",
+                "interactiveBlockPreviews",
+                "itemHeaders",
+                "itemNumbers",
+                "label",
+                "labelBetweenItems",
+                "live",
+                "maxItems",
+                "minItems",
+                "name",
+                "noSearchResultsMessage",
+                "reorderable",
+                "reorderableWithButtons",
+                "reorderableWithDragAndDrop",
+                "required",
+                "searchPrompt",
+                "searchable",
+                "simple",
+                "truncateItemLabel"
+            ],
+            "additionalProperties": false,
+            "description": "A collection of typed blocks. The picker supplies `block` to the add action."
+        },
+        "BuilderItemProps": {
+            "type": "object",
+            "properties": {
+                "item": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+                },
+                "deletable": {
+                    "type": "boolean"
+                },
+                "cloneable": {
+                    "type": "boolean"
+                },
+                "label": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "The item's label from `itemLabel()`, or null when it has none."
+                },
+                "icon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "preview": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "A registered component name, or null to render the fields inline."
+                },
+                "visible": {
+                    "type": "boolean",
+                    "description": "An invisible block retains its data and its key in the collection."
+                }
+            },
+            "required": [
+                "icon",
+                "item",
+                "preview",
+                "visible"
+            ],
+            "description": "A keyed block with a `type` selector and fields under `<name>.<item>.data`."
+        },
         "KeyValueFieldProps": {
             "type": "object",
             "properties": {
@@ -14470,7 +14994,7 @@
                 },
                 "itemIdentity": {
                     "type": "string",
-                    "description": "An untrusted selector at `<name>.<item>.{itemIdentity}` for each rendered item."
+                    "description": "Untrusted selector at `<name>.<item>.{itemIdentity}`. `type` is reserved for repeatable block types."
                 },
                 "label": {
                     "type": "string"
@@ -14624,7 +15148,7 @@
                 },
                 "itemIdentity": {
                     "type": "string",
-                    "description": "An untrusted selector at `<name>.<item>.{itemIdentity}` for each rendered item."
+                    "description": "Untrusted selector at `<name>.<item>.{itemIdentity}`. `type` is reserved for repeatable block types."
                 },
                 "label": {
                     "type": "string"
@@ -14800,6 +15324,8 @@
                             "collection-item",
                             "repeater",
                             "repeater-item",
+                            "builder",
+                            "builder-item",
                             "key-value",
                             "key-value-input"
                         ]
@@ -14948,6 +15474,12 @@
                                 "type": "string"
                             },
                             "description": "The state paths of the fields in the component's deferred child components, which the form submits and validates before they load."
+                        },
+                        "typedCollections": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
                         },
                         "group": {
                             "type": "string",
@@ -16120,6 +16652,12 @@
                 "repeater-item": {
                     "$ref": "#/definitions/RepeaterItemProps"
                 },
+                "builder": {
+                    "$ref": "#/definitions/BuilderFieldProps"
+                },
+                "builder-item": {
+                    "$ref": "#/definitions/BuilderItemProps"
+                },
                 "key-value": {
                     "$ref": "#/definitions/KeyValueFieldProps"
                 },
@@ -16193,6 +16731,8 @@
                 "collection-item",
                 "repeater",
                 "repeater-item",
+                "builder",
+                "builder-item",
                 "key-value",
                 "key-value-input"
             ],

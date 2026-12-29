@@ -1,0 +1,90 @@
+.fi-fo-builder-item-header-icon {
+    @apply text-fi-muted ms-1 shrink-0;
+
+    &:first-child {
+        @apply ms-2;
+    }
+}
+
+.fi-fo-builder-item-content-has-preview {
+    @apply relative isolate min-w-0;
+
+    & > .fi-fo-builder-item-preview {
+        @apply min-w-0;
+
+        overflow-wrap: anywhere;
+    }
+
+    & > .fi-fo-builder-item-preview-edit-overlay {
+        @apply absolute inset-0 z-1 cursor-pointer appearance-none border-0 bg-transparent p-0;
+
+        border-end-start-radius: var(--fi-surface-radius);
+        border-end-end-radius: var(--fi-surface-radius);
+
+        &:hover {
+            background-color: var(--fi-hover-fill);
+        }
+
+        &:focus-visible {
+            outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+            outline-offset: calc(-1 * var(--fi-focus-width));
+        }
+    }
+}
+
+.fi-fo-builder-block-picker {
+    @apply w-64;
+
+    max-width: var(--available-width);
+    max-height: var(--available-height);
+
+    &:has(.fi-fo-builder-block-picker-search-ctn) {
+        scroll-padding-top: calc(
+            var(--fi-control-min-height) + var(--fi-option-list-padding)
+        );
+    }
+
+    & .fi-fo-builder-block-picker-search-ctn {
+        @apply w-full min-w-0;
+    }
+
+    & .fi-fo-builder-block-picker-groups {
+        @apply p-fi-option-list block;
+
+        column-count: var(--filament-grid-columns);
+        column-gap: var(--fi-option-list-padding);
+        column-fill: balance;
+
+        & .fi-dropdown-list-item {
+            @apply break-inside-avoid whitespace-normal;
+
+            overflow-wrap: anywhere;
+        }
+
+        & .fi-fo-builder-block-picker-group {
+            @apply break-inside-avoid;
+        }
+    }
+
+    @container style(--filament-grid-columns: 1) {
+        & :not([hidden]) ~ .fi-fo-builder-block-picker-group {
+            @apply mt-fi-option-list pt-fi-option-list;
+
+            border-block-start: var(--fi-border-width) solid
+                var(--fi-divider-color);
+        }
+    }
+
+    & .fi-fo-builder-block-picker-group-label {
+        @apply text-fi-caption text-fi-muted p-fi-item;
+
+        overflow-wrap: anywhere;
+        font-weight: var(--font-weight-medium, 500);
+    }
+
+    & .fi-fo-builder-block-picker-no-search-results-message:not(:empty) {
+        @apply text-fi-muted text-fi-body p-fi-group text-center;
+
+        overflow-wrap: anywhere;
+    }
+}

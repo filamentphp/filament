@@ -1072,7 +1072,7 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 
 		if validate {
 			here.where.validationValues = validating
-			here.where.validatingItem = only != nil && only.path != "" && only.path == join(here.repeater.path, here.repeater.itemKey)
+			here.where.validatingItem = only != nil && only.path != "" && only.path == here.repeater.itemDataPath()
 			if err := field.resolveValidation(here, state, &fieldResolved); err != nil {
 				return nil, err
 			}
@@ -1224,6 +1224,12 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 		if len(only.savedPaths) == 0 {
 			return nil, web.Errorf(http.StatusUnprocessableEntity, "%s", localization.Status(ctx, http.StatusUnprocessableEntity))
 		}
+	}
+	if submitting && f.schema != nil && f.schema.editsDraft {
+		// Only the parent form submits values. Preserve its temporary uploads,
+		// helper fields and nested item keys after validating the editor.
+		values = collect(resolved, state, "")
+		pending, repeaters = nil, nil
 	}
 
 	// A retry must not store uploads or repeat field transformations. Fingerprint
@@ -1893,6 +1899,9 @@ func (f *formSettings) applyChanges(ctx *Context, key string, request *methodReq
 	// Each changed field asks for its form, or only some keys, to render
 	// again.
 	render := rendering{updated: updated, loadedSchemas: request.loadedSchemas}
+	if write == nil && request.Method == afterStateUpdated && request.Arguments["render"] == true {
+		render.add(nil)
+	}
 
 	for _, path := range updated {
 		for _, index := range resolved.fieldsAt(path) {
@@ -2114,6 +2123,14 @@ func (f *formSettings) stateAfterChanges(ctx context.Context, key string, input 
 		}
 
 		items = field.itemSkeleton(value)
+		if canReplay && identity == "type" {
+			for _, item := range items {
+				branch := join(path, item.Key)
+				if !sameSelector(before.values.Get(join(branch, identity)), item.Values[identity]) {
+					replaced[branch] = true
+				}
+			}
+		}
 		if canReplay && field.relationship != nil && len(items) > 0 {
 			previous, present := getPath(before.values, path)
 			rows, _ := previous.(Items)

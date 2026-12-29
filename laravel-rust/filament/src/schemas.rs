@@ -184,6 +184,8 @@ pub struct Schema {
     pub(crate) subject: Option<Subject>,
     pub(crate) lazy_loaded: Option<Arc<Prop<bool>>>,
     pub(crate) loading_placeholder: Option<Arc<Prop<Option<HtmlString>>>>,
+    /// An isolated editor validates browser values but leaves conversion and storage to the owner.
+    pub(crate) edits_draft: bool,
     from_state: Option<bool>,
     inline_label: Option<bool>,
 }
@@ -235,6 +237,7 @@ impl Schema {
             subject: None,
             lazy_loaded: None,
             loading_placeholder: None,
+            edits_draft: false,
             from_state: None,
             inline_label: None,
         }

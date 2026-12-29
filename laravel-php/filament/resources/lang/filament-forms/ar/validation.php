@@ -1,6 +1,10 @@
 <?php
 
 return [
+    'builder' => [
+        'invalid_block' => 'الوحدة غير صالحة.',
+        'max_items' => 'الحد الأقصى لاستخدام وحدة :block هو :max.',
+    ],
     'cannot_delete' => 'لا يمكن حذف العناصر.',
     'cannot_reorder' => 'لا يمكن إعادة ترتيب العناصر.',
     'distinct' => [

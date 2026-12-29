@@ -1433,6 +1433,15 @@ impl Form {
             return Ok(Submission::Invalid(invalid));
         }
 
+        if self.schema.edits_draft
+            && matches!(&submit, Some(Submit::Method { dispatch, .. }) if dispatch.applies())
+        {
+            // Keep the declared draft, including nested item keys and pending uploads.
+            values = (*state.snapshot()).clone();
+            scalars.clear();
+            repeaters.clear();
+        }
+
         // The submitted input is stable across retries; stored uploads and transformed values aren't.
         #[cfg(feature = "database")]
         let pending = if let Some(Submit::Method { arguments, .. }) = &submit
@@ -2027,6 +2036,9 @@ impl Form {
 
         let mut submit = None;
         let updated = updated.unwrap_or_default();
+        let render_form = component == key
+            && name == AFTER_STATE_UPDATED
+            && arguments.get("render") == Some(&Value::Bool(true));
         let mut collection_write = updated.iter().any(|path| {
             tree.fields_at(path)
                 .any(|(_, field)| field.item_schema().is_some())
@@ -2195,7 +2207,9 @@ impl Form {
         // tree or the response delta, which includes only changed values.
         let settled = self.tree(context, key, &after).await?;
         // A dynamic schema can remove or introduce a preview, so check both trees.
-        if collection_write && (tree.has_display_items() || settled.has_display_items()) {
+        if render_form
+            || (collection_write && (tree.has_display_items() || settled.has_display_items()))
+        {
             render = Render::Form;
         }
         let mut held = Self::flat(&settled, &after);
@@ -3500,12 +3514,18 @@ impl WritingForm {
     pub(crate) async fn item(
         &self,
         path: &str,
+        data_path: &str,
         validate: bool,
     ) -> laravel::Result<Map<String, Value>> {
         let data = self.check(Only::Item(path, validate)).await?;
+        let path = if data_path.is_empty() {
+            path.to_owned()
+        } else {
+            join(path, data_path)
+        };
         Ok(data
             .as_object()
-            .and_then(|data| get_path(data, path))
+            .and_then(|data| get_path(data, &path))
             .and_then(Value::as_object)
             .cloned()
             .unwrap_or_default())

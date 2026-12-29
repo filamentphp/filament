@@ -1570,11 +1570,13 @@ impl Tree {
     /// A collection item, which has no component of its own, as the frontend receives it.
     async fn render_item(
         &self,
-        entry: &Entry,
-        at: &Context,
+        index: usize,
         context: &Context,
         state: &FormState,
+        loaded: bool,
     ) -> laravel::Result<Node> {
+        let entry = &self.entries[index];
+        let at = self.at(context, index);
         let item = entry.item.clone().unwrap_or_default();
         let field = entry
             .parent
@@ -1587,19 +1589,52 @@ impl Tree {
             .with_item(&item, entry.item_scope.as_ref().expect("item scope").1)
             .with_state(state.snapshot());
         let props = field.item_props(&inside).await?.insert("item", item);
+        let data = if field.item_data_path().is_empty() {
+            inside
+        } else {
+            self.schema_context(index, &at)
+        };
+        let mut children = entry.children.as_slice();
+        let mut lazy_loaded = None;
+        if !loaded && entry.lazy_schema.is_some() && entry.schema_deferred(&data, state).await? {
+            lazy_loaded = Some(
+                self.loading_placeholder(LazyTarget::Schema, None, index, &data, context, state)
+                    .await?,
+            );
+            children = &children[..children.len() - entry.item_component_count];
+        }
 
         Ok(Node {
             kind: field.item_kind().to_owned(),
             key: entry.key.clone(),
             expressions: props.expressions,
             props: props.values,
-            schema: self.render_all(&entry.children, context, state).await?,
+            lazy_loaded,
+            schema: self.render_all(children, context, state).await?,
             schema_layout: entry
                 .schema_layout
-                .with_overrides(&field.base().item_layout, &inside, state)
+                .with_overrides(&field.base().item_layout, &data, state)
                 .await?,
             ..Node::default()
         })
+    }
+
+    fn schema_context(&self, index: usize, at: &Context) -> Context {
+        let entry = &self.entries[index];
+        let Some((key, position)) = entry
+            .item
+            .as_ref()
+            .zip(entry.item_scope.as_ref().map(|scope| scope.1))
+        else {
+            return at.clone();
+        };
+        let mut levels = with(&entry.container, key);
+        if let Some(field) = entry.parent.and_then(|parent| self.entries[parent].field())
+            && !field.item_data_path().is_empty()
+        {
+            levels.push(field.item_data_path().to_owned());
+        }
+        at.at(&levels).with_item(key, position)
     }
 
     fn read_only(&self, index: usize) -> bool {
@@ -1815,7 +1850,11 @@ impl Tree {
                 let entry = &tree.entries[target.index];
                 let deferred = if tree.usable(target.index, context, state, false).await? {
                     entry
-                        .lazy_target(&tree.at(context, target.index), state, None)
+                        .lazy_target(
+                            &tree.schema_context(target.index, &tree.at(context, target.index)),
+                            state,
+                            None,
+                        )
                         .await?
                 } else {
                     None
@@ -2048,7 +2087,7 @@ impl Tree {
             return Ok(false);
         };
         let mut loading = self
-            .loading_placeholder(target, node, index, at, context, state)
+            .loading_placeholder(target, Some(node), index, at, context, state)
             .await?;
         if let (LazyTarget::State, Some(lazy), Some(metadata)) = (target, lazy, &metadata) {
             // Dynamic schemas and display rows escape the startup check.
@@ -2076,10 +2115,8 @@ impl Tree {
             // Slots and the schema can hold fields, which stay part of the form unless
             // the schema is deferred too.
             let children = if entry.schema_deferred(at, state).await? {
-                let fields = self.deferred_fields(node, index, context, state).await?;
-                if !fields.is_empty() {
-                    loading["fields"] = json!(fields);
-                }
+                self.deferred_fields(&mut loading, node.slots.len(), index, context, state)
+                    .await?;
                 &entry.children[..node.slots.len()]
             } else {
                 &entry.children
@@ -2093,16 +2130,17 @@ impl Tree {
     async fn loading_placeholder(
         &self,
         target: LazyTarget,
-        node: &CustomComponent,
+        node: Option<&CustomComponent>,
         index: usize,
         at: &Context,
         context: &Context,
         state: &FormState,
     ) -> laravel::Result<Value> {
         let (name, placeholder) = match target {
-            LazyTarget::Component | LazyTarget::State => {
-                ("component", node.lazy_loading_placeholder.as_ref())
-            }
+            LazyTarget::Component | LazyTarget::State => (
+                "component",
+                node.and_then(|node| node.lazy_loading_placeholder.as_ref()),
+            ),
             LazyTarget::Schema => (
                 "schema",
                 self.entries[index]
@@ -2113,7 +2151,9 @@ impl Tree {
         };
         let mut loading = json!({"target": name});
         if matches!(target, LazyTarget::Component)
-            && let Some(key) = node.get_key().filter(|key| key.contains('.'))
+            && let Some(key) = node
+                .and_then(CustomComponent::get_key)
+                .filter(|key| key.contains('.'))
         {
             loading["relativeKey"] = json!(key);
         }
@@ -2125,10 +2165,13 @@ impl Tree {
         if !matches!(target, LazyTarget::Schema) {
             return Ok(loading);
         }
-        let fields = self.deferred_fields(node, index, context, state).await?;
-        if !fields.is_empty() {
-            loading["fields"] = json!(fields);
-        }
+        let entry = &self.entries[index];
+        let slots = node.map_or_else(
+            || entry.children.len() - entry.item_component_count,
+            |node| node.slots.len(),
+        );
+        self.deferred_fields(&mut loading, slots, index, context, state)
+            .await?;
         Ok(loading)
     }
 
@@ -2136,25 +2179,36 @@ impl Tree {
     /// reveals for validation.
     async fn deferred_fields(
         &self,
-        node: &CustomComponent,
+        loading: &mut Value,
+        slots: usize,
         index: usize,
         context: &Context,
         state: &FormState,
-    ) -> laravel::Result<Vec<&String>> {
+    ) -> laravel::Result<()> {
         let mut fields = Vec::new();
-        let body = &self.entries[index].children[node.slots.len()..];
+        let mut typed = Vec::new();
+        let body = &self.entries[index].children[slots..];
         let mut pending: Vec<_> = body.iter().rev().collect();
         while let Some(&field) = pending.pop() {
             let entry = &self.entries[field];
             pending.extend(entry.children.iter().rev());
-            let (Some(_), Some(path)) = (entry.field(), &entry.path) else {
+            let (Some(component), Some(path)) = (entry.field(), &entry.path) else {
                 continue;
             };
             if !self.server_hidden(field, context, state).await? {
                 fields.push(path);
+                if component.item_identity() == Some("type") {
+                    typed.push(path);
+                }
             }
         }
-        Ok(fields)
+        if !fields.is_empty() {
+            loading["fields"] = json!(fields);
+        }
+        if !typed.is_empty() {
+            loading["typedCollections"] = json!(typed);
+        }
+        Ok(())
     }
 
     pub(crate) async fn subscription(
@@ -2224,10 +2278,7 @@ impl Tree {
         // Keep the form renderer's stack frame out of every enclosing layout and repeater item.
         let entry = &self.entries[index];
         let Some(component) = &entry.component else {
-            return Box::pin(async move {
-                self.render_item(entry, &self.at(context, index), context, state)
-                    .await
-            });
+            return Box::pin(async move { self.render_item(index, context, state, loaded).await });
         };
 
         match &*component.0 {
@@ -2536,13 +2587,10 @@ impl<'a> Children<'a> {
             ));
         }
         if let Some(index) = parent
-            && let Some(Inner::Node(node)) = entries[index]
-                .component
-                .as_ref()
-                .map(|component| &*component.0)
-            && node.display_items.is_none()
             && !self.defaults.display_only
-            && node.key.as_ref().is_some_and(|key| !key.trim().is_empty())
+            && (entries[index].item.is_some()
+                || matches!(entries[index].component.as_ref().map(|component| &*component.0),
+                Some(Inner::Node(node)) if node.display_items.is_none() && node.key.as_ref().is_some_and(|key| !key.trim().is_empty())))
         {
             entries[index].lazy_schema = Some(Box::new(self.body.clone()));
             return Ok(());
@@ -2915,6 +2963,7 @@ fn push(entries: &mut Vec<Entry>, mut entry: Entry) -> usize {
                     Arc::new(ParentRepeater {
                         name: repeater.name().to_owned(),
                         path: entries[field].path.clone().unwrap_or_default(),
+                        data_path: repeater.item_data_path().to_owned(),
                         item_key: item_key.clone(),
                         item_index: *item_index,
                         outer: entries[field].parent_repeater.clone(),
@@ -2951,6 +3000,15 @@ fn walk<'f>(
             .enumerate()
         {
             let location = children.location(parent.map(|index| &entries[index]), position);
+            // Only the schema lives under the data path. Item buttons still address the item.
+            let state = if position < children.slots.len()
+                && let Some(owner) = parent.map(|index| &entries[index])
+                && owner.item.is_some()
+            {
+                &state[..=owner.container.len()]
+            } else {
+                state
+            };
 
             let inherited_form = mode.inherited_form(component);
             let component = inherited_form.as_ref().unwrap_or(component);
@@ -3579,7 +3637,15 @@ async fn walk_items(
         field.base().submitted_when_hidden.value() != Some(&false);
     let may_submit_when_hidden = entries[index].may_submit_when_hidden;
     let location = entries[index].location.clone();
+    let alternatives = if dynamic && matches!(mode, Mode::Static(_)) {
+        field.fixed_item_schemas()
+    } else {
+        Vec::new()
+    };
     let items: Vec<String> = match mode {
+        Mode::Static(_) if dynamic => (0..alternatives.len())
+            .map(|index| format!("*{index}"))
+            .collect(),
         Mode::Static(_) => vec!["*".to_owned()],
         Mode::Live { state, .. } => live_items(field, state, &path.join("."))?,
     };
@@ -3605,7 +3671,7 @@ async fn walk_items(
             item_subject(entries, index, field, mode, keys, &item_state, position).await?;
         let schema = match (schema.value(), mode) {
             (Some(schema), _) => schema.clone(),
-            (None, Mode::Static(_)) => continue,
+            (None, Mode::Static(_)) => alternatives[position].clone(),
             (None, _) if hidden => Schema::default(),
             (None, Mode::Live { context, state, .. }) => {
                 schema
@@ -3638,6 +3704,10 @@ async fn walk_items(
                 ..Entry::new(None, keys, path, format!("{location}/{item}"), Some(index))
             },
         );
+        let mut item_state = item_state;
+        if !field.item_data_path().is_empty() {
+            item_state.push(field.item_data_path().to_owned());
+        }
         walk(
             entries,
             &children,

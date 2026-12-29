@@ -62,6 +62,7 @@ Filament provides these fields:
 - [Radio](radio)
 - [File upload](file-upload)
 - [Repeater](repeater)
+- [Builder](builder)
 - [Key-value](key-value)
 - [Hidden](hidden)
 
@@ -635,7 +636,7 @@ schemas.NewSection("Delivery").
 
 With [persistence](persistence), show the action only when editing an existing record by checking that `ctx.Subject[models.Order]()` returns a non-nil record in `Visible()`. With `SubmitUsing()`, you don't need a record, but you must use `FillUsing()` to reload any new uploads you store.
 
-Filament submits only the selected fields and their owned relationships. Target the whole [repeater](repeater) to save its items.
+Filament submits only the selected fields and their owned relationships. To save items in a [repeater](repeater) or [builder](builder), target the whole field.
 
 In `SubmitUsing()`, `SaveUsing()` and edit action callbacks, update only the keys present. Use a `map[string]any` to distinguish an omitted field from a field cleared to `null`.
 

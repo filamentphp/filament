@@ -51,6 +51,7 @@ Filament provides these fields:
 - [Select](select)
 - [File upload](file-upload)
 - [Repeater](repeater)
+- [Builder](builder)
 - [Key-value](key-value)
 - [Hidden](hidden)
 
@@ -599,7 +600,7 @@ Section::new("Delivery")
 
 With [persistence](persistence), show the action only when editing an existing record by checking `context.subject::<Order>()?.is_some()` in `visible()`. With `submit_using()`, you don't need a record, but you must use `fill_using()` to reload any new uploads you store.
 
-Filament submits only the selected fields and their owned relationships. Target the whole [repeater](repeater) to save its items.
+Filament submits only the selected fields and their owned relationships. To save items in a [repeater](repeater) or [builder](builder), target the whole field.
 
 In `submit_using()`, `save_using()` and edit action callbacks, update only the keys present. Use `serde_json::Map<String, serde_json::Value>` to distinguish an omitted field from a field cleared to `null`.
 

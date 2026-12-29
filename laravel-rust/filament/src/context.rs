@@ -139,6 +139,7 @@ pub(crate) struct ItemScope {
 pub(crate) struct ParentRepeater {
     pub(crate) name: String,
     pub(crate) path: String,
+    pub(crate) data_path: String,
     pub(crate) item_key: String,
     pub(crate) item_index: usize,
     /// The one around the field itself.
@@ -786,6 +787,7 @@ impl Context {
         };
         form.item(
             &format!("{}.{}", repeater.path, repeater.item_key),
+            &repeater.data_path,
             validate,
         )
         .await

@@ -628,7 +628,9 @@ class Context
             throw new LogicException('A repeater item\'s state is only available while an action inside the item runs.');
         }
 
-        return ($this->itemStateResolver)($path . '.' . $item, $validate);
+        $dataPath = $this->getParentRepeater()?->getItemDataPath() ?? '';
+
+        return ($this->itemStateResolver)(rtrim($path . '.' . $item . '.' . $dataPath, '.'), $validate);
     }
 
     /** The zero-based position of the parent repeater's item that holds the current component. */
@@ -1054,6 +1056,7 @@ class Context
         $copy = new FormState($data);
         $identity = $field->getItemIdentity();
         $nested = [];
+        $typed = [];
 
         // Another collection at the same path can own the record selector.
         foreach ($this->entryFields?->fields() ?? [] as $entry) {
@@ -1064,17 +1067,22 @@ class Context
             if ($entry->path === $path) {
                 $identity ??= $entry->component->getItemIdentity();
             } elseif (str_starts_with($entry->path, $prefix)) {
-                $nested[substr($entry->path, strlen($prefix))] ??= $entry->component->getItemIdentity();
+                $name = substr($entry->path, strlen($prefix));
+                $nested[$name] ??= $entry->component->getItemIdentity();
+
+                if ($nested[$name] === 'type') {
+                    $typed[] = $name . '.';
+                }
             }
         }
 
-        if ($identity !== null) {
+        if ($identity !== null && $identity !== 'type') {
             $copy->set($identity, null);
         }
 
         // Visit descendants before replacing their parents' keys.
         foreach (array_reverse($nested, true) as $name => $selector) {
-            if ($identity === null && $selector === null) {
+            if ($identity === null && $selector === null && ! array_any($typed, static fn (string $prefix): bool => str_starts_with((string) $name, $prefix))) {
                 continue;
             }
 
@@ -1083,7 +1091,7 @@ class Context
             $used = $items;
 
             foreach ($items as $item) {
-                if ($selector !== null) {
+                if ($selector !== null && $selector !== 'type') {
                     $item[$selector] = null;
                 }
 

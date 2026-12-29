@@ -392,9 +392,10 @@ class Tree
             $entry->layoutSchema = $children;
         }
 
+        $childPath = $component instanceof Item ? rtrim($path . '.' . $component->getItemDataPath(), '.') : $path;
         $childContext = $entry->isRecordAction()
             ? $bound
-            : $children->scopeContext($bound, $entry->key . '/' . $entry->location, $path, $component instanceof Item ? $component : null);
+            : $children->scopeContext($bound, $entry->key . '/' . $entry->location, $childPath, $component instanceof Item ? $component : null);
 
         if ($component instanceof Item && $parent !== null) {
             $parent->itemSubjects[$path] = $entry->subject = $childContext->getSubjectScope();
@@ -407,8 +408,8 @@ class Tree
             $this->resolve($component->getSlots(), $childContext, $state, $entry->key, $path, $ancestors, $entry->location . '/slots');
         }
 
-        $this->collectFields($children, $childContext, $path);
-        $this->resolve($children->getComponents(), $childContext, $state, $entry->key, $path, $ancestors, $entry->location);
+        $this->collectFields($children, $childContext, $childPath);
+        $this->resolve($children->getComponents(), $childContext, $state, $entry->key, $childPath, $ancestors, $entry->location);
     }
 
     /** Lets a schema or visibility callback read a collection that comes after it. */
@@ -789,18 +790,33 @@ class Tree
         return $slots;
     }
 
-    /** @return array{fields?: list<string>} */
+    private function lazySchemaContext(Component $component, Context $context): Context
+    {
+        if (! $component instanceof Item || ($dataPath = $component->getItemDataPath()) === '') {
+            return $context;
+        }
+
+        $key = (string) $component->getKey();
+
+        return $context->inside($key . '.' . $dataPath)->withItem($key, $component->getIndex());
+    }
+
+    /** @return array{fields?: list<string>, typedCollections?: list<string>} */
     private function lazySchemaFields(ResolvedComponent $entry, Context $context, FormState $state): array
     {
-        $fields = [];
+        $loading = [];
 
         foreach ($this->fields() as $field) {
             if (in_array($entry, $field->lazyAncestors(), true) && ! $field->isServerHidden($context, $state)) {
-                $fields[] = $field->path;
+                $loading['fields'][] = $field->path;
+
+                if ($field->component instanceof Field && $field->component->getItemIdentity() === 'type') {
+                    $loading['typedCollections'][] = $field->path;
+                }
             }
         }
 
-        return $fields === [] ? [] : ['fields' => $fields];
+        return $loading;
     }
 
     /** @return array{channel: string, scope: string} | null */
@@ -930,7 +946,7 @@ class Tree
             if (! $grouped) {
                 abort_unless($deferred
                     ? $component->getLazyLoadedStateGroup() === null
-                    : $component->isLazyLoaded($here) || $entry->lazySchema?->isLazyLoaded($here), 404);
+                    : $component->isLazyLoaded($here) || $entry->lazySchema?->isLazyLoaded($this->lazySchemaContext($component, $here)), 404);
 
                 return $tree->renderNode($entry, $scope, $scope->state, loaded: true);
             }
@@ -1135,10 +1151,10 @@ class Tree
                 return [...$node, 'props' => (object) []];
             }
 
-            if ($entry->lazySchema?->isLazyLoaded($here)) {
+            if ($entry->lazySchema !== null && $entry->lazySchema->isLazyLoaded($schemaContext = $this->lazySchemaContext($component, $here))) {
                 $node['lazyLoaded'] = ['target' => 'schema', ...$this->lazySchemaFields($entry, $context, $state)];
 
-                if (($placeholder = $entry->lazySchema->getLoadingPlaceholder($here)) !== null) {
+                if (($placeholder = $entry->lazySchema->getLoadingPlaceholder($schemaContext)) !== null) {
                     $node['lazyLoaded']['placeholder'] = $placeholder instanceof View ? $placeholder->render() : $placeholder->toHtml();
                 }
             }
@@ -1241,11 +1257,18 @@ class Tree
         }
 
         if ($entry->layoutSchema !== null) {
+            $layoutContext = $here;
+
             if ($component instanceof Item) {
-                $here->layoutParameters = ['state' => $here->get('../') ?? []];
+                if (($dataPath = $component->getItemDataPath()) !== '') {
+                    $layoutContext = $here->inside($dataPath);
+                    $layoutContext->layoutParameters = ['state' => $layoutContext->get('') ?? []];
+                } else {
+                    $layoutContext->layoutParameters = ['state' => $here->get('../') ?? []];
+                }
             }
 
-            $node += $entry->layoutSchema->getLayoutProps($here, $component instanceof Item ? $component->field : $component);
+            $node += $entry->layoutSchema->getLayoutProps($layoutContext, $component instanceof Item ? $component->field : $component);
         }
 
         $children = isset($node['lazyLoaded'])

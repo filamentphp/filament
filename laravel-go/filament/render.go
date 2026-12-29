@@ -193,7 +193,12 @@ func (t *tree) render(ctx context.Context, index int, state *FormState, read *ta
 		if node, err = t.renderItem(here, entry, state); err != nil {
 			return wireNode{}, err
 		}
-		here.where.container = with(entry.container, entry.item)
+		layoutContext = t.schemaContext(here, index)
+		if read == nil && entry.lazySchema != nil {
+			if loading, err = t.lazyLoading(here, index); err != nil {
+				return wireNode{}, err
+			}
+		}
 	case Field:
 		if node, err = entry.field.render(at(here, here.where, state)); err != nil {
 			return wireNode{}, err
@@ -368,7 +373,7 @@ func (t *tree) render(ctx context.Context, index int, state *FormState, read *ta
 	}
 	indexes := entry.children
 	if loading != nil {
-		indexes = t.namedSlots(index)
+		indexes = slices.Concat(entry.buttons, t.namedSlots(index))
 	} else if len(entry.slots) > 0 || len(entry.buttons) > 0 {
 		indexes = slices.Concat(entry.slots, entry.buttons, indexes)
 	}

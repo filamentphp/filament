@@ -1046,6 +1046,260 @@ for (const source of ['retained', 'callback', 'reset', 'lazy']) {
     })
 }
 
+test('retaining unchanged repeater keys resets controls governed by a parent toggle', async () => {
+    const schema = (disabled: boolean) => [
+        {
+            type: 'repeater',
+            props: { name: 'members' },
+            schema: [
+                {
+                    type: 'repeater-item',
+                    props: { item: 'a' },
+                    schema: [
+                        {
+                            type: 'text-input',
+                            props: { name: 'members.a.name', disabled },
+                        },
+                    ],
+                },
+            ],
+        },
+        { type: 'toggle', props: { name: 'enabled' } },
+    ]
+    const state = { members: ['a'], 'members.a.name': '', enabled: false }
+    const form = harness(
+        { ...state, enabled: true, 'members.a.name': 'Ada' },
+        schema(false),
+    )
+    const opening = { state, schema: schema(true) }
+    const create = form.updates.submit({}, { ...opening, retain: ['members'] })
+    await tick()
+    form.requests[0].resolve({ result: null, submitted: opening })
+    await create
+    assert.deepEqual(form.values(), { ...state, 'members.a.name': 'Ada' })
+    assert.deepEqual(form.renders.at(-1), opening.schema)
+})
+
+test('retaining a builder keeps each new block type for the next submission', async () => {
+    const blocks = [{ name: 'heading', label: 'Heading' }]
+    const body = {
+        type: 'builder',
+        key: 'form.body',
+        props: { name: 'body', itemIdentity: 'type', blocks },
+        schema: [],
+    }
+    const state = { body: [] }
+    const form = harness(state, [body])
+    const added = {
+        body: ['a', 'b'],
+        'body.a.type': 'heading',
+        'body.a.data.text': 'First',
+        'body.b.type': 'heading',
+        'body.b.data.text': 'Last',
+        'body.b.data.links': ['c'],
+        'body.b.data.links.c.type': 'link',
+    }
+    const insert = form.updates.write('form.body', 'add', {})
+    await tick()
+    const full = {
+        ...body,
+        props: { ...body.props, blocks: [] },
+        schema: [
+            {
+                type: 'builder-item',
+                props: { item: 'a' },
+                schema: [
+                    { type: 'text-input', props: { name: 'body.a.data.text' } },
+                ],
+            },
+            {
+                type: 'builder-item',
+                key: 'form.body.b',
+                props: { item: 'b' },
+                lazyLoaded: {
+                    target: 'schema',
+                    fields: ['body.b.data.text', 'body.b.data.links'],
+                    typedCollections: ['body.b.data.links'],
+                },
+                schema: [{ type: 'slot', props: { slot: 'editButton' } }],
+            },
+        ],
+    }
+    form.requests[0].resolve({ result: null, state: added, schema: [full] })
+    await insert
+    const create = form.updates.submit(
+        {},
+        { state, schema: [body], retain: ['body'] },
+    )
+    await tick()
+    form.requests[1].resolve({
+        result: null,
+        submitted: { state: added, schema: [body] },
+    })
+    await create
+    const next = form.updates.submit({})
+    await tick()
+    assert.deepEqual(form.requests[2].request.state, added)
+    assert.deepEqual(form.renders.at(-1)[0].props.blocks, [])
+    form.requests[2].resolve({
+        result: null,
+        submitted: { state: added, schema: [full] },
+    })
+    await next
+
+    const remove = form.updates.write('form.body', 'delete', {})
+    await tick()
+    form.requests[3].resolve({ result: null, state, schema: [body] })
+    await remove
+    const cleared = form.updates.submit(
+        {},
+        { state: added, schema: [full], retain: ['body'] },
+    )
+    await tick()
+    form.requests[4].resolve({
+        result: null,
+        submitted: { state, schema: [body] },
+    })
+    await cleared
+    assert.deepEqual(form.renders.at(-1)[0].props.blocks, blocks)
+})
+
+test('retaining a builder follows a type change even when the item keys did not change', async () => {
+    const body = (field: string) => ({
+        type: 'builder',
+        props: { name: 'body', itemIdentity: 'type' },
+        schema: [
+            {
+                type: 'builder-item',
+                props: { item: 'a' },
+                schema: [
+                    {
+                        type: 'text-input',
+                        props: { name: `body.a.data.${field}` },
+                    },
+                ],
+            },
+        ],
+    })
+    const state = {
+        body: ['a'],
+        'body.a.type': 'image',
+        'body.a.data.url': 'old',
+    }
+    const schema = [body('url')]
+    const form = harness(state, schema)
+    const replace = form.updates.write('form.body', 'replace', {})
+    await tick()
+    form.requests[0].resolve({
+        result: null,
+        state: { 'body.a.type': 'heading', 'body.a.data.title': '' },
+        schema: [body('title')],
+    })
+    await replace
+    form.set('body.a.data.title', 'Welcome')
+    const create = form.updates.submit({}, { state, schema, retain: ['body'] })
+    await tick()
+    const draft = {
+        body: ['a'],
+        'body.a.type': 'heading',
+        'body.a.data.title': 'Welcome',
+    }
+    form.requests[1].resolve({
+        result: null,
+        submitted: { state: draft, schema: [body('title')] },
+    })
+    await tick()
+    if (form.requests[2]) {
+        assert.deepEqual(form.requests[2].request.state, draft)
+        form.requests[2].resolve({ result: null, schema: [body('title')] })
+    }
+    await create
+    assert.deepEqual(form.values(), draft)
+})
+
+test('an empty builder refreshes its picker when only the parent toggle is retained', async () => {
+    const body = {
+        type: 'builder',
+        props: { name: 'body', itemIdentity: 'type', blocks: [] },
+        schema: [],
+    }
+    const toggle = { type: 'toggle', props: { name: 'enabled' } }
+    const opening = {
+        state: { body: [], enabled: false, title: '' },
+        schema: [
+            body,
+            toggle,
+            { type: 'text-input', props: { name: 'title' } },
+        ],
+    }
+    const draft = { ...opening.state, enabled: true }
+    const form = harness({ ...draft, title: 'First' }, opening.schema)
+    const create = form.updates.submit(
+        {},
+        { ...opening, retain: ['enabled', 'body'] },
+    )
+    await tick()
+    form.requests[0].resolve({ result: null, submitted: opening })
+    await tick()
+    assert.deepEqual(form.requests[1].request.state, draft)
+    const blocks = [{ name: 'heading', label: 'Heading' }]
+    form.requests[1].resolve({
+        result: null,
+        schema: [{ ...body, props: { ...body.props, blocks } }, toggle],
+    })
+    await create
+    assert.deepEqual(form.renders.at(-1)[0].props.blocks, blocks)
+})
+
+test('create another keeps only preserved block fields and resolves the picker against reset parent values', async () => {
+    const block = {
+        type: 'builder-item',
+        props: { item: 'a' },
+        schema: ['text', 'secret'].map((name) => ({
+            type: 'text-input',
+            props: { name: `body.a.data.${name}` },
+        })),
+    }
+    const body = {
+        type: 'builder',
+        key: 'form.body',
+        props: { name: 'body', itemIdentity: 'type', blocks: [] },
+        schema: [block],
+    }
+    const preserve = { body: ['a'], 'body.a.data.text': 'First' }
+    const draft = { ...preserve, 'body.a.type': 'heading', limit: 2 }
+    const form = harness(
+        { ...draft, limit: 1, 'body.a.data.secret': 'excluded' },
+        [body],
+    )
+    const opening = {
+        state: { body: [], limit: 2 },
+        schema: [{ ...body, schema: [] }],
+    }
+    const create = form.updates.submit(
+        { another: true },
+        { ...opening, retain: [], useFreshDefaults: true },
+    )
+    await tick()
+    form.requests[0].resolve({
+        result: null,
+        submitted: opening,
+        actionSuccess: { preserve },
+    })
+    await tick()
+    assert.deepEqual(form.requests[1].request.state, draft)
+    assert.equal(form.requests[1].request.method, 'afterStateUpdated')
+    assert.deepEqual(form.requests[1].request.updated, [])
+    const blocks = [{ name: 'heading', label: 'Heading' }]
+    form.requests[1].resolve({
+        result: null,
+        schema: [{ ...body, props: { ...body.props, blocks } }],
+    })
+    await create
+    assert.deepEqual(form.renders.at(-1)[0].props.blocks, blocks)
+    assert.deepEqual(form.values(), draft)
+})
+
 test('`resetFormAfterSubmit` preserves typing in a newly added row that resetting a create would remove', async () => {
     const form = harness({ rows: [] }, [])
     const repeat = { state: form.values(), schema: [], retain: [] }

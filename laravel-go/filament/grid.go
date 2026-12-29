@@ -29,6 +29,9 @@ type gridNumberSetting interface {
 	int | WithoutBreakpoint | func(*Context) (int, error) | func(*Context) (*int, error) | Expression[int] | Expression[*int]
 }
 
+// ColumnSetting accepts the same declarations as [Schema.Columns].
+type ColumnSetting interface{ columnSetting }
+
 type columnSetting interface {
 	gridNumberSetting | Columns | NullableColumns | ColumnCallbacks |
 		func(*Context) (Columns, error) | func(*Context) (NullableColumns, error) | Expression[Columns] | Expression[NullableColumns]

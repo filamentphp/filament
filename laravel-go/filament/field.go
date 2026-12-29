@@ -142,9 +142,12 @@ type Field interface {
 	// values the browser follows as Props' do. ctx is inside the item, so
 	// ctx.Get("status") reads its fields. None by default.
 	ItemProps(ctx *Context) (map[string]any, error)
-	// ItemIdentity names an untrusted selector carried with each item without
-	// rendering an input. ModelPersistence must resolve and authorize it.
+	// ItemIdentity names an untrusted selector. "type" selects a schema and
+	// may repeat. Record selectors must be resolved and authorized separately.
 	ItemIdentity() string
+	// ItemDataPath scopes the schema inside each item, leaving its selector,
+	// props and actions at the item root.
+	ItemDataPath() string
 	// DependsOnSiblingItems reports whether adding, cloning or removing a
 	// sibling item requires rendering this field again.
 	DependsOnSiblingItems() bool
@@ -261,7 +264,7 @@ type fieldSettings struct {
 	name                     string
 	key                      string
 	placement                gridPlacement
-	itemLayout               layoutSettings
+	itemLayout               ItemLayout
 	label                    Prop[string]
 	hasLabel                 bool
 	helperText               Prop[string]
@@ -467,6 +470,7 @@ func (f *fieldSettings) fromAttribute(attributeCase HasAttribute, attribute *Att
 }
 
 func init() {
+	fields.DefaultLabel = defaultLabel
 	fields.DefaultLabelFrom = func(field any, name string) {
 		settings := field.(Field).base()
 		if !settings.hasLabel {
@@ -509,6 +513,9 @@ func init() {
 
 // HasLabelExpression reports whether the browser can change the field's label.
 func (f *FieldBase[Self]) HasLabelExpression() bool { return f.label.expr != nil }
+
+// GetLabel resolves the field's label for the current request.
+func (f *FieldBase[Self]) GetLabel(ctx *Context) (string, error) { return f.label.Resolve(ctx) }
 
 // HelperText sets the text shown under the field, as Label takes
 // it. An empty text shows none.
@@ -1030,6 +1037,9 @@ func (f *FieldBase[Self]) CheckDefaultItems(ctx *Context, count int) error {
 // with no items by default.
 func (f *FieldBase[Self]) LocalDefaultItemCount() (int, bool) { return 0, true }
 
+// ItemDataPath places fields directly in the item by default.
+func (f *FieldBase[Self]) ItemDataPath() string { return "" }
+
 // ItemIdentity returns no selector by default, leaving item values data-only.
 func (f *FieldBase[Self]) ItemIdentity() string {
 	if f.relationship != nil {
@@ -1301,6 +1311,12 @@ func (f *formField) toBrowser(ctx context.Context, state *FormState, value any) 
 
 func (f *formField) itemSkeleton(value any) Items {
 	items, _ := browserItems(value).(Items)
+	if path := f.ItemDataPath(); path != "" {
+		segments := strings.Split(path, ".")
+		for index := range items {
+			items[index].Values = setIn(items[index].Values, segments, map[string]any{}).(map[string]any)
+		}
+	}
 	identity := f.ItemIdentity()
 	if source, ok := value.(Items); ok && identity != "" {
 		selectors := source.selectors(identity)
@@ -1361,6 +1377,14 @@ func (f *formField) fillValue(ctx context.Context, state *FormState, value any) 
 				return nil, err
 			}
 			value = keyedItems(value, f.SimpleItem())
+		}
+		if path := f.ItemDataPath(); path != "" {
+			for _, item := range value.(Items) {
+				data, present := getPath(item.Values, path)
+				if _, object := data.(map[string]any); present && !object {
+					return nil, fmt.Errorf("filament: item data at %q must be an object", join(item.Key, path))
+				}
+			}
 		}
 	}
 

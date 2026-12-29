@@ -206,6 +206,11 @@ function ConditionalLayout({ children }: { children: ReactNode }) {
 }
 
 registerComponents({
+    heading: ({ text }: { text: string }) => (
+        <h2>
+            <a href="#heading">{text}</a>
+        </h2>
+    ),
     radio: (props: RadioFieldProps, context) =>
         builtInRenderers.radio(
             {

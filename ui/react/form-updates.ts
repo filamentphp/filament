@@ -128,12 +128,27 @@ function resetSubmission(
     const visible = new Set<string>()
     const loaded = new Map<string, SchemaComponent[]>()
     const rows = new Map<string, Map<string, SchemaComponent>>()
+    const typed = new Set<string>()
+
+    function collectTypes(node: Exclude<SchemaComponent, { hidden: true }>) {
+        if (
+            'itemIdentity' in node.props &&
+            node.props.itemIdentity === 'type' &&
+            typeof node.props.name === 'string'
+        )
+            typed.add(node.props.name)
+        for (const path of node.lazyLoaded?.typedCollections ?? [])
+            typed.add(path)
+    }
 
     function collect(node: SchemaComponent, source: boolean) {
         if (node.hidden) return
+        collectTypes(node)
         if (source && node.key && node.schema) loaded.set(node.key, node.schema)
         const name = 'name' in node.props && node.props.name
         if (source && typeof name === 'string') visible.add(name)
+        if (source)
+            for (const path of node.lazyLoaded?.fields ?? []) visible.add(path)
         for (const child of node.schema ?? []) {
             if (
                 typeof name === 'string' &&
@@ -154,7 +169,7 @@ function resetSubmission(
     current.forEach((node) => collect(node, true))
     submitted.forEach((node) => collect(node, false))
 
-    const values = resetFormValues(state, sent, retain, preserve, visible)
+    const kept = resetFormValues({}, sent, retain, preserve, visible)
     const paths = new Set<string>()
     const collections: string[] = []
     // Keep the opening controls, but use the rows that belong to the retained keys.
@@ -163,12 +178,23 @@ function resetSubmission(
         allowed?: Set<string>,
     ): SchemaComponent {
         if (node.hidden) return node
+        collectTypes(node)
         // Check the loaded fields against the reset values without replacing the placeholder.
         if (
             node.key &&
             (node.lazyLoaded?.target === 'schema' || node.lazyLoaded?.fields)
         ) {
             const fields = new Set(node.lazyLoaded.fields)
+            for (const field of fields) {
+                if (
+                    (!allowed || allowed.has(field)) &&
+                    [...typed].some(
+                        (name) =>
+                            field === name || field.startsWith(`${name}.`),
+                    )
+                )
+                    paths.add(field)
+            }
             // The placeholder's own children, such as an entry's slots, aren't deferred.
             const own = node.schema ?? []
             const eager = (child: SchemaComponent) =>
@@ -192,11 +218,11 @@ function resetSubmission(
         let children = node.schema
         if ('name' in node.props && typeof node.props.name === 'string') {
             const name = node.props.name
-            const order = ownValue(values, name)
+            const order = ownValue(kept, name)
             const available = rows.get(name)
             if (
                 Array.isArray(order) &&
-                order !== ownValue(state, name) &&
+                (typed.size > 0 || order !== ownValue(state, name)) &&
                 (available || children?.some((child) => 'item' in child.props))
             ) {
                 if (!order.every((item) => typeof item === 'string'))
@@ -230,15 +256,40 @@ function resetSubmission(
             : node
     }
     const restored = schema.map((node) => restore(node))
-    return {
-        ...opening,
-        state: withoutRemovedItems(
-            { ...state, ...shownValues(values, paths) },
-            state,
-            collections,
-        ),
-        schema: restored,
+    const defaults = { ...state }
+    // A block type belongs to its retained key, including in unloaded schemas.
+    // Record selectors never carry over to a new record.
+    for (const name of typed) {
+        const order = ownValue(kept, name)
+        if (!paths.has(name) || !Array.isArray(order)) continue
+        if (!collections.includes(name)) collections.push(name)
+        for (const key of order) {
+            if (typeof key !== 'string') continue
+            const prefix = `${name}.${key}.`
+            const type = `${prefix}type`
+            if (!Object.hasOwn(sent, type)) continue
+            if (Object.hasOwn(state, type) && state[type] !== sent[type]) {
+                for (const path of Object.keys(defaults)) {
+                    if (path.startsWith(prefix)) delete defaults[path]
+                }
+            }
+            kept[type] = sent[type]
+            paths.add(type)
+        }
     }
+    const draft = withoutRemovedItems(
+        { ...defaults, ...shownValues(kept, paths) },
+        state,
+        collections,
+    )
+    if (typed.size) {
+        // Only reuse a server-filtered picker when its entire draft matches.
+        if (sameValue(draft, state)) return opening
+        if (sameValue(draft, sent))
+            return { ...opening, state: draft, schema: current }
+        return { ...opening, state: draft, render: true }
+    }
+    return { ...opening, state: draft, schema: restored }
 }
 
 export function isSubmitResponse(response: MethodResponse | null) {
@@ -1231,6 +1282,30 @@ export class FormUpdates {
                           response.actionSuccess?.preserve,
                       )
                     : undefined
+            if (reset && 'render' in reset && reset.render) {
+                // Neither the opening nor the submitted picker describes this mixed draft.
+                // Ask for its schema without reporting user edits or running change hooks.
+                const rendered = await this.options.send(
+                    {
+                        method: 'afterStateUpdated',
+                        arguments: { render: true },
+                        state: reset.state,
+                        updated: [],
+                        old: {},
+                    },
+                    AbortSignal.any([
+                        this.destroyed.signal,
+                        AbortSignal.timeout(updateTimeout),
+                    ]),
+                )
+                this.destroyed.signal.throwIfAborted()
+                if (!rendered.schema) throw new Error('Missing reset schema.')
+                reset.schema = rendered.schema
+                reset.surfaces = rendered.surfaces
+                reset.schemaLayout = rendered.schemaLayout
+                reset.gridPlacement = rendered.gridPlacement
+                reset.state = { ...reset.state, ...rendered.state }
+            }
             const reloaded = reset?.state ?? response.submitted?.state
             const schema =
                 reset?.schema ?? response.submitted?.schema ?? response.schema

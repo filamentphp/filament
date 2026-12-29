@@ -601,12 +601,19 @@ func (t *tree) enclosingForm(parent int) string {
 }
 
 func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inherited resolveMode, slots ...*slot) error {
+	item := parent >= 0 && t.entries[parent].item != ""
+	itemRoot := statePath
+	if item {
+		if path := t.entries[t.entries[parent].parent].field.ItemDataPath(); path != "" {
+			statePath = with(statePath, path)
+		}
+	}
 	if schema.hasLazyLoadingConfiguration() {
 		var owner *componentSettings
 		if parent >= 0 {
 			owner = settingsOf(t.entries[parent].component)
 		}
-		if owner == nil || strings.TrimSpace(owner.ownKey()) == "" || inherited.direct || inherited.entryScope.displayItem {
+		if !item && (owner == nil || strings.TrimSpace(owner.ownKey()) == "") || inherited.direct || inherited.entryScope.displayItem {
 			return errors.New("filament: a lazy child schema requires a keyed owner in an ordinary page or form")
 		}
 		t.entries[parent].lazySchema = schema
@@ -630,13 +637,13 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 		if err != nil {
 			return err
 		}
-		if parent >= 0 && t.entries[parent].item != "" {
+		if item {
 			// The selectors belong to the item schema, not its descendants.
 			bound.itemKey, bound.itemIndex = "", 0
 		}
 		body.ctx = bound
 	}
-	if parent >= 0 && t.entries[parent].item != "" {
+	if item {
 		// Item props and method guards run in the same scope as the item's children.
 		t.entries[parent].entryScope = body.entryScope
 		if bound, ok := body.ctx.(*Context); ok {
@@ -654,6 +661,10 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 			mode = inherited
 		} else {
 			component = components[position-len(slots)]
+		}
+		statePath := statePath
+		if _, button := component.(*slot); item && button {
+			statePath = itemRoot
 		}
 		location := strconv.Itoa(position)
 		if parent >= 0 {
@@ -893,6 +904,14 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 			t.entries[index].dynamic = !fixed
 
 			items := []string{"*"}
+			var alternatives []*Schema
+			if variants, ok := component.(interface{ FixedItemSchemas() []*Schema }); ok && !mode.live && !fixed {
+				alternatives = variants.FixedItemSchemas()
+				items = make([]string, len(alternatives))
+				for position := range alternatives {
+					items[position] = "*" + strconv.Itoa(position)
+				}
+			}
 			if mode.live {
 				// Items a callback set as a list or an object of their values
 				// get keys, so their fields find their values.
@@ -937,7 +956,10 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 				}
 				schema, fixed := itemSchema.Value()
 				if !fixed && !mode.live {
-					continue
+					if len(alternatives) == 0 {
+						continue
+					}
+					schema = alternatives[position]
 				}
 				if mode.live && !hidden && (!fixed || schema != nil && schema.subject.set) {
 					callback := at(itemMode.ctx, where{container: itemState, entryScope: itemMode.entryScope}, nil)

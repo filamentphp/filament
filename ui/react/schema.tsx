@@ -436,6 +436,35 @@ export const builtInRenderers: {
         )) satisfies ComponentRenderer<SchemaComponentProps['repeater-item']>,
         { preserveEmptySlots: true, scopesIds: true },
     ),
+    builder: Object.assign(
+        ((props, { schema, key, slots }) => (
+            <SyncedField>
+                <RepeaterField
+                    {...props}
+                    builder={props}
+                    componentKey={key}
+                    schema={schema}
+                    slots={slots}
+                />
+            </SyncedField>
+        )) satisfies ComponentRenderer<SchemaComponentProps['builder']>,
+        { preserveEmptySlots: true },
+    ),
+    'builder-item': Object.assign(
+        ((props, { children, schema, layout, slots, key }) => (
+            <RepeaterItem
+                {...props}
+                block={props}
+                itemKey={key}
+                schema={schema}
+                slots={slots}
+                rootHeadingLevel={layout?.rootHeadingLevel}
+            >
+                {children}
+            </RepeaterItem>
+        )) satisfies ComponentRenderer<SchemaComponentProps['builder-item']>,
+        { preserveEmptySlots: true, scopesIds: true },
+    ),
     'key-value': Object.assign(
         ((props, { schema, key, slots }) => (
             <SyncedField>

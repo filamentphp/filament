@@ -220,7 +220,19 @@ func (c *Context) parentRepeaterItemState(validate bool) (map[string]any, error)
 		return nil, errors.New("filament: a repeater item's state is only available while an action inside the item runs")
 	}
 
-	return c.itemState(join(c.repeater.path, c.repeater.itemKey), validate)
+	return c.itemState(c.repeater.itemDataPath(), validate)
+}
+
+func (r parentRepeater) itemDataPath() string {
+	if r.field == nil {
+		return ""
+	}
+	path := join(r.path, r.itemKey)
+	if data := r.field.ItemDataPath(); data != "" {
+		return join(path, data)
+	}
+
+	return path
 }
 
 // ParentRepeaterItemIndex returns the zero-based position of that item, or
@@ -306,6 +318,14 @@ func (c *Context) PanelID() string {
 	}
 
 	return ""
+}
+
+// Inside returns a context whose relative paths start inside the named child.
+func (c *Context) Inside(path string) *Context {
+	inside := *c
+	inside.where.container = with(c.where.container, path)
+
+	return &inside
 }
 
 // Get returns the value at the state path path relative to the component's

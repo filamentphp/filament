@@ -74,6 +74,12 @@ interface ButtonScope {
     edit?: () => ItemEdit
     /** A drag handle invokes its action on drop instead of on click. */
     drop?: Ref<(items: string[]) => void>
+    /** A picker supplies arguments before opening or executing the action. */
+    picker?: (
+        trigger: ReactElement<ButtonProps>,
+        choose: (values: Record<string, unknown>) => void,
+        tooltip?: string | null,
+    ) => ReactNode
     modalLabels?: ModalProps
     modalActions?: ModalActions
     footerForm?: string
@@ -825,13 +831,18 @@ export function Action({
         }
     })
 
-    useImperativeHandle(scope.drop, () => (items: string[]) => {
-        if (surface) open(element.current ?? undefined, { items })
+    const invokeWith = (values: Record<string, unknown>) => {
+        if (surface) open(element.current ?? undefined, values)
         else
-            void execute(undefined, undefined, { ...defaults, items }).catch(
-                () => {},
-            )
-    })
+            void execute(undefined, undefined, {
+                ...defaults,
+                ...values,
+            }).catch(() => {})
+    }
+    useImperativeHandle(
+        scope.drop,
+        () => (items: string[]) => invokeWith({ items }),
+    )
 
     useImperativeHandle(
         scope.componentKey === componentKey ? scope.alternateTrigger : null,
@@ -958,6 +969,7 @@ export function Action({
             {...attributes}
             type="button"
             onClick={(event) => {
+                if (scope.picker) return
                 if (scope.drop) {
                     event.stopPropagation()
                     return
@@ -975,13 +987,18 @@ export function Action({
 
     return (
         <>
-            {wrap(
-                scope.toolbar ? (
-                    <ToolbarButton disabled={unavailable} render={trigger} />
-                ) : (
-                    trigger
-                ),
-            )}
+            {scope.picker
+                ? scope.picker(trigger, invokeWith, tooltip)
+                : wrap(
+                      scope.toolbar ? (
+                          <ToolbarButton
+                              disabled={unavailable}
+                              render={trigger}
+                          />
+                      ) : (
+                          trigger
+                      ),
+                  )}
             {status}
         </>
     )

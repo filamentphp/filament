@@ -161,6 +161,10 @@ impl Responsive<usize> {
         }
     }
 
+    pub(crate) fn max_columns(&self) -> Option<usize> {
+        self.0.as_ref()?.values().copied().max()
+    }
+
     pub(crate) fn merge_columns(&mut self, columns: Self) {
         // A standalone grid omits a count of one, but it still overrides `Lg` here.
         self.merge(if columns.is_default() {
@@ -650,6 +654,37 @@ impl Layout {
             &owner.columns
         } else {
             &self.columns
+        }
+    }
+
+    // A block can supply the schema for either an item or an editor. Keep its overrides
+    // on that schema without running callbacks until the receiving form has been filled.
+    pub(crate) fn apply_overrides(&mut self, owner: &Self) {
+        self.columns = self.effective_columns(owner).clone();
+        for (setting, replacement) in [(&mut self.gap, &owner.gap), (&mut self.dense, &owner.dense)]
+        {
+            let Some(replacement) = replacement else {
+                continue;
+            };
+            *setting = Some(match setting.take() {
+                Some(fallback) if replacement.0.value().is_none() => {
+                    let replacement = replacement.clone();
+                    LayoutFlag::from(move |context: Context| {
+                        let replacement = replacement.clone();
+                        let fallback = fallback.clone();
+                        async move {
+                            flag(
+                                Some(&replacement),
+                                Some(&fallback),
+                                &context,
+                                context.state(),
+                            )
+                            .await
+                        }
+                    })
+                }
+                _ => replacement.clone(),
+            });
         }
     }
 

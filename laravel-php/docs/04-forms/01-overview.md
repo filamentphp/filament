@@ -49,6 +49,7 @@ Filament provides these fields:
 - [Select](select)
 - [File upload](file-upload)
 - [Repeater](repeater)
+- [Builder](builder)
 - [Key-value](key-value)
 - [Hidden](hidden)
 
@@ -563,7 +564,7 @@ Section::make('Delivery')
 
 With [persistence](persistence), show the action only when editing an existing record using `->visible(static fn ($subject): bool => $subject !== null)`. With `submitUsing()`, you don't need a record, but you must use `fillUsing()` to reload any new uploads you store.
 
-Filament submits only the selected fields and their owned relationships. Target the whole [repeater](repeater) to save its items.
+Filament submits only the selected fields and their owned relationships. To save items in a [repeater](repeater) or [builder](builder), target the whole field.
 
 In `submitUsing()`, `saveUsing()` and edit action callbacks, update only the keys present in `$data`.
 

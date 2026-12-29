@@ -46,10 +46,12 @@ pub(crate) enum RepeaterAction {
     Expand,
     /// Inserts an item after this one.
     AddBetween,
+    /// Edits an item in a modal.
+    Edit,
 }
 
 impl RepeaterAction {
-    fn name(self) -> &'static str {
+    pub(super) fn name(self) -> &'static str {
         match self {
             Self::Add => "add",
             Self::CollapseAll => "collapseAll",
@@ -62,13 +64,14 @@ impl RepeaterAction {
             Self::Collapse => "collapse",
             Self::Expand => "expand",
             Self::AddBetween => "addBetween",
+            Self::Edit => "edit",
         }
     }
 
     /// The button's default label, except the add button's, which follows the repeater's.
     pub(super) fn label(self) -> &'static str {
         match self {
-            Self::Add => "filament-forms::components.repeater.actions.add.default_label",
+            Self::Add => "filament-forms::components.repeater.actions.add.label",
             Self::CollapseAll => "filament-forms::components.repeater.actions.collapse_all.label",
             Self::ExpandAll => "filament-forms::components.repeater.actions.expand_all.label",
             Self::Reorder => "filament-forms::components.repeater.actions.reorder.label",
@@ -79,6 +82,7 @@ impl RepeaterAction {
             Self::Collapse => "filament-forms::components.repeater.actions.collapse.label",
             Self::Expand => "filament-forms::components.repeater.actions.expand.label",
             Self::AddBetween => "filament-forms::components.repeater.actions.add_between.label",
+            Self::Edit => "filament-forms::components.builder.actions.edit.label",
         }
     }
 
@@ -96,6 +100,7 @@ impl RepeaterAction {
             Self::Collapse => ("collapse_action", "collapsible(false)"),
             Self::Expand => ("expand_action", "collapsible(false)"),
             Self::AddBetween => ("add_between_action", "add_between(false)"),
+            Self::Edit => ("edit_action", "block_previews(false)"),
         }
     }
 
@@ -193,14 +198,14 @@ where
 }
 
 macro_rules! action_builder {
-    ($name:ident, $operation:ident, $button:literal) => {
+    ($name:ident, $operation:ident, $button:literal $(, $owner:ident)?) => {
         #[doc = concat!("Customizes the ", $button, " button with a closure that receives the default action and returns it, or an async closure that also receives the [`Context`] and returns the action or another component. Calling it again replaces an earlier customization, and `true` restores the default button.")]
         #[must_use]
         pub fn $name<Kind>(
             mut self,
             customize: impl Into<$crate::forms::RepeaterActionCustomizer<Kind>>,
         ) -> Self {
-            self.item_actions.customize(
+            self.$($owner.)?item_actions.customize(
                 $crate::forms::item_actions::RepeaterAction::$operation,
                 customize.into(),
             );
@@ -272,6 +277,8 @@ impl ItemActions {
 
 /// Works out a button's label beside the field, for a button that renders inside a slot.
 pub(super) type ButtonLabel = Arc<dyn Fn(Context) -> CallbackFuture<Prop<String>> + Send + Sync>;
+pub(super) type PrepareButton =
+    Arc<dyn Fn(Context, Action) -> CallbackFuture<Action> + Send + Sync>;
 
 /// The buttons and methods that change the items of a field with an item schema.
 pub(super) trait HasItemActions: Field {
@@ -280,6 +287,28 @@ pub(super) trait HasItemActions: Field {
     fn item_permissions(&self) -> ItemPermissions;
 
     fn button_label(&self, operation: RepeaterAction) -> ButtonLabel;
+
+    /// Operations that always use a slot rather than the local button.
+    fn server_buttons(&self) -> &'static [RepeaterAction] {
+        &[]
+    }
+
+    fn prepare_button(
+        &self,
+        _: &Context,
+        _: RepeaterAction,
+        _: Option<String>,
+    ) -> Option<PrepareButton> {
+        None
+    }
+
+    fn item_guard(&self, _: RepeaterAction) -> Option<Prop<bool>> {
+        None
+    }
+
+    fn extra_actions(&self, _: &Context) -> Option<Prop<Vec<Action>>> {
+        None
+    }
 
     /// Whether deleting the last item leaves an empty one.
     fn keeps_item(&self) -> bool {
@@ -296,21 +325,50 @@ pub(super) trait HasItemActions: Field {
         context: &Context,
         item: Option<(&str, usize, usize)>,
     ) -> Vec<Component> {
-        self.item_actions()
+        let mut buttons = self
+            .item_actions()
             .customized
             .iter()
+            .map(|(operation, configure)| (*operation, Some(configure.clone())))
+            .collect::<BTreeMap<_, _>>();
+        for operation in self.server_buttons() {
+            buttons.entry(*operation).or_default();
+        }
+        let mut slots: Vec<_> = buttons
+            .into_iter()
             .filter(|(operation, _)| operation.is_item() == item.is_some())
-            .map(|(operation, configure)| {
-                self.action_slot(context, *operation, configure.clone(), item)
-            })
-            .collect()
+            .map(|(operation, configure)| self.action_slot(context, operation, configure, item))
+            .collect();
+        if item.is_some()
+            && let Some(actions) = self.extra_actions(context)
+            && !actions.value().is_some_and(Vec::is_empty)
+        {
+            slots.push(
+                CustomComponent::new("slot", json!({"slot":"extraItemActions"}))
+                    .key("@extraItemActions")
+                    .with_item_context()
+                    .schema(move |context: Context| {
+                        let actions = actions.clone();
+                        async move {
+                            Ok(actions
+                                .resolve(&context)
+                                .await?
+                                .into_iter()
+                                .map(|action| action.link().into())
+                                .collect::<Vec<Component>>())
+                        }
+                    })
+                    .into(),
+            );
+        }
+        slots
     }
 
     fn action_slot(
         &self,
         context: &Context,
         operation: RepeaterAction,
-        configure: Customize,
+        configure: Option<Customize>,
         item: Option<(&str, usize, usize)>,
     ) -> Component {
         let slot = format!("{}Button", operation.name());
@@ -320,7 +378,16 @@ pub(super) trait HasItemActions: Field {
             RepeaterAction::MoveDown => position + 1 == count,
             _ => false,
         });
-        let method = self.button_method(context, operation, item.map(|(key, _, _)| key.to_owned()));
+        let key = item.map(|(key, _, _)| key.to_owned());
+        let prepare = self
+            .prepare_button(context, operation, key.clone())
+            .unwrap_or_else(|| {
+                let method = self.button_method(context, operation, key);
+                Arc::new(move |_, action| {
+                    let action = action.repeater_action(method.clone(), operation.name());
+                    Box::pin(async move { Ok(action) })
+                })
+            });
         let item_button = item.is_some() && operation != RepeaterAction::AddBetween;
         let label = self.button_label(operation);
         CustomComponent::new("slot", json!({"slot":slot}))
@@ -329,12 +396,10 @@ pub(super) trait HasItemActions: Field {
             .schema(move |context: Context| {
                 let field = scope(&context);
                 let label = Arc::clone(&label);
-                let method = method.clone();
-                let configure = Arc::clone(&configure.0);
+                let prepare = Arc::clone(&prepare);
+                let configure = configure.clone();
                 async move {
-                    let mut action = Action::new("button")
-                        .label(label(field).await?)
-                        .repeater_action(method, operation.name());
+                    let mut action = Action::new("button").label(label(field.clone()).await?);
                     if !operation.runs_in_browser() {
                         action = action.disabled(disabled);
                     }
@@ -353,7 +418,11 @@ pub(super) trait HasItemActions: Field {
                                     .hidden_label(true),
                             );
                     }
-                    Ok(vec![configure(context, action).await?])
+                    let action = prepare(field, action).await?;
+                    Ok(vec![match configure {
+                        Some(configure) => configure.0(context, action).await?,
+                        None => action.into(),
+                    }])
                 }
             })
             .into()
@@ -395,13 +464,23 @@ pub(super) trait HasItemActions: Field {
                     } else {
                         &arguments
                     };
-                    if let Some(identity) = identity
+                    if let Some(identity) = identity.as_deref()
                         && arguments
                             .get("identity")
-                            .is_some_and(|expected| *expected != context.get(&identity))
+                            .is_some_and(|expected| *expected != context.get(identity))
                     {
                         return Err(changed_item(&context));
                     }
+                    // The browser can move a block past hidden siblings in one step.
+                    let operation =
+                        if matches!(operation, RepeaterAction::MoveUp | RepeaterAction::MoveDown)
+                            && identity.as_deref() == Some("type")
+                            && arguments.contains_key("items")
+                        {
+                            RepeaterAction::Reorder
+                        } else {
+                            operation
+                        };
                     match operation {
                         RepeaterAction::AddBetween => {
                             parameters.insert("after".to_owned(), Value::String(item));
@@ -514,9 +593,11 @@ pub(super) trait HasItemActions: Field {
             self.item_permissions(),
         );
         let keeps_item = self.keeps_item();
+        let guard = self.item_guard(RepeaterAction::Delete);
 
         Method::write(move |context: Context, arguments: Item| {
             let path = path(&context);
+            let guard = guard.clone();
             let (name, permissions) = (name.clone(), permissions.clone());
             async move {
                 let mut items = items(&context, &path);
@@ -525,10 +606,8 @@ pub(super) trait HasItemActions: Field {
                     return Ok(Value::Null);
                 };
                 let item = arguments.item;
-                if !permissions
-                    .can_delete_item(&inside(&context, &name, &item, position))
-                    .await?
-                {
+                let inside = inside(&context, &name, &item, position);
+                if !permissions.can_delete_item(&inside).await? || !allowed(guard, &inside).await? {
                     return Ok(Value::Null);
                 }
 
@@ -548,9 +627,11 @@ pub(super) trait HasItemActions: Field {
             (self.path(), self.base().name.clone(), self.limit());
         let (cloneable, max_items) = (self.item_actions().cloneable.clone(), self.max_items());
         let forbidden = self.item_identity().is_some() && cloneable.value() == Some(&false);
+        let guard = self.item_guard(RepeaterAction::Clone);
 
         Method::write(move |context: Context, arguments: Item| {
             let path = path(&context);
+            let guard = guard.clone();
             let (name, max_items_for_processing, cloneable, max_items) = (
                 name.clone(),
                 max_items_for_processing.clone(),
@@ -567,11 +648,11 @@ pub(super) trait HasItemActions: Field {
                 };
                 let item = arguments.item;
 
+                let inside = inside(&context, &name, &item, position);
                 if items.len() >= max_items_for_processing.resolve(&context).await?
                     || at_most(&max_items, &context, items.len()).await?
-                    || !cloneable
-                        .resolve(&inside(&context, &name, &item, position))
-                        .await?
+                    || !cloneable.resolve(&inside).await?
+                    || !allowed(guard, &inside).await?
                 {
                     return Ok(Value::Null);
                 }
@@ -647,8 +728,15 @@ impl ItemPermissions {
     }
 }
 
+async fn allowed(guard: Option<Prop<bool>>, context: &Context) -> laravel::Result<bool> {
+    match guard {
+        Some(guard) => guard.resolve(context).await,
+        None => Ok(true),
+    }
+}
+
 /// Whether `count` items already reach the `max_items()` setting for `context`.
-async fn at_most(
+pub(super) async fn at_most(
     max_items: &Prop<Option<u32>>,
     context: &Context,
     count: usize,
@@ -700,14 +788,19 @@ fn changed_item(context: &Context) -> laravel::Error {
 
 fn copy_item(context: &Context, path: &str, item: &str, mut copy: Value) -> Value {
     let identity = context.items.get(path).and_then(Option::as_deref);
-    if let Some(identity) = identity {
+    if let Some(identity) = identity.filter(|identity| *identity != "type") {
         copy[identity] = Value::Null;
     }
 
     // Descendants precede their parents so each lookup still uses the original item keys.
     let prefix = format!("{path}.{item}.");
     for (child, selector) in context.items.iter().rev() {
-        if identity.is_none() && selector.is_none() {
+        if identity.is_none()
+            && selector.is_none()
+            && !child.match_indices('.').any(|(end, _)| {
+                context.items.get(&child[..end]).and_then(Option::as_deref) == Some("type")
+            })
+        {
             continue;
         }
         let Some(relative) = child.strip_prefix(&prefix) else {
@@ -722,7 +815,7 @@ fn copy_item(context: &Context, path: &str, item: &str, mut copy: Value) -> Valu
         let original: HashSet<_> = rows.keys().cloned().collect();
         let mut copies = Map::with_capacity(rows.len());
         for row in rows.values_mut() {
-            if let Some(selector) = selector {
+            if let Some(selector) = selector.as_deref().filter(|selector| *selector != "type") {
                 row[selector] = Value::Null;
             }
             let key = new_key(|key| original.contains(key) || copies.contains_key(key));
@@ -734,7 +827,7 @@ fn copy_item(context: &Context, path: &str, item: &str, mut copy: Value) -> Valu
 }
 
 /// `items` with `value` under `key` right after the item `after`, or `None` when it's gone.
-fn insert_after(
+pub(super) fn insert_after(
     items: Map<String, Value>,
     after: &str,
     key: &str,
@@ -778,7 +871,7 @@ fn inside(context: &Context, name: &str, item: &str, position: usize) -> Context
 }
 
 /// The items of the repeater at `path`, by key, in order.
-fn items(context: &Context, path: &str) -> Map<String, Value> {
+pub(super) fn items(context: &Context, path: &str) -> Map<String, Value> {
     match context.state().get(path) {
         Value::Object(items) => items,
         _ => Map::new(),

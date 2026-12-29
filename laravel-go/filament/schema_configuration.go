@@ -86,6 +86,9 @@ func (l layoutSettings) resolve(ctx *Context) (schemaLayout, error) {
 	return layout, nil
 }
 
+// SpacingSetting accepts a fixed flag or a callback that may inherit the schema's setting.
+type SpacingSetting interface{ spacingSetting }
+
 type spacingSetting interface {
 	bool | func(*Context) (bool, error) | func(*Context) (*bool, error)
 }
@@ -153,6 +156,7 @@ type Schema struct {
 	inlineLabel        *bool
 	lazyLoaded         Prop[bool]
 	loadingPlaceholder Prop[*HTMLString]
+	editsDraft         bool
 }
 
 // NewSchema returns a one-column schema containing components.
@@ -436,6 +440,9 @@ func textComponents[T string | HTMLString](items []T) []Component {
 func fixedSchema[V fixedSlotContent](value V) *Schema {
 	return schemaSetting(value).value
 }
+
+// NewSchemaProp snapshots a fixed schema or resolves one from a callback.
+func NewSchemaProp[V SchemaContent](value V) Prop[*Schema] { return schemaSetting(value) }
 
 func schemaSetting[V SlotContent | *Action](value V) Prop[*Schema] {
 	switch value := any(value).(type) {

@@ -18,6 +18,8 @@ export type {
     NotificationSettings,
     AffixProps,
     Alignment,
+    BuilderFieldProps,
+    BuilderItemProps,
     CalloutProps,
     CenterProps,
     ChartProps,

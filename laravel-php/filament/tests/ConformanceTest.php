@@ -20,6 +20,8 @@ use Filament\Facades\FilamentHistory;
 use Filament\Facades\FilamentRealtime;
 use Filament\FontFamily;
 use Filament\FontWeight;
+use Filament\Forms\Components\Builder;
+use Filament\Forms\Components\Builder\Block;
 use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\FileUpload;
@@ -1277,6 +1279,26 @@ class ConformanceFixture
             static::repeatableEntriesPage(),
             static::keyValueEntriesPage(),
             static::keyValuePage(),
+            Page::make('builder')->content([
+                static::recordingForm('article', [
+                    Builder::make('body')->blocks([
+                        'Content' => [
+                            Block::make('heading')->icon('heroicon-o-h1')->maxItems(1)->preview('heading')
+                                ->schema([TextInput::make('title')->required()]),
+                            Block::make('paragraph')->schema([TextInput::make('text')->required()]),
+                        ],
+                        Block::make('draft')->hidden(),
+                        Block::make('private')->authorize(false),
+                    ])->collapsible()->cloneable()->searchable()->blockIcons()->blockPickerColumns(['md' => 2])
+                        ->moveDownAction(static fn (Action $action): Action => $action->label('Later'))
+                        ->minItems(1)->maxItems(3)->maxItemsForProcessing(4),
+                ], ['body' => [['type' => 'heading', 'data' => ['title' => 'Welcome']]]]),
+                Form::make('preview')->schema([
+                    Builder::make('body')->blockPreviews(areInteractive: true)->blocks([
+                        Block::make('heading')->preview('heading')->schema([TextInput::make('title')->required()]),
+                    ]),
+                ]),
+            ]),
             Page::make('form-settings')->content([
                 Form::make('draft')->key('shown')->extraAttributes(['class' => 'compact', 'data-step' => 'one'])->schema([TextInput::make('name')]),
                 Form::make('concealed')->hidden()->submitUsing(static fn (): null => null)->schema([TextInput::make('name')]),

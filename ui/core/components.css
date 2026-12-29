@@ -20,6 +20,7 @@
 @import './upload-image.css' layer(filament.components);
 @import './select.css' layer(filament.components);
 @import './repeater.css' layer(filament.components);
+@import './builder.css' layer(filament.components);
 @import './key-value.css' layer(filament.components);
 @import './rule-builder.css' layer(filament.components);
 @import './modal.css' layer(filament.components);

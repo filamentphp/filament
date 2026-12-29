@@ -783,6 +783,7 @@ func conformanceFixture() *filament.Panel {
 		repeatableEntriesConformancePage(),
 		keyValueEntriesConformancePage(),
 		keyValueConformancePage(),
+		builderConformancePage(),
 		approvalConformancePage(),
 		tableHeaderConformancePage(),
 		recordActionsConformancePage(),
@@ -1871,6 +1872,29 @@ func repeaterSimpleConformancePage() *filament.Page {
 			"tags":     []any{"red", "blue"},
 		})),
 	})
+}
+
+func builderConformancePage() *filament.Page {
+	return filament.NewPage("builder").Content(filament.NewSchema(
+		recordingConformanceFormWithFill("article", map[string]any{
+			"body": []map[string]any{{"type": "heading", "data": map[string]any{"title": "Welcome"}}},
+		}, forms.NewBuilder("body").Blocks([]*forms.BuilderBlock{
+			forms.NewBuilderBlockGroup("Content",
+				forms.NewBuilderBlock("heading").Icon("heroicon-o-h1").MaxItems(1).Preview("heading").
+					Schema([]filament.Component{forms.NewTextInput("title").Required(true)}),
+				forms.NewBuilderBlock("paragraph").Schema([]filament.Component{forms.NewTextInput("text").Required(true)}),
+			),
+			forms.NewBuilderBlock("draft").Hidden(true),
+			forms.NewBuilderBlock("private").Authorize(false),
+		}).Collapsible(true).Cloneable(true).Searchable(true).BlockIcons(true).BlockPickerColumns(filament.Columns{"md": 2}).
+			MoveDownAction(func(action *filament.Action) *filament.Action { return action.Label("Later") }).
+			MinItems(1).MaxItems(3).MaxItemsForProcessing(4)),
+		forms.NewForm("preview").Schema(filament.NewSchema(
+			forms.NewBuilder("body").BlockPreviews(true).BlockPreviewsAreInteractive(true).Blocks([]*forms.BuilderBlock{
+				forms.NewBuilderBlock("heading").Preview("heading").Schema([]filament.Component{forms.NewTextInput("title").Required(true)}),
+			}),
+		)),
+	))
 }
 
 func keyValueConformancePage() *filament.Page {

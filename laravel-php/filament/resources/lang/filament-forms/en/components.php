@@ -1,6 +1,88 @@
 <?php
 
 return [
+    'builder' => [
+        'between_items' => 'blocks :first and :second of :label',
+        'item_actions' => 'Actions for :position',
+        'item_position' => 'block :position of :label',
+        'messages' => [
+            'busy' => 'Wait for the current change to finish.',
+            'unavailable' => 'This change could not be applied. It may no longer be available.',
+        ],
+        'reordering' => [
+            'drag' => 'Drag to reorder',
+            'instructions' => 'Press Space to pick up, use the arrow keys to move, then Space to drop or Escape to cancel.',
+            'item' => 'Block',
+            'position' => ':label, position :position of :count',
+            'moved' => ':label moved to position :position of :count',
+        ],
+        'actions' => [
+            'clone' => [
+                'label' => 'Clone',
+            ],
+            'add' => [
+                'label' => 'Add to :label',
+                'modal' => [
+                    'heading' => 'Add to :label',
+                    'actions' => [
+                        'add' => [
+                            'label' => 'Add',
+                        ],
+                    ],
+                ],
+            ],
+            'add_between' => [
+                'label' => 'Insert between',
+                'modal' => [
+                    'heading' => 'Add to :label',
+                    'actions' => [
+                        'add' => [
+                            'label' => 'Add',
+                        ],
+                    ],
+                ],
+            ],
+            'delete' => [
+                'label' => 'Delete',
+            ],
+            'edit' => [
+                'label' => 'Edit',
+                'modal' => [
+                    'heading' => 'Edit block',
+                    'actions' => [
+                        'save' => [
+                            'label' => 'Save changes',
+                        ],
+                    ],
+                ],
+            ],
+            'reorder' => [
+                'label' => 'Move',
+            ],
+            'move_down' => [
+                'label' => 'Move down',
+            ],
+            'move_up' => [
+                'label' => 'Move up',
+            ],
+            'collapse' => [
+                'label' => 'Collapse',
+            ],
+            'expand' => [
+                'label' => 'Expand',
+            ],
+            'collapse_all' => [
+                'label' => 'Collapse all',
+            ],
+            'expand_all' => [
+                'label' => 'Expand all',
+            ],
+        ],
+        'block_picker' => [
+            'no_search_results_message' => 'No blocks match your search.',
+            'search_prompt' => 'Search blocks',
+        ],
+    ],
     'file_upload' => [
         'actions' => [
             'cancel' => [

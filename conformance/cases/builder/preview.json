@@ -1,0 +1,75 @@
+{
+    "description": "A preview opens an action form. Validation stays local to the draft and saving only changes the selected block's fields.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/builder",
+                "json": {
+                    "component": "preview.body.b.@editButton.button",
+                    "method": "applySurface",
+                    "state": {
+                        "body": ["a", "b"],
+                        "body.a.type": "heading",
+                        "body.a.data.title": "First",
+                        "body.b.type": "heading",
+                        "body.b.data.title": "Second"
+                    },
+                    "arguments": {
+                        "surface": "modal",
+                        "key": "modal",
+                        "mount": { "identity": "heading" },
+                        "request": {
+                            "component": "form",
+                            "method": "submit",
+                            "state": { "title": "" },
+                            "arguments": {}
+                        }
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "result": { "$etc": true, "errors": { "title": "$any" } }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/builder",
+                "json": {
+                    "component": "preview.body.b.@editButton.button",
+                    "method": "applySurface",
+                    "state": {
+                        "body": ["a", "b"],
+                        "body.a.type": "heading",
+                        "body.a.data.title": "First",
+                        "body.b.type": "heading",
+                        "body.b.data.title": "Second"
+                    },
+                    "arguments": {
+                        "surface": "modal",
+                        "key": "modal",
+                        "mount": { "identity": "heading" },
+                        "request": {
+                            "component": "form",
+                            "method": "submit",
+                            "state": { "title": "Revised" },
+                            "arguments": {}
+                        }
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "state": { "body.b.data.title": "Revised" }
+                }
+            }
+        }
+    ]
+}

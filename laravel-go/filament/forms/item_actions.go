@@ -91,6 +91,20 @@ func customizeItemAction[V actionCustomizer](collection itemCollection, problems
 			return configure(ctx.(*filament.Context), action.(*filament.Action))
 		}
 	}
+	if owner, ok := collection.(interface {
+		itemActionDefaults(string) func(*filament.Context, *filament.Action) error
+	}); ok {
+		if defaults := owner.itemActionDefaults(operation); defaults != nil {
+			custom := customize
+			customize = func(ctx context.Context, action any) (any, error) {
+				if err := defaults(ctx.(*filament.Context), action.(*filament.Action)); err != nil || custom == nil {
+					return nil, err
+				}
+
+				return custom(ctx, action)
+			}
+		}
+	}
 	fields.CollectionActionUsing(collection, operation, label, func() any { return filament.NewAction("button") }, customize)
 }
 

@@ -514,6 +514,8 @@ export interface SchemaComponentProps {
     'collection-item': CollectionItemProps
     repeater: RepeaterFieldProps
     'repeater-item': RepeaterItemProps
+    builder: BuilderFieldProps
+    'builder-item': BuilderItemProps
     'key-value': KeyValueFieldProps
     'key-value-input': KeyValueInputFieldProps
 }
@@ -545,6 +547,8 @@ export interface LazyLoading {
     relativeKey?: string
     placeholder?: string
     fields?: string[]
+    /** Deferred collections whose type selectors belong to the draft. */
+    typedCollections?: string[]
 }
 
 /**
@@ -709,6 +713,7 @@ export interface LazySchemaComponent extends CustomSchemaComponent {
          * components, which the form submits and validates before they load.
          */
         fields?: string[]
+        typedCollections?: string[]
         /**
          * The server's identifier of the explicit group the component loads
          * with. The mounted members of a group in the same schema load in one
@@ -1815,7 +1820,7 @@ export interface HintProps {
 
 export interface FieldProps extends HintProps {
     name: string
-    /** An untrusted selector at `<name>.<item>.{itemIdentity}` for each rendered item. */
+    /** Untrusted selector at `<name>.<item>.{itemIdentity}`. `type` is reserved for repeatable block types. */
     itemIdentity?: string
     label: string
     helperText: string | null
@@ -2234,6 +2239,25 @@ export interface RepeaterFieldProps extends FieldProps {
     table?: TableColumn[]
 }
 
+/** A collection of typed blocks. The picker supplies `block` to the add action. */
+export interface BuilderFieldProps extends RepeaterFieldProps {
+    /** Only the blocks the user can currently add, in picker order. */
+    blocks: {
+        name: string
+        label: string
+        icon: string | null
+        group: string | null
+    }[]
+    blockLabels: boolean
+    blockPreviews: boolean
+    interactiveBlockPreviews: boolean
+    searchable: boolean
+    searchPrompt: string
+    noSearchResultsMessage: string
+    blockPickerColumns: Record<string, number>
+    blockPickerWidth: string | null
+}
+
 /**
  * The `props` of a `key-value` component, which edits named values in a table.
  * As with a repeater, its value is its row keys in order, its `schema` holds a
@@ -2281,6 +2305,15 @@ export interface RepeaterItemProps extends CollectionItemProps {
     cloneable?: boolean
     /** The item's label from `itemLabel()`, or null when it has none. */
     label?: string | null
+}
+
+/** A keyed block with a `type` selector and fields under `<name>.<item>.data`. */
+export interface BuilderItemProps extends RepeaterItemProps {
+    icon: string | null
+    /** A registered component name, or null to render the fields inline. */
+    preview: string | null
+    /** An invisible block retains its data and its key in the collection. */
+    visible: boolean
 }
 
 /** Settings and viewer state for a discussion, including one with no messages. */

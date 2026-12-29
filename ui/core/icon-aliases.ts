@@ -7,7 +7,13 @@ export const iconAliases = {
     'breadcrumbs.separator': 'heroicon-c-chevron-right',
     'breadcrumbs.separator.rtl': 'heroicon-c-chevron-left',
     'forms::components.builder.actions.clone': 'heroicon-m-square-2-stack',
+    'forms::components.builder.actions.collapse': 'heroicon-m-chevron-up',
     'forms::components.builder.actions.delete': 'heroicon-m-trash',
+    'forms::components.builder.actions.edit': 'heroicon-m-pencil-square',
+    'forms::components.builder.actions.expand': 'heroicon-m-chevron-down',
+    'forms::components.builder.actions.move-down': 'heroicon-m-arrow-down',
+    'forms::components.builder.actions.move-up': 'heroicon-m-arrow-up',
+    'forms::components.builder.actions.reorder': 'heroicon-m-arrows-up-down',
     'forms::components.file-upload.actions.download':
         'heroicon-o-arrow-down-tray',
     'forms::components.file-upload.actions.edit': 'heroicon-o-pencil-square',

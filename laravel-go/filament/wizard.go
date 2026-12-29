@@ -56,7 +56,7 @@ func (w *Wizard) Schema[V wizardSteps](steps V) *Wizard { return w.Steps(steps) 
 
 // Label names the list of steps.
 func (w *Wizard) Label[V TextContent](label V) *Wizard {
-	w.label = wizardLabel(label)
+	w.label = PlainTextProp(label)
 	w.keyLabel, _ = any(label).(string)
 
 	return w
@@ -202,7 +202,8 @@ func stepSchema(steps []*Step) *Schema {
 	return NewSchema(components...)
 }
 
-func wizardLabel[V TextContent](label V) Prop[string] {
+// PlainTextProp resolves HTML content as plain text for controls without markup.
+func PlainTextProp[V TextContent](label V) Prop[string] {
 	switch value := any(label).(type) {
 	case HTMLString:
 		return fixed(value.Plain())

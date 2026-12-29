@@ -9,12 +9,13 @@ import (
 const maxLoadedSchemas = 500
 
 type lazyLoading struct {
-	Target      string           `json:"target"`
-	RelativeKey string           `json:"relativeKey,omitempty"`
-	Placeholder *string          `json:"placeholder,omitempty"`
-	Fields      []string         `json:"fields,omitempty"`
-	Entry       *lazyLoadedEntry `json:"entry,omitempty"`
-	Group       string           `json:"group,omitempty"`
+	Target           string           `json:"target"`
+	RelativeKey      string           `json:"relativeKey,omitempty"`
+	Placeholder      *string          `json:"placeholder,omitempty"`
+	Fields           []string         `json:"fields,omitempty"`
+	TypedCollections []string         `json:"typedCollections,omitempty"`
+	Entry            *lazyLoadedEntry `json:"entry,omitempty"`
+	Group            string           `json:"group,omitempty"`
 	// key replaces the component's key on its placeholder.
 	key string
 	// body is whether a deferred entry's own child schema is deferred too.
@@ -75,6 +76,19 @@ func (t *tree) revealLazyAncestors(index int, only map[string]bool) {
 	}
 }
 
+func (t *tree) schemaContext(ctx *Context, index int) *Context {
+	entry := &t.entries[index]
+	if entry.item == "" {
+		return ctx
+	}
+	ctx = ctx.Inside(entry.item)
+	if path := t.entries[entry.parent].field.ItemDataPath(); path != "" {
+		ctx = ctx.Inside(path)
+	}
+
+	return ctx
+}
+
 func (e *entry) lazyTarget(ctx *Context) (string, error) {
 	if settings := settingsOf(e.component); settings.hasLazyLoadingConfiguration() {
 		if lazy, err := settings.lazyLoaded.Resolve(ctx); err != nil || lazy {
@@ -92,6 +106,7 @@ func (e *entry) lazyTarget(ctx *Context) (string, error) {
 
 func (t *tree) lazyLoading(ctx *Context, index int) (*lazyLoading, error) {
 	entry := &t.entries[index]
+	ctx = t.schemaContext(ctx, index)
 	loading := &lazyLoading{Target: "component"}
 	settings := settingsOf(entry.component)
 	meta, err := lazyStateContext(ctx, entry)
@@ -126,9 +141,11 @@ func (t *tree) lazyLoading(ctx *Context, index int) (*lazyLoading, error) {
 	} else if loading.Target == "component" && strings.Contains(settings.key, ".") {
 		loading.RelativeKey = settings.key
 	}
-	placeholder := settings.lazyLoadingPlaceholder
+	var placeholder Prop[*HTMLString]
 	if loading.Target == "schema" {
 		placeholder = entry.lazySchema.loadingPlaceholder
+	} else {
+		placeholder = settings.lazyLoadingPlaceholder
 	}
 	if loading.Target == "schema" || loading.body {
 		// Keep draft values and let validation errors reveal deferred fields.
@@ -142,6 +159,9 @@ func (t *tree) lazyLoading(ctx *Context, index int) (*lazyLoading, error) {
 			}
 			if !hidden {
 				loading.Fields = append(loading.Fields, t.entries[field].path)
+				if t.entries[field].field.ItemIdentity() == "type" {
+					loading.TypedCollections = append(loading.TypedCollections, t.entries[field].path)
+				}
 			}
 		}
 	}
@@ -192,7 +212,7 @@ func (t *tree) load(ctx context.Context, key string, arguments map[string]any, s
 	if deferred, err := tree.stateDeferred(meta, index); err != nil || deferred && settingsOf(tree.entries[index].component).lazyState.group != nil {
 		return response, err != nil, err
 	} else if !deferred {
-		if target, err := tree.entries[index].lazyTarget(here); err != nil || target == "" {
+		if target, err := tree.entries[index].lazyTarget(tree.schemaContext(here, index)); err != nil || target == "" {
 			return response, err != nil, err
 		}
 	}

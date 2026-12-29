@@ -33,6 +33,11 @@ class Item extends Component
         return $this->field->getItemIdentity();
     }
 
+    public function getItemDataPath(): string
+    {
+        return $this->field->getItemDataPath();
+    }
+
     public function getSlots(): array
     {
         return $this->field->getItemSlots((string) $this->getKey(), $this->index);

@@ -641,6 +641,7 @@ class Form extends Component
         $defaultCollections = [];
         $itemSources = new FormState;
         $display = $convert ? $context->getSubjectScope()?->display : null;
+        $editsDraft = $convert && $this->getSchema()->editsDraft;
 
         for ($pass = 0; $pass < 32; $pass++) {
             $tree = $this->tree($context, $state, $key, isBrowserInput: $isBrowserInput);
@@ -777,7 +778,9 @@ class Form extends Component
 
                     $value = $cachedDefault ? $defaults[$entry->path] : ($defaults[$entry->path] = $field->getDefault($here));
                 } elseif ($filling) {
-                    $value = $field->fillValue($here, $value);
+                    if (! $editsDraft) {
+                        $value = $field->fillValue($here, $value);
+                    }
                 } elseif ($field->getItemSchema() === null && $convertProtected !== null) {
                     $value = $convertProtected($entry->path, $field, $here, $value);
                 } elseif ($field->getItemSchema() !== null) {
@@ -787,6 +790,10 @@ class Form extends Component
                         foreach (array_keys($value) as $itemKey) {
                             $value[$itemKey][$identity] = $source("{$entry->path}.{$itemKey}.{$identity}")[1];
                         }
+                    }
+
+                    if (($dataPath = $field->getItemDataPath()) !== '') {
+                        $value = Items::skeleton($value, $identity, $dataPath);
                     }
                 }
 
@@ -802,7 +809,7 @@ class Form extends Component
                     if (! $has) {
                         $defaultCollections[$entry->path] = $entry->path;
                     }
-                    $items = Items::keyed($value) + $writtenItems;
+                    $items = Items::keyed($value, $field->getItemDataPath()) + $writtenItems;
 
                     if ($isBrowserInput && $source instanceof Closure && $field->getRelationship() !== null && ($identity = $field->getItemIdentity()) !== null) {
                         foreach ($items as $itemKey => $item) {
@@ -815,7 +822,7 @@ class Form extends Component
                     }
 
                     $itemSources->set($entry->path, $items);
-                    $value = Items::skeleton($items, $field->getItemIdentity());
+                    $value = Items::skeleton($items, $field->getItemIdentity(), $field->getItemDataPath());
                 }
 
                 if ($entry->isCollectionField() && is_array($value)) {
@@ -891,7 +898,7 @@ class Form extends Component
             $state = new FormState;
 
             // Read a field only when the schema declares it. A sibling's default may reveal a field a hook already set.
-            $source = function (string $path, ?Field $field = null, bool $onlyWrites = false) use ($input, $locked, $restored, $projected, $loadedRoots, &$revealed, $state): array {
+            $source = function (string $path, ?Field $field = null, bool $onlyWrites = false) use ($context, $input, $locked, $restored, $projected, $loadedRoots, &$revealed, $state): array {
                 $isLocked = isset($locked[$path]) || $this->hasAncestorPath($locked, $path);
                 $values = $isLocked ? $restored : $input;
                 $inRevealedList = $revealed !== [] && $this->hasAncestorPath($revealed, $path);
@@ -935,6 +942,27 @@ class Form extends Component
                 }
 
                 if (is_array($values)) {
+                    if ($field?->getItemIdentity() === 'type' && array_key_exists($path, $values)) {
+                        // Only the key list, selectors and individual schema fields cross the wire, never whole items or their data.
+                        $keys = $values[$path];
+                        $items = Items::browser($keys);
+
+                        if (($context->wireRequest->state->{$path} ?? null) instanceof stdClass || ! is_array($keys) || count($items) !== count($keys)) {
+                            throw ValidationException::withMessages([$path => Localization::get('validation.list', ['attribute' => $path])]);
+                        }
+
+                        $dataPath = $field->getItemDataPath();
+
+                        foreach (array_keys($items) as $key) {
+                            $item = "{$path}.{$key}";
+                            $type = $values[$item . '.type'] ?? null;
+
+                            if (! is_string($type) || blank($type) || array_key_exists($item, $values) || ($dataPath !== '' && array_key_exists($item . '.' . $dataPath, $values))) {
+                                throw ValidationException::withMessages([$item => Localization::get('validation.in', ['attribute' => $item])]);
+                            }
+                        }
+                    }
+
                     return [array_key_exists($path, $values), $values[$path] ?? null];
                 }
 
@@ -1035,7 +1063,7 @@ class Form extends Component
                         continue;
                     }
 
-                    $defaultState->set($path, $field->getItemSchema() === null ? $value : Items::skeleton(Items::keyed($value), $field->getItemIdentity()));
+                    $defaultState->set($path, $field->getItemSchema() === null ? $value : Items::skeleton(Items::keyed($value), $field->getItemIdentity(), $field->getItemDataPath()));
                 }
 
                 // Compute them again on every pass, as an earlier pass may have read values that were protected only later.
@@ -1106,6 +1134,15 @@ class Form extends Component
 
             if ($selector === null) {
                 return [false, null];
+            }
+
+            // A type selects the schema, not a record. Only the same key and type can retain a protected value.
+            if ($identity === 'type') {
+                if ($initial->get($prefix . '.' . $loaded[$index] . '.' . $identity) !== $selector) {
+                    return [false, null];
+                }
+
+                continue;
             }
 
             $items = Items::keyed($initial->get($prefix));
@@ -1725,7 +1762,8 @@ class Form extends Component
             $response['surfaces'] = (object) $surfaces;
         }
 
-        $forceFullRender = $subjectsChanged || $result instanceof Submission || $collectionHooked || ($method !== null && $tree->hasDisplayItems())
+        $forceFullRender = ($isForm && $request['method'] === 'afterStateUpdated' && ($request['arguments']['render'] ?? false) === true)
+            || $subjectsChanged || $result instanceof Submission || $collectionHooked || ($method !== null && $tree->hasDisplayItems())
             || ($collectionUpdated && ($tree->hasDisplayItems() || $afterTree->hasDisplayItems()));
 
         return [...$response, ...$this->renderAfter($context, $browserState, $key, $updated, $method !== null ? $request['component'] : null, $forceFullRender, $request['loadedSchemas'] ?? [])];
@@ -2318,6 +2356,12 @@ class Form extends Component
             abort_if($savedPaths === [], 422);
         }
 
+        if ($afterSubmit !== null && $this->getSchema()->editsDraft) {
+            // Keep nested item keys and pending uploads until the owning form submits.
+            $values = $state;
+            $submitted = [];
+        }
+
         $collections = [];
         $submittedLocations = [];
         $isSubmitting = $validateOnly === null && ($this->submitUsing !== null || $this->submitActionUsing !== null || $this->persistence !== null);
@@ -2347,7 +2391,7 @@ class Form extends Component
 
             if ($field->getItemSchema() !== null) {
                 if (! isset($collections[$entry->path])) {
-                    $values->set($entry->path, Items::skeleton(Items::keyed($value), $itemIdentities[$entry->path]));
+                    $values->set($entry->path, Items::skeleton(Items::keyed($value), $itemIdentities[$entry->path], $field->getItemDataPath()));
                 }
                 $collections[$entry->path][] = $entry;
             } else {
@@ -2594,7 +2638,7 @@ class Form extends Component
      */
     protected function renderAfter(Context $context, FormState $state, string $key, array $updated, ?string $methodKey, bool $forceFullRender = false, array $loadedSchemas = []): array
     {
-        if ($updated === [] && $methodKey === null) {
+        if (! $forceFullRender && $updated === [] && $methodKey === null) {
             return [];
         }
 

@@ -12,7 +12,7 @@ use super::file_upload::Storage;
 use super::rule_shortcut::SiblingValues;
 use super::{
     AfterStateUpdated, BoxFuture, CallbackFuture, ContentSlot, FieldName, FormState, Limit,
-    RuleShortcut, item_keys, skeleton,
+    RuleShortcut, item_keys, set_path, skeleton,
 };
 use crate::props::{Prop, Props, attributes, default_label, non_empty};
 use crate::schemas::Modal;
@@ -332,6 +332,17 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
         None
     }
 
+    /// Fixed alternatives of a dynamic item schema to check at startup without running callbacks.
+    fn fixed_item_schemas(&self) -> Vec<&Schema> {
+        Vec::new()
+    }
+
+    /// Where each item's schema holds its values. Its selector, props and slots stay at the
+    /// item root. An empty path puts the fields at that root too.
+    fn item_data_path(&self) -> &str {
+        ""
+    }
+
     /// The frontend type of each item wrapper, which receives its `item` key and
     /// [`Field::item_props`].
     fn item_kind(&self) -> &'static str {
@@ -412,7 +423,8 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
     }
 
     /// An untrusted identity selector carried with each item, separate from its browser key.
-    /// The form preserves it without rendering an input. `ModelPersistence` must resolve and authorize it.
+    /// `type` selects a schema and may repeat. Other selectors identify records and must
+    /// be resolved and authorized by the persistence mapping.
     fn item_identity(&self) -> Option<&str> {
         self.base().has_relationship().then_some("_record")
     }
@@ -1447,6 +1459,17 @@ impl dyn Field {
 
     pub(crate) fn item_skeleton(&self, value: &Value) -> Value {
         let mut items = skeleton(item_keys(value).filter(|key| valid_item_key(key)));
+        if !self.item_data_path().is_empty()
+            && let Value::Object(items) = &mut items
+        {
+            for item in items.values_mut() {
+                set_path(
+                    item.as_object_mut().expect("item"),
+                    self.item_data_path(),
+                    json!({}),
+                );
+            }
+        }
         if let (Some(identity), Value::Object(items), Value::Object(source)) =
             (self.item_identity(), &mut items, value)
         {

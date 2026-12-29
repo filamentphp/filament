@@ -46,10 +46,11 @@ use filament::actions::{Action, ActionGroup};
 use filament::auth::AppAuthentication;
 use filament::collaboration::Discussion;
 use filament::expression::{all, any, case, state, switch, value, when};
+use filament::forms::builder::Block;
 use filament::forms::{
-    BoxFuture, Checkbox, Field, FieldBase, FileUpload, FileUploadPanelLayout, Form, Hidden,
-    InputType, KeyValue, Radio, Repeater, ResolvedField, Select, SelectOption, SelectOptionPage,
-    SelectOptions, TextInput, Textarea, Toggle,
+    BoxFuture, Builder, Checkbox, Field, FieldBase, FileUpload, FileUploadPanelLayout, Form,
+    Hidden, InputType, KeyValue, Radio, Repeater, ResolvedField, Select, SelectOption,
+    SelectOptionPage, SelectOptions, TextInput, Textarea, Toggle,
 };
 use filament::infolists::{RepeatableEntry, TextEntry};
 use filament::navigation::{NavigationGroup, NavigationItem};
@@ -271,6 +272,7 @@ fn fixture() -> Panel {
         entries::key_value(),
         entries::lazy(),
         key_value(),
+        builder(),
         form_settings(),
         subjects::page(),
         checkout(),
@@ -3719,6 +3721,49 @@ fn field_bases() -> Page {
                 .into(),
         ],
     )])
+}
+
+fn builder() -> Page {
+    let heading = Block::new("heading")
+        .preview("heading")
+        .schema([TextInput::new("title").required(true)]);
+    Page::new("builder").content([
+        recording(
+            "article",
+            vec![
+                Builder::new("body")
+                    .blocks([
+                        Block::group(
+                            "Content",
+                            [
+                                heading.clone().icon("heroicon-o-h1").max_items(1),
+                                Block::new("paragraph")
+                                    .schema([TextInput::new("text").required(true)]),
+                            ],
+                        ),
+                        Block::new("draft").hidden(true),
+                        Block::new("private").authorize(false),
+                    ])
+                    .collapsible(true)
+                    .cloneable(true)
+                    .move_down_action(|action: Action| action.label("Later"))
+                    .searchable(true)
+                    .block_icons(true)
+                    .block_picker_columns([(Breakpoint::Md, 2)])
+                    .min_items(1)
+                    .max_items(3)
+                    .max_items_for_processing(4)
+                    .into(),
+            ],
+        )
+        .fill_using(|_| async {
+            Ok(json!({"body":[{"type":"heading","data":{"title":"Welcome"}}]}))
+        }),
+        Form::new("preview").schema([Builder::new("body")
+            .block_previews(true)
+            .block_previews_are_interactive(true)
+            .blocks([heading])]),
+    ])
 }
 
 fn key_value() -> Page {

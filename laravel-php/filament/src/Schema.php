@@ -38,6 +38,9 @@ class Schema
     /** @internal */
     public bool $protectsEditorsByDefault = false;
 
+    /** @internal The owner fills and submits these fields. An editor only validates and returns their draft. */
+    public bool $editsDraft = false;
+
     /** @var list<Component> */
     protected array $components = [];
 
@@ -306,6 +309,11 @@ class Schema
     public function getLayoutProps(?Context $context = null, ?Component $component = null): array
     {
         $layout = [];
+
+        if ($this->editsDraft && $context !== null) {
+            $context = clone $context;
+            $context->layoutParameters['state'] = $context->state->all();
+        }
 
         if ($this->alignment !== null) {
             $layout['alignment'] = $this->alignment->value;
