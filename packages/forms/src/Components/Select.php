@@ -985,6 +985,14 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
                 if (! str_contains($relationshipTitleAttribute, ' as ')) {
                     $relationshipTitleAttribute .= " as {$relationshipTitleAttribute}";
                 }
+
+                $relationshipTitleAttribute = $relationshipQuery->qualifyColumn($relationshipTitleAttribute);
+
+                // `pluck()` only selects the aliased column if no columns are selected yet, but `RelationshipJoiner`
+                // or a `modifyQueryUsing()` function may have selected some already.
+                if (filled($relationshipQuery->getQuery()->columns)) {
+                    $relationshipQuery->addSelect($relationshipTitleAttribute);
+                }
             } else {
                 $relationshipTitleAttribute = $relationshipQuery->qualifyColumn($relationshipTitleAttribute);
             }
@@ -1087,6 +1095,14 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
             if (! str_contains($relationshipTitleAttribute, ' as ')) {
                 $relationshipTitleAttribute .= " as {$relationshipTitleAttribute}";
             }
+
+            $relationshipTitleAttribute = $relationshipQuery->qualifyColumn($relationshipTitleAttribute);
+
+            // `pluck()` only selects the aliased column if no columns are selected yet, but `RelationshipJoiner`
+            // or a `modifyQueryUsing()` function may have selected some already.
+            if (filled($relationshipQuery->getQuery()->columns)) {
+                $relationshipQuery->addSelect($relationshipTitleAttribute);
+            }
         } else {
             $relationshipTitleAttribute = $relationshipQuery->qualifyColumn($relationshipTitleAttribute);
         }
@@ -1180,6 +1196,14 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
         if (str_contains($relationshipTitleAttribute, '->')) {
             if (! str_contains($relationshipTitleAttribute, ' as ')) {
                 $relationshipTitleAttribute .= " as {$relationshipTitleAttribute}";
+            }
+
+            $relationshipTitleAttribute = $relationshipQuery->qualifyColumn($relationshipTitleAttribute);
+
+            // `pluck()` only selects the aliased column if no columns are selected yet, but `RelationshipJoiner`
+            // or a `modifyQueryUsing()` function may have selected some already.
+            if (filled($relationshipQuery->getQuery()->columns)) {
+                $relationshipQuery->addSelect($relationshipTitleAttribute);
             }
         } else {
             $relationshipTitleAttribute = $relationshipQuery->qualifyColumn($relationshipTitleAttribute);

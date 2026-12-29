@@ -1581,6 +1581,32 @@ describe('relationship options and search', function (): void {
         '`HasOneThrough`' => 'teamThroughAuthor',
     ])->with(['title attribute' => false, '`getOptionLabelFromRecordUsing()`' => true]);
 
+    it('uses a JSON-path title attribute of a relationship that joins another table', function (string $relationship): void {
+        $team = Team::factory()->create();
+        $author = User::factory()->create(['team_id' => $team->id, 'json' => ['title' => 'Author']]);
+        $alphaPost = Post::factory()->create(['author_id' => $author->id, 'json' => ['title' => 'Alpha']]);
+        $alphaUser = User::factory()->create(['json' => ['title' => 'Alpha']]);
+        $betaPost = Post::factory()->create(['author_id' => $author->id, 'json' => ['title' => 'Beta']]);
+        $betaUser = User::factory()->create(['json' => ['title' => 'Beta']]);
+        $team->users()->attach([$alphaUser->id, $betaUser->id]);
+
+        [$alphaRecord, $betaRecord] = ($relationship === 'posts') ? [$alphaPost, $betaPost] : [$alphaUser, $betaUser];
+
+        Schema::make(Livewire::make())
+            ->model($team)
+            ->statePath('data')
+            ->components([
+                $select = Select::make($relationship)
+                    ->relationship($relationship, 'json->title')
+                    ->multiple()
+                    ->preload(),
+            ])
+            ->fill([]);
+
+        expect($select->getSearchResults('alp'))->toBe([$alphaRecord->id => 'Alpha'])
+            ->and($select->getOptionLabels())->toBe([$alphaRecord->id => 'Alpha', $betaRecord->id => 'Beta']);
+    })->with(['`HasManyThrough`' => 'posts', '`BelongsToMany`' => 'users']);
+
     it('can search a `BelongsToMany` relationship when the pivot table has a column with the same name', function (): void {
         User::resolveRelationUsing('companiesByTeam', static fn (User $user): BelongsToMany => $user->belongsToMany(Company::class, 'teams', 'id', 'company_id', 'team_id'));
 
