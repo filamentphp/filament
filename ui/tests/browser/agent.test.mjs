@@ -1006,7 +1006,7 @@ test('the collaboration center opens a conversation without prompting again and 
             },
         }
     })
-    const filters = page.getByRole('button', { name: 'Filters', exact: true })
+    const filters = page.getByRole('button', { name: 'Filters 2', exact: true })
     await filters.click()
     await page.getByLabel('Area').fill('East')
     await page.keyboard.press('Escape')
@@ -1104,4 +1104,77 @@ test('the collaboration center opens a conversation without prompting again and 
     await expect(page.getByRole('textbox', { name: 'Owner' })).toHaveValue(
         'Maya',
     )
+})
+
+test('a poll during a suggested filter preserves the suggestion on the next live edit', async (context) => {
+    const schema = structuredClone(workspace)
+    const list = schema.at(-1)
+    list.props.deferredFilters = false
+    list.props.filtersLayout = 'above_content'
+    const section = {
+        type: 'section',
+        key: 'overview',
+        props: { heading: 'Overview' },
+        schema: [list],
+    }
+    schema.splice(-1, 1, { ...section, pollingInterval: 150 })
+    const thread = {
+        id: 'lighting',
+        title: source.title,
+        origin: source.key,
+        revision: 1,
+        attached: [{ ...tasks, title: source.title }],
+        messages: [
+            {
+                answer: 'Search for lights.',
+                coverage: [{ ...tasks, title: source.title }],
+                suggestions: [
+                    {
+                        kind: 'filter',
+                        component: 'tasks',
+                        filter: 'search',
+                        field: 'query',
+                        label: 'Keywords',
+                        value: 'lights',
+                    },
+                ],
+            },
+        ],
+    }
+    const poll = Promise.withResolvers()
+    const records = Promise.withResolvers()
+    const reads = []
+    const page = await schemaPage(context, schema, async (request) => {
+        if (request.method === 'filament:refresh') {
+            await poll.promise
+            return { result: { ...section, props: { heading: 'Updated' } } }
+        }
+        if (request.method !== 'getRecords')
+            return {
+                result: request.method === 'list' ? history(thread) : thread,
+            }
+        reads.push(request.arguments.filters)
+        poll.resolve()
+        await records.promise
+        return {
+            result: {
+                ...list.props,
+                appliedFilters: request.arguments.filters,
+                records: [record('2', 'Install lights')],
+            },
+        }
+    })
+    await page.getByRole('tab', { name: 'Conversations' }).click()
+    await page.getByRole('button', { name: thread.title }).click()
+    await page.getByRole('button', { name: 'Apply to table' }).click()
+    await expect(page.getByText('Updated', { exact: true })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.getByLabel('Area')).toBeDisabled()
+    records.resolve()
+    await expect(page.getByText('Install lights')).toBeVisible()
+    await expect(page.getByLabel('Keywords')).toHaveValue('lights')
+    await page.getByLabel('Area').fill('East')
+    await expect
+        .poll(() => reads.at(-1).search)
+        .toEqual({ query: 'lights', area: 'East' })
 })

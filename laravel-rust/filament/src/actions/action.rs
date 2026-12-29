@@ -46,7 +46,7 @@ use crate::forms::Form;
 #[cfg(feature = "database")]
 use crate::forms::{CallbackFuture, InputDescription, describe_input};
 use crate::notifications::Notification;
-use crate::props::{Prop, Props, default_label, non_empty};
+use crate::props::{Prop, Props, attributes, default_label, non_empty};
 use crate::schemas::{
     Component, ComponentSchema, CustomComponent, Method, MethodMode, ModalConfiguration, NodeProps,
     RefreshForm, ResultSerializationError, Schema, Triggers, Wizard, WizardSteps,
@@ -784,6 +784,42 @@ impl Action {
         }
         method.call(context.clone(), data).await?;
         Ok(())
+    }
+
+    /// Only the presentation is needed when the owner supplies the operation and modal body.
+    pub(crate) async fn trigger_presentation(
+        mut self,
+        context: &Context,
+    ) -> laravel::Result<Value> {
+        let mut props = render_trigger(
+            Props::new(),
+            context,
+            &self.label,
+            &self.icon,
+            self.color.as_ref(),
+            &self.triggers,
+        )
+        .await?
+        .prop("disabled", &self.component.disabled, context)
+        .await?;
+        let attributes = attributes(
+            &self.component.extra_attributes,
+            self.component.id.as_deref(),
+            context,
+            context.state(),
+        )
+        .await?;
+        if !attributes.is_empty() {
+            props = props.insert("extraAttributes", attributes);
+        }
+
+        let mut trigger = json!(props.into_prepared());
+        if let Some(mut modal) = self.component.surfaces.take_modal() {
+            modal.with_default_heading(&self.label);
+            let props = modal.props(context).await?;
+            trigger["modal"] = json!({"props":props.values, "expressions":props.expressions});
+        }
+        Ok(trigger)
     }
 
     #[cfg(feature = "database")]
@@ -2251,25 +2287,20 @@ impl From<Action> for Component {
                     let (label, icon, color, operation, confirmation, base, triggers, options) =
                         &*settings;
                     let (optional, feedback) = options;
-                    let mut props = base
-                        .clone()
-                        .prop("label", label, &context)
-                        .await?
-                        .prop_map("icon", icon, &context, non_empty)
-                        .await?
-                        .insert("action", ())
-                        .insert("url", ());
+                    let mut props = render_trigger(
+                        base.clone(),
+                        &context,
+                        label,
+                        icon,
+                        color.as_ref(),
+                        triggers,
+                    )
+                    .await?
+                    .insert("action", ())
+                    .insert("url", ());
                     #[cfg(feature = "database")]
                     if let Some(record) = record {
                         record.add_read_identifier(&mut props, &context).await?;
-                    }
-                    let trigger;
-                    (props, trigger) = triggers.render(props, &context, false).await?;
-                    if trigger == "iconButton" && props.values["icon"].is_null() {
-                        return Err(laravel::Error::msg("an icon button needs an icon"));
-                    }
-                    if let Some(color) = color {
-                        props = props.prop("color", color, &context).await?;
                     }
                     if let Some(confirmation) = confirmation {
                         props = props
@@ -2305,4 +2336,27 @@ impl From<Action> for Component {
             })
             .into()
     }
+}
+
+async fn render_trigger(
+    props: Props,
+    context: &Context,
+    label: &Prop<String>,
+    icon: &Prop<String>,
+    color: Option<&Prop<Color>>,
+    triggers: &Triggers,
+) -> laravel::Result<Props> {
+    let props = props
+        .prop("label", label, context)
+        .await?
+        .prop_map("icon", icon, context, non_empty)
+        .await?;
+    let (mut props, trigger) = triggers.render(props, context, false).await?;
+    if trigger == "iconButton" && props.values["icon"].is_null() {
+        return Err(laravel::Error::msg("an icon button needs an icon"));
+    }
+    if let Some(color) = color {
+        props = props.prop("color", color, context).await?;
+    }
+    Ok(props)
 }

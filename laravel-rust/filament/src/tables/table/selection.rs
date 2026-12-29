@@ -89,7 +89,7 @@ impl TableRequest {
             tab,
         };
         let read = Paginate::new(source, access)
-            .with_context(context, arguments.filters.is_none())
+            .with_context(context)
             .with_mode(mode);
         let mut query = arguments
             .apply(read)?
@@ -187,7 +187,7 @@ impl TableRequest {
             tab,
         };
         let mut read = Paginate::new(source, access)
-            .with_context(&self.context, false)
+            .with_context(&self.context)
             .with_mode(mode);
         for (name, value) in filters {
             read = read.filter(name.clone(), value.clone());

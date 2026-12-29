@@ -165,12 +165,6 @@ func (s *resolvedList) resolveCondition(ctx context.Context, condition namedFilt
 			return err
 		}
 		data = value.(map[string]any)
-		if read.controls && f.indicate == nil && f.indicator == nil {
-			label, err = builder.summary(ctx, data)
-			if err != nil {
-				return err
-			}
-		}
 	} else if form != nil {
 		data, err = f.validateForm(ctx, form, input, read.table != nil, defaults, "")
 		if err != nil {
@@ -200,19 +194,19 @@ func (s *resolvedList) resolveCondition(ctx context.Context, condition namedFilt
 		data = map[string]any{"isActive": true}
 	}
 	s.options.Filters[f.name] = value
-	s.active = append(s.active, activeFilter{f, data, builder})
+	s.active = append(s.active, activeFilter{f, data, builder, label})
 	if read.activeFilters != nil {
 		read.activeFilters[f.name] = listCondition{value: value}
 	}
-	if !read.controls {
-		return nil
+	if read.controls {
+		s.appliedFilters[f.name] = input
 	}
-	s.appliedFilters[f.name] = input
 
-	return s.addIndicators(ctx, f, label, data)
+	return nil
 }
 
-func (s *resolvedList) addIndicators(ctx context.Context, f *Filter, label string, data map[string]any) error {
+func (s *resolvedList) addIndicators(ctx context.Context, active activeFilter) error {
+	f, label, data := active.filter, active.label, active.data
 	var indicators []*Indicator
 	var err error
 	switch {
@@ -224,11 +218,13 @@ func (s *resolvedList) addIndicators(ctx context.Context, f *Filter, label strin
 	case f.indicator != nil:
 		indicators = []*Indicator{f.indicator}
 	default:
-		if f.form != nil {
+		if active.builder != nil {
+			label, err = active.builder.summary(ctx, data)
+		} else if f.form != nil {
 			label, err = f.label(ctx)
-			if err != nil {
-				return err
-			}
+		}
+		if err != nil {
+			return err
 		}
 		indicators = []*Indicator{NewIndicator(label)}
 	}

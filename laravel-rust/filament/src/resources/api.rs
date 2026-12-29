@@ -301,7 +301,7 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
         };
         if let Some(list) = list {
             let page = list
-                .with_context(context, false)
+                .with_context(context)
                 .narrowed_by(&api.reads)
                 .await
                 .map_err(selection_error)?;

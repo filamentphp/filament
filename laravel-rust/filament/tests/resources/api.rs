@@ -116,7 +116,10 @@ fn projects() -> Resource<Project, Caller> {
             RecordList::new().filters((
                 TextFilter::new("cost").attribute(Project::budget),
                 SelectFilter::new(Project::status)
-                    .options([("open", "Open"), ("closed", "Closed")]),
+                    .options([("open", "Open"), ("closed", "Closed")])
+                    .default(|_: &Caller| -> &str {
+                        panic!("API reads must not resolve table defaults")
+                    }),
                 QueryBuilder::new().constraints([
                     TextConstraint::new("title")
                         .attribute(Project::name)

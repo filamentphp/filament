@@ -583,10 +583,11 @@ class RecordList
      * Resolve independent filters before the model scopes determine which attributes are visible.
      *
      * @param  array<string, mixed>  $filters
+     * @param  list<string> | bool  $useDefaults
      *
      * @internal
      */
-    public function prepareFilters(array $filters, ?Context $tableContext = null, bool $useDefaults = false): ListFilters
+    public function prepareFilters(array $filters, ?Context $tableContext = null, array | bool $useDefaults = false): ListFilters
     {
         [$definitions, $comparisons] = $this->selectionFilters();
         $prepared = new ListFilters($definitions, $comparisons, $filters, $tableContext, $useDefaults);
@@ -622,7 +623,6 @@ class RecordList
         ?Table $table = null,
         bool $describe = false,
         ?Context $tableContext = null,
-        bool $useDefaults = false,
         ?Model $model = null,
         bool $fromApi = false,
         array $declared = [],
@@ -740,7 +740,7 @@ class RecordList
         }
 
         $available = [];
-        $prepared = $filters instanceof ListFilters ? $filters : $this->prepareFilters($filters, $tableContext, $useDefaults);
+        $prepared = $filters instanceof ListFilters ? $filters : $this->prepareFilters($filters, $tableContext);
         $filters = $prepared->input;
         $comparisons = $prepared->comparisons;
 
@@ -761,6 +761,10 @@ class RecordList
 
             if ($isAvailable) {
                 $name = $filter->getName();
+
+                if ($prepared->usesDefault($name) && ($tableContext !== null) && ($filter instanceof TextFilter) && (($default = $filter->getDefaultState($table)) !== null)) {
+                    $filters[$name] = $default;
+                }
 
                 if ($filter instanceof SelectFilter) {
                     $filter = $filter->forSelection($model, resolveOptions: ($tableContext !== null) && isset($filters[$name]));
@@ -816,6 +820,10 @@ class RecordList
             }
 
             if ($value === null) {
+                if ($prepared->usesDefault($name) && ($filter instanceof SelectFilter)) {
+                    continue;
+                }
+
                 throw new InvalidSelection('filters.' . $name);
             }
 

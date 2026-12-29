@@ -14,6 +14,7 @@ use std::sync::Arc;
 use laravel::db::{self, Expr, IntoExpr};
 #[cfg(feature = "database")]
 use laravel::model::{Column, Field, Model};
+use serde::Serialize;
 #[cfg(feature = "database")]
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -26,6 +27,21 @@ use crate::{Attribute, Attributes};
 pub use filter::Filter;
 pub use indicator::Indicator;
 pub use query_builder::QueryBuilder;
+
+#[derive(Debug)]
+pub(crate) enum FilterDefaults {
+    All,
+    Named(BTreeSet<String>),
+}
+
+impl FilterDefaults {
+    pub(super) fn includes(&self, name: &str) -> bool {
+        match self {
+            Self::All => true,
+            Self::Named(names) => names.contains(name),
+        }
+    }
+}
 
 type Options = Arc<[SelectOption]>;
 type OptionRule<A> = Arc<Rule<A, laravel::Result<Options>>>;
@@ -85,6 +101,64 @@ fn option_key(value: &Value) -> Option<String> {
     }
 }
 
+type FilterDefault<A> = Rule<A, laravel::Result<Option<String>>>;
+
+/// A fixed filter key or a callback returning a key or `None`. `Kind` is inferred.
+pub trait IntoFilterDefault<A, Kind> {
+    #[doc(hidden)]
+    fn into_filter_default(self) -> FilterDefault<A>;
+}
+
+impl<A, K, I: FilterValue<K>> IntoFilterDefault<A, (K,)> for I {
+    fn into_filter_default(self) -> FilterDefault<A> {
+        let value = self
+            .filter_value()
+            .unwrap_or_else(|error| panic!("{error}"));
+        Rule::from(move |_: &A| Ok(Some(value.clone())))
+    }
+}
+
+impl<A, K, I: FilterValue<K>, F: Fn(&A) -> I + Send + Sync + 'static> IntoFilterDefault<A, (K, I)>
+    for F
+{
+    fn into_filter_default(self) -> FilterDefault<A> {
+        Rule::from(move |access: &A| self(access).filter_value().map(Some))
+    }
+}
+
+impl<A, K, I: FilterValue<K>, F: Fn(&A) -> Option<I> + Send + Sync + 'static>
+    IntoFilterDefault<A, Option<(K, I)>> for F
+{
+    fn into_filter_default(self) -> FilterDefault<A> {
+        Rule::from(move |access: &A| self(access).map(FilterValue::filter_value).transpose())
+    }
+}
+
+trait FilterValue<Kind> {
+    fn filter_value(self) -> laravel::Result<String>;
+}
+
+macro_rules! filter_defaults {
+    ($($value:ty),+) => { $(
+        impl FilterValue<()> for $value {
+            fn filter_value(self) -> laravel::Result<String> {
+                Ok(self.to_string())
+            }
+        }
+    )+ };
+}
+
+filter_defaults!(
+    &str, String, i8, i16, i32, i64, i128, isize, u8, u16, u32, u64, u128, usize
+);
+
+impl<T: laravel::Enum + Serialize> FilterValue<(T,)> for T {
+    fn filter_value(self) -> laravel::Result<String> {
+        option_key(&serde_json::to_value(self)?)
+            .ok_or_else(|| laravel::Error::msg("filter defaults must be strings or integers"))
+    }
+}
+
 /// A filter's field name, optionally supplied by a typed Laravel model column.
 #[derive(Clone, Copy, Debug)]
 pub struct FilterAttribute {
@@ -120,6 +194,7 @@ pub struct TextFilter<A> {
     attribute: Option<FilterAttribute>,
     #[cfg(feature = "database")]
     api_attribute: Option<FilterAttribute>,
+    default: Option<Arc<FilterDefault<A>>>,
     options: Option<OptionRule<A>>,
     api_options: Option<OptionRule<A>>,
     resolved: Option<Options>,
@@ -136,6 +211,7 @@ impl<A> TextFilter<A> {
             attribute: None,
             #[cfg(feature = "database")]
             api_attribute: None,
+            default: None,
             options: None,
             api_options: None,
             resolved: None,
@@ -178,6 +254,29 @@ impl<A> TextFilter<A> {
     pub fn without_attribute(mut self) -> Self {
         self.attribute = None;
         self
+    }
+
+    /// Applies a value when the table first loads and when the user resets its filters.
+    #[must_use]
+    pub fn default<Kind>(mut self, value: impl IntoFilterDefault<A, Kind>) -> Self {
+        self.default = Some(Arc::new(value.into_filter_default()));
+        self
+    }
+
+    /// Removes the table's initial value.
+    #[must_use]
+    pub fn without_default(mut self) -> Self {
+        self.default = None;
+        self
+    }
+
+    pub(super) fn default_state(&self, access: &A) -> laravel::Result<Option<Value>> {
+        let Some(default) = &self.default else {
+            return Ok(None);
+        };
+        Ok((default.0)(access)?
+            .filter(|key| !key.trim().is_empty())
+            .map(Value::String))
     }
 
     pub(crate) fn attribute_name(&self) -> &'static str {
@@ -236,25 +335,25 @@ impl<A> TextFilter<A> {
         })
     }
 
-    pub(crate) fn value<'a>(
+    /// Returns `None` if a select option is no longer available.
+    pub(super) fn value<'a>(
         &'a mut self,
         access: &A,
         value: &'a Value,
-    ) -> laravel::Result<&'a Value> {
+    ) -> laravel::Result<Option<&'a Value>> {
         let name = self.name();
         let invalid = || invalid_selection(format!("filters.{name}"));
         let bind_option = self.options.is_some();
         if let Some(options) = self.options(access)? {
             let key = option_key(value).ok_or_else(invalid)?;
-            return options
+            return Ok(options
                 .iter()
                 .find(|option| option.value() == key)
-                .map(|option| if bind_option { option.key() } else { value })
-                .ok_or_else(invalid);
+                .map(|option| if bind_option { option.key() } else { value }));
         }
         match value {
             Value::Null | Value::Array(_) | Value::Object(_) => Err(invalid()),
-            _ => Ok(value),
+            _ => Ok(Some(value)),
         }
     }
 
@@ -294,7 +393,9 @@ impl<A> TextFilter<A> {
         {
             check(value).map_err(|_| invalid_selection(format!("filters.{name}")))?;
         }
-        let value = self.value(access, value)?;
+        let value = self
+            .value(access, value)?
+            .ok_or_else(|| invalid_selection(format!("filters.{name}")))?;
         if let Some((bind, _)) = binding {
             return bind(value).map_err(|error| {
                 if select {
@@ -325,6 +426,7 @@ impl<A> Clone for TextFilter<A> {
             attribute: self.attribute,
             #[cfg(feature = "database")]
             api_attribute: self.api_attribute,
+            default: self.default.clone(),
             options: self.options.clone(),
             api_options: self.api_options.clone(),
             resolved: None,
@@ -432,6 +534,18 @@ impl<A> SelectFilter<A> {
     #[must_use]
     pub fn without_attribute(self) -> Self {
         Self(self.0.without_attribute())
+    }
+
+    /// Selects an available option when the table first loads and when the user resets its filters.
+    #[must_use]
+    pub fn default<Kind>(self, value: impl IntoFilterDefault<A, Kind>) -> Self {
+        Self(self.0.default(value))
+    }
+
+    /// Removes the table's initial selection.
+    #[must_use]
+    pub fn without_default(self) -> Self {
+        Self(self.0.without_default())
     }
 
     /// Replaces the permitted keys and their labels. For a typed column, each

@@ -46,6 +46,7 @@ use filament::resources::{
 };
 use filament::schemas::{Component, EmptyState, Method, Modal, Section, Text};
 use filament::tables::{Column, Group, PaginationMode, Records, Table, TextColumn};
+use filament::testing::{acting_as, page};
 use filament::{Context, Page, Panel, Schema, Subject};
 use laravel::OrAbort;
 use laravel::auth;
@@ -4145,6 +4146,85 @@ async fn only_direct_bindings_infer_attributes_and_explicit_lists_override_table
     })
     .await
     .expect("table defaults");
+}
+
+#[laravel::test]
+async fn scalar_filter_defaults_narrow_table_queries_but_not_direct_list_reads() {
+    let projects = Resource::<Project, User>::new(Project::query)
+        .attributes([
+            Attribute::new(Project::name),
+            Attribute::new(Project::status),
+            Attribute::new(Project::budget).readable(false),
+        ])
+        .modify_query_using(|user, query| {
+            query.filter(Project::organization_id.eq(user.organization_id))
+        })
+        .table(|table| {
+            table
+                .columns([
+                    TextColumn::new(Project::name),
+                    TextColumn::new(Project::status),
+                ])
+                .filters((
+                    TextFilter::new(Project::name)
+                        .default(|user: &User| (user.organization_id == 7).then_some("Ash")),
+                    TextFilter::new(Project::budget).default(|_: &User| -> &str {
+                        panic!("an unavailable filter must not evaluate its default")
+                    }),
+                    SelectFilter::new(Project::status)
+                        .options([("open", "Open"), ("closed", "Closed")])
+                        .default("open"),
+                ))
+        });
+    let projects = Arc::new(projects);
+    let content = [projects.get_table()];
+    let panel = Panel::new("admin")
+        .resources([Arc::clone(&projects)])
+        .pages([Page::new("settings").content(content)]);
+    let app = table_app(panel);
+    app.scope(async || {
+        seed().await?;
+        assert_eq!(projects.paginate(&member(1, 7)).await?.total(), Some(6));
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .expect("read the list without defaults");
+    page(&acting_as(&app, &member(1, 7)), common::PAGE)
+        .await
+        .assert_count_table_records(1)
+        .assert_can_see_table_records([6])
+        .remove_table_filters()
+        .await
+        .assert_count_table_records(6)
+        .filter_table("status", "closed")
+        .await
+        .assert_count_table_records(1)
+        .assert_can_see_table_records([4])
+        .reset_table_filters()
+        .await
+        .assert_count_table_records(1)
+        .assert_can_see_table_records([6]);
+    app.post(common::PAGE)
+        .acting_as(&member(1, 7))
+        .json(common::call(
+            "projects",
+            "getRecords",
+            json!({"filters":{"name":"Oak", "status":"invalid"}, "resetFilters":["status"]}),
+            json!({}),
+        ))
+        .await
+        .assert_ok()
+        .assert_json_path(
+            "result.appliedFilters",
+            json!({"name":"Oak", "status":"open"}),
+        )
+        .assert_json_path("result.total", 3);
+    page(&acting_as(&app, &member(2, 9)), common::PAGE)
+        .await
+        .assert_can_see_table_records([2])
+        .assert_schema_component_exists_using("projects", |props| {
+            props["appliedFilters"] == json!({"status":"open"})
+        });
 }
 
 #[laravel::test]

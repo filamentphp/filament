@@ -25,12 +25,14 @@ type LocalFieldsProps = Omit<
     'shownValues' | 'errors'
 > & {
     schema: SchemaComponent[]
+    expressionFields?: Set<string>
     errors?: NonNullable<ContextType<typeof LocalFieldContext>>['errors']
     errorPrefix: string
 }
 
 export function LocalFields({
     schema,
+    expressionFields,
     errors,
     errorPrefix,
     ...state
@@ -54,7 +56,10 @@ export function LocalFields({
             <LocalFieldContext.Provider
                 value={{
                     ...state,
-                    shownValues: shownValues(state.values, fieldNames(schema)),
+                    shownValues: shownValues(
+                        state.values,
+                        expressionFields ?? fieldNames(schema),
+                    ),
                     errors: messages,
                 }}
             >

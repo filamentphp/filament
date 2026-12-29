@@ -251,7 +251,9 @@ The [conflict review modal](#reviewing-concurrent-edits) uses the registered `ra
 
 ## Reusing the rule builder
 
-Use `builtInRenderers['rule-builder']` for a table filter that sends `RuleBuilderProps`. Each constraint offers operators with a `schema` and `defaults` for their settings. Custom fields in an operator's schema bind to the local setting name with `useField()`, such as `text`, not the path of the rule. Edits stay local until the user applies the filters.
+Use `builtInRenderers['rule-builder']` for a table filter that sends `RuleBuilderProps`. Each constraint offers operators with a `schema` and `defaults` for their settings. Custom fields in an operator's schema bind to the local setting name with `useField()`, such as `text`, not the path of the rule.
+
+By default, edits stay local until the user applies the filters. With `deferredFilters: false`, Filament applies choices immediately and waits for a pause in typing before submitting text. The results change only when the filters pass validation.
 
 The field holds `null` when empty. Otherwise its value is a group with `boolean` set to `and` or `or` and a `rules` array. Each item is another group or a rule with a `constraint` name, an `operator` name and any `settings`. An inverse operator uses the `.inverse` suffix, such as `contains.inverse`.
 

@@ -9989,6 +9989,51 @@
                                 "$ref": "#/definitions/SchemaComponent"
                             }
                         },
+                        "filtersLayout": {
+                            "type": "string",
+                            "enum": [
+                                "dropdown",
+                                "modal",
+                                "above_content",
+                                "above_content_collapsible",
+                                "below_content",
+                                "before_content",
+                                "before_content_collapsible",
+                                "after_content",
+                                "after_content_collapsible",
+                                "hidden"
+                            ]
+                        },
+                        "filtersFormColumns": {
+                            "$ref": "#/definitions/Responsive%3CColumnCount%3E"
+                        },
+                        "filtersTriggerAction": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                                "modal": {
+                                    "$ref": "#/definitions/PreparedProps%3CModalProps%3E"
+                                },
+                                "props": {
+                                    "$ref": "#/definitions/ActionTriggerProps"
+                                },
+                                "expressions": {
+                                    "type": "object",
+                                    "additionalProperties": {
+                                        "$ref": "#/definitions/Expression"
+                                    }
+                                }
+                            },
+                            "required": [
+                                "props"
+                            ]
+                        },
+                        "deferredFilters": {
+                            "type": "boolean"
+                        },
+                        "hiddenFilterIndicators": {
+                            "type": "boolean"
+                        },
                         "filterForms": {
                             "type": "object",
                             "additionalProperties": {
@@ -10008,6 +10053,12 @@
                             "type": "object",
                             "additionalProperties": {
                                 "$ref": "#/definitions/FormValue"
+                            }
+                        },
+                        "filterIndicatorCounts": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "number"
                             }
                         },
                         "filterIndicators": {
@@ -10505,6 +10556,51 @@
                                 "$ref": "#/definitions/SchemaComponent"
                             }
                         },
+                        "filtersLayout": {
+                            "type": "string",
+                            "enum": [
+                                "dropdown",
+                                "modal",
+                                "above_content",
+                                "above_content_collapsible",
+                                "below_content",
+                                "before_content",
+                                "before_content_collapsible",
+                                "after_content",
+                                "after_content_collapsible",
+                                "hidden"
+                            ]
+                        },
+                        "filtersFormColumns": {
+                            "$ref": "#/definitions/Responsive%3CColumnCount%3E"
+                        },
+                        "filtersTriggerAction": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                                "modal": {
+                                    "$ref": "#/definitions/PreparedProps%3CModalProps%3E"
+                                },
+                                "props": {
+                                    "$ref": "#/definitions/ActionTriggerProps"
+                                },
+                                "expressions": {
+                                    "type": "object",
+                                    "additionalProperties": {
+                                        "$ref": "#/definitions/Expression"
+                                    }
+                                }
+                            },
+                            "required": [
+                                "props"
+                            ]
+                        },
+                        "deferredFilters": {
+                            "type": "boolean"
+                        },
+                        "hiddenFilterIndicators": {
+                            "type": "boolean"
+                        },
                         "filterForms": {
                             "type": "object",
                             "additionalProperties": {
@@ -10524,6 +10620,12 @@
                             "type": "object",
                             "additionalProperties": {
                                 "$ref": "#/definitions/FormValue"
+                            }
+                        },
+                        "filterIndicatorCounts": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "number"
                             }
                         },
                         "filterIndicators": {
@@ -11021,6 +11123,51 @@
                                 "$ref": "#/definitions/SchemaComponent"
                             }
                         },
+                        "filtersLayout": {
+                            "type": "string",
+                            "enum": [
+                                "dropdown",
+                                "modal",
+                                "above_content",
+                                "above_content_collapsible",
+                                "below_content",
+                                "before_content",
+                                "before_content_collapsible",
+                                "after_content",
+                                "after_content_collapsible",
+                                "hidden"
+                            ]
+                        },
+                        "filtersFormColumns": {
+                            "$ref": "#/definitions/Responsive%3CColumnCount%3E"
+                        },
+                        "filtersTriggerAction": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                                "modal": {
+                                    "$ref": "#/definitions/PreparedProps%3CModalProps%3E"
+                                },
+                                "props": {
+                                    "$ref": "#/definitions/ActionTriggerProps"
+                                },
+                                "expressions": {
+                                    "type": "object",
+                                    "additionalProperties": {
+                                        "$ref": "#/definitions/Expression"
+                                    }
+                                }
+                            },
+                            "required": [
+                                "props"
+                            ]
+                        },
+                        "deferredFilters": {
+                            "type": "boolean"
+                        },
+                        "hiddenFilterIndicators": {
+                            "type": "boolean"
+                        },
                         "filterForms": {
                             "type": "object",
                             "additionalProperties": {
@@ -11040,6 +11187,12 @@
                             "type": "object",
                             "additionalProperties": {
                                 "$ref": "#/definitions/FormValue"
+                            }
+                        },
+                        "filterIndicatorCounts": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "number"
                             }
                         },
                         "filterIndicators": {
@@ -11575,6 +11728,25 @@
             },
             "additionalProperties": false
         },
+        "PreparedProps<ModalProps>": {
+            "type": "object",
+            "properties": {
+                "props": {
+                    "$ref": "#/definitions/ModalProps"
+                },
+                "expressions": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/Expression"
+                    }
+                }
+            },
+            "required": [
+                "props"
+            ],
+            "additionalProperties": false,
+            "description": "Prepared props, with expressions evaluated against the enclosing form."
+        },
         "ActionTriggerProps": {
             "type": "object",
             "properties": {
@@ -11679,9 +11851,43 @@
         "TableFiltersProps": {
             "type": "object",
             "properties": {
+                "names": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "description": "Omit to display the filters not named in another placement."
+                },
                 "layout": {
                     "type": "string",
-                    "const": "dropdown"
+                    "enum": [
+                        "dropdown",
+                        "modal"
+                    ]
+                },
+                "columns": {
+                    "$ref": "#/definitions/Responsive%3CColumnCount%3E"
+                },
+                "triggerAction": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "modal": {
+                            "$ref": "#/definitions/PreparedProps%3CModalProps%3E"
+                        },
+                        "props": {
+                            "$ref": "#/definitions/ActionTriggerProps"
+                        },
+                        "expressions": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/Expression"
+                            }
+                        }
+                    },
+                    "required": [
+                        "props"
+                    ]
                 }
             },
             "additionalProperties": false

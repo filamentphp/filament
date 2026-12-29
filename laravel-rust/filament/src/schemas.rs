@@ -62,7 +62,7 @@ use crate::infolists::EntryScope;
 use crate::props::{IntoProps, Prop, Props};
 #[cfg(feature = "database")]
 use crate::realtime::ListSubscription;
-use crate::tables::{ActionTable, RecordActionSchema};
+use crate::tables::{ActionTable, FilterTrigger, RecordActionSchema};
 use crate::tree::lock;
 use crate::{Alignment, Context, HtmlString, Subject, Upload};
 
@@ -976,6 +976,7 @@ pub struct CustomComponent {
     #[cfg(feature = "database")]
     pub(crate) resource_reads: Arc<[(String, Option<String>)]>,
     pub(crate) table: Option<Arc<dyn ActionTable>>,
+    pub(crate) filter_trigger: Option<Arc<FilterTrigger>>,
     #[cfg(feature = "agents")]
     pub(crate) table_controls: Option<Arc<Prop<Value>>>,
     pub(crate) subject: Option<Subject>,
@@ -1167,6 +1168,7 @@ impl CustomComponent {
             #[cfg(feature = "database")]
             resource_reads: Arc::default(),
             table: None,
+            filter_trigger: None,
             #[cfg(feature = "agents")]
             table_controls: None,
             subject: None,

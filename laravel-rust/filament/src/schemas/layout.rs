@@ -238,6 +238,24 @@ impl Responsive<Span> {
     }
 }
 
+impl From<Responsive<usize>> for Prop<Option<Responsive<usize>>> {
+    fn from(columns: Responsive<usize>) -> Self {
+        Self::fixed(Some(columns.checked()))
+    }
+}
+
+impl From<usize> for Prop<Option<Responsive<usize>>> {
+    fn from(count: usize) -> Self {
+        Self::from(Responsive::from(count))
+    }
+}
+
+impl<const N: usize> From<[(Breakpoint, usize); N]> for Prop<Option<Responsive<usize>>> {
+    fn from(values: [(Breakpoint, usize); N]) -> Self {
+        Self::from(Responsive::from(values))
+    }
+}
+
 impl From<usize> for Responsive<Span> {
     fn from(count: usize) -> Self {
         Span::Count(count).into()

@@ -100,11 +100,13 @@ use Filament\Tables\Columns\CheckboxColumn;
 use Filament\Tables\Columns\Column;
 use Filament\Tables\Columns\Layout;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Components\Filters;
 use Filament\Tables\Components\HeaderActions;
 use Filament\Tables\Components\Heading;
 use Filament\Tables\Components\Pagination;
 use Filament\Tables\Components\Toolbar;
 use Filament\Tables\Components\ToolbarActions;
+use Filament\Tables\Enums\FiltersLayout;
 use Filament\Tables\Grouping\Group;
 use Filament\Tables\Table;
 use Filament\TextSize;
@@ -842,6 +844,28 @@ class ConformanceFixture
                     ])
                     ->records(static fn (): array => ['p7' => ['name' => 'Oak', 'status' => 'open']])
                     ->recordUrl(static fn (Record $record): string => '/projects/' . $record->key),
+            ]),
+            Page::make('table-filters')->content([
+                Table::make()->key('orders')
+                    ->columns([TextColumn::make('status'), TextColumn::make('channel')])
+                    ->filters([
+                        SelectFilter::make('status')->options(['open' => 'Open', 'closed' => 'Closed'])->default('open'),
+                        SelectFilter::make('channel')->options(['online' => 'Online', 'store' => 'Store']),
+                    ], layout: FiltersLayout::AboveContent)
+                    ->filtersFormColumns(['md' => 2, 'xl' => 3])
+                    ->filtersTriggerAction(static fn (Action $action): Action => $action->button()->label('Refine')->modal(Modal::make()->slideOver()))
+                    ->header([
+                        Filters::make(['status']),
+                        Toolbar::make([
+                            Filters::make()->modal()->columns(2)->triggerAction(static fn (Action $action): Action => $action->label('Channels')),
+                        ]),
+                    ])
+                    ->deferFilters(false)
+                    ->hiddenFilterIndicators()
+                    ->records(static fn (array $filters): array => array_filter(
+                        ['a' => ['status' => 'closed', 'channel' => 'store'], 'b' => ['status' => 'open', 'channel' => 'online']],
+                        static fn (array $order): bool => array_diff_assoc($filters, $order) === [],
+                    )),
             ]),
             Page::make('numbers')->title('Numbers')->content([static::recordingForm('numbers', [
                 TextInput::make('quantity')->integer()->minValue(1)->maxValue(100),

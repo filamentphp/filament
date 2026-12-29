@@ -992,6 +992,19 @@ it('resolves `recordActions()` against the current named list, page and policies
     $run('1')->assertNotFound();
 });
 
+it('restores default filters on a model-backed table after clearing them', function (): void {
+    $projects = Resource::make(Project::class)
+        ->modifyQueryUsing(static fn (Builder $query) => $query->where('organization_id', 7))
+        ->table(Table::make()->columns([TextColumn::make('name'), TextColumn::make('status')])
+            ->filters([SelectFilter::make('status')->options(['open' => 'Open', 'closed' => 'Closed'])->default('closed')]));
+    Panel::make('admin')->resources([$projects])->pages([Page::make('overview')->content([$projects->getTable()])])->register();
+
+    page($this, '/admin/overview')
+        ->assertCountTableRecords(1)->assertCanSeeTableRecords([4])
+        ->removeTableFilter('status')->assertCountTableRecords(6)
+        ->resetTableFilters()->assertCountTableRecords(1)->assertCanSeeTableRecords([4]);
+});
+
 it('mounts a named list, shares its controls and rechecks the selected key on every open', function (): void {
     $calls = 0;
     $projects = Resource::make(Project::class)

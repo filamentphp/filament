@@ -271,7 +271,7 @@ test('`reorderTable()` saves the displayed order once and restores selection, so
             }
         },
     )
-    const filters = page.getByRole('button', { name: 'Filters', exact: true })
+    const filters = page.getByRole('button', { name: 'Filters 1', exact: true })
     await filters.click()
     const name = page.getByRole('textbox', { name: 'Project name' })
     await name.fill('Draft')

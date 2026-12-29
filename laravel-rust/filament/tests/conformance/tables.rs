@@ -5,11 +5,11 @@ use filament::forms::{Form, Radio, Select, TextInput};
 use filament::infolists::TextEntry;
 use filament::resources::filters::SelectFilter;
 use filament::resources::{AttributeName, Record, RecordList};
-use filament::schemas::{Breakpoint, HeadingLevel, Method, Span, Text};
+use filament::schemas::{Breakpoint, HeadingLevel, Method, Modal, Span, Text};
 use filament::tables::{
-    CheckboxColumn, Column, Direction, Grid, Group, HeaderActions, HeaderActionsPosition, Heading,
-    Pagination, Panel, RecordActionsPosition, Split, Stack, Table, TextColumn, Toolbar,
-    ToolbarActions,
+    CheckboxColumn, Column, Direction, Filters, FiltersLayout, Grid, Group, HeaderActions,
+    HeaderActionsPosition, Heading, Pagination, Panel, RecordActionsPosition, Split, Stack, Table,
+    TextColumn, Toolbar, ToolbarActions,
 };
 use filament::{Attribute, Attributes, Color, Context, HasLabel, Page};
 use laravel::pagination::Paginator;
@@ -387,6 +387,54 @@ pub(super) fn layout() -> Page {
                 )])
             }),
     ))
+}
+
+pub(super) fn filters() -> Page {
+    Page::new("table-filters").content([Table::new()
+        .key("orders")
+        .columns([TextColumn::new("status"), TextColumn::new("channel")])
+        .filters([
+            SelectFilter::new("status")
+                .options([("open", "Open"), ("closed", "Closed")])
+                .default("open"),
+            SelectFilter::new("channel").options([("online", "Online"), ("store", "Store")]),
+        ])
+        .filters_layout(FiltersLayout::AboveContent)
+        .filters_form_columns([(Breakpoint::Md, 2), (Breakpoint::Xl, 3)])
+        .filters_trigger_action(|action| {
+            action
+                .button()
+                .label("Refine")
+                .modal(Modal::new().slide_over(true))
+        })
+        .header((
+            Filters::new().names(["status"]),
+            Toolbar::new([Filters::new()
+                .modal()
+                .columns(2)
+                .trigger_action(|action| action.label("Channels"))]),
+        ))
+        .defer_filters(false)
+        .hidden_filter_indicators(true)
+        .records(|_, options| async move {
+            let mut orders = vec![
+                Record::new(
+                    "a".to_owned(),
+                    [("status", "closed".into()), ("channel", "store".into())],
+                ),
+                Record::new(
+                    "b".to_owned(),
+                    [("status", "open".into()), ("channel", "online".into())],
+                ),
+            ];
+            orders.retain(|order| {
+                options
+                    .filters
+                    .iter()
+                    .all(|(name, value)| order.attributes.get(name) == Some(value))
+            });
+            Ok(orders)
+        })])
 }
 
 pub(super) fn page() -> Page {

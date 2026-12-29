@@ -3,6 +3,7 @@
 namespace Filament\Tables;
 
 use Closure;
+use Filament\Actions\Action;
 use Filament\Color;
 use Filament\Context;
 use Filament\Expression;
@@ -20,6 +21,7 @@ use Filament\Resources\Filters\Filter;
 use Filament\Resources\Filters\QueryFilter;
 use Filament\Resources\Filters\SelectFilter;
 use Filament\Resources\InvalidSelection;
+use Filament\Resources\ListFilters;
 use Filament\Resources\ListSelection;
 use Filament\Resources\Pages\ListTab;
 use Filament\Resources\Record;
@@ -27,8 +29,10 @@ use Filament\Resources\RecordList;
 use Filament\Resources\RecordSelection;
 use Filament\Resources\Resource;
 use Filament\Schema;
+use Filament\Schemas\Columns;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\EmptyState;
+use Filament\Schemas\Components\Modal;
 use Filament\Schemas\Method;
 use Filament\Schemas\Slot;
 use Filament\Schemas\Tree;
@@ -43,6 +47,7 @@ use Filament\Tables\Concerns\HasBulkActions;
 use Filament\Tables\Concerns\HasColumnLayout;
 use Filament\Tables\Concerns\HasHeader;
 use Filament\Tables\Concerns\HasRecordActions;
+use Filament\Tables\Enums\FiltersLayout;
 use Filament\Tables\Enums\PaginationMode;
 use Illuminate\Contracts\Pagination\CursorPaginator;
 use Illuminate\Contracts\Pagination\Paginator;
@@ -78,6 +83,19 @@ class Table extends Component
     protected ?RecordList $defaults = null;
 
     private ?RecordList $standaloneList = null;
+
+    /** @var FiltersLayout | Closure(mixed ...): (FiltersLayout | null) | null */
+    protected FiltersLayout | Closure | null $filtersLayout = null;
+
+    /** @var int | array<string, int | null> | Closure(mixed ...): (int | array<string, int | null> | null) | null */
+    protected int | array | Closure | null $filtersFormColumns = null;
+
+    /** @var Closure(mixed ...): (Action | null | void) | null */
+    protected ?Closure $filtersTriggerAction = null;
+
+    protected bool | Closure $hasDeferredFilters = true;
+
+    protected bool | Closure $areFilterIndicatorsHidden = false;
 
     private ?string $listName = null;
 
@@ -332,9 +350,76 @@ class Table extends Component
     }
 
     /** @param list<BaseFilter> | Closure $filters */
-    public function filters(array | Closure $filters): static
+    public function filters(array | Closure $filters, FiltersLayout | string | Closure | null $layout = null): static
     {
         ($this->defaults ??= RecordList::make())->filters($filters);
+
+        if ($layout) {
+            $this->filtersLayout(is_string($layout) ? FiltersLayout::from($layout) : $layout);
+        }
+
+        return $this;
+    }
+
+    public function filtersLayout(FiltersLayout | Closure | null $filtersLayout): static
+    {
+        $this->filtersLayout = $filtersLayout;
+
+        return $this;
+    }
+
+    public function getFiltersLayout(Context $context): FiltersLayout
+    {
+        return $context->evaluate($this->filtersLayout, $this, ['table' => $this]) ?? FiltersLayout::Dropdown;
+    }
+
+    /** @param int | array<string, int | null> | Closure | null $columns */
+    public function filtersFormColumns(int | array | Closure | null $columns): static
+    {
+        $this->filtersFormColumns = $columns;
+
+        return $this;
+    }
+
+    /** @return int | array<string, int | null> | null */
+    public function getFiltersFormColumns(Context $context): int | array | null
+    {
+        return $context->evaluate($this->filtersFormColumns, $this, ['table' => $this]);
+    }
+
+    public function filtersTriggerAction(?Closure $callback): static
+    {
+        $this->filtersTriggerAction = $callback;
+
+        return $this;
+    }
+
+    public function getFiltersTriggerAction(Context $context): Action
+    {
+        $action = Action::make('openFilters')
+            ->label(Localization::get('filament-tables::table.actions.filter.label'))
+            ->iconButton()
+            ->icon('tables::actions.filter')
+            ->color('gray');
+
+        return $context->evaluate($this->filtersTriggerAction, $this, ['action' => $action, 'table' => $this]) ?? $action;
+    }
+
+    public function deferFilters(bool | Closure $condition = true): static
+    {
+        $this->hasDeferredFilters = $condition;
+
+        return $this;
+    }
+
+    public function hasDeferredFilters(Context $context): bool
+    {
+        return (bool) $context->evaluate($this->hasDeferredFilters, $this, ['table' => $this]);
+    }
+
+    public function hiddenFilterIndicators(bool | Closure $condition = true): static
+    {
+        $this->areFilterIndicatorsHidden = $condition;
 
         return $this;
     }
@@ -1047,7 +1132,7 @@ class Table extends Component
             throw new LogicException('A table query must return an Eloquent builder.');
         }
 
-        $prepared = $list->prepareFilters($filters, $context, ! array_key_exists('filters', $arguments));
+        $prepared = $this->prepareFilters($list, $context, $filters, $arguments);
         $query = $getQuery($prepared->withTrashed);
         $model = $query->getModel();
 
@@ -1343,7 +1428,7 @@ class Table extends Component
 
         $selection = $list->select(
             $this->getBoundAttributes(),
-            $filters,
+            $this->prepareFilters($list, $context, $filters, $arguments),
             $sort,
             $direction,
             $page,
@@ -1351,7 +1436,6 @@ class Table extends Component
             $list->getOnly(),
             table: $this,
             tableContext: $context,
-            useDefaults: ! array_key_exists('filters', $arguments),
             grouping: $this->groupingInput($arguments, 'grouping'),
             groupingDirection: $this->groupingInput($arguments, 'groupingDirection'),
             groupAttributes: fn (array $requested): array => $this->viewableAttributes(array_intersect_key($this->getBoundAttributes(), $requested) + $requested),
@@ -1434,18 +1518,81 @@ class Table extends Component
         return [$rows, $paginated ? $selection->customPagination($results) : ['page' => 1, 'perPage' => $selection->perPage, 'total' => count($rows)], $selection, [], null, null, $manager];
     }
 
+    /**
+     * @param  array<string, mixed>  $filters
+     * @param  array<array-key, mixed>  $arguments
+     */
+    private function prepareFilters(RecordList $list, Context $context, array $filters, array $arguments): ListFilters
+    {
+        $reset = $arguments['resetFilters'] ?? [];
+        if (! is_array($reset) || ! array_is_list($reset) || array_filter($reset, is_string(...)) !== $reset) {
+            throw new InvalidSelection('resetFilters');
+        }
+
+        foreach ($reset as $name) {
+            unset($filters[$name]);
+        }
+
+        return $list->prepareFilters($filters, $context, array_key_exists('filters', $arguments) ? $reset : true);
+    }
+
+    /**
+     * @internal
+     * @return array<string, mixed>
+     */
+    public function renderFiltersTriggerAction(Context $context, ?Closure $modify = null): array
+    {
+        $action = $this->getFiltersTriggerAction($context);
+        $action = $context->evaluate($modify, $this, ['action' => $action, 'table' => $this]) ?? $action;
+        if (! $action instanceof Action) {
+            throw new LogicException('Return the filters trigger action or nothing.');
+        }
+
+        $triggerContext = $context->inside('');
+        $trigger = ['props' => $action->getTriggerProps($triggerContext)];
+        if ($attributes = $action->getExtraAttributes($triggerContext)) {
+            $trigger['props']['extraAttributes'] = (object) $attributes;
+        }
+        $expressions = $triggerContext->getExpressions();
+        if ($disabled = $action->getDisabledExpression()) {
+            $expressions['disabled'] = $disabled->toArray($triggerContext->getContainer());
+        }
+        if ($expressions !== []) {
+            $trigger['expressions'] = (object) $expressions;
+        }
+        $modal = $action->getSurfaces()['modal'] ?? null;
+        if ($modal instanceof Modal) {
+            $trigger['modal'] = $modal->presentation($triggerContext);
+        }
+
+        return $trigger;
+    }
+
     /** @return array<string, mixed> */
     private function renderFilters(Context $context, ListSelection $selection): array
     {
+        $layout = $this->getFiltersLayout($context);
+        $columns = $this->getFiltersFormColumns($context);
+        if (is_array($columns)) {
+            $columns = array_filter($columns, static fn ($count): bool => $count !== null) ?: 1;
+        }
+        $columns = $columns === null ? [] : Columns::merge([], $columns);
+        $hiddenIndicators = $context->evaluate($this->areFilterIndicatorsHidden, $this, ['table' => $this]);
         $fields = [];
         $indicators = [];
+        $indicatorCounts = [];
+        $trigger = $this->filtersTriggerAction !== null && $selection->filters !== [] ? $this->renderFiltersTriggerAction($context) : null;
 
         foreach ($selection->filters as $name => $filter) {
             if ($filter instanceof QueryFilter) {
                 $value = $selection->values[$name] ?? null;
 
                 if ($value !== null) {
-                    foreach ($filter->getIndicators(is_array($value) ? $value : ['isActive' => $value]) as $indicator) {
+                    $items = $filter->getIndicators(is_array($value) ? $value : ['isActive' => $value]);
+                    if ($hiddenIndicators || ($items === [])) {
+                        $indicatorCounts[$name] = count($items);
+                    }
+                    foreach ($hiddenIndicators ? [] : $items as $indicator) {
                         $indicators[] = [
                             'filter' => $name, 'label' => $indicator->getLabel(), 'removable' => $indicator->isRemovable(),
                             'removeField' => $indicator->getRemoveField(), 'color' => $indicator->getColor(),
@@ -1467,9 +1614,15 @@ class Table extends Component
 
         return [
             'filters' => $fields === [] ? [] : Form::make('filters')->submitAction(false)->schema($fields)->render($context->forSurface(), 'filters')['schema'],
+            ...$layout === FiltersLayout::Dropdown ? [] : ['filtersLayout' => $layout->value],
+            ...$columns === [] ? [] : ['filtersFormColumns' => $columns],
+            ...$trigger === null ? [] : ['filtersTriggerAction' => $trigger],
+            ...$this->hasDeferredFilters($context) ? [] : ['deferredFilters' => false],
+            ...$hiddenIndicators ? ['hiddenFilterIndicators' => true] : [],
             'appliedFilters' => (object) $selection->appliedFilters,
             ...$selection->filterDrafts === [] ? [] : ['filterDrafts' => (object) $selection->filterDrafts],
             ...$selection->filterForms === [] ? [] : ['filterForms' => (object) $selection->filterForms],
+            ...$indicatorCounts === [] ? [] : ['filterIndicatorCounts' => (object) $indicatorCounts],
             ...$indicators === [] ? [] : ['filterIndicators' => $indicators],
         ];
     }

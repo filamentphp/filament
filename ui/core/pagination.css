@@ -102,7 +102,7 @@
     }
 
     @container fi-table (width >= 54rem) {
-        .fi-ta-ctn > & {
+        .fi-ta-main > & {
             @apply grid grid-cols-[1fr_auto_1fr];
         }
 

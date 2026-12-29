@@ -735,7 +735,7 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
         let paginate = |keys, title| {
             let query = self
                 .paginate(access)
-                .with_context(context, false)
+                .with_context(context)
                 .narrowed_by(&source.reads)
                 .for_data(DataSelection {
                     declared: &declared,

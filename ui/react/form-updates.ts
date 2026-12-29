@@ -366,6 +366,17 @@ export interface WriteOptions {
     appendTo?: string
 }
 
+/** Run requests in order without letting one failure block later edits. */
+export class RequestQueue {
+    private tail: Promise<unknown> = Promise.resolve()
+
+    run<T>(request: () => T | Promise<T>, release?: () => void): Promise<T> {
+        const task = this.tail.then(request).finally(release)
+        this.tail = task.catch(() => {})
+        return task
+    }
+}
+
 /**
  * Sends a form's changes to the server through its writing methods:
  * `afterStateUpdated`, which runs the changed fields' hooks and renders the
@@ -397,7 +408,7 @@ export class FormUpdates {
     private readonly suggestions = new Set<string>()
     private readonly generated = new Map<string, FormValue>()
     private batch = 0
-    private queue: Promise<unknown> = Promise.resolve()
+    private readonly queue = new RequestQueue()
     private resetVersion = 0
     private readonly destroyed = new AbortController()
     private readonly options: FormUpdatesOptions
@@ -626,8 +637,8 @@ export class FormUpdates {
         signal?: AbortSignal,
     ): Promise<boolean> {
         const lifetime = this.destroyed.signal
-        const task = this.queue
-            .then(async () => {
+        return this.queue
+            .run(async () => {
                 if (lifetime.aborted || signal?.aborted || !this.editBaseline)
                     return false
                 // A proof and its values are indivisible. If typing crossed a changed
@@ -778,8 +789,6 @@ export class FormUpdates {
                 }
                 return false
             })
-        this.queue = task
-        return task
     }
 
     unavailable() {
@@ -850,71 +859,59 @@ export class FormUpdates {
 
         // Another request may already have sent this batch by the time a
         // debounce or blur reaches the front of the queue. Leave newer edits alone.
-        const task = this.queue
-            .then(() => {
-                if (batch !== undefined && batch !== this.batch) return null
+        return this.queue.run(() => {
+            if (batch !== undefined && batch !== this.batch) return null
 
-                if (schema && values && !this.destroyed.signal.aborted) {
-                    const current = this.options.values()
-                    const rendered = this.options.schema!()
-                    const target = appendTo
-                        ? { component: appendTo, method: call.method }
-                        : call
+            if (schema && values && !this.destroyed.signal.aborted) {
+                const current = this.options.values()
+                const rendered = this.options.schema!()
+                const target = appendTo
+                    ? { component: appendTo, method: call.method }
+                    : call
 
-                    if (
-                        (current !== values || rendered !== schema) &&
-                        !sameValue(
-                            writeTarget(target, schema, values) ?? [],
-                            writeTarget(target, rendered, current) ?? [],
-                        )
-                    ) {
-                        const failure = new FormResponseError(
-                            this.t('filament-forms::form.errors.list_changed'),
-                        )
-                        this.options.failed(failure)
-                        throw failure
-                    }
-                }
-
-                // Only a list append has no dependency on the previous draft.
                 if (
-                    call.component &&
-                    version !== this.resetVersion &&
-                    !appendTo
-                ) {
-                    throw new DOMException(
-                        'The form has been reset.',
-                        'AbortError',
+                    (current !== values || rendered !== schema) &&
+                    !sameValue(
+                        writeTarget(target, schema, values) ?? [],
+                        writeTarget(target, rendered, current) ?? [],
                     )
-                }
-
-                if (canStart && !canStart()) {
+                ) {
                     const failure = new FormResponseError(
-                        this.t('filament-forms::form.errors.action_changed'),
+                        this.t('filament-forms::form.errors.list_changed'),
                     )
                     this.options.failed(failure)
                     throw failure
                 }
-                // A preceding write may have changed the controls since the click.
-                // In that case have the server check the operation again.
-                return this.send(
-                    call,
-                    signal,
-                    isCurrent,
-                    onDetached,
-                    edit &&
-                        schema &&
-                        values === this.options.values() &&
-                        schema === this.options.schema?.()
-                        ? { edit, schema }
-                        : undefined,
-                    transport,
-                )
-            })
-            .finally(() => release?.())
-        this.queue = task.catch(() => {})
+            }
 
-        return task
+            // Only a list append has no dependency on the previous draft.
+            if (call.component && version !== this.resetVersion && !appendTo) {
+                throw new DOMException('The form has been reset.', 'AbortError')
+            }
+
+            if (canStart && !canStart()) {
+                const failure = new FormResponseError(
+                    this.t('filament-forms::form.errors.action_changed'),
+                )
+                this.options.failed(failure)
+                throw failure
+            }
+            // A preceding write may have changed the controls since the click.
+            // In that case have the server check the operation again.
+            return this.send(
+                call,
+                signal,
+                isCurrent,
+                onDetached,
+                edit &&
+                    schema &&
+                    values === this.options.values() &&
+                    schema === this.options.schema?.()
+                    ? { edit, schema }
+                    : undefined,
+                transport,
+            )
+        }, release)
     }
 
     private async send(

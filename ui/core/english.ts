@@ -87,6 +87,7 @@ export const english: Record<string, string> = {
     "filament-actions::status.outcomes.unknown.body": "Check the result before continuing.",
     "filament-actions::status.outcomes.unknown.title": "Outcome unknown",
     "filament-actions::trigger.continue.label": "Continue",
+    "filament-actions::view.single.modal.actions.close.label": "Close",
     "filament-forms::components.file_upload.actions.cancel.label": "Cancel",
     "filament-forms::components.file_upload.actions.dismiss.label": "Dismiss",
     "filament-forms::components.file_upload.actions.download.aria_label": "Download :name",

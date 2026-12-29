@@ -228,6 +228,43 @@ func tablesConformancePage() *filament.Page {
 	))
 }
 
+func tableFiltersConformancePage() *filament.Page {
+	return filament.NewPage("table-filters").Content(filament.NewSchema(
+		tables.NewTable().Key("orders").
+			Columns(tables.NewTextColumn("status"), tables.NewTextColumn("channel")).
+			Filters([]filament.ListFilter{
+				filters.NewSelectFilter("status").Options([][2]string{{"open", "Open"}, {"closed", "Closed"}}).Default("open"),
+				filters.NewSelectFilter("channel").Options([][2]string{{"online", "Online"}, {"store", "Store"}}),
+			}).FiltersLayout(filament.FiltersLayoutAboveContent).
+			FiltersFormColumns(filament.Columns{"md": 2, "xl": 3}).DeferFilters(false).HiddenFilterIndicators(true).
+			FiltersTriggerAction(func(action *filament.Action) {
+				action.Button().Label("Refine").Modal(schemas.NewModal().SlideOver(true))
+			}).
+			Header(filament.NewSchema(
+				tables.NewFilters("status"),
+				tables.NewToolbar(
+					tables.NewFilters().Modal().Columns(2).TriggerAction(func(action *filament.Action) {
+						action.Label("Channels")
+					}),
+				),
+			)).
+			Records(func(_ *filament.Context, options filament.ListOptions) ([]filament.Record, error) {
+				var records []filament.Record
+				status, channel := options.Filters["status"], options.Filters["channel"]
+				for _, order := range []filament.Record{
+					{Key: "a", Attributes: map[string]any{"status": "closed", "channel": "store"}},
+					{Key: "b", Attributes: map[string]any{"status": "open", "channel": "online"}},
+				} {
+					if (status == nil || status == order.Attributes["status"]) && (channel == nil || channel == order.Attributes["channel"]) {
+						records = append(records, order)
+					}
+				}
+
+				return records, nil
+			}),
+	))
+}
+
 type shippingStatus string
 
 const (

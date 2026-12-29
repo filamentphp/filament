@@ -40,18 +40,11 @@ func (t *Table) GroupingSettingsInDropdownOnDesktop[V bool | func(*Context) (boo
 }
 
 // GroupRecordsTriggerAction customizes the button that opens the grouping dropdown.
-func (t *Table) GroupRecordsTriggerAction[V func(*Action) | func(*Action) *Action | func(*Context, *Action) (*Action, error)](modify V) *Table {
+func (t *Table) GroupRecordsTriggerAction[V tableTriggerCustomizer](modify V) *Table {
 	if modify == nil {
 		panic("filament: use WithoutGroupRecordsTriggerAction to reset the grouping trigger")
 	}
-	switch callback := any(modify).(type) {
-	case func(*Action):
-		t.groupTrigger = func(_ *Context, action *Action) (*Action, error) { callback(action); return action, nil }
-	case func(*Action) *Action:
-		t.groupTrigger = func(_ *Context, action *Action) (*Action, error) { return callback(action), nil }
-	case func(*Context, *Action) (*Action, error):
-		t.groupTrigger = callback
-	}
+	t.groupTrigger = tableTriggerCallback(modify)
 
 	return t
 }

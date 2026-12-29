@@ -2,16 +2,20 @@ package filament_test
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"testing"
 
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/filamenttest"
 	"github.com/filamentphp/filament-laravel-go/filters"
 	"github.com/filamentphp/filament-laravel-go/forms"
 	"github.com/filamentphp/filament-laravel-go/schemas"
 	"github.com/filamentphp/filament-laravel-go/tables"
+	"go.laravel.com/lang"
 	"go.laravel.com/model"
+	"go.laravel.com/web"
 )
 
 func TestFilterConditionsRespectResourceScopesAcrossTablesAPIAndSelections(t *testing.T) {
@@ -97,24 +101,34 @@ func TestFilterConditionsRespectResourceScopesAcrossTablesAPIAndSelections(t *te
 
 func TestFilterDefaultsOnlyApplyInitiallyAndRecordsReceiveValidatedData(t *testing.T) {
 	var received map[string]any
-	client := newPage(t, tables.NewTable().Columns(tables.NewTextColumn("name")).Filters([]filament.ListFilter{
+	defaults := 0
+	client := newPage(t, tables.NewTable().Columns(tables.NewTextColumn("name"), tables.NewTextColumn("status")).Filters([]filament.ListFilter{
 		filters.NewFilter("activeOnly").Toggle().Checkbox().Default(true).Indicator(filters.NewIndicator("Enabled").Color(filament.ColorSuccess)).
 			ModifyFormFieldUsing(func(context.Context, filament.Field) (filament.Field, error) { return nil, nil }),
 		filters.NewFilter("cost").Form([]filament.Component{schemas.NewSection("Range").Schema([]filament.Component{
 			forms.NewTextInput("from").Integer().Default("30"),
 			forms.NewSelect("status").Options([][2]string{{"open", "Open"}}),
 		})}),
+		filters.NewTextFilter("name").Default("Oak").WithoutDefault(),
+		filters.NewSelectFilter("status").Default(1).WithoutDefault().
+			Options([]forms.SelectOption{forms.NewSelectOption(0, "Open"), forms.NewSelectOption(1, "Closed")}).
+			Default(func(context.Context) (int, error) {
+				defaults++
+
+				return 0, nil
+			}),
 	}).Records(func(_ *filament.Context, options filament.ListOptions) ([]filament.Record, error) {
 		received = options.Filters
 		return nil, nil
 	}))
 	client.Get(editPage).AssertOK().AssertProp("page.schema.0.props.filters.0.type", "checkbox").AssertProp("page.schema.0.props.filters.0.props.label", "Active only").
 		AssertProp("page.schema.0.props.filterForms.cost.0.type", "section").
+		AssertProp("page.schema.0.props.appliedFilters.status", "0").AssertPropMissing("page.schema.0.props.appliedFilters.name").
 		AssertProp("page.schema.0.props.appliedFilters.activeOnly", true).AssertProp("page.schema.0.props.appliedFilters.cost.from", 30).AssertProp("page.schema.0.props.filterIndicators.0.color", "success")
 	// Without filters, as after a reset, the table restores its defaults.
 	client.PostJSON(methodsURL, call("table", "getRecords", map[string]any{}, nil)).AssertOK().
-		AssertJSONPath("result.appliedFilters.activeOnly", true).AssertJSONPath("result.appliedFilters.cost.from", 30)
-	if received["activeOnly"] != true || received["cost"].(map[string]any)["from"] != int64(30) {
+		AssertJSONPath("result.appliedFilters.activeOnly", true).AssertJSONPath("result.appliedFilters.cost.from", 30).AssertJSONPath("result.appliedFilters.status", "0")
+	if received["activeOnly"] != true || received["cost"].(map[string]any)["from"] != int64(30) || received["status"] != 0 {
 		t.Fatalf("got %v, want the defaults", received)
 	}
 	for _, input := range []map[string]any{{}, {"activeOnly": false, "cost": map[string]any{"from": nil}}} {
@@ -128,6 +142,281 @@ func TestFilterDefaultsOnlyApplyInitiallyAndRecordsReceiveValidatedData(t *testi
 		t.Fatalf("got %v, want validated values", data)
 	}
 	client.PostJSON(methodsURL, call("table", "getRecords", map[string]any{"filters": map[string]any{"cost": map[string]any{"status": "closed"}}}, nil)).AssertInvalid("arguments.filters.cost.status")
+	if defaults != 2 {
+		t.Fatalf("got %d default calls, want only initial load and reset", defaults)
+	}
+}
+
+func TestFilterResetDiscardsOnlyNamedInputsBeforeValidation(t *testing.T) {
+	var received map[string]any
+	client := newPage(t, tables.NewTable().Columns(tables.NewTextColumn("name"), tables.NewTextColumn("status")).
+		Filters([]filament.ListFilter{
+			filters.NewTextFilter("name").Default("Oak"),
+			filters.NewSelectFilter("status").Options([][2]string{{"open", "Open"}, {"closed", "Closed"}}).Default("open"),
+			filters.NewFilter("activeOnly").Default(true),
+			filters.NewFilter("featured"),
+			filters.NewFilter("cost").Form([]filament.Component{forms.NewTextInput("from").Integer().Default("30")}),
+		}).Records(func(_ *filament.Context, options filament.ListOptions) ([]filament.Record, error) {
+		received = options.Filters
+
+		return nil, nil
+	}))
+	client.PostJSON(methodsURL, call("table", "getRecords", map[string]any{
+		"filters":      map[string]any{"name": "Ash", "status": "closed", "featured": true, "cost": "invalid"},
+		"resetFilters": []string{"name", "featured", "cost"},
+	}, nil)).AssertOK().AssertJSONCount("result.appliedFilters", 3).
+		AssertJSONPath("result.appliedFilters.name", "Oak").AssertJSONPath("result.appliedFilters.status", "closed").
+		AssertJSONPath("result.appliedFilters.cost.from", 30)
+	assertJSONEqual(t, received, map[string]any{"name": "Oak", "status": "closed", "cost": map[string]any{"from": 30}})
+	client.PostJSON(methodsURL, call("table", "getRecords", map[string]any{
+		"filters":      map[string]any{"status": "invalid", "activeOnly": false},
+		"resetFilters": []string{"status", "activeOnly"},
+	}, nil)).AssertOK().AssertJSONPath("result.appliedFilters", map[string]any{"status": "open", "activeOnly": true})
+	client.PostJSON(methodsURL, call("table", "getRecords", map[string]any{
+		"filters":      map[string]any{"status": "invalid"},
+		"resetFilters": []string{"name"},
+	}, nil)).AssertInvalid("arguments.filters.status")
+	for _, invalid := range []any{"status", map[string]any{"name": true}, []any{"status", 1}, []any{nil}} {
+		client.PostJSON(methodsURL, call("table", "getRecords", map[string]any{"filters": map[string]any{}, "resetFilters": invalid}, nil)).AssertInvalid("arguments.resetFilters")
+	}
+}
+
+func TestFilterUnavailableSelectDefaultsAreSkippedButSubmittedValuesAreChecked(t *testing.T) {
+	choices := []forms.SelectOption{{Value: "open", Label: "Open", Disabled: true}}
+	var received map[string]any
+	var optionsError error
+	defaults, loads := 0, 0
+	status := filters.NewSelectFilter("status").Default(func(context.Context) (string, error) {
+		defaults++
+
+		return "open", nil
+	}).Options(func(context.Context) ([]forms.SelectOption, error) {
+		loads++
+
+		return choices, optionsError
+	})
+	client := newPage(t, tables.NewTable().Columns(tables.NewTextColumn("status")).Filters([]filament.ListFilter{status}).
+		Records(func(_ *filament.Context, options filament.ListOptions) ([]filament.Record, error) {
+			received = options.Filters
+
+			return nil, nil
+		}))
+	client.Get(editPage).AssertOK().AssertPropCount("page.schema.0.props.appliedFilters", 0).AssertProp("page.schema.0.props.filters.0.props.name", "status")
+	if len(received) != 0 {
+		t.Fatalf("got %v, want no disabled default", received)
+	}
+	choices = []forms.SelectOption{forms.NewSelectOption("closed", "Closed")}
+	reset := call("table", "getRecords", nil, nil)
+	client.PostJSON(methodsURL, reset).AssertOK().AssertJSONCount("result.appliedFilters", 0)
+	if len(received) != 0 {
+		t.Fatalf("got %v, want no unavailable default", received)
+	}
+	client.PostJSON(methodsURL, call("table", "getRecords", map[string]any{"filters": map[string]any{"status": "open"}}, nil)).AssertInvalid("arguments.filters.status")
+	choices = append(choices, forms.NewSelectOption("open", "Open"))
+	client.PostJSON(methodsURL, reset).AssertOK().AssertJSONPath("result.appliedFilters.status", "open")
+	if defaults != 3 || loads != 4 {
+		t.Fatalf("got %d default and %d option calls, want three defaults and one option call per read", defaults, loads)
+	}
+	optionsError = errors.New("could not load options")
+	client.PostJSON(methodsURL, reset).AssertServerError()
+}
+
+func TestFilterDefaultsUseTheTableComparisonButDoNotFilterTheListOrAPI(t *testing.T) {
+	name := filters.NewTextFilter("name").Default(func(context.Context) (string, error) { return "oak", nil })
+	projects := filament.NewResource[project]().
+		Attributes([]filament.ResourceAttribute{filament.NewAttribute("name"), filament.NewAttribute("status")}).
+		Table(tables.NewTable().Columns(tables.NewTextColumn("name"), tables.NewTextColumn("status"))).
+		List(filament.NewRecordList().Filters([]filament.ListFilter{
+			&projectNameFilter{name},
+			filters.NewSelectFilter("status").Default(shipped).Options(forms.SelectOptions(shipped, awaitingPickup)),
+		})).
+		API(filament.NewAPI())
+	client := newClient(t, filament.NewPanel("admin").Resources(projects).Pages(filament.NewPage("edit").Content(filament.NewSchema(projects.GetTable())))).ActingAs(&projectUser{ID: 1})
+	for _, row := range []project{{ID: 1, Name: "Oak", Status: "sent"}, {ID: 2, Name: "Ash", Status: "sent"}, {ID: 3, Name: "Oak", Status: "pending"}} {
+		if err := model.Create(client.Context(), &row); err != nil {
+			t.Fatal(err)
+		}
+	}
+	filamenttest.Page(t, client, editPage).
+		AssertCountTableRecords(1).AssertCanSeeTableRecords(1).
+		RemoveTableFilter("name").AssertCanSeeTableRecords(1, 2).AssertCanNotSeeTableRecords(3).
+		RemoveTableFilter("status").AssertCountTableRecords(3).
+		ResetTableFilters().AssertCountTableRecords(1).AssertCanSeeTableRecords(1)
+	client.Get("/api/admin/projects").AssertOK().AssertJSONPath("meta.total", 3)
+	page, err := projects.Paginate(client.Context())
+	if err != nil || recordTotal(t, page) != 3 {
+		t.Fatalf("got %v, %v, want three projects", page, err)
+	}
+}
+
+func TestFilterSettingsResolveOnEachReadAndCountHiddenIndicators(t *testing.T) {
+	layout := filament.FiltersLayoutAboveContent
+	var calls []string
+	setting := func(ctx *filament.Context, name string) {
+		if ctx.PanelID() != "admin" || ctx.Get("setting") != nil {
+			t.Fatal("expected an isolated context for the admin panel")
+		}
+		ctx.Set("setting", name)
+		calls = append(calls, name)
+	}
+	table := tables.NewTable().Columns(tables.NewTextColumn("name")).
+		FiltersLayout(filament.FiltersLayoutModal).
+		FiltersLayout(func(ctx *filament.Context) (filament.FiltersLayout, error) {
+			setting(ctx, "layout")
+
+			return layout, nil
+		}).
+		Filters([]filament.ListFilter{filters.NewFilter("featured").Default(true).
+			IndicateUsing(func(context.Context, map[string]any) ([]*filters.Indicator, error) {
+				return []*filters.Indicator{filters.NewIndicator("Featured"), filters.NewIndicator("Recommended")}, nil
+			})}).
+		FiltersFormColumns(3).FiltersFormColumns(func(ctx *filament.Context) (filament.Columns, error) {
+		setting(ctx, "columns")
+
+		return filament.Columns{"md": 2, "xl": 3}, nil
+	}).
+		DeferFilters(func(ctx *filament.Context) (bool, error) {
+			setting(ctx, "defer")
+
+			return false, nil
+		}).
+		HiddenFilterIndicators(func(ctx *filament.Context) (bool, error) {
+			setting(ctx, "hidden")
+
+			return true, nil
+		}).
+		Records(func(*filament.Context, filament.ListOptions) ([]filament.Record, error) { return nil, nil })
+	client := newPage(t, table)
+	read := call("table", "getRecords", nil, nil)
+	client.PostJSON(methodsURL, read).AssertOK().
+		AssertJSONPath("result.filtersLayout", "above_content").AssertJSONPath("result.filtersFormColumns", filament.Columns{"md": 2, "xl": 3}).
+		AssertJSONPath("result.deferredFilters", false).AssertJSONPath("result.hiddenFilterIndicators", true).
+		AssertJSONPath("result.filterIndicatorCounts.featured", 2).
+		AssertJSONPath("result.appliedFilters.featured", true).AssertJSONMissingPath("result.filterIndicators")
+	slices.Sort(calls)
+	if !slices.Equal(calls, []string{"columns", "defer", "hidden", "layout"}) {
+		t.Fatalf("got %v, want one call per setting", calls)
+	}
+	layout = filament.FiltersLayoutHidden
+	table.WithoutFiltersFormColumns().DeferFilters(true).HiddenFilterIndicators(false)
+	client.PostJSON(methodsURL, read).AssertOK().AssertJSONPath("result.filtersLayout", "hidden").
+		AssertJSONMissingPath("result.filtersFormColumns").AssertJSONMissingPath("result.deferredFilters").
+		AssertJSONMissingPath("result.hiddenFilterIndicators").AssertJSONPath("result.filterIndicators.0.label", "Featured")
+	for _, placement := range []filament.FiltersLayout{
+		filament.FiltersLayoutModal, filament.FiltersLayoutBeforeContent, filament.FiltersLayoutBeforeContentCollapsible,
+		filament.FiltersLayoutAfterContent, filament.FiltersLayoutAfterContentCollapsible,
+		filament.FiltersLayoutAboveContent, filament.FiltersLayoutAboveContentCollapsible, filament.FiltersLayoutBelowContent,
+	} {
+		layout = placement
+		client.PostJSON(methodsURL, read).AssertOK().AssertJSONPath("result.filtersLayout", layout).AssertJSONMissingPath("result.filtersFormColumns")
+	}
+	table.FiltersFormColumns(func(*filament.Context) (int, error) { return 1, nil })
+	client.PostJSON(methodsURL, read).AssertOK().AssertJSONPath("result.filtersFormColumns", filament.Columns{"lg": 1})
+	table.FiltersFormColumns(func(*filament.Context) (filament.Columns, error) { return nil, nil })
+	client.PostJSON(methodsURL, read).AssertOK().AssertJSONMissingPath("result.filtersFormColumns")
+	table.FiltersFormColumns(filament.Columns{"md": 2})
+	client.PostJSON(methodsURL, read).AssertOK().AssertJSONPath("result.filtersFormColumns", filament.Columns{"md": 2})
+	table.WithoutFiltersLayout().FiltersFormColumns(3)
+	client.PostJSON(methodsURL, read).AssertOK().AssertJSONMissingPath("result.filtersLayout").AssertJSONPath("result.filtersFormColumns", filament.Columns{"lg": 3})
+}
+
+func TestFilterPlacementsKeepNamedFiltersSeparateFromTheRemainder(t *testing.T) {
+	unused := func(*filament.Action) { t.Fatal("unexpected trigger customization") }
+	label := "Category"
+	category := tables.NewFilters("category").Modal().Dropdown().TriggerAction(unused).
+		TriggerAction(func(ctx *filament.Context, action *filament.Action) (*filament.Action, error) {
+			if ctx.Get("setting") != nil {
+				t.Fatal("expected an isolated context")
+			}
+
+			return action.Label(label).URL("/other"), nil
+		})
+	remaining := tables.NewFilters().Dropdown().Modal().Columns(filament.Columns{"md": 2, "lg": 3}).Columns(1).
+		TriggerAction(func(action *filament.Action) *filament.Action {
+			return action.Label("More").Modal(schemas.NewModal().SlideOver(true))
+		})
+	table := tables.NewTable().Columns(tables.NewTextColumn("status"), tables.NewTextColumn("category"), tables.NewTextColumn("country")).
+		Filters([]filament.ListFilter{filters.NewTextFilter("status"), filters.NewTextFilter("category"), filters.NewTextFilter("country")}).
+		FiltersTriggerAction(func(ctx *filament.Context, action *filament.Action) (*filament.Action, error) {
+			ctx.Set("setting", "table")
+
+			return action.Button().Label("Refine"), nil
+		}).Header(filament.NewSchema(
+		tables.NewFilters("status").Columns(1).Modal().WithoutLayout().TriggerAction(unused),
+		tables.NewToolbar(category, remaining),
+	)).Records(func(*filament.Context, filament.ListOptions) ([]filament.Record, error) { return nil, nil })
+	client := newPage(t, table)
+	const header = "page.schema.0.schema.1.schema."
+	const toolbar = header + "1.schema."
+	client.Get(editPage).AssertOK().
+		AssertProp("page.schema.0.props.filtersTriggerAction.props.label", "Refine").
+		AssertProp(header+"0.type", "table-filters").AssertProp(header+"0.props", map[string]any{"names": []string{"status"}, "columns": filament.Columns{"lg": 1}}).
+		AssertProp(toolbar+"0.props.names", []string{"category"}).AssertProp(toolbar+"0.props.layout", "dropdown").
+		AssertProp(toolbar+"0.props.triggerAction.props.trigger", "button").AssertProp(toolbar+"0.props.triggerAction.props.label", "Category").
+		AssertPropMissing(toolbar+"0.props.triggerAction.props.url").AssertPropMissing(toolbar+"0.props.triggerAction.modal").
+		AssertPropMissing(toolbar+"1.props.names").AssertProp(toolbar+"1.props.layout", "modal").
+		AssertProp(toolbar+"1.props.columns", filament.Columns{"md": 2, "lg": 1}).
+		AssertProp(toolbar+"1.props.triggerAction.modal.props.heading", "More").AssertProp(toolbar+"1.props.triggerAction.modal.props.slideOver", true)
+	label = "Categories"
+	remaining.WithoutTriggerAction().WithoutColumns()
+	const refreshed = "result.layoutSlots.0.schema.1.schema."
+	client.PostJSON(methodsURL, call("table", "getRecords", nil, nil)).AssertOK().
+		AssertJSONPath(refreshed+"0.props.triggerAction.props.label", "Categories").
+		AssertJSONMissingPath(refreshed + "1.props.triggerAction").AssertJSONMissingPath(refreshed + "1.props.columns")
+}
+
+func TestFiltersTriggerActionCustomizesTheButtonAndModalWithoutReplacingTheFilters(t *testing.T) {
+	table := tables.NewTable().Columns(tables.NewTextColumn("name")).
+		Filters([]filament.ListFilter{filters.NewTextFilter("name")}).FiltersLayout(filament.FiltersLayoutModal).
+		FiltersTriggerAction(func(action *filament.Action) {
+			action.Button().Label("Refine").Modal(schemas.NewModal().SlideOver(true)).
+				ExtraAttributes(map[string]string{"data-testid": "refine"}).URL("/other").KeyBindings("alt+f")
+		}).
+		Records(func(*filament.Context, filament.ListOptions) ([]filament.Record, error) { return nil, nil })
+	client := newPage(t, table)
+	client.Get(editPage).AssertOK().AssertProp("page.schema.0.props.filtersTriggerAction.props.label", "Refine")
+	read := call("table", "getRecords", nil, nil)
+	client.PostJSON(methodsURL, read).AssertOK().
+		AssertJSONPath("result.filtersTriggerAction.props.trigger", "button").
+		AssertJSONPath("result.filtersTriggerAction.props.label", "Refine").
+		AssertJSONPath("result.filtersTriggerAction.props.icon", "tables::actions.filter").
+		AssertJSONPath("result.filtersTriggerAction.props.color", "gray").
+		AssertJSONPath("result.filtersTriggerAction.props.extraAttributes.data-testid", "refine").
+		AssertJSONMissingPath("result.filtersTriggerAction.props.url").AssertJSONMissingPath("result.filtersTriggerAction.props.keyBindings").
+		AssertJSONMissingPath("result.filtersTriggerAction.props.actionName").AssertJSONMissingPath("result.filtersTriggerAction.props.surface").
+		AssertJSONPath("result.filtersTriggerAction.modal.props.heading", "Refine").
+		AssertJSONPath("result.filtersTriggerAction.modal.props.slideOver", true).
+		AssertJSONMissingPath("result.filtersTriggerAction.modal.content").AssertJSONPath("result.filters.0.props.name", "name")
+	table.WithoutFiltersTriggerAction()
+	client.PostJSON(methodsURL, read).AssertOK().AssertJSONMissingPath("result.filtersTriggerAction")
+}
+
+func TestFiltersTriggerActionResolvesOnlyForAvailableFiltersAndKeepsExpressionsSeparate(t *testing.T) {
+	locale := web.MiddlewareFunc(func(request *web.Request, next web.Next) *web.Response {
+		return next(request.WithContext(lang.WithLocale(request.Context(), request.Header.Get("X-Locale"))))
+	})
+	calls := 0
+	table := tables.NewTable().Columns(tables.NewTextColumn("name")).
+		FiltersTriggerAction(func(action *filament.Action) {
+			calls++
+			action.Disabled(filament.State("locked").IsTrue()).
+				Modal(schemas.NewModal().SlideOver(filament.State("compact").IsTrue()))
+		}).
+		Records(func(*filament.Context, filament.ListOptions) ([]filament.Record, error) { return nil, nil })
+	client := newClient(t, filament.NewPanel("admin").Middleware(locale).Pages(filament.NewPage("edit").Content(filament.NewSchema(table))))
+	read := call("table", "getRecords", nil, nil)
+	client.WithHeader("X-Locale", "en").PostJSON(methodsURL, read).AssertOK().AssertJSONMissingPath("result.filtersTriggerAction")
+	table.Filters([]filament.ListFilter{filters.NewFilter("cost").Form([]filament.Component{forms.NewTextInput("from")})})
+	for language, label := range map[string]string{"en": "Filters", "ar": "عوامل التصفية"} {
+		client.WithHeader("X-Locale", language).PostJSON(methodsURL, read).AssertOK().
+			AssertJSONPath("result.filtersTriggerAction.props.label", label).
+			AssertJSONPath("result.filtersTriggerAction.props.trigger", "iconButton").
+			AssertJSONPath("result.filtersTriggerAction.expressions.disabled.eq.0.state", "locked").
+			AssertJSONPath("result.filtersTriggerAction.modal.expressions.slideOver.eq.0.state", "compact")
+	}
+	if calls != 2 {
+		t.Fatalf("got %d trigger callbacks, want one per read with filters", calls)
+	}
 }
 
 func TestFilterIncompleteDefaultsStayInTheDraftUntilTheUserAppliesThem(t *testing.T) {

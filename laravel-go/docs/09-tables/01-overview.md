@@ -182,7 +182,7 @@ Each column displays one aggregate. The last aggregate replaces the previous one
 
 Use [filters](filters) to display a checkbox or custom form with `NewFilter()`, a select with `NewSelectFilter()` or a text input with `NewTextFilter()`. The resource's table settings also define its [filters, sorting](../resources/overview#filtering-and-sorting-a-list) and [page sizes](../resources/overview#setting-the-page-size) for `Paginate()`. Changing them on a page's table affects only that table.
 
-Users can open **Filters** and choose **Apply filters** to update the table. They can remove an applied filter from the toolbar or choose **Reset** to return to the default filters.
+By default, users open **Filters** and choose **Apply filters** to update the table. You may [change the layout](filters#positioning-filters) or [apply changes immediately](filters#applying-filters-as-users-edit).
 
 When the table or its surrounding layout refreshes, Filament keeps the current position, page size, searches, sort, applied filters and unfinished filter edits. If the current page disappears, counted pagination loads the last remaining page; simple and cursor pagination return to the first page without counting. If the server rejects the table settings, Filament restores the initial settings.
 
@@ -681,7 +681,7 @@ tables.NewTable().
 
 If the table is inside a form, use an action with a modal form to collect input. The header and footer can't contain a nested form or fields bound to the surrounding form.
 
-`NewHeading()` includes the description. You may also place `NewToolbarActions()`, `NewSelectionIndicator()`, `NewReorderRecordsTrigger()`, `NewReorderingIndicator()`, `NewGrouping()`, `NewSorting()`, `NewFilterIndicators()` and `NewColumnManager()` from `tables`. Each control appears only when the table can use it.
+`NewHeading()` includes the description. You may also place `NewToolbarActions()`, `NewSelectionIndicator()`, `NewReorderRecordsTrigger()`, `NewReorderingIndicator()`, `NewGrouping()`, `NewSorting()`, [`NewFilters()`](filters#displaying-filters-in-multiple-places), `NewFilterIndicators()` and `NewColumnManager()` from `tables`. Each control appears only when the table can use it.
 
 Pass `filament.NewSchema()` to hide an area. Use `WithoutHeader()` or `WithoutFooter()` to restore its default layout.
 

@@ -2396,8 +2396,18 @@ impl Tree {
             at.entry_state.clone_from(&content.0.entry_state);
             return Ok(content);
         }
-        let props = node.props.resolve(at.with_state(state.snapshot())).await?;
+        let mut props = node.props.resolve(at.with_state(state.snapshot())).await?;
         at.entry_state.clone_from(&props.entry_state);
+        if let Some(customize) = &node.filter_trigger
+            && let Some((_, owner)) = Entry::action_table(&self.entries, index)
+            && let Some(table) = &owner.table
+        {
+            let action = (customize.0)(table.filter_trigger());
+            props = props.insert(
+                "triggerAction",
+                action.trigger_presentation(&at.sharing(state)).await?,
+            );
+        }
         let layout = entry
             .schema_layout
             .with_overrides(&node.layout, at, state)

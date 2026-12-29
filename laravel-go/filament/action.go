@@ -580,16 +580,9 @@ func (a *ActionBase[Self]) Methods() map[string]Method {
 
 // Render prepares presentation separately from the operation descriptor.
 func (a *ActionBase[Self]) Render(ctx *Context) (Node, error) {
-	icon, err := a.icon.Resolve(ctx)
+	presentation, err := a.triggerPresentation(ctx)
 	if err != nil {
 		return Node{}, err
-	}
-	trigger, err := a.resolveTrigger(ctx, false)
-	if err != nil {
-		return Node{}, err
-	}
-	if _, iconButton := trigger.(*IconButton); iconButton && icon == "" {
-		return Node{}, errors.New("filament: an icon button needs an icon")
 	}
 	props := a.options.props(ctx, a.label, a.disabled)
 	if a.resourceAction != nil && a.resourceAction.defaults != nil {
@@ -611,19 +604,9 @@ func (a *ActionBase[Self]) Render(ctx *Context) (Node, error) {
 	if a.retryable && a.receipts != nil {
 		props["retryable"] = true
 	}
-	maps.Copy(props, triggerProps(trigger))
-	if a.icon.dynamic() || icon != "" {
-		props["icon"] = MapProp(Prop[string]{value: icon, expr: a.icon.expr, resolved: true}, wire.TextOrNull)
-	}
+	maps.Copy(props, presentation)
 	if a.url.dynamic() || a.url.value != "" {
 		props["url"] = MapProp(a.url, wire.TextOrNull)
-	}
-	if a.color != nil {
-		color, err := ColorProp(ctx, *a.color, "action")
-		if err != nil {
-			return Node{}, err
-		}
-		props["color"] = color
 	}
 	if a.actionSchema == nil && a.handler.call != nil {
 		operation := map[string]any{"method": "action", "writing": a.handler.writes}
@@ -675,6 +658,33 @@ func (a *ActionBase[Self]) Render(ctx *Context) (Node, error) {
 	}
 
 	return Node{Type: "button", Props: props}, nil
+}
+
+func (a *ActionBase[Self]) triggerPresentation(ctx *Context) (map[string]any, error) {
+	icon, err := a.icon.Resolve(ctx)
+	if err != nil {
+		return nil, err
+	}
+	trigger, err := a.resolveTrigger(ctx, false)
+	if err != nil {
+		return nil, err
+	}
+	if _, iconButton := trigger.(*IconButton); iconButton && icon == "" {
+		return nil, errors.New("filament: an icon button needs an icon")
+	}
+	props := triggerProps(trigger)
+	if a.icon.dynamic() || icon != "" {
+		props["icon"] = MapProp(Prop[string]{value: icon, expr: a.icon.expr, resolved: true}, wire.TextOrNull)
+	}
+	if a.color != nil {
+		color, err := ColorProp(ctx, *a.color, "action")
+		if err != nil {
+			return nil, err
+		}
+		props["color"] = color
+	}
+
+	return props, nil
 }
 
 func (a *ActionBase[Self]) footerForm(primary string) string {

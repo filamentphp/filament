@@ -1418,7 +1418,11 @@ export interface BulkActionResult {
 }
 
 export interface TableFiltersProps {
-    layout?: 'dropdown'
+    /** Omit to display the filters not named in another placement. */
+    names?: string[]
+    layout?: 'dropdown' | 'modal'
+    columns?: Responsive<ColumnCount>
+    triggerAction?: TableProps['filtersTriggerAction']
 }
 
 export interface TableColumnVisibility {
@@ -1526,9 +1530,27 @@ export type TableProps = Pagination & {
     recordActionsAlignment?: Alignment
     recordActionsColumnLabel?: TextContent
     filters: SchemaComponent[]
+    filtersLayout?:
+        | 'dropdown'
+        | 'modal'
+        | 'above_content'
+        | 'above_content_collapsible'
+        | 'below_content'
+        | 'before_content'
+        | 'before_content_collapsible'
+        | 'after_content'
+        | 'after_content_collapsible'
+        | 'hidden'
+    filtersFormColumns?: Responsive<ColumnCount>
+    filtersTriggerAction?: PreparedProps<ActionTriggerProps> & {
+        modal?: PreparedProps<ModalProps>
+    }
+    deferredFilters?: boolean
+    hiddenFilterIndicators?: boolean
     filterForms?: Record<string, SchemaComponent[]>
     filterDrafts?: Record<string, FormValue>
     appliedFilters?: Record<string, FormValue>
+    filterIndicatorCounts?: Record<string, number>
     filterIndicators?: {
         filter: string
         label: string

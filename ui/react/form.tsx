@@ -275,7 +275,11 @@ interface FormContextValue {
     /** Sends pending changes when an expression changes a server-rendered control. */
     flushChanges: () => void
     /** Sets a field and returns the live update for this batch of changes. */
-    setValue: (name: string, value: FormValue) => (() => void) | undefined
+    setValue: (
+        name: string,
+        value: FormValue,
+        debounce?: number,
+    ) => (() => void) | undefined
     errors: Partial<Record<string, string | string[]>>
     /**
      * Runs the method `method` of the component at the absolute key `key`, with
@@ -1177,7 +1181,7 @@ export function Form({
         values,
         shownValues: shown,
         errors,
-        setValue: setFieldValue,
+        setValue: (name, value) => setFieldValue(name, value),
     }
 
     const workspace = useContext(AgentWorkspaceContext)

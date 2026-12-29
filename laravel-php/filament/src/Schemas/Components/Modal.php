@@ -448,7 +448,8 @@ class Modal extends Surface
         ];
     }
 
-    protected function presentation(Context $context): array
+    /** @internal */
+    public function presentation(Context $context): array
     {
         $context = $context->inside('');
         $props = [

@@ -1275,6 +1275,9 @@ func (t *tree) contextAround(ctx context.Context, index int, state *FormState) (
 	here := t.contextFor(ctx, index, state)
 
 	for _, ancestor := range t.ancestors(index) {
+		if here.where.table == nil {
+			here.where.table, _ = t.entries[ancestor].component.(*Table)
+		}
 		flags, err := t.own(ctx, ancestor, state)
 		if err != nil {
 			return nil, err

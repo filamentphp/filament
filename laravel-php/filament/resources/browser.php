@@ -88,6 +88,7 @@ return [
     'filament-actions::status.outcomes.unknown.body',
     'filament-actions::status.outcomes.unknown.title',
     'filament-actions::trigger.continue.label',
+    'filament-actions::view.single.modal.actions.close.label',
     'filament-forms::components.file_upload.actions.cancel.label',
     'filament-forms::components.file_upload.actions.dismiss.label',
     'filament-forms::components.file_upload.actions.download.aria_label',

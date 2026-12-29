@@ -14,6 +14,12 @@ type TextFilter struct {
 	name          string
 	attribute     string
 	attributeCase filament.HasAttribute
+	defaultState  func(context.Context) (string, error)
+}
+
+type filterDefault interface {
+	~string | ~int | ~int8 | ~int16 | ~int32 | ~int64 | ~uint | ~uint8 | ~uint16 | ~uint32 | ~uint64 |
+		func(context.Context) (string, error) | func(context.Context) (int, error) | func(context.Context) (int64, error)
 }
 
 var _ filament.ListFilter = (*TextFilter)(nil)
@@ -53,6 +59,39 @@ func (f *TextFilter) WithoutAttribute() *TextFilter {
 // Column returns the attribute to compare.
 func (f *TextFilter) Column() string { return f.attribute }
 
+// Default sets the value applied when a table first loads or is reset.
+func (f *TextFilter) Default[V filterDefault](state V) *TextFilter {
+	switch value := any(state).(type) {
+	case func(context.Context) (string, error):
+		f.defaultState = defaultCallback(value)
+	case func(context.Context) (int, error):
+		f.defaultState = defaultCallback(value)
+	case func(context.Context) (int64, error):
+		f.defaultState = defaultCallback(value)
+	default:
+		key := keys.String(reflect.ValueOf(value))
+		f.defaultState = func(context.Context) (string, error) { return key, nil }
+	}
+
+	return f
+}
+
+// WithoutDefault removes the table's initial value for this filter.
+func (f *TextFilter) WithoutDefault() *TextFilter {
+	f.defaultState = nil
+
+	return f
+}
+
+// DefaultState returns the input to validate, or an empty string for no default.
+func (f *TextFilter) DefaultState(ctx context.Context) (string, error) {
+	if f.defaultState == nil {
+		return "", nil
+	}
+
+	return f.defaultState(ctx)
+}
+
 // ResolveValue accepts strings, numbers and booleans.
 func (f *TextFilter) ResolveValue(_ context.Context, value any) (any, error) {
 	kind := reflect.ValueOf(value).Kind()
@@ -70,3 +109,15 @@ func (f *TextFilter) ForTable(ctx context.Context) (context.Context, filament.Fi
 
 // Clone returns a copy for a list to customize.
 func (f *TextFilter) Clone() filament.ListFilter { return new(*f) }
+
+func defaultCallback[V string | int | int64](resolve func(context.Context) (V, error)) func(context.Context) (string, error) {
+	if resolve == nil {
+		panic("filament: Default takes a callback, not nil")
+	}
+
+	return func(ctx context.Context) (string, error) {
+		value, err := resolve(ctx)
+
+		return keys.String(reflect.ValueOf(value)), err
+	}
+}

@@ -53,9 +53,14 @@ type Table struct {
 	fixedEmptyState  bool
 	emptyHeading     *Prop[string]
 
-	heading, description  any // Prop[string] or Prop[HTMLString]
-	headingLevel          Prop[HeadingLevel]
-	headerActionsPosition Prop[HeaderActionsPosition]
+	heading, description   any // Prop[string] or Prop[HTMLString]
+	headingLevel           Prop[HeadingLevel]
+	headerActionsPosition  Prop[HeaderActionsPosition]
+	filtersLayout          Prop[FiltersLayout]
+	filtersFormColumns     Prop[Columns]
+	filtersTriggerAction   func(*Context, *Action) (*Action, error)
+	deferredFilters        Prop[bool]
+	hiddenFilterIndicators Prop[bool]
 
 	columnManager           *Prop[bool]
 	reorderableColumns      Prop[bool]
@@ -85,7 +90,7 @@ func NewTable() *Table {
 	table.ComponentBase.Key("table")
 	table.fieldRestriction = errors.New("filament: a table's header, footer or empty state cannot contain fields bound to the surrounding form")
 
-	return table.WithoutEmptyState()
+	return table.WithoutEmptyState().WithoutFiltersLayout().DeferFilters(true).HiddenFilterIndicators(false)
 }
 
 // Slot keeps the empty state and action lists ahead of the custom layouts.
@@ -448,6 +453,21 @@ func (t *Table) Render(ctx *Context) (Node, error) {
 	return Node{Type: "table", Props: props}, err
 }
 
+type tableTriggerCustomizer interface {
+	func(*Action) | func(*Action) *Action | func(*Context, *Action) (*Action, error)
+}
+
+func tableTriggerCallback[V tableTriggerCustomizer](configure V) func(*Context, *Action) (*Action, error) {
+	switch callback := any(configure).(type) {
+	case func(*Action):
+		return func(_ *Context, action *Action) (*Action, error) { callback(action); return action, nil }
+	case func(*Action) *Action:
+		return func(_ *Context, action *Action) (*Action, error) { return callback(action), nil }
+	default:
+		return any(configure).(func(*Context, *Action) (*Action, error))
+	}
+}
+
 type tableRead uint8
 
 const (
@@ -464,6 +484,7 @@ const (
 type tableArguments struct {
 	Tab               json.RawMessage `json:"tab,omitempty"`
 	Filters           map[string]any  `json:"filters,omitempty"`
+	ResetFilters      any             `json:"resetFilters,omitempty"`
 	Search            any             `json:"search,omitempty"`
 	ColumnSearches    any             `json:"columnSearches,omitempty"`
 	Sort              *string         `json:"sort"`
@@ -710,6 +731,21 @@ func (t *Table) selectedRecords(ctx *Context, arguments tableArguments, operatio
 	}
 	if rendering {
 		read.arguments = &arguments
+	}
+	if arguments.ResetFilters != nil {
+		names, ok := arguments.ResetFilters.([]any)
+		if !ok {
+			return nil, wire.InvalidArguments("arguments.resetFilters", localization.Get(ctx, "filament-tables::validation.invalid_selection"))
+		}
+		read.resetFilters = make(map[string]bool, len(names))
+		for _, value := range names {
+			name, ok := value.(string)
+			if !ok {
+				return nil, wire.InvalidArguments("arguments.resetFilters", localization.Get(ctx, "filament-tables::validation.invalid_selection"))
+			}
+			read.resetFilters[name] = true
+			delete(arguments.Filters, name)
+		}
 	}
 	request, err := arguments.options()
 	var page *RecordPage
@@ -1187,8 +1223,8 @@ func (t *Table) props(ctx *Context, arguments tableArguments, selected *selected
 	if len(selection.filterDrafts) > 0 {
 		props["filterDrafts"] = selection.filterDrafts
 	}
-	if len(selection.indicators) > 0 {
-		props["filterIndicators"] = selection.indicators
+	if err := t.renderFilterSettings(ctx, selection, props); err != nil {
+		return nil, err
 	}
 
 	return props, nil

@@ -193,7 +193,7 @@ Use [`Filter`](filters) for a checkbox, toggle or custom filter form, or the [qu
 
 The resource's table settings also define its [filters, sorting](../resources/overview#filtering-and-sorting-a-list) and [page sizes](../resources/overview#setting-the-page-size) for `paginate()`. Changing them on a page's table affects only that table.
 
-Users can open **Filters** and choose **Apply filters** to update the table. They can remove an applied filter from the toolbar or choose **Reset** to return to the default filters.
+By default, users open **Filters** and choose **Apply filters** to update the table. You may [change the layout](filters#positioning-filters) or [apply changes immediately](filters#applying-filters-as-users-edit).
 
 `sortable(true)` makes the column sortable in the table. Use `sortable(false)` on the column to hide sorting in the table.
 
@@ -680,7 +680,7 @@ Table::new()
 
 If the table is inside a form, use an action with a modal form to collect input. The header and footer can't contain a nested form or fields bound to the surrounding form.
 
-`Heading` includes the description. You may also place `ToolbarActions`, `SelectionIndicator`, `ReorderRecordsTrigger`, `ReorderingIndicator`, `Grouping`, `Sorting`, `FilterIndicators` and `ColumnManager` from `filament::tables`. Each control appears only when the table can use it. Pass `filament::Schema::default()` to hide an area or call `without_header()` or `without_footer()` to restore its default layout.
+`Heading` includes the description. You may also place `ToolbarActions`, `SelectionIndicator`, `ReorderRecordsTrigger`, `ReorderingIndicator`, `Grouping`, `Sorting`, [`Filters`](filters#displaying-filters-in-multiple-places), `FilterIndicators` and `ColumnManager` from `filament::tables`. Each control appears only when the table can use it. Pass `filament::Schema::default()` to hide an area or call `without_header()` or `without_footer()` to restore its default layout.
 
 ## Customizing headings
 

@@ -558,6 +558,7 @@ type listRead struct {
 	fromAPI       bool
 	optionRead    bool
 	activeFilters map[string]listCondition
+	resetFilters  map[string]bool
 	// An excluded attribute must not become a standalone sort of the same name.
 	declared map[string]bool
 	// denied names the attributes the caller may not view without a record.
@@ -776,9 +777,9 @@ func (r *RecordList) resolveFilters(ctx context.Context, selection *resolvedList
 			return InvalidSelection("filters." + name)
 		}
 	}
-	defaults := read.table != nil && selection.options.Filters == nil
+	resetAll := read.table != nil && selection.options.Filters == nil
 	selection.options.Filters = maps.Clone(selection.options.Filters)
-	if defaults {
+	if resetAll {
 		selection.options.Filters = map[string]any{}
 	}
 	if read.controls {
@@ -790,6 +791,7 @@ func (r *RecordList) resolveFilters(ctx context.Context, selection *resolvedList
 		if filter == nil {
 			continue
 		}
+		defaults := resetAll || read.resetFilters[name]
 		if condition, ok := filter.(namedFilter); ok {
 			if err := selection.resolveCondition(ctx, condition, read, defaults); err != nil {
 				return err
@@ -798,6 +800,16 @@ func (r *RecordList) resolveFilters(ctx context.Context, selection *resolvedList
 			continue
 		}
 		filterContext := selection.filterContext(ctx, filter)
+		input, requested := selection.options.Filters[name]
+		if initial, ok := filter.(interface {
+			DefaultState(context.Context) (string, error)
+		}); defaults && ok {
+			value, err := initial.DefaultState(filterContext)
+			if err != nil {
+				return err
+			}
+			input, requested = value, !blank(value)
+		}
 		if read.controls {
 			display, ok := filter.(interface {
 				ForTable(context.Context) (context.Context, Field, error)
@@ -812,20 +824,24 @@ func (r *RecordList) resolveFilters(ctx context.Context, selection *resolvedList
 			}
 			selection.controls = append(selection.controls, field)
 		}
-		value, requested := selection.options.Filters[name]
 		if !requested {
 			continue
 		}
-		if read.controls {
-			selection.appliedFilters[name] = value
-		}
-		value, err := filter.ResolveValue(filterContext, value)
+		value, err := filter.ResolveValue(filterContext, input)
 		if err != nil {
+			// An option may no longer be available to the current user.
+			if defaults && errors.Is(err, InvalidSelection("filters."+name)) {
+				continue
+			}
+
 			return err
 		}
 		value, err = selection.fields[filter.Column()].filterValue(value)
 		if err != nil {
 			return InvalidSelection("filters." + name)
+		}
+		if read.controls {
+			selection.appliedFilters[name] = input
 		}
 		selection.options.Filters[name] = value
 		condition := listCondition{filter.Column(), value}

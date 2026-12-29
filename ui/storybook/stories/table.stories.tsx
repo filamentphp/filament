@@ -118,6 +118,7 @@ const filters = [
 
 interface Selection {
     filters: Record<string, FormValue>
+    resetFilters?: string[]
     search?: string
     columnSearches?: Record<string, string>
     grouping?: 'status' | 'owner' | ''
@@ -705,6 +706,53 @@ export const Arabic: Story = {
     ),
 }
 
+function filterStory(settings: Partial<TableProps>): Story {
+    function records(selection: Selection) {
+        const filters = selection.filters ?? { status: 'active' }
+        return {
+            ...page({ ...selection, filters }),
+            ...settings,
+            appliedFilters: filters,
+        }
+    }
+    const server: Server = ({ arguments: selection }) => ({
+        result: records(selection as unknown as Selection),
+    })
+
+    return {
+        parameters: { server },
+        render: () => (
+            <SchemaStory
+                wide
+                schema={[
+                    table(
+                        records({
+                            ...firstPage,
+                            filters: { status: 'active' },
+                        }),
+                    ),
+                ]}
+            />
+        ),
+    }
+}
+
+export const LiveFilters = filterStory({
+    filtersLayout: 'above_content',
+    filtersFormColumns: { md: 2 },
+    deferredFilters: false,
+    hiddenFilterIndicators: true,
+})
+
+export const ModalFilters = filterStory({ filtersLayout: 'modal' })
+export const SideFilters = filterStory({
+    filtersLayout: 'before_content_collapsible',
+})
+export const FiltersBelow = filterStory({
+    filtersLayout: 'below_content',
+    filtersFormColumns: { sm: 2 },
+})
+
 function uncounted(
     selection: Selection & { cursor?: string },
     cursorMode: boolean,
@@ -1189,6 +1237,84 @@ function queryPage(selection: Selection): TableProps {
                   },
               ]
             : [],
+    }
+}
+
+export const SplitFilters: Story = {
+    parameters: {
+        server: (({ arguments: selection }) => ({
+            result: splitFilters(selection as unknown as Selection),
+        })) satisfies Server,
+    },
+    render: () => (
+        <SchemaStory
+            wide
+            schema={[
+                table(splitFilters(firstPage), [
+                    slot('header', [
+                        toolbar(
+                            component('table-heading', {}),
+                            component(
+                                'table-filters',
+                                {
+                                    names: ['status'],
+                                    layout: 'dropdown',
+                                    triggerAction: {
+                                        props: {
+                                            trigger: 'button',
+                                            label: 'Status',
+                                            color: 'gray',
+                                        },
+                                    },
+                                },
+                                { grow: false },
+                            ),
+                            component(
+                                'table-filters',
+                                {
+                                    layout: 'modal',
+                                    triggerAction: {
+                                        props: {
+                                            trigger: 'button',
+                                            label: 'More filters',
+                                            color: 'gray',
+                                        },
+                                        modal: {
+                                            props: {
+                                                heading: 'Filter projects',
+                                                description: null,
+                                                slideOver: true,
+                                                submitActionLabel:
+                                                    'Apply filters',
+                                                cancelActionLabel: 'Close',
+                                            },
+                                        },
+                                    },
+                                },
+                                { grow: false },
+                            ),
+                        ),
+                        component('table-filters', {
+                            names: ['queryBuilder'],
+                            columns: { lg: 1 },
+                        }),
+                        component('table-filter-indicators', {}),
+                    ]),
+                    noResults,
+                ]),
+            ]}
+        />
+    ),
+}
+
+function splitFilters(selection: Selection): TableProps {
+    const applied = { ...selection.filters }
+    for (const name of selection.resetFilters ?? []) delete applied[name]
+    const table = queryPage({ ...selection, filters: applied })
+    return {
+        ...table,
+        heading: 'Projects',
+        filters: [...table.filters, ...filters],
     }
 }
 

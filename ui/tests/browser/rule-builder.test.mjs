@@ -145,7 +145,7 @@ test('the rule builder edits nested settings by keyboard and applies only the fi
             }
         },
     )
-    const filters = page.getByRole('button', { name: 'Filters', exact: true })
+    const filters = page.getByRole('button', { name: /^Filters\b/ })
     const add = page.getByRole('button', { name: 'Add rule' })
     const apply = page.getByRole('button', { name: 'Apply filters' })
     await filters.press('Enter')
@@ -203,6 +203,7 @@ test('the rule builder edits nested settings by keyboard and applies only the fi
         name: 'Remove filter Name is blank or owner contains Ada',
     })
     await expect(indicator).toBeVisible()
+    await expect(filters).toHaveAccessibleName('Filters 2')
     expect(calls[0].state).toEqual({ text: 'Team' })
     expect(calls[0].arguments.filters).toEqual({
         queryBuilder: {
@@ -274,6 +275,36 @@ test('changing a setting from text to a checkbox submits the displayed default',
     await page.getByRole('button', { name: 'Apply filters' }).click()
     await expect.poll(() => calls.length).toBe(1)
     expect(calls[0].queryBuilder.rules[0].settings).toEqual({ text: false })
+})
+
+test('a live filter submits nested rule text once after typing', async (context) => {
+    const rule = {
+        constraint: 'name',
+        operator: 'contains',
+        settings: { text: '' },
+    }
+    const table = projects({
+        queryBuilder: {
+            boolean: 'and',
+            rules: [{ boolean: 'or', rules: [rule] }],
+        },
+    })
+    table.props.deferredFilters = false
+    table.props.filtersLayout = 'above_content'
+    const calls = []
+    const page = await schemaPage(
+        context,
+        [table],
+        ({ arguments: selection }) => {
+            const { rules } = selection.filters.queryBuilder
+            calls.push(rules[0].rules[0].settings.text)
+            return {
+                result: { ...table.props, appliedFilters: selection.filters },
+            }
+        },
+    )
+    await page.getByLabel('Text').pressSequentially('Oak')
+    await expect.poll(() => calls).toEqual(['Oak'])
 })
 
 test('cloning counts leaves across groups and deleting the last rule prunes its ancestors', async (context) => {

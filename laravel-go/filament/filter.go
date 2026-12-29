@@ -244,6 +244,7 @@ type activeFilter struct {
 	filter  *Filter
 	data    map[string]any
 	builder *QueryBuilder
+	label   string
 }
 
 func (a activeFilter) apply[T any](ctx context.Context, query *model.Builder[T], callback any) (*model.Builder[T], error) {

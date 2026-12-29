@@ -26,7 +26,7 @@ use laravel::validation::InvalidInput;
 use serde::Serialize;
 use serde_json::{Map, Value};
 
-use super::filters::{BaseFilter, Filters, SelectFilter};
+use super::filters::{BaseFilter, FilterDefaults, Filters, SelectFilter};
 #[cfg(feature = "database")]
 use super::pages::ListTab;
 #[cfg(feature = "database")]
@@ -552,8 +552,14 @@ impl<A> ListLayers<'_, A> {
                 .comparison()
                 .is_none_or(|filter| offers(filter.attribute_name()))
         });
-        list.resolve_filters(access, request.filters.clone(), context, false, false)
-            .await?;
+        list.resolve_filters(
+            access,
+            request.filters.clone(),
+            context,
+            false,
+            &FilterDefaults::Named(BTreeSet::new()),
+        )
+        .await?;
         Ok(DataListSelection {
             attributes: attributes.into_iter().map(|(name, _)| name).collect(),
             filters: list.values,
@@ -963,10 +969,12 @@ impl<A> ResolvedList<A> {
         mut input: Map<String, Value>,
         context: &Context,
         table: bool,
-        defaults: bool,
+        filter_defaults: &FilterDefaults,
     ) -> laravel::Result<()> {
+        input.retain(|name, _| !filter_defaults.includes(name));
         for filter in &mut self.filters {
             let name = filter.name();
+            let defaults = filter_defaults.includes(name);
             let invalid = || invalid_selection(format!("filters.{name}"));
             let mut value = input.remove(name);
             let resolved = match filter {
@@ -975,8 +983,17 @@ impl<A> ResolvedList<A> {
                     filter.validate(context, raw, table).await?
                 }
                 BaseFilter::Text(filter) | BaseFilter::Select(SelectFilter(filter)) => {
+                    if table && defaults {
+                        value = filter.default_state(access)?;
+                    }
                     let Some(raw) = &value else { continue };
-                    filter.value(access, raw)?.clone()
+                    let Some(resolved) = filter.value(access, raw)? else {
+                        if table && defaults {
+                            continue;
+                        }
+                        return Err(invalid());
+                    };
+                    resolved.clone()
                 }
                 BaseFilter::Filter(filter) if filter.has_form() => {
                     if !table && value.is_none() {
@@ -1202,7 +1219,7 @@ pub struct Paginate<'a, M: Model, A> {
     mode: Option<PaginationMode>,
     reordering: Option<Reordering>,
     context: Option<&'a Context>,
-    defaults: bool,
+    pub(crate) filter_defaults: FilterDefaults,
     data: Option<DataSelection<'a, M, A>>,
 }
 
@@ -1242,14 +1259,13 @@ impl<'a, M: Model, A> Paginate<'a, M, A> {
             mode: None,
             reordering: None,
             context: None,
-            defaults: false,
+            filter_defaults: FilterDefaults::Named(BTreeSet::new()),
             data: None,
         }
     }
 
-    pub(crate) fn with_context(mut self, context: &'a Context, defaults: bool) -> Self {
+    pub(crate) fn with_context(mut self, context: &'a Context) -> Self {
         self.context = Some(context);
-        self.defaults = defaults;
         self
     }
 
@@ -1386,15 +1402,12 @@ impl<'a, M: Model, A> Paginate<'a, M, A> {
                 query = query.order_by(qualified(field.name).order(Direction::Asc));
             }
         }
-        for (name, value) in &self.filters {
-            let invalid = || invalid_selection(format!("filters.{}", name.name));
-            let name = name.resolve::<M>().map_err(|_| invalid())?;
-            let filter = list
-                .filters
-                .iter_mut()
-                .find(|filter| filter.name() == name)
-                .ok_or_else(invalid)?;
-            let Some(filter) = filter.comparison_mut() else {
+        for filter in list
+            .filters
+            .iter_mut()
+            .filter_map(BaseFilter::comparison_mut)
+        {
+            let Some(value) = list.applied.get(filter.name()) else {
                 continue;
             };
             let field = column(filter.attribute_name())?;
@@ -1684,7 +1697,7 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
             input,
             context,
             matches!(self.source, ListSource::Query { .. }),
-            self.defaults,
+            &self.filter_defaults,
         )
         .await
     }

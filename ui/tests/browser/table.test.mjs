@@ -122,7 +122,7 @@ test('a table header names the table and its modal refreshes the displayed page 
     await expect(
         page.getByRole('table', { name: 'Open projects' }),
     ).toHaveAccessibleDescription('Ready for review.')
-    const filters = page.getByRole('button', { name: 'Filters', exact: true })
+    const filters = page.getByRole('button', { name: 'Filters 1', exact: true })
     await filters.click()
     await expect(
         page.getByRole('heading', { name: 'Filters', level: 4 }),
@@ -481,7 +481,7 @@ test('a grouped row action refreshes the displayed selection without applying a 
         page.getByRole('menuitem', { name: 'Archive for Elm (007)' }),
     ).toBeVisible()
     await page.keyboard.press('Escape')
-    const filters = page.getByRole('button', { name: 'Filters', exact: true })
+    const filters = page.getByRole('button', { name: 'Filters 1', exact: true })
     await filters.click()
     const name = page.getByLabel('Project name')
     await name.fill('Unfinished')
@@ -507,11 +507,121 @@ test('a grouped row action refreshes the displayed selection without applying a 
     ])
     expect(calls[0].table).not.toHaveProperty('selection')
     await expect(active).toContainText('2')
+    await expect(page.locator('.fi-ta-selection-indicator')).toContainText(
+        '1 record selected',
+    )
     await expect(
         page.getByRole('columnheader', { name: 'Actions' }),
     ).toHaveCount(0)
     await filters.click()
     await expect(name).toHaveValue('Unfinished')
+})
+
+test('a live filter supersedes a row action refresh without widening the selection', async (context) => {
+    const props = {
+        ...table.props,
+        hasRecordUrl: false,
+        deferredFilters: false,
+        filtersLayout: 'above_content',
+        columnManager: {
+            columns: [
+                {
+                    name: 'name',
+                    label: 'Name',
+                    toggleable: false,
+                    visible: true,
+                },
+                {
+                    name: 'team',
+                    label: 'Team',
+                    toggleable: true,
+                    visible: false,
+                },
+                {
+                    name: 'status',
+                    label: 'Status',
+                    toggleable: true,
+                    visible: true,
+                },
+            ],
+            deferred: true,
+            reorderable: true,
+            reordered: true,
+            persists: false,
+        },
+        recordSelection: {
+            token: 'oak-only',
+            count: 1,
+            all: true,
+            excluded: 0,
+        },
+        appliedFilters: { name: 'Oak' },
+        records: [
+            {
+                ...record('7', 'Oak', 'open'),
+                recordActions: [
+                    {
+                        type: 'button',
+                        key: 'projects.recordActions-37.archive',
+                        props: {
+                            label: 'Archive',
+                            action: { method: 'action', writing: true },
+                        },
+                    },
+                ],
+            },
+        ],
+    }
+    const refresh = Promise.withResolvers()
+    const reads = []
+    const page = await schemaPage(context, [{ ...table, props }], (request) => {
+        if (request.method === 'action') return { result: null }
+        reads.push(request.arguments)
+        return {
+            result: {
+                ...props,
+                appliedFilters: request.arguments.filters,
+                recordSelection: undefined,
+                records: [record('8', 'Elm', 'open')],
+            },
+        }
+    })
+    await page.route('http://filament.test/', (route) => {
+        const request = route.request().postDataJSON()
+        if (request.method !== 'getRecords' || reads.length)
+            return route.fallback()
+        reads.push(request.arguments)
+        refresh.resolve(route)
+    })
+    await page.getByRole('button', { name: /Archive/ }).click()
+    const route = await refresh.promise
+    await page.getByRole('textbox', { name: 'Project name' }).fill('Elm')
+    await expect(page.getByRole('cell', { name: 'Elm' })).toBeVisible()
+    await route.fulfill({ json: { result: props } })
+    await expect(page.getByRole('cell', { name: 'Oak' })).toHaveCount(0)
+    await page.getByRole('button', { name: 'Name', exact: true }).click()
+    await expect.poll(() => reads.length).toBe(3)
+    for (const read of reads) {
+        expect(read).not.toHaveProperty('columnManager')
+        expect(read.columnState).toEqual({
+            reordered: true,
+            columns: [
+                { name: 'name', visible: null },
+                { name: 'team', visible: false },
+                { name: 'status', visible: true },
+            ],
+        })
+    }
+    expect(reads[0]).toMatchObject({
+        filters: { name: 'Oak' },
+        selection: 'oak-only',
+    })
+    expect(reads[1]).toMatchObject({
+        filters: { name: 'Elm' },
+        selection: 'oak-only',
+    })
+    expect(reads[2].filters).toEqual({ name: 'Elm' })
+    expect(reads[2]).not.toHaveProperty('selection')
 })
 
 test('row activation follows the available action in forms and read-only embeds', async (context) => {
@@ -891,9 +1001,17 @@ test('editing a grouping value moves the record under its new heading', async (c
     const page = await schemaPage(context, [{ ...table, props }], (request) => {
         const updated = row('Travel', true)
         return {
-            result: request.method === 'updateTableColumnState'
-                ? { columns: ['name', 'approved'], record: updated }
-                : { ...props, records: [props.records[1], updated, props.records[2]] },
+            result:
+                request.method === 'updateTableColumnState'
+                    ? { columns: ['name', 'approved'], record: updated }
+                    : {
+                          ...props,
+                          records: [
+                              props.records[1],
+                              updated,
+                              props.records[2],
+                          ],
+                      },
         }
     })
     await page.getByRole('checkbox', { name: /Travel/ }).click()
@@ -1502,6 +1620,89 @@ test('editable rows finish saving before the latest requested page loads', async
     expect(requests.slice(2)).toMatchObject([
         { method: 'getRecords', arguments: { page: 3 } },
     ])
+})
+
+test('a queued live filter prevents selecting the previous results during a cell save', async (context) => {
+    const props = {
+        ...table.props,
+        columns: reportColumns,
+        records: [report('r1', 'Travel')],
+        filtersLayout: 'above_content',
+        deferredFilters: false,
+    }
+    const schema = [
+        {
+            type: 'slot',
+            props: { slot: 'toolbarActions' },
+            schema: [
+                {
+                    type: 'button',
+                    key: 'projects.toolbarActions.archive',
+                    props: {
+                        label: 'Archive',
+                        bulk: true,
+                        action: { method: 'action', writing: true },
+                    },
+                },
+            ],
+        },
+    ]
+    let saving = Promise.withResolvers()
+    const reads = []
+    const page = await schemaPage(
+        context,
+        [{ ...table, props, schema }],
+        (request) => {
+            if (request.method === 'updateTableColumnState')
+                return saving.promise
+            reads.push(request.arguments)
+            return {
+                result: {
+                    ...props,
+                    appliedFilters: request.arguments.filters,
+                    recordSelection: request.arguments.selectAll
+                        ? { token: 'all', count: 3, all: true, excluded: 0 }
+                        : undefined,
+                },
+            }
+        },
+    )
+    await page.getByRole('checkbox', { name: /Approved/ }).click()
+    const name = page.getByLabel('Project name')
+    await name.fill('T')
+    await name.fill('Travel')
+    const selectAll = page.getByRole('button', { name: 'Select all matching' })
+    await expect(selectAll).toBeDisabled()
+    saving.resolve({
+        result: {
+            columns: ['name', 'approved'],
+            record: report('r1', 'Travel', true),
+        },
+    })
+    await expect(selectAll).toBeEnabled()
+    await selectAll.click()
+    await expect.poll(() => reads.length).toBe(2)
+    expect(reads).toMatchObject([
+        { filters: { name: 'Travel' } },
+        { filters: { name: 'Travel' }, selectAll: true },
+    ])
+
+    const clear = page.getByRole('button', { name: 'Clear selection' })
+    await expect(clear).toBeVisible()
+    saving = Promise.withResolvers()
+    await page.getByRole('checkbox', { name: /Approved/ }).click()
+    await clear.click()
+    await expect(
+        page.getByRole('textbox', { name: 'Project name' }),
+    ).toBeDisabled()
+    saving.resolve({
+        result: {
+            columns: ['name', 'approved'],
+            record: report('r1', 'Travel', true),
+        },
+    })
+    await expect(clear).toBeHidden()
+    expect(reads.at(-1)).not.toHaveProperty('selection')
 })
 
 test('searches entered during an editable cell save apply together after the write', async (context) => {
@@ -2169,6 +2370,7 @@ test('list tabs drop only settings the destination list rejects', async (context
             ...column,
             individuallySearchable: true,
         })),
+        filtersLayout: 'above_content',
         activeTab: 'all',
         tabs: [
             { key: 'all', label: 'All' },
@@ -2201,7 +2403,7 @@ test('list tabs drop only settings the destination list rejects', async (context
             })
         const field = selection.sort
             ? 'sort'
-            : selection.filters.cost
+            : selection.filters?.cost
               ? 'filters.cost.until'
               : selection.search
                 ? 'search'
@@ -2224,7 +2426,7 @@ test('list tabs drop only settings the destination list rejects', async (context
                     sorts: undefined,
                     search: selection.search,
                     columnSearches: selection.columnSearches,
-                    appliedFilters: selection.filters,
+                    appliedFilters: selection.filters ?? { name: 'Elm' },
                     activeTab: 'recent',
                 },
             },
@@ -2237,8 +2439,11 @@ test('list tabs drop only settings the destination list rejects', async (context
     await expect(
         page.getByRole('combobox', { name: 'Sort direction' }),
     ).toHaveText('Descending')
+    const name = page.getByRole('textbox', { name: 'Project name' })
+    await name.fill('Draft')
     await page.getByRole('button', { name: 'Recent' }).click()
     await expect(page).toHaveURL('http://filament.test/?tab=recent')
+    await expect(name).toHaveValue('Oak')
     await expect(sort).toHaveCount(0)
     expect(requests).toHaveLength(6)
     for (const request of requests.slice(0, 2)) {
@@ -2253,6 +2458,16 @@ test('list tabs drop only settings the destination list rejects', async (context
         perPage: 1,
         columnSearches: { name: 'Oak' },
         filters: { name: 'Oak' },
+        sort: null,
+        direction: 'asc',
+    })
+    await page.getByRole('button', { name: 'Reset' }).click()
+    await expect(name).toHaveValue('Elm')
+    expect(requests.at(-1)).toEqual({
+        tab: 'recent',
+        page: 1,
+        perPage: 1,
+        columnSearches: { name: 'Oak' },
         sort: null,
         direction: 'asc',
     })
@@ -2289,6 +2504,10 @@ test('embedded tables translate their own controls without changing records or s
             'filament-tables::table.fields.search.indicator': 'البحث: :search',
             'filament-tables::table.fields.search.remove_label':
                 'إزالة البحث: :indicator',
+            'filament-tables::table.actions.filter.label': 'تصفية',
+            'filament-tables::table.filters.heading': 'عوامل التصفية',
+            'filament-tables::table.filters.actions.apply.label': 'تطبيق',
+            'filament-tables::table.filters.actions.reset.label': 'إعادة تعيين',
             'filament::components/pagination.actions.next.label': 'التالي',
             'filament::components/pagination.overview':
                 '{1} عرض نتيجة واحدة|{2} عرض نتيجتين|[3,10] عرض :first إلى :last من :total نتائج|[11,*] عرض :first إلى :last من :total نتيجة',
@@ -2328,6 +2547,14 @@ test('embedded tables translate their own controls without changing records or s
     await expect(page.getByRole('button', { name: 'Next' })).toHaveCount(1)
     await expect(page.getByText('Showing 1 to 1 of 3 results')).toHaveCount(1)
     await expect(page.getByRole('table')).toContainText(['Oak', 'Oak'])
+    await arabic.getByRole('button', { name: 'تصفية' }).click()
+    const filters = page.getByRole('dialog', { name: 'عوامل التصفية' })
+    await expect(filters).toHaveCSS('direction', 'rtl')
+    await expect(filters.getByRole('button', { name: 'تطبيق' })).toBeVisible()
+    await expect(
+        filters.getByRole('button', { name: 'إعادة تعيين' }),
+    ).toBeVisible()
+    await page.keyboard.press('Escape')
 
     const pending = Promise.withResolvers()
     await page.route('**/_schemas/resources/projects', (route) =>
@@ -2547,7 +2774,7 @@ test('table filters use local fields, apply explicitly and stay out of the enclo
 
     const status = page.getByRole('combobox', { name: 'Status' })
     const name = page.getByRole('textbox', { name: 'Project name' })
-    const filters = page.getByRole('button', { name: 'Filters', exact: true })
+    const filters = page.getByRole('button', { name: /^Filters\b/ })
     const apply = page.getByRole('button', { name: 'Apply' })
     await page.getByLabel('Team name').fill('Design')
     await filters.press('Enter')
@@ -2622,6 +2849,684 @@ test('table filters use local fields, apply explicitly and stay out of the enclo
     })
 })
 
+test('applying and resetting a slide-over preserve the inline draft and vice versa', async (context) => {
+    const props = {
+        ...table.props,
+        appliedFilters: { name: 'Elm' },
+        filtersFormColumns: { lg: 2 },
+        filtersTriggerAction: { props: { label: 'Table filters' } },
+    }
+    const triggerAction = {
+        props: {
+            trigger: 'button',
+            label: 'Refine',
+            color: 'primary',
+            extraAttributes: { class: 'refine' },
+        },
+        modal: {
+            props: {
+                heading: 'More filters',
+                slideOver: true,
+                cancelActionLabel: 'Dismiss',
+            },
+        },
+    }
+    const schema = [
+        {
+            type: 'slot',
+            props: { slot: 'header' },
+            schema: [{ type: 'table-filters', props: { names: ['name'] } }],
+        },
+        {
+            type: 'slot',
+            props: { slot: 'footer' },
+            schema: [
+                {
+                    type: 'table-filters',
+                    props: {
+                        layout: 'modal',
+                        triggerAction,
+                        columns: { lg: 1 },
+                    },
+                },
+            ],
+        },
+    ]
+    const calls = []
+    const page = await schemaPage(
+        context,
+        [{ ...table, props, schema }],
+        ({ arguments: selection }) => {
+            calls.push(selection)
+            const appliedFilters = { ...selection.filters }
+            for (const key of selection.resetFilters ?? []) {
+                if (key === 'name') appliedFilters.name = 'Elm'
+                else delete appliedFilters[key]
+            }
+            return {
+                result: {
+                    ...props,
+                    appliedFilters,
+                },
+            }
+        },
+    )
+    const name = page.getByLabel('Project name')
+    const trigger = page.getByRole('button', { name: 'Refine', exact: true })
+    const fieldWidth = (input) =>
+        input.evaluate((element) =>
+            element.closest('.fi-sc-item').offsetWidth /
+            element.closest('fieldset').offsetWidth,
+        )
+    expect(await fieldWidth(name)).toBeCloseTo(0.5, 1)
+    await name.fill('Oak')
+    await expect(page.getByLabel('Status')).toBeHidden()
+    await expect(trigger).toHaveClass(/\brefine\b/)
+    await expect(trigger.locator('svg')).toHaveCount(0)
+    await trigger.click()
+    const dialog = page.getByRole('dialog', { name: 'More filters' })
+    expect(await fieldWidth(dialog.getByLabel('Status'))).toBeCloseTo(1, 1)
+    await expect(dialog.getByLabel('Project name')).toHaveCount(0)
+    await dialog.getByLabel('Status').selectOption('closed')
+    expect(calls).toEqual([])
+    await dialog.getByRole('button', { name: 'Apply filters' }).click()
+    await expect(dialog).toBeHidden()
+    await expect(page.getByRole('button', { name: 'Refine 1' })).toBeVisible()
+    expect(calls[0].filters).toEqual({ name: 'Elm', status: 'closed' })
+    await expect(name).toHaveValue('Oak')
+    await page.getByRole('button', { name: 'Refine 1' }).click()
+    await dialog.getByLabel('Status').selectOption('open')
+    await dialog.getByRole('button', { name: 'Dismiss' }).click()
+    const inline = page.locator('.fi-ta-header-ctn')
+    await inline.getByRole('button', { name: 'Apply filters' }).click()
+    await expect
+        .poll(() => calls[1]?.filters)
+        .toEqual({ name: 'Oak', status: 'closed' })
+    await inline.getByRole('button', { name: 'Reset' }).click()
+    await expect(name).toHaveValue('Elm')
+    expect(calls[2].resetFilters).toEqual(['name'])
+    expect(calls[2].filters.status).toBe('closed')
+    await name.fill('Pine')
+    await page.getByRole('button', { name: 'Refine 1' }).click()
+    await expect(dialog.getByLabel('Status')).toHaveValue('open')
+    await dialog.getByRole('button', { name: 'Reset' }).click()
+    await expect(trigger).toBeVisible()
+    expect(calls[3].resetFilters).toEqual(['status'])
+    expect(calls[3].filters.name).toBe('Elm')
+    await expect(name).toHaveValue('Pine')
+    await expect(dialog.getByLabel('Status')).toHaveValue('')
+})
+
+test('two dropdowns keep separate counts and preserve incomplete defaults in the other panel', async (context) => {
+    const props = {
+        ...table.props,
+        filters: [table.props.filters[0]],
+        filterForms: {
+            cost: [
+                {
+                    type: 'text-input',
+                    props: { label: 'From', name: 'from', type: 'text' },
+                },
+            ],
+        },
+    }
+    const schema = [
+        {
+            type: 'slot',
+            props: { slot: 'header' },
+            schema: [
+                {
+                    type: 'table-filters',
+                    props: { names: ['cost'] },
+                    hiddenWhen: { eq: [{ state: 'inline' }, { value: false }] },
+                },
+                {
+                    type: 'table-toolbar',
+                    props: { from: 'default' },
+                    schema: ['Cost', 'State'].map((label) => ({
+                        type: 'table-filters',
+                        props: {
+                            names: label === 'Cost' ? ['cost'] : undefined,
+                            layout: 'dropdown',
+                            triggerAction: {
+                                props: { label, trigger: 'button' },
+                            },
+                        },
+                    })),
+                },
+            ],
+        },
+        {
+            type: 'slot',
+            props: { slot: 'footer' },
+            schema: [{ type: 'table-filters', props: {} }],
+        },
+    ]
+    const page = await schemaPage(
+        context,
+        [
+            {
+                type: 'form',
+                key: 'settings',
+                props: { state: { inline: false } },
+                schema: [
+                    {
+                        type: 'checkbox',
+                        key: 'settings.inline',
+                        props: { name: 'inline', label: 'Show cost inline' },
+                    },
+                    {
+                        ...table,
+                        key: 'settings.projects',
+                        props: { ...props, filterDrafts: { cost: { from: '30' } } },
+                        schema,
+                    },
+                ],
+            },
+        ],
+        ({ arguments: selection }) => ({
+            result: { ...props, appliedFilters: selection.filters },
+        }),
+    )
+    await page.getByRole('button', { name: 'State', exact: true }).click()
+    await page.getByLabel('Status').selectOption('closed')
+    await page.getByRole('button', { name: 'Apply filters' }).click()
+    await expect(page.getByRole('button', { name: 'State 1' })).toBeVisible()
+    await page.getByRole('button', { name: 'Cost', exact: true }).click()
+    await expect(page.getByLabel('Status')).toBeHidden()
+    await expect(page.getByLabel('From')).toHaveValue('30')
+    await page.getByLabel('From').fill('45')
+    await page.keyboard.press('Escape')
+    await page.getByLabel('Show cost inline').click()
+    await expect(page.getByRole('button', { name: 'Cost', exact: true })).toHaveCount(0)
+    await expect(page.locator('.fi-ta-header-ctn').getByLabel('From')).toHaveValue('45')
+    await expect(page.locator('.fi-ta-footer fieldset')).toHaveCount(0)
+})
+
+test('split filters share expressions and drop only server-hidden fields on Apply', async (context) => {
+    const props = {
+        ...table.props,
+        filters: [
+            { type: 'checkbox', hidden: true, props: { name: 'private' } },
+            table.props.filters[0],
+            {
+                ...table.props.filters[1],
+                hiddenWhen: { eq: [{ state: 'status' }, { value: 'closed' }] },
+            },
+        ],
+        appliedFilters: { private: true, name: 'Oak' },
+    }
+    const schema = [
+        {
+            type: 'slot',
+            props: { slot: 'header' },
+            schema: ['status', 'name'].map((name) => ({
+                type: 'table-filters',
+                props: { names: [name] },
+            })),
+        },
+    ]
+    const calls = []
+    const page = await schemaPage(
+        context,
+        [{ ...table, props, schema }],
+        ({ arguments: selection }) => {
+            calls.push(selection.filters)
+            return { result: { ...props, appliedFilters: selection.filters } }
+        },
+    )
+    const name = page.getByLabel('Project name')
+    await expect(name).toHaveValue('Oak')
+    await page.getByLabel('Status').selectOption('closed')
+    await page.getByRole('button', { name: 'Apply filters' }).first().click()
+    await expect.poll(() => calls[0]).toEqual({ name: 'Oak', status: 'closed' })
+    await expect(name).toBeHidden()
+})
+
+test('live filters wait for an in-flight search and keep it on the next edit', async (context) => {
+    const props = {
+        ...table.props,
+        searchable: true,
+        searchDebounce: 0,
+        deferredFilters: false,
+        filtersLayout: 'above_content',
+    }
+    const search = Promise.withResolvers()
+    const calls = []
+    const page = await schemaPage(
+        context,
+        [{ ...table, props }],
+        async ({ arguments: selection }) => {
+            calls.push(selection)
+            await search.promise
+            return {
+                result: {
+                    ...props,
+                    search: selection.search,
+                    sort: selection.sort,
+                    appliedFilters: selection.filters,
+                },
+            }
+        },
+    )
+    await page.getByRole('searchbox').fill('Oak')
+    await expect.poll(() => calls.length).toBe(1)
+    await expect(page.getByLabel('Status')).toBeDisabled()
+    await page.getByRole('button', { name: 'Name', exact: true }).click()
+    await expect.poll(() => calls[1]?.sort).toBe('name')
+    await expect(page.getByLabel('Status')).toBeDisabled()
+    search.resolve()
+    await page.getByLabel('Status').selectOption('closed')
+    await expect
+        .poll(() => calls[2])
+        .toMatchObject({
+            search: 'Oak',
+            sort: 'name',
+            filters: { status: 'closed' },
+        })
+})
+
+test('correcting a rejected live filter also applies the other edited panel', async (context) => {
+    const props = {
+        ...table.props,
+        deferredFilters: false,
+        filterForms: {
+            cost: [
+                {
+                    type: 'text-input',
+                    props: { label: 'From', name: 'from', type: 'text' },
+                },
+            ],
+            dates: [
+                {
+                    type: 'text-input',
+                    props: { label: 'Start', name: 'start', type: 'text' },
+                },
+            ],
+        },
+    }
+    const schema = [
+        {
+            type: 'slot',
+            props: { slot: 'header' },
+            schema: ['cost', 'status', 'dates'].map((name) => ({
+                type: 'table-filters',
+                props: { names: [name] },
+            })),
+        },
+    ]
+    const calls = []
+    const initial = {
+        ...props,
+        filterDrafts: { dates: { start: 'Unfinished' } },
+    }
+    const page = await schemaPage(
+        context,
+        [{ ...table, props: initial, schema }],
+        ({ arguments: { filters } }) => {
+            calls.push(filters)
+            return {
+                result: {
+                    ...props,
+                    appliedFilters: filters,
+                    records:
+                        filters.status === 'closed'
+                            ? [record('2', 'Elm', 'closed')]
+                            : [],
+                },
+            }
+        },
+    )
+    await page.route('http://filament.test/', (route) => {
+        const { filters } = route.request().postDataJSON().arguments
+        if (filters.cost?.from !== '?') return route.fallback()
+        calls.push(filters)
+        return route.fulfill({
+            status: 422,
+            json: {
+                errors: { 'arguments.filters.cost.from': ['Enter a number.'] },
+            },
+        })
+    })
+    await page.getByLabel('From').fill('?')
+    await page.getByLabel('Status').selectOption('closed')
+    await expect(page.getByText('Enter a number.')).toBeVisible()
+    expect(calls.at(-1)).toEqual({ cost: { from: '?' }, status: 'closed' })
+    await page.getByLabel('From').fill('30')
+    await expect
+        .poll(() => calls.at(-1))
+        .toEqual({ cost: { from: '30' }, status: 'closed' })
+    await expect(page.getByText('Elm', { exact: true })).toBeVisible()
+    await page.getByLabel('From').fill('40')
+    await expect
+        .poll(() => calls.at(-1))
+        .toEqual({ cost: { from: '40' }, status: 'closed' })
+    await expect(page.getByLabel('Start')).toHaveValue('Unfinished')
+})
+
+test('a poll during a panel reset cannot restore its draft or clear the other panel', async (context) => {
+    const list = {
+        ...table,
+        schema: ['header', 'footer'].map((slot, index) => ({
+            type: 'slot',
+            props: { slot },
+            schema: [
+                {
+                    type: 'table-filters',
+                    props: { names: [index ? 'status' : 'name'] },
+                },
+            ],
+        })),
+    }
+    const started = Promise.withResolvers()
+    const reset = Promise.withResolvers()
+    const section = {
+        type: 'section',
+        key: 'overview',
+        props: { heading: 'Overview' },
+        pollingInterval: 100,
+        schema: [list],
+    }
+    const page = await schemaPage(context, [section], async (request) => {
+        if (request.method === 'filament:refresh') {
+            await started.promise
+            return { result: { ...section, props: { heading: 'Refreshed' } } }
+        }
+        started.resolve()
+        await reset.promise
+        return { result: { ...list.props, appliedFilters: {} } }
+    })
+    const name = page.getByLabel('Project name')
+    const status = page.getByLabel('Status', { exact: true })
+    await name.fill('Oak')
+    await status.selectOption('closed')
+    await page
+        .locator('.fi-ta-header-ctn')
+        .getByRole('button', { name: 'Reset' })
+        .click()
+    await expect(page.getByRole('heading', { name: 'Refreshed' })).toBeVisible()
+    reset.resolve()
+    await expect(name).toHaveValue('')
+    await expect(status).toHaveValue('closed')
+})
+
+test('a filter modal keeps drafts on Escape and applies only on submit', async (context) => {
+    const props = {
+        ...table.props,
+        filtersLayout: 'modal',
+        appliedFilters: { status: 'open' },
+    }
+    const calls = []
+    const page = await schemaPage(
+        context,
+        [{ ...table, props }],
+        ({ arguments: selection }) => {
+            calls.push(selection.filters)
+            return { result: { ...props, appliedFilters: selection.filters } }
+        },
+    )
+    const trigger = page.getByRole('button', { name: 'Filters 1' })
+    const dialog = page.getByRole('dialog', { name: 'Filters' })
+    await trigger.press('Enter')
+    await expect(
+        dialog.getByRole('button', { name: 'Close', exact: true }),
+    ).toBeVisible()
+    const status = dialog.getByLabel('Status')
+    await expect(status).toBeFocused()
+    await status.selectOption('closed')
+    await status.press('Escape')
+    await expect(trigger).toBeFocused()
+    expect(calls).toEqual([])
+    await trigger.click()
+    await expect(status).toHaveValue('closed')
+    await checkAccessibility(page)
+    await dialog.getByRole('button', { name: 'Apply filters' }).click()
+    await expect(dialog).toBeHidden()
+    await expect(
+        page.getByRole('button', { name: 'Remove filter Status: Closed' }),
+    ).toBeVisible()
+    expect(calls).toEqual([{ status: 'closed' }])
+})
+
+test('collapsible side filters keep the draft when switching to the narrow dropdown', async (context) => {
+    const props = {
+        ...table.props,
+        filtersLayout: 'after_content_collapsible',
+        appliedFilters: { status: 'open' },
+        hiddenFilterIndicators: true,
+        filterIndicatorCounts: { status: 2 },
+        filtersTriggerAction: { props: { badge: 'Custom' } },
+        columnSearches: { department: 'Sales' },
+    }
+    const page = await schemaPage(context, [{ ...table, props }])
+    await page.addStyleTag({
+        content: '.fi-ta { width: 1150px; max-width: none }',
+    })
+    const trigger = page.getByRole('button', { name: 'Filters 2' })
+    await expect(trigger).not.toHaveAttribute('aria-haspopup', 'dialog')
+    const name = page.getByLabel('Project name')
+    await expect(
+        page.getByRole('button', { name: /Remove (filter|search)/ }),
+    ).toHaveCount(0)
+    await expect(name).toBeHidden()
+    await trigger.press('Enter')
+    await expect(trigger).toHaveAttribute('aria-expanded', 'true')
+    await checkAccessibility(page)
+    await name.fill('Elm')
+    await page.addStyleTag({ content: '.fi-ta { max-width: 390px }' })
+    await expect(trigger).toHaveAttribute('aria-haspopup', 'dialog')
+    await expect(page.getByRole('dialog')).toBeHidden()
+    await trigger.click()
+    await expect(
+        page.getByRole('dialog').getByLabel('Project name'),
+    ).toHaveValue('Elm')
+})
+
+test('a custom header can show one filter and leave the rest in the side panel', async (context) => {
+    const props = {
+        ...table.props,
+        filtersLayout: 'before_content_collapsible',
+        appliedFilters: { status: 'open' },
+    }
+    const schema = [
+        {
+            type: 'slot',
+            props: { slot: 'header' },
+            schema: [{ type: 'table-filters', props: { names: ['name'] } }],
+        },
+    ]
+    const page = await schemaPage(context, [{ ...table, props, schema }])
+    await page.addStyleTag({
+        content: '.fi-ta { width: 100vw; max-width: none }',
+    })
+    await expect(page.getByLabel('Project name')).toBeVisible()
+    const status = page.getByLabel('Status', { exact: true })
+    await expect(status).toBeHidden()
+    const trigger = page.getByRole('button', { name: 'Filters 1' })
+    await expect(trigger).not.toHaveAttribute('aria-haspopup', 'dialog')
+    await trigger.press('Space')
+    await expect(status).toHaveValue('open')
+    await expect(status).toBeVisible()
+    await trigger.click()
+    await page.setViewportSize({ width: 390, height: 800 })
+    await expect(trigger).toHaveAttribute('aria-haspopup', 'dialog')
+    await trigger.click()
+    await expect(page.getByRole('dialog').getByLabel('Status')).toBeVisible()
+})
+
+test('live filters wait for the server defaults during Reset', async (context) => {
+    const props = {
+        ...table.props,
+        filtersLayout: 'above_content',
+        deferredFilters: false,
+        appliedFilters: { status: 'closed' },
+    }
+    const reset = Promise.withResolvers()
+    const page = await schemaPage(
+        context,
+        [{ ...table, props }],
+        () => reset.promise,
+    )
+    await page.getByRole('button', { name: 'Reset' }).click()
+    const name = page.getByLabel('Project name')
+    await expect(name).toBeDisabled()
+    reset.resolve({ result: { ...props, appliedFilters: { status: 'open' } } })
+    await expect(name).toBeEnabled()
+    await expect(page.getByLabel('Status', { exact: true })).toHaveValue('open')
+})
+
+test('continuous polls let a live filter finish and keep validation errors with the last accepted records', async (context) => {
+    const props = {
+        ...table.props,
+        filtersLayout: 'above_content',
+        deferredFilters: false,
+    }
+    const section = {
+        type: 'section',
+        key: 'overview',
+        props: { heading: 'Overview' },
+        schema: [{ ...table, key: 'overview.projects', props }],
+    }
+    let polls = 0
+    const poll = Promise.withResolvers()
+    const delayed = []
+    const page = await schemaPage(
+        context,
+        [{ ...section, pollingInterval: 150 }],
+        async (request) => {
+            if (request.method === 'filament:refresh') {
+                await poll.promise
+                polls++
+                while (delayed[0]?.until <= polls) delayed.shift().resolve()
+                return {
+                    result: {
+                        ...section,
+                        pollingInterval: 150,
+                        props: { heading: `Updated ${polls}` },
+                    },
+                }
+            }
+            return {
+                result: {
+                    ...props,
+                    records: [record('2', 'Elm', 'open')],
+                    appliedFilters: request.arguments.filters,
+                },
+            }
+        },
+    )
+    const name = page.getByRole('textbox', { name: 'Project name' })
+    await name.fill('Elm')
+    await expect(page.getByText('Elm', { exact: true })).toBeVisible()
+    await page.route('http://filament.test/', async (route) => {
+        const value = route.request().postDataJSON().arguments?.filters?.name
+        if (value !== '?' && value !== 'Oak') return route.fallback()
+        poll.resolve()
+        await new Promise((resolve) =>
+            delayed.push({ until: polls + 3, resolve }),
+        )
+        await route.fulfill(
+            value === '?'
+                ? {
+                      status: 422,
+                      json: {
+                          errors: {
+                              'arguments.filters.name': ['Enter a name.'],
+                          },
+                      },
+                  }
+                : {
+                      json: {
+                          result: { ...props, appliedFilters: { name: 'Oak' } },
+                      },
+                  },
+        )
+    })
+    await name.fill('?')
+    const error = page.getByRole('group').getByText('Enter a name.')
+    await expect(error).toBeVisible()
+    const rejectedAt = polls
+    await expect.poll(() => polls).toBeGreaterThan(rejectedAt + 1)
+    await expect(error).toBeVisible()
+    await expect(page.getByText('Elm', { exact: true })).toBeVisible()
+    await expect(name).toHaveValue('?')
+    await name.fill('Oak')
+    await expect(
+        page.getByRole('button', { name: 'Remove filter Project name: Oak' }),
+    ).toBeVisible()
+    await expect(error).toBeHidden()
+})
+
+test('live filters keep the latest edits across a slow read and clear the cursor', async (context) => {
+    const { page: _page, total: _total, ...base } = table.props
+    const props = {
+        ...base,
+        deferredFilters: false,
+        activeTab: 'recent',
+        searchable: true,
+        search: 'El',
+        columnSearches: { status: 'open' },
+        appliedFilters: { status: 'open' },
+        cursor: 'old-position',
+        sort: 'name',
+        direction: 'desc',
+        filterForms: {
+            cost: [
+                {
+                    type: 'text-input',
+                    props: { name: 'from', label: 'From', type: 'text' },
+                },
+            ],
+        },
+    }
+    const calls = []
+    const page = await schemaPage(
+        context,
+        [{ ...table, props }],
+        ({ arguments: selection }) => {
+            calls.push(selection)
+            return {
+                result: {
+                    ...props,
+                    cursor: undefined,
+                    appliedFilters: selection.filters,
+                    records: [record('2', 'Elm', 'open')],
+                },
+            }
+        },
+    )
+    await page.getByRole('button', { name: 'Filters 1', exact: true }).click()
+    await expect(
+        page.getByRole('button', { name: 'Apply filters' }),
+    ).toHaveCount(0)
+    const pending = Promise.withResolvers()
+    await page.route(
+        'http://filament.test/',
+        (route) => pending.resolve(route),
+        { times: 1 },
+    )
+    await page.getByLabel('From').fill('0')
+    const route = await pending.promise
+    const name = page.getByRole('textbox', { name: 'Project name' })
+    await expect(name).toBeEnabled()
+    await name.pressSequentially('Elm')
+    await expect(page.getByRole('cell', { name: /Elm/ })).toBeVisible()
+    await route.fulfill({ json: { result: props } })
+    await expect(name).toBeFocused()
+    await expect(page.getByRole('cell', { name: /Oak/ })).toHaveCount(0)
+    expect(calls).toEqual([
+        {
+            tab: 'recent',
+            search: 'El',
+            columnSearches: { status: 'open' },
+            filters: { status: 'open', cost: { from: '0' }, name: 'Elm' },
+            perPage: 1,
+            sort: 'name',
+            direction: 'desc',
+        },
+    ])
+})
+
 test('custom indicators remove just their field and keep unrelated draft edits', async (context) => {
     const calls = []
     const props = {
@@ -2659,7 +3564,7 @@ test('custom indicators remove just their field and keep unrelated draft edits',
             },
         }
     })
-    const filters = page.getByRole('button', { name: 'Filters', exact: true })
+    const filters = page.getByRole('button', { name: /^Filters\b/ })
     await filters.click()
     await expect(page.getByLabel('Until')).toHaveValue('30')
     await page.getByRole('checkbox', { name: 'Active only' }).press('Space')
@@ -2684,6 +3589,7 @@ test('custom indicators remove just their field and keep unrelated draft edits',
     await page.getByLabel('Until').fill('60')
     await page.getByRole('button', { name: 'Apply filters' }).click()
     await expect(page.getByText('until 60')).toBeVisible()
+    await expect(filters).toHaveAccessibleName('Filters 3')
     await expect(page.getByRole('button', { name: /until 60/ })).toHaveCount(0)
     await filters.click()
     await page.getByLabel('Until').fill('70')
@@ -2755,10 +3661,7 @@ test('reset restores the server defaults in the toolbar and the filter form', as
     )
     const badges = browser.locator('.fi-ta-filter-indicators')
     await expect(badges).toHaveText(/Featured only.*Cost/)
-    const filters = browser.getByRole('button', {
-        name: 'Filters',
-        exact: true,
-    })
+    const filters = browser.getByRole('button', { name: /^Filters\b/ })
     await filters.click()
     const featured = browser.getByRole('switch', { name: 'Featured' })
     await featured.click()
@@ -2862,7 +3765,7 @@ test('partial renders update the current empty state and a repeat submission kee
         (route) => pending.resolve(route),
         { times: 1 },
     )
-    const filters = page.getByRole('button', { name: 'Filters', exact: true })
+    const filters = page.getByRole('button', { name: /^Filters\b/ })
     await filters.click()
     const status = page.getByRole('combobox', { name: 'Status' })
     await status.selectOption('closed')
@@ -2939,7 +3842,7 @@ test('a repeated table keeps its scoped attributes, selection and pending read a
     const id = await root.getAttribute('id')
     expect(id).toMatch(/^projects-.+/)
 
-    const filters = page.getByRole('button', { name: 'Filters', exact: true })
+    const filters = page.getByRole('button', { name: /^Filters\b/ })
     await filters.click()
     const status = page.getByRole('combobox', { name: 'Status' })
     await status.selectOption('closed')
@@ -3185,6 +4088,18 @@ test('searches reset the page, survive sorting and clear independently of filter
         search: 'Oak tree',
         columnSearches: { name: 'Elm' },
     })
+    await page.getByRole('button', { name: 'Filters 1', exact: true }).click()
+    await page.getByRole('button', { name: 'Reset', exact: true }).click()
+    await expect
+        .poll(() => calls.at(-1))
+        .toEqual({
+            page: 1,
+            perPage: 1,
+            sort: 'name',
+            direction: 'asc',
+            search: 'Oak tree',
+            columnSearches: { name: 'Elm' },
+        })
     await page.getByRole('button', { name: 'Remove search: Name: Elm' }).click()
     await expect(name).toHaveValue('')
     await expect(search).toHaveValue('Oak tree')
@@ -3273,7 +4188,7 @@ test('sorting, pagination and opening a record use the displayed selection, not 
     await expect(page.getByRole('button', { name: 'Previous' })).toBeDisabled()
     await checkAccessibility(page)
 
-    const filters = page.getByRole('button', { name: 'Filters', exact: true })
+    const filters = page.getByRole('button', { name: /^Filters\b/ })
     await filters.click()
     const status = page.getByRole('combobox', { name: 'Status' })
     await status.selectOption('open')
@@ -3446,7 +4361,7 @@ test('grouping resets the page, retains selection and keeps an explicit clear th
     await expect(page.getByText('Elm')).toBeVisible()
     await page.getByRole('button', { name: 'Name', exact: true }).click()
     await expect(page.getByText('Oak')).toBeVisible()
-    await page.getByRole('button', { name: 'Filters', exact: true }).click()
+    await page.getByRole('button', { name: 'Filters 1', exact: true }).click()
     await page.getByLabel('Project name').fill('Oak')
     await page.getByRole('button', { name: 'Apply' }).click()
     await page.getByRole('button', { name: 'Archive for Oak (1)' }).click()
@@ -3740,35 +4655,49 @@ test('a table without filters shows its initial named sort without submitting it
     ).toEqual([])
 })
 
-test('a closed filter drops a draft choice that the next page no longer offers', async (context) => {
-    const [status, name] = table.props.filters
-    const page = await schemaPage(context, [table], () => ({
-        result: {
+for (const layout of ['dropdown', 'modal', 'slide-over']) {
+    test(`a closed ${layout} filter drops a draft choice that the next page no longer offers`, async (context) => {
+        const [status, name] = table.props.filters
+        const props = {
             ...table.props,
-            page: 2,
-            filters: [
-                {
-                    ...status,
-                    props: {
-                        ...status.props,
-                        options: [status.props.options[0]],
-                    },
+            filtersLayout: layout === 'dropdown' ? 'dropdown' : 'modal',
+            ...(layout === 'slide-over' && {
+                filtersTriggerAction: {
+                    props: { label: 'Filters' },
+                    modal: { props: { slideOver: true } },
                 },
-                name,
-            ],
-        },
-    }))
-    const filters = page.getByRole('button', { name: 'Filters', exact: true })
-    const choice = page.getByRole('combobox', { name: 'Status' })
-    await filters.click()
-    await choice.selectOption('closed')
-    await page.keyboard.press('Escape')
-    await expect(page.locator('.fi-ta-filters')).toBeHidden()
-    await page.getByRole('button', { name: 'Next' }).click()
-    await expect(page.getByText('Showing 2 to 2 of 3 results')).toBeVisible()
-    await filters.click()
-    await expect(choice).toHaveValue('')
-})
+            }),
+        }
+        const page = await schemaPage(context, [{ ...table, props }], () => ({
+            result: {
+                ...props,
+                page: 2,
+                filters: [
+                    {
+                        ...status,
+                        props: {
+                            ...status.props,
+                            options: [status.props.options[0]],
+                        },
+                    },
+                    name,
+                ],
+            },
+        }))
+        const filters = page.getByRole('button', { name: /^Filters\b/ })
+        const choice = page.getByRole('combobox', { name: 'Status' })
+        await filters.click()
+        await choice.selectOption('closed')
+        await page.keyboard.press('Escape')
+        await expect(choice).toBeHidden()
+        await page.getByRole('button', { name: 'Next' }).click()
+        await expect(
+            page.getByText('Showing 2 to 2 of 3 results'),
+        ).toBeVisible()
+        await filters.click()
+        await expect(choice).toHaveValue('')
+    })
+}
 
 test('removing a filter keeps other applied filters separate from draft edits', async (context) => {
     const calls = []
@@ -3780,7 +4709,7 @@ test('removing a filter keeps other applied filters separate from draft edits', 
             return { result: table.props }
         },
     )
-    const filters = page.getByRole('button', { name: 'Filters', exact: true })
+    const filters = page.getByRole('button', { name: /^Filters\b/ })
     const name = page.getByRole('textbox', { name: 'Project name' })
     const status = page.getByRole('combobox', { name: 'Status' })
     await filters.click()

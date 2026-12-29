@@ -33,12 +33,13 @@ use super::header::Header;
 use super::layout::{Hidden, Layout, LayoutRow, RowLoop};
 use super::record_actions::{RecordActionSchema, RecordActions};
 use super::search::TableSearch;
-use super::{Column, Direction, IntoColumns, PaginationMode};
+use super::{Column, Direction, FiltersLayout, IntoColumns, PaginationMode};
+use crate::actions::Action;
 use crate::forms::{BoxFuture, CallbackFuture, Form};
 #[cfg(feature = "database")]
 use crate::inspection;
 use crate::props::{Prop, Props, default_label};
-use crate::resources::filters::{BaseFilter, Filters, SelectFilter};
+use crate::resources::filters::{BaseFilter, FilterDefaults, Filters, SelectFilter};
 #[cfg(feature = "database")]
 use crate::resources::pages::{ListTab, ListTabs};
 use crate::resources::search::{ListSearch, column_searches};
@@ -53,7 +54,7 @@ use crate::resources::{
 };
 use crate::schemas::{
     Component, CustomComponent, EmptyState, EmptyStateContent, EmptyStateSource as Content, Method,
-    MethodMode, Node,
+    MethodMode, Node, Responsive,
 };
 use crate::{Color, Context, Subject};
 use column_manager::ColumnManager;
@@ -330,6 +331,11 @@ pub struct Table<A = Context> {
     grouping: GroupingSettings,
     pub(crate) defaults: RecordList<A>,
     standalone_defaults: Option<Box<RecordList<A>>>,
+    filters_layout: Prop<Option<FiltersLayout>>,
+    filters_form_columns: Prop<Option<Responsive<usize>>>,
+    filters_trigger_action: Option<Box<dyn Fn(Action) -> Action + Send + Sync>>,
+    has_deferred_filters: Prop<bool>,
+    are_filter_indicators_hidden: Prop<bool>,
     #[cfg(feature = "database")]
     pub(crate) attributes: Attributes<A>,
     // A resource's lists and its table's list defaults, beneath this table's own settings.
@@ -379,6 +385,11 @@ impl<A> Table<A> {
             grouping: GroupingSettings::default(),
             defaults: RecordList::new(),
             standalone_defaults: None,
+            filters_layout: Prop::fixed(None),
+            filters_form_columns: Prop::fixed(None),
+            filters_trigger_action: None,
+            has_deferred_filters: true.into(),
+            are_filter_indicators_hidden: false.into(),
             #[cfg(feature = "database")]
             attributes: Vec::<Attribute<A>>::new().into(),
             resource_defaults: None,
@@ -557,6 +568,117 @@ impl<A> Table<A> {
     pub fn filters(mut self, filters: impl Into<Filters<A>>) -> Self {
         self.defaults = self.defaults.filters(filters);
         self
+    }
+
+    /// Chooses where the filter controls appear. A callback returning `None` uses the dropdown.
+    #[must_use]
+    pub fn filters_layout(mut self, layout: impl Into<Prop<Option<FiltersLayout>>>) -> Self {
+        self.filters_layout = layout.into();
+        self
+    }
+
+    /// Restores the dropdown.
+    #[must_use]
+    pub fn without_filters_layout(mut self) -> Self {
+        self.filters_layout = Prop::fixed(None);
+        self
+    }
+
+    /// Sets the column count from `Lg` up, or a count at each specified breakpoint.
+    /// A callback returning `None` uses the selected layout's column counts.
+    ///
+    /// # Panics
+    /// Panics for a fixed layout with no breakpoints or a zero count.
+    #[must_use]
+    pub fn filters_form_columns(
+        mut self,
+        columns: impl Into<Prop<Option<Responsive<usize>>>>,
+    ) -> Self {
+        self.filters_form_columns = columns.into();
+        self
+    }
+
+    /// Restores the column counts for the selected layout.
+    #[must_use]
+    pub fn without_filters_form_columns(mut self) -> Self {
+        self.filters_form_columns = Prop::fixed(None);
+        self
+    }
+
+    /// Customizes the filter trigger and its modal's presentation on each table read.
+    #[must_use]
+    pub fn filters_trigger_action(
+        mut self,
+        customize: impl Fn(Action) -> Action + Send + Sync + 'static,
+    ) -> Self {
+        self.filters_trigger_action = Some(Box::new(customize));
+        self
+    }
+
+    /// Restores the default filter trigger.
+    #[must_use]
+    pub fn without_filters_trigger_action(mut self) -> Self {
+        self.filters_trigger_action = None;
+        self
+    }
+
+    /// Waits for the user to apply filter edits, or applies each edit when false.
+    ///
+    /// # Panics
+    /// Panics for a form expression. Use a fixed flag or a context callback.
+    #[must_use]
+    pub fn defer_filters(mut self, condition: impl Into<Prop<bool>>) -> Self {
+        let condition = condition.into();
+        assert!(
+            !condition.is_expression(),
+            "filter timing does not support form expressions"
+        );
+        self.has_deferred_filters = condition;
+        self
+    }
+
+    /// Hides active filter indicators without clearing the filters.
+    ///
+    /// # Panics
+    /// Panics for a form expression. Use a fixed flag or a context callback.
+    #[must_use]
+    pub fn hidden_filter_indicators(mut self, condition: impl Into<Prop<bool>>) -> Self {
+        let condition = condition.into();
+        assert!(
+            !condition.is_expression(),
+            "filter indicators do not support form expressions"
+        );
+        self.are_filter_indicators_hidden = condition;
+        self
+    }
+
+    async fn append_filter_layout(
+        &self,
+        context: &Context,
+        result: &mut Value,
+    ) -> laravel::Result<()> {
+        let layout = self
+            .filters_layout
+            .resolve(context)
+            .await?
+            .unwrap_or_default();
+        if layout != FiltersLayout::Dropdown {
+            result["filtersLayout"] = json!(layout);
+        }
+        if let Some(columns) = self.filters_form_columns.resolve(context).await? {
+            if !columns.is_valid() {
+                return Err(laravel::Error::msg(
+                    "filter columns need at least one breakpoint and positive counts",
+                ));
+            }
+            // A single column is an explicit override even on a multi-column layout.
+            result["filtersFormColumns"] = if columns.is_default() {
+                json!({"lg": 1})
+            } else {
+                json!(columns)
+            };
+        }
+        Ok(())
     }
 
     /// Adds a named order implemented by the records provider.
@@ -1110,7 +1232,9 @@ impl<A> Table<A> {
         let selection = self.select(context, &caller, &mut arguments).await?;
         arguments.selected(&selection.records.rows)?;
         let trigger = if arguments.reorder.is_some() {
-            self.reordering.trigger(context, arguments.reordering).await?
+            self.reordering
+                .trigger(context, arguments.reordering)
+                .await?
         } else {
             None
         };
@@ -1319,8 +1443,8 @@ impl<A> Table<A> {
         if mode == PaginationMode::Cursor {
             list.restrict_cursor_sorts(arguments.sort.as_deref(), |_| false)?;
         }
-        let defaults = arguments.filters.is_none();
-        list.resolve_filters(access, arguments.take_filters(), context, true, defaults)
+        let defaults = arguments.filter_defaults()?;
+        list.resolve_filters(access, arguments.take_filters(), context, true, &defaults)
             .await?;
         list.search = self
             .resolve_search(access, None, &list.denied_columns, &list.hidden_columns)
@@ -1492,7 +1616,6 @@ impl<A> Table<A> {
         let layers = self.layers(named);
         let mode = arguments.reorder_mode(mode)?;
         let mut plan = DisplayPlan::new(context, resource.as_ref(), access, self, &layers).await?;
-        let defaults = arguments.filters.is_none();
         let paginate = |page, cursor: Option<&str>| -> laravel::Result<_> {
             let mut query = Paginate::new(
                 ListSource::Query {
@@ -1504,7 +1627,7 @@ impl<A> Table<A> {
                 },
                 access,
             )
-            .with_context(context, defaults)
+            .with_context(context)
             .with_mode(mode)
             .with_reordering(arguments.active_reordering())
             .page(page);
@@ -1668,10 +1791,26 @@ impl<A> fmt::Debug for Table<A> {
 }
 
 pub(crate) trait ActionTable: Any + Send + Sync + fmt::Debug {
+    fn filter_trigger(&self) -> Action;
+
     fn filters<'a>(&'a self, request: &'a TableRequest) -> BoxFuture<'a, Map<String, Value>>;
 }
 
 impl<A: Send + Sync + 'static> ActionTable for Table<A> {
+    fn filter_trigger(&self) -> Action {
+        let action = Action::new("openFilters")
+            .label(Prop::translated(
+                "filament-tables::table.actions.filter.label",
+            ))
+            .icon_button()
+            .icon("tables::actions.filter")
+            .color(Color::Gray);
+        match &self.filters_trigger_action {
+            Some(customize) => customize(action),
+            None => action,
+        }
+    }
+
     fn filters<'a>(&'a self, request: &'a TableRequest) -> BoxFuture<'a, Map<String, Value>> {
         Box::pin(async move {
             request.validate_owner()?;
@@ -1889,6 +2028,7 @@ struct Arguments {
     controls_only: bool,
     #[serde(deserialize_with = "applied_filters")]
     filters: Option<Map<String, Value>>,
+    reset_filters: Option<Value>,
     search: Option<Value>,
     column_searches: Option<Value>,
     sort: Option<String>,
@@ -1929,6 +2069,7 @@ impl Arguments {
         mut query: Paginate<'a, M, A>,
     ) -> laravel::Result<Paginate<'a, M, A>> {
         query = query.direction(self.direction()?);
+        query.filter_defaults = self.filter_defaults()?;
         if self.active_reordering().is_none() {
             query = query.with_grouping(self.grouping_request()?);
         }
@@ -1969,6 +2110,21 @@ impl Arguments {
             .iter()
             .find(|(name, _)| name == key)
             .or_abort(404)
+    }
+
+    fn filter_defaults(&self) -> laravel::Result<FilterDefaults> {
+        let names = self
+            .reset_filters
+            .as_ref()
+            .map(BTreeSet::<String>::deserialize)
+            .transpose()
+            .map_err(|_| invalid_selection("resetFilters"))?
+            .unwrap_or_default();
+        Ok(if self.filters.is_none() {
+            FilterDefaults::All
+        } else {
+            FilterDefaults::Named(names)
+        })
     }
 
     fn take_filters(&mut self) -> Map<String, Value> {
@@ -2034,6 +2190,7 @@ impl Default for Arguments {
             column_state: None,
             controls_only: false,
             filters: None,
+            reset_filters: None,
             search: None,
             column_searches: None,
             sort: None,
@@ -2145,32 +2302,26 @@ impl<A> Selection<A> {
 }
 
 struct Display<'a, A> {
-    #[cfg(feature = "database")]
-    tabs: Option<&'a ListTabs>,
+    table: &'a Table<A>,
     cells: Vec<&'a Cell>,
     layout: &'a [Layout<usize>],
     explicit: bool,
     stacked_on_mobile: &'a Prop<bool>,
     actions: &'a RecordActions,
     reordering: bool,
-    search: &'a TableSearch<A>,
-    grouping: &'a GroupingSettings,
     url: &'a RecordUrl,
 }
 
 impl<'a, A> Display<'a, A> {
     fn new(table: &'a Table<A>, reordering: bool) -> Self {
         Self {
-            #[cfg(feature = "database")]
-            tabs: table.tabs.as_ref(),
+            table,
             cells: table.columns.iter().map(|column| &column.cell).collect(),
             layout: &table.layout,
             explicit: table.has_columns_layout(),
             stacked_on_mobile: &table.stacked_on_mobile,
             actions: &table.record_actions,
             reordering,
-            search: &table.search,
-            grouping: &table.grouping,
             url: table.url.as_ref().unwrap_or(&RecordUrl::Disabled),
         }
     }
@@ -2318,7 +2469,10 @@ impl<'a, A> Display<'a, A> {
         access: &A,
         arguments: Arguments,
         selection: Selection<A>,
-    ) -> laravel::Result<Value> {
+    ) -> laravel::Result<Value>
+    where
+        A: Send + Sync + 'static,
+    {
         let rows = self.render_rows(context, &selection).await?;
         let Selection {
             records,
@@ -2330,35 +2484,36 @@ impl<'a, A> Display<'a, A> {
             .pagination
             .unwrap_or(Pagination::Counted(records.rows.len() as u64));
 
+        let hidden = self
+            .table
+            .are_filter_indicators_hidden
+            .resolve(context)
+            .await?;
         let mut fields = Vec::new();
         let mut indicators = Vec::new();
+        let mut indicator_counts = Map::new();
         for filter in &mut list.filters {
+            let value = list.values.get(filter.name());
+            let start = indicators.len();
             match filter {
                 BaseFilter::Text(filter) | BaseFilter::Select(SelectFilter(filter)) => {
                     fields.push(filter.field(access)?);
+                    continue;
                 }
                 BaseFilter::QueryBuilder(filter) => {
                     filter
-                        .render(
-                            context,
-                            access,
-                            list.values.get(filter.name()),
-                            &mut fields,
-                            &mut indicators,
-                        )
+                        .render(context, access, value, &mut fields, &mut indicators)
                         .await?;
                 }
                 BaseFilter::Filter(filter) => {
                     filter
-                        .render(
-                            context,
-                            access,
-                            list.values.get(filter.name()),
-                            &mut fields,
-                            &mut indicators,
-                        )
+                        .render(context, access, value, &mut fields, &mut indicators)
                         .await?;
                 }
+            }
+            let count = indicators.len() - start;
+            if value.is_some() && (hidden || count == 0) {
+                indicator_counts.insert(filter.name().into(), count.into());
             }
         }
         let filters = context.for_filters().with_state(list.applied.clone());
@@ -2388,7 +2543,7 @@ impl<'a, A> Display<'a, A> {
             controls.apply(&mut result);
         }
         #[cfg(feature = "database")]
-        if let (Some(tabs), Some(active)) = (self.tabs, arguments.tab) {
+        if let (Some(tabs), Some(active)) = (&self.table.tabs, arguments.tab) {
             let mut items = Vec::with_capacity(tabs.items.len());
             for (key, tab) in tabs.items.iter() {
                 items.push(tab.props(context, key).await?);
@@ -2400,19 +2555,40 @@ impl<'a, A> Display<'a, A> {
             result["cursor"] = Value::String(cursor);
         }
         self.append_sorts(&mut result, &list, &manager);
-        self.grouping
+        self.table
+            .grouping
             .render(context, access, &list.grouping, &mut result)
             .await?;
-        self.search
+        self.table
+            .search
             .render(context, access, &list.search, &mut result)
             .await?;
+        self.table
+            .append_filter_layout(context, &mut result)
+            .await?;
+        if !list.filters.is_empty() && self.table.filters_trigger_action.is_some() {
+            result["filtersTriggerAction"] = self
+                .table
+                .filter_trigger()
+                .trigger_presentation(context)
+                .await?;
+        }
+        if !self.table.has_deferred_filters.resolve(context).await? {
+            result["deferredFilters"] = Value::Bool(false);
+        }
+        if hidden {
+            result["hiddenFilterIndicators"] = Value::Bool(true);
+        }
         if !list.forms.is_empty() {
             result["filterForms"] = Value::Object(list.forms);
         }
         if !list.filter_drafts.is_empty() {
             result["filterDrafts"] = Value::Object(list.filter_drafts);
         }
-        if !indicators.is_empty() {
+        if !indicator_counts.is_empty() {
+            result["filterIndicatorCounts"] = Value::Object(indicator_counts);
+        }
+        if !hidden && !indicators.is_empty() {
             result["filterIndicators"] = Value::Array(indicators);
         }
         if arguments.column_manager.is_some() {

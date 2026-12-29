@@ -187,7 +187,8 @@ export function useField({
     }
 
     const set = (value: FormValue, committed: boolean) => {
-        const update = form.setValue(name, value)
+        const debounce = live?.debounce ?? (committed ? 0 : 300)
+        const update = form.setValue(name, value, debounce)
         clearTimeout(timer.current)
         onBlur.current = undefined
 
@@ -196,10 +197,7 @@ export function useField({
         if (live.onBlur && !committed) {
             onBlur.current = update
         } else {
-            timer.current = setTimeout(
-                update,
-                live.debounce ?? (committed ? 0 : 300),
-            )
+            timer.current = setTimeout(update, debounce)
         }
     }
 

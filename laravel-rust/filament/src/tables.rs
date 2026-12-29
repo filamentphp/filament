@@ -5,6 +5,7 @@ mod checkbox_column;
 mod column;
 mod controls;
 mod editable_column;
+mod filters;
 mod group;
 mod header;
 mod layout;
@@ -13,6 +14,9 @@ mod search;
 mod table;
 mod text_column;
 
+use serde::Serialize;
+
+use crate::props::Prop;
 pub use crate::schemas::EmptyStateContent;
 pub use crate::schemas::flex::Toolbar;
 #[cfg(feature = "database")]
@@ -23,8 +27,11 @@ pub(crate) use column::Cell;
 pub use column::{Column, ColumnState, IntoColumns, IntoSortable};
 pub use controls::{
     ColumnManager, FilterIndicators, Grouping, HeaderActions, Heading, Pagination,
-    ReorderRecordsTrigger, ReorderingIndicator, Search, SelectionIndicator, Sorting, ToolbarActions,
+    ReorderRecordsTrigger, ReorderingIndicator, Search, SelectionIndicator, Sorting,
+    ToolbarActions,
 };
+pub(crate) use filters::FilterTrigger;
+pub use filters::Filters;
 pub use group::{Group, RecordGroup};
 pub use header::HeaderActionsPosition;
 #[cfg(feature = "database")]
@@ -41,6 +48,39 @@ pub(crate) use table::{ActionTable, TableRequest};
 pub(crate) use table::{Caller, Reordering, ResolveAccess};
 pub use table::{ListOptions, Records, Table};
 pub use text_column::TextColumn;
+
+/// Where a table displays its filter controls.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FiltersLayout {
+    /// Open the controls in a dropdown.
+    #[default]
+    Dropdown,
+    /// Open the controls in a modal.
+    Modal,
+    /// Above the records.
+    AboveContent,
+    /// In a collapsible panel above the records.
+    AboveContentCollapsible,
+    /// Below the pagination controls.
+    BelowContent,
+    /// Beside the records on the leading side.
+    BeforeContent,
+    /// Beside the records on the trailing side.
+    AfterContent,
+    /// In a collapsible panel on the leading side.
+    BeforeContentCollapsible,
+    /// In a collapsible panel on the trailing side.
+    AfterContentCollapsible,
+    /// Hide the controls without disabling applied filters.
+    Hidden,
+}
+
+impl From<FiltersLayout> for Prop<Option<FiltersLayout>> {
+    fn from(layout: FiltersLayout) -> Self {
+        Self::fixed(Some(layout))
+    }
+}
 
 /// How a table or record list moves between pages.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]

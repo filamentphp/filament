@@ -247,11 +247,6 @@ abstract class ActionTrigger extends Component implements RendersDisabledState
         return false;
     }
 
-    public function getProps(Context $context): array
-    {
-        return $this->getTriggerProps($context);
-    }
-
     /**
      * @internal
      *
@@ -261,13 +256,18 @@ abstract class ActionTrigger extends Component implements RendersDisabledState
     {
         $color = $context->prop('color', $this->color, $this);
 
-        $props = [
+        return [
             'label' => $context->prop('label', $this->label, $this),
             ...$this->getIconProps($context, $this),
             ...($this->color !== null ? ['color' => $color === null ? null : Color::resolveName($color, 'action')] : []),
             'disabled' => $this->isDisabled($context),
             ...$this->getTrigger()->getProps($context, $this),
         ];
+    }
+
+    public function getProps(Context $context): array
+    {
+        $props = $this->getTriggerProps($context);
 
         foreach ($this->options as $name => $option) {
             $value = $context->prop($name, $option, $this);
