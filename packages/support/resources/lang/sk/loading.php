@@ -6,4 +6,6 @@ return [
 
     'label' => 'Načítava sa...',
 
+    'error' => 'Nepodarilo sa načítať.',
+
 ];

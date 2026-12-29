@@ -592,6 +592,7 @@ class Resource
                     return $resource->displayValues($record, $paths, $preloaded);
                 },
                 'record' => $find,
+                'model' => $resource->getModel(),
             ]);
         };
     }

@@ -3,6 +3,7 @@
 namespace Filament\Subject;
 
 use Filament\Resources\Resource;
+use Illuminate\Database\Eloquent\Model;
 
 /** @internal */
 class SubjectScope
@@ -14,6 +15,7 @@ class SubjectScope
     /**
      * @param  class-string | null  $type
      * @param  array<array-key, mixed> | object | null  $instance
+     * @param  class-string<Model> | null  $displayModel
      */
     public function __construct(
         public ?string $type,
@@ -21,6 +23,7 @@ class SubjectScope
         public ?self $parent = null,
         public ?Resource $resource = null,
         public ?DisplaySubject $display = null,
+        public ?string $displayModel = null,
     ) {}
 
     public function getDisplaySubject(): ?DisplaySubject

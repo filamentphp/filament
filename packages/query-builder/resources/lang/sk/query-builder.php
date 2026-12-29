@@ -22,6 +22,7 @@ return [
 
             'block' => [
                 'label' => 'Disjunkcia (ALEBO)',
+                'picker_group' => 'Logika',
                 'or' => 'ALEBO',
             ],
 
@@ -168,16 +169,16 @@ return [
             'presets' => [
                 'past_decade' => 'Posledných 10 rokov',
                 'past_5_years' => 'Posledných 5 rokov',
-                'past_2_years' => 'Posledných 2 rokov',
+                'past_2_years' => 'Posledné 2 roky',
                 'past_year' => 'Posledný rok',
                 'past_6_months' => 'Posledných 6 mesiacov',
                 'past_quarter' => 'Posledný štvrťrok',
                 'past_month' => 'Posledný mesiac',
-                'past_2_weeks' => 'Posledných 2 týždne',
+                'past_2_weeks' => 'Posledné 2 týždne',
                 'past_week' => 'Posledný týždeň',
                 'past_hour' => 'Posledná hodina',
                 'past_minute' => 'Posledná minúta',
-                'this_decade' => 'Tento desaťročný',
+                'this_decade' => 'Toto desaťročie',
                 'this_year' => 'Tento rok',
                 'this_quarter' => 'Tento štvrťrok',
                 'this_month' => 'Tento mesiac',
@@ -213,11 +214,14 @@ return [
                 ],
 
                 'mode' => [
+
                     'label' => 'Typ dátumu',
+
                     'options' => [
                         'absolute' => 'Konkrétny dátum',
                         'relative' => 'Posuvné okno',
                     ],
+
                 ],
 
                 'preset' => [
@@ -233,11 +237,14 @@ return [
                 ],
 
                 'tense' => [
+
                     'label' => 'Čas',
+
                     'options' => [
                         'past' => 'Minulosť',
                         'future' => 'Budúcnosť',
                     ],
+
                 ],
 
             ],
@@ -263,13 +270,13 @@ return [
             'is_max' => [
 
                 'label' => [
-                    'direct' => 'Je maximálny',
-                    'inverse' => 'Je väčší ako',
+                    'direct' => 'Je najviac',
+                    'inverse' => 'Je väčšie ako',
                 ],
 
                 'summary' => [
                     'direct' => ':attribute je maximálne :number',
-                    'inverse' => ':attribute je väčší ako :number',
+                    'inverse' => ':attribute je väčšie ako :number',
                 ],
 
             ],
@@ -277,7 +284,7 @@ return [
             'is_min' => [
 
                 'label' => [
-                    'direct' => 'Je minimálny',
+                    'direct' => 'Je najmenej',
                     'inverse' => 'Je menšie ako',
                 ],
 
@@ -306,7 +313,7 @@ return [
                 ],
 
                 'sum' => [
-                    'label' => 'Suma',
+                    'label' => 'Súčet',
                     'summary' => 'Súčet :attribute',
                 ],
 

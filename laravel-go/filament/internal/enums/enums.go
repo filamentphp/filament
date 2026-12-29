@@ -9,7 +9,8 @@ import (
 	"github.com/filamentphp/filament-laravel-go/internal/keys"
 )
 
-func recognizes(value any) bool {
+// Recognizes reports whether the value supplies its own enum presentation.
+func Recognizes(value any) bool {
 	switch value.(type) {
 	case filament.HasLabel, filament.HasLabelContext, filament.HasColor, filament.HasIcon, filament.HasDescription, filament.HasDescriptionContext, interface {
 		Options() []filament.SelectOption
@@ -22,14 +23,14 @@ func recognizes(value any) bool {
 
 // IsOption distinguishes enum choices from arbitrary value-label pairs.
 func IsOption(option filament.SelectOption) bool {
-	return fields.IsEnumOption(option) || recognizes(option.Key())
+	return fields.IsEnumOption(option) || Recognizes(option.Key())
 }
 
 // Indirect accepts nullable enums without changing how other pointer types
 // (including dates) are handled by a column or entry.
 func Indirect(value any) any {
 	pointer := reflect.ValueOf(value)
-	if pointer.Kind() != reflect.Pointer || !recognizes(value) {
+	if pointer.Kind() != reflect.Pointer || !Recognizes(value) {
 		return value
 	}
 	if pointer.IsNil() {
@@ -60,7 +61,7 @@ func Resolve(ctx *filament.Context, value any, options []filament.SelectOption) 
 			return typed, keys.Label(ctx, typed)
 		}
 	}
-	if recognizes(value) {
+	if Recognizes(value) {
 		return value, keys.Label(ctx, value)
 	}
 

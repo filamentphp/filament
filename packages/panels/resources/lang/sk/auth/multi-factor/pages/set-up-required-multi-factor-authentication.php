@@ -7,7 +7,7 @@ return [
 
     'heading' => 'Nastavte dvojfaktorové overenie',
 
-    'subheading' => '2FA pridáva ďalšiu úroveň zabezpečenia Vášho účtu tým, že pri prihlásení vyžaduje druhú formu overenia.',
+    'subheading' => '2FA pridáva ďalšiu vrstvu zabezpečenia Vášho účtu tým, že pri prihlásení vyžaduje druhú formu overenia.',
 
     'actions' => [
         'continue' => [

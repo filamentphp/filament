@@ -67,3 +67,7 @@ TextEntry::custom("subtotal", CustomComponent::new("subtotal", ()))
     .sum("orders", "total")
     .money("EUR")
 ```
+
+## Reusing icon settings
+
+Use [`IconEntry::custom()`](icon-entry) to reuse its boolean icons, colors and sizes. Pass the props to the [React `IconEntry` renderer](../../../ui/docs/05-custom-entries.md#reusing-icon-settings).

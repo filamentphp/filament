@@ -9,7 +9,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use super::Entry;
-use super::entry::{Settings, blank};
+use super::entry::{Settings, item_context};
 use crate::forms::{CallbackFuture, SelectOption};
 use crate::has_label::{TextStyle, option_for};
 use crate::props::{Prop, Props, non_empty};
@@ -40,6 +40,7 @@ pub struct TextEntry {
 }
 
 crate::entry_builders!(TextEntry);
+super::list_builders!(TextEntry, text_mut);
 
 impl TextEntry {
     /// The path supplies the default label and selects a value from a JSON subject or
@@ -478,34 +479,6 @@ impl TextEntry {
         self
     }
 
-    /// Sets the text color. A callback runs for each value of a list.
-    #[must_use]
-    pub fn color(mut self, color: impl Into<Prop<Color>>) -> Self {
-        self.text().style.color = Some(color.into().optional());
-        self
-    }
-
-    /// Removes the text color, including one supplied by an enum.
-    #[must_use]
-    pub fn without_color(mut self) -> Self {
-        self.text().style.color = Some(Prop::fixed(None));
-        self
-    }
-
-    /// Sets the icon beside the text. A callback runs for each value of a list.
-    #[must_use]
-    pub fn icon(mut self, icon: impl Into<Prop<String>>) -> Self {
-        self.text().style.icon = Some(icon.into().optional());
-        self
-    }
-
-    /// Removes the icon, including one supplied by an enum.
-    #[must_use]
-    pub fn without_icon(mut self) -> Self {
-        self.text().style.icon = Some(Prop::fixed(None));
-        self
-    }
-
     /// Sets the icon color, by default the text color. A callback runs for each value of a list.
     #[must_use]
     pub fn icon_color(mut self, color: impl Into<Prop<Color>>) -> Self {
@@ -555,13 +528,6 @@ impl TextEntry {
         self
     }
 
-    /// Sets whether the text wraps. Defaults to `true`.
-    #[must_use]
-    pub fn wrap(mut self, wrap: impl Into<Prop<bool>>) -> Self {
-        self.text().wrap = wrap.into();
-        self
-    }
-
     /// Sets whether clicking a value copies it.
     #[must_use]
     pub fn copyable(mut self, copyable: impl Into<Prop<bool>>) -> Self {
@@ -580,13 +546,6 @@ impl TextEntry {
     #[must_use]
     pub fn copy_message(mut self, message: impl Into<Prop<String>>) -> Self {
         self.text().copy_message = message.into().or_translated_if_blank(COPY_MESSAGE);
-        self
-    }
-
-    /// Sets whether each value of a list sits on its own line.
-    #[must_use]
-    pub fn list_with_line_breaks(mut self, enabled: impl Into<Prop<bool>>) -> Self {
-        self.text().list_with_line_breaks = enabled.into();
         self
     }
 
@@ -622,7 +581,7 @@ impl TextEntry {
 
 impl From<TextEntry> for Component {
     fn from(entry: TextEntry) -> Self {
-        entry.component.into_text_component()
+        entry.component.into_list_component()
     }
 }
 
@@ -887,8 +846,7 @@ impl TextSettings {
             && self.html.is_local()
             && self.markdown.is_local()
             && self.prose.is_local()
-            && self.style.color.as_ref().is_none_or(Prop::is_local)
-            && self.style.icon.as_ref().is_none_or(Prop::is_local)
+            && self.style.is_local()
             && self.icon_color.is_local()
             && self.icon_position.is_local()
             && self.badge.is_local()
@@ -905,47 +863,14 @@ impl TextSettings {
             && self.expandable_limited_list.is_local()
     }
 
-    /// Splits text at the separator and keeps a list's non-blank values. A keyed object is
-    /// usually a record, so it fails instead of displaying its values.
-    pub(super) async fn normalize(
-        &self,
-        state: Value,
-        context: &Context,
-    ) -> laravel::Result<Value> {
-        let state = match (&self.separator, state) {
-            (Some(separator), Value::String(text)) => {
-                let separator = separator.resolve(context).await?;
-                if separator.is_empty() {
-                    Value::String(text)
-                } else {
-                    text.split(separator.as_str())
-                        .map(|item| Value::String(item.to_owned()))
-                        .collect()
-                }
-            }
-            (_, state) => state,
-        };
-
-        match state {
-            Value::Array(values) => {
-                let mut items = Vec::with_capacity(values.len());
-                for item in values {
-                    if item.is_array() || item.is_object() {
-                        return Err(invalid_state());
-                    }
-                    if !blank(&item) {
-                        items.push(item);
-                    }
-                }
-                Ok(if items.is_empty() {
-                    Value::Null
-                } else {
-                    Value::Array(items)
-                })
-            }
-            Value::Object(_) => Err(invalid_state()),
-            state => Ok(state),
+    pub(super) async fn split(&self, state: Value, context: &Context) -> laravel::Result<Value> {
+        if let (Some(separator), Value::String(text)) = (&self.separator, &state)
+            && let separator = separator.resolve(context).await?
+            && !separator.is_empty()
+        {
+            return Ok(text.split(separator.as_str()).map(Value::from).collect());
         }
+        Ok(state)
     }
 
     #[expect(
@@ -1112,8 +1037,7 @@ impl TextSettings {
         html: bool,
         option: Option<&SelectOption>,
     ) -> laravel::Result<TextItem> {
-        let mut context = context.clone();
-        context.entry_state = Some(Arc::new(value.clone()));
+        let context = item_context(context, value);
         let tooltip = match &entry.tooltip_date {
             Some(date) => self.date_text(*date, &context, value).await?,
             None => non_empty(entry.tooltip.resolve(&context).await?),
@@ -1379,12 +1303,6 @@ async fn optional_text(
         Some(setting) => Ok(non_empty(setting.resolve(context).await?)),
         None => Ok(None),
     }
-}
-
-fn invalid_state() -> laravel::Error {
-    laravel::Error::msg(
-        "text entry state must be a string, number, boolean, null or a list of them",
-    )
 }
 
 /// One displayed value of a text entry.

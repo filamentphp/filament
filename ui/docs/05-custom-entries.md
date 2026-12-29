@@ -67,3 +67,7 @@ registerComponents({
     ),
 })
 ```
+
+## Reusing icon settings
+
+For a custom icon entry, pass `IconEntryProps` to `IconEntry` from `@filament-hq/ui/react` with the same `slots` and `children` as above. It renders each item separately and uses the tooltip, boolean meaning or displayed value as the icon's accessible name.

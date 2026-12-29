@@ -66,3 +66,7 @@ Subtotal::make('subtotal')
     ->sum('orders', 'total')
     ->money('EUR');
 ```
+
+## Reusing icon settings
+
+Extend [`IconEntry`](icon-entry) and override `getType()` to reuse its boolean icons, colors and sizes. Pass the props to the [React `IconEntry` renderer](../../../ui/docs/05-custom-entries.md#reusing-icon-settings).

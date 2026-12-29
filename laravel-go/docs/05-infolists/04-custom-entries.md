@@ -99,3 +99,7 @@ func (s *Subtotal) Render(ctx *filament.Context) (filament.Node, error) {
 ```
 
 Configure the text entry before wrapping it. Its fluent methods return `*infolists.TextEntry`, not `*Subtotal`.
+
+## Reusing icon settings
+
+Embed a configured [`*infolists.IconEntry`](icon-entry) and override `Node()` and `Render()` as above to reuse its boolean icons, colors and sizes. Pass the props to the [React `IconEntry` renderer](../../../ui/docs/05-custom-entries.md#reusing-icon-settings).

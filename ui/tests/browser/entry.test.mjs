@@ -7,6 +7,7 @@ import { chromium } from 'playwright'
 import { expect } from 'playwright/test'
 
 import { addTheme } from './fixtures/accessibility.mjs'
+import { heroiconPath } from './fixtures/icon.mjs'
 
 function entry(label, state, settings = {}) {
     return {
@@ -63,6 +64,130 @@ async function renderEntries(context, schema, { secure = false } = {}) {
     await page.addScriptTag({ content: bundle.outputFiles[0].text })
     return page
 }
+
+test('`IconEntry` names each status and keeps false and hidden icons distinct from an empty value', async (context) => {
+    const icon = (label, state, settings) => ({
+        ...entry(label, state, settings),
+        type: 'icon-entry',
+    })
+    const page = await renderEntries(context, [
+        icon('Checks', null, {
+            listWithLineBreaks: true,
+            items: [
+                { state: true, boolean: true },
+                { state: '0', boolean: true },
+                { state: false, boolean: true, falseIcon: false },
+                { state: 'Scheduled', icon: 'heroicon-clock' },
+            ],
+        }),
+        icon('Blank fallback', true, { boolean: true, trueIcon: ' ' }),
+        icon('Paid', false, {
+            boolean: true,
+            falseColor: 'warning',
+            falseIcon: 'heroicon-clock',
+            tooltip: 'Awaiting payment',
+            url: '/payment',
+            size: 'sm',
+        }),
+        icon('Delivered', null, { boolean: true }),
+        icon('Hidden', false, { boolean: false }),
+    ])
+    const checks = page.getByRole('group', { name: 'Checks' })
+    await expect(checks.getByRole('img')).toHaveCount(3)
+    const yes = checks.getByRole('img', { name: 'Yes' })
+    const no = checks.getByRole('img', { name: 'No' })
+    await expect(yes.locator('path')).toHaveAttribute(
+        'd',
+        heroiconPath('24/outline/check-circle'),
+    )
+    await expect(no.locator('path')).toHaveAttribute(
+        'd',
+        heroiconPath('24/outline/x-circle'),
+    )
+    await expect(yes.locator('svg')).toHaveCSS('width', '24px')
+    await expect(yes).toHaveClass(/fi-color-success/)
+    await expect(no).toHaveClass(/fi-color-danger/)
+    await expect(checks.getByRole('img', { name: 'Scheduled' })).toHaveClass(
+        /fi-color-gray/,
+    )
+    await expect(
+        page
+            .getByRole('group', { name: 'Blank fallback' })
+            .getByRole('img', { name: 'Yes' })
+            .locator('path'),
+    ).toHaveAttribute('d', heroiconPath('24/outline/check-circle'))
+    await expect(checks.locator('.fi-in-icon')).toHaveCSS(
+        'flex-direction',
+        'column',
+    )
+    await expect(page.getByText('Unknown')).toHaveCount(1)
+    await expect(page.getByRole('group', { name: 'Delivered' })).toContainText(
+        'Unknown',
+    )
+    await expect(page.locator('button, input, [tabindex="0"]')).toHaveCount(0)
+    const link = page.getByRole('link', { name: 'Awaiting payment' })
+    await expect(link).toHaveAttribute('href', '/payment')
+    await expect(link.getByRole('img')).toHaveCount(0)
+    await expect(link.locator('.fi-sc-icon')).toHaveClass(/fi-color-warning/)
+    await expect(link.locator('svg')).toHaveCSS('width', '16px')
+    await page.keyboard.press('Tab')
+    await expect(link).toBeFocused()
+    await expect(page.getByRole('tooltip')).toHaveText('Awaiting payment')
+    await expect(link).toHaveAccessibleDescription('')
+})
+
+test('`IconEntry` aligns wrapped rows and different-sized stacked icons in both directions', async (context) => {
+    const alignments = ['start', 'center', 'end', 'left', 'right']
+    const items = ['lg', 'lg', 'sm'].map((size) => ({
+        state: true,
+        boolean: true,
+        size,
+    }))
+    const page = await renderEntries(
+        context,
+        alignments.flatMap((alignment) =>
+            [false, true].map((listWithLineBreaks) => ({
+                ...entry(alignment, null, {
+                    alignment,
+                    listWithLineBreaks,
+                    items,
+                }),
+                type: 'icon-entry',
+            })),
+        ),
+    )
+    // Only the first two icons fit on the first row.
+    await page.addStyleTag({ content: '.fi-in-entry { width: 4rem }' })
+    const groups = page.getByRole('group')
+    await expect(groups).toHaveCount(alignments.length * 2)
+    for (const direction of ['ltr', 'rtl']) {
+        await page.evaluate(
+            (dir) => (document.documentElement.dir = dir),
+            direction,
+        )
+        const start = direction === 'ltr' ? 0 : 1
+        const positions = {
+            start,
+            center: 0.5,
+            end: 1 - start,
+            left: 0,
+            right: 1,
+        }
+        for (const group of await groups.all()) {
+            const alignment = await group.getAttribute('aria-label')
+            const icons = group.getByRole('img')
+            const bounds = await group.boundingBox()
+            const first = await icons.first().boundingBox()
+            const last = await icons.last().boundingBox()
+            assert.ok(last.y > first.y)
+            assert.equal(
+                last.x - bounds.x,
+                (bounds.width - last.width) * positions[alignment],
+                `${direction} ${alignment}`,
+            )
+        }
+    }
+})
 
 test('`TextEntry` names and copies the displayed plain value, including formatted custom entries', async (context) => {
     const page = await renderEntries(
@@ -446,6 +571,18 @@ test('entries preview the current field without a request or a second submitted 
                 },
                 entry('Original', '3'),
                 {
+                    ...entry('Passed', false, { boolean: true }),
+                    type: 'icon-entry',
+                    expressions: {
+                        state: {
+                            entryState: [
+                                { gt: [rating, { value: 3 }] },
+                                { value: null },
+                            ],
+                        },
+                    },
+                },
+                {
                     ...entry('Preview', '3'),
                     expressions: {
                         state: { entryState: [rating, { value: null }] },
@@ -490,6 +627,8 @@ test('entries preview the current field without a request or a second submitted 
     const preview = page.getByRole('group', { name: 'Preview' })
     const score = page.getByRole('group', { name: 'Score' })
     const verdict = page.getByRole('group', { name: 'Verdict' })
+    const passed = page.getByRole('group', { name: 'Passed' }).getByRole('img')
+    await expect(passed).toHaveAccessibleName('No')
     await expect(verdict).toContainText('Review')
     await input.fill('   ')
     await expect(preview).toContainText('Unknown')
@@ -501,6 +640,7 @@ test('entries preview the current field without a request or a second submitted 
     await expect(preview).toContainText('4')
     await expect(score).toContainText('4 / 5')
     await expect(verdict).toContainText('Approved')
+    await expect(passed).toHaveAccessibleName('Yes')
     await expect(page.getByRole('group', { name: 'Original' })).toContainText(
         '3',
     )

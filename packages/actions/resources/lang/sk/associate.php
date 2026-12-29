@@ -27,7 +27,7 @@ return [
                 ],
 
                 'associate_another' => [
-                    'label' => 'Pripojiť & pripojiť ďalšie',
+                    'label' => 'Pripojiť a pripojiť ďalšie',
                 ],
 
             ],

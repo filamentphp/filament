@@ -252,6 +252,8 @@ The build fails if an alias is already defined. Components in your app pass icon
 | `forms::components.text-input.actions.increment` | `heroicon-c-plus` | Button to increase the value of a numeric text input |
 | `forms::components.text-input.actions.show-password` | `heroicon-c-eye` | Button to show the password in a text input |
 | `forms::review` | `heroicon-o-arrows-right-left` | Heading when reviewing changes to a form |
+| `infolists::components.icon-entry.false` | `heroicon-o-x-circle` | False value in a boolean icon entry |
+| `infolists::components.icon-entry.true` | `heroicon-o-check-circle` | True value in a boolean icon entry |
 | `lazy-loaded-state.error` | `heroicon-m-exclamation-circle` | An entry whose value failed to load |
 | `modal.close-button` | `heroicon-m-x-mark` | Button to close a modal |
 | `pagination.next-button` | `heroicon-m-chevron-right` | Button to go to the next page |

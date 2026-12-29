@@ -81,6 +81,8 @@ type subjectScope struct {
 	resource           ResourceReader
 	explicitConnection bool
 	view               *displaySubject
+	// A projected resource keeps its declared column types, but exposes only the scoped map.
+	modelType reflect.Type
 	// Resolver refreshes keep the scope; only explicit subject replacement changes its revision.
 	revision   uint64
 	resolution uint64

@@ -1804,7 +1804,7 @@ impl CustomComponent {
         );
         if matches!(
             self.kind.as_str(),
-            "text-entry" | "repeatable-entry" | "key-value-entry"
+            "text-entry" | "icon-entry" | "repeatable-entry" | "key-value-entry"
         ) {
             assert!(
                 matches!(

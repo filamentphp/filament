@@ -10,11 +10,11 @@ return [
 
         'filter' => [
 
-            'label' => 'Filtre',
+            'label' => 'Filter',
 
             'modal' => [
 
-                'heading' => 'Filtre',
+                'heading' => 'Filter',
 
                 'actions' => [
 

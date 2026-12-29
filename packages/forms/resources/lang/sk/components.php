@@ -6,6 +6,12 @@ return [
 
     'builder' => [
 
+        'reordering' => [
+            'item' => 'Blok',
+            'position' => ':label, pozícia :position z :count',
+            'moved' => ':label je teraz na pozícii :position z :count',
+        ],
+
         'actions' => [
 
             'clone' => [
@@ -81,15 +87,15 @@ return [
             ],
 
             'move_down' => [
-                'label' => 'Presunúť dole',
+                'label' => 'Presunúť nadol',
             ],
 
             'move_up' => [
-                'label' => 'Presunúť hore',
+                'label' => 'Presunúť nahor',
             ],
 
             'collapse' => [
-                'label' => 'Zabaliť',
+                'label' => 'Zbaliť',
             ],
 
             'expand' => [
@@ -108,7 +114,7 @@ return [
 
         'block_picker' => [
 
-            'no_search_results_message' => 'Žiadne bloky nezodpovedajú vášmu hľadaniu.',
+            'no_search_results_message' => 'Žiadne bloky nezodpovedajú Vášmu hľadaniu.',
 
             'search_prompt' => 'Hľadať bloky',
 
@@ -118,14 +124,16 @@ return [
 
     'checkbox_list' => [
 
+        'required_description' => 'Vyberte aspoň jednu možnosť.',
+
         'actions' => [
 
             'deselect_all' => [
-                'label' => 'Odznačiť všetko',
+                'label' => 'Zrušiť výber',
             ],
 
             'select_all' => [
-                'label' => 'Označiť všetko',
+                'label' => 'Vybrať všetko',
             ],
 
         ],
@@ -135,6 +143,18 @@ return [
     'color_picker' => [
 
         'panel_label' => 'Výber farby',
+
+        'actions' => [
+
+            'eye_dropper' => [
+                'label' => 'Vybrať farbu z obrazovky',
+            ],
+
+        ],
+
+        'preset_colors' => [
+            'label' => 'Prednastavené farby',
+        ],
 
     ],
 
@@ -164,6 +184,8 @@ return [
 
     'file_upload' => [
 
+        'placeholder' => 'Žiadne nahrané súbory',
+
         'actions' => [
 
             'download' => [
@@ -171,7 +193,7 @@ return [
             ],
 
             'open' => [
-                'label' => 'Otvoriť v novej záložke',
+                'label' => 'Otvoriť na novej karte',
             ],
 
         ],
@@ -195,15 +217,15 @@ return [
                 ],
 
                 'flip_horizontal' => [
-                    'label' => 'Prevrátiť obrázok vodorovne',
+                    'label' => 'Preklopiť obrázok horizontálne',
                 ],
 
                 'flip_vertical' => [
-                    'label' => 'Otočiť obrázok vertikálne',
+                    'label' => 'Preklopiť obrázok vertikálne',
                 ],
 
                 'move_down' => [
-                    'label' => 'Presunúť obrázok dole',
+                    'label' => 'Presunúť obrázok nadol',
                 ],
 
                 'move_left' => [
@@ -215,7 +237,7 @@ return [
                 ],
 
                 'move_up' => [
-                    'label' => 'Presunúť obrázok hore',
+                    'label' => 'Presunúť obrázok nahor',
                 ],
 
                 'reset' => [
@@ -294,7 +316,7 @@ return [
             'svg' => [
 
                 'messages' => [
-                    'confirmation' => "Úprava SVG obrázkov nie je odporúčaná, pretože zmena veľkosti môže znížiť kvalitu.\n Naozaj chcete pokračovať?",
+                    'confirmation' => "Úprava SVG obrázkov sa neodporúča, pretože zmena veľkosti môže znížiť kvalitu.\n Naozaj chcete pokračovať?",
                     'disabled' => 'Úprava SVG obrázkov nie je dostupná, pretože zmena veľkosti môže znížiť kvalitu.',
                 ],
 
@@ -314,6 +336,14 @@ return [
 
             'delete' => [
                 'label' => 'Odstrániť riadok',
+            ],
+
+            'move_down' => [
+                'label' => 'Presunúť nadol',
+            ],
+
+            'move_up' => [
+                'label' => 'Presunúť nahor',
             ],
 
             'reorder' => [
@@ -346,6 +376,12 @@ return [
 
         ],
 
+        'reordering' => [
+            'row' => 'Riadok',
+            'position' => ':label, pozícia :position z :count',
+            'moved' => ':label je teraz na pozícii :position z :count',
+        ],
+
     ],
 
     'markdown_editor' => [
@@ -364,7 +400,7 @@ return [
             'italic' => 'Kurzíva',
             'link' => 'Odkaz',
             'ordered_list' => 'Číslovaný zoznam',
-            'redo' => 'Prerobenie',
+            'redo' => 'Vpred',
             'strike' => 'Prečiarknutie',
             'table' => 'Tabuľka',
             'undo' => 'Späť',
@@ -405,6 +441,12 @@ return [
 
     'repeater' => [
 
+        'reordering' => [
+            'item' => 'Položka',
+            'position' => ':label, pozícia :position z :count',
+            'moved' => ':label je teraz na pozícii :position z :count',
+        ],
+
         'columns' => [
 
             'actions' => [
@@ -440,15 +482,15 @@ return [
             ],
 
             'move_down' => [
-                'label' => 'Presunúť dole',
+                'label' => 'Presunúť nadol',
             ],
 
             'move_up' => [
-                'label' => 'Presunúť hore',
+                'label' => 'Presunúť nahor',
             ],
 
             'collapse' => [
-                'label' => 'Zabaliť',
+                'label' => 'Zbaliť',
             ],
 
             'expand' => [
@@ -456,7 +498,7 @@ return [
             ],
 
             'collapse_all' => [
-                'label' => 'Zabaliť všetko',
+                'label' => 'Zbaliť všetko',
             ],
 
             'expand_all' => [
@@ -546,14 +588,14 @@ return [
                             'placeholder' => 'Žiadne',
 
                             'options' => [
-                                'two' => 'Dve',
+                                'two' => 'Dva',
                                 'three' => 'Tri',
                                 'four' => 'Štyri',
                                 'five' => 'Päť',
-                                'two_start_third' => 'Dve (Začiatok tretej)',
-                                'two_end_third' => 'Dve (Koniec tretej)',
-                                'two_start_fourth' => 'Dve (Začiatok štvrtej)',
-                                'two_end_fourth' => 'Dve (Koniec štvrtej)',
+                                'two_start_third' => 'Dva (prvý zaberá tretinu)',
+                                'two_end_third' => 'Dva (druhý zaberá tretinu)',
+                                'two_start_fourth' => 'Dva (prvý zaberá štvrtinu)',
+                                'two_end_fourth' => 'Dva (druhý zaberá štvrtinu)',
                             ],
                         ],
 
@@ -596,7 +638,7 @@ return [
 
             'link' => [
 
-                'label' => 'Upraviť',
+                'label' => 'Odkaz',
 
                 'modal' => [
 
@@ -609,7 +651,7 @@ return [
                         ],
 
                         'should_open_in_new_tab' => [
-                            'label' => 'Otvoriť v novej záložke',
+                            'label' => 'Otvoriť na novej karte',
                         ],
 
                     ],
@@ -687,7 +729,7 @@ return [
 
             ],
 
-            'no_search_results_message' => 'Žiadne bloky nezodpovedajú vášmu hľadaniu.',
+            'no_search_results_message' => 'Žiadne bloky nezodpovedajú Vášmu hľadaniu.',
 
             'search_label' => 'Hľadať bloky',
 
@@ -699,13 +741,13 @@ return [
 
         'file_attachments_max_size_message' => 'Nahrané súbory nesmú byť väčšie ako :max kilobajtov.',
 
-        'no_merge_tag_search_results_message' => 'Nenašli sa žiadne výsledky pre značky zlúčenia.',
+        'no_merge_tag_search_results_message' => 'Nenašli sa žiadne zástupné značky.',
 
         'mentions' => [
             'no_options_message' => 'Nie sú dostupné žiadne možnosti.',
-            'no_search_results_message' => 'Žiadne výsledky nezodpovedajú vášmu hľadaniu.',
-            'search_prompt' => 'Začnite písať na vyhľadávanie...',
-            'searching_message' => 'Hľadám...',
+            'no_search_results_message' => 'Žiadne výsledky nezodpovedajú Vášmu hľadaniu.',
+            'search_prompt' => 'Začnite písať...',
+            'searching_message' => 'Vyhľadáva sa...',
         ],
 
         'toolbar' => [
@@ -739,10 +781,10 @@ return [
             'italic' => 'Kurzíva',
             'lead' => 'Úvodný text',
             'link' => 'Odkaz',
-            'merge_tags' => 'Zlúčiť značky',
+            'merge_tags' => 'Zástupné značky',
             'ordered_list' => 'Číslovaný zoznam',
             'paragraph' => 'Odsek',
-            'redo' => 'Prerobiť',
+            'redo' => 'Vpred',
             'small' => 'Malý text',
             'strike' => 'Prečiarknutie',
             'subscript' => 'Dolný index',
@@ -791,7 +833,7 @@ return [
                         ],
 
                         'create_another' => [
-                            'label' => 'Vytvoriť & vytvoriť ďalšie',
+                            'label' => 'Vytvoriť a pridať ďalšie',
                         ],
 
                     ],
@@ -831,17 +873,21 @@ return [
             'false' => 'Nie',
         ],
 
-        'loading_message' => 'Načítam...',
+        'error_message' => 'Možnosti sa nepodarilo načítať. Skúste to prosím znova.',
 
-        'max_items_message' => 'Maximálny počet pre výber je: :count.',
+        'loading_message' => 'Načítava sa...',
+
+        'max_items_message' => 'Vybrať možno najviac :count.',
 
         'no_options_message' => 'Nie sú dostupné žiadne možnosti.',
 
-        'no_search_results_message' => 'Žiadne možnosti neodpovedajú vášmu hľadaniu.',
+        'no_search_results_message' => 'Žiadne možnosti nezodpovedajú Vášmu hľadaniu.',
 
         'placeholder' => 'Vyberte možnosť',
 
-        'searching_message' => 'Hľadám...',
+        'required_description' => 'Vyberte možnosť.',
+
+        'searching_message' => 'Vyhľadáva sa...',
 
         'search_label' => 'Hľadať',
 
@@ -889,6 +935,8 @@ return [
     ],
 
     'toggle_buttons' => [
+
+        'required_description' => 'Vyberte aspoň jednu možnosť.',
 
         'boolean' => [
             'true' => 'Áno',

@@ -26,6 +26,7 @@ export function EntryValue({
     url,
     openUrlInNewTab,
     tooltip,
+    tooltipType = 'description',
     onCopy,
     copyLabel,
     copyFeedback = '',
@@ -36,6 +37,7 @@ export function EntryValue({
     url: string | null
     openUrlInNewTab: boolean
     tooltip: string | null
+    tooltipType?: 'label' | 'description'
     /** Makes the value a button that copies it, unless it is a link. */
     onCopy?: () => void
     copyLabel?: string
@@ -99,7 +101,7 @@ export function EntryValue({
 
         // A copyable value's tooltip stays open on press and shows the result in place of its text.
         display = withTooltip(display, message, {
-            type: 'description',
+            type: tooltipType,
             closeOnPress: !copies,
             open: !!message && open,
             onOpenChange: setOpen,

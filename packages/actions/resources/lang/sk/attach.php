@@ -27,7 +27,7 @@ return [
                 ],
 
                 'attach_another' => [
-                    'label' => 'Pridať & pridať ďalšie',
+                    'label' => 'Pridať a pridať ďalšie',
                 ],
 
             ],

@@ -665,6 +665,14 @@ export const textEntry = (
     extra: Extra = {},
 ) => component('text-entry', textEntryProps(label, state, props), extra)
 
+export function iconEntryProps(
+    label: string,
+    state: Props<'icon-entry'>['state'],
+    props: Partial<Props<'icon-entry'>> = {},
+): Props<'icon-entry'> {
+    return { ...entryDefaults, label, state, placeholder: null, ...props }
+}
+
 export function keyValueEntryProps(
     label: string,
     rows: Props<'key-value-entry'>['rows'],

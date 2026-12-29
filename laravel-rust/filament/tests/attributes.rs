@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 
 use filament::expression::{state, when};
 use filament::forms::{Field, Form, Radio, Repeater, Select, SelectOption, TextInput, Textarea};
-use filament::infolists::TextEntry;
+use filament::infolists::{IconEntry, TextEntry};
 use filament::props::Prop;
 use filament::resources::Record;
 use filament::resources::filters::{SelectFilter, TextFilter};
@@ -561,6 +561,43 @@ async fn enum_choices_and_text_follow_each_requests_locale_without_changing_the_
         assert_eq!(branches[1]["value"], json!({"awaiting_pickup": "Collect"}));
         assert_eq!(branches[2]["value"], json!({}));
     }
+}
+
+#[laravel::test]
+async fn icon_entries_prefer_explicit_settings_then_enum_presentation_then_boolean_fallbacks() {
+    let status = IconEntry::from_attribute(DeliveryAttribute::Status).state(when(
+        state("pending").is_true(),
+        "awaiting_pickup",
+        "sent",
+    ));
+    let page = common::render_entries([
+        status.clone().icon(Heroicon::Star).color(Color::Info),
+        status.without_icon().without_color(),
+        IconEntry::from_attribute(DeliveryAttribute::History)
+            .state(json!(Delivery::VARIANTS))
+            .true_icon(|context: Context| async move {
+                assert_eq!(context.entry_state(), "awaiting_pickup");
+                Ok(Heroicon::Clock.into())
+            })
+            .true_color(|context: Context| async move {
+                assert_eq!(context.entry_state(), "awaiting_pickup");
+                Ok(Color::Warning)
+            }),
+    ])
+    .await;
+
+    assert!(page[0]["expressions"]["state"].is_null());
+    assert_eq!(page[0]["props"]["state"], "Shipped");
+    assert_eq!(page[0]["props"]["icon"], "heroicon-star");
+    assert_eq!(page[0]["props"]["color"], "info");
+    assert!(page[1]["props"]["icon"].is_null() && page[1]["props"]["color"].is_null());
+    let items = &page[2]["props"]["items"];
+    assert_eq!(items[0]["state"], "Awaiting pickup");
+    assert_eq!(items[0]["trueIcon"], "heroicon-clock");
+    assert_eq!(items[0]["trueColor"], "warning");
+    assert_eq!(items[1]["state"], "Shipped");
+    assert_eq!(items[1]["icon"], "heroicon-truck");
+    assert_eq!(items[1]["color"], "success");
 }
 
 #[laravel::test]

@@ -19,7 +19,7 @@ return [
                 ],
 
                 'create_another' => [
-                    'label' => 'Vytvoriť & vytvoriť ďalšie',
+                    'label' => 'Vytvoriť a vytvoriť ďalšie',
                 ],
 
             ],

@@ -10,7 +10,7 @@ use std::fmt::Write as _;
 use std::sync::{Arc, Mutex};
 
 use filament::forms::{Form, SelectOption};
-use filament::{Context, Page, Panel};
+use filament::{Context, Page, Panel, Schema};
 use laravel::Application;
 use laravel::foundation::ApplicationBuilder;
 use laravel::http::middleware::{ConvertEmptyStringsToNull, TrimStrings};
@@ -131,6 +131,18 @@ pub const METHODS: &str = PAGE;
 /// An app with one panel page that holds `form`, whose key should be `settings`.
 pub fn form_app(form: Form) -> Application {
     app([Panel::new("admin").pages([Page::new("settings").content([form])])])
+}
+
+/// Renders the entries on a panel page and returns its schema.
+pub async fn render_entries(entries: impl Into<Schema>) -> Value {
+    let page = Page::new("settings").content(entries);
+    app([Panel::new("admin").pages([page])])
+        .get(PAGE)
+        .header("X-Inertia", "true")
+        .await
+        .assert_ok()
+        .json()["props"]["page"]["schema"]
+        .take()
 }
 
 /// The values that the last valid submission passed to the submit handler.
