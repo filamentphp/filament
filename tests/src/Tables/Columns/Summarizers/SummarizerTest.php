@@ -18,6 +18,7 @@ use Filament\Tests\TestCase;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Database\SqlServerConnection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\HtmlString;
 
 use function Filament\Tests\livewire;
 
@@ -112,6 +113,33 @@ describe('`Summarizer` base class', function (): void {
             ->and($summarizer->formatState($summarizer->getState())->toHtml())->toBeEmpty()
             ->and(Summarizer::make()->markdown()->formatState(null)->toHtml())->toBeEmpty()
             ->and(Summarizer::make()->html()->placeholder('No data')->formatState(null)->toHtml())->toBe('No data');
+    });
+
+    it('does not add the `prefix()` and `suffix()` to a blank state', function (): void {
+        $summarizer = Summarizer::make()
+            ->prefix('Score: ')
+            ->suffix(new HtmlString(' <b>/ 5</b>'));
+
+        expect($summarizer->formatState(null))->toBeNull()
+            ->and($summarizer->placeholder('No ratings')->formatState(null))->toBe('No ratings')
+            ->and($summarizer->formatState(0)->toHtml())->toBe('Score: 0 <b>/ 5</b>');
+    });
+
+    it('checks for a blank state after `formatStateUsing()`', function (): void {
+        $summarizer = Summarizer::make()
+            ->suffix(' / 5')
+            ->placeholder('No ratings');
+
+        expect($summarizer->formatStateUsing(static fn (): ?string => null)->formatState(4))->toBe('No ratings')
+            ->and($summarizer->formatStateUsing(static fn (?int $state): string => $state ?? '?')->formatState(null))->toBe('? / 5');
+    });
+
+    it('renders the `placeholder()` without the `suffix()` when there is nothing to summarize', function (): void {
+        Post::factory()->create(['is_published' => false, 'rating' => 4]);
+
+        livewire(TableWithAveragePublishedRating::class)
+            ->assertSee('No ratings')
+            ->assertDontSee('/ 5');
     });
 });
 
@@ -471,6 +499,24 @@ describe('`Values` summarizer', function (): void {
         expect($summarizer->query(Post::query()->orderByDesc('rating'))->getState())->toBe([19, 7, 2]);
     });
 });
+
+class TableWithAveragePublishedRating extends PostsTable
+{
+    public function table(Table $table): Table
+    {
+        return parent::table($table)
+            ->columns([
+                TextColumn::make('title'),
+                TextColumn::make('rating')
+                    ->summarize(
+                        Average::make()
+                            ->query(static fn (Builder $query): Builder => $query->where('is_published', true))
+                            ->suffix(' / 5')
+                            ->placeholder('No ratings'),
+                    ),
+            ]);
+    }
+}
 
 class TableWithFormattedRanges extends PostsTable
 {
