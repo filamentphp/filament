@@ -786,6 +786,21 @@ class Form extends Component
             }
 
             if ($missing === []) {
+                if ($convert) {
+                    $changed = false;
+
+                    foreach ($this->derivedValues($tree, $context, $state) as $path => $value) {
+                        if ($state->get((string) $path) !== $value) {
+                            $state->set((string) $path, $value);
+                            $changed = true;
+                        }
+                    }
+
+                    if ($changed) {
+                        continue;
+                    }
+                }
+
                 foreach ($defaultCollections as $path) {
                     $defaults[$path] = $state->get($path);
                 }
@@ -912,6 +927,31 @@ class Form extends Component
         return array_map(strval(...), array_keys(array_filter($locked)));
     }
 
+    /** @return array<string, mixed> */
+    private function derivedValues(Tree $tree, Context $context, FormState $state): array
+    {
+        $values = [];
+
+        foreach ($tree->fields() as $entry) {
+            /** @var Field $field */
+            $field = $entry->component;
+
+            if (! $field->hasDerivedState() || ! $entry->isDisabled($context, $state)) {
+                continue;
+            }
+
+            $here = $entry->context($context, $state);
+
+            if (! $field->isSubmittedWhenDisabled($here) || $field->getAttributeUpdateResponse($here)->denied()) {
+                continue;
+            }
+
+            $values[$entry->path] = $field->getDerivedState($here);
+        }
+
+        return $values;
+    }
+
     /** @param array<string, mixed> $paths */
     private function hasAncestorPath(array $paths, string $path): bool
     {
@@ -935,14 +975,20 @@ class Form extends Component
         $projected = new FormState;
         $loadedRoots = [];
         $previousPaths = [];
+        $derived = [];
 
         for ($pass = 0; $pass < 32; $pass++) {
             $revealed = [];
             $state = new FormState;
 
             // Read a field only when the schema declares it. A sibling's default may reveal a field a hook already set.
-            $source = function (string $path, ?Field $field = null, bool $onlyWrites = false) use ($context, $input, $locked, $restored, $projected, $loadedRoots, &$revealed, $state): array {
+            $source = function (string $path, ?Field $field = null, bool $onlyWrites = false) use ($context, $input, $locked, $restored, $projected, $loadedRoots, $derived, &$revealed, $state): array {
                 $isLocked = isset($locked[$path]) || $this->hasAncestorPath($locked, $path);
+
+                if ($isLocked && $field?->hasDerivedState() && array_key_exists($path, $derived)) {
+                    return [true, $derived[$path]];
+                }
+
                 $values = $isLocked ? $restored : $input;
                 $inRevealedList = $revealed !== [] && $this->hasAncestorPath($revealed, $path);
                 $wasWritten = $values instanceof HookState && $values->wasWritten($path, $revealed);
@@ -1034,7 +1080,11 @@ class Form extends Component
                 $source,
                 isBrowserInput: $isBrowserInput,
                 defaults: $passDefaults,
-                convertProtected: function (string $path, Field $field, Context $here, mixed $value) use ($restored, $loadedRoots, $nextProjected, &$converted): mixed {
+                convertProtected: function (string $path, Field $field, Context $here, mixed $value) use ($restored, $loadedRoots, $nextProjected, $derived, &$converted): mixed {
+                    if ($field->hasDerivedState() && array_key_exists($path, $derived)) {
+                        return $value;
+                    }
+
                     if (! isset($loadedRoots[$path]) && ! $this->hasAncestorPath($loadedRoots, $path)) {
                         return $value;
                     }
@@ -1051,11 +1101,18 @@ class Form extends Component
             $paths = $this->lockedPaths($tree, $context, $state);
 
             if ($paths === $previousPaths && ! $converted) {
-                if (is_array($input)) {
-                    $this->validateBrowserState($tree, $state, $input);
+                // Only derive from restored values. Rebuild defaults and protections that read the result.
+                $nextDerived = $this->derivedValues($tree, $context, $state);
+
+                if ($nextDerived === $derived) {
+                    if (is_array($input)) {
+                        $this->validateBrowserState($tree, $state, $input);
+                    }
+
+                    return $state;
                 }
 
-                return $state;
+                $derived = $nextDerived;
             }
 
             $initial ??= $this->initialState($context, $key);
@@ -1080,7 +1137,9 @@ class Form extends Component
                 $roots[$entry->path] = true;
                 [$hasInitial, $initialValue] = $this->initialValue($initial, $restored, $entry);
 
-                if ($hasInitial) {
+                if (array_key_exists($entry->path, $derived) && $entry->component instanceof Field && $entry->component->hasDerivedState()) {
+                    $restored->set($entry->path, $derived[$entry->path]);
+                } elseif ($hasInitial) {
                     $restored->set($entry->path, $initialValue);
                     $loadedRoots[$entry->path] = true;
                 } else {
@@ -1733,8 +1792,13 @@ class Form extends Component
         $changes = [];
         $replaced = [];
         $flat = $afterTree->flat($context, $browserState);
+        $derivedPaths = [];
 
         foreach ($afterTree->fields() as $entry) {
+            if ($entry->component instanceof Field && $entry->component->hasDerivedState()) {
+                $derivedPaths[$entry->path] = true;
+            }
+
             if (! $entry->component instanceof Field || ($identity = $entry->component->getItemIdentity()) === null) {
                 continue;
             }
@@ -1749,7 +1813,7 @@ class Form extends Component
         }
 
         foreach ($flat as $path => $value) {
-            if (! array_key_exists($path, $request['state']) || ($value !== $request['state'][$path] && ! isset($locked[$path]))) {
+            if (! array_key_exists($path, $request['state']) || ($value !== $request['state'][$path] && (! isset($locked[$path]) || isset($derivedPaths[$path])))) {
                 $changes[$path] = $value;
             }
 
@@ -2348,7 +2412,7 @@ class Form extends Component
                 ? []
                 : $field->getSubmissionRules($here, $wireValue);
 
-            if ($validate && ($submissionRules !== [] || (! $protected && ! isset($unvalidated[$entry->location])))) {
+            if ($validate && ($submissionRules !== [] || ((! $protected || $field->hasDerivedState()) && ! isset($unvalidated[$entry->location])))) {
                 // Validate against the field's container, so rule field names resolve relative to it, as `Get` does.
                 $name = $entry->container === '' ? $entry->path : substr($entry->path, strlen($entry->container) + 1);
                 $data = $entry->container === '' ? $validationValues->all() : $validationValues->get($entry->container);

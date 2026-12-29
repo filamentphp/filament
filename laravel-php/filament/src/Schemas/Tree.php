@@ -298,6 +298,14 @@ class Tree
             if ($component instanceof Field) {
                 $first = $this->byPath[$path][0]->component ?? null;
 
+                if ($first instanceof Field && ($first->hasDerivedState() || $component->hasDerivedState())) {
+                    throw new LogicException("The derived field at [{$path}] needs its own state path.");
+                }
+
+                if ($component->hasDerivedState() && $entry->isCollectionField()) {
+                    throw new LogicException('Use `deriveUsing()` on fields inside an item, not on the collection.');
+                }
+
                 if ($first instanceof Field && $first->getBrowserStateFormat() !== $component->getBrowserStateFormat()) {
                     throw new LogicException("The fields at [{$path}] use different browser state formats. Give them separate state paths.");
                 }

@@ -423,9 +423,9 @@ Select::make('tags')
     ->authorizeOptionUsing(static fn (Tag $record): bool => Gate::allows('attach', $record));
 ```
 
-Filament only changes links within the query that the user may manage. A record outside that scope stays linked even when the selection is cleared.
+Filament only changes links within the query that the user may manage. To clear those links, submit `[]`. When editing an existing record, `null` leaves the links unchanged.
 
-If a record has more than 100 accessible links, submitting the field fails validation even when the selection is unchanged. This limit also applies when search is off.
+You can select up to 100 records, even when search is off. If the user can manage more than 100 existing links, Filament disables the select and explains why instead of sending the selected IDs to the browser. Saving other changes leaves all links and their pivot data untouched.
 
 ### Searching relationship options across multiple columns
 

@@ -230,6 +230,8 @@ Use the same association in your field's callbacks to load authorized choices:
 - `association.options_page(&context, search, page).await?` returns a `SelectOptionPage`, starting at page `1`. Pass `None` to browse or `Some(search)` to search.
 - `association.option_labels(&context, &["1", "2"]).await?` looks up selected options together as a `Vec<SelectOption>`.
 
+For a `BelongsToMany` relationship, keep `null` distinct from `[]`. Filament disables the field and sends `null` when the user can manage more than 100 links. It checks the limit again before syncing and leaves the links and pivot data untouched if they're still over the limit.
+
 ## Building collection fields
 
 A field whose value is a list of items, as a [repeater](repeater)'s is, stores a `Prop<filament::Schema>` and returns a reference from `fn item_schema(&self) -> Option<&Prop<Schema>>`. `None`, the default, means a scalar field, and `Some` of an empty schema still means a collection, whose [columns](../schemas/layouts#grid-system) apply inside each item.

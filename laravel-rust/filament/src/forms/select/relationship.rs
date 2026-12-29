@@ -18,9 +18,11 @@ use super::{
     CallbackFuture, Context, MAX_LABELS, OptionDisabling, Prop, SearchFn, Select, SelectOption,
     SelectOptionLabel, SelectOptionPage, SelectSearch,
 };
+use crate::context::PersistenceMode;
 use crate::persistence::{ModelPersistence, model::ActionForm};
 use crate::props::default_label;
 use crate::resources::{AttributeName, attribute_value};
+use crate::tree::lock;
 pub(crate) use record_select::RecordSelect;
 
 impl From<&str> for Prop<AttributeName<String>> {
@@ -94,6 +96,7 @@ struct Binding {
     title: Option<Prop<AttributeName<String>>>,
     same_connection: bool,
     foreign: Option<&'static str>,
+    owner_key: fn(&Context) -> laravel::Result<Value>,
     fetch: Fetch,
     manage: Manage,
     sync: Option<SyncPivot>,
@@ -169,6 +172,10 @@ impl Select {
             foreign,
             sync,
             same_connection: M::META.connection == N::META.connection,
+            owner_key: |context| {
+                let record = context.subject::<M>()?.expect("existing pivot owner");
+                Ok(serde_json::to_value(M::META.key.get(&record))?)
+            },
             fetch: Arc::new(move |options, context, request| {
                 Box::pin(fetch::<M, N, R>(options, context, relation, request))
             }),
@@ -328,6 +335,15 @@ impl Select {
 /// A field's link to authorized records. Assign [`Select::association()`] to a custom field's base.
 #[derive(Clone)]
 pub struct Association(Arc<Options>);
+
+#[derive(Eq, Hash, PartialEq)]
+pub(crate) struct SelectionKey {
+    form: Option<Arc<str>>,
+    owner: TypeId,
+    key: Value,
+    relationship: &'static str,
+    field: String,
+}
 
 struct Options {
     binding: Binding,
@@ -500,11 +516,52 @@ impl Association {
         Ok(())
     }
 
+    /// A missing selection isn't an existing pivot. A null selection exceeds the editable
+    /// limit and must never be treated as a partial list of links.
+    pub(crate) async fn persisted_selection(
+        &self,
+        context: &Context,
+    ) -> laravel::Result<Option<Arc<Value>>> {
+        if self.0.binding.sync.is_none()
+            || context.persistence == PersistenceMode::None
+            || !context.has_subject()
+        {
+            return Ok(None);
+        }
+        let key = SelectionKey {
+            form: context.form_key.clone(),
+            owner: context.subject_type().expect("existing pivot owner"),
+            key: (self.0.binding.owner_key)(context)?,
+            relationship: self.0.binding.name,
+            field: self.0.name.clone(),
+        };
+        let selections = &context.memo().selections;
+        if let Some(value) = lock(selections).get(&key) {
+            return Ok(Some(Arc::clone(value)));
+        }
+
+        let value = Arc::new(self.linked_value(context).await?);
+        lock(selections).insert(key, Arc::clone(&value));
+        Ok(Some(value))
+    }
+
     pub(crate) async fn read(&self, context: &Context) -> laravel::Result<Option<Value>> {
         if context.subject_instance().is_none() {
             return Ok(None);
         }
+        if let Some(selection) = self.persisted_selection(context).await? {
+            return Ok(Some((*selection).clone()));
+        }
         self.linked_value(context).await.map(Some)
+    }
+
+    /// Preserve the null marker for conflict detection, but pass a list to fill callbacks.
+    pub(crate) fn fill_value(&self, value: Value) -> Value {
+        if self.foreign().is_none() && value.is_null() {
+            Value::Array(Vec::new())
+        } else {
+            value
+        }
     }
 
     pub(crate) async fn linked_value(&self, context: &Context) -> laravel::Result<Value> {
@@ -512,6 +569,8 @@ impl Association {
         let mut keys = options.into_iter().map(|option| option.key);
         Ok(if self.foreign().is_some() {
             keys.next().unwrap_or_default()
+        } else if keys.len() > MAX_LABELS {
+            Value::Null
         } else {
             Value::Array(keys.collect())
         })
@@ -576,13 +635,11 @@ impl Association {
         path: &str,
         value: &Value,
     ) -> laravel::Result<()> {
+        // The parent save can add links. Never reuse the draft's selection for this write.
+        let Value::Array(linked) = self.linked_value(context).await? else {
+            return Ok(());
+        };
         let selected = self.authorized(context, path, value).await?;
-        let linked = self
-            .fetch(context, Request::Linked)
-            .await?
-            .into_iter()
-            .map(|option| option.key)
-            .collect();
         let data = match &self.0.settings.pivot {
             Some(data) => data.resolve(context).await?,
             None => Value::Object(Map::new()),
@@ -734,6 +791,7 @@ where
             skip,
             limit,
         } => (search.clone(), *skip, Some(*limit)),
+        Request::Linked if options.binding.sync.is_some() => (None, 0, Some(MAX_LABELS as u64 + 1)),
         _ => (None, 0, None),
     };
     if let Some(condition) = native.condition() {

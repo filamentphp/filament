@@ -620,6 +620,27 @@ async fn a_component_with_methods_needs_a_key_that_addresses_only_it() {
 }
 
 #[laravel::test]
+async fn derived_fields_require_their_own_path_and_cannot_be_collections() {
+    let form = Form::new("settings").schema((
+        TextInput::new("slug").key("preview"),
+        TextInput::new("slug").derive_using(|_| async { Ok("slug") }),
+        Repeater::new("lines")
+            .schema([TextInput::new("name")])
+            .derive_using(|_| async { Ok(json!([])) }),
+    ));
+    let error =
+        boot_error(Panel::new("admin").pages([Page::new("settings").content([form])])).await;
+    assert!(
+        error.contains("a derived field needs its own state path"),
+        "{error}"
+    );
+    assert!(
+        error.contains("use derive_using() on fields inside an item"),
+        "{error}"
+    );
+}
+
+#[laravel::test]
 async fn a_field_cant_hold_the_state_of_another() {
     let error =
         boot_error(

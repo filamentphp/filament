@@ -3,8 +3,11 @@
 
 mod common;
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use filament::actions::Action;
-use filament::expression::state;
+use filament::expression::{state, when};
 use filament::forms::{Field, Form, Repeater, Select, TextInput};
 use filament::persistence::ModelPersistence;
 use filament::schemas::Section;
@@ -40,6 +43,8 @@ struct Tag {
 #[model]
 struct Post {
     id: u64,
+    #[default]
+    title: String,
     parent_id: Option<u64>,
     author_id: Option<u64>,
     #[belongs_to]
@@ -300,6 +305,27 @@ async fn links() -> Value {
     )
 }
 
+async fn link_tags(count: u64) -> laravel::Result<()> {
+    seed().await?;
+    let post = Post::create().title("Original").await?;
+    for id in 6..6 + count {
+        db::table("tags")
+            .insert(db::values! {
+                id: id,
+                name: format!("Additional tag {id}"),
+                active: true,
+                allowed: true,
+            })
+            .await?;
+        Link::create()
+            .post_id(post.id)
+            .tag_id(id)
+            .role("reader")
+            .await?;
+    }
+    Ok(())
+}
+
 #[laravel::test]
 async fn relationship_choices_fill_search_and_sync_only_accessible_links() {
     let app = app(persistence());
@@ -468,6 +494,10 @@ async fn a_custom_save_receives_native_keys_and_can_override_the_foreign_key() {
 }
 
 fn edit_app(form: Form) -> Application {
+    edit_app_with(form, persistence())
+}
+
+fn edit_app_with(form: Form, mapping: ModelPersistence<Post>) -> Application {
     let form = form
         .subject(Subject::of::<Post>().resolve_using(|_| async {
             Post::query()
@@ -475,10 +505,248 @@ fn edit_app(form: Form) -> Application {
                 .first_or_fail()
                 .await
         }))
-        .persistence(persistence());
-    common::configure([Panel::new("admin").pages([Page::new("settings").content([form])])])
-        .with_migrations(migrations())
-        .create()
+        .persistence(mapping);
+    common::configure([Panel::new("admin")
+        .middleware(common::request_locale)
+        .pages([Page::new("settings").content([form])])])
+    .with_migrations(migrations())
+    .create()
+}
+
+#[laravel::test]
+async fn oversized_links_are_withheld_even_when_disabled_fields_are_submitted() {
+    let case = &fixture()["oversized"];
+    let locked = state("title").is("Locked");
+    let [_, tags] = fields();
+    let tags = tags
+        .searchable(false)
+        .required(true)
+        .disabled(locked.clone())
+        .submitted_when_disabled(true)
+        .helper_text(when(locked, "Locked", "Choose tags"))
+        .fill_using(|_, value| async move {
+            assert_eq!(value, json!([]));
+            Ok(json!(["1"]))
+        })
+        .pivot_data(|_: Context| async { panic!("unexpected pivot write") });
+    let app = edit_app_with(
+        Form::new("settings").schema((TextInput::new(Post::title), tags)),
+        persistence().mutate_data_before_save_using(|_, data| async move {
+            assert_eq!(json!(data), json!({"title":"Changed"}));
+            Ok(data)
+        }),
+    );
+    app.scope(async || {
+        link_tags(case["count"].as_u64().unwrap()).await.unwrap();
+        let original = links().await;
+        let response = app.get(PAGE).await;
+        let page = response.assert_ok().assert_inertia();
+        let form = page.prop("page.schema.0").unwrap();
+        assert_eq!(form["props"]["state"].get("tags"), Some(&case["state"]));
+        let field = &form["schema"][1];
+        assert_eq!(field["props"]["disabled"], true);
+        assert_eq!(field["props"]["multiple"], true);
+        assert_eq!(field["props"]["helperText"], case["helperText"]);
+        assert_eq!(field["props"]["options"], json!([]));
+        assert_eq!(field["props"]["optionLabels"], json!({}));
+        assert!(field["expressions"].get("disabled").is_none());
+        assert!(field["expressions"].get("helperText").is_none());
+        let result = app
+            .post(METHODS)
+            .json(common::submit(case["forged"].clone()))
+            .await;
+        assert_eq!(
+            result.assert_submitted().json()["submitted"]["state"].get("tags"),
+            Some(&case["state"])
+        );
+        assert_eq!(Post::find_or_fail(1).await.unwrap().title, "Changed");
+        assert_eq!(links().await, original);
+    })
+    .await;
+}
+
+#[laravel::test]
+async fn the_limit_stops_after_the_first_101_authorized_records_across_batches() {
+    let checks = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&checks);
+    let tags = Select::new("tags")
+        .relationship(Post::tags, Tag::name)
+        .authorize_option_using(move |_, record: Tag| {
+            counter.fetch_add(1, Ordering::Relaxed);
+            async move { Ok(record.id >= 26) }
+        });
+    let app = edit_app(Form::new("settings").schema([tags]));
+    app.scope(async || {
+        link_tags(200).await.unwrap();
+        app.get(PAGE).header("X-Locale", "ar").await.assert_ok().assert_inertia()
+            .equals("page.schema.0.props.state.tags", Value::Null)
+            .equals("page.schema.0.schema.0.props.helperText", "لا يمكنك تعديل أكثر من 100 رابط هنا. ستبقى هذه الروابط كما هي عند حفظ التغييرات الأخرى.");
+        assert_eq!(checks.load(Ordering::Relaxed), 121);
+    }).await;
+}
+
+#[laravel::test]
+async fn exactly_100_distinct_manageable_links_can_be_edited_but_101_cannot_be_submitted() {
+    let [_, tags] = fields();
+    let tags = tags.relationship_modify_query_using(|_, query: Builder<Tag>, _| async move {
+        let active = query.filter(Tag::active.eq(true));
+        Ok(db::union_all([active.clone(), active]))
+    });
+    let app = edit_app(Form::new("settings").schema((TextInput::new(Post::title), tags)));
+    app.scope(async || {
+        link_tags(100).await.unwrap();
+        for id in [4, 5] {
+            Link::create()
+                .post_id(1)
+                .tag_id(id)
+                .role("reader")
+                .await
+                .unwrap();
+        }
+        let original = links().await;
+        let response = app.get(PAGE).await;
+        let page = response.assert_ok().assert_inertia();
+        page.equals("page.schema.0.schema.1.props.disabled", false);
+        let mut tags = page.prop("page.schema.0.props.state.tags").unwrap().clone();
+        assert_eq!(tags.as_array().unwrap().len(), 100);
+        tags.as_array_mut().unwrap().push(json!("1"));
+        app.post(METHODS)
+            .json(common::submit(json!({"title":"Changed","tags":tags})))
+            .await
+            .assert_errors(&["tags"]);
+        assert_eq!(Post::find_or_fail(1).await.unwrap().title, "Original");
+        assert_eq!(links().await, original);
+        app.post(METHODS)
+            .json(common::submit(json!({"title":"Changed","tags":["6"]})))
+            .await
+            .assert_submitted();
+        assert_eq!(
+            links().await,
+            json!([[4, "reader"], [5, "reader"], [6, "editor"]])
+        );
+    })
+    .await;
+}
+
+#[laravel::test]
+async fn a_stale_null_preserves_the_remaining_links_but_an_explicit_empty_list_clears_them() {
+    let case = &fixture()["oversized"];
+    let [_, tags] = fields();
+    let app = edit_app(Form::new("settings").schema((TextInput::new(Post::title), tags)));
+    app.scope(async || {
+        link_tags(case["count"].as_u64().unwrap()).await.unwrap();
+        let response = app.get(PAGE).await;
+        let mut draft = response
+            .assert_ok()
+            .assert_inertia()
+            .prop("page.schema.0.props.state")
+            .unwrap()
+            .clone();
+        assert_eq!(draft.get("tags"), Some(&case["state"]));
+        let options = app
+            .post(METHODS)
+            .json(options_page(
+                "settings.tags",
+                json!("Additional"),
+                1,
+                draft.clone(),
+            ))
+            .await;
+        assert_eq!(
+            options.assert_ok().json()["result"],
+            json!({"options":[], "hasMore":false})
+        );
+        Link::query()
+            .filter(Link::tag_id.eq(106))
+            .delete()
+            .await
+            .unwrap();
+        let remaining = links().await;
+        draft["title"] = json!("Changed");
+        let result = app.post(METHODS).json(common::submit(draft)).await;
+        let saved = result.assert_submitted().json();
+        assert_eq!(
+            json!(
+                saved["submitted"]["state"]["tags"]
+                    .as_array()
+                    .unwrap()
+                    .len()
+            ),
+            case["remaining"]
+        );
+        assert_eq!(Post::find_or_fail(1).await.unwrap().title, "Changed");
+        assert_eq!(links().await, remaining);
+        app.post(METHODS)
+            .json(common::submit(json!({"title":"Changed","tags":[]})))
+            .await
+            .assert_submitted();
+        assert_eq!(links().await, json!([]));
+    })
+    .await;
+}
+
+#[laravel::test]
+async fn null_cannot_bypass_a_required_relationship_when_no_links_remain() {
+    let [_, tags] = fields();
+    let app =
+        edit_app(Form::new("settings").schema((TextInput::new(Post::title), tags.required(true))));
+    app.scope(async || {
+        link_tags(0).await.unwrap();
+        let request = common::submit(json!({"title":"Changed","tags":null}));
+        app.post(METHODS)
+            .json(request.clone())
+            .await
+            .assert_errors(&["tags"]);
+        assert_eq!(Post::find_or_fail(1).await.unwrap().title, "Original");
+
+        Link::create()
+            .post_id(1)
+            .tag_id(1)
+            .role("reader")
+            .await
+            .unwrap();
+        app.post(METHODS).json(request).await.assert_submitted();
+        assert_eq!(Post::find_or_fail(1).await.unwrap().title, "Changed");
+        assert_eq!(links().await, json!([[1, "reader"]]));
+    })
+    .await;
+}
+
+#[laravel::test]
+async fn the_transaction_rechecks_the_selection_after_the_parent_save() {
+    let [_, tags] = fields();
+    let app = edit_app_with(
+        Form::new("settings").schema((TextInput::new(Post::title), tags)),
+        persistence().save_using(|_, data: Value| async move {
+            let mut post = Post::find_or_fail(1).await?;
+            post.update().title(data["title"].as_str().unwrap()).await?;
+            Link::create()
+                .post_id(post.id)
+                .tag_id(1)
+                .role("manager")
+                .await?;
+            Ok(post)
+        }),
+    );
+    app.scope(async || {
+        link_tags(100).await.unwrap();
+        let mut expected = links().await;
+        expected
+            .as_array_mut()
+            .unwrap()
+            .insert(0, json!([1, "manager"]));
+        let result = app
+            .post(METHODS)
+            .json(common::submit(json!({"title":"Changed","tags":["2","6"]})))
+            .await;
+        assert_eq!(
+            result.assert_submitted().json()["submitted"]["state"].get("tags"),
+            Some(&Value::Null)
+        );
+        assert_eq!(Post::find_or_fail(1).await.unwrap().title, "Changed");
+        assert_eq!(links().await, expected);
+    })
+    .await;
 }
 
 #[laravel::test]

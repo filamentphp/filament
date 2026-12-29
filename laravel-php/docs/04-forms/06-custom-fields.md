@@ -165,6 +165,8 @@ Your field inherits `fromAttribute()`, so `Rating::fromAttribute()` builds it fr
 
 Extend `Select` to reuse its [relationship options](select#integrating-with-an-eloquent-relationship), search and authorization. For a different field, override `getAssociation(): ?\Filament\Persistence\Association` and return a configured relationship select or your own implementation. Filament loads and saves the links using the custom field's state path.
 
+For a `BelongsToMany` relationship, return the keys the user may manage from `getLinkedOptionKeys()`. Return `null` instead of a partial list if the field cannot edit all those links. Filament checks again before syncing and leaves the links and pivot data untouched if the method returns `null`.
+
 `getAuthorizedOptionKeys()` runs inside the save transaction. Look up the submitted keys again, reject missing or unauthorized choices, and return the related records' own keys. Filament writes the links.
 
 ## Building collection fields

@@ -692,6 +692,41 @@ test('a `Select` in a section header submits the new mode even while the header 
     assert.deepEqual((await save())['header.topics'], [])
 })
 
+test('editing a sibling leaves a withheld multiple selection untouched rather than clearing it', async (context) => {
+    const requests = []
+    const page = await renderRepeater(
+        context,
+        (route) => {
+            requests.push(route.request().postDataJSON())
+            return route.fulfill({ json: { result: null, outcome: 'halt' } })
+        },
+        {
+            state: { name: 'Ada', tags: null },
+            component: [
+                surfaceField('settings'),
+                {
+                    type: 'select',
+                    key: 'settings.tags',
+                    props: {
+                        name: 'tags',
+                        label: 'Tags',
+                        disabled: true,
+                        multiple: true,
+                        searchable: true,
+                        options: [],
+                    },
+                },
+            ],
+        },
+    )
+    await expect(page.getByRole('combobox', { name: 'Tags' })).toBeDisabled()
+    await page.getByRole('textbox', { name: 'Member name' }).fill('Grace')
+    await page.getByRole('button', { name: 'Save' }).click()
+    await expect.poll(() => requests.length).toBe(1)
+    assert.deepEqual(requests[0].state, { name: 'Grace', tags: null })
+    assert.deepEqual(requests[0].updated, ['name'])
+})
+
 test('a disabled `Select` checks changed options when re-enabled', async (context) => {
     const { page, save } = await renderBoundSelect(context, 'header')
     const display = page.getByRole('textbox', { name: 'Display' })

@@ -894,6 +894,20 @@ it('restores disabled values from the server even when no editable paths are sel
         ->assertOk()->assertJsonPath('state.title', 'Original')->assertJsonPath('state.subtitle', 'New details');
 });
 
+it('saves a derived disabled attribute from the edited title with conflict protection', function (): void {
+    $post = PersistedPost::create(['title' => 'Original', 'subtitle' => 'Legacy']);
+    registerPersistenceForm(Form::make('form')->subject(static fn (): PersistedPost => $post->fresh())->persistence(postMapping())->schema([
+        TextInput::make('title'),
+        TextInput::make('subtitle')->disabled()->submittedWhenDisabled()
+            ->deriveUsing(static fn (Get $get): string => Str::slug($get('title') ?? ''))->required(),
+    ]));
+    $form = loadPersistenceForm();
+    expect($form['state']['subtitle'])->toBe('original');
+    $this->postJson('/admin/persistence', [...persistenceEdit($form), 'state' => ['title' => 'Edited title', 'subtitle' => 'forged']])
+        ->assertOk()->assertJsonPath('submitted.state.subtitle', 'edited-title');
+    expect($post->refresh()->subtitle)->toBe('edited-title');
+});
+
 it('extends the baseline on first reveal without accepting intervening edits to other fields', function (): void {
     $post = PersistedPost::create(['title' => 'Original', 'subtitle' => 'Overview']);
     $comment = $post->comments()->create(['body' => 'First']);

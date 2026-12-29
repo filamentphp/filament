@@ -534,6 +534,7 @@
     "filament-forms::components.select.no_search_results_message": "No options match your search.",
     "filament-forms::components.select.page_down": "Page Down",
     "filament-forms::components.select.placeholder": "Select an option",
+    "filament-forms::components.select.relationship_limit_message": "You can’t edit more than :limit links here. Saving other changes leaves these links unchanged.",
     "filament-forms::components.select.search_failed": "The search failed.",
     "filament-forms::components.select.search_label": "Search :label",
     "filament-forms::components.select.search_placeholder": "Search…",

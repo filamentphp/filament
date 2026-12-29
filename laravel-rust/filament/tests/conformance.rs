@@ -603,6 +603,7 @@ fn fixture() -> Panel {
         fill_callbacks::error_page(),
         expression_basics(),
         Page::new("lock-resolution").content([lock_resolution()]),
+        derived(),
         Page::new("validation").content([validation()]),
         Page::new("validation-shortcuts").content([validation_shortcuts()]),
         expression_reads(),
@@ -1424,6 +1425,39 @@ fn repeater_counts() -> Page {
             repeater("capped").max_items(1).max_items_for_processing(2),
         ),
     )])
+}
+
+fn derived() -> Page {
+    let received: Arc<Mutex<Option<Value>>> = Arc::default();
+    let filled = Arc::clone(&received);
+    Page::new("derived").content([recording_into(
+        "form",
+        vec![
+            TextInput::new("title")
+                .live(true)
+                .after_state_updated(|context| async move {
+                    context.set("slug", "hook");
+                    Ok(())
+                })
+                .into(),
+            TextInput::new("slug")
+                .disabled(true)
+                .submitted_when_disabled(true)
+                .derive_using(|context| async move {
+                    Ok(context
+                        .get_string("title")
+                        .unwrap_or_default()
+                        .to_lowercase())
+                })
+                .required(true)
+                .into(),
+        ],
+        received,
+    )
+    .fill_using(move |_| {
+        let values = filled.lock().expect("lock").clone();
+        async move { Ok(values.unwrap_or_else(|| json!({"title": "First", "slug": "stored"}))) }
+    })])
 }
 
 /// Checkboxes that fill from loose values, validate as accepted or declined, and fix a

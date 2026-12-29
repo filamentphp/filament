@@ -36,6 +36,13 @@
     "create": { "author_id": "1", "tags": ["1", "2"] },
     "edit": { "author_id": "2", "tags": ["2", "3"] },
     "clear": { "author_id": null, "tags": [] },
+    "oversized": {
+        "count": 101,
+        "state": null,
+        "helperText": "You can’t edit more than 100 links here. Saving other changes leaves these links unchanged.",
+        "forged": { "title": "Changed", "tags": ["1"] },
+        "remaining": 100
+    },
     "protectedTags": [4, 5],
     "invalid": [
         { "author_id": "3", "tags": ["2"] },

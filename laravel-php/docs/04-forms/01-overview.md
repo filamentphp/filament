@@ -263,6 +263,28 @@ TextInput::make('slug')
 
 Don't disable a field based on its own value. Read another field or the request instead.
 
+### Deriving a disabled field's value
+
+Use `deriveUsing()` with `disabled()` and `submittedWhenDisabled()` to calculate a value on the server when the form opens and before validation. Make the source field `live()` to update the preview as the user edits it:
+
+```php
+use Filament\Forms\Components\TextInput;
+use Filament\Forms\Get;
+use Illuminate\Support\Str;
+
+[
+    TextInput::make('title')
+        ->live(),
+    TextInput::make('slug')
+        ->disabled()
+        ->submittedWhenDisabled()
+        ->deriveUsing(static fn (Get $get): string => Str::slug($get('title') ?? ''))
+        ->required(),
+];
+```
+
+Filament ignores changes to the disabled value from the browser or hooks. The calculation can run more than once, so keep it free of side effects. Use a separate state path for each derived field and derive individual fields inside a repeater, not the list itself. Pass `null` to remove the calculation.
+
 ## Hiding a field
 
 You may hide a field using the `hidden()` method, or show it using its opposite, the `visible()` method:

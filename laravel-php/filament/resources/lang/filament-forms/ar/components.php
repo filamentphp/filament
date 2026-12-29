@@ -672,6 +672,7 @@ return [
         'no_search_results_message' => 'لا توجد خيارات مطابقة لبحثك.',
         'page_down' => 'Page Down',
         'placeholder' => 'اختر خيارًا',
+        'relationship_limit_message' => 'لا يمكنك تعديل أكثر من :limit رابط هنا. ستبقى هذه الروابط كما هي عند حفظ التغييرات الأخرى.',
         'search_failed' => 'فشل البحث.',
         'search_label' => 'البحث في :label',
         'search_placeholder' => 'بحث…',

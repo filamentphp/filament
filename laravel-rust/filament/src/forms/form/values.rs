@@ -372,6 +372,18 @@ impl Form {
 
             if missing.is_empty() {
                 check_shared_items(&tree, context, key, total, form_max, browser).await?;
+                if convert {
+                    let mut changed = false;
+                    for (path, value) in derived_values(&tree, context, &state).await? {
+                        if get_path(values, &path) != Some(&value) {
+                            set_path(values, &path, value);
+                            changed = true;
+                        }
+                    }
+                    if changed {
+                        continue;
+                    }
+                }
                 return Ok(tree);
             }
 
@@ -427,6 +439,20 @@ impl Form {
                     field.to_browser(&here, &placed, value).await?
                 } else if let Some(original) = protected.and_then(|sources| sources.get(path)) {
                     field.to_browser(&here, &placed, original.clone()).await?
+                } else {
+                    value
+                };
+                #[cfg(feature = "database")]
+                let value = if let Some(association) = &field.base().association
+                    && association
+                        .persisted_selection(
+                            &tree.at_owner(context, index).with_state(placed.snapshot()),
+                        )
+                        .await?
+                        .as_deref()
+                        .is_some_and(Value::is_null)
+                {
+                    Value::Null
                 } else {
                     value
                 };
@@ -596,6 +622,7 @@ impl Form {
         let mut locked: BTreeMap<String, Value> = BTreeMap::new();
         let mut originals = BTreeMap::new();
         let mut projected = Map::new();
+        let mut derived = BTreeMap::new();
         let mut initial = None;
         let mut defaulted = Map::new();
         // The protected paths that `defaulted` was filled for.
@@ -676,7 +703,15 @@ impl Form {
             } else if found.len() == locked.len()
                 && found.iter().all(|path| locked.contains_key(*path))
             {
-                return Ok(FormState::new(collect(&tree, &values)));
+                // Derive only from settled server values. A change can alter both the
+                // protected paths and the defaults of fields in newly added items.
+                let next = derived_values(&tree, context, &state).await?;
+                if next == derived {
+                    return Ok(FormState::new(collect(&tree, &values)));
+                }
+                derived = next;
+                defaulted.clear();
+                defaulted_for = None;
             }
 
             if initial.is_none() && !found.is_empty() {
@@ -705,7 +740,11 @@ impl Form {
                     continue;
                 }
                 let loaded = initial_value(&tree, initial, &restored, path)?;
-                if let Some(value) = loaded.or_else(|| get_path(&defaulted, path)) {
+                if let Some(value) = derived
+                    .get(*path)
+                    .or(loaded)
+                    .or_else(|| get_path(&defaulted, path))
+                {
                     set_path(&mut restored, path, value.clone());
                     restored_roots.insert((*path).to_owned());
                 }
@@ -749,6 +788,7 @@ impl Form {
                         reused,
                         &missing,
                         initial,
+                        &derived,
                         &originals,
                         &mut projected,
                     )
@@ -768,6 +808,7 @@ impl Form {
                 &restored,
                 initial,
                 &defaulted,
+                &derived,
                 &mut originals,
             )
             .await?;
@@ -801,6 +842,7 @@ impl Form {
         reused: impl Fn(&str) -> bool,
         missing: &HashSet<String>,
         initial: &Map<String, Value>,
+        derived: &BTreeMap<String, Value>,
         originals: &BTreeMap<String, Value>,
         projected: &mut Map<String, Value>,
     ) -> laravel::Result<Map<String, Value>> {
@@ -810,6 +852,13 @@ impl Form {
 
         for (_, field, path) in tree.state_fields() {
             if within(path, missing) || !reused(path) {
+                continue;
+            }
+
+            if field.base().derive_using.is_some()
+                && let Some(value) = derived.get(path)
+            {
+                set_path(&mut defaults, path, value.clone());
                 continue;
             }
 
@@ -939,11 +988,33 @@ impl Form {
             };
             let from_server = tree.path_from_server(path, context, after).await?;
 
-            let items = field.to_browser(&here, after, after.get(path)).await?;
+            let own = tree.own(index, context, after).await?;
+            let over_limit = own
+                .persisted_selection
+                .as_deref()
+                .is_some_and(Value::is_null);
+            let items = if over_limit {
+                Value::Null
+            } else {
+                let value = after.get(path);
+                let value = if value.is_null()
+                    && let Some(selection) = own.persisted_selection.as_deref()
+                {
+                    selection.clone()
+                } else {
+                    value
+                };
+                field.to_browser(&here, after, value).await?
+            };
             let value = field.flat(items.clone());
             held.insert(path.to_owned(), value.clone());
 
-            if sent.as_ref() != Some(&value) && (sent.is_none() || !from_server) {
+            if sent.as_ref() != Some(&value)
+                && (sent.is_none()
+                    || !from_server
+                    || over_limit
+                    || field.base().derive_using.is_some())
+            {
                 changes.insert(path.to_owned(), value);
             }
 
@@ -1129,14 +1200,52 @@ pub(crate) fn within(path: &str, roots: &HashSet<String>) -> bool {
             .any(|(index, _)| roots.contains(&path[..index]))
 }
 
-/// The surviving protected fields' server values, with record-mapped loaded values taking
-/// precedence over request-cached defaults.
+/// Calculate all fields against the same snapshot before replacing any of their values.
+async fn derived_values(
+    tree: &Tree,
+    context: &Context,
+    state: &FormState,
+) -> laravel::Result<BTreeMap<String, Value>> {
+    let mut values = BTreeMap::new();
+    for &index in &tree.derived_fields {
+        let entry = &tree.entries[index];
+        let field = entry.field().expect("derived field");
+        let own = tree.own(index, context, state).await?;
+        if own.update_denied
+            || (!own.disabled && !tree.inherited(index, context, state).await?.disabled)
+        {
+            continue;
+        }
+        #[cfg(feature = "database")]
+        if !tree.allows_field_column(context, index, field) {
+            continue;
+        }
+        let base = field.base();
+        let here = tree.at(context, index);
+        if !base
+            .submitted_when_disabled
+            .resolve_in(&here, state)
+            .await?
+        {
+            continue;
+        }
+        let derive = base.derive_using.as_ref().expect("derived field");
+        let value = derive.resolve_in(&here, state).await?;
+        let path = entry.path.clone().expect("field path");
+        values.insert(path, field.to_browser(&here, state, value).await?);
+    }
+    Ok(values)
+}
+
+/// The surviving protected fields' server values, with derived values already in browser
+/// representation and record-mapped loaded values taking precedence over cached defaults.
 async fn protected_values(
     tree: &Tree,
     context: &Context,
     restored: &Map<String, Value>,
     initial: &Map<String, Value>,
     defaulted: &Map<String, Value>,
+    derived: &BTreeMap<String, Value>,
     originals: &mut BTreeMap<String, Value>,
 ) -> laravel::Result<BTreeMap<String, Value>> {
     let state = FormState::new(restored.clone());
@@ -1145,6 +1254,13 @@ async fn protected_values(
 
     for (_, field, path) in tree.fields() {
         if !tree.path_from_server(path, context, &state).await? {
+            continue;
+        }
+
+        if field.base().derive_using.is_some()
+            && let Some(value) = derived.get(path)
+        {
+            locked.insert(path.to_owned(), value.clone());
             continue;
         }
 

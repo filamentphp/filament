@@ -284,6 +284,32 @@ forms.NewTextInput("slug").
 
 Don't disable a field based on its own value. Read another field or the request instead.
 
+### Deriving a disabled field's value
+
+Use `DeriveUsing()` with `Disabled(true)` and `SubmittedWhenDisabled(true)` to calculate a value on the server when the form opens and before validation. Make the source field `Live(true)` to update the preview as the user edits it:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"go.laravel.com/str"
+)
+
+filament.NewSchema(
+	forms.NewTextInput("title").
+		Live(true),
+	forms.NewTextInput("slug").
+		Disabled(true).
+		SubmittedWhenDisabled(true).
+		DeriveUsing(func(ctx *filament.Context) (string, error) {
+			return str.Slug(ctx.String("title")), nil
+		}).
+		Required(true),
+)
+```
+
+Filament ignores changes to the disabled value from the browser or hooks. The calculation can run more than once, so keep it free of side effects. Use a separate state path for each derived field and derive individual fields inside a repeater, not the list itself. Use `WithoutDeriveUsing()` to remove the calculation.
+
 ## Hiding a field
 
 You may hide a field using the `Hidden()` method, or show it using its opposite, the `Visible()` method:

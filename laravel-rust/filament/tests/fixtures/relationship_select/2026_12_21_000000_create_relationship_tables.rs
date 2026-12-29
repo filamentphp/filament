@@ -24,6 +24,7 @@ pub async fn migrate(connection: &Connection) -> laravel::Result<()> {
         .schema()
         .create("posts", |table| {
             table.id();
+            table.string("title").default("Original");
             table.foreign_id("parent_id").nullable();
             table.foreign_id("author_id").nullable().references("users");
         })

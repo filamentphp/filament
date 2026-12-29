@@ -12,6 +12,7 @@ import (
 	"github.com/filamentphp/filament-laravel-go/forms"
 	"go.laravel.com/auth"
 	"go.laravel.com/db"
+	"go.laravel.com/lang"
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/model"
 	"go.laravel.com/schema"
@@ -87,6 +88,12 @@ type choiceCases struct {
 	Create, Edit, Clear map[string]any
 	ProtectedTags       []int64
 	Invalid             []map[string]any
+	Oversized           struct {
+		Count, Remaining int
+		State            any
+		HelperText       string
+		Forged           map[string]any
+	}
 }
 
 func relationshipSelects(t *testing.T) (choiceCases, *forms.Select, *forms.Select) {
@@ -339,6 +346,152 @@ func TestRelationshipSelectCreatesFillsReplacesAndClearsOnlyAuthorizedLinks(t *t
 	for _, key := range cases.ProtectedTags {
 		client.AssertDatabaseHas("choice_links", db.Values{"tag_id": key, "role": "reader"})
 	}
+}
+
+func (c choiceCases) linkTags(t *testing.T, client *laraveltest.Client, count int) {
+	t.Helper()
+	c.seed(t, client)
+	if err := db.Table("choice_posts").Insert(client.Context(), db.Values{"id": 1, "title": "Original"}); err != nil {
+		t.Fatal(err)
+	}
+	var tags, links []db.Values
+	for index := range count {
+		id := len(c.Tags) + index + 1
+		tags = append(tags, db.Values{"id": id, "name": fmt.Sprintf("Additional tag %d", id), "active": true, "allowed": true})
+		links = append(links, db.Values{"post_id": 1, "tag_id": id, "role": "reader"})
+	}
+	if err := db.Table("choice_tags").Insert(client.Context(), tags...); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Table("choice_links").Insert(client.Context(), links...); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRelationshipSelectWithholdsOversizedSelectionsEvenWhenSubmittedWhenDisabled(t *testing.T) {
+	cases, _, tags := relationshipSelects(t)
+	oversized := cases.Oversized
+	locked := filament.State("title").Is("Locked")
+	tags.Searchable(false).Required(true).Disabled(locked).SubmittedWhenDisabled(true).
+		HelperText(filament.When(locked, "Locked", "Choose tags")).
+		FillUsing(func(_ *filament.Context, value any) ([]string, error) {
+			assertJSONEqual(t, value, []any{})
+
+			return []string{"1"}, nil
+		}).PivotData(func(*filament.Context) (db.Values, error) {
+		t.Fatal("attempted to sync an oversized selection")
+
+		return nil, nil
+	})
+	policy := choicePolicy().SaveUsing(func(ctx *filament.Context, data map[string]any) (*choicePost, error) {
+		assertJSONEqual(t, data, map[string]any{"title": "Changed"})
+		post, err := ctx.Subject[choicePost]()
+		if err != nil {
+			return nil, err
+		}
+
+		return post, model.Update(ctx, post, db.Values{"title": data["title"]})
+	})
+	client := newPage(t, choiceEdit(forms.NewTextInput("title"), tags).Persistence(policy))
+	cases.linkTags(t, client, oversized.Count)
+	const field = "page.schema.0.schema.1."
+	client.Get(editPage).AssertOK().AssertProp("page.schema.0.props.state.tags", oversized.State).
+		AssertProp(field+"props.disabled", true).AssertProp(field+"props.multiple", true).
+		AssertProp(field+"props.helperText", oversized.HelperText).AssertProp(field+"props.optionLabels", map[string]any{}).
+		AssertProp(field+"props.options", []any{}).AssertPropMissing(field + "expressions.disabled").AssertPropMissing(field + "expressions.helperText")
+	optionsPage(client, methodsURL, "form.tags", nil, 1).AssertJSONPath("result.options", []forms.SelectOption{})
+	assertSubmitted(t, submit(client, oversized.Forged).AssertJSONPath("submitted.state.tags", oversized.State))
+	client.AssertDatabaseHas("choice_posts", db.Values{"title": "Changed"}).AssertDatabaseCount("choice_links", oversized.Count).
+		AssertDatabaseMissing("choice_links", db.Values{"tag_id": 1}).AssertDatabaseMissing("choice_links", db.Values{"role": "editor"})
+}
+
+func TestRelationshipSelectStopsAfterTheFirst101AuthorizedLinksAcrossBatches(t *testing.T) {
+	cases, _, tags := relationshipSelects(t)
+	checks := 0
+	tags.AuthorizeOptionUsing(func(_ *filament.Context, record *choiceTag) error {
+		checks++
+
+		return auth.Allow(record.ID >= 26)
+	})
+	client := newPage(t, choiceEdit(tags)).WithContext(func(ctx context.Context) context.Context { return lang.WithLocale(ctx, "ar") })
+	cases.linkTags(t, client, 200)
+	client.Get(editPage).AssertOK().AssertProp("page.schema.0.props.state.tags", cases.Oversized.State).
+		AssertProp("page.schema.0.schema.0.props.helperText", "لا يمكنك تعديل أكثر من 100 رابط هنا. ستبقى هذه الروابط كما هي عند حفظ التغييرات الأخرى.")
+	if checks != 121 {
+		t.Fatalf("got %d authorization checks, want 121", checks)
+	}
+}
+
+func TestRelationshipSelectLimitsDistinctManageableLinksAndRejectsOversizedInput(t *testing.T) {
+	cases, _, tags := relationshipSelects(t)
+	tags.RelationshipModifyQueryUsing(func(_ *filament.Context, query *model.Builder[choiceTag], _ *string) *model.Builder[choiceTag] {
+		return query.WhereEq("active", true).UnionAll(model.Query[choiceTag]().WhereEq("active", true)).OrderBy("id")
+	})
+	client := newPage(t, choiceEdit(forms.NewTextInput("title"), tags))
+	cases.linkTags(t, client, cases.Oversized.Remaining)
+	for _, id := range cases.ProtectedTags {
+		if err := db.Table("choice_links").Insert(client.Context(), db.Values{"post_id": 1, "tag_id": id, "role": "reader"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	values := client.Get(editPage).AssertOK().AssertProp("page.schema.0.schema.1.props.disabled", false).Prop[[]string]("page.schema.0.props.state.tags")
+	if len(values) != cases.Oversized.Remaining {
+		t.Fatalf("got %d choices, want %d", len(values), cases.Oversized.Remaining)
+	}
+	assertErrors(t, submit(client, map[string]any{"title": "Changed", "tags": append(values, "1")}), "tags")
+	client.AssertDatabaseHas("choice_posts", db.Values{"title": "Original"}).AssertDatabaseCount("choice_links", len(values)+len(cases.ProtectedTags))
+	assertSubmitted(t, submit(client, map[string]any{"title": "Changed", "tags": []string{"6"}}))
+	client.AssertDatabaseCount("choice_links", 1+len(cases.ProtectedTags)).AssertDatabaseHas("choice_links", db.Values{"tag_id": 6, "role": "editor"})
+	for _, id := range cases.ProtectedTags {
+		client.AssertDatabaseHas("choice_links", db.Values{"tag_id": id, "role": "reader"})
+	}
+}
+
+func TestRelationshipSelectPreservesLinksForAStaleReadOnlyDraftButAllowsAnExplicitClear(t *testing.T) {
+	cases, _, tags := relationshipSelects(t)
+	client := newPage(t, choiceEdit(forms.NewTextInput("title"), tags))
+	cases.linkTags(t, client, cases.Oversized.Count)
+	draft := client.Get(editPage).AssertOK().AssertProp("page.schema.0.props.state.tags", cases.Oversized.State).Prop[map[string]any]("page.schema.0.props.state")
+	if _, err := db.Table("choice_links").WhereEq("tag_id", 6).Delete(client.Context()); err != nil {
+		t.Fatal(err)
+	}
+	draft["title"] = "Changed"
+	assertSubmitted(t, submit(client, draft).AssertJSONCount("submitted.state.tags", cases.Oversized.Remaining))
+	client.AssertDatabaseHas("choice_posts", db.Values{"title": "Changed"}).AssertDatabaseCount("choice_links", cases.Oversized.Remaining).
+		AssertDatabaseMissing("choice_links", db.Values{"role": "editor"})
+	draft["tags"] = []string{}
+	assertSubmitted(t, submit(client, draft))
+	client.AssertDatabaseEmpty("choice_links")
+}
+
+func TestRelationshipSelectRejectsNullForARequiredEmptySelection(t *testing.T) {
+	_, _, tags := relationshipSelects(t)
+	client := newPage(t, choiceEdit(forms.NewTextInput("title"), tags.Required(true)))
+	if err := model.Create(client.Context(), &choicePost{Title: "Original"}); err != nil {
+		t.Fatal(err)
+	}
+	assertErrors(t, submit(client, map[string]any{"title": "Changed", "tags": nil}), "tags")
+	client.AssertDatabaseHas("choice_posts", db.Values{"title": "Original"})
+}
+
+func TestRelationshipSelectRechecksTheLinkLimitAfterSavingTheParent(t *testing.T) {
+	cases, _, tags := relationshipSelects(t)
+	policy := choicePolicy().SaveUsing(func(ctx *filament.Context, data map[string]any) (*choicePost, error) {
+		post, err := ctx.Subject[choicePost]()
+		if err != nil {
+			return nil, err
+		}
+		if err := model.Update(ctx, post, db.Values{"title": data["title"]}); err != nil {
+			return nil, err
+		}
+
+		return post, db.Table("choice_links").Insert(ctx, db.Values{"post_id": post.ID, "tag_id": 1, "role": "manager"})
+	})
+	client := newPage(t, choiceEdit(forms.NewTextInput("title"), tags).Persistence(policy))
+	cases.linkTags(t, client, cases.Oversized.Remaining)
+	assertSubmitted(t, submit(client, map[string]any{"title": "Changed", "tags": []string{"2", "6"}}).AssertJSONPath("submitted.state.tags", cases.Oversized.State))
+	client.AssertDatabaseHas("choice_posts", db.Values{"title": "Changed"}).AssertDatabaseCount("choice_links", cases.Oversized.Count).
+		AssertDatabaseHas("choice_links", db.Values{"tag_id": 1, "role": "manager"}).AssertDatabaseMissing("choice_links", db.Values{"role": "editor"})
 }
 
 func TestRelationshipSelectSearchesWithinTheSameOrderedWindowItSavesAndReloads(t *testing.T) {

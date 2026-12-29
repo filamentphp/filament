@@ -9,6 +9,7 @@ import (
 	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/forms"
 	"github.com/filamentphp/filament-laravel-go/schemas"
+	"go.laravel.com/validation/rule"
 )
 
 func TestTheSubmitActionReadsLiveFormStateAndKeepsTheFormHandler(t *testing.T) {
@@ -419,6 +420,107 @@ func TestHiddenOrDisabledFieldsThatOptInAreSubmitted(t *testing.T) {
 	assertJSONEqual(t, submitted, map[string]any{"locked": "server", "secret": "skip", "kept": "server", "empty": nil, "items": []any{map[string]any{"name": "Ada"}}})
 
 	assertErrors(t, submit(client, state("")), "secret")
+}
+
+func TestDerivedItemValuesUseProtectedSiblingsAndCurrentEditsBeforeValidationAndSubmission(t *testing.T) {
+	var submitted map[string]any
+	unused := func(*filament.Context) (string, error) {
+		t.Error("an inactive derivation ran")
+
+		return "", nil
+	}
+	client := newPage(t, recordingForm(&submitted).Schema(filament.NewSchema(
+		forms.NewTextInput("region").Disabled(true).Default("UK").DeriveUsing(unused),
+		forms.NewTextInput("name").SubmittedWhenDisabled(true).DeriveUsing(unused),
+		forms.NewTextInput("fixed").Disabled(true).SubmittedWhenDisabled(true).Default("default").DeriveUsing(unused).WithoutDeriveUsing(),
+		forms.NewRepeater("lines").DefaultItems(0).Schema(filament.NewSchema(
+			forms.NewTextInput("code").Disabled(true).SubmittedWhenDisabled(true).
+				DeriveUsing(unused).
+				DeriveUsing(func(ctx *filament.Context) (string, error) {
+					if ctx.String("/region") != "UK" {
+						t.Error("the calculation read the browser's region")
+					}
+					ctx.Set("/name", "isolated")
+
+					return ctx.String("/region") + "-" + ctx.String("number"), nil
+				}).
+				Rule(rule.Max(5)).
+				SubmitUsing(func(_ *filament.Context, value any) (any, error) {
+					return strings.ToLower(value.(string)), nil
+				}),
+			forms.NewTextInput("label").Disabled(true).SubmittedWhenDisabled(true).Default(func(ctx *filament.Context) (string, error) {
+				return "Code: " + ctx.String("code"), nil
+			}),
+			forms.NewTextInput("number").AfterStateUpdated(func(ctx *filament.Context) error {
+				ctx.Set("code", "hook")
+				ctx.Set("number", "81")
+
+				return nil
+			}),
+		)),
+	)))
+
+	state := map[string]any{"region": "US", "name": "Sam", "lines": []string{"new"}, "lines.new.code": "bad", "lines.new.number": "512"}
+	assertErrors(t, submit(client, state), "lines.new.code")
+	if submitted != nil {
+		t.Fatal("an invalid derived value was submitted")
+	}
+	request := update("lines.new.number", state)
+	request["method"] = "submit"
+	assertSubmitted(t, client.PostJSON(methodsURL, request))
+	assertJSONEqual(t, submitted, map[string]any{
+		"name": "Sam", "fixed": "default", "lines": []any{map[string]any{"code": "uk-81", "label": "Code: UK-81", "number": "81"}},
+	})
+}
+
+func TestDerivedValuesRebuildDependentDefaultsAndProtectionWithoutOverridingAttributeDenials(t *testing.T) {
+	var submitted map[string]any
+	client := newPage(t, recordingForm(&submitted).Schema(filament.NewSchema(
+		forms.NewTextInput("name"),
+		forms.NewTextInput("size").Disabled(true).SubmittedWhenDisabled(true).DeriveUsing(func(ctx *filament.Context) (int, error) {
+			return len(ctx.String("name")), nil
+		}),
+		forms.NewTextInput("label").Default(func(ctx *filament.Context) (string, error) {
+			return "size:" + ctx.String("size"), nil
+		}),
+		schemas.NewSection("Details").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+			if ctx.String("size") != "3" {
+				return nil, nil
+			}
+
+			return []filament.Component{forms.NewTextInput("locked").Default("safe").Disabled(true).SubmittedWhenDisabled(true)}, nil
+		}),
+		forms.NewTextInputFromAttribute(lockedAttribute("owner")).Default("original").SubmittedWhenDisabled(true).
+			DeriveUsing(func(*filament.Context) (string, error) {
+				t.Error("derived an attribute that denies updates")
+
+				return "changed", nil
+			}),
+	)))
+	client.Get(editPage).AssertOK().AssertProp("page.schema.0.props.state.size", "0").AssertProp("page.schema.0.props.state.owner", "original")
+	state := map[string]any{"name": "Sam", "size": "0", "locked": "forged", "owner": "original"}
+	assertSubmitted(t, submit(client, state))
+	assertJSONEqual(t, submitted, map[string]any{"name": "Sam", "size": "3", "label": "size:3", "locked": "safe", "owner": "original"})
+	state["owner"] = "forged"
+	assertJSONEqual(t, assertErrors(t, submit(client, state), "owner")["owner"], "Locked.")
+}
+
+func TestDerivedFieldsNeedTheirOwnNonCollectionStatePath(t *testing.T) {
+	derive := func(*filament.Context) (string, error) { panic("unexpected calculation") }
+	for _, test := range []struct {
+		fields []filament.Component
+		want   string
+	}{
+		{[]filament.Component{forms.NewRepeater("lines").DeriveUsing(derive)}, "inside an item"},
+		{[]filament.Component{forms.NewTextInput("code").DeriveUsing(derive), forms.NewTextInput("code").Key("other")}, "own state path"},
+		{[]filament.Component{forms.NewTextInput("code").Key("other"), forms.NewTextInput("code").DeriveUsing(derive)}, "own state path"},
+	} {
+		form := forms.NewForm("form").Schema(test.fields)
+		err := startupError(filament.NewPanel("admin").Pages(filament.NewPage("settings").Content([]filament.Component{form})))
+		if err == nil || !strings.Contains(err.Error(), test.want) {
+			t.Errorf("got %v, want an error containing %q", err, test.want)
+		}
+	}
 }
 
 func TestAnOptedInFieldFollowsItsRepeaterAndValidatesAValueAShownFieldShares(t *testing.T) {

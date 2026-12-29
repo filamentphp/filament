@@ -274,6 +274,13 @@ function links(): array
     return DB::table('post_tag')->where('post_id', 1)->orderBy('tag_id')->pluck('role', 'tag_id')->all();
 }
 
+function linkTags(Post $post, int $count): void
+{
+    $ids = range(6, 5 + $count);
+    DB::table('tags')->insert(array_map(static fn (int $id): array => ['id' => $id, 'name' => "Additional tag {$id}", 'active' => true, 'allowed' => true], $ids));
+    $post->tags()->attach($ids, ['role' => 'reader']);
+}
+
 it('creates, fills, replaces and clears authorized links without deleting records or changing inaccessible pivots', function (): void {
     registerPostForm([$this->author, $this->tags]);
     submitPost($this->case['create'])->assertOk()->assertJsonMissingPath('errors');
@@ -486,6 +493,116 @@ it('leaves excluded and disabled associations untouched when a sibling changes',
 
     submitPost(['title' => 'Changed', ...$this->case['edit']])->assertOk()->assertJsonMissingPath('errors');
     expect(Post::sole()->title)->toBe('Changed')->and(Post::sole()->author_id)->toBe(1)->and(links())->toBe([1 => 'reader']);
+});
+
+it('withholds oversized selections from the browser and the saver even with `submittedWhenDisabled()`', function (): void {
+    $case = $this->case['oversized'];
+    DB::table('posts')->insert(['title' => 'Original']);
+    linkTags(Post::sole(), $case['count']);
+    $original = links();
+    $locked = Expression::state('title')->is('Locked');
+    registerPostForm([
+        TextInput::make('title'),
+        Select::make('tags')->relationship(titleAttribute: 'name')->authorizeOptionUsing(static fn (): bool => true)
+            ->searchable(false)->required()->disabled($locked)->submittedWhenDisabled()
+            ->fillUsing(static fn (array $state): array => $state ?: ['1'])
+            ->helperText(Expression::when($locked, 'Locked', 'Choose tags'))
+            ->pivotData(static fn (): never => throw new LogicException('Unexpected pivot write')),
+    ], ModelPersistence::make()->authorizeUsing(static fn (): bool => true)
+        ->saveUsing(static function (Post $record, array $data): Post {
+            expect($data)->toBe(['title' => 'Changed']);
+            $record->title = $data['title'];
+            $record->save();
+
+            return $record;
+        }));
+
+    $form = $this->get('/admin/post', ['X-Inertia' => 'true'])->assertOk()->assertDontSee('Additional tag')->json('props.page.schema.0');
+    $field = $form['schema'][1];
+    expect($form['props']['state']['tags'])->toBe($case['state'])
+        ->and($field['props']['optionLabels'])->toBe([])
+        ->and($field['props']['disabled'])->toBeTrue()
+        ->and($field['props']['multiple'])->toBeTrue()
+        ->and($field['props']['helperText'])->toBe($case['helperText'])
+        ->and($field['expressions'] ?? [])->not->toHaveKey('disabled')->not->toHaveKey('helperText');
+
+    submitPost($case['forged'])->assertOk()->assertJsonPath('submitted.state.tags', $case['state']);
+    expect(Post::sole()->title)->toBe('Changed')->and(links())->toBe($original);
+});
+
+it('stops after 101 authorized keys even when it must read past the first batch', function (): void {
+    DB::table('posts')->insert(['id' => 1]);
+    linkTags(Post::sole(), 200);
+    $checks = 0;
+    registerPostForm([Select::make('tags')->relationship(titleAttribute: 'name')
+        ->authorizeOptionUsing(static function (Tag $record) use (&$checks): bool {
+            $checks++;
+
+            return $record->getKey() >= 26;
+        })]);
+
+    app()->setLocale('ar');
+    $this->get('/admin/post', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.props.state.tags', null)
+        ->assertJsonPath('props.page.schema.0.schema.0.props.helperText', 'لا يمكنك تعديل أكثر من 100 رابط هنا. ستبقى هذه الروابط كما هي عند حفظ التغييرات الأخرى.');
+    expect($checks)->toBe(121);
+});
+
+it('counts distinct authorized links within the options query and still rejects 101 submitted values', function (): void {
+    DB::table('posts')->insert(['title' => 'Original']);
+    linkTags(Post::sole(), 100);
+    Post::sole()->tags()->attach([4, 5], ['role' => 'reader']);
+    $original = links();
+    registerPostForm([TextInput::make('title'), $this->tags->relationship('tags', 'name', static fn (Builder $query) => $query
+        ->where('active', true)->unionAll(Tag::query()->where('active', true))->orderBy('id'))]);
+
+    $this->get('/admin/post', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonCount(100, 'props.page.schema.0.props.state.tags')
+        ->assertJsonPath('props.page.schema.0.schema.1.props.disabled', false);
+    submitPost(['title' => 'Changed', 'tags' => array_map(strval(...), [1, ...range(6, 105)])])->assertOk()->assertJsonStructure(['errors' => ['tags']]);
+    expect(Post::sole()->title)->toBe('Original')->and(links())->toBe($original);
+    submitPost(['title' => 'Changed', 'tags' => ['6']])->assertOk()->assertJsonStructure(['submitted']);
+    expect(links())->toBe([4 => 'reader', 5 => 'reader', 6 => 'editor']);
+});
+
+it('does not treat a stale read-only draft as an explicit clear when the selection becomes editable', function (): void {
+    $case = $this->case['oversized'];
+    DB::table('posts')->insert(['title' => 'Original']);
+    linkTags(Post::sole(), $case['count']);
+    registerPostForm([TextInput::make('title'), $this->tags]);
+
+    $draft = $this->get('/admin/post', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.props.state');
+    optionsPage('form.tags', 'Additional')->assertOk()->assertExactJson(['result' => ['options' => [], 'hasMore' => false]]);
+    Post::sole()->tags()->detach(106);
+    $remaining = links();
+    $draft['title'] = 'Changed';
+    submitPost($draft)->assertOk()->assertJsonCount($case['remaining'], 'submitted.state.tags');
+    expect(Post::sole()->title)->toBe('Changed')->and(links())->toBe($remaining);
+
+    submitPost(['title' => 'Changed', 'tags' => []])->assertOk()->assertJsonStructure(['submitted']);
+    expect(links())->toBe([]);
+});
+
+it('does not let a forged `null` bypass a required selection', function (): void {
+    DB::table('posts')->insert(['title' => 'Original']);
+    registerPostForm([TextInput::make('title'), $this->tags->required()]);
+
+    submitPost(['title' => 'Changed', 'tags' => null])->assertOk()->assertJsonStructure(['errors' => ['tags']]);
+    expect(Post::sole()->title)->toBe('Original');
+});
+
+it('rechecks the link limit inside the transaction after the parent is saved', function (): void {
+    DB::table('posts')->insert(['title' => 'Original']);
+    linkTags(Post::sole(), 100);
+    $original = links();
+    Post::updated(static function (Post $post): void {
+        expect(DB::transactionLevel())->toBeGreaterThan(0);
+        $post->tags()->attach(1, ['role' => 'manager']);
+    });
+    registerPostForm([TextInput::make('title'), $this->tags]);
+
+    submitPost(['title' => 'Changed', 'tags' => ['2', '6']])->assertOk()->assertJsonPath('submitted.state.tags', null);
+    expect(Post::sole()->title)->toBe('Changed')->and(links())->toBe([1 => 'manager'] + $original);
 });
 
 it('rechecks authorization after validation inside the save transaction', function (): void {

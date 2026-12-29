@@ -880,7 +880,7 @@ class ModelPersistence
         return [
             'name' => $relationship->getRelationName(),
             'keys' => $relationship instanceof BelongsTo ? $parent->getRawOriginal($relationship->getForeignKeyName()) : $keys,
-            'value' => $relationship instanceof BelongsTo ? ($keys[0] ?? null) : $keys,
+            'value' => $relationship instanceof BelongsTo ? ($keys[0] ?? null) : ($keys ?? []),
         ];
     }
 
@@ -898,6 +898,11 @@ class ModelPersistence
         }
 
         $linked = $field->getLinkedOptionKeys($context, $relationship);
+
+        if ($linked === null) {
+            return;
+        }
+
         $pivot = $field->getPivotData($context);
         $reserved = array_map(strtolower(...), [$relationship->getForeignPivotKeyName(), $relationship->getRelatedPivotKeyName()]);
 

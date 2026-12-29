@@ -32,7 +32,7 @@ pub use actions::SelectActionCustomizer;
 #[cfg(feature = "database")]
 pub use relationship::Association;
 #[cfg(feature = "database")]
-pub(crate) use relationship::RecordSelect;
+pub(crate) use relationship::{RecordSelect, SelectionKey};
 
 /// A search flag, callback, expression, or list of relationship columns.
 #[derive(Debug)]
@@ -888,6 +888,18 @@ impl Select {
         false
     }
 
+    #[cfg(feature = "database")]
+    async fn relationship_over_limit(&self, context: &Context) -> laravel::Result<bool> {
+        let Some(association) = &self.field.association else {
+            return Ok(false);
+        };
+        Ok(association
+            .persisted_selection(context)
+            .await?
+            .as_deref()
+            .is_some_and(Value::is_null))
+    }
+
     async fn loaded_options(&self, context: &Context) -> laravel::Result<Vec<SelectOption>> {
         let options = if let Some((yes, no)) = &self.boolean_labels {
             vec![
@@ -1145,8 +1157,13 @@ impl Field for Select {
         Box::pin(async move {
             let debounce = self.search_debounce_millis(context).await?;
             let options_limit = self.positive_options_limit(context).await?;
-            let options = self.loaded_options(context).await?;
-            let option_labels = self.option_labels(context, field, &options).await?;
+            let (options, option_labels) = if field.relationship_over_limit() {
+                (Vec::new(), Map::new())
+            } else {
+                let options = self.loaded_options(context).await?;
+                let labels = self.option_labels(context, field, &options).await?;
+                (options, labels)
+            };
             let messages = &self.messages;
             // As in Classic, a disabled select has no default placeholder.
             let placeholder = self.placeholder.clone().unwrap_or_else(|| {
@@ -1220,7 +1237,9 @@ impl Field for Select {
                 props.prop("searchable", &self.searchable, context).await?
             };
 
-            Ok(if self.disabling.configured() {
+            Ok(if field.relationship_over_limit() {
+                props.insert("options", options).insert("multiple", true)
+            } else if self.disabling.configured() {
                 props.insert("options", options)
             } else {
                 props.resolved("options", options, &self.options, context)
@@ -1350,7 +1369,7 @@ impl Field for Select {
             // Resolving options may query the database, so a select that searches the server
             // accepts at most as many values as it labels when it renders, whatever
             // `max_items()` or its message says.
-            if self.search.is_some() && values.len() > MAX_LABELS {
+            if (self.search.is_some() || self.has_association()) && values.len() > MAX_LABELS {
                 return Ok(Some(lang::replace(
                     &lang::translate("The :attribute field must not have more than :max items."),
                     &[
@@ -1512,6 +1531,10 @@ impl Field for Select {
                         };
 
                         select.ensure_searchable(&context).await?;
+                        #[cfg(feature = "database")]
+                        if select.relationship_over_limit(&context).await? {
+                            return Ok(Vec::new());
+                        }
                         let options =
                             search_using(context.with_state(context.state().snapshot()), search)
                                 .await?;
@@ -1535,6 +1558,10 @@ impl Field for Select {
                     async move {
                         if arguments.search.is_some() {
                             select.ensure_searchable(&context).await?;
+                        }
+                        #[cfg(feature = "database")]
+                        if select.relationship_over_limit(&context).await? {
+                            return Ok(SelectOptionPage::new(Vec::<SelectOption>::new(), false));
                         }
                         let per_page = select.positive_options_limit(&context).await?;
                         let results = search_using(
@@ -1727,7 +1754,7 @@ where
 
 /// The most chosen values a select looks up labels for when it renders, and the most a select
 /// that searches the server accepts.
-const MAX_LABELS: usize = 100;
+pub(super) const MAX_LABELS: usize = 100;
 
 /// The label of each enabled option, by value, so a list of chosen values finds theirs without
 /// scanning the options for each. The first enabled option with a value gives its label.

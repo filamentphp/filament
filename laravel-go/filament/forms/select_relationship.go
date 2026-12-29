@@ -171,13 +171,16 @@ func (s *Select) Relationship[Parent, Related any, V string | func(*filament.Con
 	r.association = &filament.Association{
 		Name: name, ForeignKey: metadata.foreignKey,
 		LinkedKeys: func(ctx *filament.Context) ([]any, error) {
-			options, err := load(ctx, optionLookup{linked: true})
+			options, err := load(ctx, optionLookup{linked: true, limit: maxLabels + 1})
+			if err != nil || len(options) > maxLabels {
+				return nil, err
+			}
 			linked := make([]any, len(options))
 			for index, option := range options {
 				linked[index] = option.Key()
 			}
 
-			return linked, err
+			return linked, nil
 		},
 		AuthorizedKeys: func(ctx *filament.Context, value any) ([]any, error) {
 			return s.authorizedKeys(ctx, value, labels)

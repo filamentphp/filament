@@ -1513,8 +1513,9 @@ impl<M: Model> ModelPersistence<M> {
             for link in &mapping.associations {
                 let value = link
                     .association
-                    .linked_value(&link.context(&context, None))
-                    .await?;
+                    .read(&link.context(&context, None))
+                    .await?
+                    .expect("loading an existing record");
                 if let Some((edit, identity)) = &snapshot {
                     edit.attribute(
                         &owner,
@@ -1524,7 +1525,7 @@ impl<M: Model> ModelPersistence<M> {
                         &value,
                     );
                 }
-                set_path(&mut values, &link.path, value);
+                set_path(&mut values, &link.path, link.association.fill_value(value));
             }
 
             for relation in &mapping.related {

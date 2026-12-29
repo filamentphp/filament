@@ -813,6 +813,19 @@ func conformanceFixture() *filament.Panel {
 		enumPresentationConformancePage(),
 		liveTasksConformancePage(),
 		formSettingsConformancePage(),
+		filament.NewPage("derived").Content([]filament.Component{
+			recordingConformanceFormWithFill("form", map[string]any{"title": "First", "slug": "stored"},
+				forms.NewTextInput("title").Live(true).AfterStateUpdated(func(ctx *filament.Context) error {
+					ctx.Set("slug", "hook")
+
+					return nil
+				}),
+				forms.NewTextInput("slug").Disabled(true).SubmittedWhenDisabled(true).Required(true).
+					DeriveUsing(func(ctx *filament.Context) (string, error) {
+						return strings.ToLower(ctx.String("title")), nil
+					}),
+			),
+		}),
 		filament.NewPage("protected-defaults").Content([]filament.Component{
 			recordingConformanceForm("form",
 				forms.NewRepeater("items").DefaultItems(0).Schema([]filament.Component{

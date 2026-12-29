@@ -34,9 +34,10 @@ type tree struct {
 	rootKeys []string
 	// roots are the components at the top, outside the others, and
 	// fieldIndexes the fields, in definition order.
-	roots        []int
-	fieldIndexes []int
-	linkedFills  []linkedFill
+	roots          []int
+	fieldIndexes   []int
+	derivedIndexes []int
+	linkedFills    []linkedFill
 	// values are the values the components were resolved for.
 	values *FormState
 	// Schema callbacks can inspect ancestors before the tree is complete.
@@ -341,6 +342,16 @@ func resolveTree(schema *Schema, keys []string, mode resolveMode) (*tree, error)
 		entry := &resolved.entries[index]
 		if settings := settingsOf(entry.component); settings.hasLazyLoadingConfiguration() && (strings.TrimSpace(settings.ownKey()) == "" || entry.direct || !resolved.readOnlyBranch(index)) {
 			return nil, errors.New("filament: lazy loading requires a keyed, read-only component in an ordinary page or form")
+		}
+		// At startup the page tree contains all forms. Check paths within each form's own tree.
+		if entry.field != nil && entry.field.deriveUsing != nil && (mode.live || len(keys) > 0) {
+			if entry.itemSchema() != nil {
+				return nil, errors.New("filament: use DeriveUsing on fields inside an item, not on the collection")
+			}
+			if len(resolved.fieldsAt(entry.path)) > 1 {
+				return nil, fmt.Errorf("filament: the derived field at %q needs its own state path", entry.path)
+			}
+			resolved.derivedIndexes = append(resolved.derivedIndexes, index)
 		}
 	}
 	targets := resolved
@@ -895,6 +906,15 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 				return fmt.Errorf("filament: field %q needs an ordinary form for uploads or collections; remove SubmitDirectly", here.key)
 			}
 			index := t.push(here)
+			if here.owner != nil && here.owner.instance != nil {
+				if association := associationOf(component); association != nil && association.ForeignKey == "" {
+					owner := t.contextFor(mode.ctx, index, mode.state)
+					owner.subject = here.owner
+					if err := association.bindSelection(owner, here.field); err != nil {
+						return err
+					}
+				}
+			}
 			// Content slots read the field's siblings, as the field's own callbacks do.
 			if slots := slices.Concat(component.base().contentSlots, component.base().hints.hintSlots("")); len(slots) > 0 {
 				if err := t.walk(nil, fieldKeys, statePath, index, mode, slots...); err != nil {

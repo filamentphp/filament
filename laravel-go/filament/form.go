@@ -1008,6 +1008,12 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 			continue
 		}
 
+		if field.linksUnavailable {
+			skipped = append(skipped, index)
+
+			continue
+		}
+
 		// Loading a newly revealed collection doesn't mean the browser
 		// submitted it. Only an explicit list can replace the stored rows.
 		if _, sent := request.State[entry.path].([]any); !sent && f.persistence != nil && field.relationship != nil {
@@ -1069,9 +1075,8 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 			}
 		}
 
-		// Protected paths normally don't need validation, but a reference
-		// restored from the server may no longer be available. A path shared
-		// with an editable field holds a browser value and must be checked.
+		// Derived values may depend on user input. A reference restored from
+		// the server may no longer be available. Both still need validation.
 		fromServer := false
 		if fieldResolved.disabled || fieldResolved.hidden {
 			if fromServer, err = resolved.pathLocked(ctx, entry.path, state); err != nil {
@@ -1082,8 +1087,16 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 		// Submission follows the component tree, even for slots that share sibling paths.
 		withinLeftOut := inside(index, leftOut)
 
+		// A read-only draft may have become editable since it was opened.
+		// Validate null against the current links, but only an explicit list can replace them.
+		value := state.Get(entry.path)
 		submitted := false
-		if !withinLeftOut {
+		if value == nil && field.linkedKeys != nil {
+			value, err = field.toBrowser(here, state, value)
+			if err != nil {
+				return nil, err
+			}
+		} else if !withinLeftOut {
 			if submitted, err = field.submitted.resolve(here, state); err != nil {
 				return nil, err
 			}
@@ -1100,12 +1113,12 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 			optedOut = !validated
 		}
 
-		value, err := field.normalizeState(here, state.Get(entry.path))
+		value, err = field.normalizeState(here, value)
 		if err != nil {
 			return nil, err
 		}
 
-		validate := inScope && !optedOut && (!fromServer || submitted && field.ValidatesProtectedState()) && (only == nil || only.validate)
+		validate := inScope && !optedOut && (!fromServer || field.deriveUsing != nil || submitted && field.ValidatesProtectedState()) && (only == nil || only.validate)
 
 		if validate {
 			here.where.validationValues = validating

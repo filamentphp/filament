@@ -1262,12 +1262,7 @@ impl Form {
 
             // Exclude inaccessible columns before validation and custom save callbacks, too.
             #[cfg(feature = "database")]
-            if context.form_columns.is_some()
-                && let Some(attribute) = &field.base().attribute
-                && !tree
-                    .at_owner(context, index)
-                    .allows_form_column(attribute.name())
-            {
+            if !tree.allows_field_column(context, index, field) {
                 skipped.insert(index);
                 continue;
             }
@@ -1305,8 +1300,9 @@ impl Form {
 
             let resolved = &tree.resolve_field(index, context, state).await?.field;
 
-            if (resolved.disabled || resolved.hidden)
-                && !submitted_anyway(&tree, index, resolved, context, state).await?
+            if resolved.relationship_over_limit()
+                || (resolved.disabled || resolved.hidden)
+                    && !submitted_anyway(&tree, index, resolved, context, state).await?
             {
                 skipped.insert(index);
                 continue;
@@ -1315,6 +1311,13 @@ impl Form {
             // Each callback reads the form's state, in its own copy.
             let at = tree.at(&context.with_state(state.snapshot()), index);
             let mut value = state.get(path);
+            // A draft opened above the limit sends null, not the explicit [] that clears
+            // links. Validate the current selection, but don't synchronize it.
+            let stale_selection = value.is_null() && resolved.persisted_selection.is_some();
+            if stale_selection && let Some(selection) = resolved.persisted_selection.as_deref() {
+                value = field.to_browser(&at, state, selection.clone()).await?;
+                cleaned.insert(index, value.clone());
+            }
             if field.base().has_state_cleanup()
                 && let Value::String(text) = &mut value
             {
@@ -1324,7 +1327,8 @@ impl Form {
 
             // An excluded field can still validate its descendants.
             let outer_left_out = ancestors.iter().any(|outer| left_out.contains(outer));
-            let is_submitted = !outer_left_out && field.is_submitted(&at, state).await?;
+            let is_submitted =
+                !outer_left_out && !stale_selection && field.is_submitted(&at, state).await?;
 
             let validated = should_validate
                 && !ancestors.iter().any(|outer| unvalidated.contains(outer))
@@ -1334,10 +1338,11 @@ impl Form {
                 unvalidated.insert(index);
             }
 
-            // A protected server value normally needs no validation, unless the field needs
-            // to recheck it before submission, such as a reference that may have expired.
+            // Derived values depend on edits. Other protected values only need validation
+            // when the field rechecks them, such as a reference that may have expired.
             if (!in_scope && validated)
                 || (resolved.disabled || resolved.hidden)
+                    && field.base().derive_using.is_none()
                     && !(is_submitted && field.validates_protected_state())
                     && tree.path_from_server(path, context, state).await?
             {
@@ -3474,6 +3479,12 @@ impl Form {
 
             for problem in super::validate_field(&**field).err().unwrap_or_default() {
                 problems.push(format!("field \"{path}\": {problem}"));
+            }
+
+            if field.base().derive_using.is_some() && tree.fields_at(path).nth(1).is_some() {
+                problems.push(format!(
+                    "field \"{path}\": a derived field needs its own state path"
+                ));
             }
 
             for name in field

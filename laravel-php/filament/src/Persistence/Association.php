@@ -13,10 +13,12 @@ interface Association
     public function getOptionRelationship(Context $context, Model $parent): BelongsTo | BelongsToMany;
 
     /**
+     * `null` means the links cannot be edited as a set, not that the selection is empty.
+     *
      * @param  BelongsTo<Model, Model> | BelongsToMany<Model, Model>  $relationship
-     * @return list<int|string>
+     * @return ($relationship is BelongsTo<Model, Model> ? list<int|string> : list<int|string>|null)
      */
-    public function getLinkedOptionKeys(Context $context, BelongsTo | BelongsToMany $relationship): array;
+    public function getLinkedOptionKeys(Context $context, BelongsTo | BelongsToMany $relationship): ?array;
 
     /**
      * @param  BelongsTo<Model, Model> | BelongsToMany<Model, Model>  $relationship

@@ -298,6 +298,7 @@ type fieldSettings struct {
 	fieldDefault             Prop[any]
 	hasDefault               bool
 	fillUsing                func(ctx *Context, value any) (any, error)
+	deriveUsing              func(ctx *Context) (any, error)
 	stripCharacters          Prop[[]string]
 	trim                     Prop[bool]
 	submitUsing              func(ctx *Context, value any) (any, error)
@@ -481,6 +482,15 @@ func (f *fieldSettings) fromAttribute(attributeCase HasAttribute, attribute *Att
 func init() {
 	fields.DefaultLabel = defaultLabel
 	fields.IsLocked = func(field any) bool { return field.(ResolvedField).locked }
+	fields.LinksUnavailable = func(ctx context.Context) bool {
+		where := whereOf(ctx)
+		if where.tree == nil {
+			return false
+		}
+		index := where.tree.indexOf(where.key)
+
+		return index >= 0 && where.tree.entries[index].field != nil && where.tree.entries[index].field.linksUnavailable
+	}
 	fields.DefaultLabelFrom = func(field any, name string) {
 		settings := field.(Field).base()
 		if !settings.hasLabel {
@@ -687,11 +697,30 @@ func (f *FieldBase[Self]) SubmittedWhenHidden[V bool | func(ctx *Context) (bool,
 // SubmittedWhenDisabled sets whether the field submits while it's disabled,
 // by itself or with a component around it, which leaves it out otherwise,
 // as Required takes it. The user can't change it, so it submits the value
-// the server holds for it, its filled value or its default. Only fields
-// that opt into [Field.ValidatesProtectedState] check that value. Inside
+// the server holds for it, its filled value or its default. Derived values
+// and fields that opt into [Field.ValidatesProtectedState] are validated. Inside
 // a field with items, such as a repeater, that opts in, every field opts in.
 func (f *FieldBase[Self]) SubmittedWhenDisabled[V bool | func(ctx *Context) (bool, error) | Expression[bool]](submitted V) Self {
 	f.submittedDisabled = NewProp[bool](submitted)
+
+	return f.self
+}
+
+// DeriveUsing calculates a disabled field's value on fill and before validation
+// when SubmittedWhenDisabled is enabled. The callback reads an isolated copy
+// of the form state and may run more than once. Calling it again replaces it.
+func (f *FieldBase[Self]) DeriveUsing[T any](deriveUsing func(ctx *Context) (T, error)) Self {
+	if deriveUsing == nil {
+		panic("filament: use WithoutDeriveUsing to remove the calculation")
+	}
+	f.deriveUsing = func(ctx *Context) (any, error) { return deriveUsing(ctx) }
+
+	return f.self
+}
+
+// WithoutDeriveUsing restores the field's ordinary filled value or default.
+func (f *FieldBase[Self]) WithoutDeriveUsing() Self {
+	f.deriveUsing = nil
 
 	return f.self
 }
@@ -1299,8 +1328,10 @@ func (f *fieldSettings) partiallyRendered(ctx *Context) ([]string, error) {
 type formField struct {
 	Field
 	*fieldSettings
-	itemSchema    *Prop[*Schema]
-	itemsResolved bool
+	itemSchema       *Prop[*Schema]
+	itemsResolved    bool
+	linkedKeys       []any
+	linksUnavailable bool
 }
 
 func (f *formField) ItemSchema() *Prop[*Schema] {
@@ -1323,6 +1354,16 @@ func (f *formField) ItemIdentity() string {
 // field's place in ctx and state. A field with items gets the skeleton of
 // their keys, which their fields fill.
 func (f *formField) toBrowser(ctx context.Context, state *FormState, value any) (any, error) {
+	if f.linksUnavailable {
+		return nil, nil
+	}
+	if value == nil && f.linkedKeys != nil && state.Get(whereOf(ctx).path) == nil {
+		var err error
+		value, err = normalize(f.linkedKeys)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if f.ItemSchema() != nil {
 		return f.itemSkeleton(value), nil
 	}

@@ -5,6 +5,12 @@ import (
 	"reflect"
 )
 
+// MaxSelectLabels bounds both the label lookup and the editable set of links.
+const MaxSelectLabels = 100
+
+// LinksUnavailable reports when the owner has too many manageable links to edit.
+var LinksUnavailable func(ctx context.Context) bool
+
 // RecordSelect connects an action's form to the same select for locked lookups.
 // The action, field and resource live in three separate packages.
 type RecordSelect struct {

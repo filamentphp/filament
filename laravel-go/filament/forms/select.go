@@ -512,6 +512,9 @@ func (s *Select) Methods() map[string]filament.Method {
 			if err := s.checkSearchable(ctx); err != nil {
 				return nil, err
 			}
+			if fields.LinksUnavailable(ctx) {
+				return []SelectOption{}, nil
+			}
 
 			options, err := s.search(ctx.Clone(), arguments.Search)
 			if err != nil {
@@ -539,6 +542,9 @@ func (s *Select) Methods() map[string]filament.Method {
 
 			if arguments.Page < 1 || arguments.Page > math.MaxUint32 {
 				return SelectOptionPage{}, wire.InvalidArguments("arguments.page", localization.Get(ctx, "filament-forms::validation.select.invalid_page"))
+			}
+			if fields.LinksUnavailable(ctx) {
+				return SelectOptionPage{Options: []SelectOption{}}, nil
 			}
 
 			perPage, err := s.resolveOptionsLimit(ctx)
@@ -886,13 +892,19 @@ func joinProblems(problems []string) error {
 // Props returns the select's settings and options for the form's state in
 // ctx, and the labels of its chosen values.
 func (s *Select) Props(ctx *filament.Context, field filament.ResolvedField) (any, error) {
-	options, err := s.loadedOptions(ctx)
-	if err != nil {
-		return nil, err
+	unavailable := fields.LinksUnavailable(ctx)
+	options := []SelectOption{}
+	var values []string
+	var err error
+	if !unavailable {
+		options, err = s.loadedOptions(ctx)
+		if err != nil {
+			return nil, err
+		}
+		values = firstUniqueValues(selectedValues(ctx.State.Get(field.StatePath())))
 	}
 
 	labels := map[string]any{}
-	values := firstUniqueValues(selectedValues(ctx.State.Get(field.StatePath())))
 	selectedOptions := flattenOptions(options)
 	if s.searchesServer() {
 		selectedOptions, err = s.selectedOptions(ctx, values)
@@ -968,7 +980,7 @@ func (s *Select) Props(ctx *filament.Context, field filament.ResolvedField) (any
 		}
 		props["searchable"] = enabled
 	}
-	if s.disabling.configured() {
+	if unavailable || s.disabling.configured() {
 		props["options"] = options
 	}
 
@@ -1313,7 +1325,7 @@ func defaultChoice[T string | []string | bool](value any) (func(*filament.Contex
 
 // maxLabels is the most chosen values a select looks up labels for when it
 // renders, and the most a select that searches the server accepts.
-const maxLabels = 100
+const maxLabels = fields.MaxSelectLabels
 
 // siblingChoices omits the item's own choices so they stay enabled.
 func (d *optionDisabling) siblingChoices(ctx *filament.Context, field filament.Field, name string) []string {

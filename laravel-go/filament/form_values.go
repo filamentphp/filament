@@ -23,6 +23,25 @@ const resolveLimit = 32
 
 type fieldSource func(*formField, string) (any, bool, error)
 
+// Derived values are already in browser representation. Other locked fields
+// keep their original sources as their conversion settings settle.
+type protectedValues struct {
+	locked    map[string]lockedValue
+	derived   map[string]any
+	projected *FormState
+	converted bool
+}
+
+func (p *protectedValues) derivedValue(entry *entry) (any, bool) {
+	if p == nil || entry.field.deriveUsing == nil {
+		return nil, false
+	}
+	_, locked := p.locked[entry.path]
+	value, derived := p.derived[entry.path]
+
+	return value, locked && derived
+}
+
 // A partial write leaves the list itself absent. Its fields still come
 // from the hook, even when the surrounding items come from a record.
 type partialItems Items
@@ -42,7 +61,7 @@ func (f *formSettings) unstable(key string) error {
 // source is the browser's input, and the items it places add to that running
 // total across calls, so a request's passes share the form's limit. It
 // returns the form's components for the final values.
-func (f *formSettings) fillMissing(ctx context.Context, key string, values *FormState, convert bool, browser *int, source fieldSource, convertProtected func(*Context, *formField, string, any) (any, error)) (*tree, error) {
+func (f *formSettings) fillMissing(ctx context.Context, key string, values *FormState, convert bool, browser *int, source fieldSource, protected *protectedValues) (*tree, error) {
 	formMax, err := f.maxItemsForProcessing.resolve(ctx, nil)
 	if err != nil {
 		return nil, err
@@ -102,6 +121,7 @@ func (f *formSettings) fillMissing(ctx context.Context, key string, values *Form
 		}
 
 		var placed []missing
+		derivedChanged := false
 		reserved := 0
 		replaced := map[string]bool{}
 		seen := map[string]bool{}
@@ -147,6 +167,14 @@ func (f *formSettings) fillMissing(ctx context.Context, key string, values *Form
 				filledItemPaths = slices.DeleteFunc(filledItemPaths, branch)
 			} else {
 				value, fromItems = getPath(filledItems, entry.path)
+			}
+			// A default or newly loaded collection can supply the item without
+			// consulting source. Its derived children still take precedence.
+			if derived, ok := protected.derivedValue(entry); ok {
+				values.Set(entry.path, derived)
+				derivedChanged = true
+
+				continue
 			}
 			if convert && f.saveAction != nil && f.saveAction.create != nil {
 				if fixed, exists := f.saveAction.fill[entry.path]; exists {
@@ -225,8 +253,12 @@ func (f *formSettings) fillMissing(ctx context.Context, key string, values *Form
 				value, err = field.defaultValue(here, state)
 			} else if item.fill {
 				value, err = field.fillValue(here, state, value)
-			} else if field.ItemSchema() == nil && convertProtected != nil {
-				value, err = convertProtected(here, field, entry.path, value)
+			} else if field.ItemSchema() == nil && protected != nil {
+				if at, locked := protected.locked[entry.path]; locked && !at.defaulted {
+					value, err = field.toBrowser(here, state, at.value)
+					protected.converted = protected.converted || !reflect.DeepEqual(value, item.value)
+					protected.projected.Set(entry.path, value)
+				}
 			}
 			if err != nil {
 				return nil, err
@@ -284,14 +316,75 @@ func (f *formSettings) fillMissing(ctx context.Context, key string, values *Form
 			state.Set(entry.path, cloneValue(value))
 		}
 
-		changed := len(placed) > 0
-
-		if !changed {
+		if derivedChanged || len(placed) > 0 {
+			continue
+		}
+		if convert {
+			derived, err := resolved.derivedValues(ctx, values)
+			if err != nil {
+				return nil, err
+			}
+			for path, value := range derived {
+				if !reflect.DeepEqual(values.Get(path), value) {
+					values.Set(path, value)
+					derivedChanged = true
+				}
+			}
+		}
+		if !derivedChanged {
 			return resolved, nil
 		}
 	}
 
 	return nil, f.unstable(key)
+}
+
+func (t *tree) derivedValues(ctx context.Context, state *FormState) (map[string]any, error) {
+	if len(t.derivedIndexes) == 0 {
+		return nil, nil
+	}
+	values := make(map[string]any, len(t.derivedIndexes))
+	for _, index := range t.derivedIndexes {
+		entry := &t.entries[index]
+		field := entry.field
+		_, disabled, _, err := t.hiddenDisabled(ctx, index, state)
+		if err != nil {
+			return nil, err
+		}
+		if !disabled {
+			continue
+		}
+		here := t.contextFor(ctx, index, state)
+		denial, err := componentAttributeDenial(here, field.attributeCase, true)
+		if err != nil {
+			return nil, err
+		}
+		if denial != nil {
+			continue
+		}
+		submitted, err := field.submittedDisabled.resolve(here, state)
+		if err != nil {
+			return nil, err
+		}
+		if !submitted {
+			continue
+		}
+
+		value, err := field.deriveUsing(newContext(here, state))
+		if err != nil {
+			return nil, err
+		}
+		value, err = normalize(value)
+		if err != nil {
+			return nil, err
+		}
+		values[entry.path], err = field.toBrowser(here, state, value)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	return values, nil
 }
 
 // Fields sharing a list each constrain it. Resolve each limit with its own
@@ -706,7 +799,8 @@ func (f *formSettings) restoreState(ctx context.Context, key string, browser boo
 		initialHelpers map[string]bool
 		// locked are the locked fields' state paths, in the order the form
 		// holds them, and their values.
-		locked []lockedValue
+		locked  []lockedValue
+		derived map[string]any
 	)
 	projected := NewFormState(nil)
 
@@ -728,8 +822,7 @@ func (f *formSettings) restoreState(ctx context.Context, key string, browser boo
 		// is placed as its turn comes, as the browser's are, so one inside
 		// an item only takes it in an item the repeater still has, and a
 		// repeater's items are placed before their fields'.
-		converted := false
-		nextProjected := NewFormState(nil)
+		protected := &protectedValues{locked: lockedAt, derived: derived, projected: NewFormState(nil)}
 		var filledHelpers map[string]bool
 		if browser && f.persistence != nil && initial == nil {
 			filledHelpers = map[string]bool{}
@@ -758,19 +851,7 @@ func (f *formSettings) restoreState(ctx context.Context, key string, browser boo
 			}
 
 			return value, supplied, err
-		}, func(here *Context, field *formField, path string, value any) (any, error) {
-			at, isLocked := lockedAt[path]
-			if !isLocked || at.defaulted {
-				return value, nil
-			}
-
-			// Keep the initial source intact when conversion settings change between passes.
-			normalized, err := field.toBrowser(here, here.State, at.value)
-			converted = converted || !reflect.DeepEqual(normalized, value)
-			nextProjected.Set(path, cloneValue(normalized))
-
-			return normalized, err
-		})
+		}, protected)
 		if err != nil {
 			return nil, err
 		}
@@ -797,7 +878,19 @@ func (f *formSettings) restoreState(ctx context.Context, key string, browser boo
 			}
 		}
 
-		if !converted && slices.EqualFunc(now, locked, func(path string, at lockedValue) bool { return path == at.path }) {
+		if !protected.converted && slices.EqualFunc(now, locked, func(path string, at lockedValue) bool { return path == at.path }) {
+			// Derive only after protection settles. Replay the sources so defaults
+			// and locks that depend on a derived value see the new result.
+			next, err := resolved.derivedValues(ctx, values)
+			if err != nil {
+				return nil, err
+			}
+			if !maps.EqualFunc(derived, next, reflect.DeepEqual) {
+				derived = next
+
+				continue
+			}
+
 			return collect(resolved, values, ""), nil
 		}
 
@@ -815,7 +908,7 @@ func (f *formSettings) restoreState(ctx context.Context, key string, browser boo
 			}
 		}
 
-		projected = nextProjected
+		projected = protected.projected
 		locked = locked[:0:0]
 		restored := copyState(values)
 		restoredItems := map[string]bool{}
@@ -852,11 +945,25 @@ func (f *formSettings) restoreState(ctx context.Context, key string, browser boo
 
 		// Omitted helpers already went through the server's fill and browser
 		// conversion. Only repeat their defaults if restoration changed a source.
-		if filledHelpers != nil && !slices.ContainsFunc(now, func(path string) bool { return !filledHelpers[path] }) && restored.sameValues(values) {
+		if filledHelpers != nil && len(resolved.derivedIndexes) == 0 && !slices.ContainsFunc(now, func(path string) bool { return !filledHelpers[path] }) && restored.sameValues(values) {
 			return collect(resolved, values, ""), nil
 		}
 
-		current, err := f.tree(ctx, key, restored)
+		// A derived value can reveal another protected field. Resolve that
+		// schema without replacing the original values needed if it stops deriving.
+		currentValues := restored
+		if len(derived) > 0 {
+			currentValues = copyState(restored)
+			for _, index := range resolved.derivedIndexes {
+				entry := &resolved.entries[index]
+				if value, ok := protected.derivedValue(entry); ok {
+					if _, present := getPath(restored, entry.path); present {
+						currentValues.Set(entry.path, value)
+					}
+				}
+			}
+		}
+		current, err := f.tree(ctx, key, currentValues)
 		if err != nil {
 			return nil, err
 		}
@@ -1001,8 +1108,8 @@ func (f *formSettings) filled(ctx context.Context, key string) (*FormState, erro
 }
 
 // changedState returns the changes to send and the full browser state to
-// render. A locked field gets its authorized value only if the browser has
-// none, and a server-hidden field is omitted from both.
+// render. A locked field gets its authorized value only if derived or missing
+// from the browser, and a server-hidden field is omitted from both.
 func (f *formSettings) changedState(ctx context.Context, key string, input map[string]any, after *FormState) (map[string]any, map[string]any, error) {
 	resolved, err := f.tree(ctx, key, after)
 	if err != nil {
@@ -1071,7 +1178,7 @@ func (f *formSettings) changedState(ctx context.Context, key string, input map[s
 				sent = field.flat(sent)
 			}
 
-			if !reflect.DeepEqual(sent, value) && !isLocked {
+			if !reflect.DeepEqual(sent, value) && (!isLocked || field.deriveUsing != nil) {
 				changes[entry.path] = value
 			}
 		} else {

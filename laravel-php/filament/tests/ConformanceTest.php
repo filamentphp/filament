@@ -949,6 +949,11 @@ class ConformanceFixture
             static::iconsPage(),
             static::schemaImagesPage(),
             Page::make('lock-resolution')->content([$lockResolution]),
+            Page::make('derived')->content([static::recordingForm('form', [
+                TextInput::make('title')->live()->afterStateUpdated(static fn (Context $context) => $context->set('slug', 'hook')),
+                TextInput::make('slug')->disabled()->submittedWhenDisabled()->required()
+                    ->deriveUsing(static fn (Context $context): string => strtolower($context->getString('title'))),
+            ], ['title' => 'First', 'slug' => 'stored'])]),
             Page::make('protected-defaults')->content([static::recordingForm('form', [
                 Repeater::make('items')->defaultItems(0)->schema([
                     TextInput::make('kind')->disabled()->default('K')->submittedWhenDisabled(),

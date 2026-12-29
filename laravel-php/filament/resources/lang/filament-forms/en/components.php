@@ -672,6 +672,7 @@ return [
         'no_search_results_message' => 'No options match your search.',
         'page_down' => 'Page Down',
         'placeholder' => 'Select an option',
+        'relationship_limit_message' => 'You can’t edit more than :limit links here. Saving other changes leaves these links unchanged.',
         'search_failed' => 'The search failed.',
         'search_label' => 'Search :label',
         'search_placeholder' => 'Search…',

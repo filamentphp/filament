@@ -10,6 +10,7 @@ use serde_json::{Map, Value, json};
 
 use super::file_upload::Storage;
 use super::rule_shortcut::SiblingValues;
+use super::select::MAX_LABELS;
 use super::{
     AfterStateUpdated, BoxFuture, CallbackFuture, ContentSlot, FieldName, FormState, Limit,
     RuleShortcut, item_keys, set_path, skeleton,
@@ -528,6 +529,10 @@ pub(crate) fn validate_field(field: &dyn Field) -> Result<(), Vec<String>> {
     let mut problems = field.validate().err().unwrap_or_default();
     let base = field.base();
     problems.extend(base.relationship_problems());
+    if base.derive_using.is_some() && field.item_schema().is_some() {
+        problems
+            .push("use derive_using() on fields inside an item, not on the collection".to_owned());
+    }
     #[cfg(feature = "database")]
     if let Some(attribute) = &base.attribute
         && let Some(problem) = attribute.problem()
@@ -625,6 +630,8 @@ pub struct FieldBase {
     pub trim: Prop<bool>,
     #[doc(hidden)]
     pub fill_using: Option<FieldTransform>,
+    #[doc(hidden)]
+    pub derive_using: Option<Box<Prop<Value>>>,
     #[doc(hidden)]
     pub submit_using: Option<FieldTransform>,
     pub(super) store_uploads: Option<Arc<Storage>>,
@@ -976,6 +983,7 @@ impl FieldBase {
             strip_characters: None,
             trim: Prop::fixed(false),
             fill_using: None,
+            derive_using: None,
             submit_using: None,
             store_uploads: None,
             saves_file_ids: false,
@@ -1159,7 +1167,10 @@ impl FieldBase {
             return Ok(None);
         }
         if let Some(association) = &self.association {
-            return association.read(context).await;
+            return Ok(association
+                .read(context)
+                .await?
+                .map(|value| association.fill_value(value)));
         }
         self.attribute
             .as_ref()
@@ -1251,6 +1262,7 @@ pub struct ResolvedField {
     /// The browser can unlock a disabled field only if this expression is present.
     pub(crate) disabled_when: Option<Value>,
     pub(crate) hidden: bool,
+    pub(crate) persisted_selection: Option<Arc<Value>>,
     /// The field's `validation_attribute()`, worked out only while the form validates.
     pub(crate) validation_attribute: Option<String>,
     /// The field's `validation_messages()`, worked out only while the form validates.
@@ -1258,6 +1270,12 @@ pub struct ResolvedField {
 }
 
 impl ResolvedField {
+    pub(crate) fn relationship_over_limit(&self) -> bool {
+        self.persisted_selection
+            .as_deref()
+            .is_some_and(Value::is_null)
+    }
+
     /// The field's state path in its form, such as `address.city`, which the browser holds its
     /// value at.
     #[must_use]
@@ -1412,6 +1430,7 @@ impl dyn Field {
             disabled: inherited.disabled || own.disabled,
             disabled_when: None,
             hidden: inherited.hidden || own.hidden,
+            persisted_selection: own.persisted_selection.clone(),
             validation_attribute: None,
             validation_messages: BTreeMap::new(),
         })
@@ -1730,6 +1749,16 @@ impl dyn Field {
                     })
                 }),
             );
+
+        if resolved.relationship_over_limit() {
+            shared = shared.insert(
+                "helperText",
+                crate::localization::replace(
+                    "filament-forms::components.select.relationship_limit_message",
+                    &[("limit", MAX_LABELS.to_string())],
+                ),
+            );
+        }
 
         if let Some(identity) = self.item_identity() {
             shared = shared.insert("itemIdentity", identity);

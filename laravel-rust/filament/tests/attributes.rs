@@ -964,6 +964,36 @@ impl Attributes for LockedAttribute {
 }
 
 #[laravel::test]
+async fn derived_values_cannot_replace_an_attribute_that_denies_updates() {
+    let submitted = Submitted::default();
+    let app = common::form_app(
+        submitted
+            .form()
+            .schema([TextInput::from_attribute(LockedAttribute::Lines)
+                .default("stored")
+                .disabled(true)
+                .submitted_when_disabled(true)
+                .derive_using(|_| async {
+                    Err::<Value, _>(laravel::Error::msg("denied derivation ran"))
+                })]),
+    );
+    app.get(PAGE)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals("page.schema.0.props.state.lines", "stored");
+    app.post(METHODS)
+        .json(common::submit(json!({"lines": "stored"})))
+        .await
+        .assert_submitted();
+    assert_eq!(submitted.get(), Some(json!({"lines": "stored"})));
+    app.post(METHODS)
+        .json(common::submit(json!({"lines": "forged"})))
+        .await
+        .assert_errors(&["lines"]);
+}
+
+#[laravel::test]
 async fn an_update_denied_repeater_accepts_its_unchanged_item_keys() {
     let submitted = Submitted::default();
     let app = common::form_app(

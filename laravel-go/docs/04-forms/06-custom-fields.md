@@ -209,6 +209,10 @@ To [load and save links to existing records](persistence#linking-existing-record
 
 Delegate `Props()` to the same select for its options and selected labels, and `Methods()` for server search.
 
+If you provide your own `Association` for a `belongs_to_many` relationship, return the keys the user may manage from `LinkedKeys`. Return an empty slice for no links, or `nil` instead of a partial list if the field cannot edit the whole set. Filament checks again before syncing and leaves the links and pivot data untouched if `LinkedKeys` returns `nil`.
+
+`AuthorizedKeys` runs inside the save transaction. Look up the submitted keys again, reject missing or unauthorized choices, and return the related records' own keys. Filament writes the links.
+
 ### Validating custom configuration
 
 You may reject invalid configuration of the field by implementing `Validate()`, which returns an error for each problem as a sentence about the field, joined with `errors.Join()`. The panel lists them when the app starts, and a request fails when a field that a `Schema()` callback returns has one. Read fixed settings with `Prop.Value()`, whose second result is `false` for a callback or an expression:

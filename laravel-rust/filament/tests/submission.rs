@@ -11,6 +11,7 @@ use filament::forms::{Form, Repeater, TextInput};
 use filament::notifications::Notification;
 use filament::schemas::{Component, Section};
 use laravel::testing::prelude::*;
+use laravel::validation::Rule;
 use serde_json::Value;
 
 use common::{METHODS, PAGE, Submission, Submitted};
@@ -383,6 +384,123 @@ async fn a_submission_leaves_out_what_isnt_submitted_wherever_it_is() {
             .assert_submitted();
         assert_eq!(submitted.get(), Some(want), "{name}");
     }
+}
+
+#[laravel::test]
+async fn derived_item_values_use_protected_siblings_and_hook_edits_before_validation() {
+    let submitted = Submitted::default();
+    let unused = |_| async { Err::<Value, _>(laravel::Error::msg("inactive derivation ran")) };
+    let app = common::form_app(
+        submitted.form().schema((
+            TextInput::new("region")
+                .disabled(true)
+                .default("UK")
+                .derive_using(unused),
+            TextInput::new("name")
+                .disabled(true)
+                .submitted_when_disabled(true)
+                .default("Sam")
+                .derive_using(unused)
+                .without_derive_using(),
+            Repeater::new("lines").default_items(0).schema((
+                TextInput::new("code")
+                    .disabled(true)
+                    .submitted_when_disabled(true)
+                    .derive_using(unused)
+                    .derive_using(|context| async move {
+                        let region = context.get_string("/region").unwrap_or_default();
+                        assert_eq!(region, "UK");
+                        let number = context.get_string("number").unwrap_or_default();
+                        context.set("number", "isolated");
+                        Ok(format!("{region}-{number}"))
+                    })
+                    .rule(Rule::max_length(5))
+                    .submit_using(|_, value| async move {
+                        Ok(json!(value.as_str().unwrap().to_lowercase()))
+                    }),
+                TextInput::new("number")
+                    .submitted_when_disabled(true)
+                    .derive_using(unused)
+                    .after_state_updated(|context| async move {
+                        context.set("code", "hook");
+                        context.set("number", "81");
+                        Ok(())
+                    }),
+                TextInput::new("copy")
+                    .disabled(true)
+                    .submitted_when_disabled(true)
+                    .default(|context: Context| async move {
+                        Ok(context.get_string("code").unwrap_or_default())
+                    }),
+                TextInput::new("price")
+                    .default("safe")
+                    .disabled(state("code").is("UK-81"))
+                    .submitted_when_disabled(true),
+            )),
+        )),
+    );
+    let mut request = common::submit(json!({
+        "region": "US", "name": "Eve", "lines": ["new"], "lines.new.code": "bad",
+        "lines.new.number": "512", "lines.new.copy": "bad", "lines.new.price": "forged",
+    }));
+    app.post(METHODS)
+        .json(request.clone())
+        .await
+        .assert_errors(&["lines.new.code"]);
+    assert_eq!(submitted.get(), None);
+
+    request["updated"] = json!(["lines.new.number"]);
+    app.post(METHODS).json(request).await.assert_submitted();
+    assert_eq!(
+        submitted.get(),
+        Some(json!({
+            "name": "Sam",
+            "lines": [{"code": "uk-81", "number": "81", "copy": "UK-81", "price": "safe"}],
+        }))
+    );
+}
+
+#[laravel::test]
+async fn derived_values_are_normalized_before_dependent_defaults_and_protection_settle() {
+    let submitted = Submitted::default();
+    let app = common::form_app(
+        submitted.form().schema((
+            TextInput::new("name"),
+            TextInput::new("label").default(|context: Context| async move {
+                Ok(format!(
+                    "size:{}",
+                    context.get_string("size").unwrap_or_default()
+                ))
+            }),
+            TextInput::new("size")
+                .disabled(true)
+                .submitted_when_disabled(true)
+                .derive_using(|context| async move {
+                    Ok(context.get_string("name").unwrap_or_default().len())
+                }),
+            TextInput::new("locked")
+                .default("safe")
+                .disabled(state("size").is("3"))
+                .submitted_when_disabled(true),
+        )),
+    );
+    app.get(PAGE)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals("page.schema.0.props.state.size", "0");
+    app.post(METHODS)
+        .json(common::submit(
+            json!({"name": "Sam", "size": "0", "locked": "forged"}),
+        ))
+        .await
+        .assert_submitted();
+    assert_eq!(
+        submitted.get(),
+        Some(json!({
+            "name": "Sam", "size": "3", "label": "size:3", "locked": "safe",
+        }))
+    );
 }
 
 #[laravel::test]

@@ -534,6 +534,7 @@
     "filament-forms::components.select.no_search_results_message": "لا توجد خيارات مطابقة لبحثك.",
     "filament-forms::components.select.page_down": "Page Down",
     "filament-forms::components.select.placeholder": "اختر خيارًا",
+    "filament-forms::components.select.relationship_limit_message": "لا يمكنك تعديل أكثر من :limit رابط هنا. ستبقى هذه الروابط كما هي عند حفظ التغييرات الأخرى.",
     "filament-forms::components.select.search_failed": "فشل البحث.",
     "filament-forms::components.select.search_label": "البحث في :label",
     "filament-forms::components.select.search_placeholder": "بحث…",

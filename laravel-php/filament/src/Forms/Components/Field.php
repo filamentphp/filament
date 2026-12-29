@@ -224,6 +224,9 @@ abstract class Field extends Component implements RendersDisabledState
     protected ?Closure $fillUsing = null;
 
     /** @var Closure(mixed ...): mixed | null */
+    protected ?Closure $deriveUsing = null;
+
+    /** @var Closure(mixed ...): mixed | null */
     protected ?Closure $submitUsing = null;
 
     /** @var bool | Closure(mixed ...): bool */
@@ -605,6 +608,23 @@ abstract class Field extends Component implements RendersDisabledState
     public function isSubmittedWhenDisabled(Context $context): bool
     {
         return $this->evaluateBoolean($this->isSubmittedWhenDisabled, $context);
+    }
+
+    public function deriveUsing(?Closure $callback): static
+    {
+        $this->deriveUsing = $callback;
+
+        return $this;
+    }
+
+    public function hasDerivedState(): bool
+    {
+        return $this->deriveUsing !== null;
+    }
+
+    public function getDerivedState(Context $context): mixed
+    {
+        return $this->toBrowser($context, $this->evaluate($this->deriveUsing, $context));
     }
 
     public function submitUsing(Closure $callback): static

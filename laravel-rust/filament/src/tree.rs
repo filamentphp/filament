@@ -18,12 +18,12 @@ use serde_json::{Map, Value, json};
 #[cfg(feature = "database")]
 use crate::Subject;
 use crate::context::{BrowserPaths, ItemScope, ItemSelector, ParentRepeater, PersistenceMode};
-#[cfg(feature = "database")]
-use crate::forms::get_path;
 use crate::forms::{
     AfterStateUpdated, Field, Form, FormState, RESOLVE_LIMIT, ResolvedField, disabled_component,
     item_keys, join, written_items,
 };
+#[cfg(feature = "database")]
+use crate::forms::{SelectionKey, get_path};
 use crate::infolists::{EntryScope, LazyLoadedState, LoadedState};
 use crate::page::ResourcePage;
 use crate::props::{Prop, Props, attributes};
@@ -501,6 +501,8 @@ impl Entry {
 pub(crate) struct OwnFlags {
     pub(crate) hidden: bool,
     pub(crate) disabled: bool,
+    pub(crate) update_denied: bool,
+    pub(crate) persisted_selection: Option<Arc<Value>>,
     pub(crate) hidden_when: Option<Value>,
     pub(crate) disabled_when: Option<Value>,
 }
@@ -592,6 +594,8 @@ pub(crate) struct Tree {
     by_key: HashMap<String, usize>,
     /// The fields at each state path, in definition order.
     by_path: HashMap<String, Vec<usize>>,
+    /// Fields that can derive their values, in definition order.
+    pub(crate) derived_fields: Vec<usize>,
     pub(crate) paths: Arc<BrowserPaths>,
     /// Collection paths and their optional item selectors, including withheld collections.
     items: Arc<BTreeMap<String, Option<String>>>,
@@ -729,6 +733,20 @@ impl Tree {
         self.at(context, index)
             .with_paths(Arc::clone(&self.items), None)
             .with_subject(self.entries[index].owner(&self.entries, context))
+    }
+
+    #[cfg(feature = "database")]
+    pub(crate) fn allows_field_column(
+        &self,
+        context: &Context,
+        index: usize,
+        field: &dyn Field,
+    ) -> bool {
+        context.form_columns.is_none()
+            || field.base().attribute.as_ref().is_none_or(|attribute| {
+                self.at_owner(context, index)
+                    .allows_form_column(attribute.name())
+            })
     }
 
     /// The context for the form's own settings, which reads the values of fields with items,
@@ -1146,7 +1164,21 @@ impl Tree {
             ),
             _ => (None, None),
         };
-        if authorized.is_none()
+        #[cfg(feature = "database")]
+        let selection = if let Some(association) = entry
+            .field()
+            .and_then(|field| field.base().association.as_ref())
+        {
+            association
+                .persisted_selection(&self.at_owner(context, index).with_state(state.snapshot()))
+                .await?
+        } else {
+            None
+        };
+        #[cfg(not(feature = "database"))]
+        let selection: Option<Arc<Value>> = None;
+        if selection.is_none()
+            && authorized.is_none()
             && attribute.is_none()
             && let (Some(hidden), Some(disabled)) = (hidden.value(), disabled.value())
         {
@@ -1184,9 +1216,20 @@ impl Tree {
                     _ => hidden.resolve_in(&context, state).await?,
                 },
                 disabled: disabled.resolve_in(&context, state).await?,
+                update_denied: false,
+                persisted_selection: selection,
                 hidden_when: hidden.expression_at(&entry.container),
                 disabled_when: disabled.expression_at(&entry.container),
             };
+            if flags
+                .persisted_selection
+                .as_deref()
+                .is_some_and(Value::is_null)
+            {
+                flags.disabled = true;
+                flags.update_denied = true;
+                flags.disabled_when = None;
+            }
             // The attribute's decisions apply on the server, so an expression can't lift them.
             if let Some(attribute) = attribute {
                 if !attribute.view_access(&context).await?.allowed() {
@@ -1195,6 +1238,7 @@ impl Tree {
                 }
                 if !attribute.update_access(&context).await?.allowed() {
                     flags.disabled = true;
+                    flags.update_denied = true;
                     flags.disabled_when = None;
                 }
             }
@@ -2725,6 +2769,7 @@ pub(crate) async fn resolve<'a>(
     // entries each time.
     let mut by_key = HashMap::new();
     let mut by_path: HashMap<String, Vec<usize>> = HashMap::new();
+    let mut derived_fields = Vec::new();
     let mut items = BTreeMap::new();
 
     for (index, entry) in entries.iter().enumerate() {
@@ -2749,6 +2794,9 @@ pub(crate) async fn resolve<'a>(
             && let Some(path) = &entry.path
         {
             by_path.entry(path.clone()).or_default().push(index);
+            if field.base().derive_using.is_some() {
+                derived_fields.push(index);
+            }
 
             if field.item_schema().is_some() {
                 let selector = items.entry(path.clone()).or_insert(None);
@@ -2761,6 +2809,14 @@ pub(crate) async fn resolve<'a>(
 
     let (paths, hidden_by_closure) = match mode {
         Mode::Live { context, state, .. } => {
+            for &index in &derived_fields {
+                let path = entries[index].path.as_deref().expect("field path");
+                if by_path[path].len() > 1 {
+                    return Err(laravel::Error::msg(format!(
+                        "the derived field at [{path}] needs its own state path"
+                    )));
+                }
+            }
             if let Some(form) = &context.converts_for {
                 context.memo().keep_collections(form, &entries, &by_path);
             }
@@ -2781,6 +2837,7 @@ pub(crate) async fn resolve<'a>(
         roots,
         by_key,
         by_path,
+        derived_fields,
         paths: Arc::new(paths),
         items: Arc::new(items),
         hidden_by_closure,
@@ -3752,6 +3809,8 @@ pub(crate) type RememberKey = (usize, String);
 #[derive(Default)]
 pub(crate) struct Memo {
     pub(crate) subjects: Subjects,
+    #[cfg(feature = "database")]
+    pub(crate) selections: Mutex<HashMap<SelectionKey, Arc<Value>>>,
     forms: OnceLock<HashMap<String, bool>>,
     fills: Mutex<HashMap<String, Arc<Map<String, Value>>>>,
     trees: Mutex<HashMap<String, Arc<Tree>>>,
@@ -3897,6 +3956,8 @@ impl Memo {
 
     /// Forgets everything, once a submit succeeded.
     pub(crate) fn forget(&self) {
+        #[cfg(feature = "database")]
+        lock(&self.selections).clear();
         lock(&self.fills).clear();
         lock(&self.trees).clear();
         lock(&self.remembered).clear();

@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"slices"
 
+	"github.com/filamentphp/filament-laravel-go/internal/fields"
 	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
@@ -17,8 +18,10 @@ var ErrInvalidOption = errors.New("filament: invalid association option")
 
 // Association describes links to existing records. A custom field can implement
 // Association() *filament.Association, for example by delegating to a select.
-// LinkedKeys returns only links the user can manage. AuthorizedKeys rechecks
-// the submitted value in the save transaction and returns native keys.
+// LinkedKeys returns only links the user can manage. For belongs_to_many,
+// nil means the set cannot be edited, while an empty slice means no links.
+// AuthorizedKeys rechecks the submitted value in the save transaction and
+// returns native keys.
 type Association struct {
 	Name           string
 	ForeignKey     string // Empty for belongs_to_many.
@@ -73,8 +76,49 @@ func (a *Association) editKey(owner *subjectScope, path string) (relatedKey, err
 	return relatedKey{parent: owner.subjectType, id: selectorKey(id), name: "association:" + a.Name, path: path}, nil
 }
 
-func (a *Association) load(ctx *Context, path string) (any, error) {
+// A browser draft can supply the field without a fill. Use the same selection
+// for both paths, but never reuse it for a write in the save transaction.
+func (a *Association) draftKeys(ctx *Context) ([]any, error) {
+	memo := memoOf(ctx)
+	if memo == nil || a.ForeignKey != "" {
+		return a.LinkedKeys(ctx)
+	}
+	key := struct {
+		association *Association
+		owner       any
+		path        string
+	}{a, ctx.subjectInstance(), ctx.where.path}
+	if kept, ok := memo.remembered[key]; ok {
+		return kept.value.([]any), nil
+	}
 	linked, err := a.LinkedKeys(ctx)
+	if err == nil {
+		memo.remembered[key] = rememberedValue{value: linked}
+	}
+
+	return linked, err
+}
+
+func (a *Association) bindSelection(ctx *Context, field *formField) error {
+	linked, err := a.draftKeys(ctx)
+	if err != nil {
+		return err
+	}
+	field.linkedKeys = linked
+	if linked == nil {
+		field.linksUnavailable = true
+		settings := *field.fieldSettings
+		settings.disabled = fixed(true)
+		settings.helperText = fixed(localization.Get(ctx, "filament-forms::components.select.relationship_limit_message", "limit", fields.MaxSelectLabels))
+		settings.deriveUsing = nil
+		field.fieldSettings = &settings
+	}
+
+	return nil
+}
+
+func (a *Association) load(ctx *Context, path string) (any, error) {
+	linked, err := a.draftKeys(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -88,6 +132,10 @@ func (a *Association) load(ctx *Context, path string) (any, error) {
 		loaded[key] = fingerprint(linked)
 	}
 	if a.ForeignKey == "" {
+		if linked == nil {
+			return []any{}, nil
+		}
+
 		return normalize(linked)
 	}
 	if len(linked) == 0 {
@@ -113,7 +161,7 @@ func (a persistedAssociation) sync[T any](ctx *Context, saved *T, value any) err
 		return err
 	}
 	linked, err := a.LinkedKeys(here)
-	if err != nil {
+	if err != nil || linked == nil {
 		return err
 	}
 	var pivot db.Values
