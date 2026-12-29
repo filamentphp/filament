@@ -459,7 +459,7 @@ func (r *Resource[T]) agentModel() reflect.Type { return reflect.TypeFor[T]() }
 func (r *Resource[T]) agentRecord(ctx *Context, page *Page) (*agentRecord, error) {
 	var record *T
 	var err error
-	if page.editRecord {
+	if page.bindsRecord() {
 		// The route key can be another record's primary key.
 		record, err = page.recordContext(ctx).Subject[T]()
 	} else {

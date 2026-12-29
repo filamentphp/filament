@@ -96,6 +96,8 @@ The [create page cases](create-page.json) add a named create page to the list an
 
 The [edit page cases](edit-page.json) open a project by its tenant and record key. Each host checks the title and list link, rejects missing, filtered and foreign projects, and rechecks update access on the page, header action and submission. A stale rename must leave the concurrent value intact. Saving with a fresh baseline updates the title, header action and notification.
 
+The [view page case](view-page.json) opens a record from its resource table, displays only readable values, runs an action and reloads the saved details. The infolist has no form state. The fallback form is disabled and rejects submission. Revoking view permission blocks the page and later component calls.
+
 Shared HTTP cases keep Filament's implementations aligned with each other and with the props `ui/core/contract.ts` describes. Laravel PHP, Laravel Rust and Laravel Go discover and run every case. Native database tests in each implementation exercise actual persistence writes, authorization, ownership and rollback separately from the shared custom-save protocol fixture.
 
 - Laravel PHP runs them in `laravel-php/filament/tests/ConformanceTest.php` (`composer --working-dir=laravel-php/filament test -- --filter=ConformanceTest`).

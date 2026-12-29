@@ -512,7 +512,7 @@ func (p *Panel) pageRoutes(route *routing.Router, page *Page) *routing.Router {
 	}
 
 	return route.Middleware(web.MiddlewareFunc(func(r *web.Request, next web.Next) *web.Response {
-		r, err := p.authorizePage(r, page)
+		r, err := p.authorizePage(r, page, nil)
 		if err != nil {
 			return web.Fail(err)
 		}
@@ -521,29 +521,35 @@ func (p *Panel) pageRoutes(route *routing.Router, page *Page) *routing.Router {
 	}))
 }
 
-type editRecordKey struct{ page *Page }
+type pageRecordKey struct{ page *Page }
 
-func (p *Panel) authorizePage(r *web.Request, page *Page) (*web.Request, error) {
+func (p *Panel) authorizePage(r *web.Request, page *Page, record any) (*web.Request, error) {
 	ctx := p.withMemo(r, page)
-	if err := page.authorize(ctx); err != nil || !page.editRecord {
+	if err := page.authorize(ctx); err != nil || !page.bindsRecord() {
 		return r, err
 	}
 
-	action := page.resource.action("edit").template
 	here := newContext(ctx, nil)
-	record, err := action.pageSubject().resolve(here)
-	if err != nil {
-		return nil, err
-	}
 	if record == nil {
-		return nil, auth.DenyAsNotFound()
+		var err error
+		record, err = page.resource.resolvePageRecord(here)
+		if err != nil {
+			return nil, err
+		}
+		if record == nil {
+			return nil, auth.DenyAsNotFound()
+		}
 	}
 	here.subject = &subjectScope{subjectType: page.resource.resourceModel(), instance: record, resource: page.resource}
-	if err := action.authorizer()(here); err != nil {
+	if page.viewRecord != nil {
+		if err := page.viewRecord.bind(here); err != nil {
+			return nil, err
+		}
+	} else if err := page.resource.action("edit").template.authorizer()(here); err != nil {
 		return nil, err
 	}
 
-	return r.WithContext(context.WithValue(r.Context(), editRecordKey{page}, here.subject)), nil
+	return r.WithContext(context.WithValue(r.Context(), pageRecordKey{page}, here.subject)), nil
 }
 
 // Panel actions have no component method route to handle operations or open surfaces.

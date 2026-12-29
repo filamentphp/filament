@@ -3,6 +3,7 @@ package filament
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"reflect"
@@ -227,11 +228,53 @@ func (p *Page) authorizeResource(ctx context.Context) error {
 	if (p.createRecord || p.editRecord) && auth.ID(ctx) == "" {
 		return auth.ErrUnauthenticated
 	}
+	if p.viewRecord != nil && auth.ID(ctx) == "" {
+		return auth.DenyAsNotFound()
+	}
 	if p.createRecord {
 		return p.resource.AuthorizeCreate(ctx)
 	}
 
 	return nil
+}
+
+func (r *Resource[T]) routeKeyAttribute(record *T) string {
+	if route, ok := any(record).(interface{ RouteKeyName() string }); ok && route.RouteKeyName() != r.key.Column {
+		return route.RouteKeyName()
+	}
+
+	return ""
+}
+
+func (r *Resource[T]) canOpenRecordPage(ctx context.Context, panel *Panel, record *T, routeName, key, rawQuery string) (bool, error) {
+	// A scoped list row is sufficient for a primary-key view unless the resource
+	// query can change with the destination. Custom route keys may be ambiguous.
+	var scopedRecord any
+	if len(r.modifiers) == 0 && r.routeKeyAttribute(record) == "" && routeName == resourceRouteName(panel.id, r.slug, "view") {
+		scopedRecord = record
+	}
+	ctx, page, err := bindPageWithRecord(ctx, panel, routeName, key, rawQuery, true, scopedRecord)
+	if errors.Is(err, auth.ErrUnauthenticated) {
+		return false, nil
+	}
+	if err != nil || page == nil {
+		return false, err
+	}
+	if page.resource == r && key != "" {
+		if page.bindsRecord() {
+			bound, err := page.recordContext(ctx).Subject[T]()
+
+			return err == nil && bound != nil && persistenceKey(bound) == persistenceKey(record), err
+		}
+		if allowed, err := r.CanView(ctx, record); err != nil || !allowed {
+			return false, err
+		}
+		if page.name == "edit" {
+			return r.CanEdit(ctx, record)
+		}
+	}
+
+	return true, nil
 }
 
 func (r *Resource[T]) listHeaderActions(header *Schema) *Schema {
@@ -328,6 +371,11 @@ func (r *Resource[T]) resourcePages() ([]*Page, error) {
 			} else if _, err := r.editPageAction(); err != nil {
 				return nil, err
 			}
+		case page.viewRecord != nil:
+			if records != 1 {
+				return nil, fmt.Errorf("filament: view page %q requires a {record} route parameter", page.slug)
+			}
+			r.configureViewPage(&page)
 		default:
 			page.title = cmp.Or(page.title, str.Headline(name))
 		}

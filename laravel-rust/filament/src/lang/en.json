@@ -840,6 +840,8 @@
     "filament-panels::resources/pages/edit-record.form.actions.save.label": "Save changes",
     "filament-panels::resources/pages/edit-record.title": "Edit :label",
     "filament-panels::resources/pages/list-records.breadcrumb": "List",
+    "filament-panels::resources/pages/view-record.breadcrumb": "View",
+    "filament-panels::resources/pages/view-record.title": "View :label",
     "filament-panels::resources/validation.invalid_cursor": "Invalid cursor.",
     "filament-panels::resources/validation.invalid_data_request": "Invalid data request.",
     "filament-panels::resources/validation.invalid_filter": "Invalid filter.",

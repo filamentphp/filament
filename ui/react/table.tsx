@@ -1496,7 +1496,8 @@ function TableRow({
               })
             : t('filament-tables::table.record_actions.for_record', { key })
     const { reordering } = table
-    const label = table.hasRecordUrl
+    const hasRecordUrl = table.hasRecordUrl || record.hasRecordUrl
+    const label = hasRecordUrl
         ? t('filament-tables::table.actions.open.label')
         : recordAction && actionLabel(recordActions ?? [])
     const clickable = !reordering && !!label
@@ -1567,7 +1568,7 @@ function TableRow({
             disabled={loading}
             focusableWhenDisabled
             onClick={(event) =>
-                table.hasRecordUrl
+                hasRecordUrl
                     ? open()
                     : trigger.current?.(event.currentTarget)
             }

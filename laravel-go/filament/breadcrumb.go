@@ -56,7 +56,7 @@ func (p *Page) Breadcrumbs[V []Breadcrumb | func(*Context) ([]Breadcrumb, error)
 // WithoutBreadcrumbs hides the trail even on resource pages.
 func (p *Page) WithoutBreadcrumbs() *Page { return p.Breadcrumbs([]Breadcrumb{}) }
 
-func (p *Page) resolveBreadcrumbs(ctx context.Context, title string) ([]Breadcrumb, error) {
+func (p *Page) resolveBreadcrumbs(ctx context.Context, title, recordTitle string) ([]Breadcrumb, error) {
 	if p.breadcrumbs != nil {
 		return p.breadcrumbs.resolve(ctx, nil)
 	}
@@ -76,22 +76,26 @@ func (p *Page) resolveBreadcrumbs(ctx context.Context, title string) ([]Breadcru
 			label = localization.Get(ctx, "filament-panels::resources/pages/create-record.breadcrumb")
 		case p.editRecord:
 			label = localization.Get(ctx, "filament-panels::resources/pages/edit-record.breadcrumb")
+		case p.viewRecord != nil:
+			label = localization.Get(ctx, "filament-panels::resources/pages/view-record.breadcrumb")
 		default:
 			label = title
 		}
 	}
 	resource := Breadcrumb{Label: p.resourceBreadcrumb}
-	if index := p.resourceIndex; index != nil {
-		allowed, err := resourceAllowed(index.authorize(ctx))
-		if err != nil && !errors.Is(err, auth.ErrUnauthenticated) {
+	allowed, err := canAccessIndex(newContext(ctx, nil))
+	if err != nil && !errors.Is(err, auth.ErrUnauthenticated) {
+		return nil, err
+	}
+	if allowed {
+		resource.URL, err = p.resource.URL().Absolute(false).Build(ctx)
+		if err != nil {
 			return nil, err
 		}
-		if allowed {
-			resource.URL, err = p.resource.URL().Absolute(false).Build(ctx)
-			if err != nil {
-				return nil, err
-			}
-		}
+	}
+
+	if p.viewRecord != nil && p.resource.recordTitleAttribute() != "" {
+		return []Breadcrumb{resource, {Label: recordTitle}, {Label: label}}, nil
 	}
 
 	return []Breadcrumb{resource, {Label: label}}, nil

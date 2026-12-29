@@ -32,6 +32,7 @@ use Filament\Schemas\Concerns\CanLimitItemsForProcessing;
 use Filament\Schemas\ResolvedComponent;
 use Filament\Schemas\Slot;
 use Filament\Schemas\Tree;
+use Filament\Subject\DisplaySubject;
 use Filament\Upload;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Database\Connection;
@@ -306,6 +307,20 @@ class Form extends Component
         $this->fillUsing = $callback;
 
         return $this;
+    }
+
+    /** @internal */
+    public function forDisplay(?DisplaySubject $subject, ?Closure $formHook = null): static
+    {
+        $this->formHook = $formHook;
+
+        return $this->subject($subject)->disabled()->submitAction(false);
+    }
+
+    /** @internal */
+    public function isDisplayForm(): bool
+    {
+        return $this->subjectBinding?->getSubjectType() === DisplaySubject::class;
     }
 
     public function submitDirectly(bool $condition = true): static
@@ -615,6 +630,10 @@ class Form extends Component
     /** @param array<string, mixed> | null $filled */
     protected function initialState(Context $context, string $key, ?EditSnapshot $snapshot = null, ?FormState $shape = null, ?array $filled = null): FormState
     {
+        if ($this->isDisplayForm()) {
+            $this->formHook?->__invoke('mutateFormDataBeforeFill', $context);
+        }
+
         $persistence = $this->getPersistence($context);
         $filled ??= $persistence?->load($context, $snapshot, $shape) ?? ($this->fillUsing === null ? [] : ($this->evaluate($this->fillUsing, $context->at(new FormState)) ?? []));
         $state = new FormState;
@@ -1234,6 +1253,9 @@ class Form extends Component
             }
         }
 
+        $isForm = is_array($request) && $request['component'] === $key && in_array($request['method'], ['submit', 'afterStateUpdated'], true);
+        abort_if($isForm && $isDisabled, 403, Localization::get('filament-schemas::errors.disabled'));
+
         // Every field of a form that a disabled component encloses holds its initial value, whatever the browser sends.
         try {
             if ($refreshing && $context->editSnapshot !== null) {
@@ -1317,13 +1339,11 @@ class Form extends Component
             return ['result' => $tree->refresh($request['component'], $context, $state, $request['arguments'])];
         }
 
-        $isForm = $request['component'] === $key && in_array($request['method'], ['submit', 'afterStateUpdated'], true);
         $entry = $isForm ? null : $this->methodOwner($tree, $context, $state, $key, $request['component']);
         $method = $entry?->component->getMethods()[$request['method']] ?? null;
 
         abort_unless($isForm || $method !== null, 404);
         abort_if($readOnly && ($isForm || ! $method?->isReading()), 403, Localization::get('filament-schemas::errors.read_only'));
-        abort_if($isForm && $isDisabled, 403, Localization::get('filament-schemas::errors.disabled'));
 
         if (! $isForm) {
             if ($entry === null || $method === null || $entry->isHidden($context, $state) || ($isDisabled && $entry->component instanceof Action && $entry->component->doesRequireEnabledOwner())) {

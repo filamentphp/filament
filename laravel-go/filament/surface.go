@@ -276,7 +276,7 @@ func (m *modalSettings) mount(ctx *Context, name string, mount map[string]any) (
 	if m.viewDetails != nil {
 		for index := range resolved.entries {
 			if form := resolved.entries[index].form(); form != nil {
-				if form.subject.value == nil || form.subject.value.view == nil {
+				if !form.isViewForm() {
 					return nil, nil, nil, errors.New("filament: a view action cannot contain a separate form")
 				}
 

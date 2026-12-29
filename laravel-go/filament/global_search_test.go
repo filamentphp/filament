@@ -409,7 +409,7 @@ func TestGlobalSearchScopesRecordsAndLinksToEachTenantUnlessShared(t *testing.T)
 	resource := func(slug string) *filament.Resource[tenantProject] {
 		return filament.NewResource[tenantProject]().Slug(slug).GloballySearchable(true).
 			Attributes([]filament.ResourceAttribute{filament.NewAttribute("id").Searchable(true)}).
-			Pages(map[string]*filament.Page{"view": filament.NewResourcePage("/{record}")})
+			Pages(map[string]*filament.Page{"view": filament.NewViewRecord("/{record}")})
 	}
 	var received []int64
 	projects := resource("projects").ModifyQueryUsing(func(ctx context.Context, query *model.Builder[tenantProject]) *model.Builder[tenantProject] {

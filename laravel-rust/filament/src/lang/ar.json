@@ -840,6 +840,8 @@
     "filament-panels::resources/pages/edit-record.form.actions.save.label": "حفظ التغييرات",
     "filament-panels::resources/pages/edit-record.title": "تعديل :label",
     "filament-panels::resources/pages/list-records.breadcrumb": "القائمة",
+    "filament-panels::resources/pages/view-record.breadcrumb": "عرض",
+    "filament-panels::resources/pages/view-record.title": "عرض :label",
     "filament-panels::resources/validation.invalid_cursor": "المؤشر غير صالح.",
     "filament-panels::resources/validation.invalid_data_request": "طلب البيانات غير صالح.",
     "filament-panels::resources/validation.invalid_filter": "عامل التصفية غير صالح.",

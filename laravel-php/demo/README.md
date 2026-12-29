@@ -43,9 +43,9 @@ Open `/app/project-templates` and click **Name** to sort the shared templates. A
 
 Select **north** or **south** to open that workspace’s project list. Click **New project** and try **Create** with an empty name to see the validation error. Enter a name and brief, then click **Create & create another**. The name clears and the brief stays in the form. Enter another name and click **Create** to open the new project in the editor.
 
-Choose **Project list** and open a project in two tabs. Rename it in both and save in one tab. Save in the other to compare your draft with the saved name. To try **Refresh**, edit only the brief in one tab and save a new name in the other. Refresh brings in the new name and keeps your brief.
+Choose **Project list** and click a row to view the project. As an administrator, click **Edit** and open the editor in two tabs. Rename the project in both and save in one tab. Save in the other to compare your draft with the saved name. To try **Refresh**, edit only the brief in one tab and save a new name in the other. Refresh brings in the new name and keeps your brief.
 
-Switch workspaces to see the other organization’s list. A project’s edit URL returns 404 if you change only the workspace slug.
+Switch workspaces to see the other organization’s list. A project’s view and edit URLs return 404 if you change only the workspace slug.
 
 To try losing access, open a project and set your user’s `is_admin` to `false` in the demo database. **Save changes** now denies the update. Restore `is_admin` to `true` when you’re done.
 

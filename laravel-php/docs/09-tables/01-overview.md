@@ -758,6 +758,8 @@ Filament omits attributes excluded by the model, the resource's read rules or an
 
 ## Opening records
 
+By default, a resource row opens its [view page](../resources/viewing-records) if the user can view the record. An explicit row action or URL takes precedence.
+
 `recordUrl()` resolves the URL when the user opens a record. Filament checks that the record still belongs to the selected page. Authorize the destination independently.
 
 ```php

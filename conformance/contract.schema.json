@@ -10366,6 +10366,11 @@
                                             "$ref": "#/definitions/SchemaComponent"
                                         }
                                     },
+                                    "hasRecordUrl": {
+                                        "type": "boolean",
+                                        "const": true,
+                                        "description": "The resource View page is available for this record."
+                                    },
                                     "recordAction": {
                                         "type": "string",
                                         "description": "The absolute key of the action activated by the row."
@@ -10933,6 +10938,11 @@
                                             "$ref": "#/definitions/SchemaComponent"
                                         }
                                     },
+                                    "hasRecordUrl": {
+                                        "type": "boolean",
+                                        "const": true,
+                                        "description": "The resource View page is available for this record."
+                                    },
                                     "recordAction": {
                                         "type": "string",
                                         "description": "The absolute key of the action activated by the row."
@@ -11499,6 +11509,11 @@
                                         "items": {
                                             "$ref": "#/definitions/SchemaComponent"
                                         }
+                                    },
+                                    "hasRecordUrl": {
+                                        "type": "boolean",
+                                        "const": true,
+                                        "description": "The resource View page is available for this record."
                                     },
                                     "recordAction": {
                                         "type": "string",

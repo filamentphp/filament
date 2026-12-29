@@ -14,6 +14,7 @@ use Filament\Resources\Attribute;
 use Filament\Resources\Filters\Filter;
 use Filament\Resources\Filters\TrashedFilter;
 use Filament\Resources\Pages\Page;
+use Filament\Resources\Pages\ViewRecord;
 use Filament\Resources\Resource;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
@@ -118,7 +119,7 @@ beforeEach(function (): void {
             $this->projects->getAction('forceDelete'),
         ]));
     $this->projects->pages([
-        'view' => Page::route('/{record}')->headerActions([
+        'view' => ViewRecord::route('/{record}')->headerActions([
             $this->projects->getAction('delete'),
             $this->projects->getAction('restore'),
             $this->projects->getAction('forceDelete'),
@@ -149,6 +150,21 @@ it('translates deleted record filters, confirmations and feedback in the request
         ->assertJsonPath('props.page.headerActions.2.props.successNotificationTitle', 'تم الحذف')
         ->assertJsonPath('props.page.headerActions.2.surfaces.modal.props.heading', 'حذف نهائي لـ project')
         ->assertJsonPath('props.page.headerActions.2.surfaces.modal.props.submitActionLabel', 'حذف');
+});
+
+it('only opens deleted rows when the resource allows deleted route bindings', function (): void {
+    $this->project->delete();
+    $projects = Resource::make(Project::class)->pages(['view' => ViewRecord::route('/{record}')])
+        ->table(Table::make()->columns([TextColumn::make('slug')])->filters([TrashedFilter::make()]));
+    Panel::make('staff')->resources([$projects])->pages([\Filament\Page::make('overview')->content([$projects->getTable()])])->register();
+    $arguments = ['filters' => ['trashed' => ['value' => '0']]];
+    $read = ['component' => 'projects', 'method' => 'getRecords', 'arguments' => $arguments];
+    $open = ['component' => 'projects', 'method' => 'openRecord', 'arguments' => $arguments + ['key' => '1']];
+
+    $this->postJson('/app/overview', $read)->assertOk()->assertJsonPath('result.records.0.hasRecordUrl', true);
+    $this->postJson('/app/overview', $open)->assertOk()->assertJsonPath('result', url('/app/projects/atlas'));
+    $this->postJson('/staff/overview', $read)->assertOk()->assertJsonPath('result.records.0.key', '1')->assertJsonMissingPath('result.records.0.hasRecordUrl');
+    $this->postJson('/staff/overview', $open)->assertNotFound();
 });
 
 it('rechecks the action policy and the current filter before changing a row', function (string $action, string $label): void {

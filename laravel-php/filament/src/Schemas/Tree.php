@@ -38,6 +38,8 @@ class Tree
 {
     private readonly bool $protectsEditorsByDefault;
 
+    private readonly bool $isViewing;
+
     /** @var list<ResolvedComponent> */
     public array $entries = [];
 
@@ -135,7 +137,9 @@ class Tree
         $this->isDisabled = $parent->tree->isDisabled ?? $isDisabled;
         $formKey = $parent->tree->root ?? $root;
         $this->collectFields($schema, $context, $container);
-        $this->resolve($schema->getComponents(), $schema->scopeContext($context->at($state, $container), $root, $container), $state, $root, $container, $parent === null ? [] : [...$parent->ancestors, $parent], $parent->location ?? '');
+        $scope = $schema->scopeContext($context->at($state, $container), $root, $container);
+        $this->isViewing = $scope->getSubjectScope()?->display !== null || ($parent->tree->isViewing ?? false);
+        $this->resolve($schema->getComponents(), $scope, $state, $root, $container, $parent === null ? [] : [...$parent->ancestors, $parent], $parent->location ?? '');
 
         // A suffix action can depend on an option expression over a later field.
         foreach ($this->deferredSlots as [$entry, $scope, $bound]) {
@@ -226,7 +230,7 @@ class Tree
             $component->validate();
             $component->getUpload()?->validate();
 
-            if ($component instanceof Form && $context->getSubjectScope()?->display !== null) {
+            if ($component instanceof Form && $this->isViewing && ! $component->isDisplayForm()) {
                 throw new LogicException('Provide fields or entries in the view schema instead of a separate form.');
             }
 

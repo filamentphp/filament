@@ -233,6 +233,7 @@ type resolveMode struct {
 	protectsEditors bool
 	live            bool
 	page            bool // Only the page schema can contain forms that submit directly.
+	viewing         bool // Only Filament's disabled display form can occur in a record view.
 	recordActions   bool // A reused action or group must not replace the row selected by the table.
 	modal           *modalSettings
 	direct          bool
@@ -819,6 +820,9 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 				return errors.New("filament: a form cannot be nested inside another form")
 			}
 			form := component.formBase()
+			if mode.viewing && !form.isViewForm() {
+				return errors.New("filament: a record view cannot contain a separate form")
+			}
 			if form.submitDirectly && !mode.page {
 				return errors.New("filament: only page forms can use SubmitDirectly")
 			}

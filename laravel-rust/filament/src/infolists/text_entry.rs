@@ -13,6 +13,7 @@ use super::entry::{Settings, item_context};
 use crate::forms::{CallbackFuture, SelectOption};
 use crate::has_label::{TextStyle, option_for};
 use crate::props::{Prop, Props, non_empty};
+use crate::resources::AttributeName;
 use crate::schemas::{Component, ComponentSchema, CustomComponent};
 use crate::support::date;
 use crate::{
@@ -50,7 +51,7 @@ impl TextEntry {
     ///
     /// Panics if any path segment or the generated label is blank.
     #[must_use]
-    pub fn new(path: impl Into<String>) -> Self {
+    pub fn new(path: impl Into<AttributeName<String>>) -> Self {
         Self::custom(path, CustomComponent::new("text-entry", ()))
     }
 
@@ -74,8 +75,8 @@ impl TextEntry {
     ///
     /// Panics if any path segment or the generated label is blank.
     #[must_use]
-    pub fn custom(path: impl Into<String>, component: CustomComponent) -> Self {
-        Self::from_entry(Entry::custom(path, component))
+    pub fn custom(path: impl Into<AttributeName<String>>, component: CustomComponent) -> Self {
+        Self::from_entry(Entry::custom(path.into().name, component))
     }
 
     fn from_entry(mut component: Entry) -> Self {

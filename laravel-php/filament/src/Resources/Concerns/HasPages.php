@@ -67,6 +67,20 @@ trait HasPages
         ], fn (): string => $this->getUrl(), destination: true);
     }
 
+    /** @internal */
+    public function canAccessRecordPage(string $name, Model $record): bool
+    {
+        $key = $record->getRouteKey();
+
+        if ((! is_int($key) && ! is_string($key)) || ($record->getRouteKeyName() !== $record->getKeyName() && ! $this->canReadFormAttribute($record, $record->getRouteKeyName()))) {
+            return false;
+        }
+
+        $panel = $this->resolvePagePanel();
+
+        return $panel->canAccessPageDestination($panel->getResourcePage($this, $name), (string) $key, record: $record);
+    }
+
     /** @param array<array-key, mixed> $parameters */
     public function getUrl(
         ?string $name = null,

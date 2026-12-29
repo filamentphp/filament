@@ -4,10 +4,11 @@ mod projects;
 
 use filament::actions::{Action, CreateAction, EditAction};
 use filament::auth::AppAuthentication;
+use filament::infolists::TextEntry;
 use filament::pages::tenancy::{EditTenantProfile, RegisterTenant};
-use filament::resources::pages::{CreateRecord, EditRecord, ListRecords, ListTab};
-use filament::resources::{Attribute, DataSource, Record, RecordList, Resource};
-use filament::schemas::Inbox;
+use filament::resources::pages::{CreateRecord, EditRecord, ListRecords, ListTab, ViewRecord};
+use filament::resources::{Attribute, DataSource, RecordList, Resource};
+use filament::schemas::{Inbox, Section};
 use filament::tables::TextColumn;
 use filament::{Color, Context, Heroicon, Page, Panel};
 use laravel::model::Relation;
@@ -27,6 +28,12 @@ pub fn panel() -> Panel<User, Organization> {
     let projects = Resource::<_, User>::new(Project::query)
         .authorize_create_using(|user: &User| user.is_admin)
         .authorize_edit_using(|user: &User, _: &Project| user.is_admin)
+        .infolist([Section::new("Project details")
+            .schema([
+                TextEntry::from_attribute(ProjectAttribute::Name),
+                TextEntry::from_attribute(ProjectAttribute::CreatedAt).date_time(),
+            ])
+            .columns(2)])
         .form(projects::schema())
         .actions([&create, &EditAction::new()]);
     let create = projects.action("create").expect("registered create action");
@@ -59,24 +66,6 @@ pub fn panel() -> Panel<User, Organization> {
                 table
                     .columns([TextColumn::new(Project::name).sortable(true)])
                     .empty_state_heading("No projects")
-                    .record_url(|context: Context, record: Record<String>| async move {
-                        if !context
-                            .request()
-                            .user::<User>()
-                            .await?
-                            .or_abort(401)?
-                            .is_admin
-                        {
-                            return Ok(String::new());
-                        }
-                        context
-                            .resource::<Project, User>("projects")?
-                            .url()
-                            .context(&context)
-                            .page("edit")
-                            .record(record)
-                            .build()
-                    })
             })
             .pages([
                 (
@@ -120,6 +109,7 @@ pub fn panel() -> Panel<User, Organization> {
                         ]),
                 ),
                 ("create", CreateRecord::route("/create")),
+                ("view", ViewRecord::route("/{record}")),
                 (
                     "edit",
                     EditRecord::route("/{record}/edit").header_actions([Action::new("refresh")

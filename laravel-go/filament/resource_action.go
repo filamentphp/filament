@@ -335,19 +335,8 @@ func (r *Resource[T]) bindResourceAction(template *Action, policy func(context.C
 					return &record, err
 				}
 			}
-			if r.pageRecordKey(ctx) == "" {
-				return nil, nil
-			}
-			query, err := r.query(ctx, nil, nil, PaginationModeDefault)
-			if err != nil {
-				return nil, err
-			}
-			record, err := query.FromRoute(ctx.Request(), "record")
-			if db.IsNotFound(err) {
-				return nil, nil
-			}
 
-			return &record, err
+			return r.resolvePageRecord(ctx)
 		}
 	}
 	action.authorize = func(ctx *Context) error {
@@ -426,6 +415,22 @@ func (r *Resource[T]) bindResourceAction(template *Action, policy func(context.C
 	}
 
 	return registered
+}
+
+func (r *Resource[T]) resolvePageRecord(ctx *Context) (any, error) {
+	if !validResourceRouteKey(r.pageRecordKey(ctx)) {
+		return nil, nil
+	}
+	query, err := r.query(ctx, nil, nil, PaginationModeDefault)
+	if err != nil {
+		return nil, err
+	}
+	record, err := query.FromRoute(ctx.Request(), "record")
+	if db.IsNotFound(err) {
+		return nil, nil
+	}
+
+	return &record, err
 }
 
 func (r *Resource[T]) pageRecordKey(ctx *Context) string {

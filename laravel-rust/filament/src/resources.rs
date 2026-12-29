@@ -146,7 +146,9 @@ pub(crate) fn request_extension<A: Send + Sync + 'static>(
 }
 
 #[cfg(feature = "database")]
-fn request_user_access<A: Authenticatable>(context: &Context) -> BoxFuture<'_, Caller<'_, A>> {
+pub(crate) fn request_user_access<A: Authenticatable>(
+    context: &Context,
+) -> BoxFuture<'_, Caller<'_, A>> {
     Box::pin(async move { Ok(Caller::Owned(request_user(context.request()).await?)) })
 }
 

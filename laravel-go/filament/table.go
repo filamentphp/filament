@@ -14,6 +14,7 @@ import (
 	"github.com/filamentphp/filament-laravel-go/internal/keys"
 	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
+	"go.laravel.com/auth"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
 	"go.laravel.com/pagination"
@@ -43,12 +44,13 @@ type Table struct {
 	records          func(*Context, *resolvedList) (*RecordPage, error)
 	paginatedRecords bool
 	recordURL        func(*Context, Record) (string, error)
+	customRecordURL  bool
 	recordActions    []Component
 	modifyUngrouped  func(*Action)
 	actionsPosition  Prop[RecordActionsPosition]
 	actionsAlignment *Prop[Alignment]
 	actionsLabel     anyProp
-	recordAction     Prop[string]
+	recordAction     *Prop[string]
 	emptyState       func(*Context, *EmptyState) (Component, error)
 	fixedEmptyState  bool
 	emptyHeading     *Prop[string]
@@ -357,6 +359,7 @@ func (t *Table) DefaultPaginationPageOption[V int | func(context.Context) (int, 
 
 // RecordURL resolves the destination only when opening an available record.
 func (t *Table) RecordURL[V string | func(ctx *Context, record Record) (string, error)](url V) *Table {
+	t.customRecordURL = true
 	switch value := any(url).(type) {
 	case string:
 		t.recordURL = func(*Context, Record) (string, error) { return value, nil }
@@ -372,6 +375,7 @@ func (t *Table) RecordURL[V string | func(ctx *Context, record Record) (string, 
 
 // WithoutRecordURL disables navigation.
 func (t *Table) WithoutRecordURL() *Table {
+	t.customRecordURL = true
 	t.recordURL = nil
 
 	return t
@@ -686,20 +690,48 @@ type selectedTablePage struct {
 	page       *RecordPage
 	rows       []Record
 	identities []string
+	view       *Page
+}
+
+func (p *selectedTablePage) viewKey(ctx *Context) (string, error) {
+	if p.view == nil || ctx == nil || ctx.subject == nil || ctx.subject.resource != p.view.resource {
+		return "", nil
+	}
+
+	return p.view.viewRecord.pageKey(ctx, "view")
+}
+
+func (t *Table) viewPage(ctx *Context) *Page {
+	if t.list == nil || t.customRecordURL || t.recordAction != nil || auth.ID(ctx) == "" {
+		return nil
+	}
+	panel := memoOf(ctx).panel
+	resource := panel.resources[t.list.slug]
+	for _, page := range panel.pages {
+		if page.resource == resource && page.name == "view" && page.viewRecord != nil {
+			return page
+		}
+	}
+
+	return nil
 }
 
 func (t *Table) selectedRecords(ctx *Context, arguments tableArguments, operation tableRead) (*selectedTablePage, error) {
 	if len(t.columns) == 0 {
 		return nil, errors.New("filament: a table needs columns")
 	}
-	if operation == openRecord && (t.recordURL == nil || arguments.Key == "") {
+	rendering := operation == renderTable || operation == getRecords || operation == refreshRecord
+	var view *Page
+	if !arguments.Reordering && (rendering || operation == openRecord) {
+		view = t.viewPage(ctx)
+	}
+	if operation == openRecord && (t.recordURL == nil && view == nil || arguments.Key == "") {
 		return nil, web.Errorf(http.StatusNotFound, "%s", localization.Get(ctx, "filament::errors.not_found"))
 	}
 	tab, err := t.activeTab(ctx, arguments.Tab)
 	if err != nil {
 		return nil, err
 	}
-	rendering := operation == renderTable || operation == getRecords || operation == refreshRecord
 	var available *tableReordering
 	if rendering || operation == saveOrder {
 		available, err = t.resolveReordering(ctx, operation)
@@ -716,7 +748,7 @@ func (t *Table) selectedRecords(ctx *Context, arguments tableArguments, operatio
 		sortColumns:   t.columns,
 		controls:      rendering || operation == resolveBulk,
 		controlsOnly:  operation == resolveActionFilters,
-		withSubjects:  operation == refreshRecord || operation == saveOrder || (rendering || operation == resolveRecord) && len(t.recordActions) > 0,
+		withSubjects:  view != nil || operation == refreshRecord || operation == saveOrder || (rendering || operation == resolveRecord) && len(t.recordActions) > 0,
 	}
 	if arguments.Reordering && available != nil {
 		arguments.Grouping, arguments.GroupingDirection = nil, nil
@@ -788,7 +820,7 @@ func (t *Table) selectedRecords(ctx *Context, arguments tableArguments, operatio
 		identities[index], seen[key] = key, true
 	}
 
-	selected := &selectedTablePage{selection, page, rows, identities}
+	selected := &selectedTablePage{selection, page, rows, identities, view}
 	if selection.reordering != nil {
 		if err := selection.reordering.capture(ctx, t, selected); err != nil {
 			return nil, err
@@ -823,6 +855,21 @@ func (t *Table) read(ctx *Context, arguments tableArguments, operation tableRead
 		index := slices.Index(selected.identities, arguments.Key)
 		if index < 0 {
 			return nil, web.Errorf(http.StatusNotFound, "%s", localization.Get(ctx, "filament::errors.not_found"))
+		}
+		if selected.view != nil {
+			here, err := selected.actionContext(ctx, index)
+			if err != nil {
+				return nil, err
+			}
+			key, err := selected.viewKey(here)
+			if err != nil {
+				return nil, err
+			}
+			if key == "" {
+				return nil, auth.DenyAsNotFound()
+			}
+
+			return selected.view.resource.URL().Page("view").Record(key).Build(ctx)
 		}
 		url, err := t.recordURL(ctx.Clone(), selected.selection.recordFor(selected.rows[index], ""))
 		if err == nil && url == "" {
@@ -1086,6 +1133,11 @@ func (t *Table) renderRecord(ctx, here *Context, selected *selectedTablePage, in
 	}
 	key := selected.identities[index]
 	record := map[string]any{"key": key, "cells": cells}
+	if viewKey, err := selected.viewKey(here); err != nil {
+		return nil, err
+	} else if viewKey != "" {
+		record["hasRecordUrl"] = true
+	}
 	if selection.grouping != nil {
 		record["group"] = selected.rows[index].Group
 	}
@@ -1168,7 +1220,7 @@ func (t *Table) props(ctx *Context, arguments tableArguments, selected *selected
 	}
 	visible := selected.visibleColumns()
 	records := make([]map[string]any, len(rows))
-	withSubjects := len(t.recordActions) > 0 && selection.reordering == nil || manager.hasEditable
+	withSubjects := selected.view != nil || len(t.recordActions) > 0 && selection.reordering == nil || manager.hasEditable
 	for index := range rows {
 		var here *Context
 		if withSubjects {

@@ -907,6 +907,8 @@ Filament omits attributes excluded by the model, the resource's read rules or an
 
 ## Opening records
 
+By default, a resource row opens its [view page](../resources/viewing-records) if the user can view the record. An explicit row action or URL takes precedence.
+
 Use `RecordURL()` to make rows open a fixed URL or a URL calculated from the list record. Filament checks that the record is still on the selected page before calling your callback:
 
 ```go

@@ -18,6 +18,8 @@ When you navigate to another page within a panel, including with Back and Forwar
 
 Components [call methods](custom-components#calling-methods-on-the-server) at `methodsUrl` and forms [sync changes](custom-fields#sending-changes-to-the-server) with the server by default.
 
+For a resource table, `hasRecordUrl` on the table enables navigation for every row. A row may also set `hasRecordUrl: true` individually when the user can open its view page. Call `openRecord` with the row key and current table selection to resolve the destination.
+
 Filament renders `panel.actions` in the topbar or below a simple page. Panel actions only support URLs, not server methods, form submissions or modals. With `postToUrl: true`, a panel action such as Sign out posts to its same-origin `url` through Inertia in the current tab.
 
 ### Rendering panel navigation

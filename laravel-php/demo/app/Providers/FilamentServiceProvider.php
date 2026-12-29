@@ -44,6 +44,7 @@ use Filament\Facades\FilamentRealtime;
 use Filament\Forms\Components\TextInput;
 use Filament\Heroicon;
 use Filament\History\Tracking;
+use Filament\Infolists\Components\TextEntry;
 use Filament\Navigation\NavigationGroup;
 use Filament\Page;
 use Filament\Pages\Tenancy\EditTenantProfile;
@@ -55,6 +56,7 @@ use Filament\Resources\Pages\CreateRecord;
 use Filament\Resources\Pages\EditRecord;
 use Filament\Resources\Pages\ListRecords;
 use Filament\Resources\Pages\ListTab;
+use Filament\Resources\Pages\ViewRecord;
 use Filament\Resources\Record;
 use Filament\Resources\RecordList;
 use Filament\Resources\Resource;
@@ -173,6 +175,12 @@ class FilamentServiceProvider extends ServiceProvider
             ->dataSource(static fn (DataSource $source) => $source
                 ->lists(['briefed'])
                 ->only(['name', 'created_at', 'brief.summary']))
+            ->infolist(Schema::make()->components([
+                Section::make('Project details')->schema([
+                    TextEntry::fromAttribute(ProjectAttribute::Name),
+                    TextEntry::fromAttribute(ProjectAttribute::CreatedAt)->dateTime(),
+                ])->columns(2),
+            ]))
             ->form(Schema::make()->components([
                 TextInput::make('name')->label('Project name')->required()->maxLength(100),
                 Section::make()->relationship('brief')->contained(false)->schema([
@@ -202,8 +210,7 @@ class FilamentServiceProvider extends ServiceProvider
             ])
             ->resources([
                 $projects
-                    ->table(Table::make()->columns([TextColumn::make('name')->sortable()])->emptyStateHeading('No projects')
-                        ->recordUrl(static fn (Record $record, #[CurrentUser] User $user): ?string => $user->is_admin ? $projects->getUrl('edit', ['record' => $record]) : null))
+                    ->table(Table::make()->columns([TextColumn::make('name')->sortable()])->emptyStateHeading('No projects'))
                     ->pages([
                         'index' => ListRecords::route('/list')
                             ->title('Project list')
@@ -223,6 +230,7 @@ class FilamentServiceProvider extends ServiceProvider
                         'edit' => EditRecord::route('/{record}/edit')->headerActions([
                             Action::make('refresh')->label('Refresh')->color('gray')->refreshForm('edit'),
                         ]),
+                        'view' => ViewRecord::route('/{record}'),
                     ]),
                 $templates,
             ])

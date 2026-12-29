@@ -4740,6 +4740,23 @@ test('removing a filter keeps other applied filters separate from draft edits', 
     await expect(name).toHaveValue('Elm')
 })
 
+test('only rows with an accessible view page offer keyboard navigation', async (context) => {
+    const props = {
+        ...table.props,
+        hasRecordUrl: false,
+        records: [
+            record('7', 'Oak', 'closed'),
+            { ...record('8', 'Elm', 'open'), hasRecordUrl: true },
+        ],
+    }
+    const page = await schemaPage(context, [{ ...table, props }], (request) => ({
+        result: `#${request.arguments.key}`,
+    }))
+    await expect(page.getByRole('button', { name: /Open record:/ })).toHaveCount(1)
+    await page.getByRole('button', { name: /Open record: Elm/ }).press('Enter')
+    await expect(page).toHaveURL('http://filament.test/#8')
+})
+
 test('a failed read keeps the last page usable and unsafe record URLs never navigate', async (context) => {
     const page = await schemaPage(context, [table], (request) => {
         if (request.method === 'openRecord')

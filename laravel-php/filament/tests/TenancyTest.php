@@ -43,6 +43,7 @@ use Filament\Resources\Pages\EditRecord;
 use Filament\Resources\Pages\ListRecords;
 use Filament\Resources\Pages\ListTab;
 use Filament\Resources\Pages\Page as ResourcePage;
+use Filament\Resources\Pages\ViewRecord;
 use Filament\Resources\Record;
 use Filament\Resources\RecordList;
 use Filament\Resources\Resource;
@@ -534,7 +535,7 @@ it('scopes global search results and links to the current tenant unless reads ar
     foreach (['projects', 'catalogue'] as $slug) {
         $resources[] = Resource::make(Project::class)->slug($slug)->scopeToTenant($slug === 'projects')
             ->attributes([Attribute::make('id')->searchable()])->globallySearchable()
-            ->pages(['view' => ResourcePage::route('/{record}')]);
+            ->pages(['view' => ViewRecord::route('/{record}')]);
     }
 
     Panel::make('app')->tenant(Organization::class, 'slug')->resources($resources)->register();
@@ -866,6 +867,25 @@ it('creates once per submission on the current tenant’s create page and rechec
         $this->postJson($url, $request, $blocked)->assertStatus($cases['denied']);
     }
     expect(DB::table('projects')->count())->toBe(4);
+});
+
+it('scopes the view page and header actions to the current tenant unless the resource is shared', function (): void {
+    DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer)');
+    DB::table('projects')->insert($this->tenancy['projects']);
+    $pages = ['view' => ViewRecord::route('/{record}')->headerActions([Action::make('identify')->action(static fn (Project $record): int => $record->id)])];
+    Panel::make('app')->tenant(Organization::class, 'slug')->resources([
+        Resource::make(Project::class)->pages($pages),
+        Resource::make(Project::class)->slug('catalogue')->scopeToTenant(false)->pages($pages),
+    ])->register();
+    $identify = ['component' => 'headerActions.identify', 'method' => 'action', 'arguments' => ['record' => 13]];
+
+    foreach (['north/projects/11' => 11, 'south/projects/12' => 12, 'south/catalogue/11' => 11] as $path => $id) {
+        $url = $this->get('/app/' . $path, ['X-Inertia' => 'true'])->assertOk()->json('props.page.methodsUrl');
+        $this->postJson($url, $identify)->assertOk()->assertJsonPath('result', $id);
+    }
+    $this->get('/app/south/projects/11')->assertNotFound();
+    DB::table('projects')->where('id', 11)->update(['organization_id' => 2]);
+    $this->postJson('/app/north/projects/11', $identify)->assertNotFound();
 });
 
 it('opens the route record only in its current tenant, ignoring browser record keys', function (): void {

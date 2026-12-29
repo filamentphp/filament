@@ -11,11 +11,12 @@ use serde_json::{Map, Value};
 use super::action::{Fill, HandlerKind, ResourceAbility};
 use super::resource_action::Prebuilt;
 use super::{Action, FormFill, Placement, RegisteredAction};
-use crate::forms::{CallbackFuture, Form};
+use crate::forms::CallbackFuture;
 use crate::infolists::{DisplaySubject, ReadDisplay};
 use crate::props::Prop;
-use crate::resources::Resource;
-use crate::schemas::{ComponentSchema, Inner, ModalConfiguration};
+use crate::resources::pages::{disabled_view_form, has_fields};
+use crate::resources::{Resource, request_user_access};
+use crate::schemas::{ComponentSchema, ModalConfiguration};
 use crate::tree;
 use crate::{Color, Context, Heroicon, Schema, Subject};
 
@@ -45,16 +46,12 @@ impl ViewForm {
             if !fields {
                 return schema.subject(display.clone());
             }
-            Schema::new([Form::new("form")
-                .subject(display.clone())
-                .disabled(true)
-                .without_success_notification()
-                .schema(schema)
-                .submit_action(false)])
-            .subject(self.record.clone())
+            Schema::new([disabled_view_form(schema).subject(display.clone())])
+                .subject(self.record.clone())
         };
         if let Some(fixed) = schema.value() {
-            let fields = has_fields(fixed)?;
+            let fields =
+                has_fields(fixed).map_err(|_| "a view action schema cannot contain a form")?;
             if form || fields.is_some() {
                 return Ok(Prop::fixed(wrap(
                     fixed.clone(),
@@ -86,31 +83,6 @@ impl ViewForm {
             }
         }))
     }
-}
-
-// A callback may be the only source of fields. Leave known form schemas alone so their
-// callbacks run with the normal form state and relationship scopes.
-fn has_fields(schema: &Schema) -> Result<Option<bool>, &'static str> {
-    let mut dynamic = false;
-    let mut fields = false;
-    let mut components = schema.components.iter().collect::<Vec<_>>();
-    while let Some(component) = components.pop() {
-        match &*component.0 {
-            Inner::Form(_) => return Err("a view action schema cannot contain a form"),
-            Inner::Field(_) => fields = true,
-            Inner::Node(node) => {
-                components.extend(&node.slots);
-                if node.display_items.is_some() {
-                    continue;
-                }
-                match node.schema.value() {
-                    Some(schema) => components.extend(schema.components.iter()),
-                    None => dynamic = true,
-                }
-            }
-        }
-    }
-    Ok((fields || !dynamic).then_some(fields))
 }
 
 impl fmt::Debug for ViewForm {
@@ -249,10 +221,16 @@ impl ViewAction {
         defaults.heading = Some(Prop::from(move |context: Context| {
             let slug = slug.clone();
             async move {
-                context
+                let user = context.request().user::<A>().await?.or_abort(404)?;
+                let record = context.subject::<M>()?.or_abort(404)?;
+                let title = context
                     .resource::<M, A>(&slug)?
-                    .view_heading(&context)
-                    .await
+                    .get_record_title(&user, &record)
+                    .await?;
+                Ok(crate::localization::replace(
+                    "filament-actions::view.single.modal.heading",
+                    &[("label", title)],
+                ))
             }
         }));
 
@@ -267,7 +245,7 @@ impl ViewAction {
                     let owner = context.mount_owner();
                     let record = owner.subject::<M>()?.or_abort(404)?;
                     let resource = owner.resource::<M, A>(&slug)?;
-                    let mut source = resource.view_subject(record);
+                    let mut source = resource.view_subject(record, request_user_access::<A>);
                     if fill.is_some() || mutate.is_some() {
                         let Value::Object(data) = source.read(&owner, None).await? else {
                             return Err(laravel::Error::msg("expected record attributes"));

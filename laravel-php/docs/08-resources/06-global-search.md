@@ -8,9 +8,11 @@ Use `globallySearchable()` on each resource you want users to search from the to
 
 ```php
 use App\Models\Project;
+use Filament\Infolists\Components\TextEntry;
 use Filament\Resources\Attribute;
-use Filament\Resources\Pages\Page;
+use Filament\Resources\Pages\ViewRecord;
 use Filament\Resources\Resource;
+use Filament\Schema;
 
 Resource::make(Project::class)
     ->globallySearchable()
@@ -20,10 +22,12 @@ Resource::make(Project::class)
             ->searchable(),
         Attribute::make('status'),
     ])
-    ->pages(['view' => Page::route('/{record}')]);
+    ->infolist(Schema::make()
+        ->components([TextEntry::make('name')]))
+    ->pages(['view' => ViewRecord::route('/{record}')]);
 ```
 
-Filament checks the resource's scope, tenant and read permissions. It opens the record's `view` page, then tries `edit` if the user can edit the record, and omits results without an accessible destination.
+Filament checks the resource's scope, tenant and read permissions. It opens the record's [view page](viewing-records), then tries the [edit page](editing-records) if the user can edit the record, and omits results without an accessible destination.
 
 If the model uses a custom route key, include it in the resource's readable attributes.
 

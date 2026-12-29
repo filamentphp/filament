@@ -36,7 +36,9 @@ use Filament\Panel\Concerns\HasTopNavigation;
 use Filament\Resources\Pages\CreateRecord;
 use Filament\Resources\Pages\EditRecord;
 use Filament\Resources\Pages\Page as ResourcePage;
+use Filament\Resources\Pages\ViewRecord;
 use Filament\Resources\Resource;
+use Filament\Schemas\ComponentOrigin;
 use Illuminate\Auth\Access\Response as AccessResponse;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Model;
@@ -535,6 +537,56 @@ class Panel
         return $page;
     }
 
+    /** @internal */
+    public function canAccessPageDestination(Page $page, ?string $key, string $query = '', ?Model $record = null): bool
+    {
+        if ($key !== null && ! self::isValidRecordRouteKey($key)) {
+            return false;
+        }
+
+        parse_str($query, $parameters);
+
+        return ComponentOrigin::resolvePage(app(Context::class), [
+            'route' => $page instanceof ResourcePage
+                ? "filament.{$this->id}.resources.{$page->getResource()->getSlug()}.{$page->getName()}"
+                : "filament.{$this->id}.pages.{$page->getSlug()}",
+            'page' => $page->getSlug(),
+            'record' => $key,
+            'query' => $parameters,
+        ], static function (Context $context, Page $page) use ($record, $key): bool {
+            if (! $page instanceof ResourcePage) {
+                return true;
+            }
+
+            if ($page instanceof ViewRecord) {
+                if ($key === null) {
+                    return false;
+                }
+
+                if ($record && $page->getResource()->canReuseRouteRecord($record, $key)) {
+                    return $page->getResource()->canView($record);
+                }
+
+                $page = $page->forRecord($key);
+
+                if ($page->getRecordAuthorizationResponse()->denied()) {
+                    return false;
+                }
+            }
+
+            if ($page instanceof EditRecord || $page instanceof ViewRecord) {
+                return ! $record || $record->is($page->getRecord());
+            }
+
+            return ! $record || ($page->getResource()->canView($record) && ($page->getName() !== 'edit' || $page->getResource()->canEdit($record)));
+        }, destination: true) === true;
+    }
+
+    private static function isValidRecordRouteKey(mixed $key): bool
+    {
+        return is_int($key) || (is_string($key) && ! in_array($key, ['', '.', '..'], true) && strpbrk($key, '/\\') === false);
+    }
+
     /**
      * @internal
      *
@@ -552,7 +604,7 @@ class Panel
                 default => $record,
             };
 
-            if ((! is_int($key) && ! is_string($key)) || in_array($key, ['', '.', '..'], true) || strpbrk((string) $key, '/\\') !== false) {
+            if (! self::isValidRecordRouteKey($key)) {
                 throw new LogicException("Supply a record key for page [{$name}].");
             }
 
@@ -668,7 +720,7 @@ class Panel
         $page = $this->getRegisteredPage($slug);
         $this->getPageAuthorizationResponse($page)->authorize();
 
-        if ($page instanceof EditRecord) {
+        if ($page instanceof EditRecord || $page instanceof ViewRecord) {
             $key = request()->route('record');
             $page = $page->forRecord(is_string($key) ? $key : abort(404));
             $page->getRecordAuthorizationResponse()->authorize();
@@ -690,6 +742,10 @@ class Panel
 
         if (($page instanceof CreateRecord || $page instanceof EditRecord) && Context::currentUser() === null) {
             return AccessResponse::denyWithStatus(401);
+        }
+
+        if ($page instanceof ViewRecord && Context::currentUser() === null) {
+            return AccessResponse::denyAsNotFound();
         }
 
         if ($page instanceof CreateRecord) {

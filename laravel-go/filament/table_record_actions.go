@@ -112,14 +112,14 @@ func (t *Table) WithoutRecordActionsColumnLabel() *Table {
 
 // RecordAction selects the action to open when a row without a RecordURL is clicked.
 func (t *Table) RecordAction[V textSetting](name V) *Table {
-	t.recordAction = NewProp[string](name)
+	t.recordAction = new(NewProp[string](name))
 
 	return t
 }
 
 // WithoutRecordAction clears the row click action without removing its trigger.
 func (t *Table) WithoutRecordAction() *Table {
-	t.recordAction = Prop[string]{}
+	t.recordAction = nil
 
 	return t
 }
@@ -209,7 +209,7 @@ func (t *Table) renderRecordActions(ctx *Context, key string, row map[string]any
 	}
 	nodes, err := resolved.renderRoots(ctx, ctx.State)
 	row["recordActions"] = nodes
-	if err != nil || t.recordURL != nil || ctx.where.locked {
+	if err != nil || t.recordURL != nil || t.recordAction == nil || ctx.where.locked {
 		return err
 	}
 	name, err := t.recordAction.Resolve(ctx)

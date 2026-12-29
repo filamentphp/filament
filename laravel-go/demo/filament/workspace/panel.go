@@ -6,6 +6,7 @@ import (
 
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/infolists"
 	"github.com/filamentphp/filament-laravel-go/schemas"
 	"github.com/filamentphp/filament-laravel-go/tables"
 	"go.laravel.com/auth"
@@ -27,6 +28,12 @@ func Panel() *filament.Panel {
 		AuthorizeEditUsing(func(ctx context.Context, _ *models.Project) error {
 			return auth.Allow(models.CurrentUser(ctx).IsAdmin)
 		}).
+		Infolist(filament.NewSchema(
+			schemas.NewSection("Project details").Schema(filament.NewSchema(
+				infolists.NewTextEntryFromAttribute(ProjectName),
+				infolists.NewTextEntryFromAttribute(ProjectCreatedAt).DateTime(),
+			)).Columns(2),
+		)).
 		Form(projectFields()).
 		Actions(
 			actions.NewCreateAction().
@@ -52,14 +59,7 @@ func Panel() *filament.Panel {
 		})
 	projectList.Table(tables.NewTable().
 		Columns(tables.NewTextColumn("name").Sortable(true)).
-		EmptyStateHeading("No projects").
-		RecordURL(func(ctx *filament.Context, record filament.Record) (string, error) {
-			if !models.CurrentUser(ctx).IsAdmin {
-				return "", nil
-			}
-
-			return projectList.URL().Page("edit").Record(record).Build(ctx)
-		}))
+		EmptyStateHeading("No projects"))
 	create, err := actions.Lookup(projectList, "create")
 	if err != nil {
 		panic(err)
@@ -80,6 +80,7 @@ func Panel() *filament.Panel {
 					return urls.Route(ctx, "filament.workspace.pages.projects", "tenant", filament.Tenant[models.Organization](ctx))
 				})),
 		"create": filament.NewCreateRecord("/create"),
+		"view":   filament.NewViewRecord("/{record}"),
 		"edit": filament.NewEditRecord("/{record}/edit").HeaderActions(
 			actions.NewAction("refresh").Label("Refresh").Color(filament.ColorGray).RefreshForm("edit"),
 		),

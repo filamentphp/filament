@@ -1544,6 +1544,8 @@ export type TableProps = Pagination & {
         selectable?: boolean
         selected?: true
         recordActions?: SchemaComponent[]
+        /** The resource View page is available for this record. */
+        hasRecordUrl?: true
         /** The absolute key of the action activated by the row. */
         recordAction?: string
     }[]

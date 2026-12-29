@@ -77,6 +77,9 @@ type formSettings struct {
 	refreshPage             func(*Context, *methodResponse) error
 	throttlesSubmission     bool
 	fillUsing               func(ctx *Context) (any, error)
+	beforeFill              func(*Context) error
+	prepareView             func(*Context) error
+	afterFill               func(*Context) error
 	submitUsing             func(ctx *Context) (any, error)
 	maxItemsForProcessing   Prop[int]
 	subject                 subjectSetting
@@ -290,6 +293,21 @@ func (f *formSettings) checkHandlers() error {
 }
 
 func (f *formSettings) bound(ctx context.Context, key string) (*Context, error) {
+	bound, err := f.bindSubject(ctx, key)
+	if err != nil {
+		return nil, err
+	}
+	// Reconstructed forms need the same display data, even without locked fields.
+	if f.prepareView != nil {
+		if err := f.prepareView(newContext(bound, nil)); err != nil {
+			return nil, err
+		}
+	}
+
+	return bound, nil
+}
+
+func (f *formSettings) bindSubject(ctx context.Context, key string) (*Context, error) {
 	here := rootPersistenceContext(newContext(ctx, nil))
 	here.collections = memoOf(ctx).collectionsOf(key)
 	if f.persistence != nil {
@@ -652,6 +670,10 @@ func (f *formSettings) schemaWithActions() *Schema {
 	return schema
 }
 
+func (f *formSettings) isViewForm() bool {
+	return f.subject.value != nil && f.subject.value.view != nil
+}
+
 // tree returns the form's components resolved for state, the values of the
 // form whose absolute key is key. Two components with the same key, which
 // only a [ComponentBase.Schema] callback can make once the app started, fail the request.
@@ -662,7 +684,7 @@ func (f *formSettings) tree(ctx context.Context, key string, state *FormState) (
 		return resolved, nil
 	}
 
-	mode := resolveMode{live: true, direct: f.submitDirectly, ctx: ctx, state: state}
+	mode := resolveMode{live: true, viewing: f.isViewForm(), direct: f.submitDirectly, ctx: ctx, state: state}
 	if f.persistence != nil {
 		mode.owner = ctx.(*Context).subject
 		mode.canRead = f.persistence.canRead
@@ -678,8 +700,13 @@ func (f *formSettings) tree(ctx context.Context, key string, state *FormState) (
 }
 
 func (f *formSettings) openingState(ctx context.Context, key string, opened bool) (*FormState, error) {
-	if f.saveAction != nil && f.saveAction.save.beforeFill != nil {
-		if err := f.saveAction.save.beforeFill(newContext(ctx, nil)); err != nil {
+	if f.beforeFill != nil {
+		if err := f.beforeFill(newContext(ctx, nil)); err != nil {
+			return nil, err
+		}
+	}
+	if f.prepareView != nil {
+		if err := f.prepareView(newContext(ctx, nil)); err != nil {
 			return nil, err
 		}
 	}
@@ -693,8 +720,8 @@ func (f *formSettings) openingState(ctx context.Context, key string, opened bool
 	if err != nil {
 		return nil, err
 	}
-	if f.saveAction != nil && f.saveAction.save.afterFill != nil {
-		if err := f.saveAction.save.afterFill(at(ctx, whereOf(ctx), state)); err != nil {
+	if f.afterFill != nil {
+		if err := f.afterFill(at(ctx, whereOf(ctx), state)); err != nil {
 			return nil, err
 		}
 	}
@@ -706,7 +733,8 @@ func (f *formSettings) openingState(ctx context.Context, key string, opened bool
 // its initial values from [FormBase.FillUsing]. The state of any form around
 // it is ignored.
 func (f *formSettings) render(ctx context.Context, key string, fill map[string]any) (wireNode, error) {
-	bound, err := f.bound(ctx, key)
+	// Opening prepares display data after the before-fill hook.
+	bound, err := f.bindSubject(ctx, key)
 	if err != nil {
 		return wireNode{}, err
 	}

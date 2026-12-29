@@ -149,17 +149,26 @@ func (p *Panel) routeURL(ctx context.Context, name string, params urls.Params, t
 	return parsed.String(), nil
 }
 
+var errInvalidResourceRouteKey = errors.New("filament: invalid resource route key")
+
+func validResourceRouteKey(key string) bool {
+	return key != "" && key != "." && key != ".." && !strings.ContainsAny(key, `/\`)
+}
+
 func resourceRouteKey(record any, column string) (string, error) {
 	value, err := model.RouteKey(record, column)
 	if err != nil {
 		return "", err
 	}
+	if !reflect.Indirect(reflect.ValueOf(value)).IsValid() {
+		return "", errInvalidResourceRouteKey
+	}
 	key, err := keys.Model(value)
 	if err != nil {
 		return "", err
 	}
-	if key == "" || key == "." || key == ".." || strings.ContainsAny(key, `/\`) {
-		return "", errors.New("filament: invalid resource route key")
+	if !validResourceRouteKey(key) {
+		return "", errInvalidResourceRouteKey
 	}
 
 	return key, nil

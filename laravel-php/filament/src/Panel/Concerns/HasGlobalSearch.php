@@ -4,11 +4,8 @@ namespace Filament\Panel\Concerns;
 
 use Closure;
 use Filament\Context;
-use Filament\Page;
-use Filament\Resources\Pages\EditRecord;
 use Filament\Resources\Pages\Page as ResourcePage;
 use Filament\Resources\Resource;
-use Filament\Schemas\ComponentOrigin;
 use GuzzleHttp\Psr7\Uri;
 use GuzzleHttp\Psr7\UriResolver;
 use Illuminate\Database\Eloquent\Model;
@@ -86,31 +83,6 @@ trait HasGlobalSearch
     }
 
     /** @internal */
-    public function canAccessGlobalSearchPage(Page $page, ?string $key, string $query = '', ?Model $record = null): bool
-    {
-        parse_str($query, $parameters);
-
-        return ComponentOrigin::resolvePage(app(Context::class), [
-            'route' => $page instanceof ResourcePage
-                ? "filament.{$this->id}.resources.{$page->getResource()->getSlug()}.{$page->getName()}"
-                : "filament.{$this->id}.pages.{$page->getSlug()}",
-            'page' => $page->getSlug(),
-            'record' => $key,
-            'query' => $parameters,
-        ], static function (Context $context, Page $page) use ($record): bool {
-            if (! $record || ! $page instanceof ResourcePage) {
-                return true;
-            }
-
-            if ($page instanceof EditRecord) {
-                return $record->is($page->getRecord());
-            }
-
-            return $page->getResource()->canView($record) && ($page->getName() !== 'edit' || $page->getResource()->canEdit($record));
-        }) === true;
-    }
-
-    /** @internal */
     public function canOpenGlobalSearchResult(Resource $resource, Model $record, string $url): bool
     {
         $destination = UriResolver::resolve(new Uri(request()->fullUrl()), new Uri($url));
@@ -142,7 +114,7 @@ trait HasGlobalSearch
                 continue;
             }
 
-            return $this->canAccessGlobalSearchPage($page, $key, $destination->getQuery(), $key === null ? null : $record);
+            return $this->canAccessPageDestination($page, $key, $destination->getQuery(), $key === null ? null : $record);
         }
 
         return true;

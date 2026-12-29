@@ -908,6 +908,8 @@ Filament omits attributes excluded by Serde, the resource's read rules or an exp
 
 ## Opening records
 
+By default, a resource row opens its [view page](../resources/viewing-records) if the user can view the record. An explicit row action or URL takes precedence.
+
 Use `record_url("/projects")` to open the same URL for every row, or pass a callback to choose a URL for each record. Filament checks that the record still belongs to the selected page before passing the projected row to the callback:
 
 ```rust

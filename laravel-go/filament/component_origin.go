@@ -68,12 +68,16 @@ func originError(err error) error {
 
 // bindPage rebuilds a fresh visit to the page and record for the current viewer.
 func bindPage(ctx context.Context, panel *Panel, routeName, record, rawQuery string, redirect bool) (context.Context, *Page, error) {
+	return bindPageWithRecord(ctx, panel, routeName, record, rawQuery, redirect, nil)
+}
+
+func bindPageWithRecord(ctx context.Context, panel *Panel, routeName, record, rawQuery string, redirect bool, scopedRecord any) (context.Context, *Page, error) {
 	index := slices.IndexFunc(panel.pages, func(page *Page) bool { return panel.pageRouteName(page) == routeName })
 	if index < 0 {
 		return nil, nil, nil
 	}
 	page := panel.pages[index]
-	if strings.Contains(page.slug, "{record}") != (record != "") || strings.ContainsAny(record, `/\`) || record == "." || record == ".." {
+	if strings.Contains(page.slug, "{record}") != (record != "") || record != "" && !validResourceRouteKey(record) {
 		return nil, nil, nil
 	}
 
@@ -89,7 +93,7 @@ func bindPage(ctx context.Context, panel *Panel, routeName, record, rawQuery str
 	if err != nil {
 		return nil, nil, err
 	}
-	if redirect || page.editRecord {
+	if redirect || page.bindsRecord() {
 		request.Header = current.Header.Clone()
 		for name := range request.Header {
 			key := strings.ToLower(name)
@@ -117,13 +121,13 @@ func bindPage(ctx context.Context, panel *Panel, routeName, record, rawQuery str
 		pattern = panel.tenantPrefix(pattern) + "{tenant}"
 	}
 	origin.SetRoute(web.Route{Name: routeName, URI: pageURL(pattern, page), Domain: current.Route().Domain, Fields: current.Route().Fields, Methods: []string{http.MethodGet, http.MethodHead}})
-	origin, err = panel.authorizePage(origin, page)
+	origin, err = panel.authorizePage(origin, page, scopedRecord)
 	if allowed, err := resourceAllowed(err); err != nil || !allowed {
 		return nil, nil, err
 	}
 
 	// The viewer's gateway grants are only for the page access check.
-	if page.editRecord && !redirect {
+	if page.bindsRecord() && !redirect {
 		origin.Header = http.Header{}
 	}
 

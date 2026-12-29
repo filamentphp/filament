@@ -98,7 +98,7 @@ func (r *Resource[T]) accessibleEditRecord(ctx *Context, name string) (*T, strin
 		return nil, "", err
 	}
 	// An After hook can change a custom route key without updating the saved instance.
-	if route, ok := any(record).(interface{ RouteKeyName() string }); ok && route.RouteKeyName() != r.key.Column {
+	if r.routeKeyAttribute(record) != "" {
 		primary, err := r.actionSubjectKey(ctx)
 		if err != nil {
 			return nil, "", err

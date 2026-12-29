@@ -15,12 +15,13 @@ use filament::actions::{
 };
 use filament::forms::{FileUpload, Form, Repeater, Select, TextInput};
 use filament::history::Tracking;
+use filament::infolists::TextEntry;
 use filament::pages::tenancy::{EditTenantProfile, RegisterTenant};
 use filament::persistence::{ModelPersistence, Operation};
 use filament::query_builder::{Operator, TextConstraint};
 use filament::realtime;
 use filament::resources::filters::{Filter, QueryBuilder, SelectFilter};
-use filament::resources::pages::{CreateRecord, EditRecord, ListRecords, ListTab};
+use filament::resources::pages::{CreateRecord, EditRecord, ListRecords, ListTab, ViewRecord};
 use filament::resources::{Attribute, Record, RecordList, Resource};
 use filament::schemas::{Component, Method, Modal, Section, Text, Timeline};
 use filament::tables::{CheckboxColumn, PaginationMode, Table, TextColumn};
@@ -1144,6 +1145,168 @@ async fn global_search_checks_edit_page_access_and_only_links_readable_route_key
     Ok(())
 }
 
+fn named_project_pages_app() -> Application {
+    let resources = ["projects", "hidden"].map(|slug| {
+        Resource::<_, User>::new(NamedProject::query)
+            .slug(slug)
+            .attributes([
+                Attribute::new(NamedProject::id).searchable(true),
+                Attribute::new(NamedProject::name).readable(slug == "projects"),
+            ])
+            .globally_searchable(true)
+            .record_title_attribute(NamedProject::name)
+            .table(|table| table.columns([TextColumn::new(NamedProject::id)]))
+            .infolist([TextEntry::new(NamedProject::id)])
+            .form([TextInput::new(NamedProject::name)])
+            .actions([&EditAction::new()])
+            .pages([
+                ("index", ListRecords::route("/")),
+                (
+                    "view",
+                    ViewRecord::route("/{record}").authorize_access(
+                        |context: Context| async move {
+                            Ok(Access::from(
+                                context.request().header("x-deny-view").is_none(),
+                            ))
+                        },
+                    ),
+                ),
+                (
+                    "edit",
+                    EditRecord::route("/{record}/edit").authorize_access(
+                        |context: Context| async move {
+                            Ok(Access::from(
+                                context.request().header("x-deny-edit").is_none(),
+                            ))
+                        },
+                    ),
+                ),
+            ])
+    });
+    app([panel().resources(resources)])
+}
+
+#[laravel::test]
+async fn view_pages_link_only_the_bound_record_and_an_authorized_editor() -> laravel::Result<()> {
+    let app = named_project_pages_app();
+    app.scope(seed_projects).await?;
+    let user = member();
+    let index = "/app/north/projects";
+    let view = "/app/north/projects/Launch";
+    let edit = "/app/north/projects/Launch/edit";
+    let list = app
+        .get(index)
+        .acting_as(&user)
+        .await
+        .assert_ok()
+        .assert_inertia();
+    let methods = list.prop("page.methodsUrl").unwrap().as_str().unwrap();
+    let rows = list
+        .prop("page.schema.0.props.records")
+        .unwrap()
+        .as_array()
+        .unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(
+        rows.iter()
+            .filter(|row| row["hasRecordUrl"] == true)
+            .count(),
+        1
+    );
+    for row in rows {
+        let response = app
+            .post(methods)
+            .acting_as(&user)
+            .json(common::call(
+                "projects",
+                "openRecord",
+                json!({"key": row["key"]}),
+                json!({}),
+            ))
+            .await;
+        if row["hasRecordUrl"] == true {
+            let result = response.assert_ok().json();
+            assert_eq!(
+                url::Url::parse(result["result"].as_str().unwrap())?.path(),
+                view
+            );
+        } else {
+            response.assert_not_found();
+        }
+    }
+    let details = app
+        .get(view)
+        .acting_as(&user)
+        .await
+        .assert_ok()
+        .assert_inertia();
+    details.equals("page.title", "View Launch");
+    let link = details
+        .prop("page.headerActions.0.props.url")
+        .unwrap()
+        .as_str()
+        .unwrap();
+    assert_eq!(url::Url::parse(link)?.path(), edit);
+    app.get(view)
+        .acting_as(&user)
+        .header("x-deny-edit", "1")
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals("page.headerActions.0.hidden", true);
+    let hidden = app
+        .get("/app/north/hidden")
+        .acting_as(&user)
+        .await
+        .assert_ok()
+        .assert_inertia();
+    let rows = hidden
+        .prop("page.schema.0.props.records")
+        .unwrap()
+        .as_array()
+        .unwrap();
+    assert_eq!(rows.len(), 2);
+    assert!(rows.iter().all(|row| row.get("hasRecordUrl").is_none()));
+    Ok(())
+}
+
+#[laravel::test]
+async fn global_search_prefers_view_pages_then_falls_back_to_authorized_edit() -> laravel::Result<()>
+{
+    let app = named_project_pages_app();
+    app.scope(seed_projects).await?;
+    let user = member();
+    let methods = methods_url(&app, "/app/north/projects").await;
+    let view = "/app/north/projects/Launch";
+    let edit = "/app/north/projects/Launch/edit";
+    let search = || {
+        app.post(&methods).acting_as(&user).json(common::call(
+            "filament:globalSearch",
+            "getResults",
+            json!({"search":"1"}),
+            json!({}),
+        ))
+    };
+    for (response, expected) in [
+        (search().await, view),
+        (search().header("x-deny-view", "1").await, edit),
+    ] {
+        let body = response.assert_ok().json();
+        let groups = body["result"].as_array().unwrap();
+        assert_eq!(groups.len(), 1);
+        let results = groups[0]["results"].as_array().unwrap();
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0]["url"], expected);
+    }
+    search()
+        .header("x-deny-view", "1")
+        .header("x-deny-edit", "1")
+        .await
+        .assert_ok()
+        .assert_json_path("result", json!([]));
+    Ok(())
+}
+
 fn resource_pages_app() -> Application {
     let projects = || {
         Resource::<_, User>::new(Project::query)
@@ -1609,15 +1772,15 @@ async fn edit_pages_protect_drafts_and_refresh_the_record_for_header_actions() -
         .unwrap()
         .clone();
     let post = |request| app.post(url).acting_as(&member()).json(request);
+    let saved_name = async |id| {
+        app.scope(async || Project::find_or_fail(id).await)
+            .await
+            .map(|project| project.name)
+    };
     let mut invalid = save.clone();
     invalid["state"]["name"] = json!("");
     assert!(post(invalid).await.assert_ok().json()["errors"]["name"].is_string());
-    assert_eq!(
-        app.scope(async || Project::find_or_fail(11).await)
-            .await?
-            .name,
-        case["original"]
-    );
+    assert_eq!(saved_name(11).await?, case["original"]);
 
     rename(case["concurrent"].as_str().unwrap()).await?;
     post(inspect)
@@ -1636,12 +1799,7 @@ async fn edit_pages_protect_drafts_and_refresh_the_record_for_header_actions() -
         .assert_ok()
         .assert_json_path("conflict.fields.0.saved", &case["concurrent"])
         .assert_json_missing_path("notifications");
-    assert_eq!(
-        app.scope(async || Project::find_or_fail(11).await)
-            .await?
-            .name,
-        case["concurrent"]
-    );
+    assert_eq!(saved_name(11).await?, case["concurrent"]);
 
     save["editBaseline"] = app
         .get(path)
@@ -1664,12 +1822,7 @@ async fn edit_pages_protect_drafts_and_refresh_the_record_for_header_actions() -
         .assert_inertia()
         .equals("page.title", &case["updatedTitle"])
         .equals("page.headerActions.0.props.label", &case["draft"]);
-    assert_eq!(
-        app.scope(async || Project::find_or_fail(12).await)
-            .await?
-            .name,
-        "Launch"
-    );
+    assert_eq!(saved_name(12).await?, "Launch");
     Ok(())
 }
 
@@ -3064,6 +3217,79 @@ async fn resource_page_tabs_count_only_requested_scopes_before_table_filters() -
             .await
             .assert_not_found();
     }
+    Ok(())
+}
+
+#[laravel::test]
+async fn view_pages_recheck_the_tenant_for_headers_and_link_to_the_scoped_route()
+-> laravel::Result<()> {
+    let resource = |slug, scoped| {
+        let page = ViewRecord::route("/{record}").header_actions([Action::new("identify").action(
+            Method::new(|context, _: Value| async move {
+                Ok(context.subject::<Project>()?.or_abort(404)?.id)
+            }),
+        )]);
+        Resource::<_, User>::new(Project::query)
+            .slug(slug)
+            .scope_to_tenant(scoped)
+            .table(|table| table.columns([TextColumn::new(Project::name)]))
+            .form([TextInput::new(Project::id)])
+            .pages([("index", ListRecords::route("/")), ("view", page)])
+    };
+    let app = app([panel()
+        .resources([resource("projects", true), resource("catalogue", false)])
+        .pages([])]);
+    app.scope(seed_projects).await?;
+    let identify = |url: &str| {
+        app.post(url).acting_as(&member()).json(common::call(
+            "headerActions.identify",
+            "action",
+            json!({"record":13}),
+            json!({}),
+        ))
+    };
+    let north = methods_url(&app, "/app/north/projects/11").await;
+    for (path, id) in [
+        ("north/projects", 11),
+        ("south/projects", 12),
+        ("south/catalogue", 11),
+    ] {
+        let index = methods_url(&app, &format!("/app/{path}")).await;
+        let open = common::call(
+            path.split_once('/').unwrap().1,
+            "openRecord",
+            json!({"key":id.to_string()}),
+            json!({}),
+        );
+        let response = app
+            .post(index)
+            .acting_as(&member())
+            .json(open)
+            .await
+            .assert_ok()
+            .json();
+        let url = url::Url::parse(response["result"].as_str().unwrap())?;
+        assert_eq!(url.path(), format!("/app/{path}/{id}"));
+        let methods = methods_url(&app, url.path()).await;
+        identify(&methods)
+            .await
+            .assert_ok()
+            .assert_json_path("result", id);
+    }
+    app.get("/app/south/projects/11")
+        .acting_as(&member())
+        .await
+        .assert_not_found();
+    app.scope(async || {
+        let mut project = Project::find_or_fail(11).await?;
+        update!(project {
+            organization_id: 2_u64
+        })
+        .await?;
+        Ok::<_, laravel::Error>(())
+    })
+    .await?;
+    identify(&north).await.assert_not_found();
     Ok(())
 }
 

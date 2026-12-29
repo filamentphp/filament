@@ -24,6 +24,7 @@ use Filament\Resources\InvalidSelection;
 use Filament\Resources\ListFilters;
 use Filament\Resources\ListSelection;
 use Filament\Resources\Pages\ListTab;
+use Filament\Resources\Pages\ViewRecord;
 use Filament\Resources\Record;
 use Filament\Resources\RecordList;
 use Filament\Resources\RecordSelection;
@@ -125,6 +126,8 @@ class Table extends Component
     protected string | Closure | null $emptyStateHeading = null;
 
     protected string | Closure | null $recordUrl = null;
+
+    private bool $hasCustomRecordUrl = false;
 
     public static function make(): static
     {
@@ -559,8 +562,26 @@ class Table extends Component
     public function recordUrl(string | Closure | null $url): static
     {
         $this->recordUrl = $url;
+        $this->hasCustomRecordUrl = true;
 
         return $this;
+    }
+
+    private function opensViewPage(Context $context): bool
+    {
+        if ($this->hasCustomRecordUrl || $this->recordAction !== null || $this->resourceSlug === null || ! Context::currentUser()) {
+            return false;
+        }
+
+        $panel = Panel::fromRequest($context->request);
+        $resource = $panel->getResource($this->resourceSlug);
+
+        return ($resource->getPages()['view'] ?? null) instanceof ViewRecord;
+    }
+
+    private function hasViewRoute(SubjectScope $subject): bool
+    {
+        return $subject->instance instanceof Model && $subject->resource?->canAccessRecordPage('view', $subject->instance);
     }
 
     /**
@@ -624,8 +645,13 @@ class Table extends Component
                 return $result;
             }),
             'openRecord' => Method::make(function (Context $context, array $arguments): string {
-                [$records, , $selection] = $this->selectedRecords($context, $arguments, true);
+                $view = $this->opensViewPage($context);
+                [$records, , $selection, $subjects, $resource] = $this->selectedRecords($context, $arguments, true, withSubjects: $view);
                 $key = $arguments['key'] ?? null;
+
+                if ($view && is_string($key) && isset($subjects[$key]) && $resource !== null && $this->hasViewRoute($subjects[$key])) {
+                    return $resource->getUrl('view', ['record' => $subjects[$key]->instance]);
+                }
 
                 if (! is_string($key) || ! isset($records[$key]) || $this->recordUrl === null) {
                     abort(404);
@@ -892,6 +918,7 @@ class Table extends Component
                 'columns' => array_map(static fn (Column $column): string => $column->getName(), $columns),
                 'record' => [
                     ...$this->renderRecord($context, $records[$key], $selection, $columns, $subjects[$key], $actions === [] ? null : Schema::from($actions), isset($readOnly[$key])),
+                    ...($this->opensViewPage($context) && $this->hasViewRoute($subjects[$key]) ? ['hasRecordUrl' => true] : []),
                     ...($checkboxes[$key] ?? []),
                 ],
             ];
@@ -910,7 +937,8 @@ class Table extends Component
         $reordering = $requested ? $this->resolveReordering($context) : null;
         $actions = $controlsOnly || $reordering ? [] : $this->getRecordActions();
         $schema = $actions === [] ? null : Schema::from($actions);
-        [$records, $pagination, $selection, $subjects, $resource, $query, $activeTab, $readOnly, $manager] = $this->selectedRecords($context, $arguments, withSubjects: $schema !== null, rendering: true, controlsOnly: $controlsOnly, reordering: $reordering);
+        $view = ! $controlsOnly && ! $reordering && $this->opensViewPage($context);
+        [$records, $pagination, $selection, $subjects, $resource, $query, $activeTab, $readOnly, $manager] = $this->selectedRecords($context, $arguments, withSubjects: $schema !== null || $view, rendering: true, controlsOnly: $controlsOnly, reordering: $reordering);
         $available = $controlsOnly || $requested ? $reordering : $this->resolveReordering($context, source: $resource ?? $query);
         assert($manager instanceof ColumnManager);
         $columns = array_values($manager->visible);
@@ -945,6 +973,7 @@ class Table extends Component
         foreach (array_values($records) as $index => $record) {
             $rows[] = [
                 ...$this->renderRecord($context, $record, $selection, $columns, $subjects[$record->key] ?? null, $schema, isset($readOnly[$record->key]), $this->rowLoop($index, count($records))),
+                ...($view && isset($subjects[$record->key]) && $this->hasViewRoute($subjects[$record->key]) ? ['hasRecordUrl' => true] : []),
                 ...($checkboxes[$record->key] ?? []),
             ];
         }

@@ -7,7 +7,8 @@ title: Global search
 Use `globally_searchable(true)` on each [registered resource](overview#registering-a-resource-on-a-panel) you want signed-in users to search from the topbar. By default, Filament searches [attributes](attributes) marked `searchable(true)` and uses `record_title_attribute()` for each result's title, falling back to the record key:
 
 ```rust
-use filament::Page;
+use filament::infolists::TextEntry;
+use filament::resources::pages::ViewRecord;
 use filament::resources::{Attribute, Resource};
 
 use crate::models::{Project, User};
@@ -20,10 +21,11 @@ Resource::<_, User>::new(Project::query)
             .searchable(true),
         Attribute::new(Project::status),
     ])
-    .pages([("view", Page::route("/{record}"))])
+    .infolist([TextEntry::new(Project::name)])
+    .pages([("view", ViewRecord::route("/{record}"))])
 ```
 
-Filament checks the resource's scope, tenant and read permissions. It opens the record's `view` page, then tries `edit` if the user can edit the record, and omits results without an accessible destination.
+Filament checks the resource's scope, tenant and read permissions. It opens the record's [view page](viewing-records), then tries the [edit page](editing-records) if the user can edit the record, and omits results without an accessible destination.
 
 ## Choosing which attributes to search
 

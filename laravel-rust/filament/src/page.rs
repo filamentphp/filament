@@ -24,7 +24,7 @@ use crate::resources::pages::Kind;
 #[cfg(feature = "database")]
 use crate::schemas::presence;
 use crate::schemas::{
-    Component, Dispatch, Flex, Inner, InvalidArguments, MethodMode, Node, SchemaLayout,
+    Component, Dispatch, Flex, Inner, InvalidArguments, Layout, MethodMode, Node, SchemaLayout,
 };
 use crate::tree::{self, Mode, Tree};
 use crate::{Color, Context, HtmlString, Schema};
@@ -687,15 +687,40 @@ impl Page {
     }
 
     pub(crate) async fn tree(&self, context: &Context) -> laravel::Result<Tree> {
+        Ok(self.tree_with_layout(context).await?.0)
+    }
+
+    async fn tree_with_layout(&self, context: &Context) -> laravel::Result<(Tree, &Layout)> {
         let tree = tree::root(&self.schema, context).await?;
+        let layout = &self.schema.layout;
+        #[cfg(feature = "database")]
+        let (tree, layout) = if let Some(Kind::View(view)) = &self.route_kind
+            && let Some(form) = &view.dynamic_form
+        {
+            if tree.entries.iter().any(|entry| entry.form().is_some()) {
+                return Err(laravel::Error::msg("a view schema cannot contain a form"));
+            }
+            if tree.fields().next().is_some() {
+                let mut wrapper = form.clone();
+                let areas = self.schema.components.len() - self.area_keys.len();
+                Arc::make_mut(&mut wrapper.components)
+                    .extend_from_slice(&self.schema.components[areas..]);
+                (tree::root(&wrapper, context).await?, &form.layout)
+            } else {
+                (tree, layout)
+            }
+        } else {
+            (tree, layout)
+        };
         tree.validate_form_targets(Some(context), None)?;
-        Ok(tree)
+        Ok((tree, layout))
     }
 
     async fn resolve_breadcrumbs(
         &self,
         context: &Context,
         title: &str,
+        record_title: Option<String>,
     ) -> laravel::Result<Vec<Breadcrumb>> {
         if self.is_simple || self.area_keys.contains(&"header") {
             return Ok(Vec::new());
@@ -735,17 +760,42 @@ impl Page {
                         "filament-panels::resources/pages/edit-record.breadcrumb",
                     );
                 }
+                Some(Kind::View(_)) => {
+                    return crate::localization::get(
+                        "filament-panels::resources/pages/view-record.breadcrumb",
+                    );
+                }
                 _ => {}
             }
             title.to_owned()
         });
-        Ok(vec![parent, Breadcrumb::new(label)])
+        let mut items = vec![parent];
+        items.extend(record_title.map(Breadcrumb::new));
+        items.push(Breadcrumb::new(label));
+        Ok(items)
     }
 
     pub(crate) async fn props(&self, url: String, context: &Context) -> laravel::Result<PageProps> {
-        let tree = self.tree(context).await?;
-        let title = self.title_prop().resolve(context).await?;
-        let breadcrumbs = self.resolve_breadcrumbs(context, &title).await?;
+        let (tree, layout) = self.tree_with_layout(context).await?;
+        #[cfg(feature = "database")]
+        let record_title = if let Some(Kind::View(view)) = &self.route_kind
+            && let Some(title) = &view.title
+        {
+            Some(title.resolve(context).await?)
+        } else {
+            None
+        };
+        #[cfg(not(feature = "database"))]
+        let record_title: Option<String> = None;
+        let title = match (&self.title, &record_title) {
+            (Some(PageTitle::Translated(key, _)), Some(record)) => {
+                crate::localization::replace(key, &[("label", record.clone())])
+            }
+            _ => self.title_prop().resolve(context).await?,
+        };
+        let breadcrumbs = self
+            .resolve_breadcrumbs(context, &title, record_title)
+            .await?;
         let mut schema = tree
             .render_all(&tree.roots, context, context.state())
             .await?;
@@ -773,7 +823,7 @@ impl Page {
             breadcrumbs,
             areas,
             layouts,
-            schema_layout: self.schema.layout.resolve(context).await?,
+            schema_layout: layout.resolve(context).await?,
             error_notifications: None,
         })
     }

@@ -474,7 +474,7 @@ impl<M: Model + Serialize + RouteParam, A: Authenticatable> Resource<M, A> {
         if page.bind_record.is_none() {
             return Some(record.key.to_string());
         }
-        // A default edit link must not disclose a key hidden by the resource projection.
+        // A default record link must not disclose a key hidden by the resource projection.
         if self.global_search.url.is_none()
             && M::META.route_key != M::META.key.name()
             && !M::META.columns.iter().any(|column| {
@@ -509,11 +509,7 @@ impl<M: Model + Serialize + RouteParam, A: Authenticatable> Resource<M, A> {
             else {
                 return Ok(false);
             };
-            Ok(page.bind_record.is_none()
-                || bound.subject::<M>()?.is_some_and(|target| {
-                    target.__connection().name() == model.__connection().name()
-                        && M::META.key.get(&target) == &record.key
-                }))
+            Ok(page.bind_record.is_none() || bound.matches_page_record(model)?)
         };
         if let Some(resolve) = &self.global_search.url {
             let Some(url) = (resolve.0)(access, record).filter(|url| !url.trim().is_empty()) else {

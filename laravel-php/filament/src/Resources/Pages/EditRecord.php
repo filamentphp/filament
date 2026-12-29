@@ -19,16 +19,7 @@ use LogicException;
 
 class EditRecord extends Page
 {
-    private ?Model $record = null;
-
-    /** @internal */
-    final public function forRecord(int | string $key): static
-    {
-        $page = clone $this;
-        $page->record = $this->getResource()->resolveRecordRouteBinding($key);
-
-        return $page;
-    }
+    use Concerns\InteractsWithRecord;
 
     /** @internal */
     final public function getRecordAuthorizationResponse(): Response
@@ -38,11 +29,6 @@ class EditRecord extends Page
         }
 
         return $this->getEditAction()->getPageAuthorizationResponse($this->recordContext(app(Context::class)));
-    }
-
-    public function getRecord(): Model
-    {
-        return $this->record ?? abort(404);
     }
 
     /** @internal */
@@ -96,7 +82,7 @@ class EditRecord extends Page
     public function getTitle(): string
     {
         return filled($this->title) ? $this->title : Localization::get('filament-panels::resources/pages/edit-record.title', [
-            'label' => $this->record ? $this->getResource()->getRecordTitle($this->record) : $this->getResource()->getTitleCaseModelLabel(),
+            'label' => $this->getRecordTitle(),
         ]);
     }
 

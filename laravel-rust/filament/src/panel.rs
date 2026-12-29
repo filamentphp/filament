@@ -71,6 +71,8 @@ use crate::props::Prop;
 use crate::realtime::Realtime;
 use crate::realtime::Subscription;
 #[cfg(feature = "database")]
+use crate::resources::pages::Kind;
+#[cfg(feature = "database")]
 use crate::resources::{RegisteredResource, Registration, Resource, open_api, valid_segment};
 use crate::schemas::{Dispatch, Node};
 use crate::tree::{self, Mode};
@@ -1230,7 +1232,11 @@ impl Context {
                 || panel
                     .resources
                     .iter()
-                    .any(|resource| resource.global_search.is_some()))
+                    .any(|resource| resource.global_search.is_some())
+                || panel
+                    .pages
+                    .iter()
+                    .any(|page| matches!(page.route_kind, Some(Kind::View(_)))))
                 && panel
                     .pages
                     .iter()

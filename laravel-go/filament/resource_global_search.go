@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/filamentphp/filament-laravel-go/internal/keys"
-	"go.laravel.com/auth"
 	"go.laravel.com/date"
 	"go.laravel.com/model"
 	"go.laravel.com/numeric"
@@ -386,12 +385,18 @@ func (r *Resource[T]) globalSearchURL(ctx context.Context, model *T, record *Rec
 			if page.resource != r {
 				return "", nil
 			}
+			if attribute := r.routeKeyAttribute(model); attribute != "" && record.Attributes[attribute] == nil {
+				return "", nil
+			}
 			actual, err := resourceRouteKey(model, "")
+			if errors.Is(err, errInvalidResourceRouteKey) {
+				return "", nil
+			}
 			if err != nil || key != actual {
 				return "", err
 			}
 		}
-		if allowed, err := r.canOpenGlobalSearchPage(ctx, panel, model, panel.pageRouteName(page), key, parsed.RawQuery); err != nil || !allowed {
+		if allowed, err := r.canOpenRecordPage(ctx, panel, model, panel.pageRouteName(page), key, parsed.RawQuery); err != nil || !allowed {
 			return "", err
 		}
 
@@ -399,22 +404,25 @@ func (r *Resource[T]) globalSearchURL(ctx context.Context, model *T, record *Rec
 	}
 
 	key := record.Key
-	if route, ok := any(model).(interface{ RouteKeyName() string }); ok && route.RouteKeyName() != r.key.Column {
-		key = record.Attributes[route.RouteKeyName()]
+	if attribute := r.routeKeyAttribute(model); attribute != "" {
+		key = record.Attributes[attribute]
 		if key == nil {
 			return "", nil
 		}
+	}
+	routeKey, err := resourceRouteKey(key, "")
+	if errors.Is(err, errInvalidResourceRouteKey) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
 	}
 	for _, name := range []string{"view", "edit"} {
 		page := r.pages[name]
 		if page == nil || !strings.Contains(page.slug, "{record}") {
 			continue
 		}
-		routeKey, err := resourceRouteKey(key, "")
-		if err != nil {
-			return "", err
-		}
-		allowed, err := r.canOpenGlobalSearchPage(ctx, panel, model, resourceRouteName(panel.id, r.slug, name), routeKey, "")
+		allowed, err := r.canOpenRecordPage(ctx, panel, model, resourceRouteName(panel.id, r.slug, name), routeKey, "")
 		if err != nil {
 			return "", err
 		}
@@ -453,29 +461,4 @@ func (p *Panel) globalSearchPage(ctx context.Context, destination string) (*Page
 	}
 
 	return matched, key, nil
-}
-
-func (r *Resource[T]) canOpenGlobalSearchPage(ctx context.Context, panel *Panel, model *T, routeName, key, rawQuery string) (bool, error) {
-	ctx, page, err := bindPage(ctx, panel, routeName, key, rawQuery, false)
-	if errors.Is(err, auth.ErrUnauthenticated) {
-		return false, nil
-	}
-	if err != nil || page == nil {
-		return false, err
-	}
-	if page.resource == r && key != "" {
-		if page.editRecord {
-			bound, err := page.recordContext(ctx).Subject[T]()
-
-			return err == nil && bound != nil && persistenceKey(bound) == persistenceKey(model), err
-		}
-		if allowed, err := r.CanView(ctx, model); err != nil || !allowed {
-			return false, err
-		}
-		if page.name == "edit" {
-			return r.CanEdit(ctx, model)
-		}
-	}
-
-	return true, nil
 }

@@ -38,10 +38,12 @@ use crate::actions::Action;
 use crate::forms::{BoxFuture, CallbackFuture, Form};
 #[cfg(feature = "database")]
 use crate::inspection;
+#[cfg(feature = "database")]
+use crate::panel::origin;
 use crate::props::{Prop, Props, default_label};
 use crate::resources::filters::{BaseFilter, FilterDefaults, Filters, SelectFilter};
 #[cfg(feature = "database")]
-use crate::resources::pages::{ListTab, ListTabs};
+use crate::resources::pages::{Kind, ListTab, ListTabs};
 use crate::resources::search::{ListSearch, column_searches};
 #[cfg(feature = "database")]
 use crate::resources::{
@@ -1270,6 +1272,10 @@ impl<A> Table<A> {
         arguments.opening_url = true;
         let caller = self.caller(context).await?;
         let mut selection = self.select(context, &caller, &mut arguments).await?;
+        #[cfg(feature = "database")]
+        if let Some(url) = selection.view_url {
+            return Ok(Value::String(url));
+        }
         let index = arguments.selected(&selection.records.rows)?.or_abort(404)?;
         Display::new(self, false)
             .open(context, selection.records.rows.swap_remove(index))
@@ -1584,15 +1590,7 @@ impl<A> Table<A> {
         }
         self.describe_groups(access, &list, &mut records.rows)
             .await?;
-        Ok(Selection {
-            records,
-            list,
-            manager,
-            inputs: BTreeMap::new(),
-            models: None,
-            #[cfg(feature = "database")]
-            controls: None,
-        })
+        Ok(Selection::new(records, list, manager))
     }
 
     #[cfg(feature = "database")]
@@ -1713,10 +1711,8 @@ impl<A> Table<A> {
             self.reorder_models(context, access, arguments, registered, &query, &models)
                 .await?;
         }
-        let controls = if !arguments.controls_only
-            && arguments.key.is_none()
-            && arguments.movement.is_none()
-            && context.table_has_bulk_actions
+        let showing_rows = !arguments.controls_only && arguments.movement.is_none();
+        let controls = if showing_rows && arguments.key.is_none() && context.table_has_bulk_actions
         {
             Some(
                 self.selection_controls(context, access, arguments, tab, &page, &query)
@@ -1725,15 +1721,24 @@ impl<A> Table<A> {
         } else {
             None
         };
-        let editing = arguments.edit.is_some() || manager.has_visible_editable_columns;
-        let subjects = if arguments.controls_only
-            || arguments.movement.is_some()
-            || ((self.record_actions.is_empty() || arguments.active_reordering().is_some())
-                && !editing)
-            || arguments.opening_url
+        let interactive = showing_rows && arguments.active_reordering().is_none();
+        let view = if interactive
+            && self.url.is_none()
+            && self.record_actions.target.is_none()
+            && (arguments.rendering || arguments.opening_url)
+            && let Some(resource) = registered
+            && let Some(page) = context.panel.resource_page(&resource.slug, "view")
+            && matches!(page.route_kind, Some(Kind::View(_)))
         {
-            None
+            Some((resource, page))
         } else {
+            None
+        };
+        let editing = showing_rows
+            && !arguments.opening_url
+            && (arguments.edit.is_some() || manager.has_visible_editable_columns);
+        let actions = interactive && !arguments.opening_url && !self.record_actions.is_empty();
+        let subjects = if editing || actions || view.is_some() {
             Some(
                 Row::models(
                     context,
@@ -1748,6 +1753,8 @@ impl<A> Table<A> {
                 )
                 .await?,
             )
+        } else {
+            None
         };
         let rows = page
             .records
@@ -1764,14 +1771,18 @@ impl<A> Table<A> {
             pagination: Some(page.pagination),
             returned_page: None,
         };
-        Ok(Selection {
-            records,
-            list: query.list,
-            manager,
+        let mut selection = Selection {
             inputs,
             models: subjects,
             controls,
-        })
+            ..Selection::new(records, query.list, manager)
+        };
+        if let Some((resource, page)) = view {
+            selection
+                .resolve_view_links(context, resource, access, page, arguments)
+                .await?;
+        }
+        Ok(selection)
     }
 }
 
@@ -2237,11 +2248,90 @@ struct Selection<A> {
     inputs: BTreeMap<&'static str, Vec<AttributeName>>,
     // Only custom providers use the projected record itself as the subject.
     models: Option<Vec<Option<Row>>>,
+    view_links: BTreeSet<usize>,
+    #[cfg(feature = "database")]
+    view_url: Option<String>,
     #[cfg(feature = "database")]
     controls: Option<Controls>,
 }
 
 impl<A> Selection<A> {
+    fn new(records: Records, list: ResolvedList<A>, manager: ColumnManager) -> Self {
+        Self {
+            records,
+            list,
+            manager,
+            inputs: BTreeMap::new(),
+            models: None,
+            view_links: BTreeSet::new(),
+            #[cfg(feature = "database")]
+            view_url: None,
+            #[cfg(feature = "database")]
+            controls: None,
+        }
+    }
+
+    #[cfg(feature = "database")]
+    async fn resolve_view_links<M: Model + Serialize>(
+        &mut self,
+        context: &Context,
+        resource: &Resource<M, A>,
+        access: &A,
+        page: &crate::Page,
+        arguments: &Arguments,
+    ) -> laravel::Result<()>
+    where
+        A: 'static,
+    {
+        let rows = &self.records.rows;
+        let models = self.models.as_ref().expect("view models");
+        let selected = if arguments.opening_url {
+            Some(arguments.selected(rows)?.or_abort(404)?)
+        } else {
+            None
+        };
+        for (index, row) in models.iter().enumerate() {
+            let Some(row) = row else { continue };
+            let key = if M::META.route_key == M::META.key.name() {
+                // The list query and `Row::models` already scoped and authorized this key.
+                let key = &rows[index].key;
+                let Some(destination) = origin::destination(context, page, Some(key), None).await?
+                else {
+                    continue;
+                };
+                if !page.can_access(&destination).await? {
+                    continue;
+                }
+                key.clone()
+            } else {
+                let subject = row.subject.context(context, "table/view").await?;
+                let record = subject.subject::<M>()?.or_abort(404)?;
+                let Some(key) = resource
+                    .authorized_record_page_key(context, page, access, &record)
+                    .await?
+                else {
+                    continue;
+                };
+                key
+            };
+            self.view_links.insert(index);
+            if selected == Some(index) {
+                self.view_url = Some(
+                    resource
+                        .url()
+                        .context(context)
+                        .page("view")
+                        .record(key)
+                        .build()?,
+                );
+            }
+        }
+        if arguments.opening_url && self.view_url.is_none() {
+            return Err(laravel::abort(404));
+        }
+        Ok(())
+    }
+
     fn layout_context(
         &self,
         context: &Context,
@@ -2412,6 +2502,9 @@ impl<'a, A> Display<'a, A> {
             });
         }
         let mut result = json!({"key": record.key, "cells": cells});
+        if selection.view_links.contains(&index) {
+            result["hasRecordUrl"] = true.into();
+        }
         if !self.reordering
             && let Some(group) = &record.group
         {

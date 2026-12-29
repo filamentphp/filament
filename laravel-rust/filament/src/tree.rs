@@ -3107,7 +3107,8 @@ fn check_component(
 ) -> laravel::Result<()> {
     let display_only = children.defaults.display_only;
     #[cfg(feature = "database")]
-    if let Inner::Form(_) = &*component.0
+    if let Inner::Form(form) = &*component.0
+        && form.view.is_none()
         && let Mode::Live { context, .. } = mode
         && context.view_display().is_some()
     {

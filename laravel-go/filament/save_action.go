@@ -284,6 +284,7 @@ func (a *Action) saveForm(key string, owner *Context, schema *Prop[*Schema]) *Fo
 	}
 	form := NewForm(key).Schema(schema.value).WithoutSuccessNotification()
 	form.saveAction = a
+	form.beforeFill, form.afterFill = a.save.beforeFill, a.save.afterFill
 	form.persistence = a.save.persistence(&form.formSettings, nil)
 	if a.create == nil {
 		return form.Subject(a.editSubject(owner)).ProtectAgainstConflicts(true)

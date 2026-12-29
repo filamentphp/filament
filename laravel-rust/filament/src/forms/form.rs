@@ -40,7 +40,7 @@ use crate::persistence::{EditConflict, PersistentForm};
 use crate::props::{Prop, attributes, non_empty};
 use crate::realtime::{Realtime, Subscription};
 #[cfg(feature = "database")]
-use crate::resources::pages::EditDestination;
+use crate::resources::pages::{EditDestination, ViewFill};
 use crate::schemas::{
     Component, CustomComponent, DefaultAction, Dispatch, FooterAction, GridPlacement, GridSetting,
     Inner, Layout, Method, MethodMode, MethodResponse, Modal, Node, ResultSerializationError,
@@ -124,6 +124,8 @@ pub struct Form {
     pub(crate) action_persistence: Option<Arc<crate::persistence::model::ActionForm>>,
     #[cfg(feature = "database")]
     pub(crate) action: Option<Arc<ActionForm>>,
+    #[cfg(feature = "database")]
+    pub(crate) view: Option<Arc<ViewFill>>,
     pub(crate) protects_against_conflicts: bool,
     conflict_protection_set: bool,
     opened_from: Option<Arc<Opening>>,
@@ -170,6 +172,8 @@ impl Form {
             action_persistence: None,
             #[cfg(feature = "database")]
             action: None,
+            #[cfg(feature = "database")]
+            view: None,
             protects_against_conflicts: false,
             conflict_protection_set: false,
             opened_from: None,
@@ -519,6 +523,24 @@ impl Form {
     }
 
     pub(crate) async fn bound(&self, context: &Context, key: &str) -> laravel::Result<Context> {
+        self.bind(context, key, false).await
+    }
+
+    async fn bind(
+        &self,
+        context: &Context,
+        key: &str,
+        #[cfg_attr(
+            not(feature = "database"),
+            expect(
+                unused_variables,
+                reason = "only resource views have open-only fill hooks"
+            )
+        )]
+        opening: bool,
+    ) -> laravel::Result<Context> {
+        #[cfg(feature = "database")]
+        let page_record = context.subject.clone();
         let mut context = context
             .with_subject(None)
             .with_entry_scope(&EntryScope::default());
@@ -529,6 +551,17 @@ impl Form {
         #[cfg(feature = "database")]
         {
             context.form_columns = None;
+            if let Some(view) = &self.view {
+                context.subject = page_record;
+                if opening && let Some(hook) = &view.before {
+                    hook(context.clone()).await?;
+                }
+                // Polling and lazy reads reconstruct disabled fields from this subject too.
+                if let Some(subject) = &view.subject {
+                    return subject.context(&context, key).await;
+                }
+                return Ok(context);
+            }
         }
 
         if let Some(persistence) = &self.persistence {
@@ -879,6 +912,7 @@ impl Form {
             .action
             .as_ref()
             .and_then(|action| action.after_fill.as_ref())
+            .or_else(|| self.view.as_ref()?.after.as_ref().filter(|_| opening))
         {
             hook(context.sharing(&state)).await?;
         }
@@ -914,30 +948,26 @@ impl Form {
 
     /// The form as the frontend receives it, with its initial values.
     pub(crate) async fn render(&self, context: &Context, key: &str) -> laravel::Result<Node> {
-        let mut bound = boxed(|| self.bound(context, key)).await?;
+        let mut bound = boxed(|| self.bind(context, key, true)).await?;
         let (state, tree, mut displayed, proof) =
             boxed(|| self.refill(&bound, key, true, None)).await?;
         let baseline =
             boxed(|| self.show_opened_draft(&bound, key, proof.is_some(), &mut displayed)).await?;
 
         if let Some(paths) = context.fill_paths.get(key) {
-            for path in paths {
-                let mut allowed = false;
+            'paths: for path in paths {
                 for (index, field) in tree.fields_at(path) {
                     if field.item_schema().is_none()
                         && !tree.identities(index, &state).contains_key(path)
                         && tree.hidden_disabled(index, &bound, &state).await? == (false, false)
                     {
                         tree.reveal_lazy_ancestors(index, &mut bound);
-                        allowed = true;
-                        break;
+                        continue 'paths;
                     }
                 }
-                if !allowed {
-                    return Err(laravel::Error::msg(format!(
-                        "surface fill target `{key}.{path}` must be an editable leaf field"
-                    )));
-                }
+                return Err(laravel::Error::msg(format!(
+                    "surface fill target `{key}.{path}` must be an editable leaf field"
+                )));
             }
         }
 

@@ -278,7 +278,7 @@ From a custom React component, use [`openAction('footer.orders')`](../../../ui/d
 
 ## Customizing breadcrumbs
 
-Resource pages show the resource's plural label followed by **List**, **Create** or the custom page title. Filament links the resource label to its index if the user can access it. Use `breadcrumb()` on the resource or page to change its label.
+Resource pages show the resource's plural label followed by **List**, **Create**, **Edit** or the custom page title. [View pages](../resources/viewing-records) show the record title, if configured, followed by **View**. Filament links the resource label to its index if the user can access it. Use `breadcrumb()` on the resource or page to change its label.
 
 Standalone pages have no breadcrumbs by default. Set `breadcrumb()` for a single label or `breadcrumbs()` for a full trail. Use `url()` to link a breadcrumb:
 

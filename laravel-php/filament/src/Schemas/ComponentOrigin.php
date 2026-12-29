@@ -9,6 +9,7 @@ use Filament\Http\PageContinuation;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Resources\Pages\EditRecord;
+use Filament\Resources\Pages\ViewRecord;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Section;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -151,7 +152,9 @@ class ComponentOrigin
             }
 
             // Check the viewer's access without passing gateway grants on to other participants.
-            if ($destination || $panel->getRegisteredPage($data['page']) instanceof EditRecord) {
+            $page = $panel->getRegisteredPage($data['page']);
+
+            if ($destination || $page instanceof EditRecord || $page instanceof ViewRecord) {
                 $visit = clone $origin;
 
                 foreach ($request->headers->all() as $name => $values) {
@@ -169,9 +172,14 @@ class ComponentOrigin
             }
 
             // Only a native denial makes a page inaccessible. Policy failures must propagate.
-            $page = $panel->getPage($data['page']);
+            if ($destination && $page instanceof ViewRecord) {
+                // Row and search destinations check their scoped record without a query per row.
+                $panel->getPageAuthorizationResponse($page)->authorize();
+            } else {
+                $page = $panel->getPage($data['page']);
+            }
 
-            if (isset($visit)) {
+            if (isset($visit) && ! $destination) {
                 app()->instance('request', $origin);
                 $origin->setUserResolver($request->getUserResolver());
             }

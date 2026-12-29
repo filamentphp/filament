@@ -1426,6 +1426,31 @@ export const Empty: Story = {
     ),
 }
 
+function viewRows(selection: Selection) {
+    const result = page(selection)
+    return {
+        ...result,
+        records: result.records.map(({ key, cells }) => ({
+            key,
+            cells,
+            ...((key === '1000' || key === '1001') && { hasRecordUrl: true as const }),
+        })),
+    }
+}
+
+/** Only Website redesign and Billing migration have accessible View pages. */
+export const ViewRecord: Story = {
+    parameters: {
+        server: (({ method, arguments: selection }) =>
+            method === 'openRecord'
+                ? { result: `#project-${String(selection.key)}` }
+                : { result: viewRows(selection as unknown as Selection) }) satisfies Server,
+    },
+    render: () => (
+        <SchemaStory wide schema={[table(viewRows({ ...firstPage, perPage: 5 }))]} />
+    ),
+}
+
 /** A record URL makes each row's first cell open the record. */
 export const ClickableRows: Story = {
     render: () => (

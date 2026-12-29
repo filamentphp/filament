@@ -1,9 +1,12 @@
-use filament::actions::{Action, EditAction, ViewAction};
+use std::time::Duration;
+
+use filament::actions::{Action, ActionGroup, EditAction, ViewAction};
 use filament::forms::{Form, Repeater, Select, TextInput};
 use filament::infolists::{KeyValueEntry, TextEntry};
 use filament::persistence::{ModelPersistence, Operation};
+use filament::resources::pages::{ListRecords, ViewRecord};
 use filament::resources::{Attribute, AttributeGroup, Resource};
-use filament::schemas::{Method, Modal, Section};
+use filament::schemas::{Method, Modal, Section, Text};
 use filament::tables::TextColumn;
 use filament::{Attributes, Context, Page, Panel, Schema, Subject};
 use laravel::Enum;
@@ -51,6 +54,12 @@ struct Details {
 #[model(table = "view_owners")]
 struct Owner {
     id: u64,
+    name: String,
+}
+
+#[model(table = "view_documents")]
+struct Document {
+    id: String,
     name: String,
 }
 
@@ -169,6 +178,614 @@ async fn locale(request: Request, next: Next) -> laravel::Result<Response> {
         laravel::lang::set_locale(locale);
     }
     Ok(next.run(request).await)
+}
+
+fn view_page_app() -> Application {
+    let approve = Action::new("approve")
+        .action(Method::write(|context, _: Value| async move {
+            let mut record = (*context.subject::<Project>()?.unwrap()).clone();
+            record.update().notes("Approved").await?;
+            Ok(())
+        }))
+        .success_redirect_url(|context: Context| async move { Ok(context.request().url()) });
+    let page = ViewRecord::route("/{record}")
+        .authorize_access(|context: Context| async move {
+            Ok(Access::from(
+                context.request().user::<User>().await?.unwrap().id != 4,
+            ))
+        })
+        .before_fill(|_| async { panic!("filled an infolist") })
+        .mutate_form_data_before_fill(|_, _| async { panic!("mutated an infolist") })
+        .after_fill(|_| async { panic!("filled an infolist") })
+        .header_actions([
+            Action::new("summary").action(Method::new(|context, _: Value| async move {
+                Ok(context.subject::<Project>()?.unwrap().notes.clone())
+            })),
+        ]);
+    let projects = projects()
+        .authorize_resource_using(|user: &User| user.id != 3)
+        .infolist((
+            TextEntry::new(Project::notes),
+            TextEntry::from_attribute(ProjectAttribute::Cost),
+            approve,
+        ))
+        .pages([("index", ListRecords::route("/")), ("view", page)]);
+    table_app(
+        Panel::new("studio")
+            .middleware(locale)
+            .resources([projects]),
+    )
+}
+
+#[laravel::test]
+async fn view_pages_only_open_authorized_rows() -> laravel::Result<()> {
+    let app = view_page_app();
+    app.scope(async || {
+        seed().await?;
+        db::table("view_projects")
+            .insert(values! {
+                id: 2_u64, name: "Restricted", organization_id: 7_i64,
+                owner_id: 42_u64, notes: "Other", cost: "Private",
+            })
+            .await?;
+        let user = editor();
+        let index = "/studio/projects";
+        let path = "/studio/projects/1";
+        let rows = app
+            .get(index)
+            .acting_as(&user)
+            .await
+            .assert_ok()
+            .assert_inertia();
+        let records = rows
+            .prop("page.schema.0.props.records")
+            .unwrap()
+            .as_array()
+            .unwrap();
+        let row = |key: &str| records.iter().find(|record| record["key"] == key).unwrap();
+        assert_eq!(row("1")["hasRecordUrl"], true);
+        assert!(row("2").get("hasRecordUrl").is_none());
+        let open = |id| common::call("projects", "openRecord", json!({"key":id}), json!({}));
+        let url = app
+            .post(index)
+            .acting_as(&user)
+            .json(open("1"))
+            .await
+            .assert_ok()
+            .json();
+        assert_eq!(
+            url::Url::parse(url["result"].as_str().unwrap())?.path(),
+            path
+        );
+        app.post(index)
+            .acting_as(&user)
+            .json(open("2"))
+            .await
+            .assert_not_found();
+        app.post(index)
+            .acting_as(&member(4, 7))
+            .json(open("1"))
+            .await
+            .assert_not_found();
+        Ok(())
+    })
+    .await
+}
+
+#[laravel::test]
+async fn view_pages_recheck_access_for_every_action() -> laravel::Result<()> {
+    let case: Value = serde_json::from_str(include_str!("../../../../conformance/view-page.json"))?;
+    let app = view_page_app();
+    app.scope(async || {
+        assert_eq!(seed().await?["project"], case["project"]);
+        let user = editor();
+        let path = "/studio/projects/1";
+        let page = app
+            .get(path)
+            .acting_as(&user)
+            .await
+            .assert_ok()
+            .assert_inertia();
+        page.equals("page.title", &case["title"])
+            .equals("page.breadcrumbs.1.label", &case["project"]["name"])
+            .equals("page.breadcrumbs.2.label", &case["breadcrumb"])
+            .equals("page.schema.0.props.state", &case["project"]["notes"]);
+        let redirect = page.prop("page.schema.2.props.successRedirectUrl").unwrap();
+        assert_eq!(url::Url::parse(redirect.as_str().unwrap())?.path(), path);
+        let props = page.prop("page").unwrap().to_string();
+        assert!(!props.contains(case["project"]["cost"].as_str().unwrap()));
+        assert!(!props.contains(r#""type":"form""#));
+        let action = |name| common::call(name, "action", json!({"record":2}), json!({}));
+        app.post(path)
+            .acting_as(&user)
+            .json(action("approve"))
+            .await
+            .assert_ok();
+        app.post(path)
+            .acting_as(&user)
+            .json(action("headerActions.summary"))
+            .await
+            .assert_ok()
+            .assert_json_path("result", &case["saved"]);
+        app.get(path)
+            .acting_as(&user)
+            .header("x-locale", "ar")
+            .await
+            .assert_ok()
+            .assert_inertia()
+            .equals("page.title", &case["arabicTitle"])
+            .equals("page.schema.0.props.state", &case["saved"]);
+        for denied in [member(3, 7), member(4, 7)] {
+            app.get(path).acting_as(&denied).await.assert_forbidden();
+            app.post(path)
+                .acting_as(&denied)
+                .json(action("approve"))
+                .await
+                .assert_forbidden();
+        }
+        app.post(path)
+            .acting_as(&member(2, 8))
+            .json(action("approve"))
+            .await
+            .assert_not_found();
+        Project::find_or_fail(1)
+            .await?
+            .update()
+            .name("Restricted")
+            .await?;
+        let denied = u16::try_from(case["denied"].as_u64().unwrap())?;
+        app.post(path)
+            .acting_as(&user)
+            .json(action("approve"))
+            .await
+            .assert_status(denied);
+        app.get(path).acting_as(&user).await.assert_not_found();
+        Ok(())
+    })
+    .await
+}
+
+#[laravel::test]
+async fn view_pages_respect_explicit_row_urls_actions_and_opt_out() -> laravel::Result<()> {
+    let projects = projects().pages([("view", ViewRecord::route("/{record}"))]);
+    let page = Page::new("details").content([
+        projects.get_table().key("linked").record_url("/elsewhere"),
+        projects.get_table().key("disabled").without_record_url(),
+        projects
+            .get_table()
+            .key("action")
+            .record_actions([Action::new("inspect").url("/inspect")])
+            .record_action("inspect"),
+    ]);
+    let app = table_app(Panel::new("studio").resources([projects]).pages([page]));
+    app.scope(seed).await?;
+    let user = editor();
+    let page = app
+        .get(PAGE)
+        .acting_as(&user)
+        .await
+        .assert_ok()
+        .assert_inertia();
+    page.equals("page.schema.0.props.hasRecordUrl", true)
+        .equals("page.schema.1.props.hasRecordUrl", false)
+        .equals(
+            "page.schema.2.props.records.0.recordAction",
+            "action.recordActions-31.inspect",
+        );
+    for table in 0..3 {
+        assert!(
+            page.prop(&format!("page.schema.{table}.props.records.0.hasRecordUrl"))
+                .is_none()
+        );
+    }
+    let open = |name| {
+        app.post(PAGE).acting_as(&user).json(common::call(
+            name,
+            "openRecord",
+            json!({"key":"1"}),
+            json!({}),
+        ))
+    };
+    open("linked")
+        .await
+        .assert_ok()
+        .assert_json_path("result", "/elsewhere");
+    open("disabled").await.assert_not_found();
+    open("action").await.assert_not_found();
+    Ok(())
+}
+
+#[laravel::test]
+async fn view_pages_check_the_destination_get_for_default_urls_only() -> laravel::Result<()> {
+    let view = ViewRecord::route("/{record}").authorize_access(|context: Context| async move {
+        let request = context.request();
+        let key = request.route("record").unwrap_or_default();
+        Ok(Access::from(
+            context.resource_page_name() == Some("view")
+                && request.method() == "GET"
+                && request.uri().path() == format!("/studio/documents/{key}")
+                && request.uri().query().is_none()
+                && key != "denied",
+        ))
+    });
+    let documents = Resource::<_, User>::new(Document::query)
+        .table(|table| table.columns([TextColumn::new(Document::name)]))
+        .pages([("view", view), ("history", Page::route("/history"))]);
+    let page = Page::new("details").content([
+        documents.get_table().key("default"),
+        documents.get_table().key("explicit").record_url("/details"),
+    ]);
+    let app = table_app(Panel::new("studio").resources([documents]).pages([page]));
+    app.scope(async || {
+        db::default_connection()?
+            .schema()
+            .create("view_documents", |table| {
+                table.string("id");
+                table.string("name");
+            })
+            .await?;
+        let unavailable = ["..", "2026/Atlas", "history", "denied"];
+        for key in unavailable.into_iter().chain(["Atlas"]) {
+            db::table("view_documents")
+                .insert(values! { id: key, name: key })
+                .await?;
+        }
+        let user = editor();
+        let path = "/studio/details?from=list";
+        let page = app
+            .get(path)
+            .acting_as(&user)
+            .await
+            .assert_ok()
+            .assert_inertia();
+        let rows = page
+            .prop("page.schema.0.props.records")
+            .unwrap()
+            .as_array()
+            .unwrap();
+        let row = |key: &str| rows.iter().find(|row| row["key"] == key).unwrap();
+        assert_eq!(row("Atlas")["hasRecordUrl"], true);
+        let open =
+            |table, key: &str| common::call(table, "openRecord", json!({"key":key}), json!({}));
+        app.post(path)
+            .acting_as(&user)
+            .json(open("default", "Atlas"))
+            .await
+            .assert_ok();
+        app.get("/studio/documents/Atlas")
+            .acting_as(&user)
+            .await
+            .assert_ok()
+            .assert_inertia()
+            .equals("page.title", "View Document")
+            .equals("page.breadcrumbs.1.label", "View");
+        for key in unavailable {
+            assert!(row(key).get("hasRecordUrl").is_none());
+            app.post(path)
+                .acting_as(&user)
+                .json(open("default", key))
+                .await
+                .assert_not_found();
+            app.post(path)
+                .acting_as(&user)
+                .json(open("explicit", key))
+                .await
+                .assert_ok()
+                .assert_json_path("result", "/details");
+        }
+        Ok(())
+    })
+    .await
+}
+
+#[laravel::test]
+async fn view_pages_check_the_edit_destination_without_a_registered_action() -> laravel::Result<()>
+{
+    let projects = projects().authorize_edit_using(|user: &User, _: &Project| user.editor);
+    let view = ViewRecord::route("/{record}");
+    let edit = Page::route("/{record}/change").authorize_access(|context: Context| async move {
+        let request = context.request();
+        let key = request.route("record").unwrap_or_default();
+        Ok(Access::from(
+            context.resource_page_name() == Some("edit")
+                && request.method() == "GET"
+                && request.uri().path() == format!("/studio/projects/{key}/change")
+                && request.uri().query().is_none()
+                && key != "2",
+        ))
+    });
+    let projects = projects.pages([
+        ("view", view),
+        ("edit", edit),
+        ("history", Page::route("/3/change")),
+    ]);
+    let app = table_app(Panel::new("studio").resources([projects]));
+    app.scope(async || {
+        seed().await?;
+        for id in [2_u64, 3] {
+            db::table("view_projects")
+                .insert(values! {
+                    id: id, name: "Beacon", organization_id: 7_i64,
+                    owner_id: 42_u64, notes: "Other", cost: "Private",
+                })
+                .await?;
+        }
+        for (id, user, permitted) in [
+            (1, editor(), true),
+            (1, member(2, 7), false),
+            (2, editor(), false),
+            (3, editor(), false),
+        ] {
+            let page = app
+                .get(format!("/studio/projects/{id}?from=view"))
+                .acting_as(&user)
+                .await
+                .assert_ok()
+                .assert_inertia();
+            let edit = page.prop("page.headerActions.0").unwrap();
+            if permitted {
+                let url = edit["props"]["url"].as_str().unwrap();
+                assert_eq!(url::Url::parse(url)?.path(), "/studio/projects/1/change");
+            } else {
+                assert_eq!(edit["hidden"], true);
+            }
+        }
+        Ok(())
+    })
+    .await
+}
+
+#[laravel::test]
+async fn view_pages_reload_after_a_registered_edit_and_bind_dynamic_content_to_the_route()
+-> laravel::Result<()> {
+    let page = ViewRecord::route("/{record}").content(
+        Schema::new([
+            Section::new("Project").schema(|context: Context| async move {
+                Ok(if context.request().user::<User>().await?.unwrap().editor {
+                    Schema::new([TextInput::new(Project::name)])
+                } else {
+                    Schema::new([TextEntry::new(Project::name)])
+                })
+            }),
+        ])
+        .columns(2)
+        .subject(stale()),
+    );
+    let projects = projects()
+        .authorize_edit_using(|user: &User, _: &Project| user.editor)
+        .actions([&EditAction::new().schema([TextInput::new(Project::name)])]);
+    let edit = projects
+        .action("edit")?
+        .key("rename")
+        .label("Rename")
+        .success_redirect_url(|context: Context| async move { Ok(context.request().full_url()) });
+    let page = page.header_actions([
+        ActionGroup::new("tools").actions([ActionGroup::new("more").actions([edit])])
+    ]);
+    let projects = projects.pages([("view", page), ("edit", Page::route("/{record}/change"))]);
+    let app = table_app(Panel::new("studio").resources([projects]));
+    app.scope(seed).await?;
+    let path = "/studio/projects/1";
+    let user = editor();
+    let page = app
+        .get(path)
+        .acting_as(&user)
+        .await
+        .assert_ok()
+        .assert_inertia();
+    assert!(page.prop("page.schemaLayout").is_none());
+    page.equals("page.schema.0.schemaLayout.columns.lg", 2)
+        .equals("page.schema.0.props.state.name", "Atlas")
+        .equals("page.schema.0.schema.0.schema.0.props.disabled", true)
+        .equals(
+            "page.headerActions.0.schema.0.schema.0.props.label",
+            "Rename",
+        );
+    let action = "headerActions.tools.more.rename";
+    let modal = app
+        .post(path)
+        .acting_as(&user)
+        .json(open(action))
+        .await
+        .assert_ok()
+        .json();
+    let form = &modal["result"]["schema"][0]["props"];
+    assert_eq!(form["state"]["name"], "Atlas");
+    let mut save = common::call("form", "submit", json!({}), json!({"name":"Beacon"}));
+    save["editBaseline"] = form["editBaseline"].clone();
+    let submit = common::call(
+        action,
+        "applySurface",
+        json!({"surface":"modal", "key":"modal", "request":save}),
+        json!({}),
+    );
+    let saved = app
+        .post(path)
+        .acting_as(&user)
+        .json(submit)
+        .await
+        .assert_ok()
+        .json();
+    let redirect = saved["result"]["actionSuccess"]["redirectUrl"]
+        .as_str()
+        .unwrap();
+    assert_eq!(url::Url::parse(redirect)?.path(), path);
+    app.get(path)
+        .acting_as(&member(2, 7))
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals("page.title", "View Beacon")
+        .equals("page.schemaLayout.columns.lg", 2)
+        .equals("page.schema.0.schema.0.props.state", "Beacon");
+    Ok(())
+}
+
+#[laravel::test]
+async fn view_pages_keep_form_values_masked_when_polling_without_repeating_fill_hooks()
+-> laravel::Result<()> {
+    let page = ViewRecord::route("/{record}")
+        .before_fill(|context| async move {
+            assert_eq!(context.request().method(), "GET");
+            Ok(())
+        })
+        .mutate_form_data_before_fill(|_, mut data| async move {
+            data.insert("notes".to_owned(), "Masked".into());
+            Ok(data)
+        })
+        .after_fill(|context| async move {
+            assert_eq!(context.request().method(), "GET");
+            assert_eq!(context.get("notes"), "Masked");
+            Ok(())
+        });
+    let projects = projects()
+        .form((
+            TextInput::new(Project::notes),
+            Text::new(|context: Context| async move {
+                Ok(context.get_string("notes").unwrap_or_default())
+            })
+            .key("summary")
+            .poll(Duration::from_secs(1)),
+        ))
+        .pages([("view", page)]);
+    let app = table_app(Panel::new("studio").resources([projects]));
+    app.scope(seed).await?;
+    let path = "/studio/projects/1";
+    let user = editor();
+    let page = app
+        .get(path)
+        .acting_as(&user)
+        .await
+        .assert_ok()
+        .assert_inertia();
+    page.equals("page.schema.0.props.state.notes", "Masked")
+        .equals("page.schema.0.schema.1.props.content", "Masked");
+    let state = page.prop("page.schema.0.props.state").unwrap();
+    for state in [state.clone(), json!({"notes":"Forged"})] {
+        app.post(path)
+            .acting_as(&user)
+            .json(common::call(
+                "form.summary",
+                "filament:refresh",
+                json!({}),
+                state,
+            ))
+            .await
+            .assert_ok()
+            .assert_json_path("result.props.content", "Masked");
+    }
+    Ok(())
+}
+
+#[laravel::test]
+async fn view_pages_keep_an_entry_only_fallback_form_masked_on_poll() -> laravel::Result<()> {
+    let page =
+        ViewRecord::route("/{record}").mutate_form_data_before_fill(|_, mut data| async move {
+            data.insert("notes".to_owned(), "Masked".into());
+            Ok(data)
+        });
+    let projects = projects()
+        .form([TextEntry::new(Project::notes)
+            .key("summary")
+            .poll(Duration::from_secs(1))])
+        .pages([("view", page)]);
+    let app = table_app(Panel::new("studio").resources([projects]));
+    app.scope(seed).await?;
+    let path = "/studio/projects/1";
+    let user = editor();
+    app.get(path)
+        .acting_as(&user)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals("page.schema.0.schema.0.props.state", "Masked");
+    app.post(path)
+        .acting_as(&user)
+        .json(common::call(
+            "form.summary",
+            "filament:refresh",
+            json!({}),
+            json!({}),
+        ))
+        .await
+        .assert_ok()
+        .assert_json_path("result.props.state", "Masked");
+    Ok(())
+}
+
+#[laravel::test]
+async fn view_pages_limit_the_title_and_disabled_form_and_only_link_to_an_authorized_editor()
+-> laravel::Result<()> {
+    let page = ViewRecord::route("/{record}")
+        .heading("Details")
+        .footer([TextEntry::new(Project::name)])
+        .before_fill(|context| async move {
+            assert_eq!(context.subject::<Project>()?.unwrap().name, "Atlas");
+            Ok(())
+        })
+        .mutate_form_data_before_fill(|_, mut data| async move {
+            assert_eq!(
+                data,
+                json!({"notes":"Ready for review"})
+                    .as_object()
+                    .unwrap()
+                    .clone()
+            );
+            data.insert("name".to_owned(), "Restored".into());
+            data.insert(
+                "notes".to_owned(),
+                data["notes"].as_str().unwrap().to_uppercase().into(),
+            );
+            Ok(data)
+        })
+        .after_fill(|context| async move {
+            assert_eq!(context.get("notes"), "READY FOR REVIEW");
+            context.set("notes", "Filled");
+            Ok(())
+        });
+    let projects = projects()
+        .attributes([Attribute::new(Project::notes)])
+        .authorize_edit_using(|user: &User, _: &Project| user.editor)
+        .actions([&EditAction::new()])
+        .pages([("view", page), ("edit", Page::route("/{record}/change"))]);
+    let app = table_app(Panel::new("studio").resources([projects]));
+    app.scope(async || {
+        seed().await?;
+        let path = "/studio/projects/1";
+        let page = app
+            .get(path)
+            .acting_as(&editor())
+            .await
+            .assert_ok()
+            .assert_inertia();
+        page.equals("page.title", "View Project")
+            .equals("page.heading", "Details")
+            .equals("page.schema.0.props.state.notes", "Filled")
+            .equals("page.schema.0.schema.0.props.disabled", true);
+        let props = page.prop("page").unwrap();
+        assert!(!props.to_string().contains("Atlas"));
+        assert!(!props.to_string().contains("Restored"));
+        let edit = &props["headerActions"][0];
+        assert!(edit.get("surfaces").is_none());
+        assert_eq!(
+            url::Url::parse(edit["props"]["url"].as_str().unwrap())?.path(),
+            "/studio/projects/1/change"
+        );
+        app.get(path)
+            .acting_as(&member(2, 7))
+            .await
+            .assert_ok()
+            .assert_inertia()
+            .equals("page.headerActions.0.hidden", true);
+        app.post(path)
+            .acting_as(&editor())
+            .json(common::submit_to("form", json!({"name":"Forged"})))
+            .await
+            .assert_forbidden();
+        assert_eq!(Project::find_or_fail(1).await?.name, "Atlas");
+        Ok(())
+    })
+    .await
 }
 
 #[laravel::test]
@@ -627,7 +1244,7 @@ async fn the_infolist_displays_mutated_values_without_adding_an_unrelated_action
 
 #[laravel::test]
 async fn a_nested_callback_schema_disables_fields_but_not_an_entry_only_infolist() {
-    let view = ViewAction::new().schema([
+    let schema = Schema::new([
         Section::new("Outer").schema([Section::new("Inner").schema(
             |context: Context| async move {
                 assert_eq!(context.subject::<Project>()?.unwrap().name, "Atlas");
@@ -643,7 +1260,15 @@ async fn a_nested_callback_schema_disables_fields_but_not_an_entry_only_infolist
             .schema(|_: Context| async {
                 Err::<Schema, _>(laravel::Error::msg("unexpected hidden schema"))
             }),
-    ]);
+        Section::new("Local").schema(
+            Schema::new([Text::new(|context: Context| async move {
+                Ok(context.subject::<String>()?.unwrap().as_ref().clone())
+            })])
+            .subject(Subject::of::<String>().resolve_using(|_| async { Ok("Nested".to_owned()) })),
+        ),
+    ])
+    .subject(stale());
+    let view = ViewAction::new().schema(schema);
     let projects = projects().actions([&view]);
     let button = projects.action("view").unwrap().subject(stale());
     let app = table_app(
@@ -664,6 +1289,10 @@ async fn a_nested_callback_schema_disables_fields_but_not_an_entry_only_infolist
         if user.editor {
             assert_eq!(first["type"], "form", "{body}");
             assert_eq!(first["props"]["state"]["name"], "Atlas", "{body}");
+            assert_eq!(
+                first["schema"][2]["schema"][0]["props"]["content"], "Nested",
+                "{body}"
+            );
             assert_eq!(
                 first["schema"][0]["schema"][0]["schema"][0]["props"]["disabled"], true,
                 "{body}"

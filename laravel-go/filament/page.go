@@ -29,6 +29,7 @@ type Page struct {
 	listRecords          bool
 	createRecord         bool
 	editRecord           bool
+	viewRecord           *viewRecord
 	recordTitle          func(*Context) (string, error)
 	breadcrumb           string
 	breadcrumbs          *Prop[[]Breadcrumb]
@@ -399,37 +400,64 @@ func (p *Page) pageSchema() *Schema {
 	return schema
 }
 
+func (p *Page) bindsRecord() bool { return p.editRecord || p.viewRecord != nil }
+
 func (p *Page) recordContext(ctx context.Context) *Context {
 	here := newContext(ctx, nil)
-	here.subject, _ = ctx.Value(editRecordKey{p}).(*subjectScope)
+	here.subject, _ = ctx.Value(pageRecordKey{p}).(*subjectScope)
 
 	return here
 }
 
 func (p *Page) tree(ctx context.Context, state *FormState) (*tree, error) {
-	if p.editRecord {
-		ctx = p.recordContext(ctx)
+	resolved, _, err := p.resolveContent(ctx, state)
+
+	return resolved, err
+}
+
+func (p *Page) resolveContent(ctx context.Context, state *FormState) (*tree, *Schema, error) {
+	var record *Context
+	if p.bindsRecord() {
+		record = p.recordContext(ctx)
+		ctx = record
 	}
 
-	return resolveTree(p.pageSchema(), nil, resolveMode{live: true, page: true, protectsEditors: p.protectsEditors, ctx: ctx, state: state})
+	mode := resolveMode{live: true, page: true, viewing: p.viewRecord != nil, protectsEditors: p.protectsEditors, ctx: ctx, state: state}
+	if p.viewRecord == nil || !p.viewRecord.useForm {
+		resolved, err := resolveTree(p.pageSchema(), nil, mode)
+		if err != nil || p.viewRecord == nil || len(resolved.fields()) == 0 {
+			return resolved, p.content, err
+		}
+	}
+
+	// A section callback may introduce the first field only after binding the record.
+	page := *p
+	page.content = p.viewRecord.form(record)
+	resolved, err := resolveTree(page.pageSchema(), nil, mode)
+
+	return resolved, page.content, err
 }
 
 func (p *Page) props(ctx context.Context, url string) (pageProps, error) {
 	title := p.localizedTitle(ctx)
-	if p.editRecord {
+	var recordTitle string
+	if p.bindsRecord() {
 		here := p.recordContext(ctx)
 		ctx = here
-		if p.title == "" {
+		if p.title == "" || p.viewRecord != nil {
 			label, err := p.recordTitle(here)
 			if err != nil {
 				return pageProps{}, err
 			}
-			title = localization.Get(ctx, p.titleKey, "label", label)
+			recordTitle = label
+			if p.title == "" {
+				title = localization.Get(ctx, p.titleKey, "label", label)
+			}
 		}
 	}
 
 	state := NewFormState(nil)
-	resolved, err := p.tree(ctx, state)
+	resolved, content, err := p.resolveContent(ctx, state)
 	if err != nil {
 		return pageProps{}, err
 	}
@@ -437,11 +465,11 @@ func (p *Page) props(ctx context.Context, url string) (pageProps, error) {
 	if err != nil {
 		return pageProps{}, err
 	}
-	layout, err := p.content.wireLayout(at(ctx, where{tree: resolved}, state))
+	layout, err := content.wireLayout(at(ctx, where{tree: resolved}, state))
 	if err != nil {
 		return pageProps{}, err
 	}
-	count := len(p.content.children())
+	count := len(content.children())
 
 	props := pageProps{
 		Title:        title,
@@ -467,7 +495,7 @@ func (p *Page) props(ctx context.Context, url string) (pageProps, error) {
 		}
 	}
 	if !p.simple && len(p.header.children()) == 0 {
-		props.Breadcrumbs, err = p.resolveBreadcrumbs(ctx, title)
+		props.Breadcrumbs, err = p.resolveBreadcrumbs(ctx, title, recordTitle)
 		if err != nil {
 			return pageProps{}, err
 		}

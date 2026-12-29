@@ -1,6 +1,7 @@
 //! Pages registered under a resource slug.
 
 mod list_tab;
+mod view_record;
 
 use std::any::Any;
 use std::collections::{BTreeMap, BTreeSet};
@@ -28,12 +29,15 @@ use crate::props::Prop;
 use crate::tables::{ResolveAccess, Table};
 use crate::{Context, Schema};
 pub use list_tab::ListTab;
+pub use view_record::ViewRecord;
+pub(crate) use view_record::{ViewFill, ViewPage, disabled_view_form, has_fields};
 
 #[derive(Clone, Debug)]
 pub(crate) enum Kind {
     List(ListTabs),
     Create,
     Edit,
+    View(Arc<ViewPage>),
     Custom,
 }
 
@@ -101,6 +105,13 @@ pub(crate) enum EditDestination {
 }
 
 impl Context {
+    pub(crate) fn matches_page_record<M: Model>(&self, model: &M) -> laravel::Result<bool> {
+        Ok(self.subject::<M>()?.is_some_and(|target| {
+            target.__connection().name() == model.__connection().name()
+                && M::META.key.get(&target) == M::META.key.get(model)
+        }))
+    }
+
     pub(crate) fn page_record_key<M: Model>(&self) -> laravel::Result<M::Key> {
         match &self.page_record {
             Some(record) => Ok(M::META
@@ -225,6 +236,7 @@ pub(crate) type Panels = Arc<Mutex<BTreeMap<String, (Weak<Settings>, String)>>>;
 type ListTable<M, A> = fn(&Resource<M, A>, &Page) -> Schema;
 type CreateForm<M, A> = fn(&Resource<M, A>) -> Schema;
 type EditPage<M, A> = fn(&Resource<M, A>, Page) -> (Page, PageTitle);
+type ConfigureView<M, A> = fn(&Resource<M, A>, &mut Page);
 
 pub(super) struct Pages<M: Model, A> {
     pub(super) panels: Panels,
@@ -235,6 +247,8 @@ pub(super) struct Pages<M: Model, A> {
     table: Option<ListTable<M, A>>,
     create_form: Option<CreateForm<M, A>>,
     edit_page: Option<EditPage<M, A>>,
+    view_page: Option<ConfigureView<M, A>>,
+    route_key: Option<fn(&M) -> String>,
     label: String,
     plural: Option<String>,
     title_case: bool,
@@ -253,6 +267,8 @@ impl<M: Model, A> Pages<M, A> {
             table: None,
             create_form: None,
             edit_page: None,
+            view_page: None,
+            route_key: None,
             label: M::META.name.kebab().replace('-', " "),
             plural: None,
             title_case: true,
@@ -504,24 +520,13 @@ impl<M: Model, A: 'static> Resource<M, A> {
         M: RouteModel<Key: IntoExpr>,
         A: Authenticatable,
     {
-        let Ok(key) = context
-            .request()
-            .route_as::<<M as RouteModel>::Key>("record")
+        let user = context.request().user::<A>().await?.or_abort(401)?;
+        let Some(record) = self
+            .resolve_page_record(context, &user, use_write_connection)
+            .await?
         else {
             return Ok((context.clone(), Access::deny_as_not_found()));
         };
-        let user = context.request().user::<A>().await?.or_abort(401)?;
-        let column = db::col(format!("{}.{}", M::META.table, M::META.route_key));
-        let mut query = self.scoped(&user, None)?.filter(column.eq(key));
-        if use_write_connection {
-            query = query.use_write_connection();
-        }
-        let Some(record) = query.first().await? else {
-            return Ok((context.clone(), Access::deny_as_not_found()));
-        };
-        if !self.can_view(&user, &record).await? {
-            return Ok((context.clone(), Access::deny_as_not_found()));
-        }
         let access = self.edit_authorization_response(&user, &record).await?;
         let mut bound = context.for_record(Some(record));
         bound.page_record = bound.subject_instance();
@@ -538,6 +543,64 @@ impl<M: Model, A: 'static> Resource<M, A> {
         Ok((bound, access))
     }
 
+    async fn resolve_page_record(
+        &self,
+        context: &Context,
+        access: &A,
+        use_write_connection: bool,
+    ) -> laravel::Result<Option<M>>
+    where
+        M: RouteModel<Key: IntoExpr>,
+    {
+        let Ok(key) = context
+            .request()
+            .route_as::<<M as RouteModel>::Key>("record")
+        else {
+            return Ok(None);
+        };
+        let column = db::col(format!("{}.{}", M::META.table, M::META.route_key));
+        let mut query = self.scoped(access, None)?.filter(column.eq(key));
+        if use_write_connection {
+            query = query.use_write_connection();
+        }
+        let Some(record) = query.first().await? else {
+            return Ok(None);
+        };
+        Ok(self.can_view(access, &record).await?.then_some(record))
+    }
+
+    pub(crate) async fn authorized_record_page_key(
+        &self,
+        context: &Context,
+        page: &Page,
+        access: &A,
+        model: &M,
+    ) -> laravel::Result<Option<String>>
+    where
+        M: Serialize,
+    {
+        if M::META.route_key != M::META.key.name()
+            && !self
+                .form_columns(access, model)
+                .await?
+                .contains(M::META.route_key)
+        {
+            return Ok(None);
+        }
+        let key = self.pages.route_key.expect("registered page")(model);
+        let Some(destination) = origin::destination(context, page, Some(&key), None).await? else {
+            return Ok(None);
+        };
+        // A non-unique route key may resolve to a different record in this tenant.
+        let (bound, decision) = page.bind(destination).await?;
+        if !decision.allowed()
+            || (page.bind_record.is_some() && !bound.matches_page_record(model)?)
+        {
+            return Ok(None);
+        }
+        Ok(Some(key))
+    }
+
     /// Like [`pages()`](Self::pages), using verified access added by middleware.
     ///
     /// # Panics
@@ -548,7 +611,7 @@ impl<M: Model, A: 'static> Resource<M, A> {
         pages: impl IntoIterator<Item = (impl Into<String>, Page)>,
     ) -> Self
     where
-        M: Serialize,
+        M: Serialize + RouteModel<Key: IntoExpr> + RouteParam,
         A: Send + Sync,
     {
         self.table_access = Some(request_extension_access::<A>);
@@ -609,7 +672,7 @@ impl<M: Model, A: 'static> Resource<M, A> {
         table: ListTable<M, A>,
     ) -> Self
     where
-        M: Serialize,
+        M: Serialize + RouteModel<Key: IntoExpr> + RouteParam,
         A: Send + Sync,
     {
         self.pages.authorize = Some(authorize);
@@ -622,6 +685,8 @@ impl<M: Model, A: 'static> Resource<M, A> {
             });
         }
         self.pages.table = Some(table);
+        self.pages.view_page = Some(Self::configure_view_page);
+        self.pages.route_key = Some(RouteParam::to_route_param);
         self.pages.routes.clear();
         for (name, page) in pages {
             let name = name.into();
@@ -644,6 +709,10 @@ impl<M: Model, A: 'static> Resource<M, A> {
                 "invalid or duplicate resource page name [{name}]"
             );
             let path = page.slug().trim_matches('/');
+            assert!(
+                !matches!(page.route_kind, Some(Kind::View(_))) || path.contains("{record}"),
+                "a view page requires a {{record}} route parameter"
+            );
             assert!(
                 page.route_kind.is_some()
                     && (path.is_empty()
@@ -899,6 +968,13 @@ impl<M: Model, A: 'static> Resource<M, A> {
                         let (editor, title) = self.pages.edit_page.expect("edit page")(self, page);
                         page = editor;
                         title
+                    }
+                    Kind::View(_) => {
+                        self.pages.view_page.expect("view page")(self, &mut page);
+                        PageTitle::Translated(
+                            "filament-panels::resources/pages/view-record.title",
+                            vec![("label", self.title_case_label())],
+                        )
                     }
                     Kind::Custom => PageTitle::Fixed(name.headline()),
                 };

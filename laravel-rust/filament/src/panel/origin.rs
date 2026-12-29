@@ -186,7 +186,7 @@ impl PageLocation {
         };
         let panel = &context.panel;
         if page.bind_record.is_some() {
-            // Recheck edit access and draft fields as the viewer, never as another participant.
+            // Recheck record access and draft fields as the viewer, never as another participant.
             let mut check = HttpRequest::get(request.uri()).body(Body::empty())?;
             check.headers_mut().clone_from(request.headers());
             check.extensions_mut().clone_from(request.extensions_mut());

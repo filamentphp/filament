@@ -114,9 +114,14 @@ func TestWorkspaceSharesTemplatesButKeepsProjectsAndBriefsPrivate(t *testing.T) 
 			AssertProp("page.schema.0.props.records.0.cells.0.props.state", project.Name).
 			AssertProp("page.headerActions.0.key", "headerActions.create").
 			AssertProp("page.headerActions.1.key", "headerActions.openEditor")
+		view := fmt.Sprintf("%s/workspace/%s/projects/%d", list.Request.Root(), slug, project.ID)
 		client.PostJSON(list.Prop[string]("page.methodsUrl"), map[string]any{
 			"component": "projects", "method": "openRecord", "arguments": map[string]any{"key": list.Prop[string]("page.schema.0.props.records.0.key")},
-		}).AssertOK().AssertJSONPath("result", fmt.Sprintf("%s/workspace/%s/projects/%d/edit", list.Request.Root(), slug, project.ID))
+		}).AssertOK().AssertJSONPath("result", view)
+		client.Get(view).AssertOK().AssertProp("page.title", "View "+project.Name).
+			AssertProp("page.schema.0.schema.0.props.state", project.Name).
+			AssertProp("page.schema.0.schema.1.props.items.0.text", project.CreatedAt.UTC().Format("Jan 2, 2006 15:04:05")).
+			AssertProp("page.headerActions.0.props.url", view+"/edit")
 		page := client.Get(list.Prop[string]("page.headerActions.0.props.url")).AssertOK()
 		response := client.PostJSON(page.Prop[string]("page.methodsUrl"), map[string]any{
 			"component": "create", "method": "submit", "arguments": map[string]any{"requestId": "new-project"},

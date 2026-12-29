@@ -20,6 +20,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\SoftDeletingScope;
 use Illuminate\Database\Query\Grammars\SQLiteGrammar;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\CursorPaginator;
@@ -906,6 +907,22 @@ class Resource
         }
 
         return $record;
+    }
+
+    /** @internal */
+    final public function canReuseRouteRecord(Model $record, string $key): bool
+    {
+        // A custom binding or request-dependent query can change which row the destination resolves.
+        $id = $record->getKey();
+        $scopes = $record->getGlobalScopes();
+        unset($scopes[SoftDeletingScope::class], $scopes[Panel::fromRequest(request())->getTenancyScopeName()]);
+
+        return $scopes === [] && $this->queryModifiers === [] && ! self::isRecordTrashed($record)
+            && $record->getRouteKeyName() === $record->getKeyName() && (is_int($id) ? (string) $id : $id) === $key
+            && new ReflectionMethod($this, 'getEloquentQuery')->getDeclaringClass()->name === self::class
+            && new ReflectionMethod($this, 'getRecordRouteBindingEloquentQuery')->getDeclaringClass()->name === self::class
+            && new ReflectionMethod($this, 'resolveRecordRouteBinding')->getDeclaringClass()->name === self::class
+            && new ReflectionMethod($record, 'resolveRouteBindingQuery')->getDeclaringClass()->name === Model::class;
     }
 
     /** @internal */
