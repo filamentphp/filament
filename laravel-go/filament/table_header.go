@@ -13,8 +13,10 @@ import (
 type HeaderActionsPosition string
 
 const (
+	// HeaderActionsPositionAdaptive puts the actions beside the heading and wraps them below it on narrow tables, as by default.
 	HeaderActionsPositionAdaptive HeaderActionsPosition = "adaptive"
-	HeaderActionsPositionBottom   HeaderActionsPosition = "bottom"
+	// HeaderActionsPositionBottom puts the actions below the heading at every width.
+	HeaderActionsPositionBottom HeaderActionsPosition = "bottom"
 )
 
 // Header replaces everything above the records. An empty schema hides the area.

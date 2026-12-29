@@ -44,10 +44,23 @@ func (s *TableStack) WithoutAlignment() *TableStack {
 	return s
 }
 
-func (s *TableStack) AlignStart() *TableStack   { return s.Alignment(AlignmentStart) }
-func (s *TableStack) AlignCenter() *TableStack  { return s.Alignment(AlignmentCenter) }
-func (s *TableStack) AlignEnd() *TableStack     { return s.Alignment(AlignmentEnd) }
-func (s *TableStack) AlignLeft() *TableStack    { return s.Alignment(AlignmentLeft) }
-func (s *TableStack) AlignRight() *TableStack   { return s.Alignment(AlignmentRight) }
+// AlignStart aligns the children to the start, as by default.
+func (s *TableStack) AlignStart() *TableStack { return s.Alignment(AlignmentStart) }
+
+// AlignCenter centers the children.
+func (s *TableStack) AlignCenter() *TableStack { return s.Alignment(AlignmentCenter) }
+
+// AlignEnd aligns the children to the end.
+func (s *TableStack) AlignEnd() *TableStack { return s.Alignment(AlignmentEnd) }
+
+// AlignLeft aligns the children to the left.
+func (s *TableStack) AlignLeft() *TableStack { return s.Alignment(AlignmentLeft) }
+
+// AlignRight aligns the children to the right.
+func (s *TableStack) AlignRight() *TableStack { return s.Alignment(AlignmentRight) }
+
+// AlignJustify justifies the children.
 func (s *TableStack) AlignJustify() *TableStack { return s.Alignment(AlignmentJustify) }
+
+// AlignBetween spreads the children with space between them.
 func (s *TableStack) AlignBetween() *TableStack { return s.Alignment(AlignmentBetween) }
