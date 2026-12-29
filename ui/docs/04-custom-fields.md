@@ -205,6 +205,18 @@ To enable **Link**, register a `link` modal on the field and provide a methods U
 
 The `grid` modal returns `{ columns: number[], fromBreakpoint: string }`, where each number is a column span. The `textColor` modal receives and returns `{ color: string | null }`, where `null` removes the color.
 
+For images, supply `fileAttachments` with the [upload policy](uploads)'s `acceptedFileTypes`, `minSize`, `maxSize`, `direct` and `chunkSize`, plus `enabled`, `resizableImages` and `uploadingFileMessage`. Uploads require the page's methods URL.
+
+The `attachFiles` toolbar button opens the picker. Selecting an image offers **Replace image** through the same picker and **Edit image** through the `attachFiles` modal. Pressing **F2** on a selected image opens the modal even without a toolbar button.
+
+The modal receives `{ alt: string }` and returns `{ alt: string | null }`. When `resizableImages` is enabled, the modal also receives and returns `width: number | null`. Return `null` to restore the original size.
+
+Place an `image` node inside a paragraph or other inline content with `attrs: { id: string, alt: string, width?: number }`. Alternative text can contain up to 1,000 characters. The width is an integer from 1 to 10,000 pixels.
+
+The `image` node is reserved. Use the upload policy to resolve image URLs instead of replacing the TipTap extension or storing a `src` attribute.
+
+Modal drafts can preview and edit existing images only. When uploads are disabled, supply `fileAttachments.previews` with authorized URLs keyed by existing ID to avoid calling the upload endpoint. Keep the built-in renderer's `canCloneValue` when wrapping it so a repeater item can't copy another item's temporary upload.
+
 To display stored content in a custom component, use the backend's renderer and [sanitize the resulting HTML](custom-components#rendering-formatted-content) with `richContent: true`.
 
 ### Registering rich editor tools

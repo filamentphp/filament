@@ -110,8 +110,8 @@ func (h *RecordHistory[T]) recovery(target *historyTarget, record *T, panel *Pan
 		base := field.base()
 		name := base.name
 		_, duplicate := r.retained[name]
-		_, upload := field.(UploadComponent)
-		if duplicate || upload || base.relationship != nil || base.subject.set || strings.Contains(name, ".") || base.attribute != "" && base.attribute != name {
+		uploader, upload := field.(UploadComponent)
+		if duplicate || upload && uploader.UploadPolicy() != nil || base.relationship != nil || base.subject.set || strings.Contains(name, ".") || base.attribute != "" && base.attribute != name {
 			return nil, errors.New("filament: recovery requires one field per record attribute")
 		}
 		r.retained[name] = slices.Contains(target.readable, name) && !slices.Contains(target.redacted, name)

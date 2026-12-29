@@ -24,6 +24,10 @@ func richElement(child *html.Node) (string, map[string]any) {
 	kind := richTypes[child.Data]
 	attributes := map[string]any{}
 	switch child.DataAtom {
+	case atom.Img:
+		attributes["id"] = htmlAttribute(child, "data-id")
+		attributes["alt"] = htmlAttribute(child, "alt")
+		attributes["width"] = richUnsigned(htmlAttribute(child, "width"))
 	case atom.Div:
 		classes := strings.Fields(htmlAttribute(child, "class"))
 		switch {

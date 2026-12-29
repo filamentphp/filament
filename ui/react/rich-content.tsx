@@ -28,6 +28,7 @@ const editorBlocks =
 const editorTags = [
     ...blockTags,
     ...editorBlocks.split(', '),
+    'img',
     'mark',
     'small',
     'ins',
@@ -40,6 +41,9 @@ const editorTags = [
 const editorAttributes = [
     'href',
     'target',
+    'src',
+    'alt',
+    'width',
     'class',
     'style',
     'data-color',
@@ -53,6 +57,15 @@ const editorAttributes = [
     'start',
 ]
 
+export function isSafeImageUrl(url: string | null | undefined): url is string {
+    return (
+        isSafeUrl(url) &&
+        !/[\p{Cc}\p{Z}\\]/u.test(url) &&
+        !url.startsWith('//') &&
+        (!/^[^:/?#]*:/.test(url) || /^https?:\/\/[^/?#]+/i.test(url))
+    )
+}
+
 export function safeColor(value: unknown) {
     return (
         typeof value === 'string' &&
@@ -65,8 +78,8 @@ export function safeColor(value: unknown) {
 
 // Rebuild only the editor's formatting on the detached, sanitized tree.
 function formatEditorElement(element: HTMLElement) {
-    if (!element.attributes.length) return
     const tag = element.localName
+    if (!element.attributes.length && tag !== 'img') return
     const attributes = Object.fromEntries(
         Array.from(element.attributes, ({ name, value }) => [name, value]),
     )
@@ -76,7 +89,17 @@ function formatEditorElement(element: HTMLElement) {
     const highlight = element.style.backgroundColor
     for (const name of Object.keys(attributes)) element.removeAttribute(name)
 
-    if (tag === 'a' && attributes.href) {
+    if (tag === 'img') {
+        if (!isSafeImageUrl(attributes.src)) {
+            element.replaceWith(attributes.alt ?? '')
+            return
+        }
+        element.setAttribute('src', attributes.src)
+        element.setAttribute('alt', attributes.alt ?? '')
+        const width = Number(attributes.width)
+        if (Number.isInteger(width) && width > 0 && width <= 10000)
+            element.setAttribute('width', String(width))
+    } else if (tag === 'a' && attributes.href) {
         element.setAttribute('href', attributes.href)
         if (attributes.target === '_blank') {
             element.setAttribute('target', '_blank')
@@ -187,7 +210,8 @@ export function sanitizeRichContent(
             (inline && !inlineTags.includes(tag)) ||
             (tag === 'a' &&
                 (!links ||
-                    !element.textContent.trim() ||
+                    (!element.textContent.trim() &&
+                        !element.querySelector('img[alt]:not([alt=""])')) ||
                     !isSafeUrl(element.getAttribute('href'))))
         ) {
             // Keep adjacent paragraphs and list items separate when flattening blocks.
@@ -218,6 +242,8 @@ export function sanitizeRichContent(
         block.before(' ')
         block.after(' ')
     }
+    for (const image of body.querySelectorAll('img'))
+        image.replaceWith(image.alt)
 
     return {
         html,

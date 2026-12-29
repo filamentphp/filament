@@ -1,7 +1,9 @@
 import {
+    commands,
     Extension,
     flattenExtensions,
     getMarkRange,
+    InputRule,
     type JSONContent,
 } from '@tiptap/core'
 import type { Schema } from '@tiptap/pm/model'
@@ -18,7 +20,17 @@ import {
 
 import type { FormValue, RichEditorFieldProps } from '../core/contract'
 import type { useField } from './component-methods'
+import { attachmentSelection, useAttachments } from './rich-editor-attachments'
 import { formattingExtensions, paletteStyle } from './rich-editor-extensions'
+import {
+    imageAlt,
+    ImageContext,
+    imageExtension,
+    imageWidth,
+    isImageId,
+    selectedImage,
+    updateImage,
+} from './rich-editor-image'
 import { Formatting, type OpenTool } from './rich-editor-toolbar'
 import { richEditorExtensions } from './rich-editor-tools'
 import { useTranslations } from './translations'
@@ -40,6 +52,17 @@ function content(value: FormValue, schema: Schema): JSONContent {
             node.marks = node.marks.filter(({ type }) =>
                 Object.hasOwn(schema.marks, type),
             )
+        if (node.type === 'image') {
+            const { id, alt, width } = node.attrs ?? {}
+            if (!isImageId(id)) return []
+            return [
+                {
+                    type: 'image',
+                    attrs: { id, alt: imageAlt(alt), width: imageWidth(width) },
+                    marks: node.marks,
+                },
+            ]
+        }
         if (node.content) node.content = node.content.flatMap(supported)
         if (node.type && Object.hasOwn(schema.nodes, node.type)) return [node]
         return node.content ?? []
@@ -61,6 +84,39 @@ function allowsLink(url: string, protocols: string[]) {
         return false
     const protocol = /^([^:/?#]*):/.exec(url)
     return !protocol || protocols.includes(protocol[1].toLowerCase())
+}
+
+// ProseMirror drops inline images when it converts a whole text block to code.
+function canConvertToCode({ doc, selection }: EditorState) {
+    return selection.ranges.every(({ $from, $to }) => {
+        let allowed = true
+        doc.nodesBetween($from.pos, $to.pos, (node) => {
+            if (!node.isTextblock) return allowed
+            if (node.children.some((child) => child.type.name === 'image'))
+                allowed = false
+            return false
+        })
+        return allowed
+    })
+}
+
+function wouldJoinImageToCode(
+    { doc, selection }: EditorState,
+    forward: boolean,
+) {
+    const { $from, empty } = selection
+    if (
+        !empty ||
+        !$from.parent.isTextblock ||
+        $from.parentOffset !== (forward ? $from.parent.content.size : 0)
+    )
+        return false
+    const cut = doc.resolve(forward ? $from.after() : $from.before())
+    return (
+        cut.nodeBefore?.type.name === 'codeBlock' &&
+        cut.nodeBefore.content.size > 0 &&
+        cut.nodeAfter?.children.some((child) => child.type.name === 'image')
+    )
 }
 
 // Input rules and automatic links can add attributes after paste. Keep the server's
@@ -134,6 +190,7 @@ function contentPolicy(protocols: React.RefObject<string[]>) {
 interface EditorProps extends RichEditorFieldProps {
     componentKey: string
     field: ReturnType<typeof useField>
+    savingAttachments: boolean
     loading: ReactNode
     loadingFocused: React.RefObject<boolean>
 }
@@ -141,9 +198,12 @@ interface EditorProps extends RichEditorFieldProps {
 export function RichEditorControl(props: EditorProps) {
     const { field, disabled, linkProtocols } = props
     const t = useTranslations()
-    const editable = !disabled && !field.modalPending
+    const showToolbar = !disabled && !field.modalPending
+    // A late edit would keep the entire draft instead of the refill's permanent image IDs.
+    const editable = showToolbar && !props.savingAttachments
     const surface = useSurface(props.componentKey)
     const focusToolbar = useRef<(() => boolean) | null>(null)
+    const canPasteImages = useRef(false)
     const colors = useRef(props.textColors)
     const palette = useMemo(
         () => paletteStyle(props.textColors),
@@ -180,9 +240,36 @@ export function RichEditorControl(props: EditorProps) {
             },
         })
         const configured = [
-            ...flattenExtensions([starter]).filter(
-                (extension) => extension !== starter,
-            ),
+            ...flattenExtensions([starter]).flatMap((extension) => {
+                if (extension === starter) return []
+                if (extension.name !== 'codeBlock') return extension
+                return extension.extend({
+                    addCommands() {
+                        const commands = this.parent!()
+                        return {
+                            setCodeBlock: (attributes) => (props) =>
+                                canConvertToCode(props.state) &&
+                                commands.setCodeBlock!(attributes)(props),
+                            toggleCodeBlock: (attributes) => (props) =>
+                                canConvertToCode(props.state) &&
+                                commands.toggleCodeBlock!(attributes)(props),
+                        }
+                    },
+                    addInputRules() {
+                        return this.parent!().map(
+                            (rule) =>
+                                new InputRule({
+                                    find: rule.find,
+                                    undoable: rule.undoable,
+                                    handler: (props) =>
+                                        canConvertToCode(props.state)
+                                            ? rule.handler(props)
+                                            : null,
+                                }),
+                        )
+                    },
+                })
+            }),
             ...formattingExtensions(colors, t),
             ...(props.extensions ?? []).map((name) => {
                 const extension = richEditorExtensions.get(name)
@@ -192,9 +279,21 @@ export function RichEditorControl(props: EditorProps) {
                     )
                 return extension
             }),
+            imageExtension(canPasteImages),
             Extension.create({
                 name: 'richContent',
-                addProseMirrorPlugins: () => [contentPolicy(protocols)],
+                addCommands: () => ({
+                    joinBackward: () => (props) =>
+                        wouldJoinImageToCode(props.state, false) ||
+                        commands.joinBackward()(props),
+                    joinForward: () => (props) =>
+                        wouldJoinImageToCode(props.state, true) ||
+                        commands.joinForward()(props),
+                }),
+                addProseMirrorPlugins: () => [
+                    contentPolicy(protocols),
+                    attachmentSelection(),
+                ],
             }),
         ]
         return [
@@ -285,6 +384,13 @@ export function RichEditorControl(props: EditorProps) {
         editor,
         selector: ({ editor }) => editor?.isEmpty,
     })
+    const { images, picker, control } = useAttachments(
+        editor,
+        props.componentKey,
+        props.fileAttachments,
+        editable,
+        canPasteImages,
+    )
     if (!editor) return props.loading
 
     const open: OpenTool = (name, parameters, apply, trigger) => {
@@ -329,6 +435,42 @@ export function RichEditorControl(props: EditorProps) {
                         .setStoredMarks(storedMarks),
                 )
             }
+    }
+
+    const editImage = (trigger: HTMLElement | null) => {
+        const image = selectedImage(editor.state.selection)
+        if (
+            !image ||
+            !editable ||
+            !field.hasMethods ||
+            !surface.canOpen('attachFiles')
+        )
+            return false
+        const resizable = props.fileAttachments?.resizableImages
+        open(
+            'attachFiles',
+            {
+                alt: image.attrs.alt,
+                ...(resizable && { width: image.attrs.width ?? null }),
+            },
+            (result) => {
+                if (
+                    result &&
+                    typeof result === 'object' &&
+                    'alt' in result &&
+                    (result.alt === null || typeof result.alt === 'string')
+                )
+                    updateImage(editor, {
+                        alt: imageAlt(result.alt),
+                        ...(resizable &&
+                            'width' in result && {
+                                width: imageWidth(result.width),
+                            }),
+                    })
+            },
+            trigger,
+        )
+        return true
     }
 
     const editMark = (
@@ -381,48 +523,94 @@ export function RichEditorControl(props: EditorProps) {
 
     return (
         <>
-            {!disabled && (
+            {showToolbar && (
                 <Formatting
                     editor={editor}
+                    disabled={props.savingAttachments}
                     settings={props}
+                    picker={picker}
                     focusToolbar={focusToolbar}
                     canOpen={(name) =>
                         field.hasMethods && surface.canOpen(name)
                     }
                     open={open}
                     editMark={editMark}
+                    editImage={editImage}
                 />
             )}
-            <div className="fi-fo-rich-editor-main" style={palette}>
-                <EditorContent
-                    editor={editor}
-                    onKeyDown={(event) => {
-                        // Let TipTap handle Tab in tables and lists before leaving the field.
-                        if (event.key !== 'Tab' || event.defaultPrevented)
-                            return
-                        for (const { node: name } of props.floatingToolbars)
-                            editor.view.dispatch(
-                                editor.state.tr.setMeta(
-                                    `floatingToolbar::${name}`,
-                                    'hide',
-                                ),
+            {control}
+            <div
+                className="fi-fo-rich-editor-main"
+                style={palette}
+                onPasteCapture={(event) => {
+                    if (!event.clipboardData.files.length) return
+                    event.preventDefault()
+                    event.stopPropagation()
+                    picker?.choose(event.clipboardData.files)
+                }}
+                onDragOverCapture={(event) => {
+                    if (event.dataTransfer.types.includes('Files'))
+                        event.preventDefault()
+                }}
+                onDropCapture={(event) => {
+                    if (
+                        !event.dataTransfer.files.length ||
+                        editor.view.dragging
+                    )
+                        return
+                    event.preventDefault()
+                    event.stopPropagation()
+                    const position = editor.view.posAtCoords({
+                        left: event.clientX,
+                        top: event.clientY,
+                    })
+                    picker?.choose(
+                        event.dataTransfer.files,
+                        position?.pos ?? editor.state.selection.from,
+                    )
+                }}
+            >
+                <ImageContext.Provider value={images}>
+                    <EditorContent
+                        editor={editor}
+                        onKeyDown={(event) => {
+                            if (
+                                event.key === 'F2' &&
+                                !event.defaultPrevented &&
+                                !event.shiftKey &&
+                                !event.ctrlKey &&
+                                !event.altKey &&
+                                !event.metaKey &&
+                                editImage(null)
                             )
-                    }}
-                    {...(disabled && props.maxHeight
-                        ? {
-                              role: 'region',
-                              'aria-label': props.label,
-                              tabIndex: 0,
-                          }
-                        : {})}
-                    className="fi-fo-rich-editor-content fi-prose"
-                    data-max-height={props.maxHeight || undefined}
-                    data-placeholder={
-                        (empty ?? editor.isEmpty)
-                            ? props.placeholder
-                            : undefined
-                    }
-                />
+                                event.preventDefault()
+                            // Let TipTap handle Tab in tables and lists before leaving the field.
+                            if (event.key !== 'Tab' || event.defaultPrevented)
+                                return
+                            for (const { node: name } of props.floatingToolbars)
+                                editor.view.dispatch(
+                                    editor.state.tr.setMeta(
+                                        `floatingToolbar::${name}`,
+                                        'hide',
+                                    ),
+                                )
+                        }}
+                        {...(disabled && props.maxHeight
+                            ? {
+                                  role: 'region',
+                                  'aria-label': props.label,
+                                  tabIndex: 0,
+                              }
+                            : {})}
+                        className="fi-fo-rich-editor-content fi-prose"
+                        data-max-height={props.maxHeight || undefined}
+                        data-placeholder={
+                            (empty ?? editor.isEmpty)
+                                ? props.placeholder
+                                : undefined
+                        }
+                    />
+                </ImageContext.Provider>
             </div>
         </>
     )

@@ -5,6 +5,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/filamentphp/filament-laravel-go"
 )
 
 var richLinkProtocols = []string{"http", "https", "mailto", "tel"}
@@ -12,6 +14,7 @@ var richLinkProtocols = []string{"http", "https", "mailto", "tel"}
 // RichContent shares storage, links, colors and extensions between editors and renderers.
 type RichContent struct {
 	json         bool
+	upload       *filament.Upload
 	protocols    []string
 	colors       []TextColor
 	customColors bool
@@ -32,6 +35,23 @@ func (c *RichContent) JSON(condition bool) *RichContent {
 
 // IsJSON reports whether editors inherit JSON storage.
 func (c *RichContent) IsJSON() bool { return c.json }
+
+// Upload sets the policy shared by editors and readers of image attachments.
+func (c *RichContent) Upload(policy *filament.Upload) *RichContent {
+	if policy == nil {
+		panic("filament: Upload takes a policy, not nil")
+	}
+	c.upload = policy
+
+	return c
+}
+
+// WithoutUpload removes the shared image policy.
+func (c *RichContent) WithoutUpload() *RichContent {
+	c.upload = nil
+
+	return c
+}
 
 // LinkProtocols restricts links to a subset of http, https, mailto and tel.
 // Relative links remain available even with an empty list.

@@ -2,6 +2,7 @@ package forms
 
 import (
 	"cmp"
+	"crypto/rand"
 	"encoding/json"
 	"io"
 	"iter"
@@ -70,8 +71,15 @@ func (r *RichContentRenderer) ToArray() map[string]any {
 	return r.parser().document(r.value)
 }
 
-// ToHTML returns HTML for display, never the original markup.
+// ToHTML returns HTML for display, using alternative text in place of images.
 func (r *RichContentRenderer) ToHTML() filament.HTMLString {
+	markup, _ := r.ToHTMLWithContext(nil)
+
+	return markup
+}
+
+// ToHTMLWithContext resolves permitted images for the current reader.
+func (r *RichContentRenderer) ToHTMLWithContext(ctx *filament.Context) (filament.HTMLString, error) {
 	parser := r.parser()
 	document := parser.document(r.value)
 	for _, process := range r.processors {
@@ -89,7 +97,13 @@ func (r *RichContentRenderer) ToHTML() filament.HTMLString {
 		document = parser.document(document)
 	}
 
-	return filament.HTMLString(parser.render(document, true))
+	previews, err := parser.configuration.imagePreviews(ctx, document)
+	if err != nil {
+		return "", err
+	}
+	parser.previews = previews
+
+	return filament.HTMLString(parser.render(document, true)), nil
 }
 
 // ToText returns visible text, separating blocks with line breaks.
@@ -173,7 +187,7 @@ func (p *richParser) empty(node map[string]any) bool {
 	switch kind {
 	case "text":
 		return strings.TrimSpace(node["text"].(string)) == ""
-	case "table", "grid", "horizontalRule", "details":
+	case "table", "grid", "horizontalRule", "details", "image":
 		return false
 	}
 	if extension, ok := p.extensions[kind]; ok && !extension.Mark {
@@ -190,6 +204,7 @@ func (p *richParser) empty(node map[string]any) bool {
 
 const (
 	maxRichDepth       = 100
+	maxRichHTMLDepth   = 150
 	richTrimCharacters = " \t\r\n\v\x00"
 )
 
@@ -242,6 +257,8 @@ func decodeRichDocument(state map[string]any) []any {
 
 type richParser struct {
 	configuration      RichContent
+	forStorage         bool
+	previews           map[string]string
 	remainingLinkBytes int
 	colors             map[string]colorPair
 	markOrder          []string
@@ -263,7 +280,7 @@ var (
 		"link": "a", "bold": "strong", "italic": "em", "underline": "u", "strike": "s", "code": "code",
 		"subscript": "sub", "superscript": "sup", "small": "small", "highlight": "mark", "textColor": "span",
 		"paragraph": "p", "blockquote": "blockquote", "bulletList": "ul", "orderedList": "ol", "listItem": "li",
-		"codeBlock": "pre", "horizontalRule": "hr",
+		"codeBlock": "pre", "horizontalRule": "hr", "image": "img",
 		"lead": "div", "grid": "div", "gridColumn": "div", "detailsContent": "div", "details": "details", "detailsSummary": "summary",
 		"table": "table", "tableRow": "tr", "tableHeader": "th", "tableCell": "td",
 	}
@@ -326,17 +343,21 @@ func parseRichBody(markup string) *html.Node {
 }
 
 func (p *richParser) parseHTML(parent *html.Node, marks []map[string]any, depth int) []any {
-	if depth >= maxRichDepth {
+	// Marks and wrappers like `tbody` add HTML levels without adding document
+	// nodes. `children()` enforces the same document limit as for JSON.
+	if depth >= maxRichHTMLDepth {
 		return nil
 	}
 
 	var nodes []any
 	for child := range parent.ChildNodes() {
-		if child.Type == html.TextNode || child.Type == html.ElementNode && child.DataAtom == atom.Br {
+		if child.Type == html.TextNode || child.Type == html.ElementNode && (child.DataAtom == atom.Br || child.DataAtom == atom.Img) {
 			node := map[string]any{"type": "hardBreak"}
 			if child.Type == html.TextNode {
 				node["type"] = "text"
 				node["text"] = richWhitespace.Replace(child.Data)
+			} else if child.DataAtom == atom.Img {
+				node["type"], node["attrs"] = richElement(child)
 			}
 			var applied []any
 			for _, mark := range marks {
@@ -437,6 +458,16 @@ func (p *richParser) children(parent string, content any, depth int) []any {
 		if !ok {
 			continue
 		}
+		// Drop invalid images before they can split text or introduce empty wrappers.
+		var image map[string]any
+		if kind == "image" {
+			attributes, _ := child["attrs"].(map[string]any)
+			id, _ := attributes["id"].(string)
+			if !validImageID(id) {
+				continue
+			}
+			image = imageAttributes(id, attributes)
+		}
 		if len(allowed) > 0 && !slices.Contains(allowed, kind) {
 			if text, _ := child["text"].(string); kind == "text" && strings.Trim(text, richTrimCharacters) == "" {
 				continue
@@ -451,7 +482,7 @@ func (p *richParser) children(parent string, content any, depth int) []any {
 			hasSummary = true
 		}
 		node := map[string]any{"type": kind}
-		if kind == "text" || kind == "hardBreak" {
+		if kind == "text" || kind == "hardBreak" || kind == "image" {
 			if parent == "codeBlock" && kind != "text" {
 				continue
 			}
@@ -461,6 +492,8 @@ func (p *richParser) children(parent string, content any, depth int) []any {
 					continue
 				}
 				node["text"] = text
+			} else if kind == "image" {
+				node["attrs"] = image
 			}
 			if parent != "codeBlock" {
 				if marks := p.marks(child["marks"]); len(marks) != 0 {
@@ -629,22 +662,38 @@ func (p *richParser) marks(value any) []any {
 
 func (p *richParser) render(document map[string]any, markup bool) string {
 	var output strings.Builder
+	var images map[string]string
 	var render func(*strings.Builder, map[string]any)
 	render = func(output *strings.Builder, node map[string]any) {
 		kind := node["type"].(string)
-		if kind == "text" || kind == "hardBreak" {
+		if kind == "text" || kind == "hardBreak" || kind == "image" {
 			text, _ := node["text"].(string)
 			if !markup {
 				if kind == "hardBreak" {
 					text = "\n"
+				} else if kind == "image" {
+					text = node["attrs"].(map[string]any)["alt"].(string)
 				}
 				output.WriteString(text)
 
 				return
 			}
-			text = richEscape.Replace(text)
-			if kind == "hardBreak" {
+			switch kind {
+			case "text":
+				text = richEscape.Replace(text)
+			case "hardBreak":
 				text = "<br>"
+			case "image":
+				text = p.imageHTML(node["attrs"].(map[string]any))
+				if len(p.extensions) != 0 && strings.HasPrefix(text, "<img") {
+					// Only our own images may survive sanitizing raw plugin output.
+					if images == nil {
+						images = make(map[string]string)
+					}
+					token := rand.Text()
+					images[token] = text
+					text = `<img data-image="` + token + `">`
+				}
 			}
 			marks, _ := node["marks"].([]any)
 			for _, value := range slices.Backward(marks) {
@@ -707,7 +756,7 @@ func (p *richParser) render(document map[string]any, markup bool) string {
 		previousInline := false
 		for index, value := range children {
 			child := value.(map[string]any)
-			inline := child["type"] == "text" || child["type"] == "hardBreak"
+			inline := child["type"] == "text" || child["type"] == "hardBreak" || child["type"] == "image"
 			if !markup && index > 0 && !richInline(kind) && kind != "table" && kind != "tableRow" && !(previousInline && inline) {
 				output.WriteByte('\n')
 			}
@@ -725,7 +774,7 @@ func (p *richParser) render(document map[string]any, markup bool) string {
 	}
 	render(&output, document)
 	if markup && len(p.extensions) != 0 {
-		return p.sanitize(output.String())
+		return p.sanitize(output.String(), images)
 	}
 
 	return output.String()

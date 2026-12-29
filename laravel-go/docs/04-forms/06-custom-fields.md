@@ -153,6 +153,14 @@ Filament skips validation of protected server values. To validate them too, such
 
 For a [custom file picker](upload-policies), implement `filament.UploadComponent` to declare its policy, which Filament also checks when resolving a dynamic schema.
 
+### Saving images embedded in a field
+
+If your field stores image IDs inside a document, like the [rich editor](rich-editor#attaching-images), return `policy.ForAttachments(canAttach)` from `UploadPolicy()`. This restricts a copy of the policy to image types. The `canAttach` callback takes a `*filament.Context` and returns `(bool, error)` to control new uploads. `ResolveExistingUsing()` must authorize every permanent ID, including IDs in a document the server filled.
+
+In `ValidateState()`, check each ID with `ctx.CurrentUpload().Inspect(id, false)`. Modals allow existing images but reject temporary references. Return `true` from `ValidatesProtectedState()` to recheck protected values that are submitted. Never accept a path or preview URL from the document.
+
+Implement `SaveFileAttachments(ctx *filament.Context, value any) (any, error)` to store each distinct temporary upload once and replace its references with the permanent ID in the submitted value. Filament calls this method after validation and `SubmitValue()`, before the field's `SubmitUsing()` callback, only when the form submits to a handler or saves through persistence. Validating a parent form for an action runs `SubmitValue()` but skips `SaveFileAttachments()`, leaving the draft's temporary references available for a later save.
+
 ### Converting the value
 
 `FieldBase` gives the `Field` interface's other methods defaults that suit a field holding one value. You may implement them to hold or convert something else:

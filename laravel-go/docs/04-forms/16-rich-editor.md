@@ -56,6 +56,8 @@ forms.NewRichEditor("body").
 
 You may also use `paragraph`, `h1`, `h4`, `h5`, `h6`, `alignJustify`, `code`, `highlight`, `small`, `lead`, `textColor`, `horizontalRule`, `details`, `grid` and `clearFormatting`.
 
+An [image policy](#attaching-images) adds `attachFiles` next to `table` on the default toolbar. Users can edit existing images. To allow new uploads and replacements, configure `SaveUploadedFileAttachmentUsing()` too.
+
 Grids support up to 12 columns; tables support up to 100 columns and 10,000 cells after expanding row and column spans. Importing a larger grid or table keeps its text as a plain paragraph instead of preserving the layout.
 
 To change only a few buttons, use `EnableToolbarButtons()` and `DisableToolbarButtons()`. Filament applies these changes in order, after resolving the toolbar and any plugin changes:
@@ -78,7 +80,7 @@ forms.NewRichEditor("body").
 	EnableToolbarButtons([]string{"link"})
 ```
 
-`DisableAllToolbarButtons(true)` clears the toolbar. Calling `WithoutToolbarButtons()` restores the default layout and clears earlier changes. Hiding a button doesn't restrict pasted content or keyboard shortcuts.
+`DisableAllToolbarButtons(true)` clears the toolbar. Calling `WithoutToolbarButtons()` restores the default layout and clears earlier changes. Hiding a formatting button doesn't restrict pasted formatting or keyboard shortcuts.
 
 <DynamicSetting language="go" methods="ToolbarButtons() EnableToolbarButtons() DisableToolbarButtons() DisableAllToolbarButtons()" expressions="none" />
 
@@ -204,6 +206,112 @@ Set `TextColors()` on an individual field or renderer to override the shared pal
 <DynamicSetting language="go" methods="TextColors()" expressions="none" />
 <DynamicSetting language="go" methods="CustomTextColors()" expressions="server" />
 
+## Attaching images
+
+Use an [upload policy](upload-policies) on `RichContent` to share file access between the editor and the saved post. Images appear inline with text. The editor stores an image ID, alternative text and an optional width. It ignores image URLs in the document.
+
+This example uses a private `local` disk with temporary URLs and an `attachments` table with an auto-incrementing integer ID, `user_id` and `path`:
+
+```go
+import (
+	"strconv"
+	"time"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/infolists"
+	"go.laravel.com/auth"
+	"go.laravel.com/db"
+)
+
+var policy = filament.NewUpload("post-images").
+	Disk("local").
+	Directory("post-images").
+	AcceptedFileTypes("image/jpeg", "image/png").
+	MaxSize(2048).
+	ResolveExistingUsing(func(ctx *filament.Context, reference string) (string, error) {
+		id, err := strconv.ParseInt(reference, 10, 64)
+		if err != nil || id < 1 || strconv.FormatInt(id, 10) != reference {
+			return "", nil
+		}
+
+		path, err := db.Table("attachments").
+			Where("id", "=", id).
+			Where("user_id", "=", auth.ID(ctx)).
+			Value[string](ctx, "path")
+		if db.IsNotFound(err) {
+			return "", nil
+		}
+
+		return path, err
+	}).
+	PreviewURLUsing(func(ctx *filament.Context, file filament.UploadFile) (string, error) {
+		return file.Disk.TemporaryURL(ctx, file.Path, 5*time.Minute)
+	})
+
+var content = forms.NewRichContent().
+	Upload(policy)
+
+forms.NewRichEditor("body").
+	RichContent(content).
+	SaveUploadedFileAttachmentUsing(func(ctx *filament.Context, reference string) (string, error) {
+		path, err := ctx.CurrentUpload().Store(reference)
+		if err != nil {
+			return "", err
+		}
+
+		id, err := db.Table("attachments").InsertGetID(ctx, db.Values{
+			"user_id": auth.ID(ctx),
+			"path": path,
+		})
+
+		return strconv.FormatInt(id, 10), err
+	}).
+	ResizableImages(true)
+
+infolists.NewTextEntry("body").
+	RichContent(content)
+```
+
+`ResolveExistingUsing()` must authorize each ID, including IDs already in a saved document. Return `"", nil` to deny access. Filament checks the file before showing it and rejects a submission that references an inaccessible file.
+
+`TextEntry` supplies the current context. When rendering elsewhere, use `html, err := content.Renderer(body).ToHTMLWithContext(ctx)`. Without a context, access or a preview URL, the renderer shows the escaped alternative text. `ToHTML()` always uses alternative text.
+
+### Displaying public images
+
+Use `Disk("public")` on the policy. In `PreviewURLUsing()`, return a public URL when `file.ExpiresAt.IsZero()` is true and a private temporary URL for new uploads.
+
+The example only lets the uploader resolve an ID. For other readers, check that the image belongs to a post they can read. For guests, use `ScopeUsing()` on a separate display policy that isn't bound to an upload field.
+
+### Validating uploaded images
+
+The policy accepts JPEG and PNG files up to 12,288 KB by default. The example lowers the limit to 2,048 KB. You can also allow AVIF, BMP, GIF, ICO and WebP, but not SVG or non-image files.
+
+Filament reads each distinct saved image to check these rules when displaying or submitting it. On a remote disk such as S3, each check downloads the file.
+
+### Uploading and resizing images
+
+Users can choose, paste or drop images. Select an image to replace it or edit its alternative text. Press **F2** on a selected image to open **Edit image**, even without a toolbar button.
+
+With `ResizableImages(true)`, users can drag a corner or enter a whole number from 1 to 10,000 in the **Width (pixels)** field of the **Edit image** modal. Clear the field to reset the width. The height adjusts automatically to preserve the aspect ratio. Resizing only changes how the image is displayed, not the original file.
+
+On a custom toolbar, include `attachFiles` or use `FileAttachments(true)` to allow pasting and dropping without a button. `FileAttachments(false)` prevents new uploads and removes the button from the default toolbar. Use `WithoutFileAttachments()` to follow the toolbar again. Modals and slide-overs keep the default button for editing existing images but don't accept new uploads.
+
+To reuse a configured editor on a page where reviewers can correct alternative text but can't upload or replace images, call `WithoutSaveUploadedFileAttachmentUsing()`.
+
+`WithoutUpload()` on the editor restores the shared policy. On `RichContent`, it removes that policy.
+
+Use `UploadingFileMessage("Uploading photo…")` to change the progress message or `WithoutUploadingFileMessage()` to restore the default.
+
+<DynamicSetting language="go" methods="FileAttachments()" expressions="none" />
+<DynamicSetting language="go" methods="ResizableImages() UploadingFileMessage()" expressions="server" />
+
+### Cleaning up attachments
+
+Filament calls `SaveUploadedFileAttachmentUsing()` once per distinct new image in the field after validation succeeds. Return a permanent ID without the reserved `tmp:` or `stage:` prefix. Existing IDs stay unchanged.
+
+If validation fails, users can retry with the same temporary upload until it expires. [Schedule cleanup](upload-policies#cleaning-up-files) for expired uploads, including abandoned edits. Your application must remove unused permanent files and attachment records if a later save fails or an image is removed from its last post.
+
 ## Reading the field before submission
 
 Pass the field's raw state to `forms.NewRichContentRenderer(ctx.Get("body"))`. Use `ToArray()` to read the document or `ToText()` to read the text.
@@ -278,9 +386,9 @@ You can also set `LinkProtocols()` on the editor or renderer. Use `WithoutLinkPr
 
 ## Validating the content
 
-`Required(true)` rejects a document containing only empty paragraphs. Tables, grids, details, horizontal rules and plugin nodes count as content even without text.
+`Required(true)` rejects a document containing only empty paragraphs. Images, tables, grids, details, horizontal rules and plugin nodes count as content even without text.
 
-`MinLength()`, `MaxLength()` and `Length()` count the text, including line breaks, without counting formatting or the markup used to encode characters.
+`MinLength()`, `MaxLength()` and `Length()` count the text, including image alternative text and line breaks, without counting formatting or the markup used to encode characters.
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/forms"

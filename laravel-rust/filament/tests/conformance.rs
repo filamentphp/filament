@@ -536,6 +536,7 @@ fn fixture() -> Panel {
             ],
         )]),
         rich_editor_formatting(),
+        rich_editor_attachments(),
         field_bases(),
         field_slots(),
         field_wrapper(),
@@ -2306,6 +2307,28 @@ fn textarea_form() -> Form {
                 .into(),
         ],
     )
+}
+
+fn rich_editor_attachments() -> Page {
+    let content = RichContent::new().upload(
+        Upload::new("photos")
+            .scope_using(|_| async { Ok(Some("member".to_owned())) })
+            .accepted_file_types(["image/png"])
+            .max_size(1)
+            .resolve_existing_using(|_, _| async { Ok(None) })
+            .preview_url_using(|_, _| async { Ok(Some("/preview".to_owned())) }),
+    );
+    Page::new("rich-editor-attachments").content((
+        Form::new("post")
+            .schema([RichEditor::new("body")
+                .rich_content(&content)
+                .resizable_images(true)
+                .save_uploaded_file_attachment_using(|_, _| async { Ok("7".to_owned()) })])
+            .submit_using(|_, _: Value| async { Ok(()) }),
+        TextEntry::new("preview")
+            .rich_content(content)
+            .state(r#"<img data-id="7" src="/fake" alt="Forest">"#),
+    ))
 }
 
 fn rich_editor_formatting() -> Page {

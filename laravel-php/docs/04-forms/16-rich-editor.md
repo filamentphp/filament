@@ -56,6 +56,8 @@ RichEditor::make('body')
 
 You may also use `paragraph`, `h1`, `h4`, `h5`, `h6`, `alignJustify`, `code`, `highlight`, `small`, `lead`, `textColor`, `horizontalRule`, `details`, `grid` and `clearFormatting`.
 
+An [image policy](#attaching-images) adds `attachFiles` next to `table` on the default toolbar. Users can edit existing images. To allow new uploads and replacements, configure `saveUploadedFileAttachmentUsing()` too.
+
 Grids support up to 12 columns; tables support up to 100 columns and 10,000 cells after expanding row and column spans. Importing a larger grid or table keeps its text as a plain paragraph instead of preserving the layout.
 
 To change only a few buttons, use `enableToolbarButtons()` and `disableToolbarButtons()`. Filament applies these changes in order, after resolving the toolbar and any plugin changes:
@@ -70,7 +72,7 @@ RichEditor::make('body')
     ->enableToolbarButtons(['link']);
 ```
 
-`disableAllToolbarButtons()` clears the toolbar. Calling `toolbarButtons(null)` restores the default layout and clears earlier changes. Hiding a button doesn't restrict pasted content or keyboard shortcuts.
+`disableAllToolbarButtons()` clears the toolbar. Calling `toolbarButtons(null)` restores the default layout and clears earlier changes. Hiding a formatting button doesn't restrict pasted formatting or keyboard shortcuts.
 
 <DynamicSetting language="php" methods="toolbarButtons() enableToolbarButtons() disableToolbarButtons() disableAllToolbarButtons()" expressions="none" />
 
@@ -196,6 +198,93 @@ Set `textColors()` on an individual field or renderer to override the shared pal
 <DynamicSetting language="php" methods="textColors()" expressions="none" />
 <DynamicSetting language="php" methods="customTextColors()" expressions="server" />
 
+## Attaching images
+
+Use an [upload policy](upload-policies) on `RichContent` to share file access between the editor and the saved post. The editor stores an image ID, alternative text and an optional width. It ignores image URLs in the document.
+
+This example uses a private `local` disk with [temporary URLs](https://laravel.com/docs/filesystem#temporary-urls) enabled and an `attachments` table with an auto-incrementing integer ID, `user_id` and `path`:
+
+```php
+use Filament\Context;
+use Filament\Forms\Components\RichEditor;
+use Filament\Forms\Components\RichEditor\RichContent;
+use Filament\Infolists\Components\TextEntry;
+use Filament\Upload;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\URL;
+
+$policy = Upload::make('post-images')
+    ->disk('local')
+    ->directory('post-images')
+    ->acceptedFileTypes(['image/jpeg', 'image/png'])
+    ->maxSize(2048)
+    ->resolveExistingUsing(static function (Request $request, string $reference): ?string {
+        if (! preg_match('/\A[1-9][0-9]{0,17}\z/', $reference)) {
+            return null;
+        }
+
+        return DB::table('attachments')
+            ->where('id', $reference)
+            ->where('user_id', $request->user()?->getAuthIdentifier())
+            ->value('path');
+    })
+    ->previewUrlUsing(static fn (string $file): string => URL::temporarySignedRoute('storage.local', now()->addMinutes(5), ['path' => $file], absolute: false));
+
+$content = RichContent::make()
+    ->upload($policy);
+
+RichEditor::make('body')
+    ->richContent($content)
+    ->saveUploadedFileAttachmentUsing(static fn (Context $context, string $reference): string => (string) DB::table('attachments')->insertGetId([
+        'user_id' => $context->request->user()?->getAuthIdentifier(),
+        'path' => $context->upload()->store($reference),
+    ]))
+    ->resizableImages();
+
+TextEntry::make('body')
+    ->richContent($content);
+```
+
+`resolveExistingUsing()` must authorize each ID, including IDs already in a saved document. Return `null` to deny access. Filament checks the file before showing it and rejects a submission that references an inaccessible file.
+
+`TextEntry` supplies the current context. When rendering elsewhere, use `$content->getRenderer($body)->toHtml($context)`. Without a context, access or a preview URL, the renderer shows the escaped alternative text.
+
+### Displaying public images
+
+Use `disk('public')` and `visibility('public')` on the policy. In `previewUrlUsing()`, request both `string $reference` and `string $file`. Return a private temporary URL when `str_starts_with($reference, 'tmp:')` and a public URL for permanent files.
+
+The example only lets the uploader resolve an ID. For other readers, check that the image belongs to a post they can read. For guests, use `scopeUsing()` on a separate display policy that isn't bound to an upload field.
+
+### Validating uploaded images
+
+The policy accepts JPEG and PNG files up to 12,288 KB by default. The example lowers the limit to 2,048 KB. You can also allow AVIF, BMP, GIF, ICO and WebP, but not SVG or non-image files.
+
+Filament reads each distinct saved image to check these rules when displaying or submitting it. On a remote disk such as S3, each check downloads the file.
+
+### Uploading and resizing images
+
+Users can choose, paste or drop images. Select an image to replace it or edit its alternative text. Press **F2** on a selected image to open **Edit image**, even without a toolbar button.
+
+`resizableImages()` lets users drag a corner or enter a width from 1 to 10,000 pixels in **Edit image**. Clear the width to restore the original size. Filament preserves the aspect ratio and doesn't change the original file.
+
+Use `fileAttachments(false)` to prevent new uploads and remove `attachFiles` from the default toolbar, or `fileAttachments(null)` to follow the toolbar again. On a custom toolbar, include `attachFiles` or use `fileAttachments(true)` to allow pasting and dropping without a button.
+
+Modals and slide-overs let users edit existing images but don't accept new uploads. To reuse a configured editor on a page where reviewers can correct alternative text but can't upload or replace images, call `saveUploadedFileAttachmentUsing(null)`.
+
+Use `upload(null)` on the editor to restore the shared policy. On `RichContent`, it removes the policy.
+
+Use `uploadingFileMessage('Uploading photo…')` to change the progress message. Pass `null` to restore the default.
+
+<DynamicSetting language="php" methods="fileAttachments()" expressions="none" />
+<DynamicSetting language="php" methods="resizableImages() uploadingFileMessage()" expressions="server" />
+
+### Cleaning up attachments
+
+Filament calls `saveUploadedFileAttachmentUsing()` once per distinct new image in the field after validation succeeds. Return a permanent ID without the reserved `tmp:` or `stage:` prefix. Existing IDs stay unchanged.
+
+If validation fails, users can retry with the same temporary upload until it expires. [Schedule cleanup](upload-policies#cleaning-up-files) for expired uploads, including abandoned edits. Your application must remove unused permanent files and attachment records if a later save fails or an image is removed from its last post.
+
 ## Reading the field before submission
 
 Pass the field's raw state to `RichContentRenderer::make($get('body'))`. Use `toArray()` to read the document or `toText()` to read the text.
@@ -268,9 +357,9 @@ You can also set `linkProtocols()` on the field or renderer. Use `linkProtocols(
 
 ## Validating the content
 
-`required()` rejects a document containing only empty paragraphs. Tables, grids, details, horizontal rules and plugin nodes count as content even without text.
+`required()` rejects a document containing only empty paragraphs. Images, tables, grids, details, horizontal rules and plugin nodes count as content even without text.
 
-`minLength()`, `maxLength()` and `length()` count the text, including line breaks, without counting formatting or the markup used to encode characters.
+`minLength()`, `maxLength()` and `length()` count the text, including image alternative text and line breaks, without counting formatting or the markup used to encode characters.
 
 ```php
 use Filament\Forms\Components\RichEditor;

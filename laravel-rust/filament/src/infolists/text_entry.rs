@@ -882,7 +882,13 @@ impl TextSettings {
 
     pub(super) async fn split(&self, state: Value, context: &Context) -> laravel::Result<Value> {
         if let Some(content) = &self.rich_content {
-            return Ok(non_empty(content.renderer(state).to_html()).into());
+            return Ok(non_empty(
+                content
+                    .renderer(state)
+                    .to_html_with_context(context)
+                    .await?,
+            )
+            .into());
         }
         if let (Some(separator), Value::String(text)) = (&self.separator, &state)
             && let separator = separator.resolve(context).await?

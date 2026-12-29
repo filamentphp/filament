@@ -26,6 +26,7 @@ import type {
 } from '../core/contract'
 import { Icon, isIconAlias } from './icon'
 import { withAttributes } from './input-attributes'
+import { selectedImage } from './rich-editor-image'
 import { richEditorTools } from './rich-editor-tools'
 import { withTooltip } from './tooltip'
 import { type Translate, useTranslations } from './translations'
@@ -39,10 +40,13 @@ export type OpenTool = (
 
 interface FormattingProps {
     editor: Editor
+    disabled: boolean
     settings: RichEditorFieldProps
+    picker?: { choose: () => void; disabled: boolean }
     focusToolbar: React.RefObject<(() => boolean) | null>
     canOpen: (name: string) => boolean
     open: OpenTool
+    editImage: (trigger: HTMLElement | null) => void
     editMark: (name: 'link' | 'textColor', trigger: HTMLElement | null) => void
 }
 
@@ -158,7 +162,10 @@ function resolveTool(
         case 'orderedList':
             return toggle(() => chain().toggleOrderedList().run())
         case 'codeBlock':
-            return toggle(() => chain().toggleCodeBlock().run())
+            return {
+                ...toggle(() => chain().toggleCodeBlock().run()),
+                disabled: !editor.can().toggleCodeBlock(),
+            }
         case 'code':
             return toggle(() => chain().toggleCode().run())
         case 'horizontalRule':
@@ -599,9 +606,39 @@ export function Formatting(props: FormattingProps) {
     })
 
     const tools = new Map<string, Tool | undefined>()
-    function tool(name: string) {
+    function tool(name: string, optional = false): Tool[] {
+        if (
+            name === 'attachFiles' &&
+            !settings.tools?.some((tool) => tool.name === name)
+        ) {
+            if (!settings.fileAttachments) return []
+            const image = selectedImage(editor.state.selection)
+            const buttons: Tool[] = []
+            if (props.picker)
+                buttons.push({
+                    name: image ? 'replaceImage' : name,
+                    label: t(
+                        image
+                            ? 'filament-forms::components.rich_editor.tools.replace_image'
+                            : 'filament-forms::components.rich_editor.tools.attach_files',
+                    ),
+                    disabled: props.picker.disabled,
+                    run: () => props.picker?.choose(),
+                })
+            buttons.push({
+                name: 'editImage',
+                label: t('filament-forms::components.rich_editor.tools.edit_image'),
+                action: name,
+                disabled: !image || !props.canOpen(name),
+                run: props.editImage,
+            })
+            return buttons
+        }
         if (!tools.has(name)) tools.set(name, resolveTool(props, name, t))
-        return tools.get(name)
+        const button = tools.get(name)
+        if (!button && optional) return []
+        if (!button) throw new Error(`Unknown rich editor tool "${name}".`)
+        return [button]
     }
     const floating = floatingToolbars.flatMap(({ node, buttons }) => {
         const content = toolbar(node, [buttons])
@@ -653,16 +690,16 @@ export function Formatting(props: FormattingProps) {
         const content = groups.flatMap((buttons, index) => {
             const items = buttons.flatMap((item, position) => {
                 if (typeof item === 'string') {
-                    const button = tool(item)
-                    if (!button)
-                        throw new Error(`Unknown rich editor tool "${item}".`)
-                    return (
-                        <ToolButton key={`${position}:${item}`} tool={button} />
-                    )
+                    return tool(item).map((button) => (
+                        <ToolButton
+                            key={`${position}:${button.name}`}
+                            tool={button}
+                        />
+                    ))
                 }
-                const available = item.buttons
-                    .map(tool)
-                    .filter((button) => button !== undefined)
+                const available = item.buttons.flatMap((name) =>
+                    tool(name, true),
+                )
                 if (!available.length) return []
                 return (
                     <Dropdown
@@ -685,6 +722,7 @@ export function Formatting(props: FormattingProps) {
         if (!content.length) return null
         return (
             <Toolbar
+                disabled={props.disabled}
                 ref={(element) => {
                     if (element) toolbars.current.set(name, element)
                     else toolbars.current.delete(name)

@@ -7,6 +7,7 @@ import {
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { Mark } from '@tiptap/core'
 
+import office from './support/office.svg?no-inline'
 import {
     button,
     checkbox,
@@ -52,9 +53,27 @@ const colorFields = [
     }),
 ]
 
+const dialogs = {
+    link: { heading: 'Link', fields: linkFields },
+    textColor: { heading: 'Text color', fields: colorFields },
+    attachFiles: {
+        heading: 'Edit image',
+        fields: [
+            textInput('alt', 'Alternative text', { autofocus: true }),
+            textInput('width', 'Width (pixels)', {
+                type: 'integer',
+                minValue: 1,
+                maxValue: 10000,
+                step: 1,
+            }),
+        ],
+    },
+}
+
 const server: Server = ({ method, arguments: parameters }) => {
-    const key = parameters.surface === 'textColor' ? 'textColor' : 'link'
-    const fields = key === 'textColor' ? colorFields : linkFields
+    const key = parameters.surface as keyof typeof dialogs
+    if (!dialogs[key]) return { result: null }
+    const { fields } = dialogs[key]
     if (method === 'prepareSurface')
         return {
             result: {
@@ -87,14 +106,14 @@ function editor(props: RichEditorFieldProps, value: FormValue) {
     const field = component('rich-editor', props, {
         key: `form.${props.name}`,
         surfaces: Object.fromEntries(
-            ['link', 'textColor'].map((key) => [
+            Object.entries(dialogs).map(([key, { heading }]) => [
                 key,
                 {
                     key,
                     applyForm: key,
                     unsavedChangesAlert: false,
                     props: {
-                        heading: key === 'link' ? 'Link' : 'Text color',
+                        heading,
                         description: null,
                         width: 'lg',
                         submitActionLabel: 'Apply',
@@ -166,6 +185,49 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 export const Playground: Story = {}
+export const Attachments: Story = {
+    args: {
+        toolbarButtons: [
+            ['bold', 'italic', 'link'],
+            ['attachFiles'],
+            ['undo', 'redo'],
+        ],
+        fileAttachments: {
+            enabled: false,
+            resizableImages: true,
+            previews: { studio: office },
+            acceptedFileTypes: ['image/jpeg', 'image/png'],
+            minSize: null,
+            maxSize: 2048,
+            direct: false,
+            chunkSize: null,
+            uploadingFileMessage: 'Uploading file...',
+        },
+        helperText: 'Select the image to edit its alternative text or width',
+    },
+    render: (props) =>
+        editor(props, {
+            document: JSON.stringify({
+                type: 'doc',
+                content: [
+                    ...JSON.parse(body).content,
+                    {
+                        type: 'paragraph',
+                        content: [
+                            {
+                                type: 'image',
+                                attrs: {
+                                    id: 'studio',
+                                    alt: 'Studio buildings at sunset',
+                                    width: 320,
+                                },
+                            },
+                        ],
+                    },
+                ],
+            }),
+        }),
+}
 export const Formatting: Story = {
     args: {
         toolbarButtons: [

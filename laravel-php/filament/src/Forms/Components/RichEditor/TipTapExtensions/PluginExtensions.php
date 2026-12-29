@@ -16,6 +16,9 @@ use Tiptap\Utils\InlineStyle;
 /** @internal */
 class PluginExtensions
 {
+    // HTML can add table bodies and inline marks to a 100-level document.
+    public const int MAX_HTML_DEPTH = 150;
+
     private const array TAGS = [
         'p', 'div', 'span', 'br', 'hr', 'blockquote', 'ul', 'ol', 'li', 'pre', 'code', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
         'table', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td', 'details', 'summary', 'a', 'small', 'sub', 'sup', 'mark',
@@ -39,7 +42,7 @@ class PluginExtensions
             return $this->elements[$element];
         }
 
-        if ($depth >= 100 || ! preg_match('/^[a-z][a-z0-9_.-]*$/iD', $element->localName)) {
+        if ($depth >= self::MAX_HTML_DEPTH || ! preg_match('/^[a-z][a-z0-9_.-]*$/iD', $element->localName)) {
             return null;
         }
 
@@ -150,7 +153,8 @@ class PluginExtensions
         return $safe ? ['attrs' => $safe] : [];
     }
 
-    public static function sanitize(Element $parent, RichContent $links): string
+    /** @param array<string, string> $images */
+    public static function sanitize(Element $parent, RichContent $links, array $images = []): string
     {
         $html = '';
 
@@ -166,7 +170,14 @@ class PluginExtensions
             }
 
             $tag = $child->localName;
-            $content = self::sanitize($child, $links);
+
+            if ($tag === 'img') {
+                $html .= $images[$child->getAttribute('data-image') ?? ''] ?? '';
+
+                continue;
+            }
+
+            $content = self::sanitize($child, $links, $images);
 
             if (! in_array($tag, self::TAGS, true) || ($tag === 'a' && ! $links->allowsLink($child->getAttribute('href') ?? ''))) {
                 $html .= $content;

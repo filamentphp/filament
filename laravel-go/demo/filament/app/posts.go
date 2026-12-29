@@ -2,7 +2,11 @@ package app
 
 import (
 	"fmt"
+	"net/url"
+	"path"
+	"regexp"
 	"strconv"
+	"time"
 
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/forms"
@@ -14,12 +18,35 @@ import (
 	"app/models"
 )
 
+var postImageID = regexp.MustCompile(`^[A-Z2-7]{26,}\.(jpg|png)$`)
+
 func posts() *filament.Page {
 	return filament.NewPage("posts").Title("Post editor").Content([]filament.Component{
 		schemas.NewSection("Your post").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
-			user := models.CurrentUser(ctx)
-			continuation := "post_editor." + strconv.FormatInt(user.ID, 10)
-			content := forms.NewRichContent().CustomTextColors(true)
+			userID := strconv.FormatInt(models.CurrentUser(ctx).ID, 10)
+			continuation := "post_editor." + userID
+			directory := "post-images/" + userID
+			content := forms.NewRichContent().CustomTextColors(true).Upload(filament.NewUpload("post-images").
+				Disk("local").Directory(directory).MaxSize(2048).
+				ResolveExistingUsing(func(_ *filament.Context, reference string) (string, error) {
+					if !postImageID.MatchString(reference) {
+						return "", nil
+					}
+
+					return directory + "/" + reference, nil
+				}).
+				PreviewURLUsing(func(ctx *filament.Context, file filament.UploadFile) (string, error) {
+					link, err := file.Disk.TemporaryURL(ctx, file.Path, 5*time.Minute)
+					if err != nil {
+						return "", err
+					}
+					preview, err := url.Parse(link)
+					if err != nil {
+						return "", err
+					}
+
+					return preview.RequestURI(), nil
+				}))
 			persistence := filament.NewModelPersistence[models.Post]().
 				Value("user_id", func(ctx *filament.Context) (any, error) { return models.CurrentUser(ctx).ID, nil }).
 				AuthorizeUsing(func(ctx *filament.Context, operation filament.PersistenceOperation) error {
@@ -61,6 +88,15 @@ func posts() *filament.Page {
 						forms.NewTextInput("headline").Attribute("title").Required(true).MaxLength(255),
 						forms.NewRichEditor("body").
 							RichContent(content).
+							SaveUploadedFileAttachmentUsing(func(ctx *filament.Context, reference string) (string, error) {
+								stored, err := ctx.CurrentUpload().Store(reference)
+								if err != nil {
+									return "", err
+								}
+
+								return path.Base(stored), nil
+							}).
+							ResizableImages(true).
 							Placeholder("Write your post…").
 							StickyToolbar(true).
 							ToolbarButtons(forms.ToolbarButtons{
@@ -68,7 +104,7 @@ func posts() *filament.Page {
 								forms.Buttons("bold", "italic", "underline", "textColor", "link"),
 								forms.Buttons("alignStart", "alignCenter", "alignEnd"),
 								forms.Buttons("blockquote", "bulletList", "orderedList"),
-								forms.Buttons("details", "grid", "table"),
+								forms.Buttons("details", "grid", "table", "attachFiles"),
 								forms.Buttons("undo", "redo"),
 							}),
 						schemas.NewText("New post").Content(func(ctx *filament.Context) (string, error) {

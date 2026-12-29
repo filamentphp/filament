@@ -2095,6 +2095,17 @@ export interface RichEditorFieldProps extends FieldProps {
         buttons: (string | ToolbarButtonGroup)[]
     }[]
     textColors: Record<string, { color: string; darkColor: string }>
+    fileAttachments?: {
+        enabled: boolean
+        resizableImages: boolean
+        uploadingFileMessage: string
+        previews?: Record<string, string>
+        acceptedFileTypes: string[]
+        minSize: number | null
+        maxSize: number
+        direct: boolean
+        chunkSize: UploadChunkSize | null
+    }
     tools?: RichEditorTool[]
     extensions?: string[]
 }

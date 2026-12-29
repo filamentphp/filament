@@ -118,7 +118,7 @@ export function TextEntry({
             (value) =>
                 value.plain.trim() ||
                 (richContent &&
-                    /<(hr|table|details)\b/.test(value.text.html ?? '')),
+                    /<(hr|table|details|img)\b/.test(value.text.html ?? '')),
         )
     const item = (value: (typeof values)[number]) => (
         <TextEntryValue

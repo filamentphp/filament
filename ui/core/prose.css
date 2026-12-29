@@ -33,6 +33,10 @@
 
 .fi-fo-rich-editor-content .tiptap,
 .fi-in-text[data-rich-content] .fi-in-text-html {
+    & img[src] {
+        @apply inline-block h-auto max-w-full align-middle;
+    }
+
     & a {
         @apply underline underline-offset-4;
 

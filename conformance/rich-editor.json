@@ -1,5 +1,9 @@
 [
     {
+        "html": "<p>Before <strong><img data-id='photo' src='/untrusted' alt='A &amp; B'></strong> after</p>",
+        "expected": "<p>Before <strong>A &amp; B</strong> after</p>"
+    },
+    {
         "html": "<ul><li>a<li>b</ul><div><p>c</div><table><tr><td>d</table><p><b><i>e</b></i></p>",
         "expected": "<ul><li><p>a</p></li><li><p>b</p></li></ul><p>c</p><table><tbody><tr><td><p>d</p></td></tr></tbody></table><p><strong><em>e</em></strong></p>"
     },

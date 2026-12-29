@@ -431,6 +431,19 @@ return [
             'apply' => [
                 'label' => 'Apply',
             ],
+            'attach_files' => [
+                'modal' => [
+                    'form' => [
+                        'alt' => [
+                            'label' => 'Alternative text',
+                        ],
+                        'width' => [
+                            'label' => 'Width (pixels)',
+                        ],
+                    ],
+                    'heading' => 'Edit image',
+                ],
+            ],
             'grid' => [
                 'modal' => [
                     'form' => [
@@ -534,6 +547,7 @@ return [
             'collapse' => 'Collapse details content',
             'expand' => 'Expand details content',
         ],
+        'image_unavailable' => 'Image unavailable',
         'toolbar' => [
             'contextual_label' => 'Contextual formatting',
             'label' => 'Formatting',
@@ -543,6 +557,7 @@ return [
             'align_end' => 'Align end',
             'align_justify' => 'Justify',
             'align_start' => 'Align start',
+            'attach_files' => 'Attach files',
             'blockquote' => 'Blockquote',
             'bold' => 'Bold',
             'bullet_list' => 'Bullet list',
@@ -550,6 +565,7 @@ return [
             'code' => 'Inline code',
             'code_block' => 'Code block',
             'details' => 'Details',
+            'edit_image' => 'Edit image',
             'grid' => 'Insert grid',
             'grid_add_column_after' => 'Add column after',
             'grid_add_column_before' => 'Add column before',
@@ -569,6 +585,7 @@ return [
             'ordered_list' => 'Numbered list',
             'paragraph' => 'Paragraph',
             'redo' => 'Redo',
+            'replace_image' => 'Replace image',
             'small' => 'Small text',
             'strike' => 'Strikethrough',
             'subscript' => 'Subscript',
@@ -589,6 +606,7 @@ return [
             'underline' => 'Underline',
             'undo' => 'Undo',
         ],
+        'uploading_file_message' => 'Uploading file...',
     ],
     'select' => [
         'actions' => [

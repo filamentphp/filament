@@ -92,10 +92,13 @@ func (r *RichEditor) resolvePlugins(ctx *filament.Context) ([]RichContentPlugin,
 // checks only the fixed declarations, before a form state exists.
 func (r *RichEditor) DefaultActions(ctx *filament.Context) (map[string]filament.Surface, error) {
 	plugins, err := r.resolvePlugins(ctx)
-	if err != nil || len(plugins) == 0 {
+	if err != nil || len(plugins) == 0 && r.uploadPolicy() == nil {
 		return r.defaultActions, err
 	}
 	actions := maps.Clone(r.defaultActions)
+	if r.uploadPolicy() != nil {
+		actions["attachFiles"] = r.attachFilesAction()
+	}
 	for _, plugin := range plugins {
 		maps.Copy(actions, plugin.EditorActions())
 	}
@@ -181,7 +184,7 @@ func (e TipTapExtension) render(node map[string]any, content string) string {
 }
 
 // Re-parse custom HTML rather than assuming a plugin emits only its declared tag.
-func (p *richParser) sanitize(markup string) string {
+func (p *richParser) sanitize(markup string, images map[string]string) string {
 	body := parseRichBody(markup)
 	if body == nil {
 		return ""
@@ -198,6 +201,10 @@ func (p *richParser) sanitize(markup string) string {
 				continue
 			}
 			tag := child.Data
+			if tag == "img" {
+				output.WriteString(images[htmlAttribute(child, "data-image")])
+				continue
+			}
 			if !slices.Contains(richDisplayTags, tag) || tag == "a" && !p.configuration.AllowsLink(htmlAttribute(child, "href")) {
 				visit(child)
 				continue

@@ -431,6 +431,19 @@ return [
             'apply' => [
                 'label' => 'تطبيق',
             ],
+            'attach_files' => [
+                'modal' => [
+                    'form' => [
+                        'alt' => [
+                            'label' => 'النص البديل',
+                        ],
+                        'width' => [
+                            'label' => 'العرض بالبكسل',
+                        ],
+                    ],
+                    'heading' => 'تعديل الصورة',
+                ],
+            ],
             'grid' => [
                 'modal' => [
                     'form' => [
@@ -534,6 +547,7 @@ return [
             'collapse' => 'طي محتوى التفاصيل',
             'expand' => 'توسيع محتوى التفاصيل',
         ],
+        'image_unavailable' => 'الصورة غير متاحة',
         'toolbar' => [
             'contextual_label' => 'التنسيق السياقي',
             'label' => 'التنسيق',
@@ -543,6 +557,7 @@ return [
             'align_end' => 'محاذاة للنهاية',
             'align_justify' => 'ضبط النص',
             'align_start' => 'محاذاة للبداية',
+            'attach_files' => 'إرفاق ملفات',
             'blockquote' => 'اقتباس',
             'bold' => 'عريض',
             'bullet_list' => 'قائمة نقطية',
@@ -550,6 +565,7 @@ return [
             'code' => 'شيفرة برمجية مضمنة',
             'code_block' => 'كتلة شيفرة برمجية',
             'details' => 'التفاصيل',
+            'edit_image' => 'تعديل الصورة',
             'grid' => 'إدراج شبكة',
             'grid_add_column_after' => 'إضافة عمود بعد',
             'grid_add_column_before' => 'إضافة عمود قبل',
@@ -569,6 +585,7 @@ return [
             'ordered_list' => 'قائمة مرقمة',
             'paragraph' => 'فقرة',
             'redo' => 'إعادة',
+            'replace_image' => 'استبدال الصورة',
             'small' => 'نص صغير',
             'strike' => 'يتوسطه خط',
             'subscript' => 'نص سفلي',
@@ -589,6 +606,7 @@ return [
             'underline' => 'تسطير',
             'undo' => 'تراجع',
         ],
+        'uploading_file_message' => 'جارٍ رفع الملف...',
     ],
     'select' => [
         'actions' => [

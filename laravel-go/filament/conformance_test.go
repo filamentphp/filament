@@ -1080,6 +1080,7 @@ func conformanceFixture() *filament.Panel {
 			),
 		}),
 		richEditorFormattingPage(),
+		richEditorAttachmentsPage(),
 		repeaterOperationsConformancePage(),
 		repeaterSimpleConformancePage(),
 		filament.NewPage("item-defaults").Content([]filament.Component{

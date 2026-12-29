@@ -16,6 +16,7 @@ use Filament\Forms\Get;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Schemas\Components\Modal;
+use Filament\Upload;
 use Illuminate\Support\Facades\Lang;
 use Illuminate\Support\Facades\Validator;
 
@@ -242,6 +243,19 @@ it('binds named tools and plugin modals to the current editor and rechecks dynam
     $this->postJson('/admin/dashboard', $request)->assertOk()->assertJsonPath('result.result', ['author' => 'Ada']);
     $request['state']['format'] = 'note';
     $this->postJson('/admin/dashboard', $request)->assertNotFound();
+});
+
+it('only accepts pixel widths when `resizableImages()` resolves true on the parent form', function (): void {
+    registerToolbarEditor(RichEditor::make('body')->upload(Upload::make('pictures'))
+        ->resizableImages(static fn (Get $get): bool => $get('format') === 'essay'));
+
+    $apply = toolbarActionRequest('attachFiles', ['alt' => 'Ridge', 'width' => 10_001]);
+    $this->postJson('/admin/dashboard', $apply)->assertOk()->assertJsonStructure(['result' => ['errors' => ['width']]]);
+    $apply['arguments']['request']['state']['width'] = null;
+    $this->postJson('/admin/dashboard', $apply)->assertOk()->assertJsonPath('result.result', ['alt' => 'Ridge', 'width' => null]);
+    $apply['state']['format'] = 'note';
+    $apply['arguments']['request']['state']['width'] = 350;
+    $this->postJson('/admin/dashboard', $apply)->assertOk()->assertJsonPath('result.result', ['alt' => 'Ridge']);
 });
 
 it('applies grid presets to editable spans and validates symmetric and asymmetric grids', function (): void {

@@ -333,7 +333,12 @@ pub(super) struct Toolbar {
 }
 
 impl Toolbar {
-    async fn groups(&self, context: &Context, plugins: &Plugins) -> laravel::Result<Vec<Group>> {
+    async fn groups(
+        &self,
+        context: &Context,
+        plugins: &Plugins,
+        attachments: bool,
+    ) -> laravel::Result<Vec<Group>> {
         let buttons = match &self.buttons {
             Some(buttons) => buttons.resolve(context).await?,
             None => vec![
@@ -350,7 +355,11 @@ impl Toolbar {
                 ["h2", "h3"].into(),
                 ["alignStart", "alignCenter", "alignEnd"].into(),
                 ["blockquote", "codeBlock", "bulletList", "orderedList"].into(),
-                ["table"].into(),
+                if attachments {
+                    ["table", "attachFiles"].into()
+                } else {
+                    ["table"].into()
+                },
                 ["undo", "redo"].into(),
             ],
         };
@@ -391,8 +400,9 @@ impl Toolbar {
         buttons: &[String],
         context: &Context,
         plugins: &Plugins,
+        attachments: bool,
     ) -> laravel::Result<bool> {
-        let enabled = names(&self.groups(context, plugins).await?);
+        let enabled = names(&self.groups(context, plugins, attachments).await?);
         Ok(buttons.iter().any(|button| enabled.contains(button)))
     }
 
@@ -400,10 +410,14 @@ impl Toolbar {
         &self,
         context: &Context,
         plugins: &Plugins,
-    ) -> laravel::Result<Props> {
+        attachments: bool,
+    ) -> laravel::Result<(Props, bool)> {
+        let groups = self.groups(context, plugins, attachments).await?;
+        let has_attach_files =
+            attachments && names(&groups).iter().any(|name| name == "attachFiles");
         let mut resolved: Vec<Vec<Value>> = Vec::new();
         let mut previous_loose = false;
-        for (loose, buttons) in self.groups(context, plugins).await? {
+        for (loose, buttons) in groups {
             let buttons = serialize(buttons, context).await?;
             if loose
                 && previous_loose
@@ -492,7 +506,7 @@ impl Toolbar {
         if !extensions.is_empty() {
             props = props.insert("extensions", extensions);
         }
-        Ok(props)
+        Ok((props, has_attach_files))
     }
 }
 

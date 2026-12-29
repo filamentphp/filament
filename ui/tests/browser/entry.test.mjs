@@ -199,10 +199,15 @@ test('`TextEntry` only keeps editor formatting for rich content and discards unr
             <div class="grid-layout-col" data-col-span="1"><details><summary>More</summary><p><mark>Extra</mark></p></details></div>
         </div>
         <aside class="notice" data-kind="tip">Press <kbd>Enter</kbd></aside>
+        <p>See <a href="/coast"><img src="/preview?id=7" alt="Coast" width="321" srcset="/other" onerror="alert(1)"></a>.</p>
+        <img src="data:image/png;base64,AA==" alt="Missing">
         <table><tr><td colspan="2" data-colwidth="120,80">Total</td></tr></table>
         <a href="/schedule" target="_blank">Schedule</a><a href="javascript:alert(1)">Unsafe</a>`
     const page = await renderEntries(context, [
         entry('Divider', '<hr>', { richContent: true }),
+        entry('Decoration', '<img src="/background" alt="">', {
+            richContent: true,
+        }),
         entry('Post', markup, { richContent: true }),
         entry(
             'Topics',
@@ -220,6 +225,22 @@ test('`TextEntry` only keeps editor formatting for rich content and discards unr
         .locator('.fi-in-text-html')
         .filter({ has: page.locator('aside') })
     const caption = page.locator('.fi-in-text-html').last()
+    await expect(page.locator('img[alt=""]')).toHaveAttribute(
+        'src',
+        '/background',
+    )
+    await expect(post.locator('img')).toHaveCount(1)
+    await expect(post.getByRole('link', { name: 'Coast' })).toHaveAttribute(
+        'href',
+        '/coast',
+    )
+    const image = post.getByRole('img', { name: 'Coast' })
+    await expect(image).toHaveAttribute('src', '/preview?id=7')
+    await expect(image).toHaveAttribute('width', '321')
+    await expect(image).not.toHaveAttribute('srcset')
+    await expect(image).not.toHaveAttribute('onerror')
+    await expect(post).toContainText('Missing')
+    await expect(caption.locator('img')).toHaveCount(0)
     await expect(post.locator('aside kbd')).toHaveText('Enter')
     await expect(post.locator('aside')).not.toHaveAttribute('data-kind')
     await expect(post.locator('aside')).not.toHaveAttribute('class')
@@ -230,7 +251,7 @@ test('`TextEntry` only keeps editor formatting for rich content and discards unr
     await expect(
         post.locator('[style*=opacity], [style*=position], [style*=display]'),
     ).toHaveCount(0)
-    await expect(post.getByRole('link')).toHaveAttribute(
+    await expect(post.getByRole('link', { name: 'Schedule' })).toHaveAttribute(
         'rel',
         'noopener noreferrer',
     )

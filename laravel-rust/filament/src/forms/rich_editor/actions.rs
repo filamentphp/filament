@@ -28,6 +28,38 @@ pub(super) fn form_text(action: &str, key: &str) -> String {
     ))
 }
 
+pub(super) fn attach_files(resizable_images: Prop<bool>) -> Modal {
+    modal("attach_files")
+        .schema(move |context: Context| {
+            let resizable_images = resizable_images.clone();
+            async move {
+                let resizable = resizable_images.resolve(&context).await?;
+                Ok([Form::new("attachFiles")
+                    .submit_action_label("")
+                    .fill_using(|context| async move {
+                        let arguments = context.arguments();
+                        Ok(json!({
+                            "alt": arguments.get("alt").and_then(Value::as_str).unwrap_or_default(),
+                            "width": arguments.get("width").and_then(Value::as_i64),
+                        }))
+                    })
+                    .schema([
+                        TextInput::new("alt")
+                            .label(form_text("attach_files", "alt.label"))
+                            .max_length(1000)
+                            .autofocus(true),
+                        TextInput::new("width")
+                            .label(form_text("attach_files", "width.label"))
+                            .integer()
+                            .min_value(1)
+                            .max_value(10_000)
+                            .visible(resizable),
+                    ])])
+            }
+        })
+        .apply_using("attachFiles", |_, data: Value| async move { Ok(data) })
+}
+
 pub(super) fn grid() -> Modal {
     modal("grid")
         .schema(|_: Context| async {

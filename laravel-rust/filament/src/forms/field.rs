@@ -255,6 +255,18 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
         Box::pin(async { Ok(value) })
     }
 
+    /// Replaces temporary references with permanent IDs after `submit_value()` and before
+    /// `submit_using()`. Only called for scalar fields with an upload policy when the page
+    /// form submits to a handler or saves through persistence, never for validation alone.
+    fn save_file_attachments<'a>(
+        &'a self,
+        context: &'a Context,
+        value: Value,
+    ) -> BoxFuture<'a, Value> {
+        let _ = context;
+        Box::pin(async { Ok(value) })
+    }
+
     /// The validation message for `value`, after `strip_characters()` and `trim()`, or `None` when it's
     /// valid. By default, a required field needs a value that isn't blank, as
     /// [`ResolvedField::required_error`] says.
@@ -337,6 +349,12 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
     /// The policy authorizing uploads and metadata on this field. No uploads by default.
     fn upload_policy(&self) -> Option<&Upload> {
         None
+    }
+
+    /// Whether the field accepts new files, independently of reads of existing files.
+    /// The upload policy and the field's visibility and disabled checks still apply.
+    fn can_upload<'a>(&'a self, _context: &'a Context) -> BoxFuture<'a, bool> {
+        Box::pin(async { Ok(true) })
     }
 
     /// The components inside each of the field's items, for a field whose value is a list of
@@ -1634,8 +1652,11 @@ impl dyn Field {
             )));
         }
 
-        self.validate_state(&context.with_state(state.snapshot()), value, resolved)
-            .await
+        let mut context = context.with_state(state.snapshot());
+        if self.upload_policy().is_some() && (resolved.hidden || resolved.disabled) {
+            context = context.disabled_around(true);
+        }
+        self.validate_state(&context, value, resolved).await
     }
 
     /// The field as the frontend receives it, with the settings in `resolution`, without the

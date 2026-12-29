@@ -1201,6 +1201,7 @@ class ConformanceFixture
                 ], []),
             ]),
             static::richEditorFormattingPage(),
+            static::richEditorAttachmentsPage(),
             static::repeaterOperationsPage(),
             static::schemaLayoutPage(),
             static::gridPage(),
@@ -1393,6 +1394,23 @@ class ConformanceFixture
             ]),
             TextEntry::make('preview')->richContent($content)
                 ->state('<p style="text-align: end"><span class="color" data-color="brand" style="display:none">News</span></p>'),
+        ]);
+    }
+
+    protected static function richEditorAttachmentsPage(): Page
+    {
+        $content = RichContent::make()->upload(Upload::make('photos')
+            ->scopeUsing(static fn (): string => 'member')
+            ->acceptedFileTypes(['image/png'])->maxSize(1)
+            ->resolveExistingUsing(static fn (): null => null)
+            ->previewUrlUsing(static fn (): string => '/preview'));
+
+        return Page::make('rich-editor-attachments')->content([
+            Form::make('post')->schema([
+                RichEditor::make('body')->richContent($content)->resizableImages()
+                    ->saveUploadedFileAttachmentUsing(static fn (): string => '7'),
+            ])->submitUsing(static fn (): null => null),
+            TextEntry::make('preview')->richContent($content)->state('<img data-id="7" src="/fake" alt="Forest">'),
         ]);
     }
 

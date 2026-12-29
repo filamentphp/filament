@@ -83,6 +83,9 @@ class Upload
 
     protected ?Closure $resolveExistingUsing = null;
 
+    /** @var Closure(Context): bool | null */
+    protected ?Closure $canAttach = null;
+
     protected ?Closure $previewUrlUsing = null;
 
     protected ?Closure $getOpenableFileUrlUsing = null;
@@ -103,6 +106,15 @@ class Upload
     public function getName(): string
     {
         return $this->name;
+    }
+
+    /** @param Closure(Context): bool $canAttach */
+    public function forAttachments(Closure $canAttach): static
+    {
+        $upload = clone $this;
+        $upload->canAttach = $canAttach;
+
+        return $upload;
     }
 
     /** @internal */
@@ -132,8 +144,14 @@ class Upload
         // Only policy callbacks receive the nearest item's selectors, not ancestor visibility checks.
         foreach (array_reverse($this->entry->ancestors) as $ancestor) {
             if ($ancestor->component instanceof Item) {
-                return $context->withItem((string) $ancestor->component->getKey(), $ancestor->component->index);
+                $context = $context->withItem((string) $ancestor->component->getKey(), $ancestor->component->index);
+
+                break;
             }
+        }
+
+        if ($writing && $this->canAttach !== null && ! ($this->canAttach)($context)) {
+            $this->fail(403);
         }
 
         return $context;
@@ -157,7 +175,13 @@ class Upload
     /** @return list<string> */
     public function getAcceptedFileTypes(): array
     {
-        return $this->acceptedFileTypes;
+        if ($this->canAttach === null) {
+            return $this->acceptedFileTypes;
+        }
+
+        return array_values(array_intersect($this->acceptedFileTypes, [
+            'image/avif', 'image/bmp', 'image/gif', 'image/jpeg', 'image/png', 'image/webp', 'image/x-icon', 'image/vnd.microsoft.icon',
+        ]));
     }
 
     public function maxSize(int $size): static
@@ -396,7 +420,7 @@ class Upload
             return $value;
         }
 
-        return $context->inside('')->evaluate($value, $this->entry->component, $parameters);
+        return $context->inside('')->evaluate($value, $this->entry->component ?? $context->getResolvedComponent()?->component, $parameters);
     }
 
     protected function getDefaultDiskName(): string
@@ -825,24 +849,38 @@ class Upload
         return $this->read($context, $reference, fn (array $file): array => $this->metadata($context, $reference, ...$file));
     }
 
+    /** @internal */
+    public function resolveAttachmentUrl(Context $context, string $reference): ?string
+    {
+        if ($this->canAttach === null || $this->previewUrlUsing === null || str_starts_with($reference, 'tmp:')) {
+            return null;
+        }
+
+        return $this->read($context, $reference, function (array $file) use ($context, $reference): ?string {
+            $url = $this->evaluate($context, $this->previewUrlUsing, [
+                'reference' => $reference, 'disk' => $file['disk'], 'file' => $file['path'], 'size' => $file['size'], 'mimeType' => $file['mimeType'],
+            ]);
+
+            return is_string($url) ? $url : null;
+        });
+    }
+
     public function contents(string $reference): string
     {
         return $this->read($this->context(), $reference, fn (array $file, $stream): string => $this->streamContents($stream, $file['size']));
     }
 
-    /**
-     * @internal
-     *
-     * @param  Closure(string): bool | null  $check
-     */
-    public function validateFile(string $reference, ?Closure $check): bool
+    /** @param Closure(string): bool | null $check */
+    public function validateFile(string $reference, ?Closure $check = null): bool
     {
+        $context = $this->context(writing: str_starts_with($reference, 'tmp:'), validating: true);
+
         // The server filled this value itself, so it needs no check, as Classic doesn't check saved files.
-        if (! str_starts_with($reference, 'tmp:') && ! str_starts_with($reference, 'stage:') && $this->filledContext($this->context(validating: true), $reference) !== null) {
+        if (! str_starts_with($reference, 'tmp:') && ! str_starts_with($reference, 'stage:') && $this->filledContext($context, $reference) !== null) {
             return true;
         }
 
-        return $this->read($this->context(validating: true), $reference, fn (array $file, $stream): bool => $check === null || $check(stream_get_meta_data($stream)['uri'] ?? $this->fail(500)));
+        return $this->read($context, $reference, fn (array $file, $stream): bool => $check === null || $check(stream_get_meta_data($stream)['uri'] ?? $this->fail(500)));
     }
 
     /** @return CheckedFile */
@@ -1008,6 +1046,11 @@ class Upload
      */
     protected function filledContext(Context $context, string $reference): ?Context
     {
+        // Even a server-filled document can contain IDs supplied by an untrusted author.
+        if ($this->canAttach !== null) {
+            return null;
+        }
+
         $state = $context->getFilledState();
 
         if ($state !== null) {
@@ -1106,6 +1149,10 @@ class Upload
         }
 
         if (str_starts_with($reference, 'tmp:')) {
+            if ($this->canAttach !== null && $context->getAncestorDrafts() !== []) {
+                $this->fail(403);
+            }
+
             $disk = $this->temporaryDisk;
             $path = $this->temporaryPath($context, $scope, $reference);
         } else {

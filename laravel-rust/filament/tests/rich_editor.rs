@@ -3,16 +3,26 @@
 mod common;
 
 use std::collections::BTreeMap;
+use std::io::Cursor;
+use std::iter::repeat_n;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
-use filament::Context;
+use filament::actions::Action;
 use filament::expression::{state, when};
 use filament::forms::{
     Form, RichContent, RichContentPlugin, RichContentRenderer, RichEditor, RichEditorTool,
     TextColor, TextInput, Textarea, TipTapExtension, ToolbarButton, ToolbarButtonGroup,
 };
+use filament::infolists::TextEntry;
 use filament::schemas::{Component, Modal, Section, Text};
+use filament::{Context, Page, Panel, Upload};
+use image::{DynamicImage, ImageFormat};
+use laravel::http::client::Attachment;
 #[cfg(feature = "database")]
 use laravel::model::model;
+use laravel::storage;
+use laravel::stream::TryStreamExt;
 use laravel::testing::prelude::*;
 use serde_json::Value;
 
@@ -29,6 +39,288 @@ fn raw(html: &str) -> Value {
     json!({"document":RichContentRenderer::new(html).to_array().to_string()})
 }
 
+fn png() -> Vec<u8> {
+    let mut bytes = Cursor::new(Vec::new());
+    DynamicImage::new_rgb8(1, 1)
+        .write_to(&mut bytes, ImageFormat::Png)
+        .unwrap();
+    bytes.into_inner()
+}
+
+fn photos() -> Upload {
+    Upload::new("images")
+        .scope_using(|context| async move {
+            Ok(context.request().header("x-member").map(str::to_owned))
+        })
+        .directory("images")
+        .accepted_file_types(["image/png", "application/pdf"])
+        .resolve_existing_using(|context, reference| async move {
+            Ok((context.upload_scope() == Some("1") && reference == "7")
+                .then(|| "images/photo.png".to_owned()))
+        })
+        .preview_url_using(
+            |_, file| async move { Ok(Some(format!("/preview/{}", file.reference))) },
+        )
+}
+
+#[test]
+fn inline_images_keep_only_exact_ids_alt_text_and_bounded_widths_on_import() {
+    let html = r#"<div><img data-id="0" src="/fake" style="width:90px"><blockquote><img data-id="a&amp;b" alt="&lt;Map&gt; &amp; &quot;key&quot;" width="640" height="480" onerror="attack()"></blockquote></div>"#;
+    let document = json!({"type":"doc", "content":[
+        {"type":"paragraph", "content":[{"type":"image", "attrs":{"id":"0", "alt":""}}]},
+        {"type":"blockquote", "content":[{"type":"paragraph", "content":[{"type":"image", "attrs":{"id":"a&b", "alt":"<Map> & \"key\"", "width":640}}]}]}
+    ]});
+    let mut input = document.clone();
+    input["content"][0]["content"][0]["attrs"] =
+        json!({"id":"0", "src":"/fake", "path":"private.png", "height":22});
+    input["content"][0]["content"][0]["content"] = json!([{"type":"text", "text":"hidden"}]);
+    for value in [html.into(), json!({"document":input.to_string()}), input] {
+        let renderer = RichContentRenderer::new(value);
+        assert_eq!(renderer.to_array(), document);
+        assert_eq!(renderer.to_text(), "\n<Map> & \"key\"");
+        assert_eq!(
+            renderer.to_html(),
+            "<p></p><blockquote><p>&lt;Map&gt; &amp; &quot;key&quot;</p></blockquote>"
+        );
+    }
+    for id in [
+        Value::Null,
+        json!([]),
+        json!(1),
+        json!(false),
+        json!(""),
+        json!(" "),
+        json!(" photo"),
+        json!("photo\n"),
+        json!("ph\0oto"),
+        json!("ph\u{feff}oto"),
+    ] {
+        let renderer = RichContentRenderer::new(
+            json!({"type":"doc", "content":[{"type":"image","attrs":{"id":id,"alt":"ignored"}}]}),
+        );
+        assert_eq!(renderer.to_array()["content"], json!([]));
+    }
+    let invalid = r#"A<img src="/fake">B<ul><img data-id=""></ul><img data-id="ph&#0;oto"><p>X<img data-id="nested">Y</p>"#;
+    assert_eq!(
+        RichContentRenderer::new(invalid).to_html(),
+        "<p>AB</p><p>XY</p>"
+    );
+    let alt = "🌼".repeat(1000);
+    let images = RichContentRenderer::new(format!(r#"<img data-id="a" alt="{alt}extra" width="1"><img data-id="b" width="10000"><img data-id="c" width="10px">"#)).to_array();
+    let images = &images["content"][0]["content"];
+    assert_eq!(images[0]["attrs"], json!({"id":"a", "alt":alt, "width":1}));
+    assert_eq!(images[1]["attrs"]["width"], 10000);
+    assert!(images[2]["attrs"].get("width").is_none());
+    for width in [
+        json!(0),
+        json!(-1),
+        json!(10001),
+        json!(1.5),
+        json!("20"),
+        json!([100]),
+    ] {
+        let renderer = RichContentRenderer::new(
+            json!({"type":"doc", "content":[{"type":"image","attrs":{"id":"a","alt":[],"width":width}}]}),
+        );
+        assert_eq!(
+            renderer.to_array()["content"][0]["content"][0]["attrs"],
+            json!({"id":"a", "alt":""})
+        );
+    }
+}
+
+#[test]
+fn images_keep_safe_marks_in_text_but_are_not_allowed_in_code_blocks() {
+    let image = json!({"type":"image", "attrs":{"id":"7", "alt":"Tree"}, "marks":[
+        {"type":"bold"}, {"type":"link","attrs":{"href":"javascript:attack()"}}
+    ]});
+    let renderer = RichContentRenderer::new(json!({"type":"doc", "content":[
+        {"type":"paragraph", "content":[{"type":"text","text":"A"},image,{"type":"text","text":"B"}]},
+        {"type":"codeBlock", "content":[image,{"type":"text","text":"C"}]}
+    ]}));
+    assert_eq!(
+        renderer.to_html(),
+        "<p>A<strong>Tree</strong>B</p><pre><code>C</code></pre>"
+    );
+    assert_eq!(renderer.to_text(), "ATreeB\nC");
+    let html = r#"<p>A<strong><img data-id="7" alt="Tree"></strong>B</p><pre><img data-id="7" alt="Tree">C</pre>"#;
+    assert_eq!(
+        RichContentRenderer::new(html).to_array(),
+        renderer.to_array()
+    );
+}
+
+#[laravel::test]
+async fn repeated_temporary_images_are_saved_once_after_validation_in_both_storage_formats() {
+    for as_json in [true, false] {
+        let submitted = Submitted::default();
+        let editor = RichEditor::new("body")
+            .rich_content(RichContent::new().upload(photos()))
+            .json(as_json)
+            .required(true)
+            .resizable_images(true)
+            .save_uploaded_file_attachment_using(|context, reference| async move {
+                if let Some(id) = context.request().header("x-invalid") {
+                    return Ok(id.to_owned());
+                }
+                context.current_upload()?.store(&reference).await?;
+                Ok("7&x".to_owned())
+            });
+        let app = common::form_app(
+            submitted
+                .form()
+                .schema((editor, TextInput::new("title").required(true))),
+        );
+        app.scope(async || {
+            let disk = storage::fake("local").unwrap();
+            let upload = |bytes| app.post(METHODS).header("x-member", "1").header("x-filament-upload", "upload")
+                .form([("component", "settings.body")]).attach("file", Attachment::from_data(bytes, "photo.png"));
+            upload(b"%PDF-1.5".to_vec()).await.assert_status(422);
+            let response = upload(png()).await;
+            let reference = &response.assert_status(201).json()["reference"];
+            let image = json!({"type":"image", "attrs":{"id":reference, "alt":"Tree", "width":310, "src":"/fake"}});
+            let text = format!("Oak\t{}", reference.as_str().unwrap());
+            let paragraph = json!({"type":"paragraph","content":[{"type":"text","text":text}]});
+            let body = json!({"document":json!({"type":"doc","content":[paragraph,image,{"type":"blockquote","content":[{"type":"paragraph","content":[image]}]}]}).to_string()});
+            let request = common::submit(json!({"body":body,"title":"Forest"}));
+            app.post(METHODS).header("x-member", "2").json(&request).await.assert_errors(&["body"]);
+            app.post(METHODS).header("x-member", "1").json(common::submit(json!({"body":body}))).await.assert_errors(&["title"]);
+            assert!(disk.all_files("images").try_collect::<Vec<_>>().await.unwrap().is_empty());
+            for invalid in ["tmp:bad", "stage:bad", "bad id "] {
+                app.post(METHODS).header("x-member", "1").header("x-invalid", invalid).json(&request).await.assert_status(500);
+            }
+            assert!(submitted.get().is_none());
+            app.post(METHODS).header("x-member", "1").json(&request).await.assert_submitted();
+            assert_eq!(disk.all_files("images").try_collect::<Vec<_>>().await.unwrap().len(), 1);
+            let image = json!({"type":"paragraph", "content":[{"type":"image", "attrs":{"id":"7&x", "alt":"Tree", "width":310}}]});
+            let expected = if as_json {
+                json!({"type":"doc","content":[paragraph,image,{"type":"blockquote","content":[image]}]})
+            } else {
+                json!(format!(r#"<p>{text}</p><p><img data-id="7&amp;x" alt="Tree" width="310"></p><blockquote><p><img data-id="7&amp;x" alt="Tree" width="310"></p></blockquote>"#))
+            };
+            assert_eq!(submitted.get().unwrap()["body"], expected);
+        }).await;
+    }
+}
+
+#[laravel::test]
+async fn filled_ids_are_reauthorized_for_metadata_display_and_submission_even_without_new_uploads()
+{
+    let content = RichContent::new().upload(photos());
+    let stored = r#"<img data-id="7" src="/forged" alt="Forest">"#;
+    let submitted = Submitted::default();
+    let app = common::form_app(
+        submitted.form().schema((
+            RichEditor::new("body")
+                .rich_content(&content)
+                .default(stored)
+                .file_attachments(false)
+                .save_uploaded_file_attachment_using(|_, _| async {
+                    panic!("existing image saved")
+                }),
+            TextEntry::new("saved").rich_content(content).state(stored),
+        )),
+    );
+    app.scope(async || {
+        storage::fake("local")
+            .unwrap()
+            .put("images/photo.png", png())
+            .await
+            .unwrap();
+        let response = app
+            .get(PAGE)
+            .header("x-member", "1")
+            .header("x-inertia", "true")
+            .await;
+        let form = &response.assert_ok().json()["props"]["page"]["schema"][0];
+        let props = &form["schema"][0]["props"];
+        assert_eq!(props["toolbarButtons"][4], json!(["table"]));
+        assert_eq!(props["fileAttachments"]["enabled"], false);
+        assert_eq!(
+            props["fileAttachments"]["acceptedFileTypes"],
+            json!(["image/png"])
+        );
+        assert!(props["fileAttachments"].get("previews").is_none());
+        let state = &form["props"]["state"];
+        assert_eq!(state["body"], raw(r#"<img data-id="7" alt="Forest">"#));
+        assert_eq!(
+            form["schema"][1]["props"]["items"][0]["text"],
+            r#"<p><img src="/preview/7" alt="Forest"></p>"#
+        );
+        app.post(METHODS)
+            .header("x-member", "1")
+            .header("x-filament-upload", "upload")
+            .form([("component", "settings.body")])
+            .attach("file", Attachment::from_data(png(), "photo.png"))
+            .await
+            .assert_status(403);
+        let metadata = |member, reference| {
+            app.post(METHODS)
+                .header("x-member", member)
+                .header("x-filament-upload", "metadata")
+                .json(json!({"component":"settings.body", "reference":reference}))
+        };
+        metadata("1", "7")
+            .await
+            .assert_ok()
+            .assert_json_path("previewUrl", "/preview/7");
+        metadata("1", "images/photo.png").await.assert_status(404);
+        metadata("2", "7").await.assert_status(404);
+        app.post(METHODS)
+            .header("x-member", "1")
+            .json(common::submit(state.clone()))
+            .await
+            .assert_submitted();
+        assert_eq!(
+            submitted.get().unwrap()["body"],
+            r#"<p><img data-id="7" alt="Forest"></p>"#
+        );
+        app.get(PAGE)
+            .header("x-member", "2")
+            .await
+            .assert_inertia()
+            .equals("page.schema.0.schema.1.props.items.0.text", "<p>Forest</p>");
+        app.post(METHODS)
+            .header("x-member", "2")
+            .json(common::submit(state.clone()))
+            .await
+            .assert_errors(&["body"]);
+    })
+    .await;
+}
+
+#[laravel::test]
+async fn modal_drafts_preview_each_distinct_permitted_permanent_image_once() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let count = calls.clone();
+    let policy = photos().resolve_existing_using(move |context, id| {
+        count.fetch_add(1, Ordering::Relaxed);
+        async move {
+            Ok((context.upload_scope() == Some("1") && id == "7")
+                .then(|| "images/photo.png".to_owned()))
+        }
+    });
+    let editor = RichEditor::new("body").upload(policy)
+        .save_uploaded_file_attachment_using(|_, _| async { panic!("modal upload") })
+        .file_attachments(|_: Context| async { panic!("modal upload permission") })
+        .default(r#"<img data-id="7"><img data-id="7"><img data-id="8"><img data-id="8"><img data-id="tmp:expired">"#);
+    let draft = Action::new("draft").schema([Form::new("post").schema([editor])]);
+    let app = common::app([Panel::new("admin").pages([Page::new("settings").content([draft])])]);
+    app.scope(async || {
+        storage::fake("local").unwrap().put("images/photo.png", png()).await.unwrap();
+        let prepare = |member| app.post(METHODS).header("x-member", member).json(json!({"component":"draft", "method":"prepareSurface", "arguments":{"surface":"modal"}}));
+        let response = prepare("1").await;
+        let props = &response.assert_ok().json()["result"]["schema"][0]["schema"][0]["props"];
+        assert_eq!(props["toolbarButtons"][4], json!(["table", "attachFiles"]));
+        let attachments = &props["fileAttachments"];
+        assert_eq!(attachments["previews"], json!({"7":"/preview/7"}));
+        assert_eq!(attachments["enabled"], false);
+        assert_eq!(calls.load(Ordering::Relaxed), 2);
+        prepare("2").await.assert_ok().assert_json_missing_path("result.schema.0.schema.0.props.fileAttachments.previews");
+        assert_eq!(calls.load(Ordering::Relaxed), 4);
+    }).await;
+}
+
 #[derive(Debug)]
 struct CitationPlugin;
 
@@ -40,6 +332,7 @@ impl RichContentPlugin for CitationPlugin {
     fn tiptap_rust_extensions(&self) -> Vec<TipTapExtension> {
         vec![
             TipTapExtension::highlight(),
+            TipTapExtension::node("image", "img").render_html_using(|_, _| "<img src='/untrusted'>".to_owned()),
             TipTapExtension::mark("bold", "strong").attributes(["data-weight", "onclick"]),
             TipTapExtension::mark("link", "a").attributes(["href", "data-extra"]),
             TipTapExtension::mark("textColor", "span").attributes(["data-color", "data-extra"]),
@@ -76,6 +369,187 @@ impl RichContentPlugin for CitationPlugin {
     fn disabled_toolbar_buttons(&self) -> Vec<String> {
         vec!["bold".to_owned()]
     }
+}
+
+#[laravel::test]
+async fn image_urls_are_checked_after_processing_and_policy_errors_are_not_denials() {
+    let policy = photos().preview_url_using(|context, _| async move {
+        match context.request().header("x-preview") {
+            Some("failure") => Err(laravel::Error::msg("preview unavailable")),
+            url => Ok(url.map(str::to_owned)),
+        }
+    });
+    let content = RichContent::new()
+        .upload(policy)
+        .plugins([CitationPlugin])
+        .link_protocols(["mailto"]);
+    let renderer = content
+        .renderer(json!({"type":"doc", "content":[
+            {"type":"raw"}, {"type":"image", "attrs":{"id":"original", "alt":"<photo>"}}
+        ]}))
+        .process_nodes_using(|node| {
+            if node["type"] == "image" {
+                node["attrs"] = json!({"id":"7", "alt":"<photo>", "src":"/forged", "width":40});
+            }
+        });
+    assert_eq!(renderer.to_html(), "Keep<p>&lt;photo&gt;</p>");
+    let app =
+        common::form_app(
+            Form::new("settings").schema([TextInput::new("title").helper_text(
+                move |context: Context| {
+                    let renderer = renderer.clone();
+                    async move { renderer.to_html_with_context(&context).await }
+                },
+            )]),
+        );
+    app.scope(async || {
+        storage::fake("local")
+            .unwrap()
+            .put("images/photo.png", png())
+            .await
+            .unwrap();
+        let render = |url| {
+            app.get(PAGE)
+                .header("x-member", "1")
+                .header("x-preview", url)
+        };
+        let path = "page.schema.0.schema.0.props.helperText";
+        for url in [
+            "",
+            "//example.test",
+            "/\\example.test",
+            "javascript:attack()",
+            "java\tscript:x",
+            "data:image/png;base64,A",
+            "mailto:me",
+            "https:///bad",
+        ] {
+            render(url)
+                .await
+                .assert_inertia()
+                .equals(path, "Keep<p>&lt;photo&gt;</p>");
+        }
+        for url in [
+            "/private?x=1&y=2",
+            "photos/1",
+            "https://example.test/photo",
+            "http://example.test/photo",
+        ] {
+            render(url).await.assert_inertia().equals(
+                path,
+                format!(
+                    r#"Keep<p><img src="{}" alt="&lt;photo&gt;" width="40"></p>"#,
+                    url.replace('&', "&amp;")
+                ),
+            );
+        }
+        render("failure").await.assert_status(500);
+    })
+    .await;
+}
+
+#[laravel::test]
+async fn the_default_image_tool_follows_the_policy_and_resolves_upload_permission_only_once() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let count = calls.clone();
+    let content = RichContent::new().upload(photos());
+    let editor = |name: &'static str| {
+        RichEditor::new(name)
+            .rich_content(&content)
+            .save_uploaded_file_attachment_using(|_, _| async { Ok("7".to_owned()) })
+    };
+    let app = common::form_app(
+        Form::new("settings").schema([
+            editor("existing").without_save_uploaded_file_attachment_using(),
+            editor("disabled").file_attachments(move |_: Context| {
+                count.fetch_add(1, Ordering::Relaxed);
+                async { Ok(false) }
+            }),
+            editor("custom")
+                .file_attachments(false)
+                .toolbar_buttons(["attachFiles"]),
+            editor("reset")
+                .file_attachments(false)
+                .without_file_attachments(),
+            editor("removed").rich_content(content.clone().without_upload()),
+        ]),
+    );
+    let response = app.get(PAGE).header("x-inertia", "true").await;
+    let fields = &response.assert_ok().json()["props"]["page"]["schema"][0]["schema"];
+    assert_eq!(calls.load(Ordering::Relaxed), 1);
+    assert_eq!(
+        fields[0]["props"]["toolbarButtons"][4],
+        json!(["table", "attachFiles"])
+    );
+    assert_eq!(fields[0]["props"]["fileAttachments"]["enabled"], false);
+    assert_eq!(fields[1]["props"]["toolbarButtons"][4], json!(["table"]));
+    assert_eq!(fields[1]["props"]["fileAttachments"]["enabled"], false);
+    assert_eq!(
+        fields[2]["props"]["toolbarButtons"],
+        json!([["attachFiles"]])
+    );
+    assert_eq!(fields[2]["props"]["fileAttachments"]["enabled"], false);
+    assert_eq!(
+        fields[3]["props"]["toolbarButtons"][4],
+        json!(["table", "attachFiles"])
+    );
+    assert_eq!(fields[3]["props"]["fileAttachments"]["enabled"], true);
+    assert_eq!(fields[4]["props"]["toolbarButtons"][4], json!(["table"]));
+    assert!(fields[4]["props"].get("fileAttachments").is_none());
+}
+
+#[laravel::test]
+async fn the_toolbar_controls_new_uploads_unless_a_contextual_setting_overrides_it() {
+    let editor = RichEditor::new("body")
+        .upload(photos())
+        .disable_toolbar_buttons(["attachFiles"])
+        .save_uploaded_file_attachment_using(|_, _| async { Ok("7".to_owned()) });
+    let app = common::form_app(
+        Form::new("settings").schema([editor
+            .clone()
+            .file_attachments(true)
+            .without_file_attachments()]),
+    );
+    app.get(PAGE).await.assert_inertia().equals(
+        "page.schema.0.schema.0.props.fileAttachments.enabled",
+        false,
+    );
+    let editor = editor
+        .file_attachments(|context: Context| async move {
+            Ok(context.request().header("x-member") == Some("1"))
+        })
+        .resizable_images(|context: Context| async move {
+            Ok(context.request().header("x-member").is_some())
+        })
+        .uploading_file_message(|context: Context| async move {
+            Ok(context
+                .request()
+                .header("x-message")
+                .unwrap_or_default()
+                .to_owned())
+        });
+    let app = common::form_app(Submitted::default().form().schema([editor]));
+    app.get(PAGE)
+        .header("x-member", "1")
+        .header("x-message", "Uploading photo")
+        .await
+        .assert_inertia()
+        .equals("page.schema.0.schema.0.props.fileAttachments.enabled", true)
+        .equals(
+            "page.schema.0.schema.0.props.fileAttachments.resizableImages",
+            true,
+        )
+        .equals(
+            "page.schema.0.schema.0.props.fileAttachments.uploadingFileMessage",
+            "Uploading photo",
+        );
+    app.post(METHODS)
+        .header("x-member", "2")
+        .header("x-filament-upload", "upload")
+        .form([("component", "settings.body")])
+        .attach("file", Attachment::from_data(png(), "photo.png"))
+        .await
+        .assert_status(403);
 }
 
 #[test]
@@ -195,6 +669,54 @@ fn apply(name: &str, form: &str, values: &Value) -> Value {
             "request": {"component": form, "method": "submit", "arguments": {}, "state": values}
         }
     })
+}
+
+#[laravel::test]
+async fn image_width_mounts_validates_and_resets_only_when_the_parent_allows_resizing() {
+    let editor = RichEditor::new("body")
+        .upload(photos())
+        .resizable_images(|context: Context| async move { Ok(context.get("format") == "essay") });
+    let app = common::form_app(
+        Submitted::default()
+            .form()
+            .schema((TextInput::new("format"), editor)),
+    );
+    let response = app
+        .post(METHODS)
+        .json(json!({
+            "component":"settings.body", "method":"prepareSurface",
+            "state":{"format":"essay", "body":null},
+            "arguments":{"surface":"attachFiles", "mount":{"alt":"Oak", "width":315}}
+        }))
+        .await;
+    let form = &response.assert_ok().json()["result"]["schema"][0];
+    assert_eq!(form["props"]["state"], json!({"alt":"Oak", "width":315}));
+    assert_eq!(form["schema"][1]["props"]["label"], "Width (pixels)");
+    let edit = |width: Value| {
+        apply(
+            "attachFiles",
+            "attachFiles",
+            &json!({"alt":"Oak", "width":width}),
+        )
+    };
+    for width in [json!(1), json!(10000), Value::Null] {
+        app.post(METHODS)
+            .json(edit(width.clone()))
+            .await
+            .assert_ok()
+            .assert_json_path("result.result", json!({"alt":"Oak", "width":width}));
+    }
+    for width in [json!(0), json!(10001), json!(1.5), json!("1")] {
+        let response = app.post(METHODS).json(edit(width)).await;
+        assert!(response.assert_ok().json()["result"]["errors"]["width"].is_string());
+    }
+    let mut disabled = edit(json!(999));
+    disabled["state"]["format"] = "note".into();
+    app.post(METHODS)
+        .json(disabled)
+        .await
+        .assert_ok()
+        .assert_json_path("result.result", json!({"alt":"Oak"}));
 }
 
 #[laravel::test]
@@ -686,6 +1208,88 @@ fn raw_state_round_trips_deep_documents_but_rejects_excessive_json_nesting() {
         RichContentRenderer::new(json!({"document":encoded})).to_html(),
         ""
     );
+}
+
+#[laravel::test]
+async fn a_table_image_at_the_document_depth_limit_survives_html_storage_and_plugin_sanitization() {
+    let mut node = json!({"type":"image", "attrs":{"id":"7", "alt":"Tree"}});
+    for kind in ["paragraph", "tableCell", "tableRow", "table"]
+        .into_iter()
+        .chain(repeat_n("blockquote", 95))
+    {
+        let mut parent = json!({"type":kind});
+        parent["content"] = Value::Array(vec![node]);
+        node = parent;
+    }
+    let mut document = json!({"type":"doc"});
+    document["content"] = Value::Array(vec![node]);
+    let body = json!({"document":document.to_string()});
+    let expected = format!(
+        r#"{}<table><tbody><tr><td><p><img data-id="7" alt="Tree"></p></td></tr></tbody></table>{}"#,
+        "<blockquote>".repeat(95),
+        "</blockquote>".repeat(95),
+    );
+    let content = RichContent::new().upload(photos());
+    let submitted = Submitted::default();
+    let app = common::form_app(
+        submitted.form().schema([
+            RichEditor::new("plain").rich_content(&content),
+            RichEditor::new("plugin")
+                .rich_content(&content)
+                .plugins([CitationPlugin]),
+        ]),
+    );
+    app.scope(async || {
+        storage::fake("local")
+            .unwrap()
+            .put("images/photo.png", png())
+            .await
+            .unwrap();
+        app.post(METHODS)
+            .header("x-member", "1")
+            .json(common::submit(json!({"plain": body, "plugin": body})))
+            .await
+            .assert_submitted();
+        let saved = submitted.get().unwrap();
+        assert_eq!(saved["plain"], expected);
+        let renderer = content
+            .renderer(saved["plain"].clone())
+            .plugins([CitationPlugin]);
+        let reopened = renderer.to_array();
+        assert_eq!(reopened, document);
+        assert_eq!(
+            renderer.to_html(),
+            expected.replace(r#"<img data-id="7" alt="Tree">"#, "Tree")
+        );
+        assert_eq!(saved["plugin"], expected);
+        app.post(METHODS)
+            .header("x-member", "2")
+            .json(common::submit(
+                json!({"plain": {"document": reopened.to_string()}}),
+            ))
+            .await
+            .assert_errors(&["plain"]);
+
+        let too_deep = format!("<blockquote>{expected}</blockquote>");
+        assert_eq!(content.renderer(too_deep).to_text(), "");
+    })
+    .await;
+}
+
+#[test]
+fn html_wrappers_are_bounded_separately_from_the_document_depth() {
+    let wrapped = |levels| {
+        format!(
+            "{}<img data-id=\"7\" alt=\"Tree\">{}",
+            "<span>".repeat(levels),
+            "</span>".repeat(levels),
+        )
+    };
+    assert_eq!(
+        RichContentRenderer::new(wrapped(149)).to_html(),
+        "<p>Tree</p>"
+    );
+    assert_eq!(RichContentRenderer::new(wrapped(150)).to_html(), "");
 }
 
 #[cfg(feature = "database")]

@@ -597,6 +597,29 @@ func TestUploadsExposeTransferSettingsWithoutSharingMutableConfiguration(t *test
 	}
 }
 
+func TestUploadsKeepAttachmentsImageOnlyInEitherSetterOrder(t *testing.T) {
+	allow := func(*filament.Context) (bool, error) { return true, nil }
+	original := documents().AcceptedFileTypes("text/plain", "image/png")
+	before := original.ForAttachments(allow)
+	after := documents().ForAttachments(allow).AcceptedFileTypes("text/plain", "image/png")
+	client := newPage(t,
+		forms.NewForm("original").Schema([]filament.Component{receipt(original)}),
+		forms.NewForm("before").Schema([]filament.Component{receipt(before)}),
+		forms.NewForm("after").Schema([]filament.Component{receipt(after)}),
+	)
+	text := webtest.File{Field: "file", Name: "photo.png", Content: []byte("Not an image")}
+	uploadFile(client, methodsURL, "original.reference", text).AssertCreated()
+	assertJSONEqual(t, original.TransferSettings().AcceptedFileTypes, []string{"text/plain", "image/png"})
+	for _, test := range []struct {
+		key    string
+		policy *filament.Upload
+	}{{"before.reference", before}, {"after.reference", after}} {
+		uploadFile(client, methodsURL, test.key, webtest.FakeImage("file", "photo.png", 8, 8)).AssertCreated()
+		uploadFile(client, methodsURL, test.key, text).AssertUnprocessable()
+		assertJSONEqual(t, test.policy.TransferSettings().AcceptedFileTypes, []string{"image/png"})
+	}
+}
+
 func TestUploadsRequireOptInForNativePartsAndRejectUnknownOperations(t *testing.T) {
 	client := s3UploadClient(t, uploadPanel("admin", documents().TemporaryDisk("s3").Direct(true)),
 		uploadPanel("staff", multipartDocuments().RateLimit(2)))

@@ -1,6 +1,7 @@
 mod actions;
 mod color;
 mod html;
+mod image;
 mod plugin;
 mod renderer;
 mod toolbar;
@@ -16,7 +17,8 @@ use super::text_lengths::TextLengths;
 use super::{BoxFuture, Checkbox, Field, FieldBase, FieldName, Form, ResolvedField, TextInput};
 use crate::localization;
 use crate::props::{Prop, Props, non_empty};
-use crate::{Attributes, Context};
+use crate::upload::SaveFile;
+use crate::{Attributes, Context, Upload};
 pub use color::TextColor;
 pub use plugin::{RichContentPlugin, RichContentPlugins, TipTapExtension};
 pub use renderer::RichContentRenderer;
@@ -24,12 +26,19 @@ use toolbar::{Change, Toolbar};
 pub use toolbar::{RichEditorTool, ToolbarButton, ToolbarButtonGroup};
 
 const LOADING_PLACEHOLDER: &str = "filament::loading.label";
+const UPLOADING_FILE_MESSAGE: &str =
+    "filament-forms::components.rich_editor.uploading_file_message";
 
 /// A formatted text field that submits HTML or a `TipTap` document.
 #[derive(Clone, Debug)]
 pub struct RichEditor {
     field: FieldBase,
     content: RichContent,
+    upload: Option<Arc<Upload>>,
+    save_attachment: Option<SaveFile>,
+    file_attachments: Option<Prop<bool>>,
+    resizable_images: Prop<bool>,
+    uploading_file_message: Prop<String>,
     json: Option<Prop<bool>>,
     protocols: Option<Prop<Vec<String>>>,
     colors: Option<Prop<Vec<(String, TextColor)>>>,
@@ -53,6 +62,11 @@ impl RichEditor {
         Self {
             field: FieldBase::new("rich-editor", name),
             content: RichContent::new(),
+            upload: None,
+            save_attachment: None,
+            file_attachments: None,
+            resizable_images: false.into(),
+            uploading_file_message: Prop::translated(UPLOADING_FILE_MESSAGE),
             json: None,
             protocols: None,
             colors: None,
@@ -85,6 +99,73 @@ impl RichEditor {
     #[must_use]
     pub fn without_rich_content(self) -> Self {
         self.rich_content(RichContent::new())
+    }
+
+    /// Overrides the shared image upload policy for this field.
+    #[must_use]
+    pub fn upload(mut self, policy: Upload) -> Self {
+        self.upload = Some(Arc::new(policy.for_attachments()));
+        self
+    }
+
+    /// Inherits the shared upload policy again.
+    #[must_use]
+    pub fn without_upload(mut self) -> Self {
+        self.upload = None;
+        self
+    }
+
+    /// Saves each new image once after validation, returning its permanent ID.
+    #[must_use]
+    pub fn save_uploaded_file_attachment_using<F, Fut>(mut self, save: F) -> Self
+    where
+        F: Fn(Context, String) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<String>> + Send + 'static,
+    {
+        self.save_attachment = Some(SaveFile::new(save));
+        self
+    }
+
+    /// Disables saving new images while keeping the policy for existing images.
+    #[must_use]
+    pub fn without_save_uploaded_file_attachment_using(mut self) -> Self {
+        self.save_attachment = None;
+        self
+    }
+
+    /// Enables or disables new uploads independently of the `attachFiles` toolbar button.
+    #[must_use]
+    pub fn file_attachments(mut self, condition: impl Into<Prop<bool>>) -> Self {
+        self.file_attachments = Some(condition.into());
+        self
+    }
+
+    /// Follows the toolbar again when deciding whether to accept uploads.
+    #[must_use]
+    pub fn without_file_attachments(mut self) -> Self {
+        self.file_attachments = None;
+        self
+    }
+
+    /// Allows users to change image widths.
+    #[must_use]
+    pub fn resizable_images(mut self, condition: impl Into<Prop<bool>>) -> Self {
+        self.resizable_images = condition.into();
+        self
+    }
+
+    /// Sets the message shown while uploading an image.
+    #[must_use]
+    pub fn uploading_file_message(mut self, message: impl Into<Prop<String>>) -> Self {
+        self.uploading_file_message = message.into();
+        self
+    }
+
+    /// Restores the translated upload message.
+    #[must_use]
+    pub fn without_uploading_file_message(mut self) -> Self {
+        self.uploading_file_message = Prop::translated(UPLOADING_FILE_MESSAGE);
+        self
     }
 
     /// Submits a document instead of HTML when the condition holds.
@@ -227,7 +308,12 @@ impl RichEditor {
     ) -> laravel::Result<bool> {
         let buttons = buttons.into().resolve(context).await?;
         let plugins = self.resolve_plugins(context).await?;
-        self.toolbar.contains(&buttons, context, &plugins).await
+        let attachments = !self.has_custom_toolbar_buttons()
+            && self.upload_policy().is_some()
+            && self.attachment_preference(context).await? != Some(false);
+        self.toolbar
+            .contains(&buttons, context, &plugins, attachments)
+            .await
     }
 
     /// Appends buttons not already on the toolbar.
@@ -330,6 +416,16 @@ impl RichEditor {
         settings.plugins = self.resolve_plugins(context).await?;
         Ok(settings)
     }
+
+    async fn attachment_preference(&self, context: &Context) -> laravel::Result<Option<bool>> {
+        if !context.is_mounted()
+            && self.upload_policy().is_some()
+            && let Some(condition) = &self.file_attachments
+        {
+            return condition.resolve(context).await.map(Some);
+        }
+        Ok(None)
+    }
 }
 
 impl Field for RichEditor {
@@ -366,6 +462,12 @@ impl Field for RichEditor {
                 ),
             ),
         ]);
+        if self.upload_policy().is_some() {
+            defaults.insert(
+                "attachFiles".to_owned(),
+                actions::attach_files(self.resizable_images.clone()),
+            );
+        }
         for plugin in &self.content.plugins {
             defaults.extend(plugin.editor_actions());
         }
@@ -401,6 +503,15 @@ impl Field for RichEditor {
     }
 
     fn validate(&self) -> Result<(), Vec<String>> {
+        if self
+            .file_attachments
+            .as_ref()
+            .is_some_and(Prop::is_expression)
+        {
+            return Err(vec![
+                "file_attachments() takes a bool or a closure, not an expression".to_owned(),
+            ]);
+        }
         if self.protocols.as_ref().is_some_and(Prop::is_expression) {
             return Err(vec![
                 "link_protocols() takes a fixed value or a closure, not an expression".to_owned(),
@@ -420,12 +531,58 @@ impl Field for RichEditor {
         Ok(())
     }
 
-    fn props<'a>(&'a self, context: &'a Context, _: &'a ResolvedField) -> BoxFuture<'a, Props> {
+    fn upload_policy(&self) -> Option<&Upload> {
+        self.upload.as_deref().or(self.content.upload.as_deref())
+    }
+
+    fn can_upload<'a>(&'a self, context: &'a Context) -> BoxFuture<'a, bool> {
+        Box::pin(async move {
+            if context.is_mounted()
+                || self.upload_policy().is_none()
+                || self.save_attachment.is_none()
+            {
+                return Ok(false);
+            }
+            match self.attachment_preference(context).await? {
+                Some(enabled) => Ok(enabled),
+                None => self.has_toolbar_button(["attachFiles"], context).await,
+            }
+        })
+    }
+
+    fn props<'a>(&'a self, context: &'a Context, field: &'a ResolvedField) -> BoxFuture<'a, Props> {
         Box::pin(async move {
             let settings = self.configuration(context).await?;
-            self.toolbar
-                .props(context, &settings.plugins)
-                .await?
+            let preference = self.attachment_preference(context).await?;
+            let default_button = self.upload_policy().is_some() && preference != Some(false);
+            let (mut props, attach_files) = self
+                .toolbar
+                .props(context, &settings.plugins, default_button)
+                .await?;
+            if let Some(upload) = self.upload_policy() {
+                let mut attachments = json!({
+                    "enabled": !context.is_mounted() && self.save_attachment.is_some() && preference.unwrap_or(attach_files),
+                    "resizableImages": self.resizable_images.resolve(context).await?,
+                    "uploadingFileMessage": self.uploading_file_message.resolve(context).await?,
+                    "acceptedFileTypes": upload.file_types(),
+                    "minSize": upload.size_minimum(),
+                    "maxSize": upload.size_limit(),
+                    "direct": upload.is_direct(),
+                    "chunkSize": upload.chunk_size_kilobytes(),
+                });
+                // A modal draft can't request metadata through the page's upload route.
+                if context.is_mounted() {
+                    let document = settings
+                        .renderer(context.state().get(field.state_path()))
+                        .to_array();
+                    let previews = image::previews(upload, context, &document).await?;
+                    if !previews.is_empty() {
+                        attachments["previews"] = json!(previews);
+                    }
+                }
+                props = props.insert("fileAttachments", attachments);
+            }
+            props
                 .insert("textColors", color::props(settings.palette()))
                 .prop("minHeight", &self.min_height, context)
                 .await?
@@ -483,6 +640,23 @@ impl Field for RichEditor {
         })
     }
 
+    fn save_file_attachments<'a>(
+        &'a self,
+        context: &'a Context,
+        value: Value,
+    ) -> BoxFuture<'a, Value> {
+        Box::pin(async move {
+            if let Some(save) = &self.save_attachment {
+                return image::store(save, context, value).await;
+            }
+            Ok(value)
+        })
+    }
+
+    fn validates_protected_state(&self) -> bool {
+        true
+    }
+
     fn validate_state<'a>(
         &'a self,
         context: &'a Context,
@@ -490,14 +664,36 @@ impl Field for RichEditor {
         field: &'a ResolvedField,
     ) -> BoxFuture<'a, Option<String>> {
         Box::pin(async move {
-            let Some(text) = self
+            let Some((text, document)) = self
                 .configuration(context)
                 .await?
                 .renderer(value.clone())
-                .validation_text()
+                .validation()
             else {
                 return Ok(field.required_error(&Value::Null));
             };
+            let tampered = || {
+                Ok(Some(field.validation_message(
+                    "tampered",
+                    "filament-forms::validation.tampered_file_path",
+                )))
+            };
+            let ids = image::ids(&document);
+            if !ids.is_empty() {
+                if self.upload_policy().is_none() {
+                    return tampered();
+                }
+                let upload = context.current_upload()?;
+                for id in ids {
+                    match upload.inspect(id).await {
+                        Ok(_) => {}
+                        Err(error) if matches!(error.status().as_u16(), 403 | 404 | 422) => {
+                            return tampered();
+                        }
+                        Err(error) => return Err(error),
+                    }
+                }
+            }
             self.lengths
                 .error(context, field, Some(text.chars().count()), false)
                 .await
@@ -546,6 +742,7 @@ const PROTOCOLS: [&str; 4] = ["http", "https", "mailto", "tel"];
 #[derive(Clone, Debug)]
 pub struct RichContent {
     json: bool,
+    upload: Option<Arc<Upload>>,
     allowed: [bool; PROTOCOLS.len()],
     colors: Option<Arc<[(String, TextColor)]>>,
     custom_colors: bool,
@@ -558,6 +755,7 @@ impl RichContent {
     pub fn new() -> Self {
         Self {
             json: false,
+            upload: None,
             allowed: [true; PROTOCOLS.len()],
             colors: None,
             custom_colors: false,
@@ -576,6 +774,20 @@ impl RichContent {
     #[must_use]
     pub fn is_json(&self) -> bool {
         self.json
+    }
+
+    /// Uses the policy to authorize image attachments for editors and saved content.
+    #[must_use]
+    pub fn upload(mut self, policy: Upload) -> Self {
+        self.upload = Some(Arc::new(policy.for_attachments()));
+        self
+    }
+
+    /// Removes the shared image upload policy.
+    #[must_use]
+    pub fn without_upload(mut self) -> Self {
+        self.upload = None;
+        self
     }
 
     /// Sets the shared palette by stored name or CSS color.

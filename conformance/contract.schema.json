@@ -14256,6 +14256,65 @@
                         "additionalProperties": false
                     }
                 },
+                "fileAttachments": {
+                    "type": "object",
+                    "properties": {
+                        "enabled": {
+                            "type": "boolean"
+                        },
+                        "resizableImages": {
+                            "type": "boolean"
+                        },
+                        "uploadingFileMessage": {
+                            "type": "string"
+                        },
+                        "previews": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        },
+                        "acceptedFileTypes": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
+                        },
+                        "minSize": {
+                            "type": [
+                                "number",
+                                "null"
+                            ]
+                        },
+                        "maxSize": {
+                            "type": "number"
+                        },
+                        "direct": {
+                            "type": "boolean"
+                        },
+                        "chunkSize": {
+                            "anyOf": [
+                                {
+                                    "$ref": "#/definitions/UploadChunkSize"
+                                },
+                                {
+                                    "type": "null"
+                                }
+                            ]
+                        }
+                    },
+                    "required": [
+                        "enabled",
+                        "resizableImages",
+                        "uploadingFileMessage",
+                        "acceptedFileTypes",
+                        "minSize",
+                        "maxSize",
+                        "direct",
+                        "chunkSize"
+                    ],
+                    "additionalProperties": false
+                },
                 "tools": {
                     "type": "array",
                     "items": {
@@ -14316,6 +14375,12 @@
                 "buttons"
             ],
             "additionalProperties": false
+        },
+        "UploadChunkSize": {
+            "type": "integer",
+            "description": "S3 multipart part size in kilobytes, only for direct uploads.",
+            "minimum": 5120,
+            "maximum": 5242880
         },
         "RichEditorTool": {
             "type": "object",
@@ -15224,12 +15289,6 @@
             "type": "integer",
             "description": "A file size in kilobytes.",
             "minimum": 1
-        },
-        "UploadChunkSize": {
-            "type": "integer",
-            "description": "S3 multipart part size in kilobytes, only for direct uploads.",
-            "minimum": 5120,
-            "maximum": 5242880
         },
         "FileUploadImage": {
             "type": "object",

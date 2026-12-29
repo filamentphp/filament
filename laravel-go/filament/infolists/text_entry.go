@@ -598,7 +598,12 @@ func (e *TextEntry) DisplaysStateInBrowser() bool {
 // scalars or times, leaving out blank items.
 func (e *TextEntry) NormalizeEntryState(ctx *filament.Context, state any) (any, error) {
 	if e.richContent != nil {
-		return e.normalizeItem(string(e.richContent.Renderer(state).ToHTML()))
+		markup, err := e.richContent.Renderer(state).ToHTMLWithContext(ctx)
+		if err != nil {
+			return nil, err
+		}
+
+		return e.normalizeItem(string(markup))
 	}
 	if text, ok := state.(string); ok && isSet(e.separator) {
 		separator, err := e.separator.Resolve(ctx)

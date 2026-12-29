@@ -1347,7 +1347,14 @@ impl Tree {
         {
             return Err(laravel::abort(404));
         }
-        Ok(self.at(context, index).with_state(state.snapshot()))
+        let target = self.at(context, index).with_state(state.snapshot());
+        if writes
+            && let Some(field) = self.entries[index].field()
+            && !field.can_upload(&target).await?
+        {
+            return Err(laravel::abort(403));
+        }
+        Ok(target)
     }
 
     /// Whether the value at the state path `path` for `state` is the server's, since the user

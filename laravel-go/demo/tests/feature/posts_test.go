@@ -3,15 +3,54 @@ package feature_test
 import (
 	"fmt"
 	"net/http"
+	"net/url"
+	"strings"
 	"testing"
 
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
 	"go.laravel.com/db"
+	"go.laravel.com/laraveltest"
 	"go.laravel.com/model"
+	"go.laravel.com/webtest"
 
 	"app/database/factories"
 	"app/models"
 	"app/tests"
 )
+
+func TestPostImagesArePrivateToTheirAuthor(t *testing.T) {
+	client := tests.New(t, laraveltest.FakeDisk("local"))
+	author := client.Create(factories.User)
+	browser := client.ActingAs(&author)
+	const endpoint = "/app/posts"
+	image := webtest.FakeImage("file", "tree.png", 16, 16)
+	file := browser.WithHeader("X-Filament-Upload", "upload").Upload(endpoint, url.Values{"component": {"post.body"}}, image).
+		AssertCreated().JSON[filament.UploadFile]()
+	browser.Get(file.PreviewURL).AssertOK().AssertHeader("Content-Type", "image/png")
+	body, err := forms.NewRichEditor("body").BrowserState(nil, `<img data-id="`+file.Reference+`" alt="Tree">`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	browser.PostJSON(endpoint, map[string]any{
+		"component": "post", "method": "submit", "state": map[string]any{"headline": "Forest", "body": body, "notes": []string{}},
+	}).AssertOK().AssertJSONMissingPath("errors")
+	page := browser.Get(endpoint).AssertOK()
+	saved := page.Prop[string]("page.schema.0.schema.0.schema.4.props.items.0.text")
+	if !strings.HasPrefix(saved, `<p><img src="/`) || !strings.HasSuffix(saved, `" alt="Tree"></p>`) {
+		t.Fatalf("got %q, want a signed preview", saved)
+	}
+	state := page.Prop[map[string]any]("page.schema.0.schema.0.props.state.body")
+	document := forms.NewRichContentRenderer(state).ToArray()
+	paragraph := document["content"].([]any)[0].(map[string]any)
+	id := paragraph["content"].([]any)[0].(map[string]any)["attrs"].(map[string]any)["id"].(string)
+	client.AssertDatabaseHas("posts", db.Values{"body": `<p><img data-id="` + id + `" alt="Tree"></p>`})
+	lookup := map[string]string{"component": "post.body", "reference": id}
+	preview := browser.WithHeader("X-Filament-Upload", "metadata").PostJSON(endpoint, lookup).AssertOK().JSON[filament.UploadFile]()
+	browser.Get(preview.PreviewURL).AssertOK().AssertHeader("Content-Type", "image/png")
+	other := client.Create(factories.User)
+	client.ActingAs(&other).WithHeader("X-Filament-Upload", "metadata").PostJSON(endpoint, lookup).AssertNotFound()
+}
 
 func TestCreatingAPostReplacesItsSubjectAndReauthorizesItOnTheNextRequest(t *testing.T) {
 	client := tests.New(t)

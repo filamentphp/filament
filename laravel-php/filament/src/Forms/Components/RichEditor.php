@@ -9,6 +9,7 @@ use Filament\Forms\Components\Concerns\CanBeLengthConstrained;
 use Filament\Forms\Components\Concerns\HasPlaceholder;
 use Filament\Forms\Components\RichEditor\Actions\GridAction;
 use Filament\Forms\Components\RichEditor\Actions\TextColorAction;
+use Filament\Forms\Components\RichEditor\Concerns\HasFileAttachments;
 use Filament\Forms\Components\RichEditor\Concerns\InteractsWithToolbarButtons;
 use Filament\Forms\Components\RichEditor\Plugins\Contracts\RichContentPlugin;
 use Filament\Forms\Components\RichEditor\RichContent;
@@ -26,6 +27,7 @@ use Illuminate\Validation\ValidationException;
 class RichEditor extends Field implements HasDefaultActions
 {
     use CanBeLengthConstrained;
+    use HasFileAttachments;
     use HasPlaceholder;
     use InteractsWithToolbarButtons;
 
@@ -115,6 +117,7 @@ class RichEditor extends Field implements HasDefaultActions
         }
 
         return $content
+            ->upload(parent::getUpload() ?? $content->getUpload())
             ->json($this->isJson($context))
             ->plugins($this->getLocalPlugins($context))
             ->customTextColors($this->hasCustomTextColors($context));
@@ -336,7 +339,7 @@ class RichEditor extends Field implements HasDefaultActions
             return null;
         }
 
-        return $content->isJson() ? $document : $renderer->toHtml();
+        return $content->isJson() ? $document : $renderer->toStorageHtml();
     }
 
     /** @param array<mixed> $node */
@@ -372,17 +375,18 @@ class RichEditor extends Field implements HasDefaultActions
 
     public function getProps(Context $context): array
     {
-        $editor = $this->withResolvedPlugins($context);
+        $editor = $this->withResolvedToolbarSettings($context);
         $tools = $editor->getTools($context);
         $extensions = $editor->getTipTapJsExtensions($context);
+        $buttons = $editor->getToolbarButtons($context);
         $serialize = static fn (array $buttons): array => array_map(
             static fn (mixed $button): mixed => $button instanceof ToolbarButtonGroup ? $button->getProps($context) : $button,
             $buttons,
         );
         $floatingToolbars = [];
 
-        foreach ($editor->getFloatingToolbars($context) as $node => $buttons) {
-            $floatingToolbars[] = ['node' => $node, 'buttons' => $serialize($buttons)];
+        foreach ($editor->getFloatingToolbars($context) as $node => $floatingButtons) {
+            $floatingToolbars[] = ['node' => $node, 'buttons' => $serialize($floatingButtons)];
         }
 
         return [
@@ -393,9 +397,10 @@ class RichEditor extends Field implements HasDefaultActions
             'minHeight' => $this->getMinHeight($context),
             'maxHeight' => $this->getMaxHeight($context),
             'stickyToolbar' => $this->hasStickyToolbar($context),
-            'toolbarButtons' => array_map($serialize, $editor->getToolbarButtons($context)),
+            'toolbarButtons' => array_map($serialize, $buttons),
             'floatingToolbars' => $floatingToolbars,
             'textColors' => (object) $editor->getTextColorsForJs($context),
+            ...$editor->getFileAttachmentProps($context, $buttons),
             ...($tools === [] ? [] : ['tools' => array_map(static fn (RichEditorTool $tool): array => $tool->getProps($context), array_values($tools))]),
             ...($extensions === [] ? [] : ['extensions' => $extensions]),
         ];
@@ -406,14 +411,18 @@ class RichEditor extends Field implements HasDefaultActions
         return array_any($this->plugins, static fn (RichContentPlugin | Closure $plugin): bool => $plugin instanceof Closure);
     }
 
-    protected function withResolvedPlugins(Context $context): static
+    protected function withResolvedToolbarSettings(Context $context): static
     {
-        if (! $this->hasDynamicPlugins()) {
+        if (! $this->hasDynamicPlugins() && ! ($this->hasFileAttachments instanceof Closure)) {
             return $this;
         }
 
         $editor = clone $this;
         $editor->plugins = $this->getLocalPlugins($context);
+
+        if ($this->getUpload() !== null && $context->getAncestorDrafts() === []) {
+            $editor->hasFileAttachments = $this->evaluate($this->hasFileAttachments, $context->inside(''));
+        }
 
         return $editor;
     }
@@ -449,6 +458,25 @@ class RichEditor extends Field implements HasDefaultActions
                 })
                 ->applyUsing('link', static fn (array $data): array => $data),
         ];
+
+        if ($this->getUpload() !== null) {
+            $actions['attachFiles'] = Modal::make()
+                ->heading(static fn (): string => Localization::get('filament-forms::components.rich_editor.actions.attach_files.modal.heading'))
+                ->width(Width::Large)
+                ->submitActionLabel(static fn (): string => Localization::get('filament-forms::components.rich_editor.actions.apply.label'))
+                ->lazy()
+                ->schema(static fn (Context $context, RichEditor $component): array => [Form::make('attachFiles')->submitActionLabel(null)
+                    ->fillUsing(static fn (array $arguments): array => [
+                        'alt' => is_string($arguments['alt'] ?? null) ? $arguments['alt'] : '',
+                        'width' => is_int($arguments['width'] ?? null) ? $arguments['width'] : null,
+                    ])
+                    ->schema([
+                        TextInput::make('alt')->label(Localization::get('filament-forms::components.rich_editor.actions.attach_files.modal.form.alt.label'))->maxLength(1000)->autofocus(),
+                        TextInput::make('width')->label(Localization::get('filament-forms::components.rich_editor.actions.attach_files.modal.form.width.label'))
+                            ->integer()->minValue(1)->maxValue(10_000)->visible($component->hasResizableImages($context)),
+                    ])])
+                ->applyUsing('attachFiles', static fn (array $data): array => $data);
+        }
 
         foreach ($this->getPlugins($context) as $plugin) {
             $actions = [...$actions, ...$plugin->getEditorActions()];

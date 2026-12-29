@@ -2,12 +2,30 @@ use filament::forms::{Form, Repeater, RichContent, RichEditor, TextInput, Toolba
 use filament::infolists::TextEntry;
 use filament::persistence::ModelPersistence;
 use filament::schemas::{Section, Text};
-use filament::{Context, Page, Subject};
+use filament::{Context, Page, Subject, Upload};
 use laravel::OrAbort;
 use laravel::auth::Authorizable;
 use serde_json::json;
 
+use crate::filament::signed_url;
 use crate::models::{Post, PostNote, PostPolicy, User};
+
+fn post_images(user_id: u64) -> Upload {
+    Upload::new("post-images")
+        .disk("local")
+        .directory(format!("post-images/{user_id}"))
+        .max_size(2048)
+        .resolve_existing_using(move |_, reference| async move {
+            let Some((name, "jpg" | "png")) = reference.split_once('.') else {
+                return Ok(None);
+            };
+            Ok(
+                (name.len() == 40 && name.bytes().all(|byte| byte.is_ascii_alphanumeric()))
+                    .then(|| format!("post-images/{user_id}/{reference}")),
+            )
+        })
+        .preview_url_using(signed_url)
+}
 
 pub fn page() -> Page {
     Page::new("posts")
@@ -53,7 +71,9 @@ pub fn page() -> Page {
                     });
                 }
 
-                let content = RichContent::new().custom_text_colors(true);
+                let content = RichContent::new()
+                    .custom_text_colors(true)
+                    .upload(post_images(user.id));
                 let style = ToolbarButtonGroup::new("Paragraph style")
                     .buttons(["paragraph", "h2", "h3", "h4"])
                     .textual_buttons(true);
@@ -70,6 +90,14 @@ pub fn page() -> Page {
                                 .max_length(255),
                             RichEditor::new(Post::body)
                                 .rich_content(&content)
+                                .save_uploaded_file_attachment_using(
+                                    |context, reference| async move {
+                                        let path =
+                                            context.current_upload()?.store(&reference).await?;
+                                        Ok(path.rsplit('/').next().or_abort(500)?.to_owned())
+                                    },
+                                )
+                                .resizable_images(true)
                                 .placeholder("Write your post…")
                                 .sticky_toolbar(true)
                                 .toolbar_buttons(vec![
@@ -77,7 +105,7 @@ pub fn page() -> Page {
                                     ["bold", "italic", "underline", "textColor", "link"].into(),
                                     ["alignStart", "alignCenter", "alignEnd"].into(),
                                     ["blockquote", "bulletList", "orderedList"].into(),
-                                    ["details", "grid", "table"].into(),
+                                    ["details", "grid", "table", "attachFiles"].into(),
                                     ["undo", "redo"].into(),
                                 ]),
                             Text::new(|context: Context| async move {

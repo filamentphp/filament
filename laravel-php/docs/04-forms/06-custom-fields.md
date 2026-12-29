@@ -112,6 +112,14 @@ To also validate submitted server-protected values, such as a file reference, re
 
 To let a field receive files, pass an [upload policy](upload-policies) to `upload()`. Your renderer uses the absolute component key, not a separate upload URL.
 
+### Saving images embedded in a field
+
+If your field stores image IDs inside a document, like the [rich editor](rich-editor#attaching-images), pass `$policy->forAttachments($canAttach)` to `upload()`. This restricts a copy of the policy to image types. The callback receives a `Context` and returns whether the user can upload new images. Modals allow existing images but reject temporary references.
+
+In `getSubmissionRules()`, check each ID with `$context->upload()->validateFile($id)`. Filament checks temporary references and calls `resolveExistingUsing()` for every permanent ID, including IDs in a document the server filled. An inaccessible image raises an HTTP exception. Never accept a path or preview URL from the document.
+
+Override `protected function saveFileAttachments(Context $context, mixed $value): mixed` to store each distinct temporary upload once and return the value with permanent IDs. Filament calls this method after validation, before the field's `submitUsing()` callback, only when the form submits to a handler or saves through persistence. Validating a parent form for an action leaves its temporary uploads available for a later save.
+
 ### Converting the value
 
 Override `toBrowser()` to convert loaded, default and hook-written values to the type the React control holds. Make it idempotent, since Filament also runs it on values already in that type.

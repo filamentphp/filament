@@ -19,6 +19,11 @@ type RichEditor struct {
 	filament.FieldBase[*RichEditor]
 
 	content              *RichContent
+	upload               *filament.Upload
+	saveAttachment       func(*filament.Context, string) (string, error)
+	fileAttachments      *filament.Prop[bool]
+	resizableImages      filament.Prop[bool]
+	uploadingFileMessage *filament.Prop[string]
 	json                 *filament.Prop[bool]
 	protocols            *filament.Prop[[]string]
 	colors               *filament.Prop[[]TextColor]
@@ -241,10 +246,11 @@ func (r *RichEditor) SubmittedState(ctx *filament.Context, value any) (any, erro
 		return document, nil
 	}
 
+	parser.forStorage = true
 	return parser.render(document, true), nil
 }
 
-// ValidateState checks visible text, not formatting or encoded entities.
+// ValidateState checks image access and visible text, not markup or encoded entities.
 func (r *RichEditor) ValidateState(ctx *filament.Context, value any, field filament.ResolvedField) (string, error) {
 	content, err := r.settings(ctx)
 	if err != nil {
@@ -256,17 +262,20 @@ func (r *RichEditor) ValidateState(ctx *filament.Context, value any, field filam
 		return field.RequiredError(nil), nil
 	}
 
+	if message, err := r.validateAttachments(ctx, document, field); message != "" || err != nil {
+		return message, err
+	}
 	text := parser.render(document, false)
 	return r.lengths.Validate(ctx, field.ValidationMessage, utf8.RuneCountInString(text), true, false)
 }
 
 // Props resolves the toolbar and browser extension registrations for this field.
-func (r *RichEditor) Props(ctx *filament.Context, _ filament.ResolvedField) (any, error) {
+func (r *RichEditor) Props(ctx *filament.Context, field filament.ResolvedField) (any, error) {
 	content, err := r.settings(ctx)
 	if err != nil {
 		return nil, err
 	}
-	buttons, err := r.resolveToolbar(ctx, content.plugins)
+	buttons, canUpload, err := r.resolveToolbar(ctx, content.plugins)
 	if err != nil {
 		return nil, err
 	}
@@ -290,6 +299,13 @@ func (r *RichEditor) Props(ctx *filament.Context, _ filament.ResolvedField) (any
 		"floatingToolbars":   floating,
 		"textColors":         content.palette(),
 	}
+	if content.upload != nil {
+		attachments, err := r.attachmentProps(ctx, field, content, canUpload)
+		if err != nil {
+			return nil, err
+		}
+		props["fileAttachments"] = attachments
+	}
 	if err := r.addTools(ctx, props, content.plugins); err != nil {
 		return nil, err
 	}
@@ -299,6 +315,7 @@ func (r *RichEditor) Props(ctx *filament.Context, _ filament.ResolvedField) (any
 
 func (r *RichEditor) settings(ctx *filament.Context) (*RichContent, error) {
 	content := *r.content
+	content.upload = r.uploadPolicy()
 	if r.protocols != nil {
 		protocols, err := r.protocols.Resolve(ctx)
 		if err != nil {

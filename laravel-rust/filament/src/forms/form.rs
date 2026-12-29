@@ -1532,6 +1532,14 @@ impl Form {
         submission.form_uploads = uploads.map(Arc::new);
 
         let saves = self.submit_using.is_some() || self.persistence.is_some();
+        let stores_uploads = saves
+            && matches!(
+                submit,
+                Some(Submit::Method {
+                    dispatch: Dispatch::Page,
+                    ..
+                })
+            );
         for (index, field, path) in scalars {
             let at = tree.at(&submission, index);
             let mut value = if let Some(value) = submitted_states.remove(&index) {
@@ -1542,12 +1550,8 @@ impl Form {
                     .submitted_state(&at.with_state(state.snapshot()), value)
                     .await?
             };
-            if saves
-                && let Some(Submit::Method {
-                    dispatch: Dispatch::Page,
-                    moves,
-                    ..
-                }) = &mut submit
+            if stores_uploads
+                && let Some(Submit::Method { moves, .. }) = &mut submit
                 && let Some(store) = &field.base().store_uploads
             {
                 value = Box::pin(store.store_references(
@@ -1558,9 +1562,14 @@ impl Form {
                 ))
                 .await?;
             }
-            let value = field
+            let mut value = field
                 .submit_value(&at.with_state(state.snapshot()), value)
                 .await?;
+            if stores_uploads && field.upload_policy().is_some() {
+                value = field
+                    .save_file_attachments(&at.with_state(state.snapshot()), value)
+                    .await?;
+            }
             let value = field.apply_submit(&at, state, value).await?;
             set_path(&mut values, path, value);
         }

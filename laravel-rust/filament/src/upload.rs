@@ -44,6 +44,37 @@ pub(crate) type FileName = Arc<dyn Fn(Context, UploadFile) -> CallbackFuture<Str
 pub(crate) type Url =
     Arc<dyn Fn(Context, UploadFile) -> CallbackFuture<Option<String>> + Send + Sync>;
 
+#[derive(Clone)]
+pub(crate) struct SaveFile(Arc<dyn Fn(Context, String) -> CallbackFuture<String> + Send + Sync>);
+
+impl SaveFile {
+    pub(crate) fn new<F, Fut>(save: F) -> Self
+    where
+        F: Fn(Context, String) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<String>> + Send + 'static,
+    {
+        Self(Arc::new(move |context, reference| {
+            Box::pin(save(context, reference))
+        }))
+    }
+
+    pub(crate) async fn save(&self, context: &Context, reference: &str) -> laravel::Result<String> {
+        let id = (self.0)(context.for_upload(), reference.to_owned()).await?;
+        if id.trim().is_empty() || id.starts_with("tmp:") || id.starts_with("stage:") {
+            return Err(laravel::Error::msg(
+                "upload storage callback must return a durable file ID",
+            ));
+        }
+        Ok(id)
+    }
+}
+
+impl fmt::Debug for SaveFile {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("SaveFile")
+    }
+}
+
 /// A reusable component upload policy. Without [`Self::scope_using`], it authorizes signed-in
 /// users and denies guests. Accepts JPEG and PNG files up to 12 MB by default.
 #[derive(Clone)]
@@ -64,6 +95,7 @@ pub struct Upload {
     pub(crate) directory: Prop<String>,
     pub(crate) file_name: Option<FileName>,
     resolve_existing: Option<Resolver>,
+    pub(crate) attachments: bool,
     preview_url: Option<Url>,
     pub(crate) open_url: Option<Url>,
     thumbnail_url: Option<Url>,
@@ -91,6 +123,7 @@ impl Upload {
             directory: "".into(),
             file_name: None,
             resolve_existing: None,
+            attachments: false,
             preview_url: None,
             open_url: None,
             thumbnail_url: None,
@@ -152,6 +185,9 @@ impl Upload {
             !self.accepted_file_types.is_empty(),
             "accepted_file_types() needs at least one MIME type"
         );
+        if self.attachments {
+            return self.for_attachments();
+        }
         self
     }
 
@@ -301,22 +337,26 @@ impl Upload {
 
     /// The minimum size of one upload or existing file in kilobytes, or `None` for any
     /// nonempty file.
-    pub(crate) fn size_minimum(&self) -> Option<u64> {
+    #[must_use]
+    pub fn size_minimum(&self) -> Option<u64> {
         self.min_size
     }
 
     /// The maximum size of one upload or existing file in kilobytes.
-    pub(crate) fn size_limit(&self) -> u64 {
+    #[must_use]
+    pub fn size_limit(&self) -> u64 {
         self.max_size
     }
 
     /// The browser's part size in kilobytes, or `None` for whole-file transfers only.
-    pub(crate) fn chunk_size_kilobytes(&self) -> Option<u64> {
+    #[must_use]
+    pub fn chunk_size_kilobytes(&self) -> Option<u64> {
         self.chunk_size
     }
 
     /// The exact content types accepted by this policy.
-    pub(crate) fn file_types(&self) -> &[String] {
+    #[must_use]
+    pub fn file_types(&self) -> &[String] {
         &self.accepted_file_types
     }
 
@@ -409,6 +449,49 @@ impl Upload {
             problems.push("directory() needs a safe path outside the temporary directory");
         }
         problems
+    }
+
+    /// Restricts the policy to raster images and requires `resolve_existing_using()` for
+    /// every permanent ID, even in filled documents. Override `Field::can_upload()` to
+    /// control new uploads separately from reads of existing images.
+    #[must_use]
+    pub fn for_attachments(mut self) -> Self {
+        self.attachments = true;
+        self.accepted_file_types.retain(|mime| {
+            matches!(
+                mime.as_str(),
+                "image/avif"
+                    | "image/bmp"
+                    | "image/gif"
+                    | "image/jpeg"
+                    | "image/png"
+                    | "image/webp"
+                    | "image/x-icon"
+                    | "image/vnd.microsoft.icon"
+            )
+        });
+        self
+    }
+
+    pub(crate) async fn attachment_url(
+        &self,
+        context: &Context,
+        reference: &str,
+    ) -> laravel::Result<Option<String>> {
+        if !self.attachments || self.preview_url.is_none() || reference.starts_with("tmp:") {
+            return Ok(None);
+        }
+        if let Some(problem) = self.problems(&laravel::config().filesystems).first() {
+            return Err(laravel::Error::msg(*problem));
+        }
+        // Saved documents have no upload target. Only resolve permanent IDs through the policy.
+        let request = UploadRequest {
+            context,
+            upload: self,
+            key: "",
+        };
+        let file = request.inspect(reference).await?;
+        request.link(self.preview_url.as_ref(), &file).await
     }
 
     fn disk_problem(filesystems: &Filesystems, disk: &str) -> Option<&'static str> {
@@ -746,7 +829,7 @@ impl<'a> UploadRequest<'a> {
     /// # Errors
     /// Fails when access is denied, the file is unavailable, or a callback fails.
     pub async fn resolve(&self, reference: &str) -> laravel::Result<UploadFile> {
-        self.links(self.inspect(reference, false).await?).await
+        self.links(self.inspect(reference).await?).await
     }
 
     /// Reads the authorized, checked bytes and metadata without generating links or writing files.
@@ -787,10 +870,19 @@ impl<'a> UploadRequest<'a> {
     /// # Errors
     /// Fails as [`Self::resolve`] does and also rejects existing files.
     pub async fn temporary(&self, reference: &str) -> laravel::Result<UploadFile> {
-        self.inspect(reference, true).await
+        self.checked_file(reference, true).await
     }
 
-    pub(crate) async fn inspect(
+    /// Checks an existing ID or temporary reference without generating links or copying files.
+    /// Mounted forms can check permanent attachment IDs but cannot use temporary uploads.
+    ///
+    /// # Errors
+    /// Fails when access is denied, the file is unavailable, or a callback fails.
+    pub async fn inspect(&self, reference: &str) -> laravel::Result<UploadFile> {
+        self.checked_file(reference, false).await
+    }
+
+    async fn checked_file(
         &self,
         reference: &str,
         temporary_only: bool,
@@ -970,6 +1062,17 @@ impl<'a> UploadRequest<'a> {
         }
 
         let (disk, path, size) = if let Some(token) = reference.strip_prefix("tmp:") {
+            if self.upload.attachments {
+                if self.context.is_mounted() || self.context.disabled_outside() {
+                    return Err(laravel::abort(403));
+                }
+                if let Some(target) = &self.context.upload_target
+                    && let Inner::Field(field) = &*target.component.0
+                    && !field.can_upload(self.context).await?
+                {
+                    return Err(laravel::abort(403));
+                }
+            }
             let file: Temporary = crypt::decrypt(token).map_err(|_| laravel::abort(404))?;
             self.verify(&file, &scope)?;
             (
@@ -1025,6 +1128,10 @@ impl<'a> UploadRequest<'a> {
     /// supply it alone. Items match in any order, as only this field's own filled values can
     /// move between them.
     async fn filled_context(&self, reference: &str) -> laravel::Result<Option<Context>> {
+        // Even a server-filled document can contain IDs supplied by an untrusted author.
+        if self.upload.attachments {
+            return Ok(None);
+        }
         let Some(target) = self.context.upload_target.as_deref() else {
             return Ok(None);
         };

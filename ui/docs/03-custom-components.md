@@ -258,7 +258,9 @@ The browser filters HTML with DOMPurify. For Markdown sources, `markdown: true` 
 
 By default, only links keep an attribute, `href`, for HTTP, HTTPS or relative URLs. Use `links: false` inside another control to keep link text without adding a second interactive element.
 
-For HTML from the backend's [rich editor](custom-fields#reusing-the-rich-editor) renderer, use `sanitizeRichContent(source, { richContent: true })` to preserve supported colors, alignment, grids, table spans and new-tab links. This option has no effect with `inline: true` or `markdown: true`.
+For HTML from the backend's [rich editor](custom-fields#reusing-the-rich-editor) renderer, use `sanitizeRichContent(source, { richContent: true })` to preserve supported colors, alignment, grids, table spans, images and new-tab links. This option has no effect with `inline: true` or `markdown: true`.
+
+Pass the renderer's output, never the stored document. Only the server can authorize attachment IDs. The browser keeps relative and HTTP(S) image URLs, alternative text and a display width, and includes alternative text in `plain`.
 
 For plugin output, the rich editor also supports `details`, `summary`, `aside`, `section`, `article`, `figure`, `figcaption`, `mark`, `small`, `ins`, `kbd`, `abbr`, `time`, `cite` and `q`. Style these elements directly. The browser removes custom classes, styles and `data-*` attributes, even when the server keeps them for editing.
 

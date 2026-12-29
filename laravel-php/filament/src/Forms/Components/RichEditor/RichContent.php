@@ -2,13 +2,18 @@
 
 namespace Filament\Forms\Components\RichEditor;
 
+use Filament\Context;
 use Filament\Forms\Components\RichEditor\Plugins\Contracts\RichContentPlugin;
+use Filament\Upload;
+use Illuminate\Http\Exceptions\HttpResponseException;
 
 class RichContent
 {
     private const array LINK_PROTOCOLS = ['http', 'https', 'mailto', 'tel'];
 
     protected bool $isJson = false;
+
+    protected ?Upload $upload = null;
 
     /** @var list<string> */
     protected array $linkProtocols = self::LINK_PROTOCOLS;
@@ -36,6 +41,31 @@ class RichContent
     public function isJson(): bool
     {
         return $this->isJson;
+    }
+
+    public function upload(?Upload $upload): static
+    {
+        $this->upload = $upload;
+
+        return $this;
+    }
+
+    public function getUpload(): ?Upload
+    {
+        return $this->upload;
+    }
+
+    public function getFileAttachmentUrl(Context $context, string $id): ?string
+    {
+        try {
+            return $this->getUpload()?->forAttachments(static fn (): bool => false)->resolveAttachmentUrl($context, $id);
+        } catch (HttpResponseException $exception) {
+            if (! in_array($exception->getResponse()->getStatusCode(), [403, 404, 422], true)) {
+                throw $exception;
+            }
+
+            return null;
+        }
     }
 
     /** @param array<string, string | TextColor> | null $colors */

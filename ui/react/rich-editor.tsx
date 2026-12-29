@@ -6,15 +6,38 @@ import {
     useRef,
 } from 'react'
 
-import type { RichEditorFieldProps } from '../core/contract'
+import type { FormValue, RichEditorFieldProps } from '../core/contract'
 import { useField } from './component-methods'
 import { FieldWrapper } from './field-wrapper'
+import { useFieldState } from './form'
 import { withInputAttributes } from './input-attributes'
 import { InputWrapper } from './input-wrapper'
 
 const Editor = lazy(async () => ({
     default: (await import('./rich-editor-control')).RichEditorControl,
 }))
+
+export function canCloneRichEditorValue(value: FormValue) {
+    if (
+        !value ||
+        typeof value !== 'object' ||
+        !('document' in value) ||
+        typeof value.document !== 'string'
+    )
+        return true
+
+    let temporary = false
+    JSON.parse(value.document, (_, node) => {
+        if (
+            node?.type === 'image' &&
+            typeof node.attrs?.id === 'string' &&
+            node.attrs.id.startsWith('tmp:')
+        )
+            temporary = true
+        return node
+    })
+    return !temporary
+}
 
 export function RichEditorField(
     props: RichEditorFieldProps & {
@@ -24,6 +47,7 @@ export function RichEditorField(
 ) {
     const field = useField(props)
     const { disabled } = field
+    const { submitting } = useFieldState()!
     const loadingFocused = useRef(false)
     const loading = (
         <div
@@ -77,9 +101,12 @@ export function RichEditorField(
                 <Suspense fallback={loading}>
                     <Editor
                         {...props}
-                        key={JSON.stringify(props.extensions)}
+                        key={JSON.stringify([props.name, props.extensions])}
                         disabled={disabled}
                         field={field}
+                        savingAttachments={
+                            submitting && !canCloneRichEditorValue(field.value)
+                        }
                         loading={loading}
                         loadingFocused={loadingFocused}
                     />

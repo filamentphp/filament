@@ -16,6 +16,35 @@ func richEditorModal(action string) *schemas.Modal {
 		Width(filament.WidthLarge).SubmitActionLabel(translated(richEditorActions + "apply.label")).Lazy(true)
 }
 
+func (r *RichEditor) attachFilesAction() filament.Surface {
+	const formKey = richEditorActions + "attach_files.modal.form."
+
+	return richEditorModal("attach_files").
+		Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+			resizable, err := r.resizableImages.Resolve(ctx)
+			if err != nil {
+				return nil, err
+			}
+
+			return []filament.Component{NewForm("attachFiles").SubmitActionLabel("").
+				FillUsing(func(ctx *filament.Context) (any, error) {
+					arguments := ctx.MountArguments()
+					alt, _ := arguments["alt"].(string)
+					state := map[string]any{"alt": alt}
+					if width := richNumber(arguments["width"], 1, 10000, 0); width != 0 {
+						state["width"] = width
+					}
+
+					return state, nil
+				}).Schema([]filament.Component{
+				NewTextInput("alt").Label(localization.Get(ctx, formKey+"alt.label")).MaxLength(1000).Autofocus(true),
+				NewTextInput("width").Label(localization.Get(ctx, formKey+"width.label")).Integer().MinValue(1).MaxValue(10000).Visible(resizable),
+			})}, nil
+		}).ApplyUsing("attachFiles", func(_ *filament.Context, data map[string]any, _ any) (map[string]any, error) {
+		return data, nil
+	})
+}
+
 func (r *RichEditor) textColorAction() filament.Surface {
 	const formKey = richEditorActions + "text_color.modal.form."
 

@@ -73,6 +73,11 @@ export const iconAliases = {
     'forms::components.rich-editor.toolbar.subscript': 'fi-o-subscript',
     'forms::components.rich-editor.toolbar.superscript': 'fi-o-superscript',
     'forms::components.rich-editor.toolbar.link': 'heroicon-m-link',
+    'forms::components.rich-editor.toolbar.attach-files':
+        'heroicon-m-paper-clip',
+    'forms::components.rich-editor.toolbar.edit-image':
+        'heroicon-m-pencil-square',
+    'forms::components.rich-editor.toolbar.replace-image': 'heroicon-m-photo',
     'forms::components.rich-editor.toolbar.h1': 'fi-o-h1',
     'forms::components.rich-editor.toolbar.h2': 'fi-o-h2',
     'forms::components.rich-editor.toolbar.h3': 'fi-o-h3',

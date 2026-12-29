@@ -5,10 +5,11 @@ use laravel_core::html::escape_into;
 use serde::Deserialize;
 use serde_json::{Deserializer, Value, json};
 
+use super::image::{self, Images};
 use super::plugin::Plugins;
 use super::{RichContent, RichContentPlugin, TextColor, TipTapExtension, color, html, plugin};
-use crate::HtmlString;
 use crate::props::Prop;
+use crate::{Context, HtmlString};
 
 pub(super) const MAX_DEPTH: usize = 100;
 pub(super) const TRIM_CHARACTERS: [char; 6] = [' ', '\t', '\r', '\n', '\x0b', '\0'];
@@ -145,16 +146,35 @@ impl RichContentRenderer {
         Format::new(self).document(&self.value)
     }
 
-    /// Returns HTML with escaped text and link attributes.
+    /// Returns HTML with escaped text and link attributes, using alternative text for images.
     #[must_use]
     pub fn to_html(&self) -> String {
         let format = Format::new(self);
+        format.html(&self.processed(&format), Images::default())
+    }
+
+    /// Resolves saved images through the shared upload policy for this request.
+    /// Denied or unavailable images render as escaped alternative text.
+    ///
+    /// # Errors
+    /// Returns failures from storage or the policy's callbacks.
+    pub async fn to_html_with_context(&self, context: &Context) -> laravel::Result<String> {
+        let format = Format::new(self);
+        let document = self.processed(&format);
+        let mut images = Images::default();
+        if let Some(upload) = &self.configuration.upload {
+            images.previews = image::previews(upload, context, &document).await?;
+        }
+        Ok(format.html(&document, images))
+    }
+
+    fn processed(&self, format: &Format<'_>) -> Value {
         let mut document = format.document(&self.value);
         for processor in &self.processors {
             process(&mut document, processor, 0);
             document = format.document(&document);
         }
-        format.html(&document)
+        document
     }
 
     /// Returns plain text with line breaks between blocks.
@@ -163,10 +183,12 @@ impl RichContentRenderer {
         text(&self.to_array())
     }
 
-    pub(super) fn validation_text(&self) -> Option<String> {
+    pub(super) fn validation(&self) -> Option<(String, Value)> {
         let format = Format::new(self);
         let document = format.document(&self.value);
-        format.has_content(&document).then(|| text(&document))
+        format
+            .has_content(&document)
+            .then(|| (text(&document), document))
     }
 
     pub(super) fn submitted(self) -> Value {
@@ -177,7 +199,13 @@ impl RichContentRenderer {
         } else if self.configuration.is_json() {
             document
         } else {
-            Value::String(format.html(&document))
+            Value::String(format.html(
+                &document,
+                Images {
+                    storage: true,
+                    ..Images::default()
+                },
+            ))
         }
     }
 }
@@ -279,7 +307,7 @@ impl<'a> Format<'a> {
             Some("text") => node["text"]
                 .as_str()
                 .is_some_and(|text| !text.trim().is_empty()),
-            Some("table" | "grid" | "horizontalRule" | "details") => true,
+            Some("table" | "grid" | "horizontalRule" | "details" | "image") => true,
             Some(name) if self.extension(name, false).is_some() => true,
             _ => contents(node).iter().any(|child| self.has_content(child)),
         }
@@ -305,6 +333,15 @@ impl<'a> Format<'a> {
             let Some(mut name) = child["type"].as_str() else {
                 continue;
             };
+            // Discard unusable images before they can create empty layout wrappers.
+            let image = if name == "image" {
+                let Some(attrs) = image::attributes(&child["attrs"]) else {
+                    continue;
+                };
+                Some(attrs)
+            } else {
+                None
+            };
             if !allowed.is_empty() && !allowed.contains(&name) {
                 if name == "text"
                     && child["text"]
@@ -326,7 +363,7 @@ impl<'a> Format<'a> {
                 }
                 summary = true;
             }
-            if matches!(name, "text" | "hardBreak") {
+            if matches!(name, "text" | "hardBreak" | "image") {
                 if kind == "codeBlock" && name != "text" {
                     continue;
                 }
@@ -343,6 +380,8 @@ impl<'a> Format<'a> {
                         continue;
                     }
                     node["text"] = text.into();
+                } else if let Some(attrs) = image {
+                    node["attrs"] = attrs;
                 }
                 if kind != "codeBlock" {
                     let marks = self.marks(&child["marks"]);
@@ -548,21 +587,23 @@ impl<'a> Format<'a> {
         ordered.into_iter().flatten().collect()
     }
 
-    fn html(&self, document: &Value) -> String {
+    fn html(&self, document: &Value, mut images: Images) -> String {
         let mut output = String::new();
-        self.render(document, &mut output);
+        self.render(document, &mut images, &mut output);
         if self.extensions.is_empty() {
             output
         } else {
-            html::sanitize(&output, self.links)
+            html::sanitize(&output, self.links, &images.placeholders)
         }
     }
 
-    fn render(&self, node: &Value, output: &mut String) {
+    fn render(&self, node: &Value, images: &mut Images, output: &mut String) {
         let kind = node["type"].as_str().unwrap_or_default();
-        if matches!(kind, "text" | "hardBreak") {
+        if matches!(kind, "text" | "hardBreak" | "image") {
             let mut content = String::new();
-            if let Some(text) = node["text"].as_str() {
+            if kind == "image" {
+                images.render(&node["attrs"], !self.extensions.is_empty(), &mut content);
+            } else if let Some(text) = node["text"].as_str() {
                 escape_into(text, &mut content);
             } else {
                 content.push_str("<br>");
@@ -605,7 +646,7 @@ impl<'a> Format<'a> {
         if let Some(extension) = self.extension(kind, false) {
             let mut content = String::new();
             for child in contents(node) {
-                self.render(child, &mut content);
+                self.render(child, images, &mut content);
             }
             output.push_str(&render_extension(extension, node, &content));
             return;
@@ -643,7 +684,7 @@ impl<'a> Format<'a> {
             output.push_str("<tbody>");
         }
         for child in contents(node) {
-            self.render(child, output);
+            self.render(child, images, output);
         }
         if tag == "table" {
             output.push_str("</tbody>");
@@ -804,6 +845,9 @@ fn inline(kind: &str) -> bool {
 
 fn text(node: &Value) -> String {
     let kind = node["type"].as_str().unwrap_or_default();
+    if kind == "image" {
+        return node["attrs"]["alt"].as_str().unwrap_or_default().to_owned();
+    }
     if matches!(kind, "text" | "hardBreak") {
         return node["text"].as_str().unwrap_or("\n").to_owned();
     }
@@ -811,7 +855,7 @@ fn text(node: &Value) -> String {
     let mut output = String::new();
     let mut previous_inline = false;
     for (index, child) in contents(node).iter().enumerate() {
-        let is_inline = matches!(child["type"].as_str(), Some("text" | "hardBreak"));
+        let is_inline = matches!(child["type"].as_str(), Some("text" | "hardBreak" | "image"));
         if index > 0 && separate_blocks && !(previous_inline && is_inline) {
             output.push('\n');
         }

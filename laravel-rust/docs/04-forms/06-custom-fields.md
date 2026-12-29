@@ -158,6 +158,16 @@ A hidden or disabled field that opts into submission skips validation of its pro
 
 To receive files or look up file metadata, return a reference to your [upload policy](upload-policies#enabling-uploads-on-a-custom-field) from `upload_policy(&self) -> Option<&filament::Upload>`. During validation, use `context.current_upload()?` to check references for this field.
 
+### Saving images embedded in a field
+
+If your field stores image IDs inside a document, like the [rich editor](rich-editor#attaching-images), use `policy.for_attachments()` to restrict the policy to image types. Return a reference to that policy from `upload_policy()`. Override `Field::can_upload()` to control new uploads independently of access to saved images.
+
+In `props()`, use `context.current_upload()?.definition()` to read the filtered policy. Send `file_types()`, `size_minimum()`, `size_limit()`, `is_direct()` and `chunk_size_kilobytes()` to your control. Sizes are in kilobytes.
+
+In `validate_state()`, check each ID with `context.current_upload()?.inspect(id).await`. Filament checks temporary references and calls `resolve_existing_using()` for every permanent ID, including IDs in a document the server filled. Modals allow existing images but reject temporary references. Never accept a path or preview URL from the document.
+
+Override `save_file_attachments(&self, context: &Context, value: Value) -> BoxFuture<Value>` to store each distinct temporary upload once and return the value with permanent IDs. Filament calls it after validation and `submit_value()`, before the field's `submit_using()` callback, only when the page form submits to a handler or saves through persistence. Validating a parent form for an action leaves its temporary uploads available for a later save.
+
 ### Converting the value
 
 The `Field` trait's other methods have defaults that suit a field holding one value. You may override them to hold or convert something else:

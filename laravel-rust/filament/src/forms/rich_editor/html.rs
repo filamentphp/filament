@@ -1,5 +1,6 @@
 use std::borrow::Cow;
 use std::cell::{Cell, Ref, RefCell};
+use std::collections::HashMap;
 use std::fmt::Write as _;
 
 use ego_tree::{NodeId, NodeRef, Tree};
@@ -9,8 +10,11 @@ use html5ever::{Attribute, ParseOpts, QualName, local_name, ns, parse_fragment};
 use laravel_core::html::escape_into;
 use serde_json::{Map, Value, json};
 
-use super::renderer::{BLOCKS, MARKS, MAX_DEPTH, TRIM_CHARACTERS};
+use super::renderer::{BLOCKS, MARKS, TRIM_CHARACTERS};
 use super::{RichContent, TipTapExtension, color, plugin};
+
+// HTML adds wrappers such as `tbody` and inline marks that don't count toward document depth.
+const MAX_HTML_DEPTH: usize = 150;
 
 struct OpenHandles(Cell<usize>);
 
@@ -86,7 +90,7 @@ fn children(
     extensions: &[TipTapExtension],
 ) -> Vec<Value> {
     let mut nodes = Vec::new();
-    if depth >= MAX_DEPTH {
+    if depth >= MAX_HTML_DEPTH {
         return nodes;
     }
 
@@ -109,6 +113,14 @@ fn children(
         let local: &str = &element.name.local;
         let tag = match local {
             "script" | "style" | "template" | "noscript" | "svg" | "math" => continue,
+            "img" => {
+                let image = json!({"type": "image", "attrs": {
+                    "id": attributes["data-id"], "alt": attributes["alt"],
+                    "width": attributes["width"].as_str().and_then(integer),
+                }});
+                nodes.push(inline(image, marks, bytes));
+                continue;
+            }
             "br" => {
                 nodes.push(inline(json!({"type":"hardBreak"}), marks, bytes));
                 continue;
@@ -278,12 +290,16 @@ fn block_attributes(node: &mut Value, attributes: &Value) {
     }
 }
 
-pub(super) fn sanitize(markup: &str, settings: &RichContent) -> String {
+pub(super) fn sanitize(
+    markup: &str,
+    settings: &RichContent,
+    images: &HashMap<String, String>,
+) -> String {
     let mut output = String::new();
     if let Some(tree) = tree(markup)
         && let Some(root) = tree.root().first_child()
     {
-        sanitize_children(root, settings, 0, &mut output);
+        sanitize_children(root, settings, images, 0, &mut output);
     }
     output
 }
@@ -291,10 +307,11 @@ pub(super) fn sanitize(markup: &str, settings: &RichContent) -> String {
 fn sanitize_children(
     parent: NodeRef<'_, Node>,
     settings: &RichContent,
+    images: &HashMap<String, String>,
     depth: usize,
     output: &mut String,
 ) {
-    if depth >= MAX_DEPTH {
+    if depth >= MAX_HTML_DEPTH {
         return;
     }
     for child in parent.children() {
@@ -314,6 +331,15 @@ fn sanitize_children(
             continue;
         }
         let attrs = &element.attributes;
+        if tag == "img" {
+            if let Some(image) = attrs["data-image"]
+                .as_str()
+                .and_then(|token| images.get(token))
+            {
+                output.push_str(image);
+            }
+            continue;
+        }
         if !matches!(
             tag,
             "p" | "div"
@@ -369,7 +395,7 @@ fn sanitize_children(
                 .as_str()
                 .is_some_and(|href| settings.allows_link(href)))
         {
-            sanitize_children(child, settings, depth + 1, output);
+            sanitize_children(child, settings, images, depth + 1, output);
             continue;
         }
         let _ = write!(output, "<{tag}");
@@ -388,7 +414,7 @@ fn sanitize_children(
         }
         output.push('>');
         if !matches!(tag, "br" | "hr") {
-            sanitize_children(child, settings, depth + 1, output);
+            sanitize_children(child, settings, images, depth + 1, output);
             let _ = write!(output, "</{tag}>");
         }
     }

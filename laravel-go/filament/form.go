@@ -956,6 +956,12 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 				}
 			}
 		}
+		if field, ok := entry.component.(attachmentStorage); ok && saving && entry.upload != nil {
+			value, err = field.SaveFileAttachments(newContext(here, state), value)
+			if err != nil {
+				return err
+			}
+		}
 		submittedValue, err := entry.field.applySubmitUsing(newContext(here, state), value)
 		if err != nil {
 			return err

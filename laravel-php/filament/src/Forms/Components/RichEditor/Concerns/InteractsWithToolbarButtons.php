@@ -70,14 +70,18 @@ trait InteractsWithToolbarButtons
     }
 
     /** @return Buttons */
-    public function getDefaultToolbarButtons(): array
+    public function getDefaultToolbarButtons(?Context $context = null): array
     {
+        $showImages = $this->getUpload() !== null && ($context === null
+            ? $this->hasFileAttachments !== false
+            : ($context->getAncestorDrafts() !== [] || $this->evaluate($this->hasFileAttachments, $context->inside('')) !== false));
+
         return [
             ['bold', 'italic', 'underline', 'strike', 'subscript', 'superscript', 'link'],
             ['h2', 'h3'],
             ['alignStart', 'alignCenter', 'alignEnd'],
             ['blockquote', 'codeBlock', 'bulletList', 'orderedList'],
-            ['table'],
+            ['table', ...($showImages ? ['attachFiles'] : [])],
             ['undo', 'redo'],
         ];
     }
@@ -100,7 +104,7 @@ trait InteractsWithToolbarButtons
     /** @return list<list<Button>> */
     public function getToolbarButtons(Context $context): array
     {
-        $buttons = $this->evaluate($this->toolbarButtons, $context->inside('')) ?? $this->getDefaultToolbarButtons();
+        $buttons = $this->evaluate($this->toolbarButtons, $context->inside('')) ?? $this->getDefaultToolbarButtons($context);
         $buttons = $this->mapToolbarButtons($buttons, fn ($item) => $this->resolveToolbarButton($item, $context));
 
         foreach ([...$this->getExtraToolbarButtonsModifications($context), ...$this->toolbarButtonsModifications] as $modification) {

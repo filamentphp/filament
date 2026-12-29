@@ -56,6 +56,8 @@ RichEditor::new("body")
 
 You may also use `paragraph`, `h1`, `h4`, `h5`, `h6`, `alignJustify`, `code`, `highlight`, `small`, `lead`, `textColor`, `horizontalRule`, `details`, `grid` and `clearFormatting`.
 
+An [image policy](#attaching-images) adds `attachFiles` next to `table` on the default toolbar. Users can edit existing images. To allow new uploads and replacements, configure `save_uploaded_file_attachment_using()` too.
+
 Grids support up to 12 columns; tables support up to 100 columns and 10,000 cells after expanding row and column spans. Importing a larger grid or table keeps its text as a plain paragraph instead of preserving the layout.
 
 To change only a few buttons, use `enable_toolbar_buttons()` and `disable_toolbar_buttons()`. Filament applies these changes in order, after resolving the toolbar and any plugin changes:
@@ -202,6 +204,110 @@ Set `text_colors()` on an individual field or renderer to override the shared pa
 <DynamicSetting language="rust" methods="text_colors()" expressions="none" />
 <DynamicSetting language="rust" methods="custom_text_colors()" expressions="server" />
 
+## Attaching images
+
+Use an [upload policy](upload-policies) on `RichContent` to share file access between the editor and the saved post. Images appear inline with text. The editor stores an image ID, alternative text and an optional width. It ignores image URLs in the document.
+
+This example uses a private `local` disk with temporary URLs enabled and an `attachments` table with an auto-incrementing integer ID, `user_id` and `path`:
+
+```rust
+use filament::Upload;
+use filament::forms::{RichContent, RichEditor};
+use filament::infolists::TextEntry;
+use laravel::OrAbort;
+use laravel::db::{self, col, values};
+use laravel::storage;
+use laravel::time::ToSpan;
+
+use crate::models::User;
+
+let policy = Upload::new("post-images")
+    .disk("local")
+    .directory("post-images")
+    .accepted_file_types(["image/jpeg", "image/png"])
+    .max_size(2048)
+    .resolve_existing_using(|context, reference| async move {
+        let Ok(id) = reference.parse::<i64>() else {
+            return Ok(None);
+        };
+        if id < 1 || id.to_string() != reference {
+            return Ok(None);
+        }
+        let user = context.request().user::<User>().await?.or_abort(403)?;
+
+        db::table("attachments")
+            .filter(col("id").eq(id))
+            .filter(col("user_id").eq(user.id))
+            .value("path")
+            .await
+    })
+    .preview_url_using(|_, file| async move {
+        let url = storage::disk(&file.disk)?
+            .temporary_url(&file.path, 5.minutes())
+            .await?;
+
+        Ok(Some(url))
+    });
+
+let content = RichContent::new()
+    .upload(policy);
+
+let editor = RichEditor::new("body")
+    .rich_content(&content)
+    .save_uploaded_file_attachment_using(|context, reference| async move {
+        let user = context.request().user::<User>().await?.or_abort(403)?;
+        let path = context.current_upload()?.store(&reference).await?;
+        let id = db::table("attachments")
+            .insert_get_id(values! { user_id: user.id, path: path }, "id")
+            .await?;
+
+        Ok(id.to_string())
+    })
+    .resizable_images(true);
+
+TextEntry::new("body")
+    .rich_content(&content)
+```
+
+`resolve_existing_using()` must authorize each ID, including IDs already in a saved document. Return `None` to deny access. Filament checks the file before showing it and rejects a submission that references an inaccessible file.
+
+`TextEntry` supplies the current context. When rendering elsewhere, use `content.renderer(body).to_html_with_context(&context).await?`. Without a context, access or a preview URL, the renderer shows the escaped alternative text.
+
+### Displaying public images
+
+Use `disk("public")` on the policy. In `preview_url_using()`, return a private temporary URL when `file.is_temporary()` is true and a public URL for permanent files.
+
+The example only lets the uploader resolve an ID. For other readers, check that the image belongs to a post they can read. For guests, use `scope_using()` on a separate display policy that isn't bound to an upload field.
+
+### Validating uploaded images
+
+The policy accepts JPEG and PNG files up to 12,288 KB by default. The example lowers the limit to 2,048 KB. You can also allow AVIF, BMP, GIF, ICO and WebP, but not SVG or non-image files.
+
+Filament reads each distinct saved image to check these rules when displaying or submitting it. On a remote disk such as S3, each check downloads the file.
+
+### Uploading and resizing images
+
+Users can choose, paste or drop images. Select an image to replace it or edit its alternative text. Press **F2** on a selected image to open **Edit image**, even without a toolbar button.
+
+With `resizable_images(true)`, users can drag a corner or type a whole number from 1 to 10,000 in the **Width (pixels)** field in **Edit image**. Clear the field to restore the original size. Filament preserves the aspect ratio and doesn't change the original file.
+
+Use `file_attachments(false)` to prevent new uploads and remove `attachFiles` from the default toolbar, or `without_file_attachments()` to follow the toolbar again. On a custom toolbar, include `attachFiles` or use `file_attachments(true)` to allow pasting and dropping without a button.
+
+Modals and slide-overs let users edit existing images but don't accept new uploads. To reuse a configured editor on a page where reviewers can correct alternative text but can't upload or replace images, call `without_save_uploaded_file_attachment_using()`.
+
+Use `without_upload()` on the editor to restore the shared policy. On `RichContent`, it removes the policy.
+
+Use `uploading_file_message("Uploading photo…")` to change the progress message or `without_uploading_file_message()` to restore the default.
+
+<DynamicSetting language="rust" methods="file_attachments()" expressions="none" />
+<DynamicSetting language="rust" methods="resizable_images() uploading_file_message()" expressions="server" />
+
+### Cleaning up attachments
+
+Filament calls `save_uploaded_file_attachment_using()` once per distinct new image in the field after validation succeeds. Return a permanent ID without the reserved `tmp:` or `stage:` prefix. Existing IDs stay unchanged.
+
+If validation fails, users can retry with the same temporary upload until it expires. [Schedule cleanup](upload-policies#cleaning-up-files) for expired uploads, including abandoned edits. Your application must remove unused permanent files and attachment records if a later save fails or an image is removed from its last post.
+
 ## Reading the field before submission
 
 Pass the field's raw state to `RichContentRenderer::new(context.get("body"))`. Use `to_array()` to read the document or `to_text()` to read the text.
@@ -274,9 +380,9 @@ You can also set `link_protocols()` on the field or renderer. Use `without_link_
 
 ## Validating the content
 
-`required(true)` rejects a document containing only empty paragraphs. Tables, grids, details, horizontal rules and plugin nodes count as content even without text.
+`required(true)` rejects a document containing only empty paragraphs. Images, tables, grids, details, horizontal rules and plugin nodes count as content even without text.
 
-`min_length()`, `max_length()` and `length()` count the text, including line breaks, without counting formatting or the markup used to encode characters.
+`min_length()`, `max_length()` and `length()` count the text, including image alternative text and line breaks, without counting formatting or the markup used to encode characters.
 
 ```rust
 use filament::forms::RichEditor;

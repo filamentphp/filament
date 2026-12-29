@@ -55,5 +55,6 @@ return [
         'search_required' => 'The search field is required.',
     ],
     'significant_digits' => 'The :attribute field must not have more than :max significant digits.',
+    'tampered_file_path' => 'An image is unavailable. Remove or replace it and try again.',
     'tel' => 'The :attribute field must be a valid phone number.',
 ];

@@ -10,9 +10,11 @@ use Dom\HTMLDocument;
 use Dom\Node;
 use Dom\Text;
 use Dom\XPath;
+use Filament\Context;
 use Filament\Forms\Components\RichEditor\Plugins\Contracts\RichContentPlugin;
 use Filament\Forms\Components\RichEditor\TipTapExtensions\GridColumnExtension;
 use Filament\Forms\Components\RichEditor\TipTapExtensions\GridExtension;
+use Filament\Forms\Components\RichEditor\TipTapExtensions\ImageExtension;
 use Filament\Forms\Components\RichEditor\TipTapExtensions\LeadExtension;
 use Filament\Forms\Components\RichEditor\TipTapExtensions\OrderedListExtension;
 use Filament\Forms\Components\RichEditor\TipTapExtensions\PluginExtensions;
@@ -171,7 +173,7 @@ class RichContentRenderer implements Htmlable
         $extensions = [
             app(Document::class), app(Paragraph::class), app(TipTapText::class), app(Heading::class),
             app(Blockquote::class), app(BulletList::class), app(ListItem::class), app(OrderedListExtension::class),
-            app(CodeBlock::class), app(HardBreak::class), app(HorizontalRule::class),
+            app(CodeBlock::class), app(HardBreak::class), app(HorizontalRule::class), app(ImageExtension::class),
             app(Bold::class), app(Italic::class), app(Strike::class), app(Code::class), app(Underline::class),
             app(Link::class, ['options' => ['HTMLAttributes' => [], 'allowedProtocols' => $this->getLinkProtocols()]]),
             app(Subscript::class), app(Superscript::class), app(Highlight::class), app(SmallExtension::class),
@@ -184,6 +186,11 @@ class RichContentRenderer implements Htmlable
 
         foreach ($this->getPlugins() as $plugin) {
             foreach ($plugin->getTipTapPhpExtensions() as $extension) {
+                // Only the attachment policy may supply image URLs.
+                if ($extension::$name === 'image') {
+                    continue;
+                }
+
                 // Replace an extension by name, rather than rendering the same mark twice.
                 $index = array_find_key($extensions, static fn (Extension $existing): bool => $existing::$name === $extension::$name);
                 $extensions[$index ?? count($extensions)] = $extension;
@@ -199,7 +206,18 @@ class RichContentRenderer implements Htmlable
         return $this->document($this->getPlugins() ? $this->getTipTapPhpExtensions() : [], forHtml: false);
     }
 
-    public function toHtml(): string
+    public function toHtml(?Context $context = null): string
+    {
+        return $this->renderHtml($context, forStorage: false);
+    }
+
+    /** @internal */
+    public function toStorageHtml(): string
+    {
+        return $this->renderHtml(null, forStorage: true);
+    }
+
+    private function renderHtml(?Context $context, bool $forStorage): string
     {
         $extensions = $this->getTipTapPhpExtensions();
         $editor = app(Editor::class, ['configuration' => ['extensions' => $extensions]]);
@@ -209,16 +227,32 @@ class RichContentRenderer implements Htmlable
             $editor->descendants($processor);
         }
 
+        $sanitize = $this->getPlugins() || $this->nodeProcessors;
+        $images = array_find($extensions, static fn (Extension $extension): bool => $extension instanceof ImageExtension);
+
+        if ($images instanceof ImageExtension) {
+            $images->forStorage = $forStorage;
+            $urls = [];
+            $images->resolveUrl = $context ? function (string $id) use ($context, &$urls): ?string {
+                if (! array_key_exists($id, $urls)) {
+                    $urls[$id] = $this->configuration->getFileAttachmentUrl($context, $id);
+                }
+
+                return $urls[$id];
+            } : null;
+            $images->placeholders = $sanitize ? [] : null;
+        }
+
         $html = $editor->getHTML();
 
-        if (! $this->getPlugins() && ! $this->nodeProcessors) {
+        if (! $sanitize) {
             return $html;
         }
 
         // An extension may emit raw HTML, not just a TipTap tag specification.
         $body = $this->parseBody($html);
 
-        return $body ? PluginExtensions::sanitize($body, $this->linkConfiguration ?? $this->configuration) : '';
+        return $body ? PluginExtensions::sanitize($body, $this->linkConfiguration ?? $this->configuration, $images->placeholders ?? []) : '';
     }
 
     public function toText(): string
@@ -239,7 +273,7 @@ class RichContentRenderer implements Htmlable
         foreach ($this->getPlugins() ? $extensions : [] as $extension) {
             $name = $extension::$name;
 
-            if (! is_string($name) || isset(self::BLOCKS[$name]) || in_array($name, ['heading', 'text', 'doc', 'hardBreak'], true)) {
+            if (! is_string($name) || isset(self::BLOCKS[$name]) || in_array($name, ['heading', 'text', 'doc', 'hardBreak', 'image'], true)) {
                 continue;
             }
 
@@ -307,7 +341,7 @@ class RichContentRenderer implements Htmlable
     {
         $nodes = [];
 
-        if ($depth >= 100) {
+        if ($depth >= PluginExtensions::MAX_HTML_DEPTH) {
             return [];
         }
 
@@ -316,10 +350,16 @@ class RichContentRenderer implements Htmlable
         }
 
         foreach ($parent->childNodes as $child) {
-            if ($child instanceof Text || ($child instanceof Element && $child->localName === 'br')) {
-                $node = $child instanceof Text
-                    ? ['type' => 'text', 'text' => strtr($child->data, "\t\n\r", '   ')]
-                    : ['type' => 'hardBreak'];
+            if ($child instanceof Text || ($child instanceof Element && in_array($child->localName, ['br', 'img'], true))) {
+                $node = match (true) {
+                    $child instanceof Text => ['type' => 'text', 'text' => strtr($child->data, "\t\n\r", '   ')],
+                    $child->localName === 'br' => ['type' => 'hardBreak'],
+                    default => ['type' => 'image', 'attrs' => [
+                        'id' => $child->getAttribute('data-id'),
+                        'alt' => $child->getAttribute('alt'),
+                        'width' => self::integer($child->getAttribute('width')),
+                    ]],
+                };
                 $link = $marks['link']['attrs'] ?? null;
                 $bytes = is_array($link) && is_string($link['href'] ?? null) ? strlen($link['href']) : 0;
 
@@ -439,6 +479,13 @@ class RichContentRenderer implements Htmlable
                 continue;
             }
 
+            // Ignore unusable images before they can split text or introduce empty wrappers.
+            $image = $type === 'image' && is_array($child['attrs'] ?? null) ? ImageExtension::attributes($child['attrs']) : null;
+
+            if ($type === 'image' && $image === null) {
+                continue;
+            }
+
             // Repair missing layout wrappers, but not indentation between rows or columns.
             if ($allowed && ! in_array($type, $allowed, true)) {
                 if ($type === 'text' && (! is_string($child['text'] ?? null) || trim($child['text']) === '')) {
@@ -459,7 +506,7 @@ class RichContentRenderer implements Htmlable
 
             $node = ['type' => $type];
 
-            if ($type === 'text' || $type === 'hardBreak') {
+            if ($type === 'text' || $type === 'hardBreak' || $type === 'image') {
                 if ($parentType === 'codeBlock' && $type !== 'text') {
                     continue;
                 }
@@ -470,6 +517,8 @@ class RichContentRenderer implements Htmlable
                     }
 
                     $node['text'] = mb_scrub($text, 'UTF-8');
+                } elseif ($type === 'image') {
+                    $node['attrs'] = $image;
                 }
 
                 if ($parentType !== 'codeBlock' && ($marks = $this->marks($child['marks'] ?? [], $plugins))) {
@@ -716,9 +765,13 @@ class RichContentRenderer implements Htmlable
             return is_string($node['text'] ?? null) ? $node['text'] : "\n";
         }
 
+        if ($type === 'image') {
+            return is_array($node['attrs'] ?? null) && is_string($node['attrs']['alt'] ?? null) ? $node['attrs']['alt'] : '';
+        }
+
         $children = is_array($node['content'] ?? null) ? array_filter($node['content'], is_array(...)) : [];
         $inline = in_array($type, ['paragraph', 'heading', 'codeBlock', 'detailsSummary', 'table', 'tableRow'], true)
-            || array_any($children, static fn (array $child): bool => in_array($child['type'] ?? null, ['text', 'hardBreak'], true));
+            || array_any($children, static fn (array $child): bool => in_array($child['type'] ?? null, ['text', 'hardBreak', 'image'], true));
 
         return implode($inline ? '' : "\n", array_map($this->text(...), $children));
     }

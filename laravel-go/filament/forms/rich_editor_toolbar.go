@@ -111,19 +111,23 @@ func (r *RichEditor) HasToolbarButton(ctx *filament.Context, names ...string) (b
 	if err != nil {
 		return false, err
 	}
-	buttons, err := r.resolveToolbar(ctx, plugins)
+	buttons, _, err := r.resolveToolbar(ctx, plugins)
 	if err != nil {
 		return false, err
 	}
-	for _, button := range buttons {
+	return buttons.has(names...), nil
+}
+
+func (b resolvedToolbar) has(names ...string) bool {
+	for _, button := range b {
 		for _, name := range names {
 			if slices.Contains(button.names, name) {
-				return true, nil
+				return true
 			}
 		}
 	}
 
-	return false, nil
+	return false
 }
 
 func toolbarProp[V toolbarSetting](buttons V) filament.Prop[ToolbarButtons] {
@@ -233,16 +237,39 @@ func (b resolvedToolbar) remove(names []string) resolvedToolbar {
 	return kept
 }
 
-func (r *RichEditor) resolveToolbar(ctx *filament.Context, plugins []RichContentPlugin) (resolvedToolbar, error) {
+func (r *RichEditor) resolveToolbar(ctx *filament.Context, plugins []RichContentPlugin) (resolvedToolbar, bool, error) {
+	// Without an upload transport the button still edits an existing image.
+	showButton := r.uploadPolicy() != nil
+	canUpload := showButton && (ctx == nil || len(ctx.AncestorDrafts()) == 0)
+	if canUpload && r.fileAttachments != nil {
+		allowed, err := r.fileAttachments.Resolve(ctx)
+		if err != nil {
+			return nil, false, err
+		}
+		showButton, canUpload = allowed, allowed
+	}
+	buttons, err := r.toolbarButtons(ctx, plugins, showButton)
+	if err != nil {
+		return nil, false, err
+	}
+
+	return buttons, canUpload && r.saveAttachment != nil && (r.fileAttachments != nil || buttons.has("attachFiles")), nil
+}
+
+func (r *RichEditor) toolbarButtons(ctx *filament.Context, plugins []RichContentPlugin, showAttachFiles bool) (resolvedToolbar, error) {
 	initial, err := r.toolbar.Resolve(ctx)
 	if err != nil {
 		return nil, err
 	}
 	if initial == nil {
+		insert := Buttons("table")
+		if showAttachFiles {
+			insert = append(insert, Button("attachFiles"))
+		}
 		initial = ToolbarButtons{
 			Buttons("bold", "italic", "underline", "strike", "subscript", "superscript", "link"),
 			Buttons("h2", "h3"), Buttons("alignStart", "alignCenter", "alignEnd"),
-			Buttons("blockquote", "codeBlock", "bulletList", "orderedList"), Buttons("table"), Buttons("undo", "redo"),
+			Buttons("blockquote", "codeBlock", "bulletList", "orderedList"), insert, Buttons("undo", "redo"),
 		}
 	}
 	buttons, err := resolvedToolbar{}.add(ctx, initial, false)

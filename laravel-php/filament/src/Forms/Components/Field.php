@@ -673,7 +673,16 @@ abstract class Field extends Component implements RendersDisabledState
 
     public function submitValue(Context $context, mixed $value): mixed
     {
+        if ($context->pendingUploadMoves !== null) {
+            $value = $this->saveFileAttachments($context, $value);
+        }
+
         return $this->submitUsing === null ? $value : $this->evaluate($this->submitUsing, $context, ['state' => $value]);
+    }
+
+    protected function saveFileAttachments(Context $context, mixed $value): mixed
+    {
+        return $value;
     }
 
     public function toBrowser(Context $context, mixed $value): mixed

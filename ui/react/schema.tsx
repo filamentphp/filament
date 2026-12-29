@@ -82,7 +82,7 @@ import { denied, subscribeToSubject } from './realtime'
 import { RepeatableItem } from './repeatable-table'
 import { KeyValueField, KeyValueInputField } from './key-value'
 import { RepeaterField, RepeaterItem } from './repeater'
-import { RichEditorField } from './rich-editor'
+import { canCloneRichEditorValue, RichEditorField } from './rich-editor'
 import { RuleBuilder } from './rule-builder'
 import { SchemaIcon } from './schema-icon'
 import { SchemaTabs } from './schema-tabs'
@@ -382,9 +382,12 @@ export const builtInRenderers: {
     textarea: ((props, { slots }) => (
         <TextareaField {...props} slots={slots} />
     )) satisfies ComponentRenderer<SchemaComponentProps['textarea']>,
-    'rich-editor': ((props, { key, slots }) => (
-        <RichEditorField {...props} componentKey={key} slots={slots} />
-    )) satisfies ComponentRenderer<SchemaComponentProps['rich-editor']>,
+    'rich-editor': Object.assign(
+        ((props, { key, slots }) => (
+            <RichEditorField {...props} componentKey={key} slots={slots} />
+        )) satisfies ComponentRenderer<SchemaComponentProps['rich-editor']>,
+        { canCloneValue: canCloneRichEditorValue },
+    ),
     hidden: (props) => <HiddenField {...props} />,
     checkbox: ((props, { slots }) => (
         <CheckboxField {...props} slots={slots} />

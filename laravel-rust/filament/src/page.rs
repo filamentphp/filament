@@ -874,7 +874,10 @@ impl Page {
         for entry in &tree.entries {
             if let Some(upload) = entry.upload_policy() {
                 let Some(filesystems) = filesystems else {
-                    problems.push(": uploads are only supported in the page schema".to_owned());
+                    // Attachment policies can resolve saved images without an upload route.
+                    if !upload.attachments {
+                        problems.push(": uploads are only supported in the page schema".to_owned());
+                    }
                     continue;
                 };
                 if entry.key.is_none() {

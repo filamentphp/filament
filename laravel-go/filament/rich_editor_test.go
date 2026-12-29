@@ -14,6 +14,22 @@ import (
 	"go.laravel.com/lang"
 )
 
+func richEditorAttachmentsPage() *filament.Page {
+	content := forms.NewRichContent().Upload(filament.NewUpload("photos").
+		ScopeUsing(func(*filament.Context) (string, error) { return "member", nil }).
+		AcceptedFileTypes("image/png").MaxSize(1).
+		ResolveExistingUsing(func(*filament.Context, string) (string, error) { return "", nil }).
+		PreviewURLUsing(func(*filament.Context, filament.UploadFile) (string, error) { return "/preview", nil }))
+
+	return filament.NewPage("rich-editor-attachments").Content([]filament.Component{
+		forms.NewForm("post").Schema([]filament.Component{
+			forms.NewRichEditor("body").RichContent(content).ResizableImages(true).
+				SaveUploadedFileAttachmentUsing(func(*filament.Context, string) (string, error) { return "7", nil }),
+		}).SubmitUsing(func(*filament.Context, map[string]any) error { return nil }),
+		infolists.NewTextEntry("preview").RichContent(content).State(`<img data-id="7" src="/fake" alt="Forest">`),
+	})
+}
+
 func richEditorFormattingPage() *filament.Page {
 	content := forms.NewRichContent().TextColors([]forms.TextColor{{Name: "brand", Label: "Brand", Color: "#123456", DarkColor: "#abcdef"}}).CustomTextColors(true)
 

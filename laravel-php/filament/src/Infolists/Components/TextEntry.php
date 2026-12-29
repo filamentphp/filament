@@ -398,7 +398,7 @@ class TextEntry extends Entry
     {
         if ($this->richContent !== null) {
             return is_string($state) || is_array($state)
-                ? static::normalizeState($this->richContent->getRenderer($state)->toHtml())
+                ? static::normalizeState($this->richContent->getRenderer($state)->toHtml($context))
                 : null;
         }
 

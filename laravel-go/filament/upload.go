@@ -45,6 +45,11 @@ type uploadStorage interface {
 	FileStorage(ctx *Context) (store, move bool, save func(*Context, string) (string, error), err error)
 }
 
+type attachmentStorage interface {
+	UploadComponent
+	SaveFileAttachments(ctx *Context, value any) (any, error)
+}
+
 // Upload is a reusable policy for a forms.FileUpload, custom field or editor.
 // Sizes are in kilobytes.
 type Upload struct {
@@ -66,6 +71,7 @@ type Upload struct {
 	directory         Prop[string]
 	fileName          func(*Context, UploadFile) (string, error)
 	resolveExisting   func(*Context, string) (string, error)
+	canAttach         func(*Context) (bool, error)
 	previewURL        func(*Context, UploadFile) (string, error)
 	openURL           func(*Context, UploadFile) (string, error)
 	thumbnailURL      func(*Context, UploadFile) (string, error)
@@ -151,12 +157,12 @@ func (u *Upload) ChunkSize(kilobytes int64) *Upload {
 }
 
 // AcceptedFileTypes replaces the exact MIME types allowed for the file bytes,
-// by default image/jpeg and image/png.
+// by default image/jpeg and image/png. Attachment policies only allow images.
 func (u *Upload) AcceptedFileTypes(types ...string) *Upload {
 	if len(types) == 0 {
 		panic("filament: AcceptedFileTypes takes at least one MIME type")
 	}
-	u.accepted = slices.Clone(types)
+	u.setAcceptedFileTypes(types)
 
 	return u
 }
@@ -310,6 +316,49 @@ func (u *Upload) TransferSettings() UploadTransferSettings {
 	return settings
 }
 
+// ForAttachments restricts a copy of the policy to image IDs. Reading an
+// existing image doesn't require permission to add new ones.
+func (u *Upload) ForAttachments(canAttach func(*Context) (bool, error)) *Upload {
+	if canAttach == nil {
+		panic("filament: ForAttachments takes a callback, not nil")
+	}
+	policy := *u
+	policy.canAttach = canAttach
+	policy.setAcceptedFileTypes(u.accepted)
+
+	return &policy
+}
+
+// ResolveAttachmentURL checks a permanent image ID for display outside its
+// editor, using the reader's scope and only the preview URL callback.
+func (u *Upload) ResolveAttachmentURL(ctx *Context, reference string) (string, error) {
+	if ctx == nil || u.canAttach == nil || u.previewURL == nil || strings.HasPrefix(reference, "tmp:") {
+		return "", nil
+	}
+	bound := BoundUpload{ctx: ctx, policy: u}
+	file, _, err := bound.resolve(reference, false, false)
+	if err != nil {
+		return "", err
+	}
+
+	return u.previewURL(ctx.Clone(), file)
+}
+
+func (u *Upload) setAcceptedFileTypes(types []string) {
+	u.accepted = slices.Clone(types)
+	if u.canAttach == nil {
+		return
+	}
+	u.accepted = slices.DeleteFunc(u.accepted, func(mimeType string) bool {
+		switch mimeType {
+		case "image/avif", "image/bmp", "image/gif", "image/jpeg", "image/png", "image/webp", "image/x-icon", "image/vnd.microsoft.icon":
+			return false
+		}
+
+		return true
+	})
+}
+
 func (u *Upload) minBytes() int64   { return max(1, u.minSize<<10) }
 func (u *Upload) maxBytes() int64   { return u.maxSize << 10 }
 func (u *Upload) chunkBytes() int64 { return u.chunkSize << 10 }
@@ -330,7 +379,7 @@ type BoundUpload struct {
 // position, in repeaters.
 func (c *Context) Upload(key string) BoundUpload {
 	resolved := c.where.tree
-	if resolved == nil || memoOf(c).page == nil || key == "" {
+	if resolved == nil || key == "" || memoOf(c) == nil {
 		return BoundUpload{err: web.Errorf(http.StatusNotFound, "%s", localization.Get(c, "filament-forms::uploads.errors.unavailable"))}
 	}
 
@@ -362,11 +411,17 @@ func (t *tree) bindUpload(ctx context.Context, key string) BoundUpload {
 	if index < 0 || t.entries[index].upload == nil || t.values == nil {
 		return BoundUpload{err: web.Errorf(http.StatusNotFound, "%s", localization.Get(ctx, "filament-forms::uploads.errors.unavailable"))}
 	}
+	// A modal draft has no upload transport. It can only recheck existing
+	// image IDs in the field being submitted.
+	memo := memoOf(ctx)
+	place := whereOf(ctx)
+	if memo.page == nil && (memo.owner == nil || place.key != key || t.entries[index].upload.canAttach == nil) {
+		return BoundUpload{err: web.Errorf(http.StatusNotFound, "%s", localization.Get(ctx, "filament-forms::uploads.errors.unavailable"))}
+	}
 	usable, disabled, err := t.usable(ctx, index, t.values, false)
 	if err != nil {
 		return BoundUpload{err: err}
 	}
-	place := whereOf(ctx)
 	if !usable && (!place.validatingHidden || place.key != key) {
 		return BoundUpload{err: web.Errorf(http.StatusNotFound, "%s", localization.Get(ctx, "filament-forms::uploads.errors.unavailable"))}
 	}
@@ -382,7 +437,7 @@ func (t *tree) bindUpload(ctx context.Context, key string) BoundUpload {
 
 	return BoundUpload{
 		ctx: here, policy: t.entries[index].upload, tree: t, index: index,
-		disabled: disabled, inspectionOnly: !usable,
+		disabled: disabled, inspectionOnly: !usable || memo.page == nil,
 	}
 }
 
@@ -398,8 +453,20 @@ func (b BoundUpload) check(operation string) error {
 
 		return web.Errorf(http.StatusNotFound, "%s", localization.Get(ctx, "filament-forms::uploads.errors.unavailable"))
 	}
-	if b.disabled && operation != "inspect" && operation != "metadata" {
+	if operation == "inspect" || operation == "metadata" {
+		return nil
+	}
+	if b.disabled {
 		return errDisabledComponent(b.ctx)
+	}
+	if b.policy.canAttach != nil {
+		allowed, err := b.policy.canAttach(b.ctx.Clone())
+		if err != nil {
+			return err
+		}
+		if !allowed {
+			return errDisabledComponent(b.ctx)
+		}
 	}
 
 	return nil
@@ -420,10 +487,15 @@ func (b BoundUpload) Resolve(reference string) (UploadFile, error) {
 }
 
 // Inspect checks a temporary or existing reference without generating links.
+// For attachment policies, temporary references require permission to upload.
 // Set withContents to return the checked bytes for further validation, such
 // as checking image dimensions. Otherwise the returned byte slice is nil.
 func (b BoundUpload) Inspect(reference string, withContents bool) (UploadFile, []byte, error) {
-	if err := b.check("inspect"); err != nil {
+	operation := "inspect"
+	if b.policy != nil && b.policy.canAttach != nil && strings.HasPrefix(reference, "tmp:") {
+		operation = "temporary"
+	}
+	if err := b.check(operation); err != nil {
 		return UploadFile{}, nil, err
 	}
 	file, contents, err := b.resolve(reference, false, withContents)
@@ -470,6 +542,26 @@ func (b BoundUpload) Move(reference string) (string, error) {
 	return b.store(reference, true, nil)
 }
 
+// StoreNewUsing passes a validated temporary reference to the application's
+// storage callback in the upload's own scope. Existing IDs pass through unchanged.
+func (b BoundUpload) StoreNewUsing(reference string, save func(*Context, string) (string, error)) (string, error) {
+	if !strings.HasPrefix(reference, "tmp:") {
+		return reference, nil
+	}
+	if err := b.check("store"); err != nil {
+		return "", err
+	}
+	stored, err := save(b.ctx.Clone(), reference)
+	if err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(stored) == "" || strings.HasPrefix(stored, "tmp:") || strings.HasPrefix(stored, "stage:") {
+		return "", errors.New("filament: SaveUploadedFileUsing must return a durable file ID")
+	}
+
+	return stored, nil
+}
+
 type uploadMoves []func(saved bool)
 
 // Validation has already checked every reference, including existing IDs.
@@ -508,16 +600,10 @@ func (b BoundUpload) storeSubmitted(value any, move bool, custom func(*Context, 
 		if custom == nil {
 			stored, err = b.store(reference, move, moves)
 		} else {
-			if err := b.check("store"); err != nil {
-				return nil, err
-			}
-			stored, err = custom(b.ctx.Clone(), reference)
+			stored, err = b.StoreNewUsing(reference, custom)
 		}
 		if err != nil {
 			return nil, err
-		}
-		if strings.TrimSpace(stored) == "" || strings.HasPrefix(stored, "tmp:") || strings.HasPrefix(stored, "stage:") {
-			return nil, errors.New("filament: SaveUploadedFileUsing must return a durable file ID")
 		}
 		if named != nil {
 			named["reference"] = stored
@@ -1275,6 +1361,9 @@ func (b BoundUpload) locate(reference string, temporaryOnly bool) (UploadFile, e
 
 	unavailable := web.Errorf(http.StatusNotFound, "%s", localization.Get(ctx, "filament-forms::components.file_upload.errors.unavailable"))
 	if strings.HasPrefix(reference, "tmp:") {
+		if memoOf(ctx).page == nil {
+			return UploadFile{}, unavailable
+		}
 		token, ok := u.open(ctx, scope, "tmp:", reference)
 		if !ok || !slices.Contains(u.accepted, token.MIMEType) {
 			return UploadFile{}, unavailable
@@ -1328,6 +1417,10 @@ func (b BoundUpload) locate(reference string, temporaryOnly bool) (UploadFile, e
 // when it holds reference, or nil. Items match in any order, as only the
 // field's own filled values can move between them.
 func (b BoundUpload) filled(reference string) (*Context, error) {
+	// Even a server-filled document can contain IDs supplied by an untrusted author.
+	if b.policy.canAttach != nil {
+		return nil, nil
+	}
 	entry := &b.tree.entries[b.index]
 	if fill := memoOf(b.ctx).filler(strings.Join(b.tree.rootKeys, ".")); fill != nil {
 		state, err := fill()
