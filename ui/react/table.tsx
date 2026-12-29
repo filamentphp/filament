@@ -2035,6 +2035,15 @@ export function Table({
         pending.groupingDirection === groupingDirection &&
         pending.sort === sort &&
         pending.direction === direction
+    // Until the last cell save finishes, users can replace a queued page change.
+    const pagingWhileSaving =
+        saves > 0 &&
+        typeof pending === 'object' &&
+        pending.tab === table.activeTab &&
+        pending.filters === filters &&
+        !pending.resetFilters &&
+        !hasPendingSearch &&
+        (pending.page !== page || pending.cursor !== cursor)
     const displayed = {
         reordering,
         filters,
@@ -3605,7 +3614,7 @@ export function Table({
                             )}
                             pageOptions={table.paginationPageOptions}
                             onPerPageChange={(perPage) => load({ perPage })}
-                            loading={loading}
+                            loading={loading && !pagingWhileSaving}
                         />
                     )
                 }

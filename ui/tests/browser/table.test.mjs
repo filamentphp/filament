@@ -2467,6 +2467,7 @@ test('list tabs drop only settings the destination list rejects', async (context
         tab: 'recent',
         page: 1,
         perPage: 1,
+        grouping: '',
         columnSearches: { name: 'Oak' },
         sort: null,
         direction: 'asc',
