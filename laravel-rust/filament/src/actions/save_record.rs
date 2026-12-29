@@ -453,13 +453,17 @@ macro_rules! save_action_methods {
             Fut: Future<Output = laravel::Result<()>> + Send + 'static,
         {
             Arc::make_mut(&mut self.action);
-            self.mapping.after_write = Some(Arc::new(move |mut context: Context, model| {
+            self.mapping.after_write = Some(Arc::new(move |mut context: Context, model, api| {
                 let state = Arc::clone(context.action.get_or_insert_with(Arc::default));
                 let after = callback(context, model);
                 Box::pin(async move {
                     after.await?;
                     // Like an error, reported feedback rolls back the write.
                     if let Some(stop) = lock(&state).feedback.take() {
+                        // Rolling back can't confirm external effects for the API receipt.
+                        if api && stop.is_terminal() {
+                            return Err(stop.into());
+                        }
                         return Err(ActionStop::Failure(stop.feedback().1.into_owned()).into());
                     }
                     Ok(())

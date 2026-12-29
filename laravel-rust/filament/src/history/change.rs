@@ -203,10 +203,18 @@ impl Change {
 
     /// Attributes a panel form save to the signed-in user, unless the application started a change.
     pub(crate) async fn panel<T>(request: &Request, callback: impl AsyncFnOnce() -> T) -> T {
+        Self::from_request("panel", request, callback).await
+    }
+
+    pub(crate) async fn from_request<T>(
+        source: &str,
+        request: &Request,
+        callback: impl AsyncFnOnce() -> T,
+    ) -> T {
         if CURRENT.try_with(|_| ()).is_ok() {
             return callback().await;
         }
-        let mut change = Self::new("panel");
+        let mut change = Self::new(source);
         change.performed_by = Actor::signed_in(request);
         change.run(callback).await
     }

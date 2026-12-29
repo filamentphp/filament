@@ -1,3 +1,5 @@
+mod writes;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::Arc;
@@ -21,7 +23,7 @@ use super::{Action, ActionHandle, ActionReceipt, ActionReceipts};
 use crate::context::ActionStop;
 use crate::forms::{BoxFuture, CallbackFuture, Form};
 use crate::models::TenantOwnership;
-use crate::resources::{MEDIA_TYPE, RecordCheck, Resource};
+use crate::resources::{MEDIA_TYPE, RecordCheck, Resource, Write};
 use crate::schemas::Inner;
 use crate::tables::ResolveAccess;
 use crate::tree::lock;
@@ -279,18 +281,7 @@ impl<I, R> ActionApi<I, R> {
     fn respond(&self, result: laravel::Result<Value>) -> laravel::Result<Response> {
         match result {
             Ok(meta) => Ok(response(200, json!({"meta":meta}))),
-            Err(error) if error.is::<StaleRecord>() => Ok(response(
-                409,
-                json!({
-                    "meta": {"outcome": "rejected"},
-                    "errors": [{"status": "409", "code": "stale", "detail": StaleRecord.to_string()}]
-                }),
-            )),
-            Err(ref error) if let Some(invalid) = error.downcast_ref::<InvalidInput>() => {
-                Ok(self.invalid(invalid))
-            }
-            Err(error) if error.status().is_client_error() => Err(error),
-            Err(error) => Ok(unknown(error)),
+            Err(error) => failure(error, "/meta/input", self.fields.as_ref()),
         }
     }
 
@@ -338,28 +329,50 @@ impl<I, R> ActionApi<I, R> {
         }
         Ok(())
     }
+}
 
-    fn invalid(&self, invalid: &InvalidInput) -> Response {
+fn failure(
+    error: laravel::Error,
+    prefix: &str,
+    fields: Option<&BTreeMap<String, String>>,
+) -> laravel::Result<Response> {
+    if error.is::<StaleRecord>() {
+        return Ok(response(
+            409,
+            json!({
+                "meta": {"outcome": "rejected"},
+                "errors": [{"status": "409", "code": "stale", "detail": StaleRecord.to_string()}]
+            }),
+        ));
+    }
+    if let Some(invalid) = error.downcast_ref::<InvalidInput>() {
         let mut errors = Vec::new();
         for (field, messages) in invalid.errors() {
-            let name = match &self.fields {
+            let name = match fields {
                 Some(fields) => fields
                     .iter()
                     .find(|(_, target)| *target == field)
                     .map(|(name, _)| name),
-                None => Some(field),
+                None => (!field.is_empty()).then_some(field),
             };
             for message in messages {
                 let mut error = json!({"status":"422", "detail":message});
                 if let Some(name) = name {
                     let name = name.replace('~', "~0").replace('/', "~1");
-                    error["source"] = json!({"pointer":format!("/meta/input/{name}")});
+                    error["source"] = json!({"pointer":format!("{prefix}/{name}")});
                 }
                 errors.push(error);
             }
         }
-        response(422, json!({"meta":{"outcome":"rejected"},"errors":errors}))
+        return Ok(response(
+            422,
+            json!({"meta":{"outcome":"rejected"},"errors":errors}),
+        ));
     }
+    if error.status().is_client_error() {
+        return Err(error);
+    }
+    Ok(unknown(error))
 }
 
 /// What the `OpenAPI` document says about an exposed action, independent of its input and
@@ -445,7 +458,7 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Exposed<M, A> {
             Box::pin(async move {
                 let user = resolve(context).await?;
                 let key = context.request().route_as("key")?;
-                let request = document(context, false, false)?;
+                let request = document(context, false, false, None)?;
                 resource.authorize_view_any(&user).await?;
                 let result = resource
                     .with_action_record(
@@ -564,7 +577,7 @@ impl<F, A: Send + Sync + 'static, M: Model + Serialize, Args, R: Send + 'static>
                         return respond(attempt.read(None).await?);
                     }
                     let key: M::Key = request.route_as("key")?;
-                    let document = document(context, action.retryable, required.is_some())?;
+                    let document = document(context, action.retryable, required.is_some(), None)?;
                     let mut started = false;
                     rejected(
                         async {
@@ -814,7 +827,12 @@ struct Document {
     approval_id: Option<String>,
 }
 
-fn document(context: &Context, retryable: bool, approval: bool) -> laravel::Result<Document> {
+fn document(
+    context: &Context,
+    retryable: bool,
+    approval: bool,
+    write: Option<(Write, &str)>,
+) -> laravel::Result<Document> {
     let request = context.request();
     let kind = request
         .headers()
@@ -822,19 +840,59 @@ fn document(context: &Context, retryable: bool, approval: bool) -> laravel::Resu
         .and_then(|header| header.to_str().ok())
         .and_then(|kind| kind.split(';').next())
         .unwrap_or_default();
-    if !kind.trim().eq_ignore_ascii_case(MEDIA_TYPE) {
-        return Err(laravel::abort(415));
-    }
-    let mut body: Map<String, Value> = serde_json::from_slice(request.content().or_abort(400)?)
-        .map_err(|_| laravel::abort(400))?;
-    let Some(Value::Object(mut meta)) = body.remove("meta") else {
-        return Err(laravel::abort(400));
+    let bytes = request.content().map_or_default(AsRef::as_ref);
+    let mut body: Map<String, Value> =
+        if matches!(write, Some((Write::Delete, _))) && bytes.is_empty() {
+            Map::new()
+        } else {
+            if !kind.trim().eq_ignore_ascii_case(MEDIA_TYPE) {
+                return Err(laravel::abort(415));
+            }
+            serde_json::from_slice(bytes).map_err(|_| laravel::abort(400))?
+        };
+    let mut meta = match body.remove("meta") {
+        Some(Value::Object(meta)) => meta,
+        None if write.is_some() => Map::new(),
+        _ => return Err(laravel::abort(400)),
     };
-    let Some(Value::Object(input)) = meta.remove("input") else {
-        return Err(laravel::abort(400));
+    let input = match write {
+        None => match meta.remove("input") {
+            Some(Value::Object(input)) => input,
+            _ => return Err(laravel::abort(400)),
+        },
+        Some((Write::Delete, _)) => Map::new(),
+        Some((operation, slug)) => {
+            let Some(Value::Object(mut data)) = body.remove("data") else {
+                return Err(laravel::abort(400));
+            };
+            let (Some(Value::String(kind)), Some(Value::Object(input))) =
+                (data.remove("type"), data.remove("attributes"))
+            else {
+                return Err(laravel::abort(400));
+            };
+            if kind != slug {
+                return Err(laravel::abort(409));
+            }
+            if operation == Write::Update {
+                let Some(Value::String(id)) = data.remove("id") else {
+                    return Err(laravel::abort(400));
+                };
+                if id != request.route("key").or_abort(404)? {
+                    return Err(laravel::abort(409));
+                }
+            }
+            if !data.is_empty()
+                || input
+                    .keys()
+                    .any(|name| name.trim().is_empty() || name.trim().parse::<f64>().is_ok())
+            {
+                return Err(laravel::abort(400));
+            }
+            input
+        }
     };
     let identifier = match meta.remove("readIdentifier") {
-        Some(Value::String(value)) => Some(value),
+        Some(Value::String(value)) if !matches!(write, Some((Write::Create, _))) => Some(value),
         None => None,
         _ => return Err(laravel::abort(400)),
     };

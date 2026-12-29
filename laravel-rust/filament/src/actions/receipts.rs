@@ -44,6 +44,7 @@ pub(crate) struct Pending {
     request_id: Option<String>,
     freshness: Option<(Identity, Scope)>,
     accepted: AtomicBool,
+    write_started: AtomicBool,
 }
 
 impl Pending {
@@ -65,6 +66,7 @@ impl Pending {
             freshness: Some((identity, scope)),
             id: OnceLock::new(),
             accepted: AtomicBool::new(false),
+            write_started: AtomicBool::new(false),
         })
     }
 
@@ -78,6 +80,18 @@ impl Pending {
 
     pub(super) fn accepted(&self) -> bool {
         self.accepted.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn start_write() {
+        let _ = PENDING.try_with(|pending| {
+            if let Some(pending) = pending {
+                pending.write_started.store(true, Ordering::Release);
+            }
+        });
+    }
+
+    pub(super) fn write_started(&self) -> bool {
+        self.write_started.load(Ordering::Acquire)
     }
 
     pub(super) async fn invoke<R: 'static>(
@@ -535,6 +549,24 @@ pub struct ResultGuard<A, M> {
     authorize: Box<Authorize<A, M>>,
 }
 
+impl<A: Model + Authenticatable, M: 'static> ResultGuard<A, M> {
+    pub(super) fn new<Marker: 'static>(
+        authorize: impl for<'a> Ability<A, ResultContext<'a, M>, Marker> + 'static,
+    ) -> Self {
+        Self {
+            requester_table: A::META.table,
+            request_scope,
+            deferred_scope: |user| {
+                let user = user.clone();
+                Box::new(move || request_scope(&user, A::META.table))
+            },
+            authorize: Box::new(move |user, context| {
+                Box::pin(authorize.check(Some(user), context))
+            }),
+        }
+    }
+}
+
 impl<A, M> fmt::Debug for ResultGuard<A, M> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
@@ -653,17 +685,7 @@ impl<F, S: Signature> ActionHandle<F, S> {
         S::Record: 'static,
     {
         Arc::make_mut(&mut self.action).result_guard =
-            Some(Arc::new(ResultGuard::<S::User, S::Record> {
-                requester_table: S::User::META.table,
-                request_scope,
-                deferred_scope: |user| {
-                    let user = user.clone();
-                    Box::new(move || request_scope(&user, S::User::META.table))
-                },
-                authorize: Box::new(move |user, context| {
-                    Box::pin(authorize.check(Some(user), context))
-                }),
-            }));
+            Some(Arc::new(ResultGuard::<S::User, S::Record>::new(authorize)));
         self
     }
 
@@ -1014,6 +1036,7 @@ impl<'a, A: Sync + 'static, M: Model + Serialize> Attempt<'a, A, M> {
                     request_id: Some(request_id),
                     freshness: None,
                     accepted: AtomicBool::new(false),
+                    write_started: AtomicBool::new(false),
                 })));
             }
         }

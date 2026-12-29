@@ -567,7 +567,7 @@ func bindApproval[T any](template *Action, resource *Resource[T]) *boundApproval
 				definitions = resource.table.boundAttributes()
 			}
 			for _, definition := range definitions {
-				members, _, err := definition.members(ctx)
+				members, _, err := definition.members(ctx, true)
 				if err != nil {
 					return nil, err
 				}

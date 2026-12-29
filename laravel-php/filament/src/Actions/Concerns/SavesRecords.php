@@ -234,6 +234,14 @@ trait SavesRecords
 
     protected function process(Context $context, array $parameters, bool &$started = false, ?ActionReceipt $receipt = null): Model
     {
+        if ($this->apiWriteContext !== null) {
+            $source = new FormState($this->formData($parameters['data']));
+            $context = $context->at($source);
+            $submission = app(SaveRecord::class, ['source' => $source, 'tree' => new Tree([], $context, $source), 'submitted' => []]);
+
+            return $this->saveRecord($context, $submission, $parameters, $started);
+        }
+
         if ($this->submission !== null) {
             return $this->saveRecord($context, $this->submission, $parameters, $started);
         }
@@ -300,7 +308,7 @@ trait SavesRecords
                 $record = $submission(
                     $resource,
                     $context,
-                    $this->formSchema(),
+                    $this->apiWriteContext !== null ? null : $this->formSchema(),
                     $this->formData($parameters['data']),
                     $this->checkedRecord,
                     $this->using === null ? null : fn (): mixed => $this->evaluate($this->using, $context, $parameters),
@@ -308,12 +316,16 @@ trait SavesRecords
                 $this->evaluate($this->after, $context->withSubjectScope(new SubjectScope($record::class, $record)), [...$parameters, 'record' => $record, 'result' => $record]);
 
                 if ($this->feedback !== null) {
-                    throw new ActionFailed($this->feedback->getMessage());
+                    $this->throwWriteFeedback($this->feedback);
                 }
 
                 return $record;
             }, $connection);
         } catch (QueryException | SaveRejectedException $exception) {
+            if ($this->apiWriteContext !== null && $exception instanceof QueryException && (isset($submission->record) || ! $this->isWriteRefusal($exception))) {
+                throw $exception;
+            }
+
             throw new ActionFailed(Localization::get($this->requiresRecordLock ? 'filament-actions::edit.single.notifications.failed.title' : 'filament-actions::create.single.failure'), previous: $exception);
         }
 

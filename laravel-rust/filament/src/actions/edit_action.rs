@@ -69,6 +69,13 @@ impl<M: Model + Serialize> EditAction<M> {
         self
     }
 
+    /// Requires a current read identifier when the API updates the record.
+    #[must_use]
+    pub fn requires_read_identifier(mut self, required: bool) -> Self {
+        Arc::make_mut(&mut self.action).requires_read_identifier = required;
+        self
+    }
+
     /// Transforms mapped values before filling the form and comparing a later draft.
     #[must_use]
     pub fn mutate_record_data_using<F, Fut>(mut self, mutate: F) -> Self
@@ -316,6 +323,12 @@ impl<M: Model + Serialize> Default for EditAction<M> {
 impl<M: Model + Serialize, A: Authenticatable> RegisteredAction<Resource<M, A>> for EditAction<M> {
     fn definition(&self) -> Arc<Action> {
         Arc::clone(&self.action)
+    }
+
+    fn register_write(&self, resource: &mut Resource<M, A>) {
+        if self.action.name() == "edit" {
+            resource.edit_write = Some(self.mapping.for_api(self.form.failure));
+        }
     }
 
     fn placement(&self) -> Option<Placement<Resource<M, A>>> {

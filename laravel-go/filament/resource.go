@@ -42,6 +42,7 @@ type ResourceReader interface {
 	Paginate(ctx context.Context, options ...ListOptions) (*RecordPage, error)
 	resourceAPI() API
 	apiReader() ResourceReader
+	validateAPIAttributes(ctx *Context, only []string) error
 	resourceDataSource() DataSource
 	recordTitleAttribute() string
 	prepareGlobalSearch(context.Context) (*globalSearchResource, error)
@@ -275,8 +276,8 @@ func (r *Resource[T]) CanDelete(ctx context.Context, record *T) (bool, error) {
 	return resourceAllowed(r.AuthorizeDelete(ctx, record))
 }
 
-// Attributes declares the cases, attributes or groups available for reads.
-// An empty declaration allows keys alone. A callback runs once per read.
+// Attributes declares the cases, attributes or groups available for reads and API writes.
+// An empty declaration allows keys alone on reads and no submitted attributes on writes.
 func (r *Resource[T]) Attributes[V []HasAttribute | []ResourceAttribute | func(context.Context) ([]ResourceAttribute, error)](attributes V) *Resource[T] {
 	_, r.attributesAreCases = any(attributes).([]HasAttribute)
 	switch value := any(attributes).(type) {
@@ -295,7 +296,7 @@ func (r *Resource[T]) Attributes[V []HasAttribute | []ResourceAttribute | func(c
 }
 
 // WithoutAttributes restores table defaults for direct reads and removes
-// the declaration required to register API reads.
+// the declaration required to register API reads, creation and updates.
 func (r *Resource[T]) WithoutAttributes() *Resource[T] {
 	r.attributes, r.attributesUsing, r.attributesAreCases = nil, false, false
 
@@ -1000,11 +1001,11 @@ func (r *Resource[T]) attributeDefinitions(ctx context.Context, declared map[str
 		attributes = r.table.boundAttributes()
 	}
 
-	return resolveAttributeGroups(ctx, attributes, declared)
+	return resolveAttributeGroups(ctx, attributes, declared, true)
 }
 
 func readableDefinitions(ctx context.Context, attributes []ResourceAttribute, only []string, declared map[string]bool) ([]*Attribute, error) {
-	definitions, err := resolveAttributeGroups(ctx, attributes, declared)
+	definitions, err := resolveAttributeGroups(ctx, attributes, declared, true)
 	if err != nil {
 		return nil, err
 	}
@@ -1016,7 +1017,7 @@ type attributeDefinitions []*Attribute
 
 // Tables check bindings before they know which cells need additional attributes.
 // Resolve the groups once for both checks.
-func resolveAttributeGroups(ctx context.Context, attributes []ResourceAttribute, declared map[string]bool) (attributeDefinitions, error) {
+func resolveAttributeGroups(ctx context.Context, attributes []ResourceAttribute, declared map[string]bool, read bool) (attributeDefinitions, error) {
 	var definitions attributeDefinitions
 	if declared == nil {
 		declared = map[string]bool{}
@@ -1025,7 +1026,7 @@ func resolveAttributeGroups(ctx context.Context, attributes []ResourceAttribute,
 		if nilResourceDefinition(definition) {
 			return nil, errors.New("filament: expected a resource attribute or group")
 		}
-		members, allowed, err := definition.members(ctx)
+		members, allowed, err := definition.members(ctx, read)
 		if err != nil {
 			return nil, err
 		}

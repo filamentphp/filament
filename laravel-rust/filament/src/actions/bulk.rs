@@ -2,9 +2,10 @@ use std::fmt;
 use std::future::IntoFuture;
 
 use laravel::auth::Authenticatable;
-use laravel::db::AfterCommitError;
+use laravel::db::{AfterCommitError, DatabaseError};
 use laravel::model::Model;
 use laravel::validation::InvalidInput;
+use laravel_core::error::ErrorInternals;
 use serde::Serialize;
 use serde::de::IgnoredAny;
 use serde_json::Value;
@@ -21,6 +22,22 @@ use crate::resources::{AttributeName, RecordSelection, Resource};
 /// Return `Err(ActionFailed.into())` when the handler knows the operation failed.
 #[derive(Debug)]
 pub struct ActionFailed;
+
+impl ActionFailed {
+    // Only a refusal of the built-in statement confirms failure. Custom handlers,
+    // hooks and commits may fail after an external effect.
+    pub(crate) fn database_refusal(error: laravel::Error, failure: Option<&str>) -> laravel::Error {
+        if let Some(failure) = failure
+            && let Some(DatabaseError::Database(server)) = error.downcast_ref()
+            && !server.is_lost_connection()
+            && !error.status().is_client_error()
+        {
+            laravel::report(error);
+            return laravel::Error::wrap(Self, crate::localization::get(failure));
+        }
+        error
+    }
+}
 
 impl fmt::Display for ActionFailed {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {

@@ -3,11 +3,23 @@
 namespace Filament\Resources\Concerns;
 
 use Closure;
+use Filament\Context;
+use Filament\Forms\Components\Hidden;
+use Filament\Forms\Components\Select;
+use Filament\Http\JsonApi;
+use Filament\Localization;
+use Filament\Models\TenantOwnership;
+use Filament\Panel;
 use Filament\Resources\Api;
 use Filament\Resources\Attribute;
+use Filament\Resources\AttributeGroup;
 use Filament\Resources\ListSelection;
 use Filament\Resources\Record;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use LogicException;
 
 trait HasApi
@@ -98,6 +110,97 @@ trait HasApi
         $only = array_keys($this->apiRecordAttributes(app($this->getModel()), $api));
 
         return $this->withoutTableDefaults(fn (): ?Record => $this->find($key, $only));
+    }
+
+    /**
+     * @param  array<string, mixed>  $input
+     * @return array<string, mixed>
+     *
+     * @internal
+     */
+    public function validateApiAttributes(Api $api, Context $context, ?Model $record, array $input): array
+    {
+        $only = $record === null ? $api->getCreateOnly() : $api->getUpdateOnly();
+        $model = $record ?? app($this->getModel());
+        $panel = Panel::fromRequest($context->request);
+        $ownership = $panel->getTenantOwnershipForModel($model::class, $context->request);
+        $resourceOwnership = $panel->hasTenancy() && $this->isScopedToTenant() && $this->getTenantOwnershipRelationshipName() !== $panel->getTenantOwnershipRelationshipName($model::class)
+            ? app(TenantOwnership::class, ['tenant' => $context->request->attributes->get('filament.tenant'), 'name' => $this->getTenantOwnershipRelationshipName()])
+            : null;
+        $declared = $writable = $errors = [];
+
+        foreach ($this->withoutTableDefaults($this->getAttributes(...)) as $definition) {
+            foreach ($definition instanceof AttributeGroup ? $definition->getAttributes() : [$definition] as $attribute) {
+                $name = $attribute->getName();
+
+                if (isset($declared[$name])) {
+                    throw new LogicException("Duplicate resource attribute [{$name}].");
+                }
+
+                $declared[$name] = true;
+
+                if (
+                    ($record !== null && ! array_key_exists($name, $input)) ||
+                    ($only !== null && ! in_array($name, $only, true)) ||
+                    ! JsonApi::isAttribute($name) || ! preg_match('/\A[a-zA-Z_][a-zA-Z0-9_]*\z/', $name) ||
+                    strcasecmp($name, $model->getKeyName()) === 0 || $ownership?->ownsColumn($model, $name) || $resourceOwnership?->ownsColumn($model, $name)
+                ) {
+                    continue;
+                }
+
+                $case = $attribute->getAttributeCase();
+                $access = $case?->getAttribute()->getUpdateAuthorizationResponse($record);
+
+                if (! $access?->denied()) {
+                    $writable[$name] = $case;
+                } elseif (array_key_exists($name, $input)) {
+                    $errors[$name] = $access->message() ?? Localization::get('filament-forms::validation.form.unauthorized');
+                }
+            }
+        }
+
+        if (($unexpected = array_diff_key($input, $writable)) !== []) {
+            throw ValidationException::withMessages($errors + array_fill_keys(array_keys($unexpected), Localization::get('filament-actions::action.validation.unexpected_input')));
+        }
+
+        $rules = [];
+
+        foreach ($writable as $name => $case) {
+            $rules[$name] = $case === null ? ['nullable'] : Hidden::fromAttribute($case)->getRules($context);
+            $attribute = $case?->getAttribute();
+            $type = $attribute?->getType($model);
+            $rule = match ($type) {
+                'int' => 'integer:strict',
+                'bool' => 'boolean:strict',
+                'float' => 'numeric:strict',
+                'string' => 'string',
+                'array', 'object', Collection::class => 'array',
+                default => null,
+            };
+
+            if ($rule !== null) {
+                $rules[$name][] = $rule;
+            } elseif (is_array($input[$name] ?? null) && ! $model->hasCast($name, ['array', 'json', 'object', 'collection'])) {
+                $rules[$name][] = 'string';
+            }
+
+            // Laravel skips non-implicit rules on blank strings. JSON keeps them distinct from `null`.
+            $blank = is_string($input[$name] ?? null) && blank($input[$name]);
+
+            if ($blank && $rule !== null && $rule !== 'string') {
+                $rules[$name][] = 'filled';
+            }
+
+            if (isset($input[$name]) && $case !== null && $attribute?->getOptions($model) !== null) {
+                $select = Select::fromAttribute($case);
+                $options = $select->getEnabledLabels(Select::flattenOptions($select->getOptions($context)));
+                $rules[$name][] = $blank && ! array_key_exists($input[$name], $options) ? 'filled' : Rule::in(array_keys($options));
+            }
+        }
+
+        $validated = Validator::make($input, $rules)->validate();
+
+        return array_intersect_key($input, $validated);
     }
 
     /** @internal */

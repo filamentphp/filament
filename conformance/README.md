@@ -2,6 +2,8 @@
 
 The [broadcast notification cases](broadcast-notifications.json) deliver one message to the same recipient in sequence. Check the signals for each step on the recipient's private channel, fetch each popup by its signal ID and check the cumulative unread count. The signals must not include message content. Another user must not be able to join or read the recipient's channel.
 
+The [resource write cases](api-writes.json) create, rename and delete a project in order. The resource declares a required `name`, `status` and a `budget` the caller can't update. Allow only `name` and `budget` on PATCH. Use the registered edit action to trim the name, reject `Reserved` with a general error and require the last read identifier. `original` uses the create response, `current` the last saved record. Deny the edit policy for `denied`. Assert the saved response and database state, including that rejected requests leave storage unchanged.
+
 The [linked layout cases](linked-layouts.json) submit a parent with a belongs-to section. An `initial` name means the parent already exists and links to that record. Save the submitted `name` when filled, otherwise clear the link. Check the link and the independent record's `stored` name separately. Denied child writes must roll back the parent change too.
 
 For `omitted` cases, submit only the parent title. Use a true condition on create and a false condition on update. Neither should change the link.

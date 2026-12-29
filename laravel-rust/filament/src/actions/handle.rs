@@ -736,6 +736,10 @@ pub trait RegisteredAction<Owner> {
     fn placement(&self) -> Option<Placement<Owner>> {
         None
     }
+
+    #[cfg(feature = "database")]
+    #[doc(hidden)]
+    fn register_write(&self, _: &mut Owner) {}
 }
 
 impl<F, Target, Input, R, Owner: HasActions<Target>> RegisteredAction<Owner>

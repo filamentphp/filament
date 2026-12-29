@@ -1,0 +1,379 @@
+package filament
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"reflect"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
+	"github.com/filamentphp/filament-laravel-go/internal/wire"
+	"go.laravel.com/auth"
+	"go.laravel.com/db"
+	"go.laravel.com/model"
+	"go.laravel.com/validation"
+	"go.laravel.com/validation/rule"
+	"go.laravel.com/web"
+)
+
+func (a resourceAPI) writeInput(r *web.Request, document map[string]any) (map[string]any, int) {
+	if r.Method == http.MethodDelete && len(document) == 0 {
+		return map[string]any{}, 0
+	}
+	data, _ := document["data"].(map[string]any)
+	slug, typed := data["type"].(string)
+	input, object := data["attributes"].(map[string]any)
+	if r.Method == http.MethodDelete || len(document) != 1 || !typed || !object {
+		return nil, http.StatusBadRequest
+	}
+	if slug != a.resource.resourceSlug() {
+		return nil, http.StatusConflict
+	}
+	if r.Method == http.MethodPatch {
+		id, ok := data["id"].(string)
+		if !ok {
+			return nil, http.StatusBadRequest
+		}
+		if id != r.PathValue("key") {
+			return nil, http.StatusConflict
+		}
+		delete(data, "id")
+	}
+	if len(data) != 2 {
+		return nil, http.StatusBadRequest
+	}
+	for name := range input {
+		if _, err := strconv.ParseInt(name, 10, 64); err == nil || strings.TrimSpace(name) == "" {
+			return nil, http.StatusBadRequest
+		}
+	}
+
+	return input, 0
+}
+
+func (a resourceAPI) write(ctx context.Context, registered registeredAction, key string, input map[string]any, identifier *string, requestID, approvalID string) *web.Response {
+	var attempt *actionAttempt
+	var approved *approvedRun
+	var err error
+	if requestID != "" {
+		var target any
+		if registered.template.requiresRecordLock {
+			target = key
+		}
+		request := ActionRequest[map[string]any]{ID: requestID, APIInput: input}
+		attempt, err = registered.receipts.prepareWrite(ctx, target, request, identifier, approvalID)
+		if err != nil {
+			return web.Fail(err)
+		}
+		if attempt.previous.Outcome != "" {
+			return a.receipt(attempt.previous, nil)
+		}
+		approved = attempt.approved
+		ctx = context.WithValue(ctx, receiptIDKey{}, attempt.id)
+	} else if methods := registered.approvals; methods != nil {
+		var target *string
+		if registered.template.requiresRecordLock {
+			target = &key
+		}
+		if approvalID == "" {
+			approved, err = methods.bound.directRun(ctx, target, identifier)
+		} else {
+			approved, err = methods.bound.prepareTarget(ctx, approvalID, target, nil, identifier)
+		}
+		if err != nil {
+			return web.Fail(err)
+		}
+	}
+	if approved != nil {
+		identifier = approved.snapshot.ReadIdentifier
+	}
+
+	var saved any
+	var feedback actionOutcome
+	started := false
+	execute := func(ctx context.Context) error {
+		var failure error
+		saved, failure = runActionTransaction(ctx, func(transaction context.Context) (any, error) {
+			here := newContext(transaction, nil)
+			if registered.template.create != nil {
+				here.subject = &subjectScope{subjectType: a.resource.resourceModel()}
+			}
+			if err := registered.template.resourceAction.prepareFor(here, key, identifier, true); err != nil {
+				return nil, err
+			}
+			here.State = NewFormState(input)
+			here.actionFeedback = &feedback
+
+			return a.processWrite(here.writing(), registered, approved, &started)
+		})
+
+		return failure
+	}
+	if approved == nil {
+		err = execute(ctx)
+	} else {
+		err = approved.run(ctx, execute, func() string { return feedback.outcome })
+	}
+	response, wrapped := errors.AsType[*web.Error](err)
+	if uncertainActionError(err) || (wrapped && response.Status >= http.StatusInternalServerError) {
+		return web.Fail(&web.Error{Status: http.StatusInternalServerError, Err: err})
+	}
+	if attempt != nil && err != nil {
+		// Once the handler starts, only a confirmed refusal rules out an external effect.
+		refused := errors.Is(err, ErrActionFailed)
+		if !started {
+			refused = rejectedStaleRecord(err) || approvalOutcome(err) != ""
+		}
+		if !refused {
+			return web.Fail(&web.Error{Status: http.StatusInternalServerError, Err: err})
+		}
+		if failure := attempt.finish(ctx, "failure"); failure != nil {
+			return web.Fail(failure)
+		}
+	}
+	switch {
+	case rejectedStaleRecord(err):
+		return web.Fail(&web.Error{Status: http.StatusConflict, Err: err})
+	case errors.Is(err, ErrActionFailed), errors.Is(err, ErrHalt), errors.Is(err, ErrCancel):
+		halt, _ := errors.AsType[actionHalt](err)
+		message := cmp.Or(string(halt), feedback.message, localization.Get(ctx, registered.template.resourceAction.failure))
+
+		return web.Fail(wire.InvalidArguments("", message))
+	case err != nil:
+		return web.Fail(err)
+	}
+
+	if attempt != nil {
+		if err := attempt.finish(ctx, "success"); err != nil {
+			return web.Fail(err)
+		}
+	}
+	document := map[string]any{"meta": map[string]string{"outcome": "success"}}
+	if saved != nil {
+		// A projection failure must not change the receipt for a committed write.
+		data, err := a.savedRecord(ctx, saved)
+		if err != nil {
+			return web.Fail(&web.Error{Status: http.StatusInternalServerError, Err: err})
+		}
+		if data != nil {
+			document["data"] = data
+		}
+	}
+	if registered.template.create != nil {
+		return web.Created(document)
+	}
+
+	return web.JSON(document)
+}
+
+func (a resourceAPI) processWrite(ctx *Context, registered registeredAction, approved *approvedRun, started *bool) (any, error) {
+	action := *registered.template
+	handler := registered.method
+	var saved any
+	if action.save != nil {
+		only := a.updateOnly
+		if action.create != nil {
+			only = a.createOnly
+		}
+		if err := a.resource.validateAPIAttributes(ctx, only); err != nil {
+			return nil, err
+		}
+		action.prepareSave(ctx, nil, nil, func(writing *Context) { saved = writing.subjectInstance() })
+		handler = action.handler
+	}
+	if approved != nil {
+		attributed, err := approved.authorize(ctx.Context, ctx.subjectInstance(), ctx.State.All())
+		if err != nil {
+			return nil, err
+		}
+		if action.save != nil {
+			// The save handler replaces the guarded method after validation.
+			var end func()
+			attributed, end, err = checkApprovedRun(attributed, registered.template)
+			if err != nil {
+				return nil, err
+			}
+			defer end()
+		}
+		ctx.Context = attributed
+	}
+	call := handler.call
+	handler.call = func(ctx *Context, arguments map[string]any) (any, error) {
+		*started = true
+		result, err := call(ctx, arguments)
+		if query, direct := err.(*db.QueryError); direct && action.resourceAction.using == nil { //nolint:errorlint // A hook or transaction failure can wrap a rejected query.
+			switch query.Failure {
+			case db.UniqueViolation, db.ForeignKeyViolation, db.CheckViolation, db.InvalidValue:
+				return nil, resourceActionFailure{cause: err}
+			}
+		}
+
+		return result, err
+	}
+	// `process()` also maps query errors from custom handlers and hooks to failures.
+	if _, err := action.callWithHooks(ctx, handler, nil); err != nil {
+		return nil, err
+	}
+	switch ctx.actionFeedback.outcome {
+	case "":
+		return saved, nil
+	case "failure":
+		return nil, ErrActionFailed
+	default:
+		return nil, errors.New("filament: could not confirm the action outcome")
+	}
+}
+
+func (a resourceAPI) savedRecord(ctx context.Context, saved any) (*apiObject, error) {
+	field, err := model.KeyField(a.resource.resourceModel())
+	if err != nil {
+		return nil, err
+	}
+	key, err := reflect.ValueOf(saved).Elem().FieldByIndexErr(field.Index)
+	if err != nil {
+		return nil, err
+	}
+	record, err := a.resource.apiReader().Find(db.Writer(ctx), key.Interface(), intersectAllowed(a.only, a.recordOnly)...)
+	if err != nil || record == nil {
+		return nil, err
+	}
+	data, err := a.object(*record, nil)
+
+	return &data, err
+}
+
+func (r *Resource[T]) validateAPIAttributes(ctx *Context, only []string) error {
+	if r.attributes == nil {
+		return auth.DenyAsNotFound()
+	}
+	definitions, err := r.attributes(ctx)
+	if err != nil {
+		return err
+	}
+	attributes, err := resolveAttributeGroups(ctx, definitions, nil, false)
+	if err != nil {
+		return err
+	}
+	ownership, err := scopedOwnership[T](ctx)
+	if err != nil {
+		return err
+	}
+	resourceOwnership, err := r.tenantOwnership(ctx)
+	if err != nil {
+		return err
+	}
+	input := ctx.State.values()
+	record := ctx.subjectInstance()
+	writable := map[string]*Attribute{}
+	for _, attribute := range attributes {
+		name := attribute.name
+		if _, supplied := input[name]; !supplied && record != nil {
+			continue
+		}
+		if !isJSONAPIAttribute(name) || name == r.key.Column || ownership.ownsColumn(name) || resourceOwnership.ownsColumn(name) {
+			continue
+		}
+		if only != nil && !slices.Contains(only, name) {
+			continue
+		}
+		if _, err := persistenceColumn[T](name); err != nil {
+			continue
+		}
+		allowed, err := resourceAllowed(attribute.UpdateAuthorization(ctx, record))
+		if err != nil {
+			return err
+		}
+		if allowed {
+			writable[name] = attribute
+		}
+	}
+	var invalid validation.Errors
+	for name := range input {
+		if writable[name] == nil {
+			invalid.Add(name, localization.Get(ctx, "filament-actions::action.validation.unexpected_input"))
+		}
+	}
+	if len(invalid) != 0 {
+		return &web.InputError{Fields: invalid}
+	}
+	for _, attribute := range attributes {
+		if writable[attribute.name] == nil {
+			continue
+		}
+		if err := attribute.validateAPIValue(ctx.Clone(), new(T), &invalid); err != nil {
+			return err
+		}
+	}
+	if len(invalid) != 0 {
+		return &web.InputError{Fields: invalid}
+	}
+
+	return nil
+}
+
+func (a *Attribute) validateAPIValue(ctx *Context, model any, invalid *validation.Errors) error {
+	rules, err := a.GetRules(ctx)
+	if err != nil {
+		return err
+	}
+	if len(rules) != 0 {
+		target, pointer, _, err := ruleTarget(a.name, 0)
+		if err != nil {
+			return err
+		}
+		var validator validation.Validator
+		failures, err := validator.Validate(ctx, validation.Input{
+			Target: target, Data: ctx.State.values(), Fields: []validation.FieldRules{rule.Field(pointer, rules...).Label(pathLabel(a.name))},
+		})
+		if err != nil {
+			return err
+		}
+		if len(failures) != 0 {
+			*invalid = append(*invalid, failures...)
+			return nil
+		}
+	}
+	value, supplied := ctx.State.values()[a.name]
+	if !supplied {
+		return nil
+	}
+	field := a.fieldType(model)
+	raw, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	if value == nil && field.Kind() != reflect.Pointer || json.Unmarshal(raw, reflect.New(field).Interface()) != nil {
+		invalid.Add(a.name, localization.Get(ctx, "filament-forms::validation.invalid_type"))
+		return nil
+	}
+	if value != nil {
+		options, err := a.GetOptions(ctx, model)
+		if err != nil {
+			return err
+		}
+		if (a.options != nil || options != nil) && !enabledAPIOption(options, fmt.Sprint(value)) {
+			invalid.Add(a.name, localization.Get(ctx, "filament-forms::validation.select.invalid_option"))
+		}
+	}
+
+	return nil
+}
+
+func enabledAPIOption(options []SelectOption, value string) bool {
+	return slices.ContainsFunc(options, func(option SelectOption) bool {
+		if option.Disabled {
+			return false
+		}
+		if option.Options != nil {
+			return enabledAPIOption(option.Options, value)
+		}
+
+		return option.Value == value
+	})
+}

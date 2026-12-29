@@ -66,7 +66,9 @@ A resource's `liveUpdates` and `history` show whether its writes refresh other u
 
 An action without `ui` has no button on a page, but users may still review or run it in an [approvals timeline](../actions/approvals#reviewing-requests-in-a-timeline). When a page builds part of its content in a callback, `pages` is `unknown`.
 
-A read or action without `api` has no API route.
+A read or action without `api` has no API route. For [resource writes](../resources/api#creating-updating-and-deleting-records), the route appears on `create`, `edit` or `delete`. Create and edit show `dynamic` input because the writable attributes depend on access, not form fields.
+
+If you also expose the action with `api()`, `api.route` shows the action's POST route and `api.write.route` shows the resource write.
 
 ## Resolving settings for a user
 

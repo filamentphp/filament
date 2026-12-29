@@ -178,6 +178,38 @@ beforeEach(function (): void {
     $this->actingAs($this->member);
 });
 
+it('creates records for the current API tenant and never edits or deletes another tenant’s records', function (): void {
+    DB::statement('create table projects (id integer primary key, organization_id integer, name text)');
+    $projects = Resource::make(Project::class)->attributes([Attribute::make('name'), Attribute::make('organization_id')])
+        ->actions([CreateAction::make(), EditAction::make(), DeleteAction::make()])
+        ->api(static fn (Api $api) => $api->create()->update()->delete());
+    $shared = Resource::make(Project::class)->slug('catalogue')->scopeToTenant(false)->attributes([Attribute::make('name')])
+        ->actions([DeleteAction::make()])->api(static fn (Api $api) => $api->delete());
+    Panel::make('app')->tenant(Organization::class, 'slug')->resources([$projects, $shared])->pages([])->register();
+    $headers = ['CONTENT_TYPE' => 'application/vnd.api+json'];
+    $this->call('POST', '/api/app/north/projects', server: $headers, content: '{"data":{"type":"projects","attributes":{"organization_id":2}}}')
+        ->assertUnprocessable()->assertJsonPath('errors.0.source.pointer', '/data/attributes/organization_id');
+    $this->call('POST', '/api/app/north/projects', server: $headers, content: '{"data":{"type":"projects","attributes":{"name":"Atlas"}}}')->assertCreated()->assertJsonPath('data.id', '1');
+    $edit = '{"data":{"type":"projects","id":"1","attributes":{"name":"Orion"}}}';
+    $this->call('PATCH', '/api/app/south/projects/1', server: $headers, content: $edit)->assertNotFound();
+    $this->delete('/api/app/south/projects/1')->assertNotFound();
+    $this->get('/api/app/south/catalogue/1')->assertOk()->assertJsonPath('data.attributes.name', 'Atlas');
+    $this->delete('/api/app/south/catalogue/1')->assertNotFound();
+    $this->assertDatabaseHas('projects', ['id' => 1, 'organization_id' => 1, 'name' => 'Atlas']);
+    $this->call('PATCH', '/api/app/north/projects/1', server: $headers, content: $edit)->assertOk()->assertJsonPath('data.attributes.name', 'Orion');
+    $this->delete('/api/app/north/catalogue/1')->assertOk();
+});
+
+it('rejects both polymorphic owner attributes for the current API tenant', function (): void {
+    DB::statement('create table projects (id integer primary key, owner_type text, owner_id integer)');
+    $projects = Resource::make(Project::class)->attributes([Attribute::make('owner_type'), Attribute::make('owner_id')])
+        ->actions([CreateAction::make()])->api(static fn (Api $api) => $api->create());
+    Panel::make('app')->tenant(Organization::class, 'slug', ownershipRelationship: 'owner')->resources([$projects])->pages([])->register();
+    $this->call('POST', '/api/app/north/projects', server: ['CONTENT_TYPE' => 'application/vnd.api+json'], content: '{"data":{"type":"projects","attributes":{"owner_type":"member","owner_id":2}}}')
+        ->assertUnprocessable()->assertJsonPath('errors.0.source.pointer', '/data/attributes/owner_type')->assertJsonPath('errors.1.source.pointer', '/data/attributes/owner_id');
+    $this->assertDatabaseCount('projects', 0);
+});
+
 it('switches only to accessible tenants and preserves the resource index without carrying the record', function (): void {
     $cases = json_decode(file_get_contents(__DIR__ . '/../../../conformance/tenant-menu.json'), true, flags: JSON_THROW_ON_ERROR);
     DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer)');

@@ -18,7 +18,7 @@ Resource::make(Order::class)
 
 By default, the API returns every case the caller can [view](attributes#restricting-access-to-an-attribute) both without a record and on the individual record. To [mix cases with manual attributes](attributes#using-attributes-on-a-resource), use `Filament\Resources\Attribute::fromAttribute()` for each case instead of passing the `Filament\Attribute` returned by `getAttribute()`.
 
-Without an enum or [manual declaration](overview#restricting-attributes), `api()` registers no read routes, even for named lists. You may still expose actions. To publish keys alone, keep the declaration and use [`only([])`](#choosing-attributes-and-lists).
+Without an enum or [manual declaration](overview#restricting-attributes), `api()` registers no read, create or update routes, even for named lists. You may still expose delete and other actions. To publish keys alone, keep the declaration and use [`only([])`](#choosing-attributes-and-lists).
 
 For example, register an API-only panel using the `ProjectResource` from the overview and your application's `api` guard:
 
@@ -49,7 +49,7 @@ If your resource redeclares the protected `$attributes` property, add `string` t
 
 ## Choosing attributes and lists
 
-To configure every registration of `ProjectResource`, override `configureApi()` and call `enabled()`. After [defining the `active` list](overview#defining-named-lists), publish it alongside the default routes and keep `budget` out of the API even for staff who can see it in the panel:
+To configure every registration of `ProjectResource`, override `configureApi()` and call `enabled()`. After [defining the `active` list](overview#defining-named-lists), publish it alongside the default routes and keep `budget` out of API responses even for staff who can see it in the panel:
 
 ```php
 use Filament\Resources\Api;
@@ -116,6 +116,90 @@ The resource's access rules, explicit list restrictions and API-wide `only()` st
 If you redeclare a named condition from an explicit list on an API route, Filament keeps the list's original form and query. Omit the condition from the route's `filters()` to exclude it.
 
 Modify the supplied `RecordList` in each callback. You may request the current `$user` and container services. Use `recordOnly(null)`, `defaultList(true)` or `modifyListUsing('active', null)` to restore the corresponding defaults.
+
+## Creating, updating and deleting records
+
+Register the actions on the resource and enable each route separately. Registering an action or enabling reads alone doesn't enable writes.
+
+```php
+use App\Enums\OrderAttribute;
+use App\Models\Order;
+use Filament\Actions\CreateAction;
+use Filament\Actions\DeleteAction;
+use Filament\Actions\EditAction;
+use Filament\Resources\Api;
+use Filament\Resources\Resource;
+
+Resource::make(Order::class)
+    ->attributes(OrderAttribute::class)
+    ->actions([
+        CreateAction::make(),
+        EditAction::make(),
+        DeleteAction::make(),
+    ])
+    ->api(static fn (Api $api) => $api
+        ->create()
+        ->update()
+        ->delete());
+```
+
+Filament runs the registered `create`, `edit` and `delete` actions with the authenticated user and current tenant. [Authorize each operation](overview#authorizing-resource-access) before enabling it. Editing also requires permission to view the record. Deleting doesn't.
+
+Put shared rules on the action or the attribute. Form fields and attribute read permissions don't [restrict writable attributes](#restricting-writable-attributes).
+
+`Attribute::make('total')` allows updates by default and doesn't check the scalar type. Use `Attribute::fromAttribute(OrderAttribute::Total)` to apply the enum case's access checks and validation rules.
+
+Send `Content-Type: application/vnd.api+json` and `Accept: application/vnd.api+json`. To create an order, send `POST /api/staff/orders`:
+
+```json
+{ "data": { "type": "orders", "attributes": { "status": "pending" } } }
+```
+
+To change just the status, send `PATCH /api/staff/orders/42`. Match the URL's key with a string `id`:
+
+```json
+{ "data": { "type": "orders", "id": "42", "attributes": { "status": "paid" } } }
+```
+
+If the action [requires a read identifier](#rejecting-stale-records), copy `data.meta.readIdentifier` from the last read into `meta.readIdentifier` alongside `data`.
+
+Create returns `201` and update returns `200`, with the saved record in `data` if you can still view it. The same attribute restrictions apply as when [reading a record](#reading-a-record). Send `DELETE /api/staff/orders/42` without a body unless you need `meta`. A successful delete returns `200` with `meta.outcome` set to `success`.
+
+For a [retryable](#checking-a-retryable-action) create or delete action, send `meta.requestId` alongside `data` or on its own for delete. Repeating the same request returns the receipt instead of the saved record. For example, check a create with `GET /api/staff/orders/actions/create/results/{requestId}`.
+
+Install the [receipts migration](../actions/overview#retrying-an-action-safely) and check the caller in `authorizeResultUsing()`. The record is `null` for create and may be missing after deletion.
+
+### Restricting writable attributes
+
+Create and update accept the resource's declared attributes that the caller may [update](attributes#restricting-access-to-an-attribute). Primary keys and tenant ownership columns aren't writable.
+
+Use `createOnly()` and `updateOnly()` to narrow the attributes independently. `only()` and `recordOnly()` restrict reads only.
+
+`EditAction::make()->api()` separately exposes `POST /api/staff/orders/{key}/actions/edit` with `meta.input` and form validation. `updateOnly()` restricts the `PATCH` route only.
+
+```php
+use Filament\Resources\Api;
+
+public function configureApi(Api $api): Api
+{
+    return $api
+        ->enabled()
+        ->create()
+        ->createOnly(['notes', 'status'])
+        ->update()
+        ->updateOnly(['status']);
+}
+```
+
+Pass `[]` to accept no attributes or `null` to remove the restriction. Pass `false` to `create()`, `update()` or `delete()` to disable a route.
+
+### Handling write errors
+
+A malformed document or a missing or non-string `PATCH` ID returns `400`. A `type` or string `id` that doesn't match the URL returns `409`.
+
+An unknown, forbidden or invalid attribute rejects the entire write with `422`. Use `errors[].source.pointer`, such as `/data/attributes/status`, to associate each message with an attribute. Show errors without a pointer on the whole request.
+
+`meta.outcome` is `rejected` when the write was refused. A missing record returns `404` and a stale identifier returns `409`. If the outcome is `unknown` or the connection drops, check the record or the [retryable action's result](#checking-a-retryable-action) before trying again.
 
 ## Exposing a record action
 
@@ -391,7 +475,7 @@ Panel::make('staff')
     ->register();
 ```
 
-On a panel with tenancy, fetch the document from the tenant's URL, such as `GET /api/staff/{tenant}/openapi.json`. The document describes the caller's available routes, attributes, filters, sorts, groupings and page sizes, and the [input and result](#describing-inputs-and-results) of each exposed action. Enabling the document doesn't enable any reads or actions.
+On a panel with tenancy, fetch the document from the tenant's URL, such as `GET /api/staff/{tenant}/openapi.json`. The document describes the caller's read routes, attributes, filters, sorts, groupings and page sizes, and the [input and result](#describing-inputs-and-results) of actions exposed with `api()`. It doesn't include the resource's create, update or delete routes. Enabling the document doesn't enable any reads or actions.
 
 Filament checks resource access and resolves settings, including select filter options, without running the resource query. Your callbacks may still query the database.
 
@@ -559,7 +643,7 @@ Only search attributes the caller may access in your custom query.
 
 ## Handling errors
 
-Missing authentication returns `401`. A panel or list denial normally returns `403`, unless the policy specifies a different status. Unpublished routes, missing records and denied lookups return `404`.
+Missing authentication returns `401`. A panel or list denial normally returns `403`, unless the policy specifies a different status. Unknown paths, missing records and denied lookups return `404`. An unsupported method on a registered path returns `405`.
 
 An incompatible `Accept` header returns `406`. Unsupported JSON:API parameters or extensions in `Content-Type` return `415`.
 

@@ -109,6 +109,11 @@ func LookupAction(source ActionSource, name string) (*Action, error) {
 		action.isRegistered = registered.isRegistered
 		action.recordBinding = registered.binding
 		action.receipts = registered.receipts
+		if action.receipts != nil && action.receipts.prepareWrite != nil {
+			// API writes claim raw attributes. Create pages claim their own form state.
+			action.receipts = nil
+			action.retryable = false
+		}
 		action.approvals = registered.approvals
 		if action.export != nil && action.export.bulk {
 			action.options.set("bulk", true)

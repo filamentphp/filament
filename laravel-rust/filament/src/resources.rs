@@ -54,7 +54,7 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 
 #[cfg(feature = "database")]
-use crate::actions::{Action, Actions, Placement, RegisteredAction};
+use crate::actions::{Action, Actions, DeleteAction, Placement, RegisteredAction};
 #[cfg(feature = "database")]
 use crate::collaboration::audience::Policy;
 #[cfg(feature = "agents")]
@@ -70,6 +70,8 @@ use crate::panel::tenancy::Verified;
 #[cfg(feature = "database")]
 use crate::panel::{Public, Settings};
 #[cfg(feature = "database")]
+use crate::persistence::ModelPersistence;
+#[cfg(feature = "database")]
 use crate::realtime::{ListSubscription, Realtime};
 #[cfg(feature = "database")]
 use crate::schemas::presence::Participants;
@@ -83,7 +85,7 @@ use crate::{Context, Page, Schema};
 #[cfg(feature = "database")]
 pub use api::Api;
 #[cfg(feature = "database")]
-pub(crate) use api::{MEDIA_TYPE, open_api, valid_segment};
+pub(crate) use api::{MEDIA_TYPE, Write, open_api, valid_segment};
 #[cfg(feature = "database")]
 use attribute::SelectedField;
 #[cfg(feature = "database")]
@@ -293,6 +295,9 @@ pub struct Resource<M: Model, A> {
     list: Option<Arc<RecordList<A>>>,
     lists: BTreeMap<&'static str, Arc<RecordList<A>>>,
     pub(crate) actions: Actions,
+    pub(crate) create_write: Option<Arc<ModelPersistence<M>>>,
+    pub(crate) edit_write: Option<Arc<ModelPersistence<M>>>,
+    pub(crate) delete_write: Option<Arc<DeleteAction<M, A>>>,
     version: Option<Version<M, A>>,
     api: Option<api::Exposure<M, A>>,
     record_title_attribute: Option<AttributeName>,
@@ -336,6 +341,9 @@ impl<M: Model, A> Resource<M, A> {
             list: Some(Arc::new(RecordList::new())),
             lists: BTreeMap::new(),
             actions: Actions::default(),
+            create_write: None,
+            edit_write: None,
+            delete_write: None,
             version: None,
             api: None,
             record_title_attribute: None,
@@ -1119,6 +1127,12 @@ impl<M: Model, A> Resource<M, A> {
     #[must_use]
     pub fn actions<const N: usize>(mut self, actions: [&dyn RegisteredAction<Self>; N]) -> Self {
         self.actions = Actions::new(actions);
+        self.create_write = None;
+        self.edit_write = None;
+        self.delete_write = None;
+        for action in actions {
+            action.register_write(&mut self);
+        }
         self.placements = actions
             .into_iter()
             .filter_map(|action| {
@@ -1344,6 +1358,15 @@ pub(crate) struct RecordCheck<'a> {
     pub(crate) required: bool,
     pub(crate) identifier: Option<&'a str>,
     pub(crate) lock: bool,
+}
+
+#[cfg(feature = "database")]
+impl RecordCheck<'_> {
+    pub(crate) const LOCK_ONLY: Self = Self {
+        required: false,
+        identifier: None,
+        lock: true,
+    };
 }
 
 #[cfg(feature = "database")]

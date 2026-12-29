@@ -281,6 +281,7 @@ impl<A, M> Approval<A, M> {
             owner,
             records,
             recovery: false,
+            prepare_before_read_check: false,
         }
     }
 }
@@ -1544,15 +1545,21 @@ pub(super) async fn run_approved<A: Sync, M: Model, T, R: 'static>(
     // An external effect can survive a rollback. Reserve the round before the write starts.
     rounds.reserve(&requester, id).await?;
     let identifier = snapshot.read_identifier.clone();
+    let deferred = review.prepare_before_read_check
+        && (action.requires_read_identifier || identifier.is_some());
     let mut started = false;
     let result = resource
         .action_transaction(
             user,
             key,
-            RecordCheck {
-                required: action.requires_read_identifier,
-                identifier: identifier.as_deref(),
-                lock: true,
+            if deferred {
+                RecordCheck::LOCK_ONLY
+            } else {
+                RecordCheck {
+                    required: action.requires_read_identifier,
+                    identifier: identifier.as_deref(),
+                    lock: true,
+                }
             },
             None,
             async |model| {
@@ -1563,6 +1570,9 @@ pub(super) async fn run_approved<A: Sync, M: Model, T, R: 'static>(
                 }
                 resource.authorize_view(user, &model).await?;
                 let (input, value) = prepare(&model).await?;
+                if deferred {
+                    resource.check_read_identifier(user, &model, identifier.as_deref())?;
+                }
                 let current = Snapshot { input, ..snapshot };
                 let target = rounds.check(&requester, id, Some(&current), true).await?;
                 if Some(resource.target(&model)?) != target {
@@ -1821,6 +1831,7 @@ pub(super) struct Review<'r, A, M> {
     owner: Option<&'r dyn Owner<A>>,
     records: Option<&'r dyn Records<A, M>>,
     pub(super) recovery: bool,
+    pub(super) prepare_before_read_check: bool,
 }
 
 impl<'r, A, M> Review<'r, A, M> {

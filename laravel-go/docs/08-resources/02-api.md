@@ -19,7 +19,7 @@ filament.NewResource[models.Order]().
 
 By default, the API returns every case the caller can [view](attributes#restricting-access-to-an-attribute) both without a record and on the individual record. You may also declare [resource attributes](overview#restricting-attributes) manually or with a callback.
 
-Without `Attributes()`, Filament registers no read routes, even for named lists. You may still expose actions. To publish keys alone, keep the declaration and use [`Only()`](#choosing-attributes-and-lists) with no arguments.
+Without `Attributes()`, Filament registers no read, create or update routes, even for named lists. You may still expose delete and other actions. To publish keys alone, keep the declaration and use [`Only()`](#choosing-attributes-and-lists) with no arguments.
 
 For example, register `StaffPanel(Projects(), apiTokens)` as an application package, using the resource from the overview and your application's token lookup function:
 
@@ -54,7 +54,7 @@ If you already declare attributes, check for fields your table omitted. Use `Onl
 
 ## Choosing attributes and lists
 
-Pass a callback to `API()` to enable the API and adjust its settings. After [defining the `active` list](overview#defining-named-lists), publish it alongside the default routes and keep `budget` out of the API even for staff who can see it in the panel:
+Pass a callback to `API()` to enable the API and adjust its settings. After [defining the `active` list](overview#defining-named-lists), publish it alongside the default routes and keep `budget` out of API responses even for staff who can see it in the panel:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
@@ -131,6 +131,99 @@ filament.NewAPI().
 ```
 
 Returning `nil, nil` keeps the supplied list. Returning an error stops the request.
+
+## Creating, updating and deleting records
+
+Register the actions on the resource and enable each route separately. Registering an action or enabling reads alone doesn't enable writes.
+
+```go
+import (
+	"app/models"
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+)
+
+filament.NewResource[models.Order]().
+	Attributes(models.OrderAttributes).
+	Actions(
+		actions.NewCreateAction(),
+		actions.NewEditAction(),
+		actions.NewDeleteAction(),
+	).
+	API(filament.NewAPI().
+		Create(true).
+		Update(true).
+		Delete(true))
+```
+
+Filament runs the registered `create`, `edit` and `delete` actions with the authenticated user and current tenant. [Authorize each operation](overview#authorizing-resource-access) before enabling it. Editing also requires permission to view the record. Deleting doesn't.
+
+Put shared rules on the action or the attribute. Form fields and attribute read permissions don't [restrict writable attributes](#restricting-writable-attributes).
+
+`filament.NewAttribute("total")` allows updates by default. Use `AuthorizeUpdate()` to restrict it or `filament.NewAttributeFromAttribute(models.OrderTotal)` to apply the case's access checks and validation rules.
+
+Send `Content-Type: application/vnd.api+json` and `Accept: application/vnd.api+json`. To create an order, send `POST /api/staff/orders`:
+
+```json
+{ "data": { "type": "orders", "attributes": { "status": "pending" } } }
+```
+
+To change just the status, send `PATCH /api/staff/orders/42`. Match the URL's key with a string `id`:
+
+```json
+{ "data": { "type": "orders", "id": "42", "attributes": { "status": "paid" } } }
+```
+
+If the action [requires a read identifier](#rejecting-stale-records), copy `data.meta.readIdentifier` from the last read into `meta.readIdentifier` alongside `data`.
+
+Create returns `201` and update returns `200`, with the saved record in `data` if you can still view it. The same attribute restrictions apply as when [reading a record](#reading-a-record). Send `DELETE /api/staff/orders/42` without a body unless you need `meta`. A successful delete returns `200` with `meta.outcome` set to `success`.
+
+For a [retryable](#retrying-an-action-safely) create or delete action, send `meta.requestId` alongside `data` or on its own for delete. Repeating the same request returns the receipt instead of the saved record. For example, check a create with `GET /api/staff/orders/actions/create/results/{requestId}`.
+
+Install the [receipts migration](../actions/overview#retrying-an-action-safely) and authorize each attempt and result read. The record is `nil` for create and after deletion:
+
+```go
+import (
+	"context"
+
+	"app/models"
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"go.laravel.com/auth"
+)
+
+actions.NewCreateAction().
+	Retryable(true).
+	AuthorizeResultUsing(func(ctx context.Context, _ *models.Order, _ filament.ActionRequest[map[string]any]) error {
+		return auth.Allow(auth.User[models.User](ctx).IsAdmin)
+	})
+```
+
+### Restricting writable attributes
+
+Create and update accept the resource's declared attributes that the caller may [update](attributes#restricting-access-to-an-attribute). Primary keys and tenant ownership columns aren't writable.
+
+Use `CreateOnly()` and `UpdateOnly()` to narrow the attributes independently. `Only()` and `RecordOnly()` restrict reads only.
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewAPI().
+	Create(true).
+	CreateOnly("notes", "status").
+	Update(true).
+	UpdateOnly("status")
+```
+
+Pass no arguments to `CreateOnly()` or `UpdateOnly()` to accept no attributes. Use `WithoutCreateOnly()` or `WithoutUpdateOnly()` to remove the restriction. Pass `false` to `Create()`, `Update()` or `Delete()` to disable a route.
+
+### Handling write errors
+
+A malformed document or a missing or non-string `PATCH` ID returns `400`. A `type` or string `id` that doesn't match the URL returns `409`.
+
+An unknown, forbidden or invalid attribute rejects the entire write with `422`. Use `errors[].source.pointer`, such as `/data/attributes/status`, to associate each message with an attribute. Show errors without a pointer on the whole request.
+
+`meta.outcome` is `rejected` when the write was refused. A missing record returns `404` and a stale identifier returns `409`. If the outcome is `unknown` or the connection drops, check the record or the [retryable action's result](#retrying-an-action-safely) before trying again.
 
 ## Exposing a record action
 
@@ -536,7 +629,7 @@ func StaffPanel[T any](projects *filament.Resource[T], apiTokens func(*web.Reque
 }
 ```
 
-Pass `StaffProjects(projects)` to `StaffPanel()` to use the API restrictions above. On a panel with tenancy, fetch the document from the tenant's URL, such as `GET /api/staff/{tenant}/openapi.json`. The document describes the caller's available routes, attributes, filters, sorts, groupings and page sizes, and the [input and result](#describing-inputs-and-results) of each exposed action. Enabling the document doesn't enable any reads or actions.
+Pass `StaffProjects(projects)` to `StaffPanel()` to use the API restrictions above. On a panel with tenancy, fetch the document from the tenant's URL, such as `GET /api/staff/{tenant}/openapi.json`. The document describes the caller's read routes, attributes, filters, sorts, groupings and page sizes, and the [input and result](#describing-inputs-and-results) of actions exposed with `API(true)`. It doesn't include the resource's create, update or delete routes. Enabling the document doesn't enable any reads or actions.
 
 Filament checks resource access and resolves settings, including select filter options, without running the resource query. Your callbacks may still query the database.
 
@@ -719,7 +812,7 @@ Only search attributes the caller may access in your custom query.
 
 ## Handling errors
 
-Missing authentication returns `401`. A panel or list denial normally returns `403`, unless the policy specifies a different status. Unpublished routes, missing records and denied lookups return `404`.
+Missing authentication returns `401`. A panel or list denial normally returns `403`, unless the policy specifies a different status. Unknown paths, missing records and denied lookups return `404`. An unsupported method on a registered path returns `405`.
 
 An incompatible `Accept` header returns `406`. Unsupported JSON:API parameters or extensions in `Content-Type` return `415`.
 

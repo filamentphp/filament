@@ -21,7 +21,7 @@ type HasAttribute interface {
 // ResourceAttribute is an [Attribute] or [AttributeGroup] on a resource.
 type ResourceAttribute interface {
 	Name() string
-	members(context.Context) ([]*Attribute, bool, error)
+	members(context.Context, bool) ([]*Attribute, bool, error)
 }
 
 // Attribute describes a field independently of the record that holds it.
@@ -52,13 +52,14 @@ func NewAttribute(name string) *Attribute {
 	return &Attribute{name: name}
 }
 
-// NewAttributeFromAttribute keeps a case's settings and view decision when
+// NewAttributeFromAttribute keeps a case's settings and access decisions when
 // adding it to a resource or attribute group. Overrides affect only this copy.
 func NewAttributeFromAttribute(attributeCase HasAttribute) *Attribute {
 	attribute := *attributeCase.Attribute()
 	attribute.attributeCase = attributeCase
 	// A local check can further restrict the case, never replace it.
 	attribute.view = nil
+	attribute.update = nil
 
 	return &attribute
 }
@@ -256,7 +257,14 @@ func (a *Attribute) ViewAuthorization(ctx context.Context, record any) error {
 // UpdateAuthorization returns the update decision for record, as
 // [Attribute.ViewAuthorization] does.
 func (a *Attribute) UpdateAuthorization(ctx context.Context, record any) error {
-	return authorizeAttribute(ctx, a.update, recordSubject(record, nil))
+	subject := recordSubject(record, nil)
+	if a.attributeCase != nil {
+		if err := authorizeAttribute(ctx, a.attributeCase.Attribute().update, subject); err != nil {
+			return err
+		}
+	}
+
+	return authorizeAttribute(ctx, a.update, subject)
 }
 
 // authorizeAttribute runs an attribute's check with subject, which holds the
@@ -392,7 +400,7 @@ func (a *Attribute) fieldType(record any) reflect.Type {
 	return nil
 }
 
-func (a *Attribute) members(context.Context) ([]*Attribute, bool, error) {
+func (a *Attribute) members(context.Context, bool) ([]*Attribute, bool, error) {
 	return []*Attribute{a}, true, nil
 }
 
@@ -494,7 +502,10 @@ func (g *AttributeGroup) Attributes(attributes ...*Attribute) *AttributeGroup {
 	return g
 }
 
-func (g *AttributeGroup) members(ctx context.Context) ([]*Attribute, bool, error) {
+func (g *AttributeGroup) members(ctx context.Context, read bool) ([]*Attribute, bool, error) {
+	if !read {
+		return g.attributes, true, nil
+	}
 	allowed, err := isReadable(ctx, g.readable, g.readableUsing)
 
 	return g.attributes, allowed, err

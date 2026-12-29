@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"maps"
 	"net/http"
 	"slices"
@@ -18,53 +19,79 @@ func (a resourceAPI) run(action registeredAction) web.Handler {
 		if !action.isRegistered(nil) {
 			return localization.Abort(r.Context(), http.StatusNotFound)
 		}
+		write := action.template.api == nil
+		emptyDelete := r.Method == http.MethodDelete && r.ContentLength == 0
 		mediaType, _, _ := strings.Cut(r.Header.Get("Content-Type"), ";")
-		if !strings.EqualFold(strings.TrimSpace(mediaType), jsonAPIMediaType) {
+		if !emptyDelete && !strings.EqualFold(strings.TrimSpace(mediaType), jsonAPIMediaType) {
 			return localization.Abort(r.Context(), http.StatusUnsupportedMediaType)
 		}
 		var document map[string]any
 		var err error
-		if action.template.retryable {
-			// Laravel already checked the body's limits. Fingerprint the original JSON
-			// before trimming strings, converting empty strings to null or rounding IDs.
+		switch {
+		case emptyDelete:
+			document = map[string]any{}
+		case write || action.template.retryable:
+			// Laravel already checked the body's limits. Preserve the original JSON
+			// for typed attributes and receipt fingerprints, including large integers.
 			decoder := json.NewDecoder(r.Body)
 			decoder.UseNumber()
 			err = decoder.Decode(&document)
-		} else {
+			if err == nil && !errors.Is(decoder.Decode(new(any)), io.EOF) {
+				return localization.Abort(r.Context(), http.StatusBadRequest)
+			}
+		default:
 			document, err = r.Bind[map[string]any]()
 		}
-		meta, _ := document["meta"].(map[string]any)
-		input, ok := meta["input"].(map[string]any)
-		if err != nil || r.URL.RawQuery != "" || len(document) != 1 || !ok {
+		meta, present := document["meta"]
+		settings, ok := meta.(map[string]any)
+		if err != nil || r.URL.RawQuery != "" || document == nil || present && !ok {
 			return localization.Abort(r.Context(), http.StatusBadRequest)
 		}
-		id, requested := meta["requestId"]
+		delete(document, "meta")
+		var input map[string]any
+		if write {
+			var status int
+			input, status = a.writeInput(r, document)
+			if status != 0 {
+				return localization.Abort(r.Context(), status)
+			}
+		} else {
+			input, ok = settings["input"].(map[string]any)
+			if !ok || len(document) != 0 {
+				return localization.Abort(r.Context(), http.StatusBadRequest)
+			}
+			delete(settings, "input")
+		}
+		id, requested := settings["requestId"]
 		requestID, _ := id.(string)
 		if requested != action.template.retryable || (requested && !validRequestID(requestID)) {
 			return localization.Abort(r.Context(), http.StatusBadRequest)
 		}
-		delete(meta, "requestId")
+		delete(settings, "requestId")
 		approvalID := ""
-		if value, present := meta["approvalId"]; present {
+		if value, present := settings["approvalId"]; present {
 			text, ok := value.(string)
 			if !ok || !approvalIDPattern.MatchString(text) || action.template.approval == nil {
 				return localization.Abort(r.Context(), http.StatusBadRequest)
 			}
 			approvalID = text
-			delete(meta, "approvalId")
+			delete(settings, "approvalId")
 		}
 		var identifier *string
-		if value, present := meta["readIdentifier"]; present {
+		if value, present := settings["readIdentifier"]; present {
 			text, ok := value.(string)
-			if !ok || len(meta) != 2 {
+			if !ok || len(settings) != 1 || write && r.Method == http.MethodPost {
 				return localization.Abort(r.Context(), http.StatusBadRequest)
 			}
 			identifier = &text
-		} else if len(meta) != 1 {
+		} else if len(settings) != 0 {
 			return localization.Abort(r.Context(), http.StatusBadRequest)
 		}
 
 		ctx := a.panel.withMemo(r, nil)
+		if write {
+			return a.write(ctx, action, r.PathValue("key"), input, identifier, requestID, approvalID)
+		}
 		if requested {
 			return a.submittedReceipt(action.binding.attemptAPI(ctx, r.PathValue("key"), input, identifier, requestID, approvalID))
 		}
@@ -165,7 +192,15 @@ func (a resourceAPI) receipt(receipt ActionReceipt, err error) *web.Response {
 }
 
 func (a *ActionAPI) response(r *web.Request, next web.Next) *web.Response {
-	response := jsonAPIResponse(r, next).WithHeader("Cache-Control", "private, no-store")
+	return actionAPIResponse(r, next, a)
+}
+
+func writeAPIResponse(r *web.Request, next web.Next) *web.Response {
+	return actionAPIResponse(r, next, nil)
+}
+
+func actionAPIResponse(r *web.Request, next web.Next, api *ActionAPI) *web.Response {
+	response := serveJSONAPI(r, next, api == nil).WithHeader("Cache-Control", "private, no-store")
 	var problems []map[string]any
 	outcome := "rejected"
 	switch {
@@ -185,18 +220,23 @@ func (a *ActionAPI) response(r *web.Request, next web.Next) *web.Response {
 		if !ok {
 			return response
 		}
+		prefix := "/data/attributes/"
+		var input map[string]string
+		if api != nil {
+			prefix, input = "/meta/input/", api.input
+		}
 		for field, messages := range invalid.Fields.All() {
 			name := ""
-			if a.input == nil {
+			if input == nil && r.Method != http.MethodDelete {
 				name = field
 			}
-			for public, internal := range a.input {
+			for public, internal := range input {
 				if internal == field {
 					name = public
 					break
 				}
 			}
-			pointer := "/meta/input/" + strings.ReplaceAll(strings.ReplaceAll(name, "~", "~0"), "/", "~1")
+			pointer := prefix + strings.ReplaceAll(strings.ReplaceAll(name, "~", "~0"), "/", "~1")
 			for _, message := range messages {
 				problem := map[string]any{"status": "422", "detail": message}
 				if name != "" {

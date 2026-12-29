@@ -4,17 +4,21 @@ namespace Filament\Actions;
 
 use Closure;
 use Filament\Context;
+use Filament\Forms\FormState;
 use Filament\Inspection;
 use Filament\Localization;
 use Filament\Panel;
+use Filament\Resources\Api;
 use Filament\Resources\Pages\Page;
 use Filament\Resources\Resource;
 use Filament\Subject;
 use Filament\Subject\SubjectScope;
 use Illuminate\Auth\Access\Response;
 use Illuminate\Auth\AuthenticationException;
+use Illuminate\Database\Connection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Database\QueryException;
 use LogicException;
 
 /** @internal */
@@ -23,6 +27,8 @@ abstract class ResourceAction extends Action
     protected ?Closure $using = null;
 
     protected bool $refreshesRecord = false;
+
+    protected ?Context $apiWriteContext = null;
 
     abstract protected function resourceAuthorizationResponse(Resource $resource, ?Model $record): Response;
 
@@ -162,6 +168,30 @@ abstract class ResourceAction extends Action
         $this->resourceAuthorizationResponse($resource, $record)->authorize();
     }
 
+    protected function authorizeWrite(Context $context, ?Model $record): void
+    {
+        if ($record !== null) {
+            // A resource can share reads of a model whose writes still belong to the tenant.
+            Panel::fromRequest($context->request)->getTenantOwnershipForModel($record::class, $context->request)?->check($record, lock: true);
+        }
+
+        $this->authorizeRun($record);
+        $context = $context->withSubjectScope(new SubjectScope($this->resource()->getModel(), $record));
+        abort_unless($this->allowsAuthorization($context), 403);
+    }
+
+    /**
+     * @param  array<string, mixed>  $input
+     * @return array<string, mixed>
+     */
+    protected function validateWrite(Context $context, Api $api, ?Model $record, array $input): array
+    {
+        $resource = $this->resource();
+        $context = $context->withSubjectScope(new SubjectScope($resource->getModel(), $record));
+
+        return $this instanceof DeleteAction ? [] : $resource->validateApiAttributes($api, $context->at(new FormState($input)), $record, $input);
+    }
+
     protected function invokeHandler(int | string | null $key, mixed $data, ?Context $context, ?ActionReceipt $receipt = null, bool &$started = false): mixed
     {
         $user = Context::currentUser() ?? throw new AuthenticationException;
@@ -204,12 +234,52 @@ abstract class ResourceAction extends Action
     {
         $this->evaluate($this->before, $context, $parameters);
         $started = true;
-        $result = $this->using === null
-            ? parent::invokeHandler(null, $parameters['data'], $context, $receipt)
-            : $this->evaluate($this->using, $context, $parameters);
+
+        try {
+            $result = $this->using === null
+                ? parent::invokeHandler(null, $parameters['data'], $context, $receipt)
+                : $this->evaluate($this->using, $context, $parameters);
+        } catch (QueryException $exception) {
+            if ($this->apiWriteContext === null || $this->handler !== DeleteRecord::class || ! $this->isWriteRefusal($exception)) {
+                throw $exception;
+            }
+
+            throw new ActionFailed(Localization::get('filament-actions::delete.single.failure'), previous: $exception);
+        }
+
         $this->evaluate($this->after, $context, [...$parameters, 'result' => $result]);
 
+        if ($this->apiWriteContext !== null && $this->feedback !== null) {
+            $this->throwWriteFeedback($this->feedback);
+        }
+
         return $result;
+    }
+
+    protected function isWriteRefusal(QueryException $exception): bool
+    {
+        // SQLSTATE classes 22 and 23 are data and integrity constraint violations.
+        if ($this->using !== null || ! in_array(substr((string) $exception->getCode(), 0, 2), ['22', '23'], true)) {
+            return false;
+        }
+
+        // An observer or query listener may run the same SQL after an external effect.
+        $trace = $exception->getTrace();
+        $calls = array_column($trace, 'function');
+
+        return ! in_array('fireModelEvent', $calls, true)
+            && array_intersect($calls, ['performInsert', 'performUpdate', 'performDeleteOnModel']) !== []
+            && count(array_filter($trace, static fn (array $call): bool => $call['function'] === 'run' && ($call['class'] ?? null) === Connection::class)) === 1;
+    }
+
+    protected function throwWriteFeedback(ActionInterrupted $feedback): never
+    {
+        // Rolling back this transaction can't undo an external effect.
+        if ($this->apiWriteContext !== null && $feedback->outcome !== 'failure') {
+            throw new ActionInterrupted('unknown', true, $feedback->getMessage());
+        }
+
+        throw new ActionFailed($feedback->getMessage());
     }
 
     protected function execute(Context $context, array $arguments, array $data = []): mixed

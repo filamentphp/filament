@@ -65,6 +65,10 @@ abstract class DeleteOrRestoreAction extends ResourceAction
         try {
             $result = parent::process($context, $parameters, $started, $receipt);
         } catch (QueryException $exception) {
+            if ($this->apiWriteContext !== null) {
+                throw $exception;
+            }
+
             throw new ActionFailed(Localization::get(static::TRANSLATION_KEY . '.failure'), previous: $exception);
         }
 

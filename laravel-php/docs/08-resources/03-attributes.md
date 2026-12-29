@@ -165,7 +165,9 @@ Attribute::make(OrderAttribute::Total)
 
 The callback may request the current `$user`, the `$record` and the `$panel`. Filament also runs it without a record, such as for a new record, sorting a list or describing the API, so accept a nullable `$record`. Outside a panel request, such as in a queued job, `$panel` is `null`.
 
-**Only components built with `fromAttribute()` apply these decisions.** A component built with `make()` ignores them, so also put restrictions that every interface must enforce in the model's policy or the resource's [`readable()`](overview#restricting-attributes) rules. Calling `hidden(false)` or `disabled(false)` on a component doesn't lift them.
+**Only components built with `fromAttribute()` apply these decisions.** A component built with `make()` ignores them. Calling `hidden(false)` or `disabled(false)` on a component doesn't lift them.
+
+Use the model's policy to restrict operations across interfaces. The resource's [`readable()`](overview#restricting-attributes) rules restrict reads only. [API writes](api#restricting-writable-attributes) check update access without a record on create and against the current record on update.
 
 A field the caller may not view isn't sent to the browser. A field they may not update is disabled, and a request that changes it anyway fails with the denial's message as the field's error. An entry the caller may not view isn't sent either.
 

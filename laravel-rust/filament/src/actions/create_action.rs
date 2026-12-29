@@ -3,11 +3,12 @@ use std::future::Future;
 use std::sync::Arc;
 
 use laravel::OrAbort;
-use laravel::auth::Authenticatable;
+use laravel::auth::{Ability, Authenticatable};
 use laravel::model::{CreateBuilder, Model};
 use serde::de::IgnoredAny;
 
 use super::action::{Feedback, HandlerKind, ResourceAbility};
+use super::receipts::{ResultContext, ResultGuard};
 use super::resource_action::Prebuilt;
 use super::save_record::{ActionForm, Data, PreservedData, hook, save_action_methods};
 use super::{Action, CreateData, FormFill, Placement, RegisteredAction};
@@ -61,6 +62,24 @@ impl<M: Model> CreateAction<M> {
     }
 
     save_action_methods!(CreateData);
+
+    /// Requires a request ID and stores a receipt for API creates.
+    #[must_use]
+    pub fn retryable(mut self, enabled: bool) -> Self {
+        Arc::make_mut(&mut self.action).retryable = enabled;
+        self
+    }
+
+    /// Authorizes each retryable API create and result lookup.
+    #[must_use]
+    pub fn authorize_result_using<A: Model + Authenticatable, Marker: 'static>(
+        mut self,
+        authorize: impl for<'a> Ability<A, ResultContext<'a, ()>, Marker> + 'static,
+    ) -> Self {
+        Arc::make_mut(&mut self.action).result_guard =
+            Some(Arc::new(ResultGuard::<A, ()>::new(authorize)));
+        self
+    }
 
     /// Replaces the insert with a callback receiving the populated native builder.
     #[must_use]
@@ -252,6 +271,17 @@ impl<M: Model> Default for CreateAction<M> {
 impl<M: Model, A: Authenticatable> RegisteredAction<Resource<M, A>> for CreateAction<M> {
     fn definition(&self) -> Arc<Action> {
         Arc::clone(&self.action)
+    }
+
+    fn register_write(&self, resource: &mut Resource<M, A>) {
+        if self.action.name() == "create" {
+            assert!(
+                (!self.action.retryable && self.action.result_guard.is_none())
+                    || self.action.guard::<A, ()>().is_ok(),
+                "create receipts require authorize_result_using() for the resource's user type"
+            );
+            resource.create_write = Some(self.mapping.for_api(self.form.failure));
+        }
     }
 
     fn placement(&self) -> Option<Placement<Resource<M, A>>> {

@@ -170,6 +170,11 @@ func (r *Resource[T]) bindSave(template *Action) registeredAction {
 			}
 			if operation == PersistenceOperationUpdate {
 				// The locked record can differ from the one that opened the form.
+				// API writes have no form, so they check the registered action.
+				if form == nil {
+					return template.authorizer()(ctx)
+				}
+
 				return form.saveAction.authorizer()(ctx)
 			}
 
@@ -181,10 +186,12 @@ func (r *Resource[T]) bindSave(template *Action) registeredAction {
 		if template.create == nil {
 			mapping.editResource = r
 			mapping.update = using
-			mapping.schema = form.schema.children()
-			button := form.saveAction
-			if button.fill == nil && button.fillUsing == nil {
-				mapping.mutateFill = button.mutateRecordDataUsing
+			if form != nil {
+				mapping.schema = form.schema.children()
+				button := form.saveAction
+				if button.fill == nil && button.fillUsing == nil {
+					mapping.mutateFill = button.mutateRecordDataUsing
+				}
 			}
 		} else if using != nil {
 			mapping.CreateUsing(func(ctx *Context, record *T, _ db.Values) error {
@@ -192,6 +199,9 @@ func (r *Resource[T]) bindSave(template *Action) registeredAction {
 					return err
 				}
 				_, err := r.actionSubjectKey(recordContext(ctx, record))
+				if err != nil && ctx.actionFeedback != nil && ctx.actionFeedback.outcome == "failure" {
+					return resourceActionFailure{cause: err}
+				}
 
 				return err
 			})
@@ -303,19 +313,14 @@ func (f *formSettings) checkSaveArguments(ctx *Context, request *methodRequest) 
 	return nil
 }
 
-func (f *formSettings) submitSave(ctx *Context, source *FormState, declared []Component, request *methodRequest, response *methodResponse, attempt *actionAttempt) error {
-	action := *f.saveAction
-	settings := action.save
-	if attempt == nil {
-		if err := f.checkSaveArguments(ctx, request); err != nil {
-			return err
-		}
-	}
-	another := action.create != nil && request.Arguments["another"] == true
+// Both the form and the API supply validated state. Only a form has a schema
+// to map fields and relationships; API state already uses attribute names.
+func (a *Action) prepareSave(ctx *Context, form *formSettings, declared []Component, saved func(*Context)) {
+	settings := a.save
 	reconciled := copyState(ctx.State)
-	before := action.before
-	action.before = func(ctx *Context) error {
-		if settings.afterValidate != nil {
+	before := a.before
+	a.before = func(ctx *Context) error {
+		if form != nil && settings.afterValidate != nil {
 			if err := settings.afterValidate(ctx); err != nil {
 				return err
 			}
@@ -333,21 +338,25 @@ func (f *formSettings) submitSave(ctx *Context, source *FormState, declared []Co
 
 		return nil
 	}
-	var saved *Context
-	action.transaction = true
-	action.handler.call = func(writing *Context, _ map[string]any) (any, error) {
+	a.transaction = true
+	a.handler.call = func(writing *Context, _ map[string]any) (any, error) {
 		if edit := editing(writing); edit != nil {
 			if err := edit.checkMutation("", reconciled, writing.State.values()); err != nil {
 				return nil, err
 			}
 		}
-		mapping := f.persistence
-		if settings.mutate != nil {
+		var mapping *persistentForm
+		switch {
+		case form == nil:
+			mapping = settings.persistence(nil, writing.State.All())
+		case settings.mutate != nil:
 			extra := writing.State.All()
 			for path := range reconciled.values() {
 				delete(extra, path)
 			}
-			mapping = settings.persistence(f, extra)
+			mapping = settings.persistence(form, extra)
+		default:
+			mapping = form.persistence
 		}
 		if err := mapping.save(writing, declared, false); err != nil {
 			return nil, err
@@ -356,10 +365,22 @@ func (f *formSettings) submitSave(ctx *Context, source *FormState, declared []Co
 		instance := *writing.subject
 		instance.instance = writing.subjectInstance()
 		writing.subject = &instance
-		saved = writing
+		saved(writing)
 
 		return nil, nil
 	}
+}
+
+func (f *formSettings) submitSave(ctx *Context, source *FormState, declared []Component, request *methodRequest, response *methodResponse, attempt *actionAttempt) error {
+	action := *f.saveAction
+	if attempt == nil {
+		if err := f.checkSaveArguments(ctx, request); err != nil {
+			return err
+		}
+	}
+	another := action.create != nil && request.Arguments["another"] == true
+	var saved *Context
+	action.prepareSave(ctx, f, declared, func(writing *Context) { saved = writing })
 	if response == nil {
 		ctx.actionFeedback = &actionOutcome{}
 		var err error

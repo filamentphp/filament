@@ -147,20 +147,24 @@ func (h *recordHandler[T, Input, Result]) binding(resource *Resource[T]) receipt
 		},
 	}
 	if h.guard != nil {
-		binding.guard = func(ctx context.Context, request ActionRequest[Input]) (bool, error) {
-			record, err := resource.findModel(ctx, request.Key, false)
-			if _, missing := errors.AsType[*db.NotFoundError](err); missing {
-				return true, h.guard(ctx, nil, request)
-			}
-			if err != nil {
-				return false, err
-			}
-
-			return false, h.guard(ctx, &record, request)
-		}
+		binding.guard = recordReceiptGuard(resource, h.guard)
 	}
 
 	return binding
+}
+
+func recordReceiptGuard[T, Input any](resource *Resource[T], guard func(context.Context, *T, ActionRequest[Input]) error) func(context.Context, ActionRequest[Input]) (bool, error) {
+	return func(ctx context.Context, request ActionRequest[Input]) (bool, error) {
+		record, err := resource.findModel(ctx, request.Key, false)
+		if _, missing := errors.AsType[*db.NotFoundError](err); missing {
+			return true, guard(ctx, nil, request)
+		}
+		if err != nil {
+			return false, err
+		}
+
+		return false, guard(ctx, &record, request)
+	}
 }
 
 func (h *inputHandler[Input, Result]) binding(resource ResourceReader) receiptBinding[Input, Result] {
@@ -569,6 +573,7 @@ func (b receiptBinding[Input, Result]) attempt(ctx context.Context, target any, 
 type receiptMethods struct {
 	prepare, result Method
 	read            func(context.Context, string) (ActionReceipt, error)
+	prepareWrite    func(context.Context, any, ActionRequest[map[string]any], *string, string) (*actionAttempt, error)
 }
 
 func (b receiptBinding[Input, Result]) methods(target func(*Context) (any, error)) *receiptMethods {

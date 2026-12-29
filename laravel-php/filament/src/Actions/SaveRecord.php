@@ -30,10 +30,10 @@ class SaveRecord
     ) {}
 
     /** @param array<string, mixed> $data */
-    public function __invoke(Resource $resource, Context $context, Schema $schema, array $data, ?Model $record, ?Closure $using): Model
+    public function __invoke(Resource $resource, Context $context, ?Schema $schema, array $data, ?Model $record, ?Closure $using): Model
     {
         $model = $resource->getModel();
-        $mapping = ModelPersistence::make()->withModel($model)->withSchema($schema);
+        $mapping = ModelPersistence::make()->withModel($model)->withSchema($schema ?? Schema::make());
 
         if ($record === null) {
             $mapping->authorizeUsing($resource->getCreateAuthorizationResponse(...));
@@ -57,7 +57,7 @@ class SaveRecord
                 return $saved;
             });
         } else {
-            foreach (array_diff_key($data, $context->state->all()) as $column => $value) {
+            foreach ($schema === null ? $data : array_diff_key($data, $context->state->all()) as $column => $value) {
                 $mapping->value($column, $value);
             }
         }
@@ -68,8 +68,7 @@ class SaveRecord
         if ($record === null) {
             $writing = $writing->at(new FormState($data));
         }
-        // The signed-in user submitted the action form, like any panel form save.
-        $mapping->save($writing, $this->source, $this->tree, $this->submitted, Change::make('panel')->performedBy(Context::currentUser()));
+        $mapping->save($writing, $this->source, $this->tree, $this->submitted, Change::make($schema === null ? 'api' : 'panel')->performedBy(Context::currentUser()));
         $record = $writing->getSubject($model);
 
         if (! $record instanceof Model) {

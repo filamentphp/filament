@@ -4,7 +4,7 @@ use laravel::auth::Access;
 use laravel::model::Model;
 use serde_json::{Map, Value, json};
 
-use super::api::{Api, Endpoint, action_path, action_results_path, is_json_api_attribute};
+use super::api::{Api, Endpoint, Write, action_path, action_results_path, is_json_api_attribute};
 use super::{AttributeName, Attributes, DataSource, Resource, Rule};
 use crate::actions::{ActionExposure, Exposed, HandlerKind, ResourceAbility};
 use crate::forms::BoxFuture;
@@ -146,24 +146,46 @@ impl<M: Model, A: 'static> Resource<M, A> {
         base: &str,
     ) -> Map<String, Value> {
         let placements = exposure.placements;
-        let has_api = self.enabled_api().is_some();
+        let settings = self.enabled_api();
         let mut actions = Map::new();
         for (name, action) in self.actions.iter() {
             let ui = placements.action_ui(action, Some(&self.slug));
+            let write = settings.and_then(|api| {
+                api.writes(self.attributes.is_some())
+                    .find(|op| op.action() == name)
+            });
             let exposed = action
                 .api
                 .as_ref()
                 .and_then(|api| api.downcast_ref::<Exposed<M, A>>())
-                .filter(|_| has_api);
-            let api = exposed.map(|exposed| ActionExposure {
-                route: exposure.routes.find("POST", &action_path(base, name)),
-                results: action.result_guard.as_ref().and_then(|_| {
-                    exposure
-                        .routes
-                        .find("GET", &action_results_path(base, name))
-                }),
-                input: exposed.description.input_fact(action),
-            });
+                .filter(|_| settings.is_some());
+            let results = || {
+                action.result_guard.as_ref()?;
+                exposure
+                    .routes
+                    .find("GET", &action_results_path(base, name))
+            };
+            let api = write
+                .map(|operation| ActionExposure {
+                    route: match operation {
+                        Write::Create => exposure.routes.find("POST", base),
+                        Write::Update => exposure.routes.find("PATCH", &format!("{base}/{{key}}")),
+                        Write::Delete => exposure.routes.find("DELETE", &format!("{base}/{{key}}")),
+                    },
+                    results: results(),
+                    input: if operation == Write::Delete {
+                        none()
+                    } else {
+                        dynamic("writable resource attributes", None)
+                    },
+                })
+                .or_else(|| {
+                    exposed.map(|exposed| ActionExposure {
+                        route: exposure.routes.find("POST", &action_path(base, name)),
+                        results: results(),
+                        input: exposed.description.input_fact(action),
+                    })
+                });
             let policy = match action.handler_kind {
                 Some(HandlerKind::BuiltIn(_, ability) | HandlerKind::Using(ability)) => {
                     Some(self.policy_fact(ability, inspector).await)
@@ -171,7 +193,13 @@ impl<M: Model, A: 'static> Resource<M, A> {
                 _ => None,
             };
             let facts = action
-                .inspection_facts(inspector, ui, api, policy, self.version.is_some())
+                .inspection_facts(
+                    inspector,
+                    ui,
+                    api,
+                    policy,
+                    self.version.is_some() && write != Some(Write::Create),
+                )
                 .await;
             actions.insert(name.clone(), Value::Object(facts));
         }

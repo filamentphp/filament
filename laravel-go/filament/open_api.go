@@ -25,7 +25,7 @@ const openAPIPath = "/openapi.json"
 var openAPIParameter = regexp.MustCompile(`\{([^}:]+)(?::[^}]+)?\}`)
 
 func openAPIResponse(r *web.Request, next web.Next) *web.Response {
-	return apiResponse(r.Context(), next(r), "application/json").WithHeader("Cache-Control", "private, no-store")
+	return apiResponse(r.Context(), next(r), "application/json", false).WithHeader("Cache-Control", "private, no-store")
 }
 
 func (p *Panel) openAPIDocument(r *web.Request) *web.Response {

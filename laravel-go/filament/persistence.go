@@ -787,6 +787,7 @@ func (p *ModelPersistence[T]) write(parent *Context, record *T, values *FormStat
 		// The database driver may still be watching the authorization context for cancellation.
 		authorized := *ctx
 		authorized.Context = context.WithValue(ctx.Context, persistenceBoundaryKey{}, operation)
+		authorized.actionFeedback = parent.actionFeedback
 		ctx = &authorized
 	}
 	schemaContext := ctx

@@ -414,20 +414,24 @@ func (a *ActionBase[Self]) executePrepared(ctx *Context, arguments map[string]an
 	return feedback, nil
 }
 
-func (a *ActionBase[Self]) process(ctx *Context, handler Method, arguments map[string]any) (result any, err error) {
+func (a *ActionBase[Self]) process(ctx *Context, handler Method, arguments map[string]any) (any, error) {
+	result, err := a.callWithHooks(ctx, handler, arguments)
 	if a.resourceAction != nil {
-		defer func() {
-			if _, query := errors.AsType[*db.QueryError](err); query && !db.IsNotFound(err) {
-				err = resourceActionFailure{cause: err}
-			}
-		}()
+		if _, query := errors.AsType[*db.QueryError](err); query && !db.IsNotFound(err) {
+			err = resourceActionFailure{cause: err}
+		}
 	}
+
+	return result, err
+}
+
+func (a *ActionBase[Self]) callWithHooks(ctx *Context, handler Method, arguments map[string]any) (any, error) {
 	if a.before != nil {
 		if err := a.before(ctx); err != nil {
 			return nil, err
 		}
 	}
-	result, err = handler.call(ctx, arguments)
+	result, err := handler.call(ctx, arguments)
 	if err != nil {
 		return nil, err
 	}
