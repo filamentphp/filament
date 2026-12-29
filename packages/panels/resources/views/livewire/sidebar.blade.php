@@ -29,6 +29,11 @@
         x-effect="focusInitialNavigation()"
         x-on:keydown.tab="handleTab($event)"
         x-on:keydown.escape.document="handleEscape($event)"
+        @if ($hasGlobalSearchInSidebar && ($isSidebarCollapsibleOnDesktop || $isSidebarFullyCollapsibleOnDesktop))
+            x-on:keydown.escape.capture="handleSearchEscape($event)"
+            x-on:keyup.tab.document="$el.contains(document.activeElement) || collapseAfterSearch()"
+            x-on:click.outside="collapseAfterSearch()"
+        @endif
         id="fi-main-sidebar"
         class="fi-sidebar fi-main-sidebar"
     >
@@ -111,7 +116,7 @@
 
         @if ($hasTenantMenu || $hasGlobalSearchInSidebar)
             <div
-                @if ((! $hasTenantMenu) && ($isSidebarCollapsibleOnDesktop || $isSidebarFullyCollapsibleOnDesktop))
+                @if ((! $hasTenantMenu) && $isSidebarFullyCollapsibleOnDesktop && (! $isSidebarCollapsibleOnDesktop))
                     x-show="$store.sidebar.isOpen"
                 @endif
                 class="fi-sidebar-header-controls"
@@ -128,6 +133,10 @@
                     >
                         @livewire(Filament\Livewire\GlobalSearch::class)
                     </div>
+
+                    @if ($isSidebarCollapsibleOnDesktop)
+                        <x-filament-panels::sidebar.global-search-trigger />
+                    @endif
                 @endif
             </div>
         @endif

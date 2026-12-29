@@ -133,7 +133,7 @@ export default ({ loadingMessage, failureMessage }) => ({
 
     focusInput() {
         if (this.$refs.input?.closest('.fi-main-sidebar')) {
-            this.$store.sidebar.open()
+            this.$store.sidebar.openForSearch()
         }
 
         // `x-show` reveals a collapsed sidebar in the next animation frame.

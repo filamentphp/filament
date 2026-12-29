@@ -39,6 +39,49 @@ export default ({
         })
     },
 
+    get isOpenForSearch() {
+        return (
+            !this.$store.sidebar.isMobile &&
+            this.$store.sidebar.isOpen &&
+            !this.$store.sidebar.isOpenDesktop
+        )
+    },
+
+    openForSearch() {
+        this.$store.sidebar.openForSearch()
+        this.focusOnceRevealed('.fi-global-search-field input')
+    },
+
+    collapseAfterSearch() {
+        if (this.isOpenForSearch) {
+            this.$store.sidebar.close()
+        }
+    },
+
+    handleSearchEscape(event) {
+        if (
+            !this.isOpenForSearch ||
+            event.isComposing ||
+            !event.target.matches('.fi-global-search-field input') ||
+            // The first press only closes the results.
+            !this.$root.querySelector('.fi-global-search-results-ctn').inert
+        ) {
+            return
+        }
+
+        this.collapseAfterSearch()
+        this.focusOnceRevealed('.fi-sidebar-global-search-btn')
+    },
+
+    focusOnceRevealed(selector) {
+        // `x-show` reveals an element in the next animation frame.
+        requestAnimationFrame(() =>
+            requestAnimationFrame(() =>
+                document.querySelector(`.fi-main-sidebar ${selector}`)?.focus(),
+            ),
+        )
+    },
+
     getFocusableElements() {
         return this.$focus
             .all()

@@ -150,6 +150,17 @@ export default () => ({
         }
     },
 
+    openForSearch() {
+        if (this.isMobile) {
+            this.open()
+
+            return
+        }
+
+        // Keep `isOpenDesktop` collapsed, so that the sidebar only opens for this search.
+        this.isOpen = true
+    },
+
     open(trigger = document.activeElement) {
         if (this.isMobile && !this.isOpen) {
             this.previouslyFocusedElement = trigger
