@@ -98,6 +98,8 @@ class PanelsIconAlias
 
     public const SIDEBAR_OPEN_DATABASE_NOTIFICATIONS_BUTTON = 'panels::sidebar.open-database-notifications-button';
 
+    public const SIDEBAR_OPEN_GLOBAL_SEARCH_BUTTON = 'panels::sidebar.open-global-search-button';
+
     public const USER_MENU_PROFILE_ITEM = 'panels::user-menu.profile-item';
 
     public const USER_MENU_LOGOUT_BUTTON = 'panels::user-menu.logout-button';
