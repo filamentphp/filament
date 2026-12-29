@@ -131,6 +131,17 @@ export default ({ loadingMessage, failureMessage }) => ({
         this.clearTimeouts()
     },
 
+    focusInput() {
+        if (this.$refs.input?.closest('.fi-main-sidebar')) {
+            this.$store.sidebar.open()
+        }
+
+        // `x-show` reveals a collapsed sidebar in the next animation frame.
+        requestAnimationFrame(() =>
+            requestAnimationFrame(() => this.$refs.input?.focus()),
+        )
+    },
+
     restoreFocus() {
         this.isRestoringFocus = true
         this.$refs.input.focus({ preventScroll: true })

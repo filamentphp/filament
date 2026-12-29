@@ -22,7 +22,11 @@ export default ({
         }
 
         this.$nextTick(() => {
-            if (!this.$store.sidebar.isOpenMobile || !this.$el.isConnected) {
+            if (
+                !this.$store.sidebar.isOpenMobile ||
+                !this.$el.isConnected ||
+                this.$el.contains(document.activeElement)
+            ) {
                 return
             }
 
