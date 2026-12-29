@@ -115,6 +115,12 @@ describe('`Summarizer` base class', function (): void {
             ->and(Summarizer::make()->html()->placeholder('No data')->formatState(null)->toHtml())->toBe('No data');
     });
 
+    it('escapes the `placeholder()` with `html()` or `markdown()`', function (): void {
+        expect(Summarizer::make()->html()->placeholder('<b>No data</b>')->formatState(null)->toHtml())->toBe('&lt;b&gt;No data&lt;/b&gt;')
+            ->and(Summarizer::make()->markdown()->placeholder('<b>No data</b>')->formatState(null)->toHtml())->toBe('&lt;b&gt;No data&lt;/b&gt;')
+            ->and(Summarizer::make()->formatStateUsing(static fn (): HtmlString => new HtmlString(''))->placeholder('<b>No data</b>')->formatState(4)->toHtml())->toBe('&lt;b&gt;No data&lt;/b&gt;');
+    });
+
     it('does not add the `prefix()` and `suffix()` to a blank state', function (): void {
         $summarizer = Summarizer::make()
             ->prefix('Score: ')

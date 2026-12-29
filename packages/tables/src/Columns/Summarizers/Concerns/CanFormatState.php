@@ -187,7 +187,7 @@ trait CanFormatState
         if (blank($state)) {
             $state = $this->evaluate($this->placeholder);
 
-            return $isHtml ? new HtmlString($state) : $state;
+            return $isHtml ? new HtmlString(e($state)) : $state;
         }
 
         $prefix = $this->getPrefix();
