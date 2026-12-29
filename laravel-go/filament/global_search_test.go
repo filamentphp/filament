@@ -368,7 +368,9 @@ func TestGlobalSearchRechecksPartiallyVisibleMatchesOncePerSetOfReadableAttribut
 	queries = nil
 	client.PostJSON("/staff/dashboard", searchRequest("closed")).AssertOK().AssertJSONCount("result.0.results", 2).
 		AssertJSONPath("result.0.results.0.title", "4").AssertJSONPath("result.0.results.1.title", "9")
-	if len(queries) != 2 || !strings.Contains(queries[1], " in (") || !strings.Contains(queries[1], "limit") {
+	// PostgreSQL binds the candidate keys as one array, so it compares them with `= any()` instead of `in ()`.
+	isLimitedToCandidates := len(queries) == 2 && (strings.Contains(queries[1], " in (") || strings.Contains(queries[1], " = any(")) && strings.Contains(queries[1], "limit")
+	if !isLimitedToCandidates {
 		t.Fatalf("got %v, want a bounded search and one recheck limited to candidate keys", queries)
 	}
 	for _, term := range []string{"Fir", "Fir closed"} {
