@@ -1,18 +1,24 @@
 .fi-ta-stack {
     @apply flex flex-col;
 
-    &.fi-align-start,
-    &.fi-align-left {
+    &.fi-align-start {
         @apply items-start;
+    }
+
+    &.fi-align-left {
+        @apply items-start rtl:items-end;
     }
 
     &.fi-align-center {
         @apply items-center;
     }
 
-    &.fi-align-end,
-    &.fi-align-right {
+    &.fi-align-end {
         @apply items-end;
+    }
+
+    &.fi-align-right {
+        @apply items-end rtl:items-start;
     }
 
     &.fi-gap-sm {
