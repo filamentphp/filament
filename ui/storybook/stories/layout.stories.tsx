@@ -1,8 +1,9 @@
-import { TenantMenu } from '@filament-hq/ui/react'
+import { TenantMenu, TranslationProvider } from '@filament-hq/ui/react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 
 import { MethodsUrlContext } from '../node_modules/@filament-hq/ui/react/call-method'
 import { PageHeader } from '../node_modules/@filament-hq/ui/react/page-header'
+import { PageContent } from '../node_modules/@filament-hq/ui/react/pages/page'
 import { SidebarNavigation } from '../node_modules/@filament-hq/ui/react/sidebar'
 import {
     button,
@@ -188,6 +189,27 @@ export const HeaderActions: Story = {
             <div className="story-stack story-wide">
                 <PageHeader
                     page={{
+                        methodsUrl,
+                        title: 'Orders',
+                        heading: 'Orders',
+                        breadcrumbs: [
+                            { label: 'Orders', url: '#orders' },
+                            { label: 'List' },
+                        ],
+                        headerActions: [
+                            button(
+                                'Create order',
+                                { url: '#create' },
+                                {
+                                    key: 'headerActions.create',
+                                },
+                            ),
+                        ],
+                        schema: [],
+                    }}
+                />
+                <PageHeader
+                    page={{
                         ...reports,
                         headerActions: [
                             methodButton(
@@ -201,6 +223,103 @@ export const HeaderActions: Story = {
                 />
             </div>
         </MethodsUrlContext.Provider>
+    ),
+}
+
+const payment = [textInput('name', 'Cardholder name')]
+const address = [textInput('street', 'Street address')]
+
+export const PageAreas: Story = {
+    parameters: {
+        server: (({ method, component, state }) => {
+            if (method !== 'submit') return { result: null }
+            if (component === 'address' && !state.street) {
+                return {
+                    result: null,
+                    errors: { street: 'Enter a street address.' },
+                }
+            }
+
+            return {
+                result: null,
+                submitted: {
+                    state,
+                    schema: component === 'address' ? address : payment,
+                },
+            }
+        }) satisfies Server,
+    },
+    render: (_, { globals }) => (
+        <TranslationProvider
+            locale="en"
+            direction={globals.direction}
+            translations={{}}
+        >
+            <MethodsUrlContext.Provider value={methodsUrl}>
+                <div className="fi-page story-wide">
+                    <PageContent
+                        page={{
+                            methodsUrl,
+                            title: 'Order #1042',
+                            heading: 'Order #1042',
+                            breadcrumbs: [
+                                { label: 'Orders', url: '#orders' },
+                                { label: 'Order #1042' },
+                            ],
+                            headingSchema: [
+                                text('Order #1042'),
+                                text('Draft', {
+                                    badge: true,
+                                    color: 'warning',
+                                }),
+                            ],
+                            headingLayout: {
+                                alignment: 'start',
+                                gap: 'compact',
+                            },
+                            subheadingSchema: [
+                                text(
+                                    'Changes to payment and delivery are saved separately.',
+                                ),
+                            ],
+                            headerActions: [
+                                button(
+                                    'Save address',
+                                    { submit: 'address' },
+                                    { key: 'headerActions.save' },
+                                ),
+                            ],
+                            headerActionsLayout: { alignment: 'end' },
+                            schema: [
+                                section({ heading: 'Payment' }, [
+                                    form(
+                                        payment,
+                                        { name: '' },
+                                        {
+                                            key: 'payment',
+                                            submitActionLabel: 'Save payment',
+                                        },
+                                    ),
+                                ]),
+                                section({ heading: 'Delivery' }, [
+                                    form(
+                                        address,
+                                        { street: '' },
+                                        {
+                                            key: 'address',
+                                            submitActionLabel: 'Save address',
+                                        },
+                                    ),
+                                ]),
+                            ],
+                            schemaLayout: { columns: { lg: 2 } },
+                            footer: [text('Last edited by Alex Morgan')],
+                            footerLayout: { alignment: 'end' },
+                        }}
+                    />
+                </div>
+            </MethodsUrlContext.Provider>
+        </TranslationProvider>
     ),
 }
 

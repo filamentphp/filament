@@ -62,7 +62,7 @@ class TestPage
             return;
         }
 
-        /** @var array{localization: array{locale: string, translations: array<string, string>, pluralLocales?: array<string, string>}, page: array{methodsUrl:string, schema:list<Node>, header?:list<Node>, headerActions?:list<Node>}} $props */
+        /** @var array{localization: array{locale: string, translations: array<string, string>, pluralLocales?: array<string, string>}, page: array{methodsUrl:string, schema:list<Node>, header?:list<Node>, headingSchema?:list<Node>, subheadingSchema?:list<Node>, headerActions?:list<Node>, footer?:list<Node>}} $props */
         $props = $this->response->headers->has('X-Inertia')
             ? $this->response->json('props')
             : AssertableInertia::fromTestResponse($this->response)->toArray()['props'];
@@ -71,7 +71,14 @@ class TestPage
         $this->translations = $localization['translations'] + Localization::getBrowserDefaults();
         $page = $props['page'];
         $this->methodsUrl = $page['methodsUrl'];
-        $this->loadSchema([...($page['header'] ?? $page['headerActions'] ?? []), ...$page['schema']]);
+        $this->loadSchema([
+            ...($page['header'] ?? []),
+            ...($page['headingSchema'] ?? []),
+            ...($page['subheadingSchema'] ?? []),
+            ...($page['headerActions'] ?? []),
+            ...$page['schema'],
+            ...($page['footer'] ?? []),
+        ]);
     }
 
     /** @param list<Node> $schema */

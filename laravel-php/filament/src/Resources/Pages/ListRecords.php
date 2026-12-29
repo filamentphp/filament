@@ -2,9 +2,10 @@
 
 namespace Filament\Resources\Pages;
 
-use Filament\Actions\ActionTrigger;
 use Filament\Actions\CreateAction;
+use Filament\Localization;
 use Filament\Schema;
+use Filament\Schemas\Components\Component;
 use Filament\Tables\Table;
 use LogicException;
 
@@ -46,12 +47,19 @@ class ListRecords extends Page
         return filled($this->title) ? $this->title : $this->getResource()->getTitleCasePluralModelLabel();
     }
 
-    protected function getHeaderActionsForSchema(): array
+    public function getBreadcrumb(): string
     {
-        return array_map(
-            fn (ActionTrigger $action): ActionTrigger => $action instanceof CreateAction ? $action->forListPage($this->getResource()) : $action,
-            $this->getHeaderActions(),
-        );
+        return $this->breadcrumb ?? Localization::get('filament-panels::resources/pages/list-records.breadcrumb');
+    }
+
+    protected function getHeaderActionsForSchema(): Schema
+    {
+        $schema = parent::getHeaderActionsForSchema();
+
+        return $schema->components(array_map(
+            fn (Component $component): Component => $component instanceof CreateAction ? $component->forListPage($this->getResource()) : $component,
+            $schema->getComponents(),
+        ));
     }
 
     public function configureContent(Schema $schema): Schema

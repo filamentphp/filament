@@ -6,6 +6,7 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -70,14 +71,17 @@ func Page(t testing.TB, client *laraveltest.Client, url string) *TestPage {
 		return p
 	}
 	page := p.Response.Prop[struct {
-		MethodsURL    string  `json:"methodsUrl"`
-		Header        []*node `json:"header"`
-		HeaderActions []*node `json:"headerActions"`
-		Schema        []*node `json:"schema"`
+		MethodsURL       string  `json:"methodsUrl"`
+		Header           []*node `json:"header"`
+		HeadingSchema    []*node `json:"headingSchema"`
+		SubheadingSchema []*node `json:"subheadingSchema"`
+		HeaderActions    []*node `json:"headerActions"`
+		Schema           []*node `json:"schema"`
+		Footer           []*node `json:"footer"`
 	}]("page")
 	p.methodsURL = page.MethodsURL
 	p.localization = p.Response.Prop[localization.Props]("localization")
-	p.scope = newScope(append(append(page.Header, page.HeaderActions...), page.Schema...))
+	p.scope = newScope(slices.Concat(page.Header, page.HeadingSchema, page.SubheadingSchema, page.HeaderActions, page.Schema, page.Footer))
 
 	return p
 }

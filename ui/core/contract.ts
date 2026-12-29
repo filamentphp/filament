@@ -276,13 +276,21 @@ export interface Page {
     /** The schema fills the page without the panel's navigation and header. */
     simple?: boolean
     heading: string
+    headingSchema?: SchemaComponent[]
+    headingLayout?: SchemaLayout
     subheading?: string
-    /** Replaces the visible heading, subheading and header actions. */
+    subheadingSchema?: SchemaComponent[]
+    subheadingLayout?: SchemaLayout
+    breadcrumbs?: { label: TextContent; url?: string }[]
+    /** Replaces the breadcrumbs, visible heading, subheading and header actions. */
     header?: SchemaComponent[]
     headerLayout?: SchemaLayout
     headerActions?: SchemaComponent[]
+    headerActionsLayout?: SchemaLayout
     schema: SchemaComponent[]
     schemaLayout?: SchemaLayout
+    footer?: SchemaComponent[]
+    footerLayout?: SchemaLayout
 
     /**
      * The URL that runs a component's method from a POST whose JSON body holds

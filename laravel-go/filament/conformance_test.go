@@ -670,6 +670,24 @@ func conformanceFixture() *filament.Panel {
 		conformanceCombinations(),
 		subjectConformancePage(),
 		selectDefaultsConformancePage(),
+		filament.NewPage("checkout").RegisterNavigation(false).
+			Breadcrumbs([]filament.Breadcrumb{{Label: "Orders", URL: "/admin/orders"}, {Label: "Checkout"}}).
+			Heading(filament.Start([]filament.Component{schemas.NewText("Order"), schemas.NewText("Draft").Badge(true)})).
+			Subheading(filament.NewSchema(schemas.NewText("Shipping details"), schemas.NewText("Tomorrow").Key("delivery").LazyLoaded(true))).
+			HeaderActions(filament.End([]filament.Component{actions.NewAction("save").SubmitForm("address")})).
+			Content([]filament.Component{
+				forms.NewForm("payment").Schema(filament.NewSchema(forms.NewTextInput("name"))),
+				recordingConformanceFormWithFill("address", map[string]any{"name": "", "copy": ""},
+					forms.NewTextInput("name").Required(true).AfterStateUpdated(func(ctx *filament.Context) error {
+						ctx.Set("copy", ctx.String("name"))
+
+						return nil
+					}),
+					forms.NewTextInput("copy")),
+			}).
+			Footer(filament.Center([]filament.Component{
+				actions.NewAction("help").Action(filament.NewMethod(func(*filament.Context, struct{}) (string, error) { return "Help", nil })),
+			}).RootHeadingLevel(3)),
 		filament.NewPage("hidden-fields").Content([]filament.Component{recordingConformanceForm("form",
 			forms.NewHidden("source").Default("  web  ").Required(true).Rules([]validation.Rule{rule.Min(3)}).
 				FillUsing(func(_ *filament.Context, value any) (any, error) {

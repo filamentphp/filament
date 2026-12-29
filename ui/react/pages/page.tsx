@@ -14,6 +14,7 @@ import {
     ErrorNotificationsContext,
     notifyRequestFailure,
 } from '../error-notifications'
+import { FormTargets } from '../form-targets'
 import { sendNotification } from '../notification-queue'
 import { createLazyGroups, LazyGroupsContext } from '../lazy-content'
 import { Notifications } from '../notifications'
@@ -88,15 +89,7 @@ export default function Page({ panel, page, localization }: PageProps) {
         }
     }, [errorNotifications])
     const Layout = page.simple ? SimpleLayout : PanelLayout
-    // The page's header and content load explicit lazy groups together.
     const lazyGroups = useMemo(createLazyGroups, [page.methodsUrl])
-    const content = (
-        <Schema
-            className={page.simple ? 'fi-simple-page-content' : undefined}
-            schema={page.schema}
-            layout={page.schemaLayout}
-        />
-    )
 
     const layout = (
         <TranslationProvider {...localization}>
@@ -112,16 +105,7 @@ export default function Page({ panel, page, localization }: PageProps) {
                                 pageUrl={page.methodsUrl}
                             >
                                 <LazyGroupsContext.Provider value={lazyGroups}>
-                                    {page.simple ? (
-                                        content
-                                    ) : (
-                                        <PresenceScope>
-                                            <PageHeader page={page} />
-                                            <div className="fi-page-content">
-                                                {content}
-                                            </div>
-                                        </PresenceScope>
-                                    )}
+                                    <PageContent page={page} />
                                 </LazyGroupsContext.Provider>
                             </DisclosureScope>
                         </MethodsUrlContext.Provider>
@@ -137,5 +121,49 @@ export default function Page({ panel, page, localization }: PageProps) {
                 {layout}
             </AgentScope>
         </PanelIdContext.Provider>
+    )
+}
+
+export function PageContent({ page }: { page: PageData }) {
+    const components = useMemo(
+        () => [
+            ...(page.header ?? []),
+            ...(page.headingSchema ?? []),
+            ...(page.subheadingSchema ?? []),
+            ...(page.headerActions ?? []),
+            ...page.schema,
+            ...(page.footer ?? []),
+        ],
+        [page],
+    )
+    const content = (
+        <Schema
+            className={page.simple ? 'fi-simple-page-content' : undefined}
+            schema={page.schema}
+            layout={page.schemaLayout}
+        />
+    )
+
+    return (
+        <FormTargets schema={components}>
+            <PresenceScope>
+                {page.simple ? (
+                    content
+                ) : (
+                    <>
+                        <PageHeader page={page} />
+                        <div className="fi-page-content">{content}</div>
+                    </>
+                )}
+                {!!page.footer?.length && (
+                    <footer className="fi-page-footer">
+                        <Schema
+                            schema={page.footer}
+                            layout={page.footerLayout}
+                        />
+                    </footer>
+                )}
+            </PresenceScope>
+        </FormTargets>
     )
 }

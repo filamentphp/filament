@@ -60,7 +60,7 @@ use filament::schemas::{
     Responsive, Section, Span, TableColumn, Text, Timeline, UnorderedList,
 };
 use filament::{
-    Alignment, Color, Context, FontFamily, FontWeight, HasLabel, Heroicon, HtmlString,
+    Alignment, Breadcrumb, Color, Context, FontFamily, FontWeight, HasLabel, Heroicon, HtmlString,
     IconPosition, IconSize, Page, Panel, Plugin, Realtime, Schema, Size, Subject, TextSize, Upload,
     Width,
 };
@@ -272,6 +272,7 @@ fn fixture() -> Panel {
         key_value(),
         form_settings(),
         subjects::page(),
+        checkout(),
         Page::new("hidden-fields").content([recording(
             "form",
             vec![
@@ -5689,6 +5690,53 @@ fn form_settings() -> Page {
         form("absent").visible(false),
         form("locked").disabled(true),
     ])
+}
+
+fn checkout() -> Page {
+    let received = Arc::default();
+    let filled = Arc::clone(&received);
+    let address = recording_into(
+        "address",
+        vec![
+            TextInput::new("name")
+                .required(true)
+                .after_state_updated(|context: Context| async move {
+                    context.set("copy", context.get("name"));
+                    Ok(())
+                })
+                .into(),
+            TextInput::new("copy").into(),
+        ],
+        received,
+    )
+    .fill_using(move |_| {
+        let values = filled.lock().expect("lock").clone();
+        async move { Ok(values.unwrap_or_else(|| json!({"name":"", "copy":""}))) }
+    });
+
+    Page::new("checkout")
+        .register_navigation(false)
+        .title("Checkout")
+        .breadcrumbs([
+            Breadcrumb::new("Orders").url("/admin/orders"),
+            Breadcrumb::new("Checkout"),
+        ])
+        .heading(Schema::start(("Order", Text::new("Draft").badge(true))))
+        .subheading((
+            "Shipping details",
+            Text::new("Tomorrow").key("delivery").lazy_loaded(true),
+        ))
+        .header_actions(Schema::end([Action::new("save").submit_form("address")]))
+        .content([
+            Form::new("payment").schema([TextInput::new("name")]),
+            address,
+        ])
+        .footer(
+            Schema::center([Action::new("help").action(Method::write(
+                |_, _: IgnoredAny| async { Ok("Help") },
+            ))])
+            .root_heading_level(3),
+        )
 }
 
 /// The second fixture panel, whose pages sort, group and hide their navigation items.

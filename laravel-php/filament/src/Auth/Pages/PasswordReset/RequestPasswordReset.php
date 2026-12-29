@@ -22,10 +22,10 @@ class RequestPasswordReset extends AuthFormPage
         return filled($this->title) ? $this->title : Localization::get('filament-panels::auth/pages/password-reset/request-password-reset.title');
     }
 
-    public function getHeading(): string
+    protected function getDefaultHeading(): string
     {
-        return filled($this->heading) || $this->hasCustomTitle(self::class)
-            ? parent::getHeading()
+        return $this->hasCustomTitle(self::class)
+            ? $this->getTitle()
             : Localization::get('filament-panels::auth/pages/password-reset/request-password-reset.heading');
     }
 

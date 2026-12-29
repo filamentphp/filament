@@ -702,6 +702,7 @@ export const english: Record<string, string> = {
     "filament-widgets::chart.loading": "Loading chart…",
     "filament-widgets::chart.no_value": "No value",
     "filament-widgets::chart.series": "Series :number",
+    "filament::components/breadcrumbs.label": "Breadcrumb",
     "filament::components/copyable.label": "Copy :label",
     "filament::components/copyable.messages.copied": "Copied",
     "filament::components/copyable.messages.failed": "Could not copy. Select the text and copy it manually.",

@@ -23,18 +23,23 @@ type Page struct {
 	slug                 string
 	resource             ResourceReader
 	resourcePage         bool
+	resourceBreadcrumb   string
+	resourceIndex        *Page
 	name                 string
 	listRecords          bool
 	createRecord         bool
+	breadcrumb           string
+	breadcrumbs          *Prop[[]Breadcrumb]
 	header               *Schema
 	headerActions        *Schema
+	footer               *Schema
 	title                string
 	titleKey             string
 	titleReplacements    []any
 	simple               bool
 	isLogin              bool
-	heading              string
-	subheading           string
+	heading              pageHeading
+	subheading           pageHeading
 	content              *Schema
 	embedded             bool
 
@@ -124,33 +129,77 @@ func (p *Page) Title(title string) *Page {
 	return p
 }
 
-// Heading sets the heading shown at the top of the page.
-func (p *Page) Heading(heading string) *Page {
-	p.heading = heading
+type pageHeading struct {
+	text   string
+	schema *Schema
+}
+
+func headingContent[V fixedSlotContent](value V) pageHeading {
+	if text, ok := any(value).(string); ok {
+		if strings.TrimSpace(text) == "" {
+			return pageHeading{}
+		}
+
+		return pageHeading{text: text}
+	}
+
+	return pageHeading{schema: fixedSchema(value)}
+}
+
+// Heading sets text or a schema above the page. An empty heading restores the title.
+func (p *Page) Heading[V fixedSlotContent](heading V) *Page {
+	p.heading = headingContent(heading)
 
 	return p
 }
 
-// Subheading sets the text shown below the page's heading.
-func (p *Page) Subheading(subheading string) *Page {
-	p.subheading = subheading
+// Subheading sets text or a schema below the page's heading.
+func (p *Page) Subheading[V fixedSlotContent](subheading V) *Page {
+	p.subheading = headingContent(subheading)
 
 	return p
 }
 
-// Header replaces the heading, subheading and header actions with a schema.
+// Header replaces the breadcrumbs, heading, subheading and header actions with a schema.
 func (p *Page) Header[V fixedSchemaContent](components V) *Page {
 	p.header = fixedSchema(components)
 
 	return p
 }
 
-// HeaderActions places actions and groups beside the heading.
-func (p *Page) HeaderActions(actions ...ActionGroupItem) *Page {
-	p.headerActions = NewSchema()
-	for _, action := range actions {
-		p.headerActions.components = append(p.headerActions.components, action)
+type pageHeaderItem interface{ pageHeaderItem() }
+
+func (*Schema) pageHeaderItem() {}
+
+func (*ActionTriggerBase[Self]) pageHeaderItem() {}
+
+// HeaderActions places actions, groups or a single schema beside the heading.
+// Use a schema to mix different component types or set their alignment.
+func (p *Page) HeaderActions(actions ...pageHeaderItem) *Page {
+	components := make([]Component, len(actions))
+	for index, action := range actions {
+		switch item := action.(type) {
+		case ActionGroupItem:
+			components[index] = item
+		case *Schema:
+			if len(actions) != 1 {
+				panic("filament: pass a single schema to HeaderActions")
+			}
+			p.headerActions = item.snapshot()
+
+			return p
+		default:
+			panic("filament: HeaderActions takes actions or a single schema")
+		}
 	}
+	p.headerActions = &Schema{components: components}
+
+	return p
+}
+
+// Footer places a schema after the page content, including on simple pages.
+func (p *Page) Footer[V fixedSchemaContent](components V) *Page {
+	p.footer = fixedSchema(components)
 
 	return p
 }
@@ -300,32 +349,50 @@ func (p *Page) localizedTitle(ctx context.Context) string {
 }
 
 type pageProps struct {
-	Title         string       `json:"title"`
-	Simple        bool         `json:"simple,omitzero"`
-	Heading       string       `json:"heading"`
-	Subheading    string       `json:"subheading,omitempty"`
-	Header        []wireNode   `json:"header,omitempty"`
-	HeaderLayout  schemaLayout `json:"headerLayout,omitzero"`
-	HeaderActions []wireNode   `json:"headerActions,omitempty"`
-	MethodsURL    string       `json:"methodsUrl"`
-	Schema        []wireNode   `json:"schema"`
-	SchemaLayout  schemaLayout `json:"schemaLayout,omitzero"`
+	Title               string       `json:"title"`
+	Simple              bool         `json:"simple,omitzero"`
+	Breadcrumbs         []Breadcrumb `json:"breadcrumbs,omitempty"`
+	Heading             string       `json:"heading"`
+	HeadingSchema       []wireNode   `json:"headingSchema,omitempty"`
+	HeadingLayout       schemaLayout `json:"headingLayout,omitzero"`
+	Subheading          string       `json:"subheading,omitempty"`
+	SubheadingSchema    []wireNode   `json:"subheadingSchema,omitempty"`
+	SubheadingLayout    schemaLayout `json:"subheadingLayout,omitzero"`
+	Header              []wireNode   `json:"header,omitempty"`
+	HeaderLayout        schemaLayout `json:"headerLayout,omitzero"`
+	HeaderActions       []wireNode   `json:"headerActions,omitempty"`
+	HeaderActionsLayout schemaLayout `json:"headerActionsLayout,omitzero"`
+	MethodsURL          string       `json:"methodsUrl"`
+	Schema              []wireNode   `json:"schema"`
+	SchemaLayout        schemaLayout `json:"schemaLayout,omitzero"`
+	Footer              []wireNode   `json:"footer,omitempty"`
+	FooterLayout        schemaLayout `json:"footerLayout,omitzero"`
 
 	ErrorNotifications map[string]errorNotification `json:"errorNotifications,omitempty"`
 }
 
 func (p *Page) pageSchema() *Schema {
-	header, key := p.header, "header"
-	if len(header.children()) == 0 {
-		header, key = p.headerActions, "headerActions"
+	// Append keyed areas so the content keeps its positions and keys.
+	schema := p.content
+	add := func(key string, area *Schema) {
+		if len(area.children()) == 0 {
+			return
+		}
+		if schema == p.content {
+			schema = schema.snapshot()
+		}
+		schema.components = append(schema.components, NewFlex(area).Key(key))
 	}
-	if p.simple || len(header.children()) == 0 {
-		return p.content
+	if !p.simple {
+		if len(p.header.children()) != 0 {
+			add("header", p.header)
+		} else {
+			add("heading", p.heading.schema)
+			add("subheading", p.subheading.schema)
+			add("headerActions", p.headerActions)
+		}
 	}
-
-	// Append the keyed container so the content keeps its positions and keys.
-	schema := p.content.snapshot()
-	schema.components = append(schema.components, NewFlex(header).Key(key))
+	add("footer", p.footer)
 
 	return schema
 }
@@ -349,23 +416,35 @@ func (p *Page) props(ctx context.Context, url string) (pageProps, error) {
 		return pageProps{}, err
 	}
 	title := p.localizedTitle(ctx)
+	count := len(p.content.children())
 
 	props := pageProps{
 		Title:        title,
 		Simple:       p.simple,
-		Heading:      cmp.Or(p.heading, title),
-		Subheading:   p.subheading,
+		Heading:      cmp.Or(p.heading.text, title),
+		Subheading:   p.subheading.text,
 		MethodsURL:   url,
-		Schema:       schema,
+		Schema:       schema[:count],
 		SchemaLayout: layout,
 	}
-	if len(schema) > len(p.content.children()) {
-		header := schema[len(schema)-1]
-		props.Schema = schema[:len(schema)-1]
-		if header.Key == "header" {
-			props.Header, props.HeaderLayout = header.Schema, header.SchemaLayout
-		} else {
-			props.HeaderActions = header.Schema
+	for _, area := range schema[count:] {
+		switch area.Key {
+		case "heading":
+			props.HeadingSchema, props.HeadingLayout = area.Schema, area.SchemaLayout
+		case "subheading":
+			props.SubheadingSchema, props.SubheadingLayout = area.Schema, area.SchemaLayout
+		case "header":
+			props.Header, props.HeaderLayout = area.Schema, area.SchemaLayout
+		case "headerActions":
+			props.HeaderActions, props.HeaderActionsLayout = area.Schema, area.SchemaLayout
+		case "footer":
+			props.Footer, props.FooterLayout = area.Schema, area.SchemaLayout
+		}
+	}
+	if !p.simple && len(p.header.children()) == 0 {
+		props.Breadcrumbs, err = p.resolveBreadcrumbs(ctx, title)
+		if err != nil {
+			return pageProps{}, err
 		}
 	}
 

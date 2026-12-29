@@ -535,6 +535,8 @@ it('serves the registered resource pages and rechecks access on every request', 
 
     $this->get('/staff', ['Blocked' => 'true'])->assertRedirect('/staff/catalogue');
     $this->getJson('/app/west/projects')->assertNotFound();
+    $this->get('/app/north/projects/11/history', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.breadcrumbs', [['label' => 'Work Items', 'url' => '/app/north/projects'], ['label' => 'History']]);
     expect($projects->getUrl('history', ['record' => Project::findOrFail(11), 'tab' => 'work'], isAbsolute: false, panel: 'staff'))->toBe('/staff/projects/11/history?tab=work')
         ->and($projects->getUrl(panel: 'app', tenant: Organization::findOrFail(2)))->toBe('http://localhost/app/south/projects');
 });

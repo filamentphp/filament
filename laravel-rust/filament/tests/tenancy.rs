@@ -25,7 +25,9 @@ use filament::resources::{Attribute, Record, RecordList, Resource};
 use filament::schemas::{Component, Method, Modal, Section, Text, Timeline};
 use filament::tables::{CheckboxColumn, PaginationMode, Table, TextColumn};
 use filament::testing::{acting_as, page};
-use filament::{Context, HasTenants, History, Page, Panel, Realtime, Schema, Subject, Upload};
+use filament::{
+    Breadcrumb, Context, HasTenants, History, Page, Panel, Realtime, Schema, Subject, Upload,
+};
 use laravel::auth::Access;
 use laravel::cache::{self, MemoryStore};
 use laravel::config::broadcasting::Reverb;
@@ -998,6 +1000,10 @@ async fn domain_panels_redirect_to_the_saved_tenant_and_keep_resource_indexes()
         .assert_ok()
         .assert_inertia()
         .equals(
+            "page.breadcrumbs.0.url",
+            "http://north.example.com/app/projects/list",
+        )
+        .equals(
             "panel.tenantMenu.tenants.0.url",
             "http://south.example.com/app/projects/list",
         );
@@ -1171,6 +1177,137 @@ async fn resource_pages_authorize_navigation_visits_and_methods_and_scope_the_de
     Ok(())
 }
 
+#[laravel::test]
+async fn resource_breadcrumbs_link_only_accessible_indexes_in_the_current_tenant()
+-> laravel::Result<()> {
+    let projects = Resource::<_, User>::new(Project::query)
+        .plural_model_label("work items")
+        .navigation_label("Work")
+        .pages([
+            (
+                "index",
+                ListRecords::route("/browse")
+                    .register_navigation(false)
+                    .content(["Projects"]),
+            ),
+            (
+                "create",
+                CreateRecord::route("/new").content(["New project"]),
+            ),
+            ("history", Page::route("/{record}/history").title("Changes")),
+            ("quiet", Page::route("/quiet").without_breadcrumbs()),
+        ]);
+    let restricted = Resource::<_, User>::new(Project::query)
+        .slug("restricted")
+        .breadcrumb("Private")
+        .pages([
+            (
+                "index",
+                Page::route("/").authorize_access(Access::deny_as_not_found()),
+            ),
+            ("history", Page::route("/history").breadcrumb("Audit log")),
+        ]);
+    let archive = Resource::<_, User>::new(Project::query)
+        .slug("archive")
+        .pages([("history", Page::route("/history"))]);
+    let app = app([panel()
+        .middleware(common::request_locale)
+        .resources([projects, restricted, archive])
+        .pages([])]);
+    app.scope(seed).await?;
+    for (tenant, locale, list, create) in [
+        ("north", "en", "List", "Create"),
+        ("south", "ar", "القائمة", "إضافة"),
+    ] {
+        for (path, label) in [
+            ("browse", list),
+            ("new", create),
+            ("unknown/history", "Changes"),
+        ] {
+            app.get(format!("/app/{tenant}/projects/{path}"))
+                .acting_as(&member())
+                .header("X-Locale", locale)
+                .await
+                .assert_ok()
+                .assert_inertia()
+                .equals(
+                    "page.breadcrumbs",
+                    json!([
+                        {"label":"Work Items", "url":format!("/app/{tenant}/projects/browse")},
+                        {"label":label}
+                    ]),
+                );
+        }
+    }
+    for (slug, parent, label) in [
+        ("restricted", "Private", "Audit log"),
+        ("archive", "Projects", "History"),
+    ] {
+        app.get(format!("/app/north/{slug}/history"))
+            .acting_as(&member())
+            .await
+            .assert_ok()
+            .assert_inertia()
+            .equals(
+                "page.breadcrumbs",
+                json!([{"label":parent}, {"label":label}]),
+            );
+    }
+    app.get("/app/north/projects/quiet")
+        .acting_as(&member())
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .missing("page.breadcrumbs");
+    Ok(())
+}
+
+#[laravel::test]
+async fn resource_breadcrumbs_can_resolve_a_parent_through_the_authorized_resource()
+-> laravel::Result<()> {
+    let history = Page::route("/{record}/history").breadcrumbs(|context: Context| async move {
+        let user = context.request().user::<User>().await?.or_abort(401)?;
+        let key = context
+            .request()
+            .route("record")
+            .or_abort(404)?
+            .parse::<u64>()
+            .ok()
+            .or_abort(404)?;
+        let projects = context.resource::<Project, User>("projects")?;
+        let project = projects
+            .find(&user, key)
+            .only([Project::name])
+            .await?
+            .or_abort(404)?;
+        let name = project
+            .attributes
+            .get("name")
+            .and_then(Value::as_str)
+            .or_abort(404)?;
+        Ok(vec![Breadcrumb::new(name), Breadcrumb::new("History")])
+    });
+    let projects = Resource::<_, User>::new(Project::query)
+        .attributes([Attribute::new(Project::name)])
+        .pages([("history", history)]);
+    let app = app([panel().resources([projects]).pages([])]);
+    app.scope(seed_projects).await?;
+    app.get("/app/north/projects/11/history")
+        .acting_as(&member())
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals(
+            "page.breadcrumbs",
+            json!([{"label":"Launch"}, {"label":"History"}]),
+        );
+    app.get("/app/south/projects/11/history")
+        .acting_as(&member())
+        .await
+        .assert_not_found();
+    Ok(())
+}
+
 fn create_page_app(projects: Resource<Project, User>) -> Application {
     common::without_test_transaction([])
         .with_env("DATABASE_URL", "sqlite::memory:")
@@ -1223,7 +1360,7 @@ async fn create_pages_save_once_per_submission_and_recheck_tenant_access() -> la
         .actions([&create]);
     let index = ListRecords::route("/")
         .content([Text::new("Projects")])
-        .header_actions([projects.action("create")?]);
+        .header_actions(Schema::end((projects.action("create")?, "Projects")));
     let page = CreateRecord::route("/new").header_actions([
         Action::new("help").action(Method::new(|_, _: Value| async { Ok("Help") }))
     ]);
@@ -1252,6 +1389,9 @@ async fn open_create_page(
         .await
         .assert_ok()
         .assert_inertia();
+    index
+        .equals("page.headerActionsLayout.alignment", "end")
+        .equals("page.headerActions.1.props.content", "Projects");
     let link = index.prop("page.headerActions.0").unwrap();
     assert_eq!(link["props"]["label"], cases["link"]);
     assert!(link.get("surfaces").is_none());

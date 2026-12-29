@@ -9,18 +9,23 @@ import { confirmedButton } from './fixtures/repeater.mjs'
 const bundle = await build({
     stdin: {
         resolveDir: 'ui',
+        loader: 'jsx',
         contents: `
             import { createInertiaApp } from '@inertiajs/react'
             import { createPageResolver } from './react/pages'
-            import { builtInRenderers } from './react/schema'
+            import { builtInRenderers, Button, openAction } from './react/index'
 
             const button = Object.assign((props, context) => builtInRenderers.button({
                 ...props,
                 extraAttributes: { ...props.extraAttributes, 'data-rendered-key': context.key },
             }, context), builtInRenderers.button)
 
+            const shortcut = ({ label, target }, { key }) => (
+                <Button onClick={() => openAction(target, { source: key })}>{label}</Button>
+            )
+
             void createInertiaApp({
-                resolve: createPageResolver(undefined, { components: { button } }),
+                resolve: createPageResolver(undefined, { components: { button, shortcut } }),
                 progress: false,
             })
         `,
@@ -1064,6 +1069,203 @@ for (const custom of [false, true]) {
     })
 }
 
+const checkoutMethodsUrl = '/admin/checkout?order=42'
+
+function checkout(options) {
+    return {
+        component: 'filament/Page',
+        url: '/admin/checkout',
+        version: null,
+        props: {
+            localization,
+            panel,
+            errors: {},
+            page: {
+                title: 'Checkout',
+                heading: 'Checkout',
+                methodsUrl: checkoutMethodsUrl,
+                ...options,
+            },
+        },
+    }
+}
+
+test('the page header and form footer submit only the named address form', async (context) => {
+    const editor = (key, label) => ({
+        type: 'form',
+        key,
+        props: { submitActionLabel: `Save ${key}`, state: { name: '' } },
+        schema: [{ ...input('name', label, 'text'), key: `${key}.name` }],
+    })
+    const address = editor('address', 'Street name')
+    const initial = checkout({
+        headerActions: [
+            {
+                type: 'button',
+                key: 'headerActions.save',
+                props: {
+                    label: 'Update address',
+                    submit: 'address',
+                    arguments: { source: 'header' },
+                },
+            },
+        ],
+        schema: [editor('payment', 'Cardholder name'), address],
+    })
+    const page = await start(context, initial)
+    const requests = []
+    let pending = Promise.withResolvers()
+    context.after(() => pending.resolve())
+    await page.route(
+        `https://filament.test${checkoutMethodsUrl}`,
+        async (route) => {
+            const request = route.request().postDataJSON()
+            requests.push(request)
+            if (requests.length === 1) {
+                return route.fulfill({
+                    json: { result: null, errors: { name: 'Unknown street.' } },
+                })
+            }
+            await pending.promise
+            return route.fulfill({
+                json: {
+                    result: null,
+                    submitted: {
+                        state: { name: request.state.name.toUpperCase() },
+                        schema: address.schema,
+                    },
+                },
+            })
+        },
+    )
+
+    const street = page.getByLabel('Street name')
+    const cardholder = page.getByLabel('Cardholder name')
+    const header = page.getByRole('button', { name: 'Update address' })
+    const footer = page.getByRole('button', { name: 'Save address' })
+    await cardholder.fill('Ada Lovelace')
+    await street.fill('Unknown')
+    await header.click()
+    await expect(street).toHaveAccessibleDescription('Unknown street.')
+    await expect(street).toBeFocused()
+    await expect(cardholder).toHaveAccessibleDescription('')
+
+    await street.fill('Oak')
+    await header.click()
+    await expect.poll(() => requests.length).toBe(2)
+    await expect(header).toBeDisabled()
+    await expect(footer).toBeDisabled()
+    await expect(
+        page.getByRole('button', { name: 'Save payment' }),
+    ).toBeEnabled()
+    await street.press('Enter')
+    pending.resolve()
+    await expect(street).toHaveValue('OAK')
+    await expect(street).toHaveAccessibleDescription('')
+    await expect(header).toBeEnabled()
+
+    pending = Promise.withResolvers()
+    await street.fill('Elm')
+    await footer.click()
+    await expect.poll(() => requests.length).toBe(3)
+    await expect(header).toBeDisabled()
+    await expect(footer).toBeDisabled()
+    await expect(
+        page.getByRole('button', { name: 'Save payment' }),
+    ).toBeEnabled()
+    await street.press('Enter')
+    pending.resolve()
+    await expect(street).toHaveValue('ELM')
+    await expect(header).toBeEnabled()
+    await expect(cardholder).toHaveValue('Ada Lovelace')
+
+    const submission = (name, previous, methodArguments = {}) => ({
+        component: 'address',
+        method: 'submit',
+        arguments: methodArguments,
+        state: { name },
+        updated: ['name'],
+        old: { name: previous },
+    })
+    expect(requests).toEqual([
+        submission('Unknown', '', { source: 'header' }),
+        submission('Oak', 'Unknown', { source: 'header' }),
+        submission('Elm', 'OAK'),
+    ])
+})
+
+test('a custom page subheading opens and confirms a shared footer action', async (context) => {
+    const initial = checkout({
+        breadcrumbs: [
+            { label: 'Orders', url: '/admin/orders' },
+            { label: 'Draft', url: 'javascript:alert(1)' },
+            { label: 'Checkout' },
+        ],
+        headingSchema: [
+            { ...text('Review order'), key: 'heading.title' },
+            { type: 'text', props: { content: 'Pending', badge: true } },
+        ],
+        headingLayout: { rootHeadingLevel: 3 },
+        subheadingSchema: [
+            {
+                type: 'shortcut',
+                key: 'subheading.shortcut',
+                props: { label: 'Send receipt', target: 'footer.send' },
+            },
+        ],
+        schema: [text('Order details')],
+        footer: [
+            confirmedButton(
+                'footer.send',
+                {
+                    label: 'Send',
+                    hiddenTrigger: true,
+                    action: { method: 'action', writing: true },
+                },
+                {
+                    props: {
+                        heading: 'Send receipt?',
+                        submitActionLabel: 'Confirm',
+                    },
+                },
+            ),
+        ],
+    })
+    const page = await start(context, initial)
+    const requests = []
+    await page.route(`https://filament.test${checkoutMethodsUrl}`, (route) => {
+        requests.push(route.request().postDataJSON())
+        return route.fulfill({ json: { result: null } })
+    })
+    await expect(page).toHaveTitle('Checkout - Acme')
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Checkout')
+    await expect(page.locator('.fi-breadcrumbs')).toBeHidden()
+    await page.setViewportSize({ width: 900, height: 720 })
+    const trail = page.getByRole('navigation', { name: 'Breadcrumb' })
+    await expect(trail.getByRole('link')).toHaveAttribute(
+        'href',
+        '/admin/orders',
+    )
+    await expect(trail.locator('[aria-current="page"]')).toHaveText('Checkout')
+    await expect(page.getByText('Review order')).toBeVisible()
+    const title = await page.getByText('Review order').boundingBox()
+    const badge = await page.getByText('Pending').boundingBox()
+    expect(badge.x).toBeGreaterThan(title.x + title.width)
+    await page.getByRole('button', { name: 'Send receipt' }).press('Enter')
+    const dialog = page.getByRole('alertdialog', { name: 'Send receipt?' })
+    await expect(dialog).toBeVisible()
+    expect(requests).toEqual([])
+    await dialog.getByRole('button', { name: 'Confirm' }).click()
+    await expect(dialog).toBeHidden()
+    expect(requests).toMatchObject([
+        {
+            component: 'footer.send',
+            method: 'action',
+            arguments: { source: 'subheading.shortcut' },
+        },
+    ])
+})
+
 test('panel actions post once through Inertia without changing ordinary URL actions', async (context) => {
     const login = account('login')
     const registration = account('register')
@@ -2104,10 +2306,12 @@ test('a sibling account action cannot resubmit while an Inertia response is pend
     await submit.click()
     await expect(submit).toBeDisabled()
     await expect.poll(() => requests.length).toBe(1)
-    await sibling.click()
+    await expect(sibling).toBeDisabled()
+    await sibling.click({ force: true })
     hold.resolve()
     await expect(popup(page, 'Sent 1')).toBeVisible()
     await expect(submit).toBeEnabled()
+    await expect(sibling).toBeEnabled()
     expect(requests).toEqual([{ email }])
     await sibling.click()
     await expect(popup(page, 'Sent 2')).toBeVisible()

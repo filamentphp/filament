@@ -23,9 +23,9 @@ class Register extends AuthFormPage
         return filled($this->title) ? $this->title : Localization::get('filament-panels::auth/pages/register.title');
     }
 
-    public function getHeading(): string
+    protected function getDefaultHeading(): string
     {
-        return filled($this->heading) || $this->hasCustomTitle(self::class) ? parent::getHeading() : Localization::get('filament-panels::auth/pages/register.heading');
+        return $this->hasCustomTitle(self::class) ? $this->getTitle() : Localization::get('filament-panels::auth/pages/register.heading');
     }
 
     public function getSubmitActionLabel(): string

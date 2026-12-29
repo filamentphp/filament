@@ -128,9 +128,15 @@ export function Workspace({ panel, page, children }: { panel: Panel; page: Page;
 
 ### Rendering page headers
 
-Filament renders `page.headerActions` beside the heading, or below it on narrow screens. Server actions call the page's `methodsUrl` with keys such as `headerActions.export`.
+Filament renders `page.breadcrumbs` above the heading. Each item has a `label` and an optional `url`. The last item identifies the current page.
 
-The `page.header` schema and its optional `page.headerLayout` replace the visible heading, subheading and header actions. Filament keeps `page.heading` as a visually hidden level-one heading. Components in this schema use keys such as `header.export`.
+Use `page.headingSchema` and `page.subheadingSchema` to replace either line with components. `page.headerActions` appears beside the heading, or below it on narrow screens. Set `headingLayout`, `subheadingLayout` and `headerActionsLayout` independently.
+
+The `page.header` schema and its optional `page.headerLayout` replace the entire header, including breadcrumbs. When either the heading or the whole header is a schema, Filament keeps `page.heading` as a visually hidden level-one heading. Supply a plain `page.title` for the browser tab and navigation announcements.
+
+Use `page.footer` and `page.footerLayout` below the main schema. All areas share the page's `methodsUrl`, actions and forms.
+
+For example, a button with the key `headerActions.save` and `submit: 'address'` submits the form keyed `address` in `page.schema`. A custom component can use [`openAction('footer.orders')`](actions-and-modals#opening-an-action-by-its-key) to open the `orders` action's dialog in the page footer.
 
 ### Rendering list page tabs
 

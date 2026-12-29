@@ -85,8 +85,8 @@ interface Targets {
     }
     forms: Map<string, HTMLFormElement>
     refreshers: Map<string, (only?: string[]) => Promise<boolean>>
-    reviewing: Set<string>
-    setReviewing: (key: string, active: boolean) => void
+    busyForms: Set<string>
+    setFormBusy: (key: string, active: boolean) => void
     submitActions: Map<string, HTMLElement>
     schema?: SchemaComponent[]
     directPending: boolean
@@ -218,10 +218,9 @@ export function FormTargets({
 
     const [forms] = useState(() => new Map<string, HTMLFormElement>())
     const [refreshers] = useState<Targets['refreshers']>(() => new Map())
-    // A review belongs to the current draft and ends when the form unmounts.
-    const [reviewing, updateReviews] = useState(() => new Set<string>())
-    const [setReviewing] = useState(() => (key: string, active: boolean) => {
-        updateReviews((current) => {
+    const [busyForms, updateBusyForms] = useState(() => new Set<string>())
+    const [setFormBusy] = useState(() => (key: string, active: boolean) => {
+        updateBusyForms((current) => {
             if (current.has(key) === active) return current
             const next = new Set(current)
             if (active) next.add(key)
@@ -241,8 +240,8 @@ export function FormTargets({
             actions,
             forms,
             refreshers,
-            reviewing,
-            setReviewing,
+            busyForms,
+            setFormBusy,
             submitActions,
             schema,
             directPending,
@@ -258,8 +257,8 @@ export function FormTargets({
         actions,
         forms,
         refreshers,
-        reviewing,
-        setReviewing,
+        busyForms,
+        setFormBusy,
         submitActions,
         directPending,
         blocks,

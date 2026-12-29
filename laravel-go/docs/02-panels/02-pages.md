@@ -178,9 +178,31 @@ filament.NewPage("dashboard").
 	Subheading("Here is what changed since your last visit.")
 ```
 
+### Using components in the heading
+
+You may pass a schema to `Heading()` or `Subheading()`. When you replace the visible heading, Filament uses the page title for the browser tab and a visually hidden level-one heading:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+filament.NewPage("checkout").
+	Title("Checkout").
+	Heading(filament.NewSchema(
+		schemas.NewText("Checkout"),
+		schemas.NewText("Draft").
+			Badge(true),
+	)).
+	Subheading([]string{"Save your payment and delivery details separately."})
+```
+
+Use component callbacks for values that change with the request. Keep the level-one heading for Filament and use level two for sections inside the page.
+
 ## Customizing the page header
 
-To place actions beside the heading, use `HeaderActions()`:
+To place actions beside the heading, pass actions and action groups to `HeaderActions()`:
 
 ```go
 import (
@@ -193,4 +215,119 @@ filament.NewPage("dashboard").
 		URL("/admin/reports"))
 ```
 
-To replace the heading, subheading and actions together, pass a schema to `Header()`. An empty schema restores the default header. [Simple pages](#using-a-simple-page) use their own header in the content instead.
+To replace the breadcrumbs, heading, subheading and actions together, pass a schema to `Header()`. An empty schema restores the default header. [Simple pages](#using-a-simple-page) use their own header in the content instead.
+
+### Submitting a form from the page header
+
+Pass the form's key to `SubmitForm()`. On narrow screens, header actions move below the heading. Use `filament.End()` to keep them at the end of the row.
+
+Both **Save address** buttons run pending field updates, validate the address and focus the first error. While the address is saving, Filament disables both buttons and leaves the payment draft untouched:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
+
+filament.NewPage("checkout").
+	HeaderActions(filament.End([]filament.Component{
+		actions.NewAction("saveAddress").
+			Label("Save address").
+			SubmitForm("address"),
+	})).
+	Content([]filament.Component{
+		forms.NewForm("payment").
+			Schema([]filament.Component{
+				forms.NewTextInput("cardholder"),
+			}).
+			SubmitActionLabel("Save payment").
+			SubmitUsing(func(ctx *filament.Context, data map[string]string) error {
+				ctx.Request().Session().Put("checkout.payment", data)
+
+				return nil
+			}),
+		forms.NewForm("address").
+			Schema([]filament.Component{
+				forms.NewTextInput("street").
+					Required(true),
+			}).
+			SubmitActionLabel("Save address").
+			SubmitUsing(func(ctx *filament.Context, data map[string]string) error {
+				ctx.Request().Session().Put("checkout.address", data)
+
+				return nil
+			}),
+	})
+```
+
+To keep only the header button, use `SubmitAction(false)` on the form. If you build a `[]filament.Component` slice of actions and [custom components](../schemas/custom-components), pass it to `HeaderActions(filament.NewSchema(items...))`.
+
+## Adding a page footer
+
+Use `Footer()` to place a schema below the page content. You can use the same actions and dialogs here as in the header:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+)
+
+filament.NewPage("checkout").
+	Footer(filament.End([]filament.Component{
+		actions.NewAction("orders").
+			RequiresConfirmation(true).
+			URL("/admin/orders"),
+	}))
+```
+
+From a custom React component, use [`openAction('footer.orders')`](../../../ui/docs/actions-and-modals#opening-an-action-by-its-key) to open this confirmation dialog.
+
+## Customizing breadcrumbs
+
+Resource pages show the resource's plural label followed by **List**, **Create** or the custom page title. Filament links the resource label to its index if the user can access it. Use `Breadcrumb()` on the resource or page to change its label.
+
+Standalone pages have no breadcrumbs by default. Set `Breadcrumb()` for a single label or `Breadcrumbs()` for a full trail. Set `URL` on a breadcrumb to make it a link:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewPage("checkout").
+	Breadcrumbs([]filament.Breadcrumb{
+		{Label: "Orders", URL: "/admin/orders"},
+		{Label: "Checkout"},
+	})
+```
+
+For a formatted label, use `filament.NewBreadcrumb(filament.HTMLString("<strong>Orders</strong>"))`. Use `WithoutBreadcrumbs()` or an empty slice to hide the trail.
+
+<DynamicSetting language="go" methods="Breadcrumbs()" expressions="none" />
+
+For a page under a parent record, [resolve the parent through the resource](../resources/overview#finding-a-record) before showing its name. Authorize the page and its actions separately.
+
+This example uses the record's primary key in the URL and a readable `name` attribute:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"go.laravel.com/auth"
+)
+
+filament.NewResourcePage("/{record}/history").
+	Breadcrumbs(func(ctx *filament.Context) ([]filament.Breadcrumb, error) {
+		resource, _ := ctx.ResourcePage()
+		project, err := resource.Find(ctx, ctx.Request().PathValue("record"), "name")
+		if err != nil {
+			return nil, err
+		}
+		if project == nil {
+			return nil, auth.DenyAsNotFound()
+		}
+		name, ok := project.Attributes["name"].(string)
+		if !ok {
+			return nil, auth.DenyAsNotFound()
+		}
+
+		return []filament.Breadcrumb{{Label: "Projects"}, {Label: name}, {Label: "History"}}, nil
+	})
+```

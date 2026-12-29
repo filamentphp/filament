@@ -15117,15 +15117,51 @@
                 "heading": {
                     "type": "string"
                 },
+                "headingSchema": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/SchemaComponent"
+                    }
+                },
+                "headingLayout": {
+                    "$ref": "#/definitions/SchemaLayout"
+                },
                 "subheading": {
                     "type": "string"
+                },
+                "subheadingSchema": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/SchemaComponent"
+                    }
+                },
+                "subheadingLayout": {
+                    "$ref": "#/definitions/SchemaLayout"
+                },
+                "breadcrumbs": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "label": {
+                                "$ref": "#/definitions/TextContent"
+                            },
+                            "url": {
+                                "type": "string"
+                            }
+                        },
+                        "required": [
+                            "label"
+                        ],
+                        "additionalProperties": false
+                    }
                 },
                 "header": {
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/SchemaComponent"
                     },
-                    "description": "Replaces the visible heading, subheading and header actions."
+                    "description": "Replaces the breadcrumbs, visible heading, subheading and header actions."
                 },
                 "headerLayout": {
                     "$ref": "#/definitions/SchemaLayout"
@@ -15136,6 +15172,9 @@
                         "$ref": "#/definitions/SchemaComponent"
                     }
                 },
+                "headerActionsLayout": {
+                    "$ref": "#/definitions/SchemaLayout"
+                },
                 "schema": {
                     "type": "array",
                     "items": {
@@ -15143,6 +15182,15 @@
                     }
                 },
                 "schemaLayout": {
+                    "$ref": "#/definitions/SchemaLayout"
+                },
+                "footer": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/SchemaComponent"
+                    }
+                },
+                "footerLayout": {
                     "$ref": "#/definitions/SchemaLayout"
                 },
                 "methodsUrl": {

@@ -703,6 +703,7 @@ return [
     'filament-widgets::chart.loading',
     'filament-widgets::chart.no_value',
     'filament-widgets::chart.series',
+    'filament::components/breadcrumbs.label',
     'filament::components/copyable.label',
     'filament::components/copyable.messages.copied',
     'filament::components/copyable.messages.failed',

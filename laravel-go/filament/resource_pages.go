@@ -133,6 +133,13 @@ func (r *Resource[T]) PluralModelLabel(label string) *Resource[T] {
 	return r
 }
 
+// Breadcrumb overrides the plural model label in resource page breadcrumbs.
+func (r *Resource[T]) Breadcrumb(label string) *Resource[T] {
+	r.breadcrumb = label
+
+	return r
+}
+
 // TitleCaseModelLabel sets whether to capitalize the words in the model label.
 func (r *Resource[T]) TitleCaseModelLabel(condition bool) *Resource[T] {
 	r.titleCaseModelLabel = condition
@@ -252,6 +259,7 @@ func (r *Resource[T]) resourcePages() ([]*Page, error) {
 		plural = str.Title(plural)
 	}
 
+	var index *Page
 	pages := make([]*Page, 0, len(r.pages))
 	for _, name := range slices.Sorted(maps.Keys(r.pages)) {
 		declaration := r.pages[name]
@@ -260,6 +268,10 @@ func (r *Resource[T]) resourcePages() ([]*Page, error) {
 		}
 		page := *declaration
 		page.name, page.resource = name, r
+		page.resourceBreadcrumb = cmp.Or(r.breadcrumb, plural)
+		if name == "index" {
+			index = &page
+		}
 		page.protectsEditors = r.protectsEditors
 		page.errorNotifications.enabled = cmp.Or(page.errorNotifications.enabled, r.errorNotifications.enabled)
 		if len(r.errorNotifications.entries) > 0 {
@@ -309,6 +321,9 @@ func (r *Resource[T]) resourcePages() ([]*Page, error) {
 			page.navigationSort = defaults.navigationSort
 		}
 		pages = append(pages, &page)
+	}
+	for _, page := range pages {
+		page.resourceIndex = index
 	}
 
 	return pages, nil

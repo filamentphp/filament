@@ -1038,6 +1038,9 @@ pub(crate) struct ActionNode {
     /// For an action, the registered definition it places.
     #[cfg(feature = "database")]
     pub(crate) registration: Option<Weak<Action>>,
+    /// The same placement without its modal, for a resource list with a create page.
+    #[cfg(feature = "database")]
+    pub(crate) create_page_link: Option<Arc<Action>>,
     /// For a bulk placement, its own settings, which replace the registered definition's.
     #[cfg(feature = "database")]
     pub(crate) bulk: Option<Arc<Action>>,

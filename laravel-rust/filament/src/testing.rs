@@ -124,7 +124,14 @@ impl<'a, C: MakesHttpRequests> TestPage<'a, C> {
                     .expect("invalid methods URL")
                     .into();
             }
-            for slot in ["header", "headerActions", "schema"] {
+            for slot in [
+                "header",
+                "headingSchema",
+                "subheadingSchema",
+                "headerActions",
+                "schema",
+                "footer",
+            ] {
                 if let Some(nodes) = page[slot].as_array() {
                     schema.extend_from_slice(nodes);
                 }

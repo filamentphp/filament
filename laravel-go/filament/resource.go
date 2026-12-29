@@ -77,6 +77,7 @@ type Resource[T any] struct {
 	pages               map[string]*Page
 	modelLabel          string
 	pluralModelLabel    string
+	breadcrumb          string
 	titleCaseModelLabel bool
 	navigation          pageNavigation
 	errorNotifications  errorNotifications

@@ -387,8 +387,12 @@ class Schema
         $targets->validate();
     }
 
-    /** @return list<Component> */
-    private function getRootComponents(): array
+    /**
+     * @internal
+     *
+     * @return list<Component>
+     */
+    public function getRootComponents(): array
     {
         if ($this->hasLazyLoadingConfiguration()) {
             throw new LogicException('A lazy child schema requires a keyed owner in an ordinary page or form.');

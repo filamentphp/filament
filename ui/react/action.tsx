@@ -274,7 +274,7 @@ export function Action({
         pending ||
         Boolean(
             targetKey &&
-            (targets?.reviewing.has(targetKey) || targets?.getBlock(targetKey)),
+            (targets?.busyForms.has(targetKey) || targets?.getBlock(targetKey)),
         )
     const modalText =
         modalLabel && scope.modalLabels?.[`${modalLabel}ActionLabel`]

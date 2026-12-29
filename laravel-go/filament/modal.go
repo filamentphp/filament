@@ -12,6 +12,7 @@ import (
 // ActionGroupItem is an action or group, such as one in a modal footer or table toolbar.
 type ActionGroupItem interface {
 	baseComponent
+	pageHeaderItem
 	footerForm(primary string) string
 }
 

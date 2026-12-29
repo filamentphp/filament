@@ -1174,7 +1174,7 @@ impl Action {
     }
 
     #[cfg(feature = "database")]
-    pub(crate) fn link_to_create_page(&mut self, resource: &Arc<()>, url: &Prop<String>) {
+    fn create_page_link(&self) -> Option<Arc<Self>> {
         if self.name() != "create"
             || !matches!(
                 self.handler_kind,
@@ -1184,25 +1184,22 @@ impl Action {
                 )
             )
             || self.submit_form.is_none()
-            || !self
-                .prebuilt
-                .as_ref()
-                .is_some_and(|bound| Arc::ptr_eq(&bound.resource, resource))
             || self
                 .registration
                 .as_ref()
                 .and_then(Weak::upgrade)
                 .is_none_or(|action| action.name() != "create")
         {
-            return;
+            return None;
         }
         // Keep the placement's authorization, but never mount or execute its modal.
-        self.operation = Some(Operation::Navigate(url.clone()));
-        self.component.surfaces.take_modal();
-        self.submit_form = None;
-        self.fill = None;
-        self.feedback.remove("successNotification");
-        self.settings.success_redirect_url = None;
+        let mut link = self.clone();
+        link.component.surfaces.take_modal();
+        link.submit_form = None;
+        link.fill = None;
+        link.feedback.remove("successNotification");
+        link.settings.success_redirect_url = None;
+        Some(Arc::new(link))
     }
 
     #[cfg(feature = "database")]
@@ -2191,8 +2188,32 @@ impl RecordBinding {
     }
 }
 
+#[cfg(feature = "database")]
+impl Component {
+    pub(crate) fn link_to_create_page(&mut self, resource: &Arc<()>, url: &Prop<String>) {
+        if let Inner::Node(node) = &*self.0
+            && let Some(link) = node
+                .action
+                .as_ref()
+                .and_then(|action| action.create_page_link.as_deref())
+            && link
+                .prebuilt
+                .as_ref()
+                .is_some_and(|bound| Arc::ptr_eq(&bound.resource, resource))
+        {
+            let mut action = link.clone();
+            action.operation = Some(Operation::Navigate(url.clone()));
+            *self = action.into();
+        }
+    }
+}
+
 impl From<Action> for Component {
     fn from(mut action: Action) -> Self {
+        #[cfg(feature = "database")]
+        if let Some(link) = action.create_page_link() {
+            action.component.action_node().create_page_link = Some(link);
+        }
         let base = match action.configure() {
             Ok(props) => action.modal_props(props),
             Err(error) => {

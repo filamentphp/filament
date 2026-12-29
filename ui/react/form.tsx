@@ -590,7 +590,7 @@ export function Form({
         block,
         directPending,
         setDirectPending,
-        setReviewing,
+        setFormBusy,
         refreshers,
     } = useContext(FormTargetsContext)!
     const [draft, recoverDraft] = useState<DetachedDraft>()
@@ -835,11 +835,12 @@ export function Form({
         }
     }, [activity, componentKey, unavailable])
 
-    useEffect(() => {
-        if (!reviewing) return
-        setReviewing(componentKey, true)
-        return () => setReviewing(componentKey, false)
-    }, [componentKey, setReviewing, reviewing])
+    const busy = reviewing || status === 'saving'
+    useLayoutEffect(() => {
+        if (!busy) return
+        setFormBusy(componentKey, true)
+        return () => setFormBusy(componentKey, false)
+    }, [componentKey, setFormBusy, busy])
 
     useEffect(() => {
         if (unavailable || submitDirectly || submissionBlock) return

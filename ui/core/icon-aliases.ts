@@ -4,6 +4,8 @@ export const iconAliases = {
     'actions::action-group.dropdown-indicator': 'heroicon-c-chevron-down',
     'actions::action-group.submenu-indicator': 'heroicon-c-chevron-right',
     'badge.delete-button': 'heroicon-c-x-mark',
+    'breadcrumbs.separator': 'heroicon-c-chevron-right',
+    'breadcrumbs.separator.rtl': 'heroicon-c-chevron-left',
     'forms::components.builder.actions.clone': 'heroicon-m-square-2-stack',
     'forms::components.builder.actions.delete': 'heroicon-m-trash',
     'forms::components.file-upload.actions.download':

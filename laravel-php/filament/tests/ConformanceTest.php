@@ -573,6 +573,20 @@ class ConformanceFixture
                 Repeater::make('notes')->defaultItems(0)->schema([TextInput::make('text')]),
             ]),
         ]), static::combinationsPage(),
+            Page::make('checkout')->registerNavigation(false)
+                ->title('Checkout')
+                ->breadcrumbs(['/admin/orders' => 'Orders', 'Checkout'])
+                ->heading(Schema::start(['Order', Text::make('Draft')->badge()]))
+                ->subheading(['Shipping details', Text::make('Tomorrow')->key('delivery')->lazyLoaded()])
+                ->headerActions(Schema::end([Action::make('save')->submit('address')]))
+                ->content([
+                    Form::make('payment')->schema([TextInput::make('name')]),
+                    static::recordingForm('address', [
+                        TextInput::make('name')->required()->afterStateUpdated(static fn (Context $context) => $context->set('copy', $context->getString('name'))),
+                        TextInput::make('copy'),
+                    ], ['name' => '', 'copy' => '']),
+                ])
+                ->footer(Schema::center([Action::make('help')->action(static fn (): string => 'Help')])->rootHeadingLevel(3)),
             Page::make('hidden-fields')->content([static::recordingForm('form', [
                 Hidden::make('source')->default('  web  ')->required()->rules(['min:3'])
                     ->fillUsing(static fn (string $state): string => strtoupper(trim($state)))

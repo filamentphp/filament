@@ -21,13 +21,6 @@ enum Item {
 }
 
 impl ActionGroupItem {
-    #[cfg(feature = "database")]
-    pub(crate) fn link_to_create_page(&mut self, resource: &Arc<()>, url: &Prop<String>) {
-        if let Item::Action(action) = &mut self.0 {
-            action.link_to_create_page(resource, url);
-        }
-    }
-
     pub(crate) fn into_component(self) -> Component {
         self.into_component_with(std::convert::identity)
     }
@@ -49,6 +42,12 @@ impl From<Action> for ActionGroupItem {
 impl From<ActionGroup> for ActionGroupItem {
     fn from(group: ActionGroup) -> Self {
         Self(Item::Group(group.into()))
+    }
+}
+
+impl From<ActionGroupItem> for Component {
+    fn from(item: ActionGroupItem) -> Self {
+        item.into_component()
     }
 }
 

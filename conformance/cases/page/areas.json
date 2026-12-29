@@ -1,0 +1,136 @@
+{
+    "description": "Page areas retain their layouts, a header action targets the second form, pending updates run on submit and footer actions use the page endpoint.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/checkout",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "title": "Checkout",
+                            "heading": "Checkout",
+                            "breadcrumbs": [
+                                { "label": "Orders", "url": "/admin/orders" },
+                                { "label": "Checkout" }
+                            ],
+                            "headingSchema": [
+                                {
+                                    "props": {
+                                        "content": "Order",
+                                        "$etc": true
+                                    },
+                                    "$etc": true
+                                },
+                                {
+                                    "props": {
+                                        "content": "Draft",
+                                        "badge": true,
+                                        "$etc": true
+                                    },
+                                    "$etc": true
+                                }
+                            ],
+                            "headingLayout": { "alignment": "start" },
+                            "subheadingSchema": [
+                                {
+                                    "props": {
+                                        "content": "Shipping details",
+                                        "$etc": true
+                                    },
+                                    "$etc": true
+                                },
+                                {
+                                    "key": "subheading.delivery",
+                                    "lazyLoaded": { "target": "component" },
+                                    "$etc": true
+                                }
+                            ],
+                            "headerActions": [
+                                {
+                                    "key": "headerActions.save",
+                                    "props": {
+                                        "submit": "address",
+                                        "$etc": true
+                                    },
+                                    "$etc": true
+                                }
+                            ],
+                            "headerActionsLayout": { "alignment": "end" },
+                            "schema": [
+                                { "key": "payment", "$etc": true },
+                                { "key": "address", "$etc": true }
+                            ],
+                            "footer": [{ "key": "footer.help", "$etc": true }],
+                            "footerLayout": {
+                                "alignment": "center",
+                                "rootHeadingLevel": 3
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/checkout",
+                "json": {
+                    "component": "address",
+                    "method": "submit",
+                    "state": { "name": "Oak", "copy": "" },
+                    "updated": ["name"],
+                    "old": { "name": "" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "submitted": {
+                        "state": { "name": "Oak", "copy": "Oak" },
+                        "$etc": true
+                    },
+                    "$etc": true
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/checkout",
+                "json": {
+                    "component": "subheading.delivery",
+                    "method": "filament:load"
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": {
+                        "key": "subheading.delivery",
+                        "props": { "content": "Tomorrow", "$etc": true },
+                        "$etc": true
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/checkout",
+                "json": { "component": "footer.help", "method": "action" }
+            },
+            "response": {
+                "status": 200,
+                "json": { "result": "Help", "$etc": true }
+            }
+        }
+    ]
+}

@@ -11,6 +11,10 @@
     &:focus {
         outline: none;
     }
+
+    & > .fi-page-footer {
+        padding: var(--fi-page-padding);
+    }
 }
 
 .fi-simple-page-actions {
