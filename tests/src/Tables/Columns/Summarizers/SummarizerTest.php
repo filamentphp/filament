@@ -18,6 +18,7 @@ use Filament\Tests\TestCase;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Database\SqlServerConnection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\HtmlString;
 
 use function Filament\Tests\livewire;
 
@@ -113,6 +114,31 @@ describe('`Summarizer` base class', function (): void {
             ->and(Summarizer::make()->markdown()->formatState(null)->toHtml())->toBeEmpty()
             ->and(Summarizer::make()->html()->placeholder('No data')->formatState(null)->toHtml())->toBe('No data');
     });
+
+    it('escapes the `placeholder()` with `html()` or `markdown()`', function (): void {
+        expect(Summarizer::make()->html()->placeholder('<b>No data</b>')->formatState(null)->toHtml())->toBe('&lt;b&gt;No data&lt;/b&gt;')
+            ->and(Summarizer::make()->markdown()->placeholder('<b>No data</b>')->formatState(null)->toHtml())->toBe('&lt;b&gt;No data&lt;/b&gt;')
+            ->and(Summarizer::make()->formatStateUsing(static fn (): HtmlString => new HtmlString(''))->placeholder('<b>No data</b>')->formatState(4)->toHtml())->toBe('&lt;b&gt;No data&lt;/b&gt;');
+    });
+
+    it('does not add the `prefix()` and `suffix()` to a blank state', function (): void {
+        $summarizer = Summarizer::make()
+            ->prefix('Score: ')
+            ->suffix(new HtmlString(' <b>/ 5</b>'));
+
+        expect($summarizer->formatState(null))->toBeNull()
+            ->and($summarizer->placeholder('No ratings')->formatState(null))->toBe('No ratings')
+            ->and($summarizer->formatState(0)->toHtml())->toBe('Score: 0 <b>/ 5</b>');
+    });
+
+    it('checks for a blank state after `formatStateUsing()`', function (): void {
+        $summarizer = Summarizer::make()
+            ->suffix(' / 5')
+            ->placeholder('No ratings');
+
+        expect($summarizer->formatStateUsing(static fn (): ?string => null)->formatState(4))->toBe('No ratings')
+            ->and($summarizer->formatStateUsing(static fn (?int $state): string => $state ?? '?')->formatState(null))->toBe('? / 5');
+    });
 });
 
 describe('`Average` summarizer', function (): void {
@@ -127,6 +153,14 @@ describe('`Average` summarizer', function (): void {
         $average = Average::make('avg-rating');
 
         expect($average->getId())->toBe('avg-rating');
+    });
+
+    it('renders the `placeholder()` without the `suffix()` when there is nothing to summarize', function (): void {
+        Post::factory()->create(['is_published' => false, 'rating' => 4]);
+
+        livewire(TableWithAveragePublishedRating::class)
+            ->assertSee('No ratings')
+            ->assertDontSee('/ 5');
     });
 
     it('rejects SQL Server `distinct()` combined with unions or `having()` in a summary query', function (string $method, bool | array $distinct): void {
@@ -326,20 +360,20 @@ describe('`Range` summarizer', function (): void {
             ->toBe(['éé', '界']);
     });
 
-    it('formats each endpoint using `money()`', function (array $state, array $expected): void {
+    it('formats each endpoint using `money()`', function (array $state, ?array $expected): void {
         expect(Range::make()->money('EUR', divideBy: 100, locale: 'en')->formatState($state))->toBe($expected);
     })->with([
         'integers' => [[1050, 9900], ['€10.50', '€99.00']],
         'numeric strings' => [['-1050', '0'], ['-€10.50', '€0.00']],
-        'no values' => [[null, null], [null, null]],
+        'no values' => [[null, null], null],
     ]);
 
-    it('formats each endpoint using `numeric()`', function (array $state, array $expected): void {
+    it('formats each endpoint using `numeric()`', function (array $state, ?array $expected): void {
         expect(Range::make()->numeric(decimalPlaces: 1, locale: 'en')->formatState($state))->toBe($expected);
     })->with([
         'integers' => [[5, 1234], ['5.0', '1,234.0']],
         'numeric strings' => [['-1234.56', '0'], ['-1,234.6', '0.0']],
-        'no values' => [[null, null], [null, null]],
+        'no values' => [[null, null], null],
     ]);
 
     it('renders ranges formatted using `money()` and `numeric()`', function (): void {
@@ -348,6 +382,40 @@ describe('`Range` summarizer', function (): void {
 
         livewire(TableWithFormattedRanges::class)
             ->assertSeeInOrder(['€5.00', '-', '€99.00', '5.0', '-', '99.0']);
+    });
+
+    it('adds the `prefix()` and `suffix()` to each filled endpoint', function (): void {
+        $range = Range::make()
+            ->prefix('Score ')
+            ->suffix(new HtmlString(' <b>/ 5</b>'));
+
+        expect(array_map(static fn (HtmlString $endpoint): string => $endpoint->toHtml(), $range->formatState([0, 4])))
+            ->toBe(['Score 0 <b>/ 5</b>', 'Score 4 <b>/ 5</b>'])
+            ->and($range->suffix(' / 5')->formatState([null, 4]))->toBe([null, 'Score 4 / 5']);
+    });
+
+    it('formats each endpoint using `html()`', function (): void {
+        expect(array_map(static fn (HtmlString $endpoint): string => $endpoint->toHtml(), Range::make()->html()->formatState(['<b>A</b><script>x</script>', '<i>B</i>'])))
+            ->toBe(['<b>A</b>', '<i>B</i>']);
+    });
+
+    it('returns the `placeholder()` without the `prefix()` when no endpoint is filled', function (Range $range, mixed $state): void {
+        expect($range->prefix('Score ')->placeholder('No ratings')->formatState($state))->toBe('No ratings');
+    })->with([
+        'no values' => [fn (): Range => Range::make(), [null, null]],
+        'blank values' => [fn (): Range => Range::make(), ['', ' ']],
+        '`minimalTextualDifference()`' => [fn (): Range => Range::make()->minimalTextualDifference(), [' ', null]],
+        '`money()`' => [fn (): Range => Range::make()->money('EUR'), [null, null]],
+        'blank `formatStateUsing()`' => [fn (): Range => Range::make()->formatStateUsing(static fn (): ?string => null), [1, 2]],
+    ]);
+
+    it('renders the `prefix()`, `suffix()` and `placeholder()`', function (): void {
+        Post::factory()->create(['is_published' => false, 'rating' => 2]);
+        Post::factory()->create(['is_published' => false, 'rating' => 4]);
+
+        livewire(TableWithDecoratedRanges::class)
+            ->assertSeeInOrder(['Score 2 / 5', '-', 'Score 4 / 5', 'No ratings'])
+            ->assertDontSee('Score No ratings');
     });
 
     it('can override the timezone of `minimalDateTimeDifference()`', function (string $method, bool $usesClosure): void {
@@ -472,6 +540,24 @@ describe('`Values` summarizer', function (): void {
     });
 });
 
+class TableWithAveragePublishedRating extends PostsTable
+{
+    public function table(Table $table): Table
+    {
+        return parent::table($table)
+            ->columns([
+                TextColumn::make('title'),
+                TextColumn::make('rating')
+                    ->summarize(
+                        Average::make()
+                            ->query(static fn (Builder $query): Builder => $query->where('is_published', true))
+                            ->suffix(' / 5')
+                            ->placeholder('No ratings'),
+                    ),
+            ]);
+    }
+}
+
 class TableWithFormattedRanges extends PostsTable
 {
     public function table(Table $table): Table
@@ -483,6 +569,28 @@ class TableWithFormattedRanges extends PostsTable
                     ->summarize([
                         Range::make()->money('EUR'),
                         Range::make()->numeric(decimalPlaces: 1),
+                    ]),
+            ]);
+    }
+}
+
+class TableWithDecoratedRanges extends PostsTable
+{
+    public function table(Table $table): Table
+    {
+        return parent::table($table)
+            ->columns([
+                TextColumn::make('title'),
+                TextColumn::make('rating')
+                    ->summarize([
+                        Range::make()
+                            ->prefix('Score ')
+                            ->suffix(' / 5'),
+                        Range::make()
+                            ->query(static fn (Builder $query): Builder => $query->where('is_published', true))
+                            ->minimalTextualDifference()
+                            ->prefix('Score ')
+                            ->placeholder('No ratings'),
                     ]),
             ]);
     }

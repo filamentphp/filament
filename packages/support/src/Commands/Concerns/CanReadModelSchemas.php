@@ -171,6 +171,28 @@ trait CanReadModelSchemas
     }
 
     /**
+     * @param  array<string, mixed>  $column
+     * @param  array<string, mixed>  $type
+     * @param  class-string<Model>  $model
+     */
+    protected function getColumnTypeLength(array $column, array $type, string $model): ?int
+    {
+        if (! isset($type['length'])) {
+            return null;
+        }
+
+        // SQL Server reports the length of `nchar` and `nvarchar` columns in bytes, and each of their characters takes two.
+        if (
+            in_array($column['type_name'], ['nchar', 'nvarchar']) &&
+            (app($model)->getConnection()->getDriverName() === 'sqlsrv')
+        ) {
+            return intdiv($type['length'], 2);
+        }
+
+        return $type['length'];
+    }
+
+    /**
      * Columns skipped while reading the model schema, keyed by column name with their database type as the value.
      *
      * @var array<string, string>

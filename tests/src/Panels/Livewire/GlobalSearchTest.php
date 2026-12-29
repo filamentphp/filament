@@ -494,6 +494,40 @@ describe('key bindings', function (): void {
             ->keys('h1:visible', 'Control+k')
             ->assertPresent("{$inputSelector}:focus");
     });
+
+    it('opens a collapsed sidebar before focusing its search field', function (string $method): void {
+        Artisan::call('filament:assets');
+        Filament::getPanel('admin')
+            ->topbar(false)
+            ->globalSearchKeyBindings(['ctrl+k'])
+            ->{$method}();
+
+        $inputSelector = 'input[type="search"][aria-controls]';
+
+        visit(PostResource::getUrl(panel: 'admin'))
+            ->assertVisible($inputSelector)
+            ->click('button[aria-label="' . __('filament-panels::layout.actions.sidebar.collapse.label') . '"]:visible')
+            ->assertMissing($inputSelector)
+            ->keys('.fi-header-heading', 'Control+k')
+            ->assertVisible($inputSelector)
+            ->assertPresent("{$inputSelector}:focus");
+    })->with(['sidebarCollapsibleOnDesktop', 'sidebarFullyCollapsibleOnDesktop']);
+
+    it('opens the mobile sidebar before focusing its search field', function (): void {
+        Artisan::call('filament:assets');
+        Filament::getPanel('admin')
+            ->topbar(false)
+            ->globalSearchKeyBindings(['ctrl+k']);
+
+        $inputSelector = 'input[type="search"][aria-controls]';
+
+        visit(PostResource::getUrl(panel: 'admin'))
+            ->resize(375, 812)
+            ->assertPresent('#fi-main-sidebar[inert]')
+            ->keys('.fi-header-heading', 'Control+k')
+            ->assertNotPresent('#fi-main-sidebar[inert]')
+            ->assertPresent("{$inputSelector}:focus");
+    });
 });
 
 describe('access', function (): void {

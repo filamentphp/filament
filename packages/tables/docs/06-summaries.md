@@ -372,6 +372,8 @@ TextColumn::make('volume')
     )
 ```
 
+A [range](#range) adds the prefix and suffix to both ends, such as `5 m³ - 10 m³`.
+
 ## Custom summaries
 
 You may create a custom summary by returning the value from the `using()` method:

@@ -1,9 +1,12 @@
 <?php
 
 use Filament\Forms\Commands\FileGenerators\FormSchemaClassGenerator;
+use Filament\Tests\Fixtures\Models\GeneratorItem;
 use Filament\Tests\Fixtures\Models\Post;
 use Filament\Tests\Fixtures\Models\PostWithHiddenLocation;
 use Filament\Tests\TestCase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 use function PHPUnit\Framework\assertFileExists;
 
@@ -37,6 +40,28 @@ it('does not report binary columns that are already `$hidden` on the model', fun
 
     expect($generator->getSkippedColumns())
         ->toBeEmpty();
+});
+
+it('limits text fields to the length of their columns', function (): void {
+    // Laravel migrations do not set the length of string columns on SQLite. SQL Server reports `nvarchar` lengths in bytes.
+    // PostgreSQL has no `nvarchar` type.
+    $nvarchar = (DB::getDriverName() === 'pgsql') ? 'varchar' : 'nvarchar';
+
+    DB::statement("create table generator_items (id integer primary key, code {$nvarchar}(20) not null, reference varchar(30) not null, notes text not null)");
+
+    try {
+        $generator = app(FormSchemaClassGenerator::class, [
+            'fqn' => 'App\\Filament\\Schemas\\GeneratorItemForm',
+            'modelFqn' => GeneratorItem::class,
+        ]);
+
+        expect(preg_replace('/\s+/', '', $generator->generate()))
+            ->toContain("TextInput::make('code')->required()->maxLength(20),")
+            ->toContain("TextInput::make('reference')->required()->maxLength(30),")
+            ->toContain("Textarea::make('notes')->required()->columnSpanFull(),");
+    } finally {
+        Schema::dropIfExists('generator_items');
+    }
 });
 
 it('can generate a form schema class', function (): void {

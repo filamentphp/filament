@@ -8,7 +8,9 @@ use Closure;
 use Filament\Support\Enums\ArgumentValue;
 use Filament\Support\Facades\FilamentTimezone;
 use Filament\Tables\Columns\TextColumn;
+use Illuminate\Contracts\Support\Arrayable;
 use Illuminate\Database\Query\Builder;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Str;
 
 use function Filament\Support\is_database_driver_supported;
@@ -191,12 +193,32 @@ class Range extends Summarizer
         return (bool) $this->evaluate($this->shouldExcludeNull);
     }
 
+    protected function decorateFormattedState(mixed $state): mixed
+    {
+        if ($state instanceof Arrayable) {
+            $state = $state->toArray();
+        }
+
+        if (! is_array($state)) {
+            return parent::decorateFormattedState($state);
+        }
+
+        if (blank(array_filter($state, filled(...)))) {
+            return parent::decorateFormattedState(null);
+        }
+
+        return array_map(
+            fn (mixed $endpoint): mixed => filled($endpoint) ? parent::decorateFormattedState($endpoint) : $endpoint,
+            $state,
+        );
+    }
+
     public function toEmbeddedHtml(): string
     {
         $attributes = $this->getExtraAttributeBag()
             ->class(['fi-ta-range-summary']);
 
-        $state = $this->formatState($this->getState());
+        $state = Arr::wrap($this->formatState($this->getState()));
         $from = $state[0] ?? null;
         $to = $state[1] ?? null;
 
