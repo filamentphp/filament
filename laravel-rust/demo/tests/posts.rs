@@ -69,7 +69,10 @@ async fn creating_a_post_replaces_its_subject_and_reauthorizes_it_on_the_next_re
     updated
         .assert_ok()
         .assert_json_path("submitted.state.headline", "Updated post")
-        .assert_json_path("submitted.schema.4.props.items.0.text", body)
+        .assert_json_path(
+            "submitted.schema.4.props.items.0.text",
+            json!({"html": body, "plain": "News A note"}),
+        )
         .assert_json_fragment(
             json!({"notes.0.body": "Publish tomorrow", "notes.1._record": note.id}),
         );

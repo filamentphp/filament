@@ -36,7 +36,7 @@ func TestPostImagesArePrivateToTheirAuthor(t *testing.T) {
 		"component": "post", "method": "submit", "state": map[string]any{"headline": "Forest", "body": body, "notes": []string{}},
 	}).AssertOK().AssertJSONMissingPath("errors")
 	page := browser.Get(endpoint).AssertOK()
-	saved := page.Prop[string]("page.schema.0.schema.0.schema.4.props.items.0.text")
+	saved := page.Prop[string]("page.schema.0.schema.0.schema.4.props.items.0.text.html")
 	if !strings.HasPrefix(saved, `<p><img src="/`) || !strings.HasSuffix(saved, `" alt="Tree"></p>`) {
 		t.Fatalf("got %q, want a signed preview", saved)
 	}
@@ -88,7 +88,7 @@ func TestCreatingAPostReplacesItsSubjectAndReauthorizesItOnTheNextRequest(t *tes
 			"notes.retained.body": "Reviewed", "notes.new.body": "Publish tomorrow",
 		},
 	}).AssertOK().AssertJSONPath("submitted.state.headline", "Updated post").
-		AssertJSONPath("submitted.schema.4.props.items.0.text", saved).
+		AssertJSONPath("submitted.schema.4.props.items.0.text", map[string]string{"html": saved, "plain": "A note"}).
 		AssertJSONFragment(map[string]any{"notes.0.body": "Publish tomorrow", "notes.1._record": note.ID})
 	client.AssertDatabaseCount("posts", 1).AssertDatabaseHas("posts", db.Values{"title": "Updated post", "body": saved})
 	client.AssertDatabaseCount("post_notes", 2).AssertDatabaseHas("post_notes", db.Values{"id": note.ID, "body": "Reviewed"})
