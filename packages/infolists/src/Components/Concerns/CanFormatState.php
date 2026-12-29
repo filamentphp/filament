@@ -65,6 +65,7 @@ trait CanFormatState
     public function date(string | Closure | null $format = null, string | Closure | null $timezone = null): static
     {
         $this->isDate = true;
+        $this->isDateTime = false;
         $this->isTime = false;
 
         $this->formatStateUsing(static function (TextEntry $component, $state, ?Model $relatedRecord) use ($format, $timezone): ?string {
@@ -82,11 +83,11 @@ trait CanFormatState
 
     public function dateTime(string | Closure | null $format = null, string | Closure | null $timezone = null): static
     {
-        $this->isDateTime = true;
-
         $format ??= static fn (TextEntry $component): string => $component->getContainer()->getDefaultDateTimeDisplayFormat();
 
         $this->date($format, $timezone);
+
+        $this->isDateTime = true;
 
         return $this;
     }
@@ -94,6 +95,7 @@ trait CanFormatState
     public function isoDate(string | Closure | null $format = null, string | Closure | null $timezone = null): static
     {
         $this->isDate = true;
+        $this->isDateTime = false;
         $this->isTime = false;
 
         $format ??= static fn (TextEntry $component): string => $component->getContainer()->getDefaultIsoDateDisplayFormat();
@@ -113,11 +115,11 @@ trait CanFormatState
 
     public function isoDateTime(string | Closure | null $format = null, string | Closure | null $timezone = null): static
     {
-        $this->isDateTime = true;
-
         $format ??= static fn (TextEntry $component): string => $component->getContainer()->getDefaultIsoDateTimeDisplayFormat();
 
         $this->isoDate($format, $timezone);
+
+        $this->isDateTime = true;
 
         return $this;
     }
