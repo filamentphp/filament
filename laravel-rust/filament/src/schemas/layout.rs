@@ -426,7 +426,7 @@ impl<T> GridSetting<T> {
             match declaration {
                 Declaration::Fixed(values) => map.extend(values.clone()),
                 Declaration::Callback(_, callback) => {
-                    map.extend(callback.resolve_in(context, state).await?)
+                    map.extend(callback.resolve_in(context, state).await?);
                 }
                 Declaration::Expression(node) => {
                     if !map.is_empty() {
@@ -626,14 +626,9 @@ impl Layout {
         self.alignment.is_none()
             && self.root_heading_level.is_none()
             && self.columns.0.is_none()
-            && self
-                .gap
-                .as_ref()
-                .is_none_or(|gap| gap.0.value() == Some(&Some(true)))
-            && self
-                .dense
-                .as_ref()
-                .is_none_or(|dense| dense.0.value() == Some(&Some(false)))
+            // Leaf components reject a gap or density even when it matches the default.
+            && self.gap.is_none()
+            && self.dense.is_none()
     }
 
     pub(crate) fn is_local(&self) -> bool {
