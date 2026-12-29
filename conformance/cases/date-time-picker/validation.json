@@ -11,7 +11,10 @@
                     "state": { "start": "2026-11-01T01:30" }
                 }
             },
-            "response": { "status": 200, "json": { "$etc": true, "submitted": "$any" } }
+            "response": {
+                "status": 200,
+                "json": { "$etc": true, "submitted": "$any" }
+            }
         },
         {
             "request": {
@@ -23,7 +26,10 @@
                     "state": { "start": "2026-11-01T01:30-05:00" }
                 }
             },
-            "response": { "status": 200, "json": { "$etc": true, "errors": { "start": "$any" } } }
+            "response": {
+                "status": 200,
+                "json": { "$etc": true, "errors": { "start": "$any" } }
+            }
         },
         {
             "request": {
@@ -35,7 +41,10 @@
                     "state": { "window": "2026-11-01T01:45" }
                 }
             },
-            "response": { "status": 200, "json": { "$etc": true, "submitted": "$any" } }
+            "response": {
+                "status": 200,
+                "json": { "$etc": true, "submitted": "$any" }
+            }
         },
         {
             "request": {
@@ -44,10 +53,19 @@
                 "json": {
                     "component": "bounds",
                     "method": "submit",
-                    "state": { "window": "2026-11-01T01:40", "gap": "2026-03-08T03:15" }
+                    "state": {
+                        "window": "2026-11-01T01:40",
+                        "gap": "2026-03-08T03:15"
+                    }
                 }
             },
-            "response": { "status": 200, "json": { "$etc": true, "errors": { "window": "$any", "gap": "$any" } } }
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "errors": { "window": "$any", "gap": "$any" }
+                }
+            }
         },
         {
             "request": {

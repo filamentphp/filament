@@ -16,7 +16,8 @@ export const iconAliases = {
     'forms::components.builder.actions.reorder': 'heroicon-m-arrows-up-down',
     'forms::components.date-time-picker.calendar': 'heroicon-m-calendar',
     'forms::components.date-time-picker.clock': 'heroicon-m-clock',
-    'forms::components.date-time-picker.previous-month': 'heroicon-m-chevron-left',
+    'forms::components.date-time-picker.previous-month':
+        'heroicon-m-chevron-left',
     'forms::components.date-time-picker.next-month': 'heroicon-m-chevron-right',
     'forms::components.date-time-picker.clear': 'heroicon-c-x-mark',
     'forms::components.file-upload.actions.download':

@@ -56,6 +56,7 @@ func NewRelationship[R any](name string) Relationship {
 					missing = true
 					return scoped
 				}
+
 				return filtered
 			})
 			if missing {

@@ -48,7 +48,7 @@ trait HasNotifications
         }
 
         try {
-            $scope = (new DatabaseNotifications($context, $user))->token();
+            $scope = new DatabaseNotifications($context, $user)->token();
         } catch (JsonException) {
             // Binary identifiers aren't safe to encode in a notification scope.
             return null;

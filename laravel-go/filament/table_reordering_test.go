@@ -222,14 +222,26 @@ func TestTableReorderingRejectsMalformedStaleAndAmbiguousMovesBeforeHooks(t *tes
 	}
 	client.PostJSON(methodsURL, call("table", "reorderTable", map[string]any{"reordering": true, "reorderToken": token, "order": []string{"14", "11"}}, nil)).AssertStatus(422)
 	for _, invalid := range []map[string]any{
-		{"movedKey": 14}, {"movedKey": nil}, {"toIndex": "0"}, {"toIndex": nil}, {"toIndex": 0.5},
-		{"key": nil}, {"selection": "selection"}, {"reordering": false}, {"reorderToken": nil},
+		{"movedKey": 14},
+		{"movedKey": nil},
+		{"toIndex": "0"},
+		{"toIndex": nil},
+		{"toIndex": 0.5},
+		{"key": nil},
+		{"selection": "selection"},
+		{"reordering": false},
+		{"reorderToken": nil},
 	} {
 		save(invalid).AssertStatus(422)
 	}
 	for _, invalid := range []map[string]any{
-		{"toIndex": -1}, {"toIndex": 2}, {"movedKey": "15"}, {"movedKey": "12"},
-		{"movedKey": "12", "page": 1}, {"reorderToken": "forged"}, {"search": "Oak"},
+		{"toIndex": -1},
+		{"toIndex": 2},
+		{"movedKey": "15"},
+		{"movedKey": "12"},
+		{"movedKey": "12", "page": 1},
+		{"reorderToken": "forged"},
+		{"search": "Oak"},
 	} {
 		save(invalid).AssertConflict()
 	}
@@ -253,6 +265,7 @@ func TestTableReorderingChecksTheLockedResourcePageAndRollsBackHookFailures(t *t
 		BeforeReordering(func(_ *filament.Context, order []string) error {
 			events = append(events, slices.Clone(order))
 			order[0] = "15"
+
 			return nil
 		}).AfterReordering(func(_ *filament.Context, order []string) error {
 		events = append(events, order)

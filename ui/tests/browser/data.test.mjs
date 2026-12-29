@@ -211,8 +211,12 @@ test('grouping a browser-built table keeps the group out of requested attributes
     )
     expect(requests[0]).not.toHaveProperty('grouping')
     expect(requests[0].attributes).toEqual(['name', 'brief.summary'])
-    await expect(page.getByRole('combobox', { name: 'Group by' })).toHaveText('Owner')
-    await expect(page.getByRole('combobox', { name: 'Group direction' })).toHaveText('Descending')
+    await expect(page.getByRole('combobox', { name: 'Group by' })).toHaveText(
+        'Owner',
+    )
+    await expect(
+        page.getByRole('combobox', { name: 'Group direction' }),
+    ).toHaveText('Descending')
     await page.getByRole('combobox', { name: 'Group by' }).click()
     await page.getByRole('option', { name: 'No grouping' }).click()
     await expect(page.locator('.fi-ta-group-heading')).toHaveCount(0)

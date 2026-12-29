@@ -34,14 +34,21 @@ export function GlobalSearch({ methodsUrl, debounce, keyBindings }: Props) {
     const [groups, setGroups] = useState<ResultGroup[] | null>()
     const nextId = useRef(0)
     const label = t('filament-panels::global-search.field.label')
-    const affix = { prefixIcon: 'panels::global-search.field', inlinePrefix: true }
+    const affix = {
+        prefixIcon: 'panels::global-search.field',
+        inlinePrefix: true,
+    }
     const search = open ? value.trim() : ''
 
-    useShortcut(keyBindings.join(' ') || null, () => {
-        input.current?.focus()
-        input.current?.select()
-        setOpen(true)
-    }, { description: label })
+    useShortcut(
+        keyBindings.join(' ') || null,
+        () => {
+            input.current?.focus()
+            input.current?.select()
+            setOpen(true)
+        },
+        { description: label },
+    )
 
     useEffect(() => {
         if (!search) return
@@ -60,14 +67,20 @@ export function GlobalSearch({ methodsUrl, debounce, keyBindings }: Props) {
                     'manual',
                 )
                 if (!controller.signal.aborted) {
-                    setGroups(result?.map((group) => ({
-                        ...group,
-                        // Titles and destinations can both repeat across matches.
-                        results: group.results.filter(({ url }) => isSafeUrl(url)).map((item) => ({
-                            ...item,
-                            id: `result-${nextId.current++}`,
-                        })),
-                    })).filter((group) => group.results.length) ?? null)
+                    setGroups(
+                        result
+                            ?.map((group) => ({
+                                ...group,
+                                // Titles and destinations can both repeat across matches.
+                                results: group.results
+                                    .filter(({ url }) => isSafeUrl(url))
+                                    .map((item) => ({
+                                        ...item,
+                                        id: `result-${nextId.current++}`,
+                                    })),
+                            }))
+                            .filter((group) => group.results.length) ?? null,
+                    )
                 }
             } catch {
                 if (!controller.signal.aborted) setGroups(null)
@@ -80,14 +93,18 @@ export function GlobalSearch({ methodsUrl, debounce, keyBindings }: Props) {
         }
     }, [methodsUrl, search, debounce])
 
-    const count = groups?.reduce((count, group) => count + group.results.length, 0)
-    const message = groups === undefined
-        ? t('filament-panels::global-search.loading_message')
-        : groups === null
-          ? t('filament-panels::global-search.failure_message')
-          : count
-            ? t('filament-panels::global-search.results_count', { count })
-            : t('filament-panels::global-search.no_results_message')
+    const count = groups?.reduce(
+        (count, group) => count + group.results.length,
+        0,
+    )
+    const message =
+        groups === undefined
+            ? t('filament-panels::global-search.loading_message')
+            : groups === null
+              ? t('filament-panels::global-search.failure_message')
+              : count
+                ? t('filament-panels::global-search.results_count', { count })
+                : t('filament-panels::global-search.no_results_message')
 
     return (
         <div className="fi-global-search-ctn">
@@ -111,36 +128,79 @@ export function GlobalSearch({ methodsUrl, debounce, keyBindings }: Props) {
                         ref={input}
                         aria-label={label}
                         aria-describedby={instructions}
-                        placeholder={t('filament-panels::global-search.field.placeholder')}
+                        placeholder={t(
+                            'filament-panels::global-search.field.placeholder',
+                        )}
                         className={inputClassName(affix)}
                         size={1}
                         maxLength={1000}
                         onFocus={() => setOpen(true)}
                     />
                 </InputWrapper>
-                <span id={instructions} className="fi-global-search-instructions">
-                    {t('filament-panels::global-search.field.navigation_instructions')}
+                <span
+                    id={instructions}
+                    className="fi-global-search-instructions"
+                >
+                    {t(
+                        'filament-panels::global-search.field.navigation_instructions',
+                    )}
                 </span>
                 <span role="status" className="fi-global-search-status">
                     {search && message}
                 </span>
-                <AutocompleteContent align="end" sideOffset={6} collisionPadding={12} className="fi-dropdown-panel fi-global-search-results-ctn">
-                    {!count && <div className="fi-global-search-no-results-message">{message}</div>}
-                    <AutocompleteList className="fi-global-search-results" aria-label={t('filament-panels::global-search.results_label')}>
+                <AutocompleteContent
+                    align="end"
+                    sideOffset={6}
+                    collisionPadding={12}
+                    className="fi-dropdown-panel fi-global-search-results-ctn"
+                >
+                    {!count && (
+                        <div className="fi-global-search-no-results-message">
+                            {message}
+                        </div>
+                    )}
+                    <AutocompleteList
+                        className="fi-global-search-results"
+                        aria-label={t(
+                            'filament-panels::global-search.results_label',
+                        )}
+                    >
                         {groups?.map(({ resource, label, results }) => (
-                            <AutocompleteGroup key={resource} className="fi-global-search-result-group">
-                                <AutocompleteGroupLabel className="fi-global-search-result-group-header">{label}</AutocompleteGroupLabel>
+                            <AutocompleteGroup
+                                key={resource}
+                                className="fi-global-search-result-group"
+                            >
+                                <AutocompleteGroupLabel className="fi-global-search-result-group-header">
+                                    {label}
+                                </AutocompleteGroupLabel>
                                 {results.map(({ id, title, url, details }) => (
-                                    <AutocompleteItem key={id} value={id} label={title} render={<a href={url} />} className="fi-global-search-result">
-                                        <span className="fi-global-search-result-heading">{title}</span>
+                                    <AutocompleteItem
+                                        key={id}
+                                        value={id}
+                                        label={title}
+                                        render={<a href={url} />}
+                                        className="fi-global-search-result"
+                                    >
+                                        <span className="fi-global-search-result-heading">
+                                            {title}
+                                        </span>
                                         {!!details.length && (
                                             <span className="fi-global-search-result-details">
-                                                {details.map(({ label, value }) => (
-                                                    <span key={label} className="fi-global-search-result-detail">
-                                                        <span className="fi-global-search-result-detail-label">{label}: </span>
-                                                        <span className="fi-global-search-result-detail-value">{value}</span>
-                                                    </span>
-                                                ))}
+                                                {details.map(
+                                                    ({ label, value }) => (
+                                                        <span
+                                                            key={label}
+                                                            className="fi-global-search-result-detail"
+                                                        >
+                                                            <span className="fi-global-search-result-detail-label">
+                                                                {label}:{' '}
+                                                            </span>
+                                                            <span className="fi-global-search-result-detail-value">
+                                                                {value}
+                                                            </span>
+                                                        </span>
+                                                    ),
+                                                )}
                                             </span>
                                         )}
                                     </AutocompleteItem>

@@ -120,7 +120,11 @@
             "request": {
                 "method": "POST",
                 "path": "/admin/table-header",
-                "json": { "component": "tasks", "method": "getRecords", "arguments": {} }
+                "json": {
+                    "component": "tasks",
+                    "method": "getRecords",
+                    "arguments": {}
+                }
             },
             "response": {
                 "status": 200,
@@ -128,8 +132,14 @@
                     "result": {
                         "$etc": true,
                         "layoutSlots": [
-                            { "$etc": true, "props": { "slot": "headerActions" } },
-                            { "$etc": true, "props": { "slot": "toolbarActions" } },
+                            {
+                                "$etc": true,
+                                "props": { "slot": "headerActions" }
+                            },
+                            {
+                                "$etc": true,
+                                "props": { "slot": "toolbarActions" }
+                            },
                             { "$etc": true, "props": { "slot": "header" } },
                             { "$etc": true, "props": { "slot": "footer" } }
                         ]

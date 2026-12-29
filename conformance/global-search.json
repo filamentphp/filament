@@ -1,20 +1,31 @@
 {
     "panel": { "keyBindings": ["command+k", "ctrl+k"], "debounce": 250 },
-    "request": { "component": "filament:globalSearch", "method": "getResults", "arguments": { "search": "Oak" }, "state": {} },
+    "request": {
+        "component": "filament:globalSearch",
+        "method": "getResults",
+        "arguments": { "search": "Oak" },
+        "state": {}
+    },
     "groups": [
         {
             "resource": "catalogue",
             "label": "Catalogue",
-            "results": [
-                { "title": "Item 1", "url": "/items/1", "details": [] }
-            ]
+            "results": [{ "title": "Item 1", "url": "/items/1", "details": [] }]
         },
         {
             "resource": "projects",
             "label": "Projects",
             "results": [
-                { "title": "Oak", "url": "/staff/projects/1", "details": [{ "label": "Status", "value": "open" }] },
-                { "title": "Oak", "url": "/staff/projects/5", "details": [{ "label": "Status", "value": "open" }] }
+                {
+                    "title": "Oak",
+                    "url": "/staff/projects/1",
+                    "details": [{ "label": "Status", "value": "open" }]
+                },
+                {
+                    "title": "Oak",
+                    "url": "/staff/projects/5",
+                    "details": [{ "label": "Status", "value": "open" }]
+                }
             ]
         }
     ],
@@ -24,7 +35,10 @@
         { "search": "Fir", "urls": [] },
         { "search": "60", "urls": [] },
         { "search": "Ash", "urls": ["/staff/projects/6"] },
-        { "search": "Oak North", "urls": ["/staff/projects/1", "/staff/projects/5"] },
+        {
+            "search": "Oak North",
+            "urls": ["/staff/projects/1", "/staff/projects/5"]
+        },
         { "search": "\"Oak North\"", "urls": [] },
         { "search": "South", "urls": [] }
     ]

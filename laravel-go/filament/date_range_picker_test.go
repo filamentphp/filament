@@ -108,7 +108,10 @@ func TestDateRangePickerRejectsMalformedOptionalValuesAndCountsInclusiveDaysAcro
 			ValidationMessages(map[string]string{"max": "At most :max days."}),
 	)))
 	for _, period := range []any{
-		"", " ", false, 0, []string{}, "2026-03-07", []string{"2026-03-07", "2026-03-08"},
+		"", " ", false, 0,
+		[]string{},
+		"2026-03-07",
+		[]string{"2026-03-07", "2026-03-08"},
 		map[string]any{"start": "2026-03-07", "end": nil},
 		map[string]any{"start": "2026-03-07", "end": "2026-03-08", "extra": "untrusted"},
 		map[string]any{"start": "2026-03-07", "end": []string{"2026-03-08"}},

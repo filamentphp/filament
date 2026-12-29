@@ -1410,7 +1410,7 @@ func (s *editSnapshot) reconcile(ctx *Context, original editProof, local *editSn
 		}
 	}
 	for path, identity := range s.Identities {
-		if relationships != nil && path != "" && !relationships[path] && !(s.items[s.Parents[path]] != nil && relationships[s.Parents[path]]) {
+		if relationships != nil && path != "" && !relationships[path] && (s.items[s.Parents[path]] == nil || !relationships[s.Parents[path]]) {
 			continue
 		}
 		if before, exists := original.Identities[path]; exists && before != identity {

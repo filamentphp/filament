@@ -199,6 +199,7 @@ func (p *tableProjection) resolveFields[T any](ctx *Context, resource *Resource[
 				})
 			}
 			attributes = append(attributes, declared)
+
 			continue
 		}
 		attributes = append(attributes, attribute)
@@ -213,6 +214,7 @@ func (p *tableProjection) resolveFields[T any](ctx *Context, resource *Resource[
 			return false
 		}
 		related = append(related, attribute)
+
 		return true
 	})
 	fields, err := resource.modelFields(ctx, attributes)

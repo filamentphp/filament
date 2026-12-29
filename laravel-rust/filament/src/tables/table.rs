@@ -1375,7 +1375,8 @@ impl<A> Table<A> {
         if !self.layout.is_empty() {
             let here = selection.layout_context(context, index, None);
             let hidden =
-                Layout::hidden_columns(&self.layout, &Display::new(self, false).cells, &here).await?;
+                Layout::hidden_columns(&self.layout, &Display::new(self, false).cells, &here)
+                    .await?;
             if hidden.contains_key(&column) {
                 return Err(laravel::abort(404));
             }

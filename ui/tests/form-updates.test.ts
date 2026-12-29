@@ -397,7 +397,12 @@ test('a section save acknowledges only the saved values and leaves later edits q
 test('a section refill keeps late typing on a new row when the server assigns its identity', async () => {
     const form = harness(
         { lines: ['a'], 'lines.a.name': 'Draft' },
-        [{ type: 'repeater', props: { name: 'lines', itemIdentity: '_record' } }],
+        [
+            {
+                type: 'repeater',
+                props: { name: 'lines', itemIdentity: '_record' },
+            },
+        ],
         undefined,
         'first',
     )

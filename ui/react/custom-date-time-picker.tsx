@@ -373,7 +373,11 @@ function PickerPanel({
                                                     {grid.weekdays.map(
                                                         (_, index) => (
                                                             <CalendarWeekday
-                                                                key={(firstDay + index) % 7}
+                                                                key={
+                                                                    (firstDay +
+                                                                        index) %
+                                                                    7
+                                                                }
                                                                 index={index}
                                                                 className="fi-fo-date-time-picker-calendar-header-day"
                                                             />

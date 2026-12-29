@@ -106,6 +106,7 @@ func newSpacing[V spacingSetting](value V) *spacing {
 		if value == nil {
 			panic("filament: a spacing callback cannot be nil")
 		}
+
 		return &spacing{Prop: NewProp[*bool](func(ctx *Context) (*bool, error) {
 			resolved, err := value(ctx)
 			return &resolved, err

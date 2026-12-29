@@ -96,6 +96,7 @@ func (g gridSetting) add(name string, value any) gridSetting {
 		if err != nil {
 			panic(err)
 		}
+
 		return append(withoutGridKeys(g, values), gridDeclaration{Prop: fixed(values)})
 	}
 
@@ -277,6 +278,7 @@ func (g gridSetting) resolve(ctx *Context) (any, error) {
 		if len(values) == 0 {
 			return nil, nil
 		}
+
 		return values, nil
 	}
 	if len(values) > 0 {

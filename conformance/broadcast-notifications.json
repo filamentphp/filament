@@ -1,5 +1,10 @@
 {
-    "popup": { "id": "assignment", "title": "Project assigned", "status": "info", "persistent": true },
+    "popup": {
+        "id": "assignment",
+        "title": "Project assigned",
+        "status": "info",
+        "persistent": true
+    },
     "deliveries": [
         { "popup": true, "store": false, "signals": 1, "unreadCount": 0 },
         { "popup": false, "store": true, "signals": 1, "unreadCount": 1 },

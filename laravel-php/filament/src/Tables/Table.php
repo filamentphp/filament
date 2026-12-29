@@ -1525,6 +1525,7 @@ class Table extends Component
     private function prepareFilters(RecordList $list, Context $context, array $filters, array $arguments): ListFilters
     {
         $reset = $arguments['resetFilters'] ?? [];
+
         if (! is_array($reset) || ! array_is_list($reset) || array_filter($reset, is_string(...)) !== $reset) {
             throw new InvalidSelection('resetFilters');
         }
@@ -1538,29 +1539,35 @@ class Table extends Component
 
     /**
      * @internal
+     *
      * @return array<string, mixed>
      */
     public function renderFiltersTriggerAction(Context $context, ?Closure $modify = null): array
     {
         $action = $this->getFiltersTriggerAction($context);
         $action = $context->evaluate($modify, $this, ['action' => $action, 'table' => $this]) ?? $action;
+
         if (! $action instanceof Action) {
             throw new LogicException('Return the filters trigger action or nothing.');
         }
 
         $triggerContext = $context->inside('');
         $trigger = ['props' => $action->getTriggerProps($triggerContext)];
+
         if ($attributes = $action->getExtraAttributes($triggerContext)) {
             $trigger['props']['extraAttributes'] = (object) $attributes;
         }
         $expressions = $triggerContext->getExpressions();
+
         if ($disabled = $action->getDisabledExpression()) {
             $expressions['disabled'] = $disabled->toArray($triggerContext->getContainer());
         }
+
         if ($expressions !== []) {
             $trigger['expressions'] = (object) $expressions;
         }
         $modal = $action->getSurfaces()['modal'] ?? null;
+
         if ($modal instanceof Modal) {
             $trigger['modal'] = $modal->presentation($triggerContext);
         }
@@ -1573,6 +1580,7 @@ class Table extends Component
     {
         $layout = $this->getFiltersLayout($context);
         $columns = $this->getFiltersFormColumns($context);
+
         if (is_array($columns)) {
             $columns = array_filter($columns, static fn ($count): bool => $count !== null) ?: 1;
         }
@@ -1589,9 +1597,11 @@ class Table extends Component
 
                 if ($value !== null) {
                     $items = $filter->getIndicators(is_array($value) ? $value : ['isActive' => $value]);
+
                     if ($hiddenIndicators || ($items === [])) {
                         $indicatorCounts[$name] = count($items);
                     }
+
                     foreach ($hiddenIndicators ? [] : $items as $indicator) {
                         $indicators[] = [
                             'filter' => $name, 'label' => $indicator->getLabel(), 'removable' => $indicator->isRemovable(),

@@ -423,7 +423,8 @@ func (p *picker[Self]) Validate() error {
 func (p *picker[Self]) Methods() map[string]filament.Method {
 	return map[string]filament.Method{"format": filament.NewMethod(func(ctx *filament.Context, arguments struct {
 		Value any `json:"value,omitempty"`
-	}) (any, error) {
+	},
+	) (any, error) {
 		state, err := p.state(ctx)
 		if err != nil {
 			return nil, err

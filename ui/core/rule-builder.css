@@ -140,7 +140,8 @@
     }
 }
 
-.fi-fo-builder-block-picker > .fi-fo-builder-block-picker-group:not(:first-child) {
+.fi-fo-builder-block-picker
+    > .fi-fo-builder-block-picker-group:not(:first-child) {
     @apply mt-fi-option-list pt-fi-option-list;
 
     border-block-start: var(--fi-border-width) solid var(--fi-divider-color);

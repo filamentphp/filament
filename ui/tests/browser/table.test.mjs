@@ -2915,9 +2915,10 @@ test('applying and resetting a slide-over preserve the inline draft and vice ver
     const name = page.getByLabel('Project name')
     const trigger = page.getByRole('button', { name: 'Refine', exact: true })
     const fieldWidth = (input) =>
-        input.evaluate((element) =>
-            element.closest('.fi-sc-item').offsetWidth /
-            element.closest('fieldset').offsetWidth,
+        input.evaluate(
+            (element) =>
+                element.closest('.fi-sc-item').offsetWidth /
+                element.closest('fieldset').offsetWidth,
         )
     expect(await fieldWidth(name)).toBeCloseTo(0.5, 1)
     await name.fill('Oak')
@@ -3019,7 +3020,10 @@ test('two dropdowns keep separate counts and preserve incomplete defaults in the
                     {
                         ...table,
                         key: 'settings.projects',
-                        props: { ...props, filterDrafts: { cost: { from: '30' } } },
+                        props: {
+                            ...props,
+                            filterDrafts: { cost: { from: '30' } },
+                        },
                         schema,
                     },
                 ],
@@ -3039,8 +3043,12 @@ test('two dropdowns keep separate counts and preserve incomplete defaults in the
     await page.getByLabel('From').fill('45')
     await page.keyboard.press('Escape')
     await page.getByLabel('Show cost inline').click()
-    await expect(page.getByRole('button', { name: 'Cost', exact: true })).toHaveCount(0)
-    await expect(page.locator('.fi-ta-header-ctn').getByLabel('From')).toHaveValue('45')
+    await expect(
+        page.getByRole('button', { name: 'Cost', exact: true }),
+    ).toHaveCount(0)
+    await expect(
+        page.locator('.fi-ta-header-ctn').getByLabel('From'),
+    ).toHaveValue('45')
     await expect(page.locator('.fi-ta-footer fieldset')).toHaveCount(0)
 })
 

@@ -1170,7 +1170,9 @@ function FilterPanel({
                 {resetButton}
                 <Button color="gray" onClick={() => setOpen(false)}>
                     {dialog?.cancelActionLabel ??
-                        t('filament-actions::view.single.modal.actions.close.label')}
+                        t(
+                            'filament-actions::view.single.modal.actions.close.label',
+                        )}
                 </Button>
             </div>
         </Modal>

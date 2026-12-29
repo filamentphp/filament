@@ -119,11 +119,20 @@
                                     "schema": [
                                         {
                                             "$etc": true,
-                                            "props": { "$etc": true, "native": true, "minDate": null, "maxDate": null, "step": "any" }
+                                            "props": {
+                                                "$etc": true,
+                                                "native": true,
+                                                "minDate": null,
+                                                "maxDate": null,
+                                                "step": "any"
+                                            }
                                         },
                                         {
                                             "$etc": true,
-                                            "props": { "$etc": true, "maxDate": "2026-03-08T02:30:00" }
+                                            "props": {
+                                                "$etc": true,
+                                                "maxDate": "2026-03-08T02:30:00"
+                                            }
                                         },
                                         "$any"
                                     ]
@@ -169,7 +178,10 @@
             },
             "response": {
                 "status": 200,
-                "json": { "$etc": true, "state": { "$etc": true, "start": "13:30" } }
+                "json": {
+                    "$etc": true,
+                    "state": { "$etc": true, "start": "13:30" }
+                }
             }
         },
         {
@@ -190,7 +202,10 @@
             },
             "response": {
                 "status": 200,
-                "json": { "$etc": true, "state": { "$etc": true, "start": "2026-03-05T00:00" } }
+                "json": {
+                    "$etc": true,
+                    "state": { "$etc": true, "start": "2026-03-05T00:00" }
+                }
             }
         }
     ]

@@ -76,10 +76,12 @@ class Filters extends TableComponent
     public function getProps(Context $context): array
     {
         $trigger = null;
+
         if ($this->layout !== null && $this->triggerAction !== null) {
             foreach (array_reverse($context->getResolvedComponent()->ancestors ?? []) as $ancestor) {
                 if ($ancestor->component instanceof Table) {
                     $trigger = $ancestor->component->renderFiltersTriggerAction($context, $this->triggerAction);
+
                     break;
                 }
             }

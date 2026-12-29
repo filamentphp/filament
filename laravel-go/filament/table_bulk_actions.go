@@ -235,6 +235,7 @@ func containsBulkActions[N any](nodes []N, resolve func(N) (Component, []N)) boo
 			if action.export != nil && action.export.bulk {
 				return true
 			}
+
 			continue
 		case *Table, actionComponent:
 			continue

@@ -92,6 +92,7 @@ func TestGridCallbacksReadSettledStateOnlyWhenRenderedAndCannotChangeOtherSettin
 			if ctx.String("address.mode") != "wide" {
 				return 0, errors.New("form state not filled")
 			}
+
 			return -1, nil
 		}).Columns(func(ctx *filament.Context) (int, error) { return len(ctx.String("address.mode")), nil }).
 		Schema([]filament.Component{
@@ -100,6 +101,7 @@ func TestGridCallbacksReadSettledStateOnlyWhenRenderedAndCannotChangeOtherSettin
 				newCard().Columns(func(ctx *filament.Context) (filament.Columns, error) {
 					calls++
 					ctx.Set("mode", "changed")
+
 					return filament.Columns{"md": 2}, nil
 				}).Columns(func(ctx *filament.Context) (int, error) { return len(ctx.String("mode")), nil }).
 					Gap(unusedFlag).Gap(func(*filament.Context) (*bool, error) { return nil, nil }).Dense(wide).

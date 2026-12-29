@@ -333,7 +333,7 @@ trait HasGlobalSearch
         $rows = $query->get();
         $matches = [];
         $results = [];
-        $customUrl = $this->globalSearchResultUrl !== null || (new ReflectionMethod($this, 'getGlobalSearchResultUrl'))->getDeclaringClass()->getName() !== self::class;
+        $customUrl = $this->globalSearchResultUrl !== null || new ReflectionMethod($this, 'getGlobalSearchResultUrl')->getDeclaringClass()->getName() !== self::class;
 
         foreach ($rows as $row) {
             if (! $this->canView($row)) {

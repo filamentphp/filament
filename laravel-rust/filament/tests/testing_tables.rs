@@ -78,7 +78,10 @@ async fn header_and_toolbar_actions_refresh_the_filtered_table_without_a_row() {
         .without_header_actions()
         .push_header_actions([Action::new("unplacedHeader")])
         .toolbar_actions([Action::new("unplaced")])
-        .header((tasks, Toolbar::new([ActionGroup::new("tools").actions([create])])))
+        .header((
+            tasks,
+            Toolbar::new([ActionGroup::new("tools").actions([create])]),
+        ))
         .footer(move |_: Context| {
             let actions = if listed.lock().unwrap().is_empty() {
                 vec![]

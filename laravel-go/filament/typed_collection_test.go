@@ -109,8 +109,13 @@ func TestTypedCollectionRejectsInvalidKeysSelectorsAndWholeItemSubmissions(t *te
 	var submitted map[string]any
 	client := newPage(t, recordingForm(&submitted).Schema([]filament.Component{newTypedCollection("body")}))
 	for _, patch := range []map[string]any{
-		{"body": map[string]any{}}, {"body": []map[string]any{{"type": "heading"}}}, {"body": []string{"bad.key"}}, {"body": []string{"a", "a"}},
-		{"body.a.type": []string{"heading"}}, {"body.a.data": map[string]any{"title": "raw"}}, {"body.a": map[string]any{"type": "heading"}},
+		{"body": map[string]any{}},
+		{"body": []map[string]any{{"type": "heading"}}},
+		{"body": []string{"bad.key"}},
+		{"body": []string{"a", "a"}},
+		{"body.a.type": []string{"heading"}},
+		{"body.a.data": map[string]any{"title": "raw"}},
+		{"body.a": map[string]any{"type": "heading"}},
 	} {
 		state := map[string]any{"body": []string{"a"}, "body.a.type": "heading"}
 		maps.Copy(state, patch)

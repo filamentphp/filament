@@ -27,11 +27,11 @@
 }
 
 .fi-global-search-result-group-header {
-    @apply p-fi-item text-fi-caption text-fi-muted wrap-anywhere font-medium;
+    @apply p-fi-item text-fi-caption text-fi-muted font-medium wrap-anywhere;
 }
 
 .fi-global-search-result {
-    @apply rounded-fi-option p-fi-item text-fi-tight grid cursor-pointer content-center gap-1 text-inherit wrap-anywhere no-underline;
+    @apply rounded-fi-option p-fi-item text-fi-tight grid cursor-pointer content-center gap-1 wrap-anywhere text-inherit no-underline;
 
     min-height: var(--fi-control-min-height);
 

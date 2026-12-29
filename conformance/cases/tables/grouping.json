@@ -8,7 +8,10 @@
                 "json": {
                     "component": "orders",
                     "method": "getRecords",
-                    "arguments": { "grouping": "status", "groupingDirection": "desc" }
+                    "arguments": {
+                        "grouping": "status",
+                        "groupingDirection": "desc"
+                    }
                 }
             },
             "response": {
@@ -25,12 +28,20 @@
                             {
                                 "$etc": true,
                                 "key": "second",
-                                "group": { "id": "status", "key": "sent", "title": "Shipped" }
+                                "group": {
+                                    "id": "status",
+                                    "key": "sent",
+                                    "title": "Shipped"
+                                }
                             },
                             {
                                 "$etc": true,
                                 "key": "first",
-                                "group": { "id": "status", "key": "pending", "title": "Awaiting pickup" }
+                                "group": {
+                                    "id": "status",
+                                    "key": "pending",
+                                    "title": "Awaiting pickup"
+                                }
                             }
                         ]
                     }

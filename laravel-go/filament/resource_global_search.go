@@ -442,6 +442,7 @@ func (p *Panel) globalSearchPage(ctx context.Context, destination string) (*Page
 			if route == destination {
 				return page, "", nil
 			}
+
 			continue
 		}
 		rest, prefix := strings.CutPrefix(destination, before)

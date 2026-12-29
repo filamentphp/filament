@@ -117,6 +117,7 @@ func (v *relatedValue) scalar() (*db.Query, error) {
 		if v.field.related.many {
 			query = query.WhereNotNull(v.field.Column).OrderBy(v.field.Column)
 		}
+
 		return query.Select(v.field.Column).Limit(1), nil
 	default:
 		return query.Select(v.operation + "(" + v.field.Column + ")"), nil

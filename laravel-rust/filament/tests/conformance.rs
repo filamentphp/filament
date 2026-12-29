@@ -5846,9 +5846,9 @@ fn checkout() -> Page {
             address,
         ])
         .footer(
-            Schema::center([Action::new("help").action(Method::write(
-                |_, _: IgnoredAny| async { Ok("Help") },
-            ))])
+            Schema::center([
+                Action::new("help").action(Method::write(|_, _: IgnoredAny| async { Ok("Help") }))
+            ])
             .root_heading_level(3),
         )
 }
