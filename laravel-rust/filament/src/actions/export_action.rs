@@ -729,9 +729,7 @@ impl<M: Model + Serialize, const BULK: bool> Export<M, BULK> {
             .collect();
         writer.write(0, headings)?;
         let mut rows = 0;
-        let mut chunks = plan
-            .apply_aggregates(query)?
-            .chunk(input.limits.size.try_into()?);
+        let mut chunks = query.chunk(input.limits.size.try_into()?);
         while let Some(chunk) = chunks.try_next().await? {
             let mut allowed = Vec::new();
             for model in chunk {

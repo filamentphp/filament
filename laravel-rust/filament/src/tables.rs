@@ -14,6 +14,8 @@ mod text_column;
 
 pub use crate::schemas::EmptyStateContent;
 pub use crate::schemas::flex::Toolbar;
+#[cfg(feature = "database")]
+pub use aggregate::{IntoNumericColumn, IntoOrderedColumn};
 pub use checkbox_column::CheckboxColumn;
 #[cfg(feature = "database")]
 pub(crate) use column::Cell;

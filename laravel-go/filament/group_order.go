@@ -59,7 +59,7 @@ func (s *resolvedList) orderGroup[T any](ctx context.Context, query *model.Build
 	var sub *db.Query
 	if read := field.related; read != nil {
 		columns := slices.Compact([]string{read.remote.Column, field.Column})
-		source, err := read.query(newContext(ctx, nil), read.scope, columns)
+		source, err := read.query(newContext(ctx, nil), read, columns, nil)
 		if err != nil {
 			return nil, err
 		}

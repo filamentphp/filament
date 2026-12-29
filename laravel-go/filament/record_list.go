@@ -538,6 +538,7 @@ type listRead struct {
 	override      listOverride
 	searchable    []string
 	searchFields  map[string]bool
+	related       map[string]*relatedValue
 	table         *Table
 	arguments     *tableArguments
 	tab           *ListTab
@@ -883,13 +884,27 @@ func (r *RecordList) resolveOrder(ctx context.Context, selection *resolvedList, 
 	for _, column := range read.sortColumns {
 		settings := column.columnBase()
 		_, named := queries[settings.name]
-		if settings.sortQuery != nil {
+		order := settings.sortQuery
+		if settings.state == nil && !settings.bound() && settings.sortable != nil {
+			// Keep denied defaults known, including when Paginate inherits a table-only order.
+			columns[settings.name] = settings
+			if mapped, ok := order.([]string); ok && settings.aggregate == nil {
+				values := make([]*relatedValue, len(mapped))
+				for index, name := range mapped {
+					values[index] = read.related[settings.mappedName(name)]
+				}
+				order = values
+			} else if !named && order == nil && read.related[settings.name] != nil {
+				order = []*relatedValue{read.related[settings.name]}
+			}
+		}
+		if order != nil {
 			if !named {
 				names = append(names, settings.name)
 			}
-			queries[settings.name] = settings.sortQuery
+			queries[settings.name] = order
 		}
-		if named || settings.sortQuery != nil {
+		if named || order != nil {
 			columns[settings.name] = settings
 		}
 	}
@@ -901,7 +916,7 @@ func (r *RecordList) resolveOrder(ctx context.Context, selection *resolvedList, 
 		}
 		_, custom := queries[column]
 		if field, readable := fields[column]; column != "" && !custom && (!readable || field.related != nil) {
-			if !read.denied[column] {
+			if !read.denied[column] && columns[column] == nil {
 				return errors.New("filament: the default sort must be readable on the list")
 			}
 			// The caller may not view the attribute, so the list keeps its key order.
@@ -920,8 +935,12 @@ func (r *RecordList) resolveOrder(ctx context.Context, selection *resolvedList, 
 		bound := read.declared[name] || column != nil && column.bound()
 		allowed := (!bound || readable) && field.related == nil
 		if column != nil {
-			allowed = allowed && column.aggregate == nil && !strings.Contains(name, ".")
-			if allowed && !column.bound() {
+			if column.aggregate != nil || strings.Contains(name, ".") {
+				allowed = read.related[name] != nil
+				if values, mapped := queries[name].([]*relatedValue); mapped {
+					allowed = allowed && !slices.Contains(values, nil)
+				}
+			} else if allowed && !column.bound() {
 				allowed, err = resourceAllowed(column.ViewAuthorization(ctx, nil))
 				if err != nil {
 					return err
@@ -1168,6 +1187,18 @@ func (s *resolvedList) pageQuery[T any](ctx context.Context, query *model.Builde
 			query = query.OrderByDirection(column, direction)
 		}
 		keyOrdered = slices.Contains(sort, key)
+	case []*relatedValue:
+		for _, value := range sort {
+			sub, err := value.scalar()
+			if err != nil {
+				return nil, err
+			}
+			if direction == db.Desc {
+				query = query.OrderBySubDesc(sub)
+			} else {
+				query = query.OrderBySub(sub)
+			}
+		}
 	case func(context.Context, *model.Builder[T], db.Direction) *model.Builder[T]:
 		// Laravel's immutable builders don't expose their orders separately.
 		// Removing them must leave the original scope, filters and connection.

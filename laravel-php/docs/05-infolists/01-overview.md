@@ -141,10 +141,11 @@ use Filament\Resources\Resource;
 use Filament\Schema;
 
 $projects = Resource::make(Project::class)
-    ->relationships(['owner'])
+    ->relationships(['owner', 'tasks'])
     ->attributes([
         Attribute::make('owner.name'),
         Attribute::make('owner.email'),
+        Attribute::make('tasks.title'),
     ]);
 
 Schema::make()
@@ -152,10 +153,13 @@ Schema::make()
     ->components([
         TextEntry::make('owner.name'),
         TextEntry::make('owner.email'),
+        TextEntry::make('tasks.title'),
     ]);
 ```
 
-The entries share one owner lookup. A lazy-loaded section waits until you request it before reading the record.
+The first two entries share one owner lookup. The last entry lists the titles of the project's tasks in a single lookup.
+
+A lazy-loaded section waits until you request it before reading the record.
 
 ### Loading attributes for a calculation
 

@@ -44,7 +44,8 @@ type resolvedExport[T any] struct {
 type resolvedExportColumn struct {
 	*ExportColumn
 	field   resourceField
-	summary *tableSummary
+	summary *relatedValue
+	parent  *Attribute
 }
 
 func (r *Resource[T]) resolveExport(ctx *Context, settings *exportSettings, stored *exportInput) (*resolvedExport[T], error) {
@@ -182,21 +183,25 @@ func (e *resolvedExport[T]) resolveColumns(ctx *Context, only []string) error {
 		names = append(names, column.name)
 	}
 	declared := map[string]bool{}
-	attributes, err := e.source.selectAttributes(ctx, names, declared)
+	definitions, err := e.source.attributeDefinitions(ctx, declared)
 	if err != nil {
 		return err
 	}
-	readable := map[string]bool{}
-	for _, attribute := range attributes {
-		readable[attribute.name] = true
+	attributes, err := definitions.readable(ctx, names)
+	if err != nil {
+		return err
 	}
-	var reads map[string]*relatedRead
+	readable := map[string]*Attribute{}
+	for _, attribute := range attributes {
+		readable[attribute.name] = attribute
+	}
+	projection := relatedProjection{declared: declared, definitions: definitions}
 	for _, column := range columns {
 		name := column.name
 		if only != nil && !slices.Contains(only, name) || e.input.Headers != nil && e.input.Headers[name] == "" {
 			continue
 		}
-		if !readable[name] && (declared[name] || e.source.attributes != nil && !column.hasState()) {
+		if readable[name] == nil && (declared[name] || e.source.attributes != nil && !column.hasState()) {
 			continue
 		}
 		if column.aggregate == nil && !column.hasState() && e.source.hasTableAggregate(name) {
@@ -217,41 +222,28 @@ func (e *resolvedExport[T]) resolveColumns(ctx *Context, only []string) error {
 		} else if !visible {
 			continue
 		}
-		relation, leaf, related := strings.Cut(name, ".")
-		if column.aggregate != nil || related {
-			if reads == nil {
-				reads, err = e.source.relatedReads(ctx)
+		if column.aggregate != nil || strings.Contains(name, ".") {
+			if parent := readable[name]; parent.checksView() {
+				allowed, err := resourceAllowed(parent.ViewAuthorization(ctx, nil))
 				if err != nil {
 					return err
 				}
+				if !allowed {
+					continue
+				}
+				resolved.parent = parent
 			}
-			if aggregate := column.aggregate; aggregate != nil {
-				relation, err = aggregate.relationship.Resolve(ctx)
-				if err != nil {
-					return err
-				}
-				leaf, err = aggregate.column.Resolve(ctx)
-				if err != nil {
-					return err
-				}
-				read := reads[relation]
-				if read == nil {
-					continue
-				}
-				if _, ok := read.visible(leaf); !ok && aggregate.operation != "count" && aggregate.operation != "exists" {
-					continue
-				}
-				resolved.summary = &tableSummary{read, name, aggregate.operation, leaf}
+			value, err := projection.target(ctx, e.source.Resource, name, column.aggregate, nil)
+			if err != nil {
+				return err
+			}
+			if value == nil {
+				continue
+			}
+			if value.operation != "" {
+				resolved.summary = value
 			} else {
-				read := reads[relation]
-				if read == nil || read.many {
-					continue
-				}
-				field, visible := read.visible(leaf)
-				if !visible {
-					continue
-				}
-				resolved.field = resourceField{Field: field, related: read}
+				resolved.field = value.field
 			}
 		} else if !column.hasState() {
 			if fieldErr != nil {
@@ -466,12 +458,12 @@ func (e *resolvedExport[T]) write(ctx *Context) (*fileResult, error) {
 
 func (e *resolvedExport[T]) rows(ctx *Context, query *model.Builder[T], write func([]string) error) error {
 	var headers, columns []string
-	var summaries []tableSummary
+	var summaries []*relatedValue
 	related := map[string]resourceField{}
 	for _, column := range e.columns {
 		headers = append(headers, e.input.Headers[column.name])
 		if column.summary != nil {
-			summaries = append(summaries, *column.summary)
+			summaries = append(summaries, column.summary)
 		}
 		if column.field.related != nil {
 			related[column.name] = column.field
@@ -517,6 +509,15 @@ func (e *resolvedExport[T]) rows(ctx *Context, query *model.Builder[T], write fu
 			here := recordContext(ctx, record)
 			row := make([]string, len(e.columns))
 			for position, column := range e.columns {
+				if column.parent != nil {
+					allowed, err := resourceAllowed(column.parent.ViewAuthorization(here, record))
+					if err != nil {
+						return err
+					}
+					if !allowed {
+						continue
+					}
+				}
 				allowed, err := column.allowed(here, record)
 				if err != nil {
 					return err

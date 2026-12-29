@@ -90,6 +90,17 @@ impl<A> Column<A> {
         self
     }
 
+    #[cfg(feature = "database")]
+    pub(crate) fn mapped_search_columns(&self) -> impl Iterator<Item = AttributeName> + '_ {
+        self.search
+            .as_ref()
+            .filter(|search| search.query.is_none())
+            .and_then(|search| search.columns.as_ref())
+            .into_iter()
+            .flatten()
+            .copied()
+    }
+
     /// Matches this column with a custom query for each search word.
     #[cfg(feature = "database")]
     #[must_use]
@@ -299,7 +310,9 @@ impl<A> Table<A> {
             .chain(
                 self.columns
                     .iter()
-                    .filter(|column| column.search.is_some() && column.cell.bound())
+                    .filter(|column| {
+                        column.search.is_some() && (column.cell.bound() || column.cell.related())
+                    })
                     .map(|column| &column.cell.name),
             )
             .chain(
@@ -307,7 +320,9 @@ impl<A> Table<A> {
                     .iter()
                     .filter_map(|column| {
                         let search = column.search.as_ref()?;
-                        if search.query.is_some() {
+                        if search.query.is_some()
+                            || column.cell.related() && column.cell.name.name.contains('.')
+                        {
                             return None;
                         }
                         search.columns.as_ref()
@@ -320,7 +335,7 @@ impl<A> Table<A> {
     pub(crate) async fn resolve_search(
         &self,
         access: &A,
-        fields: Option<(&BTreeSet<&str>, &BTreeSet<&str>)>,
+        fields: Option<(&BTreeSet<String>, &BTreeSet<&str>)>,
         denied: &BTreeSet<&str>,
     ) -> laravel::Result<ListSearch<A>> {
         let mut search = ListSearch::new(self.search.split.clone());
@@ -334,7 +349,12 @@ impl<A> Table<A> {
                 continue;
             };
             let name = column.cell.name.name;
+            #[cfg(feature = "database")]
+            let related = fields.is_some() && column.cell.related();
+            #[cfg(not(feature = "database"))]
+            let related = false;
             if denied.contains(name)
+                || related && !allowed(name)
                 || column.cell.bound()
                     && fields.is_some_and(|(available, visible)| {
                         !available.contains(name) || !visible.contains(name)
@@ -353,18 +373,30 @@ impl<A> Table<A> {
             }
             if targets.is_empty() {
                 if let Some(columns) = &setting.columns {
-                    targets.columns.extend(
-                        columns
-                            .iter()
-                            .map(|field| field.name)
-                            .filter(|name| allowed(name)),
-                    );
-                } else if column.cell.bound() {
+                    #[cfg(feature = "database")]
+                    if related && name.contains('.') {
+                        targets.mapped.extend(
+                            columns
+                                .iter()
+                                .map(|field| field.relative_to(name))
+                                .filter(|name| allowed(name)),
+                        );
+                    }
+                    if !related || !name.contains('.') {
+                        targets.columns.extend(
+                            columns
+                                .iter()
+                                .map(|field| field.name)
+                                .filter(|name| allowed(name)),
+                        );
+                    }
+                } else if column.cell.bound() || related {
                     targets.columns.push(name);
                 }
             }
             if setting.global {
                 search.global.columns.extend_from_slice(&targets.columns);
+                search.global.mapped.extend_from_slice(&targets.mapped);
                 #[cfg(feature = "database")]
                 search
                     .global

@@ -32,8 +32,6 @@ class ListSelection
     /** @var array<string, Attribute> */
     public array $groupingInputs = [];
 
-    public ?Attribute $groupingColumn = null;
-
     public bool $fixedGrouping = false;
 
     /** @var non-empty-list<string> | Closure | null */
@@ -42,7 +40,10 @@ class ListSelection
     /** @var array<string, array<string, true>> */
     public array $columnInputs = [];
 
-    /** @var array<string, array{string, string, string}> */
+    /** @var array<string, Attribute> */
+    public array $columnViewRules = [];
+
+    /** @var array<string, array{string, string, string, ?Closure}> */
     public array $aggregates = [];
 
     private string $cursorScope;

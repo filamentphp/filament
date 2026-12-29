@@ -32,6 +32,7 @@ type listSearch struct {
 	enabled         bool
 	global          searchTargets
 	individual      map[string]searchTargets
+	related         map[string]*relatedValue
 	split           func(context.Context) (bool, error)
 	splitIndividual map[string]func(context.Context) (bool, error)
 	using           any
@@ -186,6 +187,15 @@ func (s *resolvedList) applySearch[T any](ctx context.Context, query *model.Buil
 	postgres := db.From(ctx).Dialect() == db.Postgres
 	source := query
 	match := func(words []string, targets searchTargets) error {
+		var columns []string
+		var related []*relatedValue
+		for _, name := range targets.columns {
+			if target := s.search.related[name]; target != nil {
+				related = append(related, target)
+			} else {
+				columns = append(columns, name)
+			}
+		}
 		var sourceSQL string
 		if len(targets.queries) > 0 {
 			var err error
@@ -196,6 +206,34 @@ func (s *resolvedList) applySearch[T any](ctx context.Context, query *model.Buil
 		}
 		for _, word := range words {
 			var alternatives []*db.Query
+			var exists []*db.Query
+			for _, target := range related {
+				column := target.field.Column
+				matches, err := target.query()
+				if err != nil {
+					return err
+				}
+				if target.operation != "" {
+					value, err := target.scalar()
+					if err != nil {
+						return err
+					}
+					// Project first so a count of zero is searchable even without a related row.
+					column = "filament_value"
+					// tenantquery:allow db.TableSub: Search the scoped parent query and its authorized aggregate.
+					matches = db.TableSub(source.Reorder().Select(key).SelectSub(value, column), "filament_matches")
+				}
+				if postgres {
+					matches = matches.WhereLike(column, "%"+postgresSearchEscape.Replace(word)+"%", false)
+				} else {
+					matches = matches.WhereContains(column, word)
+				}
+				if target.operation == "" {
+					exists = append(exists, matches.SelectRaw("1"))
+				} else {
+					alternatives = append(alternatives, matches.Select(key))
+				}
+			}
 			for _, alternative := range targets.queries {
 				modify, ok := alternative.query.(searchQuery[T])
 				if !ok {
@@ -217,15 +255,20 @@ func (s *resolvedList) applySearch[T any](ctx context.Context, query *model.Buil
 				// On PostgreSQL only WhereLike casts non-text columns to text.
 				if postgres {
 					pattern := "%" + postgresSearchEscape.Replace(word) + "%"
-					for _, name := range targets.columns {
+					for _, name := range columns {
 						group = group.OrWhereLike(name, pattern, false)
 					}
 				} else {
-					for _, name := range targets.columns {
+					for _, name := range columns {
 						group = group.OrWhereGroup(func(match *model.Builder[T]) *model.Builder[T] {
 							return match.WhereContains(name, word)
 						})
 					}
+				}
+				for _, matches := range exists {
+					group = group.OrWhereGroup(func(match *model.Builder[T]) *model.Builder[T] {
+						return match.WhereExists(matches)
+					})
 				}
 				for _, matches := range alternatives {
 					group = group.OrWhereGroup(func(match *model.Builder[T]) *model.Builder[T] {

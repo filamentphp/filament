@@ -44,6 +44,7 @@ impl<A> From<&search::Targets<A>> for SearchTargets {
                 .columns
                 .iter()
                 .map(|&name| name.to_owned())
+                .chain(targets.mapped.iter().cloned())
                 .collect(),
             queries: targets
                 .queries

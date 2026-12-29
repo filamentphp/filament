@@ -75,13 +75,13 @@ The returned table is an ordinary table, so a page may change any of its setting
 
 By default, `Find()` and `Paginate()` return the attributes bound to the resource's columns. An explicit `Attributes()` replaces those attributes, even when empty, and limits what the resource table may read.
 
-For `Paginate()`, the default list takes its `Only()` selection, filters, order and page sizes from the table. `List()` overrides individual settings, so the example still offers 10 and 25 records per page but starts at 25. Named lists inherit the resulting default unless you call `WithoutList()`.
+For `Paginate()`, the default list takes its `Only()` selection, filters, model column order and page sizes from the table. `List()` overrides individual settings, so the example still offers 10 and 25 records per page but starts at 25. Named lists inherit the resulting default unless you call `WithoutList()`.
 
 The [HTTP API](../resources/api) uses the resource's declared attributes and list settings independently of the table.
 
 ### Displaying data from relationships
 
-Use dot notation to display a `belongs_to` or `has_one` attribute. On the registered resource, list the relationships the caller may read using `Relationships()`:
+Use dot notation to display a single value from a `belongs_to` or `has_one` relationship, or a list of values from a `has_many` or `belongs_to_many` relationship. On the registered resource, list the direct relationships the caller may read using `Relationships()`:
 
 ```go
 import (
@@ -96,6 +96,7 @@ type Owner struct {
 
 type Task struct {
 	ID, ProjectID, Hours int64
+	Title string
 }
 
 type Project struct {
@@ -115,6 +116,7 @@ func Projects() *filament.Resource[Project] {
 			Columns(
 				tables.NewTextColumn("name"),
 				tables.NewTextColumn("owner.name"),
+				tables.NewTextColumn("tasks.title"),
 				tables.NewTextColumn("tasks_count").
 					Counts("tasks"),
 			))
@@ -123,7 +125,9 @@ func Projects() *filament.Resource[Project] {
 
 Scope each direct relationship to the records the caller may see, including [tenant ownership](../panels/tenancy) for tenant-specific models. Standalone queries and relationships the resource doesn't allow leave related columns blank.
 
-If you set `Attributes()` explicitly, include `owner.name` and `tasks_count` to display them in the table. `Find()` and `Paginate()` omit both.
+Use the relationship's `scope` tag to exclude soft-deleted rows with `WhereNull("deleted_at")` or restrict links on a join table. For example, if the `editors` scope uses `WhereEq("memberships.role", "editor")`, both `editors.name` and `Counts("editors")` include only editors of the current project.
+
+If you set `Attributes()` explicitly, include `owner.name`, `tasks.title` and `tasks_count` to display them in the table. `Find()` and `Paginate()` omit these display values.
 
 The HTTP API ignores dotted names and reads `tasks_count` from the model independently of the table. If it's only a table aggregate, exclude it from lists and lookups with the [API's `Only()`](../resources/api#choosing-attributes-and-lists).
 
@@ -131,7 +135,27 @@ The HTTP API ignores dotted names and reads `tasks_count` from the model indepen
 
 #### Counting relationships
 
-`Counts("tasks")` counts tasks without loading them. To count only open tasks, declare `OpenTasks []Task` with the tag `model:"has_many,scope=Open"`, define the `Open` scope on `Task` and allow `open_tasks` on the resource.
+`Counts("tasks")` counts tasks without loading them. To count only open tasks, add conditions to the related query using `CountsWhere()`:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/tables"
+	"go.laravel.com/model"
+)
+
+type Task struct {
+	ID, ProjectID int64
+	Open bool
+}
+
+var openTasks = tables.NewTextColumn("open_tasks_count").
+	CountsWhere("tasks", func(ctx *filament.Context, query *model.Builder[Task]) *model.Builder[Task] {
+		return query.WhereEq("open", true)
+	})
+```
+
+Pass the same callback as the last argument to `ExistsWhere()`, `SumWhere()`, `AvgWhere()`, `MinWhere()` or `MaxWhere()`. Use the model type registered with `NewRelationship()`. Its conditions apply in addition to the relationship's own constraints and tenant scope.
 
 #### Determining relationship existence
 
@@ -150,7 +174,9 @@ tables.NewTextColumn("tasks_sum_hours").
 
 <DynamicSetting language="go" methods="Counts() Exists() Avg() Max() Min() Sum()" expressions="none" />
 
-Each column displays one aggregate. The last aggregate replaces the previous one. Apply constraints on the relationship itself, and use `WithoutAggregate()` to restore the column's attribute binding.
+You may allow `tasks_sum_hours` in `Attributes()` without listing `tasks.hours`. If you declare `tasks.hours` too, Filament omits the summary when that attribute or its group is unreadable, or the attribute has an `AuthorizeView()` callback.
+
+Each column displays one aggregate. The last aggregate replaces the previous one, including its conditions. Use `WithoutAggregate()` to restore the column's attribute binding.
 
 ### Filtering and sorting records
 
@@ -166,6 +192,25 @@ Pass `ctx` through to `SelectFilter.ResolveValue()` to reuse the choices display
 
 `Sortable(true)` makes the column sortable in the table. Use `Sortable(false)` on the column to hide sorting in the table.
 
+### Sorting by related values
+
+Use `Sortable(true)` to order records by a related value or an aggregate:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/tables"
+
+tables.NewTextColumn("owner.name").
+	Sortable(true)
+
+tables.NewTextColumn("tasks_count").
+	Counts("tasks").
+	Sortable(true)
+```
+
+For a list such as `tasks.title`, Filament uses the lowest readable value in both directions. Related sorts apply to tables and their exports, not to `Paginate()` or the HTTP API. Use counted or simple pagination.
+
+Any `AuthorizeView()` callback on the related attribute or aggregate disables built-in sorting and searching for that value, even if it allows access without a record.
+
 ### Customizing how a column sorts
 
 Pass a slice to `Sortable()` to sort by several database columns in order:
@@ -176,6 +221,8 @@ import "github.com/filamentphp/filament-laravel-go/tables"
 tables.NewTextColumn("status").
 	Sortable([]string{"status", "name"})
 ```
+
+On a related column such as `organization.name`, `Sortable([]string{"email"})` sorts by `organization.email`, not the parent record's `email`. Allow each related path in `Attributes()` and the list's `Only()` if you set them.
 
 You may also use `SortableQuery()` to change the ordering after Filament applies the filters and searches:
 
@@ -264,11 +311,27 @@ tables.NewTable().
 
 Each search must match, along with any filters. Changing a search returns to the first page in the current order. The table keeps searches when you change pages or refresh it. Users can remove each search separately in the toolbar.
 
-Configure [API searches](../resources/api#searching-and-sorting-by-attribute) separately. To prevent searches from revealing a hidden value, [deny access to its attribute](../resources/attributes#restricting-access-to-an-attribute) without a record too. Table searches check this decision even for a column built with a name, without changing how the column displays or sorts.
+Configure [API searches](../resources/api#searching-and-sorting-by-attribute) separately. To prevent searches from revealing a hidden value, [deny access to its attribute](../resources/attributes#restricting-access-to-an-attribute) without a record too. For ordinary model fields, table searches check this decision even for a column built with a name, without changing how the column displays or sorts.
+
+### Searching related values
+
+Use `Searchable(true)` on a [related column](#displaying-data-from-relationships) to match any readable value in a list or the result of an aggregate:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/tables"
+
+tables.NewTextColumn("tasks.title").
+	Searchable(true)
+
+tables.NewTextColumn("tasks_count").
+	Counts("tasks").
+	SearchableIsIndividual(true).
+	SearchableIsGlobal(false)
+```
+
+Scope the relationship to the records the user may search. The same [access restrictions](#sorting-by-related-values) apply to related searches and sorts.
 
 ### Searching other database columns
-
-Built-in searches match readable columns on the model. They don't search relationships or aggregates.
 
 Pass a column name or a slice to search different values from the one displayed. Use `Searchable()` on the table to include additional columns without displaying them:
 
@@ -282,6 +345,8 @@ tables.NewTable().
 	).
 	Searchable([]string{"email"})
 ```
+
+On `organization.name`, `Searchable("email")` searches `organization.email`. A dotted path such as `Searchable("tasks.title")` names its own relationship. On the table itself, `Searchable([]string{"email"})` searches the parent record's `email`.
 
 Use `Searchable(false)` on the table to disable the general search while keeping individual searches.
 

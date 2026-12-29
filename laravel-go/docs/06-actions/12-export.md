@@ -208,7 +208,7 @@ exports.NewExportColumn("tags").
 
 Allow the [relationships](../tables/overview#displaying-data-from-relationships) on the resource with `Relationships()`, for example `Relationships(filament.NewRelationship[models.OrderProduct]("order_products"))`. Scope each relationship to records the user may read, since Filament doesn't apply another resource's view policy.
 
-Use dot notation for a field on a single related record, such as `exports.NewExportColumn("customer.name")`.
+Use dot notation for a single value such as `exports.NewExportColumn("customer.name")`, or for a [list](#exporting-lists) such as `exports.NewExportColumn("order_products.quantity")`.
 
 ### Aggregating relationships
 
@@ -238,7 +238,26 @@ exports.NewExportColumn("largest_quantity").
 
 If the resource declares readable attributes, include the related paths and aggregate names you want to export. If the table uses an aggregate, define it on the export column too, or Filament omits the column rather than reading a stored field with the same name.
 
+If you also declare the source path, such as `order_products.quantity`, the same [access restrictions](../tables/overview#aggregating-relationships) apply as in the table.
+
 <DynamicSetting language="go" methods="Counts() Exists() Sum() Avg() Min() Max()" expressions="none" />
+
+To [restrict an aggregate](../tables/overview#counting-relationships), pass a query callback as the last argument to `CountsWhere()`, `ExistsWhere()`, `SumWhere()`, `AvgWhere()`, `MinWhere()` or `MaxWhere()`. Use the same model type as in `NewRelationship()`:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions/exports"
+	"go.laravel.com/model"
+
+	"app/models"
+)
+
+exports.NewExportColumn("bulk_quantity").
+	SumWhere("order_products", "quantity", func(ctx *filament.Context, query *model.Builder[models.OrderProduct]) *model.Builder[models.OrderProduct] {
+		return query.Where("quantity", ">", 1)
+	})
+```
 
 ## Choosing the file formats
 

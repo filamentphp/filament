@@ -1,22 +1,23 @@
 use std::any::{Any, TypeId};
-use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use laravel::OrAbort;
 use laravel::auth::Authenticatable;
-use laravel::db::{self, Builder, Expr, FromRow};
-use laravel::model::{Eager, Model, Relation};
+use laravel::db::{self, Builder, Condition, Decode, Expr, FromRow, Row};
+use laravel::model::{Model, Relation};
+use laravel::stream::TryStreamExt;
 use laravel_database::db::{BuilderInternals, ConditionInternals, Operator, Test};
 use serde::Serialize;
 use serde_json::{Map, Value};
 
 use super::{
-    AttributeName, Attributes, ListLayers, Record, RecordList, Resource, Rule, SelectedField,
-    attribute_value, project, request_extension_access, request_user_access,
+    AttributeName, Attributes, ListLayers, Record, RecordList, Resource, Rule, SelectedField, Sort,
+    attribute_value, invalid_selection, project, request_extension_access, request_user_access,
 };
 use crate::actions::exports::ExportColumn;
+use crate::expression::blank;
 use crate::forms::{Association, BoxFuture, get_path, set_path};
 use crate::infolists::{DisplaySubject, OptionFilter, ReadDisplay, RelatedProjection};
 use crate::persistence::model::{ColumnBinding, RelationshipSubject};
@@ -27,15 +28,42 @@ use crate::tables::{Cell, ResolveAccess, Table};
 use crate::tree::{Tree, lock};
 use crate::{Context, Subject};
 
-type With<M> = dyn Fn(&Context, Builder<M>) -> laravel::Result<Builder<M>> + Send + Sync;
-pub(super) type Load<M> =
-    dyn for<'a> Fn(&'a Context, &'a [M]) -> BoxFuture<'a, Vec<Value>> + Send + Sync;
-type GroupValue = dyn Fn(&Context, &str) -> laravel::Result<Expr> + Send + Sync;
+pub(super) struct Loaded {
+    pub(super) values: Vec<Value>,
+    calculations: Vec<(usize, Row)>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum RelatedRows {
+    All,
+    ForFieldType,
+    None,
+}
+
+pub(super) type Load<M> = dyn for<'a> Fn(&'a Context, &'a [M], Option<Builder>, RelatedRows) -> BoxFuture<'a, Loaded>
+    + Send
+    + Sync;
 type ProjectItem<M> = dyn Fn(&M, &dyn Any) -> laravel::Result<Value> + Send + Sync;
+type RelatedField = dyn Fn(&Context, &str) -> laravel::Result<RelatedQuery> + Send + Sync;
+
+pub(super) struct RelatedQuery {
+    pub order: Expr,
+    pub matches: Box<dyn Fn(&str) -> Condition + Send + Sync>,
+}
+
+struct RelatedTarget<'a> {
+    relationship: &'static str,
+    column: Option<&'static str>,
+    aggregate: Option<&'a Aggregate>,
+    query: OnceLock<RelatedQuery>,
+}
 
 struct Relationship<M> {
+    queryable: bool,
+    holds_one: bool,
     load: Box<Load<M>>,
-    group_value: Box<GroupValue>,
+    field_query: Box<RelatedField>,
+    validate: fn(AttributeName) -> laravel::Result<()>,
     has_field: Box<dyn Fn(&str) -> bool + Send + Sync>,
     fields: fn() -> BTreeSet<&'static str>,
     project_item: Box<ProjectItem<M>>,
@@ -53,51 +81,292 @@ fn name<M: Model>(relation: impl Relation<M>) -> &'static str {
 #[doc(hidden)]
 pub struct Relationships<M>(BTreeMap<&'static str, Relationship<M>>);
 
+fn direct_query<M: Model, R: Relation<M>>(
+    context: &Context,
+    relation: R,
+) -> laravel::Result<Builder<R::Related>> {
+    let query = context.new_query::<R::Related>()?;
+    let definition = relation.__relation();
+    if definition.parent_setter().is_some() || definition.join_table().is_some() {
+        return Ok(query);
+    }
+
+    // `AnyRelation` doesn't expose through models. Compile a bare projection before
+    // applying caller joins: a through link joins an unscoped intermediate table,
+    // while a direct link adds only a predicate or an `of_many` derived table.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "compile the link without reading any records"
+    )]
+    let probe = Builder::new(
+        query.on.clone(),
+        "filament_related as filament_source".into(),
+    );
+    let count = db::col("*").count();
+    let base = probe.untyped().select([count.clone()]).to_sql()?;
+    let linked = definition.aggregate_subquery(probe, count);
+    let sql = query.untyped().select([linked]).to_sql()?;
+    let link = sql
+        .text()
+        .split_once(base.text())
+        .map_or("", |(_, link)| link);
+    let grouped = definition.holds_one() && link.starts_with(" inner join (");
+    if !link.starts_with(" where ") && !grouped {
+        return Err(laravel::Error::msg("expected a direct relationship"));
+    }
+    // Both `of_many` plans choose a winner before applying the tenant filter.
+    if definition.holds_one()
+        && !query.filters().is_empty()
+        && (grouped || link.contains("row_number() over "))
+    {
+        return Err(laravel::Error::msg(
+            "`of_many` cannot select from a tenant-scoped model",
+        ));
+    }
+    Ok(query)
+}
+
+fn parent_query<M: Model>(context: &Context, parents: &[M]) -> laravel::Result<Builder> {
+    let key = M::META.key;
+    let mut query = context
+        .new_query::<M>()?
+        .filter(
+            key.expr()
+                .is_in(parents.iter().map(|model| key.get(model).clone())),
+        )
+        .untyped()
+        .select([key.expr().alias("filament_key")]);
+    if let Some(connection) = parents
+        .first()
+        .and_then(|model| model.__connection().name())
+    {
+        query = query.connection(connection);
+    }
+    Ok(query)
+}
+
 // Laravel's erased relationship can populate a slot but cannot read the native model
 // back from it. Batch the scoped relationship queries, keeping the model for verification.
 async fn related<M: Model + Serialize, R: Relation<M>>(
     context: &Context,
     parents: &[M],
     relation: R,
-) -> laravel::Result<Vec<Value>> {
+    calculations: Option<Builder>,
+    rows: RelatedRows,
+) -> laravel::Result<Loaded> {
     let definition = relation.__relation();
-    let models = if definition.parent_setter().is_some() {
-        owners(context, parents, relation).await?
-    } else {
-        singular(context, parents, relation).await?
+    let Some(parent) = parents.first() else {
+        return Ok(Loaded {
+            values: Vec::new(),
+            calculations: Vec::new(),
+        });
     };
-    parents
+    // Load shared owners only once when we don't need a separate result for each parent.
+    if definition.parent_setter().is_some() && calculations.is_none() {
+        let models = owners(context, parents, relation).await?;
+        let values = parents
+            .iter()
+            .zip(models)
+            .map(|(parent, model)| published_models(parent, relation, model.as_slice()))
+            .collect::<laravel::Result<_>>()?;
+        return Ok(Loaded {
+            values,
+            calculations: Vec::new(),
+        });
+    }
+
+    let key = M::META.key;
+    let indices: HashMap<_, _> = parents
         .iter()
-        .zip(models)
-        .map(|(parent, model)| {
-            let Some(model) = model else {
-                return Ok(Value::Null);
-            };
-            published_related(parent, relation, &model)
-        })
-        .collect()
+        .enumerate()
+        .map(|(index, parent)| (key.get(parent).clone(), index))
+        .collect();
+    let calculated = calculations.is_some();
+    let query = if rows == RelatedRows::None {
+        calculations.expect("aggregate query")
+    } else if definition.holds_one() || rows == RelatedRows::ForFieldType {
+        let query = match calculations {
+            Some(query) => query,
+            None => parent_query(context, parents)?,
+        };
+        // Let Laravel correlate the native owner/local key and any `of_many` selection.
+        let related_key = R::Related::META.key;
+        let picked = definition.aggregate_subquery(
+            direct_query(context, relation)?.limit(1),
+            related_key.expr(),
+        );
+        query
+            .left_join(
+                format!("{} as filament_items", R::Related::META.table),
+                db::col(format!("filament_items.{}", related_key.name())).eq(picked),
+            )
+            .add_select([db::col("filament_items.*")])
+    } else {
+        let items = many(context, parent, relation, indices.keys().cloned())?;
+        match calculations {
+            Some(query) => query
+                .left_join(
+                    db::sub(items, "filament_items"),
+                    key.expr().eq(db::col("filament_items.filament_parent")),
+                )
+                .add_select([db::col("filament_items.*")]),
+            None => items,
+        }
+    };
+    let mut models = vec![Vec::new(); parents.len()];
+    let mut results = Vec::new();
+    let parent_column = if calculated || definition.holds_one() {
+        "filament_key"
+    } else {
+        "filament_parent"
+    };
+    let mut cursor = query.into_query().cursor();
+    while let Some(row) = cursor.try_next().await? {
+        let index = *indices
+            .get(&row.try_get::<M::Key>(parent_column)?)
+            .or_abort(404)?;
+        if rows != RelatedRows::All {
+            results.push((index, row));
+            continue;
+        }
+        let first = models[index].is_empty();
+        if row
+            .try_get::<Option<<R::Related as Model>::Key>>(R::Related::META.key.name())?
+            .is_some()
+        {
+            models[index].push(R::Related::from_row(&row)?);
+        }
+        if calculated && first {
+            results.push((index, row));
+        }
+    }
+    let values = if rows == RelatedRows::All {
+        parents
+            .iter()
+            .zip(models)
+            .map(|(parent, models)| published_models(parent, relation, &models))
+            .collect::<laravel::Result<_>>()?
+    } else {
+        Vec::new()
+    };
+    Ok(Loaded {
+        values,
+        calculations: results,
+    })
 }
 
-fn published_related<M: Model + Serialize, R: Relation<M>>(
+fn related_value(related: &Value, column: &str) -> Option<Value> {
+    let Some(rows) = related.as_array() else {
+        return related.get(column).cloned();
+    };
+    let values: Vec<_> = rows
+        .iter()
+        .filter_map(|row| row.get(column))
+        .filter(|value| !blank(value))
+        .cloned()
+        .collect();
+    (!values.is_empty()).then_some(Value::Array(values))
+}
+
+fn publishes(value: &Value, field: Option<&str>) -> bool {
+    let allowed = |item: &Value| {
+        item.as_object().is_some_and(|attributes| {
+            !attributes.is_empty() && field.is_none_or(|field| attributes.contains_key(field))
+        })
+    };
+    value
+        .as_array()
+        .map_or_else(|| allowed(value), |items| items.iter().all(allowed))
+}
+
+// Ask Laravel to join on the native local key, which may not be the primary key
+// or even have the same type. Return the parent primary key for grouping only.
+fn many<M: Model, R: Relation<M>>(
+    context: &Context,
     parent: &M,
     relation: R,
-    model: &R::Related,
+    keys: impl Iterator<Item = M::Key>,
+) -> laravel::Result<Builder> {
+    let definition = relation.__relation();
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "inspect the native link conditions before applying the verified tenant"
+    )]
+    let source = definition.query(parent);
+    let Some((link, filters)) = source.filters().split_last() else {
+        return Err(laravel::Error::msg("missing relationship link"));
+    };
+    let mut query = context.new_query::<R::Related>()?.untyped();
+    query.on.clone_from(&source.on);
+    let key = if let Some(join) = definition.join_table() {
+        let related = db::col(format!("{}.{}", join.table, join.related_column));
+        query = query
+            .join(join.table, related.eq(R::Related::META.key.expr()))
+            .filter(db::all(filters.iter().cloned()));
+        db::col(format!("{}.{}", join.table, join.parent_column))
+    } else {
+        // `join_parent()` accepts direct has-many links, not through relationships.
+        if link
+            .column_test()
+            .is_none_or(|test| test.qualifiers.join(".") != R::Related::META.table)
+        {
+            return Err(laravel::Error::msg("expected a direct relationship"));
+        }
+        query = definition.join_parent(query, "filament_parents", definition.name());
+        db::col(format!("filament_parents.{}", M::META.key.name()))
+    };
+    let columns: Vec<_> = R::Related::META
+        .columns
+        .iter()
+        .map(|field| db::col(format!("{}.{}", R::Related::META.table, field.name)))
+        .collect();
+    Ok(query
+        .filter(key.clone().is_in(keys))
+        .select(columns)
+        .add_select([key.alias("filament_parent")]))
+}
+
+fn published_models<M: Model + Serialize, R: Relation<M>>(
+    parent: &M,
+    relation: R,
+    models: &[R::Related],
 ) -> laravel::Result<Value> {
     let mut record = parent.__without_relations();
     let definition = relation.__relation();
-    definition.put(&mut record, vec![model.clone()])?;
-    let published = serde_json::to_value(record)?;
-    let related = &published[name(relation)];
-    let item = if definition.holds_one() {
-        related
-    } else {
-        &related[0]
-    };
-    if !item.is_object() {
-        return Ok(Value::Null);
+    if let Err(error) = definition.put(&mut record, models.to_vec()) {
+        // A required to-one relationship cannot hold an empty result.
+        if definition.holds_one() && models.is_empty() {
+            return Ok(Value::Null);
+        }
+        return Err(error);
     }
+    let published = serde_json::to_value(record)?;
+    let Some(related) = published.get(name(relation)) else {
+        return Ok(Value::Object(Map::new()));
+    };
+    if definition.holds_one() {
+        return models
+            .first()
+            .map_or(Ok(Value::Null), |model| verified_fields(model, related));
+    }
+    // `skip_serializing_if` can hide a populated collection even if an empty
+    // collection serializes. Distinguish this from a genuinely empty result.
+    let Some(items) = related
+        .as_array()
+        .filter(|items| items.len() == models.len())
+    else {
+        return Ok(Value::Object(Map::new()));
+    };
+    models
+        .iter()
+        .zip(items)
+        .map(|(model, item)| verified_fields(model, item))
+        .collect()
+}
+
+fn verified_fields<N: Model>(model: &N, item: &Value) -> laravel::Result<Value> {
     let mut verified = Map::new();
-    for field in R::Related::META.columns {
+    for field in N::META.columns {
         if let Some(value) = item.get(field.field)
             && attribute_value((field.value)(model))? == *value
         {
@@ -169,75 +438,40 @@ async fn owners<M: Model, R: Relation<M>>(
     Ok(keys.iter().map(|key| records.get(key).cloned()).collect())
 }
 
-// Keep Laravel's joins and per-parent selection for has-one and through relationships.
-async fn singular<M: Model, R: Relation<M>>(
-    context: &Context,
-    parents: &[M],
-    relation: R,
-) -> laravel::Result<Vec<Option<R::Related>>> {
-    let definition = relation.__relation();
-    let mut queries = Vec::new();
-    for (index, parent) in parents.iter().enumerate() {
-        #[expect(
-            clippy::disallowed_methods,
-            reason = "apply the verified tenant to each relationship query"
-        )]
-        let query = context.scope_query(definition.query(parent))?;
-        let columns = R::Related::META
-            .columns
-            .iter()
-            .map(|field| db::col(format!("{}.{}", R::Related::META.table, field.name)))
-            .collect::<Vec<_>>();
-        queries.push(
-            query
-                .select_column(R::Related::META.key.expr())
-                .select(columns)
-                .add_select([db::expr(index.to_string()).alias("filament_parent")])
-                .limit(1),
-        );
-    }
-    let mut models = vec![None; queries.len()];
-    // Stay below SQLite's compound-select limit even on large pages.
-    for batch in queries.chunks(400) {
-        for row in db::union_all(batch.iter().cloned())
-            .into_query()
-            .select()
-            .await?
-        {
-            let index = row.try_get::<String>(row.len() - 1)?.parse::<usize>()?;
-            models[index] = Some(R::Related::from_row(&row)?);
-        }
-    }
-    Ok(models)
-}
-
 impl<M: Model + Serialize> Relationships<M> {
     fn insert<R: Relation<M>>(&mut self, relation: R) {
         self.0.insert(
             name(relation),
             Relationship {
-                load: Box::new(move |context, parents| {
-                    Box::pin(related(context, parents, relation))
+                queryable: false,
+                holds_one: relation.__relation().holds_one(),
+                load: Box::new(move |context, parents, calculations, rows| {
+                    Box::pin(related(context, parents, relation, calculations, rows))
                 }),
-                group_value: Box::new(move |context, field| {
-                    let column = R::Related::META
+                field_query: Box::new(move |context, field| {
+                    let definition = relation.__relation();
+                    let column = SelectedField::<R::Related>::new(field.into())?.column;
+                    let value = db::col(format!("{}.{}", R::Related::META.table, column.name));
+                    let query = direct_query(context, relation)?;
+                    let mut ordered = query.clone();
+                    if !definition.holds_one() {
+                        ordered = ordered
+                            .filter(value.clone().is_not_null())
+                            .order_by(value.clone().asc());
+                    }
+                    Ok(RelatedQuery {
+                        order: definition.aggregate_subquery(ordered.limit(1), value.clone()),
+                        matches: Box::new(move |word| {
+                            definition.exists(query.clone().filter(value.clone().contains(word)))
+                        }),
+                    })
+                }),
+                validate: |field| field.resolve::<R::Related>().map(|_| ()),
+                has_field: Box::new(|field| {
+                    R::Related::META
                         .columns
                         .iter()
-                        .find(|column| column.field == field)
-                        .ok_or_else(|| laravel::Error::msg("unknown related grouping field"))?;
-                    // Laravel supplies the correlation and relationship constraints. Scope the
-                    // scalar read to the same verified tenant as the projected relationship.
-                    Ok(relation.__relation().aggregate_subquery(
-                        context.new_query::<R::Related>()?.limit(1),
-                        db::col(format!("{}.{}", R::Related::META.table, column.name)),
-                    ))
-                }),
-                has_field: Box::new(move |field| {
-                    relation.__relation().holds_one()
-                        && R::Related::META
-                            .columns
-                            .iter()
-                            .any(|column| column.field == field)
+                        .any(|column| column.field == field)
                 }),
                 fields: || {
                     R::Related::META
@@ -248,7 +482,12 @@ impl<M: Model + Serialize> Relationships<M> {
                 },
                 project_item: Box::new(move |parent, item| {
                     let model = item.downcast_ref::<R::Related>().or_abort(404)?;
-                    published_related(parent, relation, model)
+                    let mut value =
+                        published_models(parent, relation, std::slice::from_ref(model))?;
+                    if let Some(items) = value.as_array_mut() {
+                        return Ok(items.pop().unwrap_or_default());
+                    }
+                    Ok(value)
                 }),
             },
         );
@@ -256,6 +495,11 @@ impl<M: Model + Serialize> Relationships<M> {
 }
 
 impl<M> Relationships<M> {
+    pub(super) fn allows_group(&self, path: &str) -> bool {
+        self.for_path(path)
+            .is_some_and(|relation| relation.holds_one)
+    }
+
     pub(super) fn group_input(
         mut self,
         context: &Context,
@@ -263,18 +507,19 @@ impl<M> Relationships<M> {
     ) -> laravel::Result<(Expr, Box<Load<M>>)> {
         let (name, field) = path.split_once('.').expect("authorized relationship path");
         let relation = self.0.remove(name).expect("authorized relationship");
-        Ok(((relation.group_value)(context, field)?, relation.load))
+        Ok(((relation.field_query)(context, field)?.order, relation.load))
     }
 
     /// Whether a value such as `organization.name` names a field of an allowed relationship.
     pub(super) fn allows_path(&self, path: &str) -> bool {
-        path.split_once('.').is_some_and(|(relationship, column)| {
-            !column.contains('.')
-                && self
-                    .0
-                    .get(relationship)
-                    .is_some_and(|relation| (relation.has_field)(column))
-        })
+        self.for_path(path).is_some()
+    }
+
+    fn for_path(&self, path: &str) -> Option<&Relationship<M>> {
+        let (name, column) = path.split_once('.')?;
+        self.0
+            .get(name)
+            .filter(|relation| !column.contains('.') && (relation.has_field)(column))
     }
 }
 
@@ -353,27 +598,128 @@ relationships!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8, J 9);
 relationships!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8, J 9, K 10);
 relationships!(A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8, J 9, K 10, L 11);
 
+type AggregateExpression = dyn Fn(&Context) -> laravel::Result<Expr> + Send + Sync;
+
 pub(crate) struct Aggregate {
     relationship: &'static str,
-    key: String,
-    with: Box<dyn Any + Send + Sync>,
+    parent: TypeId,
+    column: Option<&'static str>,
+    needs_field_type: bool,
+    expression: Box<AggregateExpression>,
+    decode: fn(&Row, usize, Option<&str>) -> laravel::Result<Value>,
 }
 
 impl Aggregate {
+    fn source(&self) -> Option<String> {
+        self.column
+            .map(|column| format!("{}.{column}", self.relationship))
+    }
+
+    // A grant for a calculated value doesn't override a denial on its input.
+    fn denied_sources<M: Model, A>(
+        resource: &Resource<M, A>,
+        access: &A,
+    ) -> laravel::Result<BTreeSet<&'static str>> {
+        let mut allowed = BTreeSet::new();
+        let mut declared =
+            Attributes::readable::<M>(resource.attributes.as_ref(), access, None, |attribute| {
+                if attribute
+                    .case
+                    .as_ref()
+                    .is_none_or(|case| !case.restricts_view())
+                {
+                    allowed.insert(attribute.field.name);
+                }
+                Ok(())
+            })?;
+        declared.retain(|field| !allowed.contains(field));
+        Ok(declared)
+    }
+
     pub(crate) fn new<M: Model, R: Relation<M>>(
         relation: R,
-        suffix: &str,
-        load: impl Fn(Builder<M>, Eager<M, R::Related>) -> Builder<M> + Send + Sync + 'static,
+        column: Option<AttributeName>,
+        calculate: fn(Expr) -> Expr,
+        needs_field_type: bool,
+        decode: fn(&Row, usize, Option<&str>) -> laravel::Result<Value>,
+        modify: impl Fn(&Context, Builder<R::Related>) -> Builder<R::Related> + Send + Sync + 'static,
     ) -> Self {
-        let relationship = name(relation);
-        let with: Box<With<M>> = Box::new(move |context, query| {
-            Ok(load(query, relation.query(context.tenant_scope()?)))
-        });
         Self {
-            relationship,
-            key: format!("{relationship}_{suffix}"),
-            with: Box::new(with),
+            relationship: name(relation),
+            parent: TypeId::of::<M>(),
+            column: column.map(|field| field.name),
+            needs_field_type: needs_field_type
+                && column.is_some_and(|field| field.value_type.is_none()),
+            expression: Box::new(move |context| {
+                let definition = relation.__relation();
+                let field = match column {
+                    Some(column) => {
+                        let field = SelectedField::<R::Related>::new(column)?.column;
+                        db::col(format!("{}.{}", R::Related::META.table, field.name))
+                    }
+                    None => db::col("*"),
+                };
+                let scope = direct_query(context, relation)?;
+                // Keep joins added by the callback, but enforce the original filters even on a replacement builder.
+                let query =
+                    modify(context, scope.clone()).filter(db::all(scope.filters().iter().cloned()));
+                Ok(definition.aggregate_subquery(query, calculate(field)))
+            }),
+            decode,
         }
+    }
+
+    pub(crate) fn decode<T: Decode + Serialize>(
+        row: &Row,
+        index: usize,
+        _: Option<&str>,
+    ) -> laravel::Result<Value> {
+        Ok(serde_json::to_value(row.try_get::<Option<T>>(index)?)?)
+    }
+
+    // A named column has no Rust type at registration. The joined model retains
+    // the field's database type even when its value is a typed NULL.
+    pub(crate) fn decode_field<N: Model>(
+        row: &Row,
+        index: usize,
+        name: Option<&str>,
+    ) -> laravel::Result<Value> {
+        use laravel::db::Value as Field;
+        use laravel::numeric::Decimal;
+        use laravel::time::{
+            Timestamp,
+            civil::{Date, DateTime, Time},
+        };
+
+        if row.try_get::<Option<N::Key>>(N::META.key.name())?.is_none() {
+            return Ok(Value::Null);
+        }
+        let column = SelectedField::<N>::new(name.expect("aggregate field").into())?.column;
+        let model = N::from_row(row)?;
+        let decode = match (column.value)(&model) {
+            Field::SmallInteger(_) | Field::Integer(_) | Field::BigInteger(_) => {
+                Self::decode::<i64>
+            }
+            Field::UnsignedInteger(_) => Self::decode::<u64>,
+            Field::Real(_) | Field::Double(_) => Self::decode::<f64>,
+            Field::Text(_) => Self::decode::<String>,
+            Field::Decimal(_) => Self::decode::<Decimal>,
+            Field::Date(_) => Self::decode::<Date>,
+            Field::Time(_) => Self::decode::<Time>,
+            Field::DateTime(_) => Self::decode::<DateTime>,
+            Field::Timestamp(_) => Self::decode::<Timestamp>,
+            _ => return Err(laravel::Error::msg("unsupported aggregate field")),
+        };
+        decode(row, index, name)
+    }
+
+    fn expression<M: Model>(&self, context: &Context) -> laravel::Result<Expr> {
+        if self.parent != TypeId::of::<M>() {
+            return Err(laravel::Error::msg(
+                "aggregate must belong to the resource model",
+            ));
+        }
+        (self.expression)(context)
     }
 }
 
@@ -389,13 +735,17 @@ pub(crate) struct DisplayPlan<'a, M: Model> {
     pub(super) declared: BTreeSet<&'static str>,
     pub(crate) visible: BTreeSet<&'static str>,
     pub(super) projected: Option<BTreeSet<&'static str>>,
-    pub(super) searchable: BTreeSet<&'static str>,
+    pub(super) searchable: BTreeSet<String>,
+    targets: BTreeMap<String, RelatedTarget<'a>>,
+    related_scope: OnceLock<Builder<M>>,
     pub(crate) inputs: BTreeMap<&'static str, Vec<AttributeName>>,
     pub(super) private: Vec<SelectedField<M>>,
     relationships: Relationships<M>,
     paths: Vec<(&'static str, &'static str, &'static str)>,
     /// Check search targets without a record and related paths against the root record.
     cases: BTreeMap<&'static str, Arc<crate::Attribute>>,
+    column_cases: BTreeMap<&'static str, &'a crate::Attribute>,
+    pub(super) related_columns: BTreeSet<&'static str>,
     aggregates: Vec<(&'static str, &'a Aggregate)>,
 }
 
@@ -409,6 +759,7 @@ impl<'a, M: Model + Serialize> DisplayPlan<'a, M> {
         columns: Vec<ExportColumn>,
     ) -> laravel::Result<Vec<ExportColumn>> {
         let (declared, readable) = Attributes::access::<M>(resource.attributes.as_ref(), access)?;
+        let denied = Aggregate::denied_sources(resource, access)?;
         let (_, table) = resource.readable_attributes();
         let relationships = resource.allowed_relationships(access);
         let mut seen = BTreeSet::new();
@@ -431,7 +782,11 @@ impl<'a, M: Model + Serialize> DisplayPlan<'a, M> {
                 continue;
             }
             if let Some(aggregate) = &cell.aggregate {
-                if !relationships.0.contains_key(aggregate.relationship) {
+                if !relationships.0.contains_key(aggregate.relationship)
+                    || aggregate
+                        .source()
+                        .is_some_and(|source| denied.contains(source.as_str()))
+                {
                     continue;
                 }
             } else if table.is_some_and(|table| table.has_aggregate(name))
@@ -454,6 +809,7 @@ impl<'a, M: Model + Serialize> DisplayPlan<'a, M> {
     ) -> laravel::Result<Self> {
         let paths: Vec<_> = columns
             .iter()
+            .filter(|column| column.column.cell.aggregate.is_none())
             .map(ExportColumn::name)
             .filter(|name| name.contains('.'))
             .collect();
@@ -466,6 +822,18 @@ impl<'a, M: Model + Serialize> DisplayPlan<'a, M> {
             BTreeMap::new(),
             |_| true,
         )?;
+        if columns.iter().any(|column| column.column.cell.related()) {
+            if paths.is_empty() {
+                plan.relationships = resource.allowed_relationships(access);
+            }
+            if let Some(attributes) = &resource.attributes {
+                for (field, case) in attributes.names::<M>(access, None)? {
+                    if let Some(case) = case {
+                        plan.cases.insert(field.name, case);
+                    }
+                }
+            }
+        }
         for column in columns {
             let cell = &column.column.cell;
             if let Some(aggregate) = &cell.aggregate {
@@ -489,35 +857,43 @@ impl<'a, M: Model + Serialize> DisplayPlan<'a, M> {
     ) -> laravel::Result<Vec<Record<M::Key>>> {
         let mut records = Vec::with_capacity(models.len());
         for model in models {
-            let mut record = project(model, &self.private)?;
-            self.project(model, &mut record.attributes)?;
-            records.push(record);
+            records.push(project(model, &self.private)?);
         }
-        self.project_related(models, &mut records, true).await?;
+        self.project_related(models, &mut records, true, None)
+            .await?;
         Ok(records)
+    }
+
+    fn empty(context: &'a Context) -> Self {
+        Self {
+            context,
+            declared: BTreeSet::new(),
+            visible: BTreeSet::new(),
+            projected: None,
+            searchable: BTreeSet::new(),
+            targets: BTreeMap::new(),
+            related_scope: OnceLock::new(),
+            inputs: BTreeMap::new(),
+            private: Vec::new(),
+            relationships: Relationships(BTreeMap::new()),
+            paths: Vec::new(),
+            cases: BTreeMap::new(),
+            column_cases: BTreeMap::new(),
+            related_columns: BTreeSet::new(),
+            aggregates: Vec::new(),
+        }
     }
 
     pub(crate) async fn new<A>(
         context: &'a Context,
         registered: Option<&DisplaySource<'_, M, A>>,
         access: &A,
-        table: &Table<A>,
+        table: &'a Table<A>,
         layers: &ListLayers<'_, A>,
     ) -> laravel::Result<Self> {
-        let mut plan = Self {
-            context,
-            declared: BTreeSet::new(),
-            visible: BTreeSet::new(),
-            projected: None,
-            searchable: BTreeSet::new(),
-            inputs: BTreeMap::new(),
-            private: Vec::new(),
-            relationships: Relationships(BTreeMap::new()),
-            paths: Vec::new(),
-            cases: BTreeMap::new(),
-            aggregates: Vec::new(),
-        };
+        let mut plan = Self::empty(context);
         let mut requested = BTreeMap::new();
+        let mut aggregates = BTreeMap::new();
         for column in &table.columns {
             let cell = &column.cell;
             cell.name.resolve::<M>()?;
@@ -525,31 +901,188 @@ impl<'a, M: Model + Serialize> DisplayPlan<'a, M> {
                 requested.insert(cell.name.name, cell.name);
                 plan.visible.insert(cell.name.name);
             }
+            if cell.related() {
+                plan.related_columns.insert(cell.name.name);
+                if let Some(case) = column.attribute_case() {
+                    plan.column_cases.insert(cell.name.name, case);
+                }
+                if layers.allows(cell.name.name, true) {
+                    requested.insert(cell.name.name, cell.name);
+                }
+            }
+            if let Some(aggregate) = &cell.aggregate {
+                aggregates.insert(cell.name.name, aggregate);
+            }
         }
         for field in table.search_columns() {
             let name = field.resolve::<M>()?;
-            if !name.contains('.') && !table.has_aggregate(name) && layers.allows(name, true) {
+            if layers.allows(name, true) {
                 requested.entry(field.name).or_insert(field);
-                plan.searchable.insert(field.name);
+                plan.searchable.insert(field.name.to_owned());
             }
         }
         let allowed: BTreeSet<_> = plan
-            .readable(registered, access, requested, &BTreeMap::new())?
+            .readable(registered, access, requested, &aggregates)?
             .into_iter()
             .map(|field| field.name)
             .collect();
         plan.visible.retain(|name| allowed.contains(name));
-        plan.searchable.retain(|name| allowed.contains(name));
-        for (name, case) in &plan.cases {
-            if !case
-                .view_authorization_response(None::<&M>)
-                .await?
-                .allowed()
+        plan.searchable
+            .retain(|name| allowed.contains(name.as_str()));
+        if let Some(source) = registered {
+            plan.relationships = source.resource.allowed_relationships(access);
+        }
+        for name in allowed {
+            let aggregate = aggregates.get(name).copied();
+            let (relationship, field) = if let Some(aggregate) = aggregate {
+                (aggregate.relationship, aggregate.column)
+            } else if let Some((relationship, field)) = name.split_once('.') {
+                (relationship, Some(field))
+            } else {
+                continue;
+            };
+            if !plan
+                .relationships
+                .0
+                .get(relationship)
+                .is_some_and(|relation| field.is_none_or(|field| (relation.has_field)(field)))
+                || plan
+                    .cases
+                    .get(name)
+                    .is_some_and(|case| case.restricts_view())
+                || plan
+                    .column_cases
+                    .get(name)
+                    .is_some_and(|case| case.restricts_view())
+            {
+                plan.searchable.remove(name);
+                continue;
+            }
+            plan.targets.insert(
+                name.to_owned(),
+                RelatedTarget {
+                    relationship,
+                    column: field,
+                    aggregate,
+                    query: OnceLock::new(),
+                },
+            );
+        }
+        for (&name, case) in &plan.cases {
+            if plan.searchable.contains(name)
+                && !case
+                    .view_authorization_response(None::<&M>)
+                    .await?
+                    .allowed()
             {
                 plan.searchable.remove(name);
             }
         }
+        plan.map_related_fields(registered, access, table, layers)?;
         Ok(plan)
+    }
+
+    fn map_related_fields<A>(
+        &mut self,
+        registered: Option<&DisplaySource<'_, M, A>>,
+        access: &A,
+        table: &Table<A>,
+        layers: &ListLayers<'_, A>,
+    ) -> laravel::Result<()> {
+        let mut readable = None;
+        for column in &table.columns {
+            let name = column.cell.name.name;
+            let Some((parent, _)) = name.split_once('.') else {
+                continue;
+            };
+            if !self.targets.contains_key(name) {
+                continue;
+            }
+            let sorts = match column.sort.as_deref() {
+                Some(Sort::Fields(fields)) => fields.as_slice(),
+                _ => &[],
+            };
+            for field in column.mapped_search_columns().chain(sorts.iter().copied()) {
+                let (relationship, target) =
+                    field.name.split_once('.').unwrap_or((parent, field.name));
+                let path = field.relative_to(name);
+                let Some(relation) = self.relationships.0.get(relationship) else {
+                    continue;
+                };
+                (relation.validate)(field)?;
+                if !(relation.has_field)(target)
+                    || !layers.allows(&path, true)
+                    || registered
+                        .and_then(|source| source.only)
+                        .is_some_and(|fields| !fields.iter().any(|field| field.name == path))
+                    || self
+                        .column_cases
+                        .get(path.as_str())
+                        .is_some_and(|case| case.restricts_view())
+                {
+                    continue;
+                }
+                if let Some(attributes) =
+                    registered.and_then(|source| source.resource.attributes.as_ref())
+                {
+                    if readable.is_none() {
+                        readable = Some(attributes.names::<M>(access, None)?);
+                    }
+                    if !readable.as_ref().unwrap().iter().any(|(field, case)| {
+                        field.name == path
+                            && case.as_ref().is_none_or(|case| !case.restricts_view())
+                    }) {
+                        continue;
+                    }
+                }
+                self.searchable.insert(path.clone());
+                self.targets.entry(path).or_insert(RelatedTarget {
+                    relationship,
+                    column: Some(target),
+                    aggregate: None,
+                    query: OnceLock::new(),
+                });
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn can_query(&self, name: &str) -> bool {
+        self.targets.contains_key(name)
+    }
+
+    pub(super) fn prepare_related(
+        &self,
+        scope: &Builder<M>,
+        names: BTreeSet<&str>,
+    ) -> laravel::Result<()> {
+        for name in names {
+            let Some(target) = self.targets.get(name) else {
+                continue;
+            };
+            if target.query.get().is_some() {
+                continue;
+            }
+            let relation = &self.relationships.0[target.relationship];
+            if !relation.queryable {
+                self.related_scope.get_or_init(|| scope.clone());
+            }
+            let query = if let Some(aggregate) = target.aggregate {
+                let value = aggregate.expression::<M>(self.context)?;
+                RelatedQuery {
+                    order: value.clone(),
+                    matches: Box::new(move |word| value.clone().contains(word)),
+                }
+            } else {
+                (relation.field_query)(self.context, target.column.expect("related field"))?
+            };
+            let _ = target.query.set(query);
+        }
+        Ok(())
+    }
+
+    pub(super) fn related_query(&self, name: &str) -> Option<&RelatedQuery> {
+        self.targets.get(name)?.query.get()
     }
 
     fn readable<A>(
@@ -567,6 +1100,25 @@ impl<'a, M: Model + Serialize> DisplayPlan<'a, M> {
         if let Some(table) = resource.and_then(|resource| resource.readable_attributes().1) {
             requested.retain(|name, _| aggregates.contains_key(name) || !table.has_aggregate(name));
         }
+        if let Some(resource) = resource
+            && aggregates
+                .values()
+                .any(|aggregate| aggregate.column.is_some())
+        {
+            let denied = Aggregate::denied_sources(resource, access)?;
+            requested.retain(|name, _| {
+                aggregates
+                    .get(name)
+                    .and_then(|aggregate| aggregate.source())
+                    .is_none_or(|source| {
+                        !denied.contains(source.as_str())
+                            && self
+                                .column_cases
+                                .get(source.as_str())
+                                .is_none_or(|case| !case.restricts_view())
+                    })
+            });
+        }
         let requested = requested.into_values().collect::<Vec<_>>();
         let Some(attributes) = resource.and_then(|resource| resource.attributes.as_ref()) else {
             return Ok(requested);
@@ -577,7 +1129,9 @@ impl<'a, M: Model + Serialize> DisplayPlan<'a, M> {
                 let field = attribute.field;
                 names.push(field);
                 if let Some(case) = &attribute.case
-                    && (field.name.contains('.') || self.searchable.contains(field.name))
+                    && (field.name.contains('.')
+                        || aggregates.contains_key(field.name)
+                        || self.searchable.contains(field.name))
                 {
                     self.cases.insert(field.name, Arc::clone(case));
                 }
@@ -629,13 +1183,6 @@ impl<'a, M: Model + Serialize> DisplayPlan<'a, M> {
             .filter_map(|cell| Some((cell.name.name, cell.aggregate.as_ref()?)))
             .collect();
         let names = self.readable(registered, access, requested, &aggregates)?;
-        if let Some(source) = registered
-            && names
-                .iter()
-                .any(|field| field.name.contains('.') || aggregates.contains_key(field.name))
-        {
-            self.relationships = source.resource.allowed_relationships(access);
-        }
         for field in names {
             if let Some(aggregate) = aggregates.get(field.name) {
                 if !self.relationships.0.contains_key(aggregate.relationship) {
@@ -676,17 +1223,10 @@ impl<'a, M: Model + Serialize> DisplayPlan<'a, M> {
             resource.allowed_relationships(access)
         };
         let mut plan = Self {
-            context,
-            declared: BTreeSet::new(),
             visible,
-            projected: None,
-            searchable: BTreeSet::new(),
-            inputs: BTreeMap::new(),
-            private: Vec::new(),
             relationships,
-            paths: Vec::new(),
             cases,
-            aggregates: Vec::new(),
+            ..Self::empty(context)
         };
         for &path in paths {
             let (relationship, column) = path
@@ -729,68 +1269,178 @@ impl<'a, M: Model + Serialize> DisplayPlan<'a, M> {
         Ok(search_only)
     }
 
-    pub(crate) fn apply_aggregates(&self, mut query: Builder<M>) -> laravel::Result<Builder<M>> {
-        let mut summaries = BTreeSet::new();
-        for (_, aggregate) in &self.aggregates {
-            let with = aggregate
-                .with
-                .downcast_ref::<Box<With<M>>>()
-                .ok_or_else(|| {
-                    laravel::Error::msg("aggregate must belong to the resource model")
-                })?;
-            if summaries.insert(&aggregate.key) {
-                query = with(self.context, query)?;
-            }
-        }
-        Ok(query)
-    }
-
     pub(super) async fn project_related(
         &self,
         models: &[M],
         records: &mut [Record<M::Key>],
         null_if_missing: bool,
-    ) -> laravel::Result<()> {
-        let mut loaded = BTreeMap::new();
-        for &(path, relationship, column) in &self.paths {
-            let related = match loaded.entry(relationship) {
-                Entry::Occupied(entry) => entry.into_mut(),
-                Entry::Vacant(entry) => entry
-                    .insert((self.relationships.0[relationship].load)(self.context, models).await?),
-            };
-            for ((record, model), root) in records.iter_mut().zip(related).zip(models) {
-                if let Some(case) = self.cases.get(path)
-                    && !case
-                        .view_authorization_response(Some(root))
-                        .await?
-                        .allowed()
-                {
-                    continue;
-                }
-                if let Some(value) = model.get(column) {
-                    record.attributes.insert(path.to_owned(), value.clone());
-                } else if null_if_missing {
-                    record.attributes.insert(path.to_owned(), Value::Null);
-                }
-            }
+        group: Option<&str>,
+    ) -> laravel::Result<Option<Vec<Value>>> {
+        let mut checks = BTreeMap::<_, BTreeSet<_>>::new();
+        let Some(scope) = self.related_scope.get() else {
+            return self
+                .project_batch(models, records, null_if_missing, &checks, group)
+                .await;
+        };
+        for target in self.targets.values().filter(|target| {
+            target.query.get().is_some() && !self.relationships.0[target.relationship].queryable
+        }) {
+            checks
+                .entry(target.relationship)
+                .or_default()
+                .insert(target.column);
         }
-        Ok(())
+        // Serde may hide a field on any row, even one excluded by the search.
+        // Verify the whole scope, loading page values in the same first batch.
+        let key = M::META.key;
+        let mut batches = scope
+            .clone()
+            .filter(
+                key.expr()
+                    .is_not_in(models.iter().map(|model| key.get(model).clone())),
+            )
+            .order_by(key.expr().asc())
+            .chunk(400);
+        let mut first = models.to_vec();
+        if let Some(others) = batches.try_next().await? {
+            first.extend(others);
+        }
+        let grouped = self
+            .project_batch(&first, records, null_if_missing, &checks, group)
+            .await?;
+        while let Some(others) = batches.try_next().await? {
+            self.project_batch(&others, &mut [], false, &checks, None)
+                .await?;
+        }
+        Ok(grouped)
     }
 
-    pub(super) fn project(
+    async fn project_batch(
         &self,
-        model: &M,
-        values: &mut Map<String, Value>,
-    ) -> laravel::Result<()> {
-        if !self.aggregates.is_empty() {
-            let published = serde_json::to_value(model)?;
-            for &(name, aggregate) in &self.aggregates {
-                if let Some(value) = published.get(&aggregate.key) {
-                    values.insert(name.to_owned(), value.clone());
+        parents: &[M],
+        records: &mut [Record<M::Key>],
+        null_if_missing: bool,
+        checks: &BTreeMap<&str, BTreeSet<Option<&str>>>,
+        group: Option<&str>,
+    ) -> laravel::Result<Option<Vec<Value>>> {
+        let mut grouped = None;
+        let mut names: BTreeSet<_> = checks.keys().copied().collect();
+        if !records.is_empty() {
+            names.extend(self.paths.iter().map(|path| path.1));
+            names.extend(
+                self.aggregates
+                    .iter()
+                    .map(|(_, aggregate)| aggregate.relationship),
+            );
+        }
+        for relationship in names {
+            let relation = self.relationships.0.get(relationship).or_abort(404)?;
+            let fields = checks.get(relationship);
+            let models = if fields.is_some() {
+                parents
+            } else {
+                &parents[..records.len()]
+            };
+            let paths: Vec<_> = self
+                .paths
+                .iter()
+                .copied()
+                .filter(|path| path.1 == relationship)
+                .collect();
+            let pending: Vec<_> = self
+                .aggregates
+                .iter()
+                .copied()
+                .filter(|(_, aggregate)| aggregate.relationship == relationship)
+                .collect();
+            let calculations = if pending.is_empty() || records.is_empty() {
+                None
+            } else {
+                let mut query = parent_query(self.context, models)?;
+                for (index, (name, aggregate)) in pending.iter().enumerate() {
+                    let expression = match self.related_query(name) {
+                        Some(query) => query.order.clone(),
+                        None => aggregate.expression::<M>(self.context)?,
+                    };
+                    query =
+                        query.add_select([expression.alias(format!("filament_aggregate_{index}"))]);
+                }
+                Some(query)
+            };
+            let rows = if !relation.queryable || !paths.is_empty() || group == Some(relationship) {
+                RelatedRows::All
+            } else if pending
+                .iter()
+                .any(|(_, aggregate)| aggregate.needs_field_type)
+            {
+                RelatedRows::ForFieldType
+            } else {
+                RelatedRows::None
+            };
+            let mut loaded = (relation.load)(self.context, models, calculations, rows).await?;
+            if let Some(fields) = fields {
+                for value in &loaded.values {
+                    if !value.is_null() && fields.iter().any(|field| !publishes(value, *field)) {
+                        return Err(invalid_selection("columns"));
+                    }
                 }
             }
+            for (index, row) in loaded.calculations {
+                if index >= records.len() {
+                    continue;
+                }
+                for (position, (name, aggregate)) in pending.iter().enumerate() {
+                    if !relation.queryable
+                        && !loaded.values[index].is_null()
+                        && !publishes(&loaded.values[index], aggregate.column)
+                        || !self.allows_value(name, &models[index]).await?
+                    {
+                        continue;
+                    }
+                    records[index].attributes.insert(
+                        (*name).to_owned(),
+                        (aggregate.decode)(&row, position + 1, aggregate.column)?,
+                    );
+                }
+            }
+            for (path, _, column) in paths {
+                for ((record, model), root) in records.iter_mut().zip(&loaded.values).zip(models) {
+                    if !self.allows_value(path, root).await? {
+                        continue;
+                    }
+                    if let Some(value) = related_value(model, column) {
+                        record.attributes.insert(path.to_owned(), value);
+                    } else if null_if_missing {
+                        record.attributes.insert(path.to_owned(), Value::Null);
+                    }
+                }
+            }
+            if group == Some(relationship) {
+                // Reuse the page's related models without publishing the group field to cells.
+                loaded.values.truncate(records.len());
+                grouped = Some(loaded.values);
+            }
         }
-        Ok(())
+        Ok(grouped)
+    }
+
+    async fn allows_value(&self, name: &str, model: &M) -> laravel::Result<bool> {
+        for case in [
+            self.cases.get(name).map(Arc::as_ref),
+            self.column_cases.get(name).copied(),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            if !case
+                .view_authorization_response(Some(model))
+                .await?
+                .allowed()
+            {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 }
 
@@ -812,10 +1462,37 @@ impl<M: Model, A> Resource<M, A> {
         self
     }
 
+    /// Confirms that SQL may search, sort and aggregate these allowed relationships
+    /// without checking per-record Serde visibility. Does not grant display access.
+    #[must_use]
+    pub fn queryable_relationships<Kind>(
+        mut self,
+        relationships: impl IntoRelationships<M, A, Kind>,
+    ) -> Self {
+        self.queryable_relationships = Some(relationships.into_relationships());
+        self
+    }
+
+    /// Restores Serde checks for all relationship queries.
+    #[must_use]
+    pub fn without_queryable_relationships(mut self) -> Self {
+        self.queryable_relationships = None;
+        self
+    }
+
     pub(super) fn allowed_relationships(&self, access: &A) -> Relationships<M> {
-        self.relationships
+        let mut allowed = self
+            .relationships
             .as_ref()
-            .map_or_else(|| Relationships(BTreeMap::new()), |rule| (rule.0)(access))
+            .map_or_else(|| Relationships(BTreeMap::new()), |rule| (rule.0)(access));
+        if let Some(queryable) = &self.queryable_relationships {
+            for name in (queryable.0)(access).0.keys() {
+                if let Some(relation) = allowed.0.get_mut(name) {
+                    relation.queryable = true;
+                }
+            }
+        }
+        allowed
     }
 
     pub(crate) async fn find_viewable(
@@ -1287,15 +1964,21 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> ReadDisplay for RecordSubje
                         continue;
                     }
                     if !lock(&self.related).contains_key(name) {
-                        let mut related =
-                            (relation.load)(context, std::slice::from_ref(model)).await?;
+                        let mut related = (relation.load)(
+                            context,
+                            std::slice::from_ref(model),
+                            None,
+                            RelatedRows::All,
+                        )
+                        .await?
+                        .values;
                         lock(&self.related).insert(name, related.pop().unwrap_or_default());
                     }
-                    if let Some(value) = lock(&self.related)[name].get(column) {
+                    if let Some(value) = related_value(&lock(&self.related)[name], column) {
                         let branch = values
                             .entry(name)
                             .or_insert_with(|| Value::Object(Map::new()));
-                        branch[column] = value.clone();
+                        branch[column] = value;
                     }
                 } else if !table.is_some_and(|table| table.has_aggregate(field.name)) {
                     fields.push(SelectedField::new(field)?.with_case(case));

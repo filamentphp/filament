@@ -239,11 +239,46 @@ func (c *ExportColumn) Max[R, C aggregateName](relationship R, column C) *Export
 	return c.summary("max", relationship, column)
 }
 
+// CountsWhere counts the related records matching the condition.
+func (c *ExportColumn) CountsWhere[R aggregateName, T any](relationship R, condition aggregateCondition[T]) *ExportColumn {
+	return c.Counts(relationship).where(condition)
+}
+
+// ExistsWhere checks whether a related record matches the condition.
+func (c *ExportColumn) ExistsWhere[R aggregateName, T any](relationship R, condition aggregateCondition[T]) *ExportColumn {
+	return c.Exists(relationship).where(condition)
+}
+
+// SumWhere totals a column of the matching related records.
+func (c *ExportColumn) SumWhere[R, C aggregateName, T any](relationship R, column C, condition aggregateCondition[T]) *ExportColumn {
+	return c.Sum(relationship, column).where(condition)
+}
+
+// AvgWhere averages a column of the matching related records.
+func (c *ExportColumn) AvgWhere[R, C aggregateName, T any](relationship R, column C, condition aggregateCondition[T]) *ExportColumn {
+	return c.Avg(relationship, column).where(condition)
+}
+
+// MinWhere exports the lowest value among the matching related records.
+func (c *ExportColumn) MinWhere[R, C aggregateName, T any](relationship R, column C, condition aggregateCondition[T]) *ExportColumn {
+	return c.Min(relationship, column).where(condition)
+}
+
+// MaxWhere exports the highest value among the matching related records.
+func (c *ExportColumn) MaxWhere[R, C aggregateName, T any](relationship R, column C, condition aggregateCondition[T]) *ExportColumn {
+	return c.Max(relationship, column).where(condition)
+}
+
 // WithoutAggregate removes the relationship summary.
 func (c *ExportColumn) WithoutAggregate() *ExportColumn { c.aggregate = nil; return c }
 
+func (c *ExportColumn) where[T any](condition aggregateCondition[T]) *ExportColumn {
+	c.aggregate.constrain(condition)
+	return c
+}
+
 func (c *ExportColumn) summary[R, C aggregateName](operation string, relationship R, column C) *ExportColumn {
-	c.aggregate = &columnAggregate{operation, NewProp[string](relationship), NewProp[string](column)}
+	c.aggregate = &columnAggregate{operation: operation, relationship: NewProp[string](relationship), column: NewProp[string](column)}
 	return c.WithoutState()
 }
 

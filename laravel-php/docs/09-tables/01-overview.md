@@ -82,7 +82,7 @@ On a resource instance, `table()` supplies the table that `configureTable()` rec
 
 ### Displaying data from relationships
 
-Use dot notation for an attribute on a direct `BelongsTo` or `HasOne` relationship. On the registered resource, list the relationships the caller may read using `relationships()`:
+Use dot notation to display a single value from a `BelongsTo` or `HasOne` relationship, or a list of values from a `HasMany` or `BelongsToMany` relationship. On the registered resource, list the direct relationships the caller may read using `relationships()`:
 
 ```php
 use App\Models\Project;
@@ -96,14 +96,17 @@ Resource::make(Project::class)
         ->columns([
             TextColumn::make('name'),
             TextColumn::make('owner.name'),
+            TextColumn::make('tasks.title'),
             TextColumn::make('tasks_count')
                 ->counts('tasks'),
         ]));
 ```
 
-Declare each relationship's return type (`BelongsTo`, `HasOne` or `HasMany`) and scope it to the records the caller may see. Standalone queries and relationships the resource doesn't allow leave related columns blank.
+Declare each relationship's return type and scope it to the records the caller may see. Standalone queries and relationships the resource doesn't allow leave related columns blank.
 
-If you set `attributes()` explicitly, include `owner.name` and `tasks_count` in the allowed attributes. These display values don't appear in `find()` or `paginate()`.
+For example, if `editors()` uses `wherePivot('role', 'editor')`, both `editors.name` and `counts('editors')` include only editors of the current project.
+
+If you set `attributes()` explicitly, include `owner.name`, `tasks.title` and `tasks_count` in the allowed attributes. These display values don't appear in `find()` or `paginate()`.
 
 The HTTP API reads `tasks_count` from the model independently of the table. If it's only a table aggregate, exclude it from lists and lookups with the [API's `only()`](../resources/api#choosing-attributes-and-lists).
 
@@ -111,7 +114,19 @@ The HTTP API reads `tasks_count` from the model independently of the table. If i
 
 #### Counting relationships
 
-`counts('tasks')` counts tasks without loading them. To count only open tasks, define and allow an `openTasks` relationship and call `counts('openTasks')`.
+`counts('tasks')` or `counts(['tasks'])` counts tasks without loading them. To count only open tasks, pass a query callback keyed by the relationship name:
+
+```php
+use Filament\Tables\Columns\TextColumn;
+use Illuminate\Database\Eloquent\Builder;
+
+TextColumn::make('open_tasks_count')
+    ->counts([
+        'tasks' => static fn (Builder $query) => $query->where('open', true),
+    ]);
+```
+
+You can use the same callback with `exists()`, `sum()`, `avg()`, `min()` and `max()`. Its conditions apply in addition to the relationship's own constraints and tenant scope.
 
 #### Determining relationship existence
 
@@ -128,6 +143,8 @@ TextColumn::make('tasks_sum_hours')
     ->sum('tasks', 'hours');
 ```
 
+You may allow `tasks_sum_hours` in `attributes()` without listing `tasks.hours`. If you declare `tasks.hours` too, Filament omits the summary when that attribute or its group is unreadable, or the attribute has an `authorizeView()` callback.
+
 <DynamicSetting language="php" methods="counts() exists() avg() max() min() sum()" expressions="none" />
 
 ### Filtering and sorting records
@@ -141,6 +158,25 @@ Users can open **Filters** and choose **Apply filters** to update the table. The
 When the table or its surrounding layout refreshes, Filament keeps the current page, page size, sort, applied filters and unfinished filter edits. If the current page disappears, Filament loads the last remaining page, or the first page when there's no total. If the server rejects the table settings, Filament restores the initial settings.
 
 `sortable()` makes the column sortable in the table. Use `sortable(false)` on the column to hide sorting in the table.
+
+### Sorting by related values
+
+Use `sortable()` to order records by a related value or an aggregate:
+
+```php
+use Filament\Tables\Columns\TextColumn;
+
+TextColumn::make('owner.name')
+    ->sortable();
+
+TextColumn::make('tasks_count')
+    ->counts('tasks')
+    ->sortable();
+```
+
+For a list such as `tasks.title`, Filament uses the lowest readable value in both directions. Related sorts apply to tables and their exports, not to `paginate()` or the HTTP API. Use counted or simple pagination.
+
+On `owner.name`, `sortable(['last_name', 'first_name'])` orders by the owner's last and first names. Allow both `owner.last_name` and `owner.first_name` if you declare resource attributes.
 
 ### Customizing how a column sorts
 
@@ -224,9 +260,26 @@ Each search must match, along with any filters. Changing a search returns to the
 
 Configure [API searches](../resources/api#searching-and-sorting-by-attribute) separately. To prevent searches from revealing a hidden value, [deny access to its attribute](../resources/attributes#restricting-access-to-an-attribute) without a record too.
 
-### Searching other database columns
+### Searching related values
 
-Built-in searches match readable columns on the model. They don't search relationships or aggregates.
+Use `searchable()` on a [related column](#displaying-data-from-relationships) to match any readable value in a list or the result of an aggregate:
+
+```php
+use Filament\Tables\Columns\TextColumn;
+
+TextColumn::make('tasks.title')
+    ->searchable();
+
+TextColumn::make('tasks_count')
+    ->counts('tasks')
+    ->searchable(isIndividual: true, isGlobal: false);
+```
+
+On `owner.name`, `searchable(['email'])` searches `owner.email`. Scope the relationship to records the caller may search.
+
+An `authorizeView()` callback on a related attribute disables built-in search and sorting for that value. For access that depends only on the caller, use `relationships()` or `readable()` instead.
+
+### Searching other database columns
 
 Pass a column name or an array to search different values from the one displayed. Use `searchable()` on the table to include additional columns without displaying them:
 

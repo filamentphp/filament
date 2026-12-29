@@ -198,11 +198,11 @@ ExportColumn::new("tags")
 
 For an `Order` model with `customer` and `order_products` [relationships](../tables/overview#displaying-data-from-relationships), allow them on the resource with `relationships((Order::customer, Order::order_products))`. Scope each relationship to records the user may read, since Filament doesn't apply another resource's view policy.
 
-Use dot notation for a field on a single related record, such as `ExportColumn::new("customer.name")`.
+Use dot notation for a single related value, such as `ExportColumn::new("customer.name")`, or a list of values, such as `ExportColumn::new("order_products.quantity")`.
 
 ### Aggregating relationships
 
-Use `counts()` to count order lines or `exists()` to check for any lines. To summarize their quantities, pass the relationship and typed column to `sum()`, `avg()`, `min()` or `max()`:
+Use `counts()` to count order lines or `exists()` to check for any lines. To summarize their quantities, pass the relationship and a field name or typed column to `sum()`, `avg()`, `min()` or `max()`:
 
 ```rust
 use filament::actions::exports::ExportColumn;
@@ -216,7 +216,7 @@ ExportColumn::new("has_lines")
     .exists(Order::order_products);
 
 ExportColumn::new("total_quantity")
-    .sum(Order::order_products, OrderProduct::quantity);
+    .sum(Order::order_products, "quantity");
 
 ExportColumn::new("average_quantity")
     .avg(Order::order_products, OrderProduct::quantity);
@@ -227,6 +227,10 @@ ExportColumn::new("smallest_quantity")
 ExportColumn::new("largest_quantity")
     .max(Order::order_products, OrderProduct::quantity);
 ```
+
+To [filter an aggregate](../tables/overview#counting-relationships), use `counts_where()`, `exists_where()`, `sum_where()`, `avg_where()`, `min_where()` or `max_where()` with the query callback last.
+
+Exports use the resource's [relationship query permissions](../tables/overview#querying-relationships-without-per-record-serde-checks), including any exceptions to Serde checks.
 
 If the resource declares readable attributes, include the related paths and aggregate names you want to export. If the table uses an aggregate, define it on the export column too, or Filament omits the column rather than reading a stored field with the same name.
 

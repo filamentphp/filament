@@ -1297,7 +1297,7 @@ impl<A> Table<A> {
         };
 
         let read = paginate(arguments.page, arguments.cursor.as_deref())?;
-        let prepared = read.prepare(Some(&plan)).await?;
+        let prepared = read.prepare_page(Some(&plan)).await?;
         let manager = ColumnManager::resolve(context, self, &prepared.list, arguments).await?;
         if arguments.rendering && !arguments.controls_only {
             plan.project_columns(

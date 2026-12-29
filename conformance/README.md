@@ -36,6 +36,10 @@ The database tests in all three packages share [resource read cases](reads.json)
 
 The [schema read cases](schema-reads.json) vary the organization name and task count on pages of 2 and 100 projects. Each host checks the first row, query count, records loaded and columns fetched with each combination.
 
+`related` searches task titles, then sorts matching projects one per page by organization name, lowest task title or open task count. The project with the lowest title also has the highest title, so reversing the sort must keep the same representative value.
+
+Displaying 50 projects with organization names, two task fields and a task count takes four queries on each host: the pagination count, the page of projects, the organizations and the tasks. Laravel Rust also checks this budget with related searches and sorts when both relationships are in `queryable_relationships()`.
+
 The [resource page cases](resource-pages.json) use the [tenancy fixtures](tenancy.json). On the staff panel, blocked callers can still see the catalogue but cannot open project pages or call their components. On the app panel, the same list page shows each tenant's own projects and a shared catalogue. Use the application test helpers to check the initial table's record count and order, then send `getRecords` to the methods URL returned by the page.
 
 The `tabs` cases use the `filtered` page. Its default `recent` tab selects the `latest` list (`id > 12`), `all` uses the default list and `first-two` adds `id = 11 OR id = 12`. Check `getTabBadges` separately from the records: `recent` can show zero, while `first-two` has no badge. Switch tabs with `getRecords` sorted by `sponsor_id`.

@@ -1093,13 +1093,13 @@ func (r *Resource[T]) hasTableAggregate(name string) bool {
 
 func (r *Resource[T]) modelFields(ctx context.Context, attributes []*Attribute) (map[string]resourceField, error) {
 	fields := map[string]resourceField{}
-	var reads map[string]*relatedRead
+	var reads relatedReads
 	for _, attribute := range attributes {
 		column := attribute.name
 		if r.hasTableAggregate(column) {
 			continue
 		}
-		if name, leaf, related := strings.Cut(column, "."); related {
+		if strings.Contains(column, ".") {
 			if reads == nil {
 				var err error
 				reads, err = r.relatedReads(ctx)
@@ -1107,10 +1107,9 @@ func (r *Resource[T]) modelFields(ctx context.Context, attributes []*Attribute) 
 					return nil, err
 				}
 			}
-			if read := reads[name]; read != nil && !read.many {
-				if field, visible := read.visible(leaf); visible {
-					fields[column] = resourceField{field, attribute, len(fields), visibleColumnType(read.model, field), read}
-				}
+			if field := reads.field(column, attribute); field.related != nil {
+				field.order = len(fields)
+				fields[column] = field
 			}
 
 			continue

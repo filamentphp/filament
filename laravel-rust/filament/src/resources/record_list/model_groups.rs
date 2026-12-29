@@ -13,7 +13,7 @@ use super::{
 };
 use crate::resources::Record;
 use crate::resources::attribute::Scalar;
-use crate::resources::display::Load;
+use crate::resources::display::{Load, RelatedRows};
 use crate::tables::{Column, Group, PaginationMode};
 use crate::{Attribute, Context};
 
@@ -87,23 +87,24 @@ impl<M: Model + Serialize> GroupInput<M> {
         grouping: &Grouping<A>,
         models: &[M],
         records: &[Record<M::Key>],
+        grouped: Option<Vec<Value>>,
     ) -> laravel::Result<Vec<Value>> {
         let name = grouping.active().expect("selected grouping").field().name;
-        if let Self::Related(_, load) = self
-            && records
-                .iter()
-                .any(|record| record.attributes.get(name).is_none_or(Value::is_null))
-        {
-            let current;
-            let context = if let Some(context) = read.context {
-                context
+        if let Self::Related(_, load) = self {
+            let values = if let Some(values) = grouped {
+                values
             } else {
-                current = Context::current();
-                &current
+                let current;
+                let context = if let Some(context) = read.context {
+                    context
+                } else {
+                    current = Context::current();
+                    &current
+                };
+                load(context, models, None, RelatedRows::All).await?.values
             };
             let (_, field) = name.split_once('.').expect("related grouping");
-            return load(context, models)
-                .await?
+            return values
                 .into_iter()
                 .map(|row| match row {
                     Value::Null => Ok(Value::Null),
@@ -138,6 +139,7 @@ impl<M: Model + Serialize> GroupInput<M> {
         list: &ResolvedList<A>,
         models: &[M],
         records: &mut [Record<M::Key>],
+        grouped: Option<Vec<Value>>,
     ) -> laravel::Result<()> {
         let grouping = &list.grouping;
         let name = grouping.active().expect("selected grouping").field().name;
@@ -152,7 +154,9 @@ impl<M: Model + Serialize> GroupInput<M> {
                     .as_ref()
                     .is_none_or(|case| !Arc::ptr_eq(case, column))
             });
-        let values = self.values(read, grouping, models, records).await?;
+        let values = self
+            .values(read, grouping, models, records, grouped)
+            .await?;
         for ((model, record), value) in models.iter().zip(records).zip(values) {
             // Never pass a column's private requirements to a group callback, or expose an
             // undisplayed group value to record URLs, cells or sparse fieldsets.
@@ -251,7 +255,7 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
                 let Some(resource) = resource else { continue };
                 if !relationships
                     .get_or_insert_with(|| resource.allowed_relationships(self.access))
-                    .allows_path(name)
+                    .allows_group(name)
                     || self.data.is_some() && only.is_none()
                 {
                     continue;

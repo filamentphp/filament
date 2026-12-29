@@ -202,7 +202,7 @@ func (r *RecordList) resolveGrouping(ctx context.Context, selection *resolvedLis
 	}
 	for _, group := range groups {
 		field, allowed := fields[group.GetColumn()]
-		if !allowed {
+		if !allowed || (field.related != nil && field.related.many) {
 			continue
 		}
 		if group == fixed {
@@ -230,8 +230,23 @@ func (r *Resource[T]) groupingFields(ctx context.Context, names, only []string, 
 	names = intersectAllowed(names, only)
 	bindings := map[string]*Attribute{}
 	if table != nil {
-		for binding := range table.bindings {
-			bindings[binding.name] = binding
+		for _, column := range table.columns {
+			settings := column.columnBase()
+			if settings.state != nil || settings.aggregate != nil || !slices.Contains(names, settings.name) {
+				continue
+			}
+			if settings.attributeCase != nil && !settings.bound() {
+				attribute := settings.attributeCase.Attribute()
+				readable, err := isReadable(ctx, attribute.readable, attribute.readableUsing)
+				if err != nil {
+					return nil, err
+				}
+				if !readable {
+					names = slices.DeleteFunc(names, func(name string) bool { return name == settings.name })
+					continue
+				}
+			}
+			bindings[settings.name] = settings.Attribute
 		}
 	}
 	var attributes []*Attribute

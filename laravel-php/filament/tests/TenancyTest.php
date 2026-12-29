@@ -1207,6 +1207,15 @@ it('rejects dissociating a project from its current tenant', function (): void {
 it('scopes eager-loaded projects to the current sponsor without restricting shared models', function (): void {
     DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer)');
     DB::table('projects')->insert($this->tenancy['projects']);
+    $scoped = [];
+    $organizations = Resource::make(Organization::class)->scopeToTenant(false)->relationships(['projects'])
+        ->table(Table::make()->columns([
+            TextColumn::make('projects.id')->searchable(),
+            TextColumn::make('projects_count')->counts(['projects' => static function (Builder $query) use (&$scoped): void {
+                $scoped[] = (clone $query)->orderBy('id')->pluck('id')->all();
+                $query->whereRaw('id = ? or id > ?', [11, 11]);
+            }])->sortable()->searchable(isIndividual: true, isGlobal: false),
+        ]));
     $page = Page::make('projects')->content([
         Text::make(static fn (Context $context): string => $context->newQuery(Organization::class)
             ->with('projects')
@@ -1214,14 +1223,23 @@ it('scopes eager-loaded projects to the current sponsor without restricting shar
             ->get()
             ->map(static fn (Organization $organization): array => $organization->getRelation('projects')->sortBy('id')->values()->modelKeys())
             ->toJson()),
+        $organizations->getTable(),
     ]);
-    Panel::make('app')->tenant(Organization::class, 'slug')->scopeModelToTenant(Project::class, 'sponsor')->pages([$page])->register();
-    Panel::make('shared')->tenant(Organization::class)->pages([$page])->register();
+    Panel::make('app')->tenant(Organization::class, 'slug')->scopeModelToTenant(Project::class, 'sponsor')->resources([$organizations])->pages([$page])->register();
+    Panel::make('shared')->tenant(Organization::class)->resources([$organizations])->pages([$page])->register();
 
     foreach ($this->tenancy['eagerLoads'] as $visit) {
+        $scoped = [];
         $this->get($visit['path'], ['X-Inertia' => 'true'])->assertOk()
-            ->assertJsonPath('props.page.schema.0.props.content', json_encode($visit['projectsByOrganization'], JSON_THROW_ON_ERROR));
+            ->assertJsonPath('props.page.schema.0.props.content', json_encode($visit['projectsByOrganization'], JSON_THROW_ON_ERROR))
+            ->assertJsonPath('props.page.schema.1.props.records.*.cells.1.props.state', array_map(count(...), $visit['projectsByOrganization']));
+        expect($scoped)->toBe([collect($visit['projectsByOrganization'])->flatten()->sort()->values()->all()]);
     }
+
+    page($this, '/app/north/projects')->sortTable('projects_count', 'desc')->assertCanSeeTableRecords([2, 3, 1], inOrder: true)
+        ->searchTable('11')->assertCountTableRecords(0)->searchTable('12')->assertCanSeeTableRecords([2]);
+    page($this, '/app/south/projects')->searchTableColumns(['projects_count' => '1'])->assertCountTableRecords(1)->assertCanSeeTableRecords([1]);
+    page($this, '/shared/1/projects')->searchTableColumns(['projects_count' => '2'])->assertCountTableRecords(1)->assertCanSeeTableRecords([1]);
 });
 
 it('binds model queries to the requested tenant without changing subsequent queries', function (): void {

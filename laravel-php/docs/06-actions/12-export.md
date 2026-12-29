@@ -186,7 +186,7 @@ ExportColumn::make('tags')
 
 Allow the [relationships](../tables/overview#displaying-data-from-relationships) on the resource with `relationships(['customer', 'orderProducts'])`. Scope each relationship to records the user may read, since Filament doesn't apply another resource's view policy.
 
-Use dot notation for a field on a single related record, such as `ExportColumn::make('customer.name')`.
+Use dot notation for a field on a single related record, such as `ExportColumn::make('customer.name')`, or a list of values, such as `ExportColumn::make('orderProducts.quantity')`.
 
 ### Aggregating relationships
 
@@ -214,7 +214,11 @@ ExportColumn::make('largest_quantity')
     ->max('orderProducts', 'quantity');
 ```
 
+You can [narrow any aggregate with a query callback](../tables/overview#counting-relationships).
+
 If the resource declares readable attributes, include the related paths and aggregate names you want to export. If the table uses an aggregate, define it on the export column too, or Filament omits the column rather than reading a stored field with the same name.
+
+If you also declare the source path, such as `orderProducts.quantity`, the same [access restrictions](../tables/overview#aggregating-relationships) apply as in the table.
 
 <DynamicSetting language="php" methods="counts() exists() sum() avg() min() max()" expressions="none" />
 

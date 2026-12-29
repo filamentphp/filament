@@ -56,6 +56,8 @@ struct Organization {
     projects: HasMany<Project>,
     #[has_one]
     featured_project: HasOne<Option<Project>>,
+    #[has_one(latest_of_many)]
+    latest_project: HasOne<Option<Project>>,
 }
 
 #[model]
@@ -3026,6 +3028,103 @@ async fn eager_loading_keeps_each_parents_projects_scoped_to_the_current_sponsor
                 visit["projectsByOrganization"].to_string(),
             );
     }
+}
+
+#[laravel::test]
+async fn latest_of_many_cannot_pick_a_project_outside_the_sponsor_scope() -> laravel::Result<()> {
+    let register = |panel: Panel<User, Organization>| {
+        let organizations = Resource::<_, User>::new(Organization::query)
+            .scope_to_tenant(false)
+            .relationships([Organization::latest_project])
+            .queryable_relationships([Organization::latest_project])
+            .table(|table| table.columns([TextColumn::new("latest_project.id")]));
+        let projects = Page::new("projects").content([organizations.get_table()]);
+        panel.resources([organizations]).pages([projects])
+    };
+    let app = app([
+        register(panel().scope_model_to_tenant_ownership_relationship::<Project>("sponsor")),
+        register(
+            Panel::new("shared")
+                .can_access_panel::<User>(true)
+                .tenant::<Organization>(),
+        ),
+    ]);
+    app.scope(seed_projects).await?;
+    let user = member();
+    let client = acting_as(&app, &user);
+    page(&client, "/shared/1/projects")
+        .await
+        .assert_table_column_state_set("latest_project.id", 13, 1);
+    // South can see project 11, but Laravel picks 13 before applying the sponsor condition.
+    app.get("/app/south/projects")
+        .acting_as(&user)
+        .header("X-Inertia", "true")
+        .await
+        .assert_status(500);
+    Ok(())
+}
+
+#[laravel::test]
+async fn related_lists_counts_and_searches_use_the_verified_sponsor() -> laravel::Result<()> {
+    let register = |panel: Panel<User, Organization>| {
+        let organizations = Resource::<_, User>::new(Organization::query)
+            .scope_to_tenant(false)
+            .relationships([Organization::projects])
+            .queryable_relationships([Organization::projects])
+            .table(|table| {
+                table.columns([
+                    TextColumn::new("projects.id").searchable(true),
+                    TextColumn::new("total")
+                        .counts_where(Organization::projects, |_, _| {
+                            Project::query().filter(Project::id.gt(0))
+                        })
+                        .sortable(true),
+                ])
+            });
+        let projects = Page::new("projects").content([organizations.get_table()]);
+        panel.resources([organizations]).pages([projects])
+    };
+    let app = app([
+        register(panel().scope_model_to_tenant_ownership_relationship::<Project>("sponsor")),
+        register(
+            Panel::new("shared")
+                .can_access_panel::<User>(true)
+                .tenant::<Organization>(),
+        ),
+    ]);
+    let cases = app.scope(seed_projects).await?;
+    let user = member();
+    let client = acting_as(&app, &user);
+    for visit in cases["eagerLoads"].as_array().unwrap() {
+        let mut table = page(&client, visit["path"].as_str().unwrap()).await;
+        for (index, projects) in visit["projectsByOrganization"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .enumerate()
+        {
+            let count = projects.as_array().unwrap().len();
+            let ids = if count == 0 {
+                Value::Null
+            } else {
+                projects.clone()
+            };
+            table = table
+                .assert_table_column_state_set("projects.id", ids, index + 1)
+                .assert_table_column_state_set("total", count, index + 1);
+        }
+        let visible = !visit["projectsByOrganization"][0]
+            .as_array()
+            .unwrap()
+            .is_empty();
+        table
+            .sort_table_by_direction("total", Direction::Desc)
+            .await
+            .search_table("11")
+            .await
+            .assert_count_table_records(u64::from(visible));
+    }
+    Ok(())
 }
 
 #[laravel::test]

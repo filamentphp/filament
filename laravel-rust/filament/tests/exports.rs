@@ -540,6 +540,81 @@ async fn an_export_keeps_explicit_aggregates_but_never_reads_stored_values_under
     .await
 }
 
+struct RelatedExporter;
+
+impl Exporter<Order> for RelatedExporter {
+    fn columns(&self) -> Vec<ExportColumn> {
+        vec![
+            ExportColumn::new(Order::number),
+            ExportColumn::new("items.id"),
+            ExportColumn::new("items_count").counts(Order::items),
+            ExportColumn::new("recent")
+                .counts_where(Order::items, |_, query| query.filter(Item::id.gt(1))),
+            ExportColumn::new("items.recent_total")
+                .sum_where(Order::items, "id", |_, query| query.filter(Item::id.gt(1))),
+            ExportColumn::new("denied").max(Order::items, Item::order_id),
+        ]
+    }
+}
+
+#[laravel::test]
+async fn related_exports_keep_filtered_aggregates_lists_and_table_order() -> laravel::Result<()> {
+    let export = ExportAction::new()
+        .exporter(RelatedExporter)
+        .chunk_size(1)
+        .column_mapping(false);
+    let orders = Resource::<_, User>::new(Order::query)
+        .relationships([Order::items])
+        .queryable_relationships([Order::items])
+        .attributes([
+            ResourceAttribute::new(Order::number),
+            ResourceAttribute::new("items.id"),
+            ResourceAttribute::new("items_count"),
+            ResourceAttribute::new("recent"),
+            ResourceAttribute::new("items.recent_total"),
+            ResourceAttribute::new("denied"),
+            ResourceAttribute::new("items.order_id").readable(false),
+        ])
+        .actions([&export])
+        .table(|table| {
+            table.columns([
+                TextColumn::new("items.id").sortable(true),
+                TextColumn::new("recent")
+                    .counts_where(Order::items, |_, query| query.filter(Item::id.gt(1)))
+                    .searchable(true),
+            ])
+        });
+    let table = orders
+        .get_table()
+        .toolbar_actions([orders.action("export")?]);
+    let app = panel_app(orders, Page::new("reports").content([table]));
+    app.scope(async || {
+        let (mut fixture, user) = seed().await?;
+        fixture["state"] = json!({"format":"csv"});
+        fixture["table"] =
+            json!({"component":"orders", "search":"1", "sort":"items.id", "direction":"desc"});
+        app.post(PAGE)
+            .acting_as(&user)
+            .json(submit(&fixture, "export"))
+            .await
+            .assert_ok()
+            .assert_json_path("result.outcome", "accepted");
+        work(&app).await?;
+        let csv = app
+            .get(link().await?)
+            .acting_as(&user)
+            .await
+            .assert_ok()
+            .text();
+        assert_eq!(
+            csv.lines().skip(1).collect::<Vec<_>>(),
+            ["D-04,3,1,1,3", "A-01,\"1, 2\",2,1,2"]
+        );
+        Ok(())
+    })
+    .await
+}
+
 #[laravel::test]
 async fn the_worker_and_download_authorize_the_original_query_and_keep_its_scope()
 -> laravel::Result<()> {

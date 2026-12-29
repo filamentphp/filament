@@ -2,6 +2,7 @@
 
 namespace Filament\Actions\Exports;
 
+use Closure;
 use Filament\Actions\Exports\Enums\ExportFormat;
 use Filament\Context;
 use Filament\Localization;
@@ -23,7 +24,7 @@ abstract class Exporter
     /** @var array<string, Attribute> */
     private array $attributes = [];
 
-    /** @var array<string, array{string, string, string}> */
+    /** @var array<string, array{string, string, string, ?Closure}> */
     private array $aggregates = [];
 
     /** @var array<string, ExportColumn> */
@@ -140,17 +141,21 @@ abstract class Exporter
 
             $aggregate = $column->getAggregate($context);
 
-            if ($aggregate === null && ! $column->hasState() && isset($registered[$name]) && $registered[$name]->hasAggregate()) {
+            if ($aggregate === null && ! $column->hasState() && ($column->hasAggregate() || ($registered[$name] ?? null)?->hasAggregate())) {
                 continue;
             }
 
             $relationship = $aggregate[1] ?? (str_contains($name, '.') ? Str::beforeLast($name, '.') : null);
 
-            if ($relationship !== null && ! in_array($relationship, $resource->getRelationships(), true)) {
+            if ($relationship !== null && (! in_array($relationship, $resource->getRelationships(), true) || ! $attribute->canViewAttribute())) {
                 continue;
             }
 
             if ($aggregate !== null) {
+                if (! $this->canReadRelatedValue($source->query, $aggregate, $resource)) {
+                    continue;
+                }
+
                 $this->aggregates[$name] = $aggregate;
             }
 
@@ -204,7 +209,10 @@ abstract class Exporter
             $row = [];
 
             foreach ($columns as $name => $column) {
-                if (! $this->visibleAttributes($record, [$name => $attributes[$name]]) || ! $column->canViewAttribute($record)) {
+                $related = isset($aliases[$name]) || str_contains($name, '.');
+
+                if (! $this->visibleAttributes($record, [$name => $attributes[$name]]) || ! $column->canViewAttribute($record)
+                    || ($related && ! $attributes[$name]->canViewAttribute($record))) {
                     $row[] = null;
 
                     continue;

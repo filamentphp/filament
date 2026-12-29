@@ -3,6 +3,8 @@
 namespace App\Models;
 
 use Filament\Actions\Action;
+use Filament\Attribute as AttributeDefinition;
+use Filament\Contracts\HasAttribute;
 use Filament\Contracts\HasLabel;
 use Filament\Forms\Components\TextInput;
 use Filament\Infolists\Components\IconEntry;
@@ -42,6 +44,7 @@ use Illuminate\Container\Attributes\CurrentUser;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Database\Query\Grammars\SqlServerGrammar;
@@ -54,6 +57,8 @@ use Illuminate\Support\Facades\Gate;
 use InvalidArgumentException;
 use LogicException;
 use PDO;
+
+use function Filament\Testing\page;
 
 class Project extends Model
 {
@@ -76,6 +81,14 @@ class Project extends Model
         return $this->hasMany(Task::class);
     }
 
+    public function editors(): BelongsToMany
+    {
+        return $this->belongsToMany(ProjectMember::class, 'memberships', 'project_id', 'member_id')
+            ->whereDate('projects.joined_at', '>', '2025-01-01')
+            ->wherePivot('role', 'editor')
+            ->whereLike('projects.name', 'A%');
+    }
+
     public function getOrganizationNameAttribute(): string
     {
         return $this->organization->name;
@@ -95,6 +108,18 @@ class Organization extends Model
 }
 
 class Task extends Model {}
+
+enum ProjectSummary: string implements HasAttribute
+{
+    case Titles = 'tasks.title';
+    case Count = 'tasks_count';
+    case Organization = 'organization.name';
+
+    public function getAttribute(): AttributeDefinition
+    {
+        return AttributeDefinition::make($this)->authorizeView(static fn (?Project $record): Response => $record?->budget === 60 ? Response::deny() : Response::allow());
+    }
+}
 
 enum ProjectStatus: string implements HasLabel
 {
@@ -2027,6 +2052,281 @@ it('loads only requested relationships and aggregates for the whole page', funct
         ->and($loaded['organizations'] ?? [])->toBe($owners ? array_fill(0, 2, ['id', 'name']) : [])
         ->and($loaded['tasks'] ?? [])->toBeEmpty();
 })->with(array_map(array_values(...), json_decode(file_get_contents(__DIR__ . '/../../../conformance/schema-reads.json'), true, flags: JSON_THROW_ON_ERROR)['pages']))->with([false, true]);
+
+it('shares related lists between columns and entries and batches each relationship for 50 rows', function (): void {
+    DB::statement('create table organizations (id integer primary key, name text)');
+    DB::statement("insert into organizations values (7, 'North'), (9, 'South')");
+    DB::statement('create table tasks (id integer primary key, project_id integer, title text, hours integer)');
+    DB::statement("insert into tasks values (1, 1, 'Design', 0), (2, 1, 'Build', 5), (3, 2, 'Test', 3)");
+    DB::statement("with recursive numbers(n) as (values(10) union all select n + 1 from numbers where n < 60)
+        insert into projects select n, 7, 1, 'Same', 'open', 123 from numbers");
+
+    $projects = Resource::make(Project::class)
+        ->relationships(['organization', 'tasks'])
+        ->list(RecordList::make()->groups(['organization.id', 'tasks.title']))
+        ->attributes([Attribute::make('organization.id'), Attribute::make('organization.name'), Attribute::make('tasks.title'), Attribute::make('tasks.hours'), Attribute::make('tasks_count')])
+        ->table(Table::make()->columns([
+            TextColumn::make('organization.name'),
+            TextColumn::make('tasks.title'),
+            TextColumn::make('tasks.hours'),
+            TextColumn::make('tasks_count')->counts('tasks')->sortable(),
+        ])->paginated([50]));
+    Panel::make('admin')->resources([$projects])->pages([
+        Page::make('overview')->content([$projects->getTable()]),
+        Page::make('detail')->content([TextEntry::make('tasks.title')->subject($projects->getRecordSubject(1))]),
+    ])->register();
+
+    DB::enableQueryLog();
+    $response = $this->get('/admin/overview', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonCount(50, 'props.page.schema.0.props.records')
+        ->assertJsonPath('props.page.schema.0.props.records.0.cells.0.props.state', 'North')
+        ->assertJsonPath('props.page.schema.0.props.records.0.cells.3.props.state', 2)
+        ->assertJsonPath('props.page.schema.0.props.records.1.cells.1.props.items', [['state' => 'Test']])
+        ->assertJsonPath('props.page.schema.0.props.records.2.cells.1.props.state', null);
+    expect($response->json('props.page.schema.0.props.records.0.cells.1.props.items.*.state'))->toBe(['Design', 'Build'])
+        ->and($response->json('props.page.schema.0.props.records.0.cells.2.props.items.*.state'))->toBe([0, 5])
+        ->and(DB::getQueryLog())->toHaveCount(4);
+
+    DB::flushQueryLog();
+    $this->postJson('/admin/overview', ['component' => 'projects', 'method' => 'getRecords', 'arguments' => ['grouping' => 'organization.id', 'sort' => 'tasks_count']])
+        ->assertOk()->assertJsonPath('result.records.0.group.key', '7');
+    expect(DB::getQueryLog())->toHaveCount(4);
+    $this->postJson('/admin/overview', ['component' => 'projects', 'method' => 'getRecords', 'arguments' => ['grouping' => 'tasks.title']])
+        ->assertJsonValidationErrors('arguments.grouping');
+
+    $detail = $this->get('/admin/detail', ['X-Inertia' => 'true'])->assertOk();
+    expect($detail->json('props.page.schema.0.props.items.*.text'))->toBe(['Design', 'Build']);
+});
+
+it('checks the full parent for both column and resource view rules on related values', function (ProjectSummary $summary, bool $onColumn): void {
+    DB::statement('create table tasks (id integer primary key, project_id integer, title text)');
+    DB::statement("insert into tasks values (1, 1, 'Private'), (2, 2, 'Public')");
+    $column = $onColumn ? TextColumn::fromAttribute($summary) : TextColumn::make($summary->value);
+
+    if ($summary === ProjectSummary::Count) {
+        $column->counts('tasks');
+    }
+
+    $projects = Resource::make(Project::class)->relationships(['tasks'])
+        ->attributes([$onColumn ? Attribute::make($summary->value) : Attribute::fromAttribute($summary)])
+        ->table(Table::make()->columns([$column->sortable()->searchable(isIndividual: true)]));
+    Panel::make('admin')->resources([$projects])->pages([Page::make('overview')->content([$projects->getTable()])])->register();
+
+    $this->get('/admin/overview', ['X-Inertia' => 'true'])->assertOk()->assertDontSee('Private')
+        ->assertJsonPath('props.page.schema.0.props.records.0.cells.0.props.state', null)
+        ->assertJsonPath('props.page.schema.0.props.records.1.cells.0.props.' . ($summary === ProjectSummary::Count ? 'state' : 'items.0.state'), $summary === ProjectSummary::Count ? 1 : 'Public');
+    $this->postJson('/admin/overview', ['component' => 'projects', 'method' => 'getRecords', 'arguments' => ['sort' => $summary->value]])->assertUnprocessable();
+    $this->postJson('/admin/overview', ['component' => 'projects', 'method' => 'getRecords', 'arguments' => ['columnSearches' => [$summary->value => '1']]])->assertUnprocessable();
+})->with([ProjectSummary::Titles, ProjectSummary::Count])->with([false, true]);
+
+it('keeps related group headings within the column view rule even when toggled off', function (bool $hidden): void {
+    DB::statement('create table organizations (id integer primary key, name text)');
+    DB::statement("insert into organizations values (7, 'North'), (9, 'South')");
+    $projects = Resource::make(Project::class)->relationships(['organization'])
+        ->attributes([Attribute::make('name'), Attribute::make('organization.name')])
+        ->list(RecordList::make()->defaultGroup('organization.name'))
+        ->table(Table::make()->columns([
+            TextColumn::make('name'),
+            TextColumn::fromAttribute(ProjectSummary::Organization)->toggleable(isToggledHiddenByDefault: $hidden),
+        ]));
+    Panel::make('admin')->resources([$projects])->pages([Page::make('overview')->content([$projects->getTable()])])->register();
+
+    $this->get('/admin/overview', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.props.records.0.key', '1')
+        ->assertJsonPath('props.page.schema.0.props.records.0.group.title', '')
+        ->assertJsonPath('props.page.schema.0.props.records.1.group.title', 'North');
+})->with([false, true]);
+
+it('cannot expose a restricted related field through a summary alias', function (bool $restricted): void {
+    DB::statement('create table tasks (id integer primary key, project_id integer, hours integer)');
+    DB::statement('insert into tasks values (1, 1, 13)');
+    $projects = Resource::make(Project::class)->relationships(['tasks'])
+        ->attributes([
+            Attribute::make('total'),
+            AttributeGroup::make('billing')->readable(! $restricted)->attributes([Attribute::make('tasks.hours')]),
+        ])
+        ->table(Table::make()->columns([TextColumn::make('total')->sum('tasks', 'hours')->searchable(isIndividual: true)->sortable()]));
+    Panel::make('admin')->resources([$projects])->pages([Page::make('overview')->content([$projects->getTable()])])->register();
+
+    $this->get('/admin/overview', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.props.records.0.cells.0.props.state', $restricted ? null : 13);
+
+    if ($restricted) {
+        $this->postJson('/admin/overview', ['component' => 'projects', 'method' => 'getRecords', 'arguments' => ['sort' => 'total']])->assertUnprocessable();
+        $this->postJson('/admin/overview', ['component' => 'projects', 'method' => 'getRecords', 'arguments' => ['columnSearches' => ['total' => '13']]])->assertUnprocessable();
+    }
+})->with([false, true]);
+
+it('narrows each relationship aggregate independently without widening the readable tasks', function (): void {
+    DB::statement('create table tasks (id integer primary key, project_id integer, open integer, hours integer)');
+    DB::statement('insert into tasks values (1, 1, 1, 2), (2, 1, 1, 6), (3, 1, 0, 7), (4, 1, 1, 100), (5, 2, 0, 4)');
+    DB::statement('create table approved_tasks (task_id integer primary key)');
+    DB::statement('insert into approved_tasks values (2), (4)');
+    Task::addGlobalScope('readable', static fn (Builder $query) => $query->where('hours', '<', 100));
+    $open = ['tasks' => static fn (Builder $query) => $query->where('open', true)->orWhere('hours', 100)];
+    $projects = Resource::make(Project::class)->relationships(['tasks'])->table(Table::make()->columns([
+        TextColumn::make('all')->counts(['tasks']),
+        TextColumn::make('open')->counts(static fn (): array => $open),
+        TextColumn::make('closed')->counts(['tasks' => static fn (Builder $query) => $query->where('open', false)]),
+        TextColumn::make('tasks.has_open')->exists($open)->searchable(isIndividual: true),
+        TextColumn::make('tasks.hours')->sum($open, 'hours')->searchable(),
+        TextColumn::make('average')->avg($open, 'hours'),
+        TextColumn::make('minimum')->min($open, 'hours'),
+        TextColumn::make('maximum')->max($open, 'hours'),
+        TextColumn::make('approved')->sum(['tasks' => static fn (Builder $query) => $query->join('approved_tasks', 'tasks.id', '=', 'approved_tasks.task_id')->whereRaw('open = ? or hours = ?', [1, 100])], 'hours'),
+    ]));
+    Panel::make('admin')->resources([$projects])->pages([Page::make('overview')->content([$projects->getTable()])])->register();
+
+    DB::enableQueryLog();
+    $response = $this->get('/admin/overview', ['X-Inertia' => 'true'])->assertOk();
+    expect($response->json('props.page.schema.0.props.records.0.cells.*.props.state'))->toBe([3, 2, 1, true, 8, 4, 2, 6, 6])
+        ->and($response->json('props.page.schema.0.props.records.1.cells.*.props.state'))->toBe([1, 0, 1, false, null, null, null, null, null])
+        ->and(DB::getQueryLog())->toHaveCount(2);
+
+    page($this, '/admin/overview')
+        ->searchTable('8')->assertCountTableRecords(1)->assertCanSeeTableRecords([1])
+        ->searchTable('6')->assertCountTableRecords(0)
+        ->searchTable()->searchTableColumns(['tasks.has_open' => '1'])->assertCountTableRecords(1)->assertCanSeeTableRecords([1]);
+});
+
+it('searches related values and sorts by readable values and constrained aggregates before pagination', function (): void {
+    $fixture = json_decode(file_get_contents(__DIR__ . '/../../../conformance/schema-reads.json'), true, flags: JSON_THROW_ON_ERROR)['related'];
+    DB::statement('create table organizations (id integer primary key, name text)');
+    DB::statement("insert into organizations values (7, 'North'), (9, 'South')");
+    DB::statement('create table tasks (id integer primary key, project_id integer, title text, open integer)');
+    DB::table('tasks')->insert($fixture['tasks']);
+    $projects = Resource::make(Project::class)->relationships(['organization', 'tasks'])->table(Table::make()->columns([
+        TextColumn::make('name')->searchable(),
+        TextColumn::make('organization.name')->searchable()->sortable(),
+        TextColumn::make('tasks.title')->searchable(isIndividual: true)->sortable(),
+        TextColumn::make('open_tasks')->counts(['tasks' => static fn (Builder $query) => $query->where('open', true)])
+            ->searchable(isIndividual: true)->sortable(),
+    ])->paginated([1])->defaultSort('open_tasks', 'desc'));
+    Panel::make('admin')->resources([$projects])->pages([Page::make('overview')->content([$projects->getTable()])])->register();
+
+    $page = page($this, '/admin/overview')->assertCanSeeTableRecords([2])->searchTable($fixture['search']);
+
+    foreach ($fixture['orders'] as $order) {
+        $page->sortTable($order['column'], $order['direction'])->assertCanSeeTableRecords([$order['first']]);
+    }
+
+    $page
+        ->searchTable('South Design')->assertCanSeeTableRecords([2])
+        ->searchTableColumns(['open_tasks' => '1'])->assertCountTableRecords(0)
+        ->searchTable()->assertCountTableRecords(1)->assertCanSeeTableRecords([1])
+        ->searchTableColumns(['tasks.title' => 'Review 50%'])->assertCountTableRecords(1)->assertCanSeeTableRecords([1])
+        ->searchTableColumns([])->searchTable('2')->assertCanSeeTableRecords([2]);
+});
+
+it('uses a matching named sort only when the aggregate is readable', function (bool $allowed): void {
+    DB::statement('create table tasks (id integer primary key, project_id integer)');
+    DB::statement('insert into tasks values (1, 1)');
+    $projects = Resource::make(Project::class)->relationships($allowed ? ['tasks'] : [])
+        ->table(Table::make()->columns([TextColumn::make('tasks_count')->counts('tasks')])
+            ->sort('tasks_count', query: static fn (Builder $query) => $query->orderByDesc('id'))
+            ->paginated([1]));
+    Panel::make('admin')->resources([$projects])->pages([Page::make('overview')->content([$projects->getTable()])])->register();
+
+    $response = $this->postJson('/admin/overview', ['component' => 'projects', 'method' => 'getRecords', 'arguments' => ['sort' => 'tasks_count']]);
+
+    if ($allowed) {
+        $response->assertOk()->assertJsonPath('result.records.0.key', '8');
+    } else {
+        $response->assertUnprocessable();
+    }
+})->with([false, true]);
+
+it('resolves mapped search and sort fields on the related model within the allowed paths', function (bool $allowed): void {
+    DB::statement('create table organizations (id integer primary key, name text, status text)');
+    DB::statement("insert into organizations values (7, 'North', 'Waitlisted'), (9, 'South', 'Approved')");
+    $projects = Resource::make(Project::class)->relationships(['organization'])
+        ->attributes([Attribute::make('organization.name'), Attribute::make('organization.status')->readable($allowed)])
+        ->table(Table::make()->columns([
+            TextColumn::make('organization.name')->searchable(['status'], isIndividual: true)->sortable(['status']),
+        ])->paginated([1]));
+    Panel::make('admin')->resources([$projects])->pages([Page::make('overview')->content([$projects->getTable()])])->register();
+
+    if (! $allowed) {
+        $this->postJson('/admin/overview', ['component' => 'projects', 'method' => 'getRecords', 'arguments' => ['sort' => 'organization.name']])->assertUnprocessable();
+        $this->postJson('/admin/overview', ['component' => 'projects', 'method' => 'getRecords', 'arguments' => ['columnSearches' => ['organization.name' => 'Approved']]])->assertUnprocessable();
+
+        return;
+    }
+
+    page($this, '/admin/overview')->sortTable('organization.name')->assertCanSeeTableRecords([2])
+        ->searchTable('Waitlisted')->assertCanSeeTableRecords([1])
+        ->searchTable('open')->assertCountTableRecords(0);
+})->with([false, true]);
+
+it('keeps pivot constraints between related filters on each project when displaying, counting and searching members', function (): void {
+    DB::statement('alter table projects add column joined_at text');
+    DB::statement("update projects set joined_at = '2026-03-01' where id in (1, 2)");
+    DB::statement("update projects set name = 'Alice' where id = 1");
+    DB::statement("update projects set name = 'Bob' where id = 2");
+    DB::statement("update projects set name = 'Alex', joined_at = '2020-01-01' where id = 3");
+    DB::statement('create table memberships (project_id integer, member_id integer, role text)');
+    DB::statement("insert into memberships values (1, 1, 'editor'), (1, 2, 'editor'), (1, 3, 'editor'), (2, 1, 'viewer')");
+    $projects = Resource::make(Project::class)->relationships(['editors'])->table(Table::make()->columns([
+        TextColumn::make('editors.name')->searchable(),
+        TextColumn::make('editors_count')->counts('editors')->searchable(isIndividual: true),
+    ]));
+    Panel::make('admin')->resources([$projects])->pages([Page::make('overview')->content([$projects->getTable()])])->register();
+
+    DB::enableQueryLog();
+    $this->get('/admin/overview', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.props.records.0.cells.0.props.items', [['state' => 'Alice']])
+        ->assertJsonPath('props.page.schema.0.props.records.0.cells.1.props.state', 1)
+        ->assertJsonPath('props.page.schema.0.props.records.1.cells.1.props.state', 0);
+    expect(DB::getQueryLog())->toHaveCount(3);
+
+    page($this, '/admin/overview')->searchTable('Alice')->assertCountTableRecords(1)->assertCanSeeTableRecords([1])
+        ->searchTable()->searchTableColumns(['editors_count' => '1'])->assertCountTableRecords(1)->assertCanSeeTableRecords([1]);
+});
+
+it('respects existing eager load restrictions and hidden relationships even for counts', function (bool $hidden): void {
+    DB::statement('create table tasks (id integer primary key, project_id integer, hours integer)');
+    DB::statement('insert into tasks values (1, 1, 2), (2, 1, 8)');
+    $projects = new class(Project::class) extends ProjectResource
+    {
+        protected function getEloquentQuery(): Builder
+        {
+            return parent::getEloquentQuery()->with(['tasks' => static fn (HasMany $tasks) => $tasks->where('hours', '<', 5)]);
+        }
+    };
+
+    if ($hidden) {
+        $projects->modifyQueryUsing(static function (Builder $query): void {
+            $query->getModel()->makeHidden('tasks');
+        });
+    }
+
+    $projects->relationships(['tasks'])
+        ->table(Table::make()->columns([
+            TextColumn::make('tasks.hours')->searchable(isIndividual: true)->sortable(),
+            TextColumn::make('tasks_count')->counts('tasks')->searchable(isIndividual: true)->sortable(),
+            TextColumn::make('large')->exists(['tasks' => static fn (Builder $query) => $query->where('hours', '>', 5)]),
+        ])->defaultSort('tasks_count', 'desc'));
+    Panel::make('admin')->resources([$projects])->pages([Page::make('overview')->content([$projects->getTable()])])->register();
+
+    $this->get('/admin/overview', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.props.records.0.cells.0.props.items', $hidden ? null : [['state' => 2]])
+        ->assertJsonPath('props.page.schema.0.props.records.0.cells.1.props.state', $hidden ? null : 1)
+        ->assertJsonPath('props.page.schema.0.props.records.0.cells.2.props.state', $hidden ? null : false);
+
+    if ($hidden) {
+        foreach (['tasks.hours', 'tasks_count'] as $target) {
+            $this->postJson('/admin/overview', ['component' => 'projects', 'method' => 'getRecords', 'arguments' => ['columnSearches' => [$target => '2']]])->assertUnprocessable();
+            $this->postJson('/admin/overview', ['component' => 'projects', 'method' => 'getRecords', 'arguments' => ['sort' => $target]])->assertUnprocessable();
+        }
+
+        return;
+    }
+
+    page($this, '/admin/overview')
+        ->searchTable('8')->assertCountTableRecords(0)
+        ->searchTable()->searchTableColumns(['tasks_count' => '2'])->assertCountTableRecords(0)
+        ->searchTableColumns(['tasks_count' => '1'])->assertCanSeeTableRecords([1]);
+})->with([false, true]);
 
 it('shares one authorized record and one organization only when the detail is requested', function (bool $embedded): void {
     DB::statement('create table organizations (id integer primary key, name text, email text)');

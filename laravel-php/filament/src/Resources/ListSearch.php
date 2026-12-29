@@ -5,7 +5,9 @@ namespace Filament\Resources;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Query\Grammars\MySqlGrammar;
 use Illuminate\Database\Query\Grammars\PostgresGrammar;
+use Illuminate\Database\Query\Grammars\SqlServerGrammar;
 use Illuminate\Support\Str;
 
 /** @internal */
@@ -21,6 +23,12 @@ class ListSearch
 
     /** @var array<string, list<string>> */
     public array $columnSearchWords = [];
+
+    /** @var array<string, Closure(): Builder<Model>> */
+    public array $related = [];
+
+    /** @var array<string, true> */
+    public array $aggregateColumns = [];
 
     /**
      * @param  array<string | Closure>  $global
@@ -128,7 +136,7 @@ class ListSearch
 
         foreach ($words as $word) {
             $pattern = '%' . strtr($word, ['!' => '!!', '%' => '!%', '_' => '!_', '[' => '![']) . '%';
-            $query->where(static function (Builder $query) use ($scope, $targets, $operator, $pattern, $word): void {
+            $query->where(function (Builder $query) use ($scope, $targets, $operator, $pattern, $word): void {
                 $value = $query->getQuery()->raw("? escape '!'");
 
                 foreach ($targets as $target) {
@@ -146,6 +154,29 @@ class ListSearch
 
                         if ($conditions->wheres || $conditions->joins || $conditions->havings) {
                             $query->orWhereIn($key, $conditions->reorder()->select($key));
+                        }
+
+                        continue;
+                    }
+
+                    if (isset($this->related[$target])) {
+                        $related = ($this->related[$target])();
+                        $grammar = $query->getQuery()->getGrammar();
+                        $type = match (true) {
+                            $grammar instanceof MySqlGrammar => 'char',
+                            $grammar instanceof SqlServerGrammar => 'nvarchar(max)',
+                            default => 'text',
+                        };
+
+                        if (! isset($this->aggregateColumns[$target]) && $related->getQuery()->limit === null) {
+                            /** @var literal-string $field Grammar-quoted identifier from the readable relationship. */
+                            $field = $grammar->wrap($related->qualifyColumn(Str::after($target, '.')));
+                            $query->orWhereExists($related->whereRaw("cast({$field} as {$type}) {$operator} ? escape '!'", [$pattern]));
+                        } else {
+                            $scalar = $related->toBase();
+                            /** @var literal-string $sql Compiled subquery with separate parameter bindings. */
+                            $sql = $scalar->toSql();
+                            $query->orWhereRaw("cast(({$sql}) as {$type}) {$operator} ? escape '!'", [...$scalar->getBindings(), $pattern]);
                         }
 
                         continue;

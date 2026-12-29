@@ -932,7 +932,7 @@ class Table extends Component
     /**
      * @param  array<string, mixed>  $filters
      * @param  array<array-key, mixed>  $arguments
-     * @return array{Builder<Model>, ListSelection, ?\Filament\Resources\Resource, ?RecordList, ?Table, array<string, Attribute>}
+     * @return array{Builder<Model>, ListSelection, ?\Filament\Resources\Resource, ?RecordList, ?Table, array<string, Attribute>, array<string, array{string, string, string, ?Closure} | null>}
      */
     private function resolveQuery(Context $context, array $filters, ?string $sort, string $direction, int $page, ?int $perPage, array $arguments, ?ListTab $tab): array
     {
@@ -986,11 +986,8 @@ class Table extends Component
         }
 
         $bound = $this->getBoundAttributes();
-        $requested = $this->withSearchColumns($bound);
-        $declared = [];
-        $readable = $registeredTable !== null
-            ? $resource->readableTableAttributes($model, $registeredTable, $registeredList, $requested, [], $declared)
-            : $this->visibleAttributes($model, $requested);
+        $requested = $this->withQueryColumns($bound, $list->getSortQueries());
+        [$readable, $related, $aggregates, $declared] = $this->queryColumns($context, $query, $requested, $resource, $registeredTable, $registeredList);
         $attributes = array_intersect_key($bound, $readable);
 
         if (($only = $list->getOnly()) !== null) {
@@ -1012,28 +1009,95 @@ class Table extends Component
             groupingDirection: $this->groupingInput($arguments, 'groupingDirection'),
             groupAttributes: function (array $requested) use ($model, $resource, $bound): array {
                 foreach ($requested as $name => $attribute) {
-                    if (($this->getColumns()[$name] ?? null)?->hasAggregate() || (isset($bound[$name]) && ! $bound[$name]->canViewAttribute())) {
+                    $column = $this->getColumns()[$name] ?? null;
+
+                    if ($column?->hasAggregate() || $column?->canViewAttribute() === false) {
                         unset($requested[$name]);
                     }
                 }
 
                 return $this->groupingAttributes($model, $resource, array_intersect_key($bound, $requested) + $requested);
             },
+            related: $related,
         );
 
         if ($selection->grouping !== null) {
             $column = $selection->grouping->getColumn();
-            $binding = $bound[$column] ?? null;
+            $case = ($this->getColumns()[$column] ?? null)?->getAttributeCase();
 
-            if ($binding?->getAttributeCase() !== null && $binding->getAttributeCase() !== $selection->groupingInputs[$column]->getAttributeCase()) {
-                $selection->groupingColumn = $binding;
+            if ($case !== null && $case !== $selection->groupingInputs[$column]->getAttributeCase()) {
+                $selection->columnViewRules[$column] = Attribute::make($column)->attributeCase($case);
             }
         }
 
         $searchable = array_diff_key($readable, array_diff_key($bound, $selection->attributes));
         $selection->search = $this->resolveSearch($context, $selection->attributes, $searchable, $arguments);
+        $selection->search->related = $related;
 
-        return [$query, $selection, $resource, $registeredList, $registeredTable, $bound];
+        return [$query, $selection, $resource, $registeredList, $registeredTable, $bound, $aggregates];
+    }
+
+    /**
+     * @param  Builder<Model>  $query
+     * @param  array<string, Attribute>  $requested
+     * @return array{array<string, Attribute>, array<string, Closure(bool=): Builder<Model>>, array<string, array{string, string, string, ?Closure} | null>, array<string, true>}
+     */
+    private function queryColumns(Context $context, Builder $query, array $requested, ?Resource $resource, ?self $registeredTable, ?RecordList $registeredList): array
+    {
+        $model = $query->getModel();
+        $columns = $this->getColumns() ?? [];
+        $aggregates = [];
+
+        foreach (array_intersect_key($columns, $requested) as $name => $column) {
+            if ($column->hasAggregate()) {
+                $aggregates[$name] = $column->getAggregate($context);
+            }
+        }
+
+        $declared = [];
+        $readable = $resource !== null && $registeredTable !== null && $registeredList !== null
+            ? $resource->readableTableAttributes($model, $registeredTable, $registeredList, $requested, $aggregates, $declared)
+            : $this->visibleAttributes($model, $requested);
+        $related = [];
+
+        foreach ($readable as $name => $attribute) {
+            if (array_key_exists($name, $aggregates)) {
+                $target = $aggregates[$name];
+            } elseif (str_contains($name, '.')) {
+                [$relationship, $field] = explode('.', $name, 2);
+                $target = [null, $relationship, $field, null];
+            } else {
+                continue;
+            }
+
+            $relationships ??= $resource?->getRelationships() ?? [];
+            $column = $columns[$name] ?? null;
+
+            if ($target === null || ! in_array($target[1], $relationships, true) || ! $this->canReadRelatedValue($query, $target, $resource)
+                || $attribute->getAttributeCase()?->getAttribute()->hasViewAuthorizationCallback() || ! $attribute->canViewAttribute()
+                || $column?->getAttributeCase()?->getAttribute()->hasViewAuthorizationCallback() || $column?->canViewAttribute() === false) {
+                unset($readable[$name]);
+
+                continue;
+            }
+
+            $related[$name] = function (bool $sort = false) use ($query, $target): Builder {
+                // A time-dependent constraint must select the same rows for search, order and display.
+                static $aggregate;
+
+                if ($target[0] === null) {
+                    return $this->relatedQuery($query, $target, $sort);
+                }
+
+                if (! $aggregate instanceof Builder) {
+                    $aggregate = $this->relatedQuery($query, $target);
+                }
+
+                return clone $aggregate;
+            };
+        }
+
+        return [$readable, $related, $aggregates, $declared];
     }
 
     /**
@@ -1048,7 +1112,7 @@ class Table extends Component
         $scope = ['table', request()->path(), $this->resourceSlug, $listName, $context->getComponentDefinitionPath(), $context->getContainer(), $activeTab];
 
         if ($this->query !== null) {
-            [$query, $selection, $resource, $registeredList, $registeredTable, $bound] = $this->resolveQuery($context, $filters, $sort, $direction, $page, $perPage, $arguments, $tab);
+            [$query, $selection, $resource, $registeredList, $registeredTable, $bound, $resolvedAggregates] = $this->resolveQuery($context, $filters, $sort, $direction, $page, $perPage, $arguments, $tab);
             $model = $query->getModel();
             $inputs = clone $selection;
             $manager = $rendering ? app(ColumnManager::class, compact('context', 'selection', 'arguments') + ['table' => $this]) : null;
@@ -1077,7 +1141,7 @@ class Table extends Component
                         if (isset($bound[$path])) {
                             $needed[$path] = $bound[$path];
                         } else {
-                            $requested[$path] ??= Attribute::make($path);
+                            $requested[$path] ??= Attribute::make($path)->attributeCase(($this->tableColumns[$path] ?? null)?->getAttributeCase());
                         }
                     }
                 }
@@ -1091,7 +1155,9 @@ class Table extends Component
                         continue;
                     }
 
-                    if (($aggregate = $column->getAggregate($context)) === null) {
+                    $aggregate = array_key_exists($name, $resolvedAggregates) ? $resolvedAggregates[$name] : $column->getAggregate($context);
+
+                    if ($aggregate === null) {
                         unset($requested[$name]);
                     } else {
                         $aggregates[$name] = $aggregate;
@@ -1099,11 +1165,18 @@ class Table extends Component
                 }
 
                 if ($requested) {
+                    $requested = $this->viewableAttributes($requested);
                     $readable = $resource !== null && $registeredTable !== null && $registeredList !== null
                         ? $resource->readableTableAttributes($model, $registeredTable, $registeredList, $requested, $aggregates)
                         : $this->visibleAttributes($model, $requested);
                     $inputs->attributes += $this->viewableAttributes($readable);
                     $inputs->aggregates = array_intersect_key($aggregates, $inputs->attributes);
+
+                    foreach (array_intersect_key($requested, $inputs->attributes) as $name => $attribute) {
+                        if ($attribute->getAttributeCase() !== null && $attribute->getAttributeCase() !== $inputs->attributes[$name]->getAttributeCase()) {
+                            $inputs->columnViewRules[$name] = $attribute;
+                        }
+                    }
                 }
             }
 
@@ -1118,7 +1191,7 @@ class Table extends Component
 
                 $relationships ??= $resource?->getRelationships() ?? [];
 
-                if (! in_array($relationship, $relationships, true)) {
+                if (! in_array($relationship, $relationships, true) || (isset($inputs->aggregates[$name]) && ! $this->canReadRelatedValue($query, $inputs->aggregates[$name], $resource))) {
                     unset($inputs->attributes[$name], $inputs->aggregates[$name]);
                 }
             }

@@ -87,7 +87,7 @@ The bound column names also supply the list's default `only()` selection. If you
 
 ### Displaying data from relationships
 
-Declare the direct relationships the resource may read with `relationships()`. Use a dot-separated path for a field on a single related record, or `counts()` for the number of related records:
+Declare the direct relationships the resource may read with `relationships()`. Use dot notation to display a single value from a `BelongsTo` or `HasOne` relationship, or a list of values from a `HasMany` or `BelongsToMany` relationship:
 
 ```rust
 use filament::resources::Resource;
@@ -102,6 +102,7 @@ fn projects() -> Resource<Project, User> {
             .columns([
                 TextColumn::new(Project::name),
                 TextColumn::new("organization.slug"),
+                TextColumn::new("tasks.title"),
                 TextColumn::new("tasks_count")
                     .counts(Project::tasks),
             ]))
@@ -110,19 +111,56 @@ fn projects() -> Resource<Project, User> {
 
 Restrict each relationship to records the caller may read. Filament applies the panel's tenant scope for each related model, not the policies of another resource.
 
-Only direct relationships are supported. You may pass a callback receiving the caller to `relationships()` or clear the selection with `without_relationships()`.
+Only direct relationships are supported. For tenant-scoped related models, use a direct relationship without `of_many`, `latest_of_many` or `oldest_of_many`, since Laravel picks the record before applying the tenant filter.
 
-Standalone queries and relationships the resource doesn't allow leave related columns blank. If you set `attributes()` explicitly, include `organization.slug` and `tasks_count` in the allowed attributes.
+You may pass a callback receiving the caller to `relationships()` or clear the selection with `without_relationships()`.
 
-The relationship and its fields must serialize under their original names. `find()` and `paginate()` omit related columns and aggregates.
+Standalone queries and relationships the resource doesn't allow leave related columns blank. If you set `attributes()` explicitly, include `organization.slug`, `tasks.title` and `tasks_count` in the allowed attributes.
+
+To display related fields, the relationship and its fields must serialize under their original names. `find()` and `paginate()` omit related columns and aggregates.
 
 The HTTP API ignores dotted names and reads `tasks_count` from the model independently of the table. If it's only a table aggregate, exclude it from lists and lookups with the [API's `only()`](../resources/api#choosing-attributes-and-lists).
 
 Use `.api(Api::new().only([Project::name]))` to limit both record and list reads. To choose different fields for each, use `Api::record_only()` for lookups and `RecordList::only()` on each published list.
 
+#### Querying relationships without per-record Serde checks
+
+By default, Filament loads related records on the page to check Serde visibility, even for a count. Searching or sorting checks the entire query in batches and rejects the request if Serde hides the relationship or requested field on any record.
+
+Use `queryable_relationships()` to skip those checks for searches, sorts and aggregates. Only include relationships whose fields the caller may query even when Serde hides them:
+
+```rust
+use filament::resources::Resource;
+
+use crate::models::{Project, User};
+
+fn projects() -> Resource<Project, User> {
+    Resource::new(Project::query)
+        .relationships((Project::organization, Project::tasks))
+        .queryable_relationships([Project::tasks])
+}
+```
+
+Filament still applies `relationships()`, tenant scopes and attribute permissions. Displaying `tasks.title` still respects Serde.
+
+You may pass a callback receiving the caller to `queryable_relationships()`. Use `without_queryable_relationships()` to restore all Serde checks.
+
 #### Counting relationships
 
-`counts(Project::tasks)` counts tasks without loading them. To count only open tasks, define and allow a filtered `Project::open_tasks` relationship and call `counts(Project::open_tasks)`.
+`counts(Project::tasks)` counts tasks. To count only open tasks, add filters with `counts_where()`:
+
+```rust
+use filament::tables::TextColumn;
+
+use crate::models::{Project, Task};
+
+fn open_tasks<A>() -> TextColumn<A> {
+    TextColumn::new("open_tasks_count")
+        .counts_where(Project::tasks, |_context, query| query.filter(Task::open.eq(true)))
+}
+```
+
+`exists_where()`, `sum_where()`, `avg_where()`, `min_where()` and `max_where()` also take the callback last. Its conditions apply in addition to the relationship's own filters and the tenant scope.
 
 #### Determining relationship existence
 
@@ -130,20 +168,24 @@ Use `exists(Project::tasks)` to check whether the project has any tasks.
 
 #### Aggregating relationships
 
-`sum()`, `avg()`, `min()` and `max()` take a typed column on the related model. For example, to display the highest task ID:
+`sum()`, `avg()`, `min()` and `max()` take a field name or a typed column on the related model. To display the total hours logged on a project's tasks:
 
 ```rust
 use filament::tables::TextColumn;
 
 use crate::models::{Project, Task};
 
-fn highest_task_id<A>() -> TextColumn<A> {
-    TextColumn::new("tasks_max_id")
-        .max(Project::tasks, Task::id)
+fn total_hours<A>() -> TextColumn<A> {
+    TextColumn::new("tasks_sum_hours")
+        .sum(Project::tasks, Task::hours)
 }
 ```
 
-Each column displays one aggregate. The last aggregate replaces the previous one. Use `without_aggregate()` to restore the column's ordinary binding. Put constraints on the relationship itself.
+You may use `sum(Project::tasks, "hours")` to select the same field by name.
+
+Each column displays one aggregate. The last aggregate replaces the previous one. Use `without_aggregate()` to restore the column's ordinary binding.
+
+You can grant access to a total without declaring the underlying field. If you do declare `tasks.hours`, denying access to it or setting an `authorize_view()` callback also excludes its summaries from table values, exports, sorting and searching.
 
 ### Filtering and sorting records
 
@@ -154,6 +196,32 @@ The resource's table settings also define its [filters, sorting](../resources/ov
 Users can open **Filters** and choose **Apply filters** to update the table. They can remove an applied filter from the toolbar or choose **Reset** to return to the default filters.
 
 `sortable(true)` makes the column sortable in the table. Use `sortable(false)` on the column to hide sorting in the table.
+
+### Sorting by related values
+
+Use `sortable(true)` to order records by a related value or an aggregate:
+
+```rust
+use filament::tables::{Table, TextColumn};
+
+use crate::models::Project;
+
+Table::new()
+    .columns([
+        TextColumn::new("organization.name")
+            .sortable(true),
+        TextColumn::new("tasks_count")
+            .counts(Project::tasks)
+            .sortable(true),
+    ])
+    .default_sort("tasks_count")
+```
+
+For a list such as `tasks.title`, Filament sorts by the lowest readable value in both directions. Related sorts apply only to tables and their exports, not to `paginate()` or the HTTP API. Use counted or simple pagination.
+
+Any `authorize_view()` callback on the related attribute disables built-in sorting and searching for it, even if the callback doesn't inspect the record.
+
+Searching and sorting, including a default sort, apply [Serde checks](#querying-relationships-without-per-record-serde-checks) to the entire query by default.
 
 ### Customizing how a column sorts
 
@@ -250,9 +318,31 @@ Each search must match, along with any filters. Changing a search returns to the
 
 Configure [API searches](../resources/api#searching-and-sorting-by-attribute) separately. To prevent searches from revealing a hidden value, [deny access to its attribute](../resources/attributes#restricting-access-to-an-attribute) without a record too.
 
-### Searching other database columns
+### Searching related values
 
-Built-in searches match readable columns on the model. They don't search relationships or aggregates.
+Use `searchable(true)` on a [related column](#displaying-data-from-relationships) to match any readable value in a list or the result of an aggregate:
+
+```rust
+use filament::tables::{Table, TextColumn};
+
+use crate::models::Project;
+
+Table::new()
+    .columns([
+        TextColumn::new("tasks.title")
+            .searchable(true),
+        TextColumn::new("tasks_count")
+            .counts(Project::tasks)
+            .searchable_is_individual(true)
+            .searchable_is_global(false),
+    ])
+```
+
+Scope the relationship to records the caller may search. The same [authorization restrictions as for sorting](#sorting-by-related-values) apply.
+
+On `organization.name`, `searchable("email")` and `sortable(["email"])` refer to `organization.email`. You can also pass the related model's typed column. Allow both paths in `attributes()` and `only()` if you use them. An explicit search path such as `tasks.title` and the table's own `searchable()` fields start at the resource model.
+
+### Searching other database columns
 
 Pass a column name, typed model column or list to the column's `searchable()` method to search different values from the one displayed. Pass a list to the table's `searchable()` method to include additional columns without displaying them:
 

@@ -711,6 +711,7 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
                 std::slice::from_ref(&model),
                 std::slice::from_mut(&mut record),
                 true,
+                None,
             )
             .await?;
             return Ok(json!({ "record": ordered(&record, &attributes) }));

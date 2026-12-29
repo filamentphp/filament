@@ -184,6 +184,39 @@ it('keeps both applied searches when the export runs on the queue', function ():
     expect($csv)->toContain('a-01')->not->toContain('a-05', 'b-03');
 });
 
+it('exports the same list and constrained count after selecting by related values', function (): void {
+    $exporter = new class extends Exporter
+    {
+        public static function getColumns(): array
+        {
+            return [
+                ExportColumn::make('items.id')->listAsJson(),
+                ExportColumn::make('recent')->counts(['items' => static fn (Builder $query) => $query->where('id', '>', 1)]),
+                ExportColumn::make('notes')->counts(static fn () => null),
+                ExportColumn::make('secret')->counts('items'),
+            ];
+        }
+    };
+    $this->orders->attributes([
+        ResourceAttribute::make('items.id'),
+        ResourceAttribute::make('recent'),
+        ResourceAttribute::make('notes'),
+        ResourceAttribute::fromAttribute(OrderAttribute::Secret),
+    ]);
+    $this->orders->table(Table::make()->columns([
+        TextColumn::make('items.id')->searchable(),
+        TextColumn::make('recent')->counts(['items' => static fn (Builder $query) => $query->where('id', '>', 1)])
+            ->sortable()->searchable(isIndividual: true, isGlobal: false),
+    ]));
+    $this->action->exporter($exporter::class)->columnMapping(false);
+    ($this->register)();
+    $this->requestBody['table'] = ['component' => 'orders', 'search' => '2', 'columnSearches' => ['recent' => '1'], 'sort' => 'recent'];
+    $this->requestBody['arguments']['request']['state'] = ['format' => 'csv'];
+    $this->postJson('/staff/reports', $this->requestBody)->assertOk()->assertJsonPath('result.outcome', 'accepted');
+    Queue::pop()->fire();
+    expect($this->disk->get($this->disk->allFiles()[0]))->toContain('"[1,2]",1')->not->toContain('=1+1')->not->toContain('Secret');
+});
+
 it('lets the submit button inherit a custom export trigger color', function (): void {
     $this->action->modal(static fn (Modal $modal): Modal => $modal->heading('Download orders'))->color('success');
     ($this->register)();

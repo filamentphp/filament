@@ -6,6 +6,7 @@ pub async fn migrate(connection: &Connection) -> laravel::Result<()> {
         .create("projects", |table| {
             table.id();
             table.big_integer("organization_id");
+            table.string("code").nullable();
             table.boolean("active");
             table.string("name");
             table.string("status");
@@ -28,7 +29,11 @@ pub async fn migrate(connection: &Connection) -> laravel::Result<()> {
         .create("tasks", |table| {
             table.id();
             table.big_integer("project_id");
+            table.string("project_code").nullable();
             table.big_integer("marker");
+            table.string("title").nullable();
+            table.boolean("open").nullable();
+            table.soft_deletes();
         })
         .await?;
     connection

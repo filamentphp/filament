@@ -99,6 +99,8 @@ pub(crate) enum Sort<A> {
     Fields(Vec<AttributeName>),
     #[cfg(feature = "database")]
     Query(Order<A>),
+    #[cfg(feature = "database")]
+    Related(Vec<String>),
 }
 
 #[cfg(feature = "database")]
@@ -153,6 +155,8 @@ impl<A> fmt::Debug for Sort<A> {
             Self::Fields(fields) => formatter.debug_tuple("Fields").field(fields).finish(),
             #[cfg(feature = "database")]
             Self::Query(_) => formatter.write_str("Query(..)"),
+            #[cfg(feature = "database")]
+            Self::Related(fields) => formatter.debug_tuple("Related").field(fields).finish(),
         }
     }
 }
@@ -867,10 +871,6 @@ impl<A> ResolvedList<A> {
             let Some(column) = columns.iter().find(|column| column.cell.name.name == *name) else {
                 return true;
             };
-            #[cfg(feature = "database")]
-            if column.cell.related() {
-                return false;
-            }
             column.sortable.as_ref().is_none_or(|rule| (rule.0)(access))
         });
         custom
@@ -909,12 +909,31 @@ impl<A> ResolvedList<A> {
     }
 
     #[cfg(feature = "database")]
-    fn restrict_display<M: Model>(
+    fn restrict_display<M: Model + Serialize>(
         &mut self,
         attributes: &mut Vec<SelectedField<M>>,
         plan: &DisplayPlan<'_, M>,
     ) {
+        let mut denied = BTreeSet::new();
+        self.custom_sorts.retain_mut(|(name, sort)| {
+            if !plan.related_columns.contains(name) {
+                return true;
+            }
+            if let Sort::Fields(fields) = sort.as_ref() && name.contains('.') {
+                let paths = fields.iter().map(|field| field.relative_to(name)).collect();
+                *sort = Arc::new(Sort::Related(paths));
+            }
+            let restricted = matches!(sort.as_ref(), Sort::Related(paths) if paths.iter().any(|path| !plan.can_query(path)));
+            if !plan.can_query(name) || restricted {
+                denied.insert(*name);
+                return false;
+            }
+            true
+        });
         let visible = |name: &str| {
+            if plan.related_columns.contains(name) {
+                return !denied.contains(name) && plan.can_query(name);
+            }
             plan.visible.contains(name)
                 || (!plan.declared.contains(name)
                     && !attributes.iter().any(|field| field.column.field == name))
@@ -1409,6 +1428,27 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
         }
     }
 
+    fn resolve_column_sorts(&self, list: &mut ResolvedList<A>) -> BTreeSet<&'static str> {
+        let columns = self.sort_columns();
+        let mut custom = list.column_sorts(columns, self.access);
+        for column in columns.iter().filter(|column| column.cell.related()) {
+            let name = column.cell.name.name;
+            if !matches!(self.source, ListSource::Query { .. }) {
+                list.custom_sorts.retain(|(key, _)| *key != name);
+                custom.insert(name);
+            } else if custom.insert(name)
+                && column
+                    .sortable
+                    .as_ref()
+                    .is_some_and(|rule| (rule.0)(self.access))
+            {
+                list.custom_sorts
+                    .push((name, Arc::new(Sort::Related(vec![name.to_owned()]))));
+            }
+        }
+        custom
+    }
+
     pub(super) fn selection(
         &self,
         layers: &ListLayers<'_, A>,
@@ -1444,7 +1484,7 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
         };
         let within_cap = |name: &str| allows(reads_only, name) && allows(route_only, name);
         let columns = self.sort_columns();
-        let custom = list.column_sorts(columns, self.access);
+        let custom = self.resolve_column_sorts(&mut list);
         let allowed = |name: &str| {
             layers.sorts().all(|fields| allows(Some(fields), name))
                 && controls.is_none_or(|check| check(name))
@@ -1565,7 +1605,9 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
                 let plan = display.expect("table display");
                 let visible = list.fields.as_ref().expect("table fields");
                 let mut available = plan.searchable.clone();
-                available.retain(|name| !plan.visible.contains(name) || visible.contains(name));
+                available.retain(|name| {
+                    !plan.visible.contains(name.as_str()) || visible.contains(name.as_str())
+                });
                 table
                     .resolve_search(
                         self.access,
@@ -1701,6 +1743,49 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
         &self,
         display: Option<&DisplayPlan<'_, M>>,
     ) -> laravel::Result<ListQuery<M, A>> {
+        let prepared = self.prepare_page(display).await?;
+        // Selections and exports consume the query without reading a page.
+        if let Some(plan) = display {
+            plan.project_related(&[], &mut [], false, None).await?;
+        }
+        Ok(prepared)
+    }
+
+    fn prepare_related_queries(
+        list: &ResolvedList<A>,
+        models: &Builder<M>,
+        plan: &DisplayPlan<'_, M>,
+    ) -> laravel::Result<Vec<db::Expr>> {
+        let mut names = BTreeSet::new();
+        if list.search.search.is_some() && list.search.using.is_none() {
+            names.extend(list.search.global.names());
+        }
+        for name in list.search.column_searches.keys() {
+            names.extend(list.search.individual[name.as_str()].names());
+        }
+        let mut order = &[][..];
+        if let Some(sort) = list.sort {
+            names.insert(sort.name);
+            if let Some(Sort::Related(paths)) = list.custom_sort(sort.name) {
+                order = paths.as_slice();
+                names.extend(paths.iter().map(String::as_str));
+            }
+        }
+        plan.prepare_related(models, names)?;
+        order
+            .iter()
+            .map(|path| {
+                plan.related_query(path)
+                    .map(|query| query.order.clone())
+                    .ok_or_else(|| invalid_selection("sort"))
+            })
+            .collect()
+    }
+
+    pub(crate) async fn prepare_page(
+        &self,
+        display: Option<&DisplayPlan<'_, M>>,
+    ) -> laravel::Result<ListQuery<M, A>> {
         if let ListSource::Resource(resource) = &self.source {
             resource.authorize_view_any(self.access).await?;
         }
@@ -1775,15 +1860,22 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
             }
         };
         let models = scoped_models(&scope, mode)?;
+        let related_order = match display {
+            Some(plan) => Self::prepare_related_queries(&list, &models, plan)?,
+            None => Vec::new(),
+        };
         let (query, mut required) = self.query(models, &mut list, &attributes)?;
         let query = self.match_filters(query, &scope, mode, &list, &attributes, &mut required)?;
-        let query = list.search.apply(query, self.access, mode, &mut required)?;
+        let query = list
+            .search
+            .apply(query, self.access, mode, &mut required, display)?;
         let search_only = match display {
             Some(plan) => plan.select_fields(&mut attributes, &required)?,
             None => BTreeSet::new(),
         };
         Ok(ListQuery {
             query,
+            related_order,
             mode,
             scope,
             group_input,
@@ -1798,7 +1890,7 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
         self,
         display: Option<&DisplayPlan<'_, M>>,
     ) -> laravel::Result<(RecordPage<M::Key>, ListQuery<M, A>, Vec<M>)> {
-        let prepared = self.prepare(display).await?;
+        let prepared = self.prepare_page(display).await?;
         self.read_prepared(prepared, display, false).await
     }
 
@@ -1810,6 +1902,9 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
     ) -> laravel::Result<(RecordPage<M::Key>, ListQuery<M, A>, Vec<M>)> {
         let size = prepared.list.size;
         if controls_only {
+            if let Some(plan) = display {
+                plan.project_related(&[], &mut [], false, None).await?;
+            }
             return Ok((
                 RecordPage {
                     records: Vec::new(),
@@ -1837,7 +1932,6 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
                     prepared.attributes.push(field.clone());
                 }
             }
-            prepared.query = plan.apply_aggregates(prepared.query)?;
         }
         let (models, pagination) = match prepared.mode {
             PaginationMode::Default => {
@@ -1855,9 +1949,6 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
 
         let checked = |model: &M| -> laravel::Result<_> {
             let mut record = prepared.checked(model)?;
-            if let Some(plan) = display {
-                plan.project(model, &mut record.attributes)?;
-            }
             if let ListSource::Resource(resource) = &self.source {
                 record.read_identifier = resource.read_identifier(self.access, model)?;
             }
@@ -1869,7 +1960,7 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
             let record = checked(&model)?;
             if let Some(input) = &prepared.group_input {
                 input
-                    .values(&self, &prepared.list.grouping, &[model], &[record])
+                    .values(&self, &prepared.list.grouping, &[model], &[record], None)
                     .await?;
             }
         }
@@ -1880,13 +1971,21 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
             SelectedField::hide_denied(&prepared.attributes, model, &mut record.attributes).await?;
             records.push(record);
         }
-        if let Some(plan) = display {
-            plan.project_related(&models, &mut records, self.data.is_some())
-                .await?;
-        }
+        let grouped = if let Some(plan) = display {
+            let relationship = prepared
+                .list
+                .grouping
+                .active()
+                .and_then(|group| group.field().name.split_once('.'))
+                .map(|(name, _)| name);
+            plan.project_related(&models, &mut records, self.data.is_some(), relationship)
+                .await?
+        } else {
+            None
+        };
         if let Some(input) = &prepared.group_input {
             input
-                .describe(&self, &prepared.list, &models, &mut records)
+                .describe(&self, &prepared.list, &models, &mut records, grouped)
                 .await?;
         }
         Ok((
@@ -1924,6 +2023,7 @@ fn scoped_models<M: Model>(
 #[cfg(feature = "database")]
 pub(crate) struct ListQuery<M: Model, A> {
     pub query: Builder<M>,
+    related_order: Vec<db::Expr>,
     mode: PaginationMode,
     scope: Builder<M>,
     group_input: Option<GroupInput<M>>,
@@ -1961,6 +2061,11 @@ impl<M: Model + Serialize, A> ListQuery<M, A> {
                         OrderMode::Sort
                     },
                 )?,
+                Some(Sort::Related(_)) => {
+                    for expression in self.related_order.drain(..) {
+                        self.query = self.query.order_by(expression.order(direction));
+                    }
+                }
                 Some(Sort::Fields(fields)) => {
                     for name in fields {
                         let column = SelectedField::<M>::new(*name)?.column;

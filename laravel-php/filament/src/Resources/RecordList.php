@@ -607,6 +607,7 @@ class RecordList
      * @param  array<string, true>  $declared
      * @param  array<string, string>  $columnSearches
      * @param  (Closure(array<string, Attribute>): array<string, Attribute>) | null  $groupAttributes
+     * @param  array<string, Closure(bool=): Builder<Model>>  $related
      *
      * @internal
      */
@@ -631,6 +632,7 @@ class RecordList
         ?string $groupingDirection = null,
         ?Closure $groupAttributes = null,
         bool $forOptions = false,
+        array $related = [],
     ): ListSelection {
         $options = $this->validatePageOptions($this->getPaginationPageOptions());
         $perPage = $this->resolvePageSize($options, $perPage);
@@ -645,10 +647,17 @@ class RecordList
 
         $queries = $this->getSortQueries();
         $columns = $table?->getColumns() ?? [];
+        $relatedSorts = [];
 
         foreach ($columns as $name => $column) {
             if (($query = $column->getSortQuery()) !== null) {
                 $queries[$name] = $query;
+
+                if ($column->readsRelationship() && is_array($query)) {
+                    $relatedSorts[$name] = $query;
+                }
+            } elseif ($column->hasSortSetting() && ! isset($queries[$name]) && ($column->readsRelationship() || $column->hasAggregate())) {
+                $queries[$name] = $relatedSorts[$name] = [$name];
             }
         }
 
@@ -679,14 +688,17 @@ class RecordList
         foreach ($queries as $name => $query) {
             $column = $columns[$name] ?? null;
             $bound = isset($declared[$name]) || ($column?->getAttribute() !== null);
+            $readable = $column && ($column->readsRelationship() || $column->hasAggregate())
+                ? isset($related[$name]) && ! array_diff($relatedSorts[$name] ?? [], array_keys($related))
+                : ! $bound || isset($attributes[$name]);
 
-            if (($bound && ! isset($attributes[$name])) || ($table && $column && ! $column->allowsCustomSort($table))) {
+            if (! $readable || ($table && $column && ! $column->allowsCustomSort($table))) {
                 unset($queries[$name]);
 
                 continue;
             }
 
-            if (($mode === PaginationMode::Cursor) && (($model === null) || ! is_array($query) || (count($query) !== 1))) {
+            if (($mode === PaginationMode::Cursor) && (($model === null) || isset($relatedSorts[$name]) || ! is_array($query) || (count($query) !== 1))) {
                 if (($sort === null) && ($defaultSort === $name)) {
                     throw new InvalidArgumentException('Cursor pagination requires a single sort column.');
                 }
@@ -815,7 +827,14 @@ class RecordList
             $this->selectGrouping($selection, $grouping, $groupingDirection, $groupAttributes, $only);
         }
 
-        if (($query = $queries[$sort] ?? null) !== null) {
+        if (isset($relatedSorts[$sort])) {
+            $targets = $relatedSorts[$sort];
+            $selection->sortQuery = static function (Builder $builder) use ($related, $targets, $direction): void {
+                foreach ($targets as $target) {
+                    $builder->orderBy($related[$target](true), $direction);
+                }
+            };
+        } elseif (($query = $queries[$sort] ?? null) !== null) {
             $column = $columns[$sort] ?? null;
             $selection->sortQuery = is_array($query) ? $query : fn (Builder $builder) => $this->evaluate($query, ['query' => $builder, 'direction' => $direction, 'column' => $column, 'table' => $table]);
         }
