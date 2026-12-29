@@ -615,7 +615,10 @@ class SettleOrders
             }
 
             $order->setAttribute('status', 'settled');
-            $order->saveOrFail();
+
+            if (! $order->saveOrFail()) {
+                throw new ActionFailed;
+            }
         }
     }
 }
