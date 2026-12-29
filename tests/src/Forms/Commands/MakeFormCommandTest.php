@@ -4,6 +4,9 @@ use Filament\Forms\Commands\FileGenerators\FormSchemaClassGenerator;
 use Filament\Tests\Fixtures\Models\Post;
 use Filament\Tests\Fixtures\Models\PostWithHiddenLocation;
 use Filament\Tests\TestCase;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 use function PHPUnit\Framework\assertFileExists;
 
@@ -37,6 +40,24 @@ it('does not report binary columns that are already `$hidden` on the model', fun
 
     expect($generator->getSkippedColumns())
         ->toBeEmpty();
+});
+
+it('limits text fields to the length of their columns', function (): void {
+    // Laravel migrations do not set the length of string columns on SQLite.
+    DB::statement('create table form_generator_items (id integer primary key, code varchar(20) not null, notes text not null)');
+
+    try {
+        $generator = app(FormSchemaClassGenerator::class, [
+            'fqn' => 'App\\Filament\\Schemas\\FormGeneratorItemForm',
+            'modelFqn' => FormGeneratorItem::class,
+        ]);
+
+        expect(preg_replace('/\s+/', '', $generator->generate()))
+            ->toContain("TextInput::make('code')->required()->maxLength(20),")
+            ->toContain("Textarea::make('notes')->required()->columnSpanFull(),");
+    } finally {
+        Schema::dropIfExists('form_generator_items');
+    }
 });
 
 it('can generate a form schema class', function (): void {
@@ -92,3 +113,8 @@ it('can generate a form schema class for a model in a nested directory', functio
             ->toMatchSnapshot();
     }
 });
+
+class FormGeneratorItem extends Model
+{
+    protected $table = 'form_generator_items';
+}

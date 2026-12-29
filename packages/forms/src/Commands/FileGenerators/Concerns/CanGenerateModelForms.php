@@ -219,8 +219,8 @@ trait CanGenerateModelForms
                 TextInput::class,
                 Textarea::class,
             ])) {
-                if (isset($column['length'])) { /** @phpstan-ignore isset.offset */
-                    $componentData['maxLength'] = [$column['length']];
+                if (isset($type['length'])) {
+                    $componentData['maxLength'] = [$type['length']];
                 }
 
                 if (filled($column['default'])) {
