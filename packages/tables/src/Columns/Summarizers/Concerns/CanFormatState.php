@@ -163,11 +163,14 @@ trait CanFormatState
 
     public function formatState(mixed $state): mixed
     {
-        $isHtml = $this->isHtml();
-
-        $state = $this->evaluate($this->formatStateUsing ?? $state, [
+        return $this->decorateFormattedState($this->evaluate($this->formatStateUsing ?? $state, [
             'state' => $state,
-        ]);
+        ]));
+    }
+
+    protected function decorateFormattedState(mixed $state): mixed
+    {
+        $isHtml = $this->isHtml();
 
         if ($isHtml) {
             $state ??= '';
