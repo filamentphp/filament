@@ -9,6 +9,11 @@
         "amount": 500,
         "reason": "Late delivery"
     },
+    "directRun": {
+        "reviewFrom": 10000,
+        "allowedAmount": 9999,
+        "reviewAmount": 10000
+    },
     "explanation": "Within the refund policy.",
     "requestId": "refund-42-1",
     "sharedPanels": ["app", "staff"],

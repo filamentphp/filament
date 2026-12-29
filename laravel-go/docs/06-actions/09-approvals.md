@@ -48,7 +48,7 @@ var orders = filament.NewResource[Order]().
 
 Without `AuthorizeRequestUsing()` and `AuthorizeDecisionUsing()`, nobody can request or decide. Both callbacks receive the record (`nil` for an action without a record) and an `actions.ApprovalTarget` with its key and the proposed input, and return an `error`: `nil` allows it, and a `*auth.Denial` such as `auth.Allow(false)` keeps its message and status. Neither one authorizes the action itself, so keep the handler's own authorization and validation checks.
 
-Call `RequiresApproval()` on the definition before `Handler()`, `RecordHandler()`, `InputHandler()` or `ContextHandler()`. Built-in record actions such as [`actions.NewDeleteAction()`](delete) accept it too.
+Call `RequiresApproval()` on the definition before attaching the handler. Built-in record actions such as [`actions.NewDeleteAction()`](delete) accept it too.
 
 For [actions without a record](overview#registering-an-action-without-a-record), omit the key. Use `sync.RunWithApproval(ctx, panel, input, approval)` for `InputHandler()` or `sync.RunWithApproval(ctx, panel, approval)` for `ContextHandler()`.
 
@@ -106,6 +106,54 @@ For these users, submitting the action's modal runs it directly, and `Run()` wor
 Base direct access on the signed-in user, the record and `target.Key`, not on an input such as a refund amount. `target.Input` is empty because Filament rechecks access when reading a receipt, which doesn't store the submitted values.
 
 Use `WithoutAuthorizeDirectRunUsing()` to require approval again for everyone.
+
+## Requiring approval based on the submitted input
+
+Use `RequiredWhen()` to require review even for users who may run the action directly. For example, require approval for refunds of 10,000 cents or more:
+
+```go
+import (
+	"context"
+
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"go.laravel.com/auth"
+
+	"app/models"
+)
+
+type Order struct {
+	ID        int64
+	SupportID int64
+	ManagerID int64
+}
+
+type RefundInput struct {
+	Amount int64 `json:"amount"`
+	Reason string `json:"reason"`
+}
+
+func managesOrder(ctx context.Context, order *Order, _ actions.ApprovalTarget) error {
+	return auth.Allow(auth.User[models.User](ctx).ID == order.ManagerID)
+}
+
+actions.NewApproval().
+	AuthorizeRequestUsing(func(ctx context.Context, order *Order, _ actions.ApprovalTarget) error {
+		user := auth.User[models.User](ctx)
+
+		return auth.Allow(user.ID == order.SupportID || user.ID == order.ManagerID)
+	}).
+	AuthorizeDecisionUsing(func(ctx context.Context, _ *Order, _ actions.ApprovalTarget) error {
+		return auth.Allow(auth.User[models.User](ctx).IsAdmin)
+	}).
+	AuthorizeDirectRunUsing(managesOrder).
+	RequiredWhen(func(_ context.Context, _ *Order, input RefundInput) (bool, error) {
+		return input.Amount >= 10000, nil
+	})
+```
+
+Returning `false` never grants permission. The condition receives the record and the handler's typed input after form validation or API mapping. When calling `Run()`, `Attempt()` or `RunBulk()` yourself, pass validated, normalized input.
+
+Keep the condition and API input mapper read-only. Filament checks the input again before writing and on retries, but not when displaying the action or looking up a result. Use `WithoutRequiredWhen()` to remove the condition.
 
 ## Requesting approval
 
@@ -505,7 +553,7 @@ The approval covers exactly the records selected when it was requested. Selectin
 
 To revise a request for the same records, use `refund.ReviseBulkApproval(ctx, orders, selection, input, previous)`.
 
-Once the run starts, a record that is deleted, or that the requester can no longer access, is reported as `rejected` on its own, and the other records still run.
+By default, a record that becomes unavailable during the run is `rejected` on its own. With a [whole-selection handler](overview#running-one-handler-for-the-whole-selection), any such rejection stops the entire selection and leaves the approval unused if the handler hasn't started.
 
 ## Requesting a standalone decision
 

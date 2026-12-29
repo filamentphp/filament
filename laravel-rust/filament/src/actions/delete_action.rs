@@ -182,7 +182,7 @@ impl<M: Model, A: 'static> DeleteAction<M, A> {
         };
         if let Some(required) = self.action.approval::<A, M>()? {
             required
-                .direct_record(&self.action, resource, access, &model, &Map::new())
+                .direct_record(&self.action, resource, access, &model, Some(&Map::new()))
                 .await?;
             return approved(&self.action, delete(model)).await;
         }

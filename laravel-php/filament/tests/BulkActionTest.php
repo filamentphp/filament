@@ -31,10 +31,12 @@ use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\Access\Response;
 use Illuminate\Auth\GenericUser;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Lang;
+use Illuminate\Validation\ValidationException;
 use LogicException;
 use PHPUnit\Framework\AssertionFailedError;
 use RuntimeException;
@@ -44,6 +46,33 @@ use function Filament\Testing\page;
 class Project extends Model
 {
     public $timestamps = false;
+}
+
+class SettleProjects
+{
+    public array $calls = [];
+
+    public function __invoke(Collection $records, array $data, GenericUser $user, Action $action): void
+    {
+        $this->calls[] = [$records->modelKeys(), $data, $user->getAuthIdentifier(), DB::transactionLevel()];
+
+        foreach ($records as $record) {
+            $record->status = 'settled';
+            $record->saveOrFail();
+        }
+
+        match ($data['effect'] ?? null) {
+            'failure' => throw new ActionFailed,
+            'report' => $action->failure('Failed'),
+            'partial' => $action->partialSuccess('Uncertain'),
+            'cancel' => $action->cancel(),
+            'halt' => $action->halt(false),
+            'rollback' => DB::rollBack(),
+            'commit' => DB::afterCommit(static fn (): never => throw new ActionFailed),
+            'lost' => throw new RuntimeException('Lost response.'),
+            default => null,
+        };
+    }
 }
 
 class ArchiveProject
@@ -417,6 +446,92 @@ it('selects specific records from different pages only once', function (): void 
 
     expect($action->runBulk($selection, $this->data))->toBe($this->case['included'])
         ->and($action->runBulk($this->projects->selectRecords([])))->toBe([]);
+});
+
+it('runs `bulkHandler()` once for the frozen selection and keeps `action()` for single records', function (): void {
+    $case = $this->case['wholeSelection'];
+    $this->app->singleton(SettleProjects::class);
+    $this->projects->actions([Action::make('settle')->bulkHandler(SettleProjects::class)->action(ArchiveProject::class)]);
+    $action = $this->projects->getAction('settle');
+    $selection = $this->projects->selectAllRecords(filters: $this->filters, except: $case['except']);
+    Project::whereKey(9)->update(['status' => 'open']);
+    $action->run(6);
+
+    expect($action->runBulk($this->projects->selectRecords([])))->toBe([])
+        ->and($action->runBulk($selection, ['note' => 'Paid']))->toBe($case['completed'])
+        ->and(app(SettleProjects::class)->calls)->toBe([[$case['records'], ['note' => 'Paid'], 1, 1]])
+        ->and(Project::where('status', 'settled')->pluck('id')->all())->toBe($case['records'])
+        ->and(Project::find(6)->status)->toBe('archived');
+});
+
+it('rejects every key before invoking `bulkHandler()` when one record is no longer eligible', function (string $reason): void {
+    $case = $this->case['wholeSelection'];
+    $this->app->singleton(SettleProjects::class);
+    $this->projects->readIdentifierUsing(static fn (Project $record): int => $record->version)->actions([
+        Action::make('settle')->requiresReadIdentifier()->authorize(static fn (Project $record): bool => $reason !== 'action' || $record->id !== 3)->bulkHandler(SettleProjects::class),
+    ]);
+    $selection = $this->projects->selectRecords($case['records'], filters: $this->filters);
+    $action = $this->projects->getAction('settle')->authorize(true);
+    match ($reason) {
+        'stale' => Project::whereKey(3)->update(['version' => 2]),
+        'deleted' => Project::whereKey(3)->delete(),
+        'filter' => Project::whereKey(3)->update(['status' => 'closed']),
+        'view' => $this->projects->authorizeRecordUsing(static fn (Project $record): bool => $record->id !== 3),
+        'action' => null,
+    };
+
+    expect($action->runBulk($selection))->toBe($case['rejected'])
+        ->and(app(SettleProjects::class)->calls)->toBe([])
+        ->and(Project::find(1)->status)->toBe('open');
+})->with(['stale', 'deleted', 'filter', 'view', 'action']);
+
+it('rechecks table search and selectability for the full selection', function (string $reason): void {
+    $this->app->singleton(SettleProjects::class);
+    $this->projects->actions([Action::make('settle')->bulkHandler(SettleProjects::class)])
+        ->table(Table::make()->columns([TextColumn::make('status')->searchable()])
+            ->checkIfRecordIsSelectableUsing(static fn (Record $record): bool => ! config('testing.disableSecond') || (string) $record->key !== '2')
+            ->toolbarActions([BulkAction::make('settle')]));
+    Panel::make('admin')->resources([$this->projects])->pages([Page::make('overview')->content([$this->projects->getTable()])])->register();
+    $token = $this->postJson('/admin/overview', [
+        'component' => 'projects', 'method' => 'getRecords', 'arguments' => ['search' => 'open', 'select' => ['1', '2']],
+    ])->assertOk()->json('result.recordSelection.token');
+
+    if ($reason === 'search') {
+        Project::whereKey(2)->update(['status' => 'closed']);
+    } else {
+        config(['testing.disableSecond' => true]);
+    }
+
+    $this->postJson('/admin/overview', [
+        'component' => 'projects.toolbarActions.settle', 'method' => 'action',
+        'table' => ['component' => 'projects', 'selection' => $token, 'search' => 'open'],
+    ])->assertOk()->assertJsonPath('result.bulkResults', [
+        ['key' => '1', 'status' => 'rejected'], ['key' => '2', 'status' => 'rejected'],
+    ]);
+    expect(app(SettleProjects::class)->calls)->toBe([]);
+})->with(['search', 'selectability']);
+
+it('never completes part of a whole selection on rollback or an uncertain commit', function (string $effect, string $status): void {
+    $this->projects->actions([Action::make('settle')->bulkHandler(SettleProjects::class)]);
+    $results = $this->projects->getAction('settle')->runBulk($this->projects->selectRecords([1, 3]), ['effect' => $effect]);
+
+    expect(array_column($results, 'status'))->toBe([$status, $status])
+        ->and(Project::where('status', 'settled')->count())->toBe($effect === 'commit' ? 2 : 0);
+})->with([
+    ['failure', 'failed'], ['report', 'failed'], ['partial', 'unknown'], ['cancel', 'rejected'],
+    ['halt', 'unknown'], ['lost', 'unknown'], ['rollback', 'unknown'], ['commit', 'unknown'],
+]);
+
+it('bounds the selection and rejects replacing a registered bulk handler', function (): void {
+    $this->projects->actions([Action::make('settle')->bulkHandler(SettleProjects::class)]);
+    $action = $this->projects->getAction('settle');
+    DB::table('projects')->insert(array_map(static fn (int $key): array => ['id' => $key, 'status' => 'open'], range(10, 251)));
+
+    expect(fn () => $action->runBulk($this->projects->selectAllRecords()))->toThrow(ValidationException::class)
+        ->and(fn () => $action->bulkHandler(null))->toThrow(LogicException::class)
+        ->and(fn () => $action->run(1))->toThrow(LogicException::class)
+        ->and(fn () => $action->runBulk($this->projects->selectRecords([1]), continueUsing: static fn (): bool => true))->toThrow(LogicException::class)
+        ->and(Project::where('status', 'settled')->count())->toBe(0);
 });
 
 it('keeps the original matches, rolls back unsuccessful writes and stops on uncertainty', function (): void {

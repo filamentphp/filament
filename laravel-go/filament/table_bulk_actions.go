@@ -14,7 +14,7 @@ import (
 	"go.laravel.com/web"
 )
 
-// BulkActionHandler is a resource action created with Handler or RecordHandler.
+// BulkActionHandler is a resource action with a per-record or whole-selection handler.
 type BulkActionHandler interface {
 	bulkAction() *BulkAction
 }

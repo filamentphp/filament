@@ -243,7 +243,7 @@ func (a *resourceAction) prepareRun(ctx *Context, key any, identifier *string, a
 	if err := a.prepare(&preparing, key, identifier); err != nil {
 		return err
 	}
-	approvedContext, err := approved.authorize(preparing.Context, preparing.subjectInstance(), nil)
+	approvedContext, err := approved.authorize(preparing.Context, preparing.subjectInstance(), struct{}{})
 	if err != nil {
 		return err
 	}
@@ -267,6 +267,7 @@ func (a *Action) registerResourceAction(source ActionSource) registeredAction {
 func (r *Resource[T]) bindResourceAction(template *Action, policy func(context.Context, *T) error, handler Method) registeredAction {
 	action := template.resourceAction
 	if template.approval != nil {
+		template.checkApprovalInput(reflect.TypeFor[struct{}]())
 		// Every path to the built-in operation or Using passes through this check.
 		call := handler.call
 		handler.call = func(ctx *Context, arguments map[string]any) (any, error) {
@@ -502,7 +503,7 @@ func (r *Resource[T]) resourceApprovalMethods(template *Action, handler Method) 
 				approvedKey = &value
 			}
 
-			return approval.prepareMounted(ctx, approvedKey, map[string]any{})
+			return approval.prepareMounted(ctx, approvedKey, struct{}{})
 		}),
 		checked: func(ctx *Context, approved *approvedRun) (Method, error) {
 			// An approved run targets the approved record, not the page's subject.

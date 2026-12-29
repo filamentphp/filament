@@ -35,6 +35,8 @@ class Approval
 
     protected ?Closure $authorizeDirectRunUsing = null;
 
+    protected ?Closure $requiredWhen = null;
+
     protected bool $isAppliedByReviewer = false;
 
     /** @var list<string> */
@@ -105,6 +107,31 @@ class Approval
         $this->authorizeDirectRunUsing = $callback;
 
         return $this;
+    }
+
+    public function requiredWhen(?Closure $condition): static
+    {
+        $this->requiredWhen = $condition;
+
+        return $this;
+    }
+
+    /** @internal */
+    public function hasInputCondition(): bool
+    {
+        return $this->requiredWhen !== null;
+    }
+
+    /** @internal Only a submitted action has input. Rendering and reading receipts check permission alone. */
+    public function isRequiredFor(?Model $record, int | string | null $key, mixed $data): bool
+    {
+        if ($this->requiredWhen === null) {
+            return false;
+        }
+
+        abort_unless(is_array($data), 422);
+
+        return app()->call($this->requiredWhen, ['user' => Context::currentUser(), 'record' => $record, 'key' => $key, 'data' => $data]) !== false;
     }
 
     public function appliedByReviewer(bool $condition = true): static

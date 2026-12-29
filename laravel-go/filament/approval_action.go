@@ -155,6 +155,9 @@ func (h *recordHandler[T, Input, Result]) requestBulkApproval(ctx context.Contex
 	if err != nil {
 		return nil, err
 	}
+	if h.bulk != nil && selection != nil && len(selection.targets) > maxBulkRecords {
+		return nil, selectionLimitError(ctx, maxBulkRecords)
+	}
 	snapshot, err := bulkApprovalSnapshot(ctx, resource, selection, input)
 	if err != nil {
 		return nil, err
@@ -167,6 +170,9 @@ func (h *recordHandler[T, Input, Result]) requestBulkApproval(ctx context.Contex
 func requestRecordApproval[T any](ctx context.Context, resource *Resource[T], template *Action, key, input any, identifier, previousID *string) (*ApprovalRequest, error) {
 	if err := checkAction(ctx, resource, template); err != nil {
 		return nil, err
+	}
+	if template.bulkHandler != "" && resource.action(template.GetKey()).method.call == nil {
+		return nil, errors.New("filament: use RequestBulkApproval with a record selection for this action")
 	}
 	approval := bindApproval(template, resource)
 	if approval == nil {
@@ -382,12 +388,37 @@ func (b *boundApproval) prepareMounted(ctx *Context, target *string, input any) 
 	if err != nil {
 		return nil, err
 	}
-	key := ""
-	if target != nil {
-		key = *target
+	record, err := approved.precheck(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if condition := b.definition.requiredWhen.call; condition != nil {
+		if required, err := condition(ctx, record, input); err != nil || required {
+			return nil, err
+		}
 	}
 
-	return approved, b.checkDirect(ctx, key)
+	return approved, nil
+}
+
+func (a *Action) checkApprovalInput(input reflect.Type) {
+	if a.approval != nil && a.approval.requiredWhen.input != nil && a.approval.requiredWhen.input != input {
+		panic("filament: RequiredWhen must take the handler's input type")
+	}
+}
+
+func (b *boundApproval) checkInput(ctx context.Context, record, input any) error {
+	if condition := b.definition.requiredWhen.call; condition != nil {
+		required, err := condition(ctx, record, input)
+		if err != nil {
+			return err
+		}
+		if required {
+			return errApprovalRequired(ctx)
+		}
+	}
+
+	return nil
 }
 
 func mountedReadIdentifier(ctx *Context) *string {

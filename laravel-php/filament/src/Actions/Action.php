@@ -4,6 +4,7 @@ namespace Filament\Actions;
 
 use ArrayObject;
 use Closure;
+use Filament\Actions\Concerns\EncodesActionData;
 use Filament\Actions\Concerns\HasActionReceipts;
 use Filament\Actions\Concerns\HasWizard;
 use Filament\Actions\Concerns\RequiresApproval;
@@ -40,6 +41,7 @@ use Throwable;
 
 class Action extends ActionTrigger
 {
+    use EncodesActionData;
     use HasActionReceipts;
     use HasWizard;
     use RequiresApproval;
@@ -564,8 +566,18 @@ class Action extends ActionTrigger
         $this->resource = $resource;
         $this->registeredName = $this->getKey();
 
+        if ($this->bulkHandler !== null) {
+            if ($resource === null || $this->approval?->isAppliedByReviewer()) {
+                throw new LogicException('A bulk handler requires a resource action without reviewer-applied changes.');
+            }
+
+            if ($this->requiresReadIdentifier && ! $resource->hasReadIdentifier()) {
+                throw new LogicException('Configure `readIdentifierUsing()` on the resource.');
+            }
+        }
+
         // An approved request runs outside the page that requested it.
-        if ($this->approval !== null && $this->handler === null) {
+        if ($this->approval !== null && $this->handler === null && ($this->bulkHandler === null || $this->action !== null)) {
             throw new LogicException("Action [{$this->key}] needs a handler class to require approval.");
         }
 
@@ -610,6 +622,10 @@ class Action extends ActionTrigger
     /** @internal */
     public function prepareRecordAction(): void
     {
+        if ($this->bulkHandler !== null && $this->handler === null && $this->api === null) {
+            return;
+        }
+
         $this->ensureRecordHandler();
 
         if ($this->api !== null) {
@@ -738,9 +754,35 @@ class Action extends ActionTrigger
         throw_if($this->approval !== null && $approvalId === null && ! $this->approval->hasDirectRunAuthorization(), ApprovalConflict::class, Localization::get('filament-actions::approval.errors.required'));
         abort_if($this->approval === null && $approvalId !== null, 409);
         $approved = $approvalId === null ? null : $this->getApproval()?->rounds()->snapshot($approvalId)['input'];
+        $expected = null;
+        $map = static function (Action $action, ?Model $record) use ($api, $context, $input, $requestId, &$expected): mixed {
+            // Input validation can disclose the record's relationships.
+            if ($api instanceof Api && $action instanceof ResourceAction) {
+                if ($record === null) {
+                    $action->authorizeWrite($context, null);
+                }
+
+                $data = $action->validateWrite($context, $api, $record, $input);
+            } else {
+                if ($action instanceof ResourceAction) {
+                    $action->authorizeRun($record);
+                }
+
+                $data = $api instanceof ActionApi && $record !== null ? $api->validateInput($context, $action, $record, $action->actionSchema, $input) : abort(404);
+            }
+
+            if ($requestId !== null && $action->approval?->hasInputCondition() && is_array($data)) {
+                // Revalidate under the lock, but never write different data under the claimed fingerprint.
+                $mapped = $action->encode($data);
+                throw_if($expected !== null && $expected !== $mapped, ApprovalConflict::class, Localization::get('filament-actions::approval.errors.changed'));
+                $expected = $mapped;
+            }
+
+            return $data;
+        };
 
         if ($requestId !== null) {
-            [$receipt, $fresh] = $this->claimReceipt($key, $input, $requestId, $identifier, api: true, approvalId: $approvalId, mapped: $approved);
+            [$receipt, $fresh] = $this->claimReceipt($key, $input, $requestId, $identifier, $approvalId, $approved, $map);
 
             if (! $fresh) {
                 return null;
@@ -748,22 +790,6 @@ class Action extends ActionTrigger
         }
 
         try {
-            $map = static function (Action $action, ?Model $record) use ($api, $context, $input): mixed {
-                // Input validation can disclose the record's relationships.
-                if ($api instanceof Api && $action instanceof ResourceAction) {
-                    if ($record === null) {
-                        $action->authorizeWrite($context, null);
-                    }
-
-                    return $action->validateWrite($context, $api, $record, $input);
-                }
-
-                if ($action instanceof ResourceAction) {
-                    $action->authorizeRun($record);
-                }
-
-                return $api instanceof ActionApi && $record !== null ? $api->validateInput($context, $action, $record, $action->actionSchema, $input) : abort(404);
-            };
             $run = static function (Action $action, mixed $data) use ($key, $receipt, $write, &$started): mixed {
                 if ($write !== null && $action instanceof ResourceAction) {
                     return $action->invokeHandler($key, $data, null, $receipt, $started);
@@ -1002,6 +1028,10 @@ class Action extends ActionTrigger
     /** @return array<string, mixed> */
     protected function inspectHandler(): array
     {
+        if ($this->bulkHandler !== null) {
+            return Inspection::unknown("[{$this->bulkHandler}] runs its own checks and writes for the selection.");
+        }
+
         if ($this->handler === null) {
             return $this->action === null ? Inspection::none() : Inspection::unknown('The action() callback runs its own checks and writes.');
         }
@@ -1065,6 +1095,10 @@ class Action extends ActionTrigger
     public function run(int | string | null $key = null, mixed $data = [], ?string $readIdentifier = null, ?ApprovalRequest $approval = null): mixed
     {
         $this->ensureRegistered?->__invoke(null);
+
+        if ($this->bulkHandler !== null && $this->handler === null) {
+            throw new LogicException('Use `runBulk()` with a record selection for this action.');
+        }
 
         if ($this->approval !== null) {
             if (! is_array($data)) {

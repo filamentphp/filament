@@ -74,6 +74,229 @@ async fn review(user: &User, project: Project, data: Value) -> laravel::Result<(
     archive(user, project, data["status"].as_str().unwrap().to_owned()).await
 }
 
+async fn settle(user: &User, records: Vec<Project>) -> laravel::Result<()> {
+    assert!(db::in_transaction()?);
+    assert!(user.editor);
+    let keys: Vec<_> = records.iter().map(|record| record.id).collect();
+    let case: Value =
+        serde_json::from_str(include_str!("../../../../conformance/bulk-actions.json"))?;
+    assert_eq!(json!(keys), case["wholeSelection"]["records"]);
+    for mut project in records {
+        assert_eq!(project.status, "open");
+        project.update().status("settled").await?;
+    }
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_bulk_handler_runs_once_on_the_frozen_selection_and_preserves_the_record_handler()
+-> laravel::Result<()> {
+    let app = common::configure([]).with_migrations(migrations()).create();
+    app.scope(async || {
+        let case = seed().await?;
+        let whole = &case["wholeSelection"];
+        let user = editor();
+        let action = Action::new("settle")
+            .record_handler(archive_project)
+            .bulk_handler(settle);
+        let per_record = Action::new("archive")
+            .record_handler(archive_project)
+            .bulk_handler(settle)
+            .without_bulk_handler();
+        let projects = projects(&case).actions([&action, &per_record]);
+        let except: Vec<u64> = serde_json::from_value(whole["except"].clone())?;
+        let selection = projects
+            .select_all_records(&user)
+            .filter(Project::status, "open")
+            .except(except)
+            .await?;
+        Project::find_or_fail(9)
+            .await?
+            .update()
+            .status("open")
+            .await?;
+        assert!(!action.run(&projects, &user, 6).await?.active);
+        let empty = projects.select_records(&user, []).await?;
+        assert!(action.run_bulk(&projects, &user, &empty).await?.is_empty());
+        assert!(
+            action
+                .run_bulk(&projects, &user, &selection)
+                .continue_using(|_| true)
+                .await
+                .is_err()
+        );
+        assert_eq!(
+            json!(action.run_bulk(&projects, &user, &selection).await?),
+            whole["completed"]
+        );
+        let settled = Project::query()
+            .filter(Project::status.eq("settled"))
+            .order_by(Project::id.asc())
+            .pluck(Project::id)
+            .await?;
+        assert_eq!(json!(settled), whole["records"]);
+        let other = projects.select_records(&user, [9]).await?;
+        assert_eq!(
+            per_record.run_bulk(&projects, &user, &other).await?[0].status,
+            BulkStatus::Completed
+        );
+        assert!(!Project::find_or_fail(9).await?.active);
+        Ok(())
+    })
+    .await
+}
+
+#[laravel::test]
+async fn a_denial_or_stale_read_rejects_the_whole_selection_before_calling_the_handler()
+-> laravel::Result<()> {
+    let app = common::configure([]).with_migrations(migrations()).create();
+    app.scope(async || {
+        let case = seed().await?;
+        let whole = &case["wholeSelection"];
+        let user = editor();
+        for reason in ["action", "view", "filter", "stale", "missing"] {
+            let action = Action::new("settle")
+                .authorize(move |context: Context| async move {
+                    assert!(db::in_transaction()?);
+                    assert!(context.request().user::<User>().await?.unwrap().editor);
+                    Ok(reason != "action" || context.subject::<Project>()?.unwrap().id != 3)
+                })
+                .bulk_handler(settle);
+            let projects = projects(&case)
+                .authorize_record_using(|user: &User, project: &Project| {
+                    user.editor || project.id != 3
+                })
+                .read_identifier_using(|project| project.budget)
+                .actions([&action]);
+            let records: Vec<u64> = serde_json::from_value(whole["records"].clone())?;
+            let selection = projects
+                .select_records(&user, records)
+                .filter(Project::status, "open")
+                .await?;
+            let mut caller = user.clone();
+            let mut project = Project::find_or_fail(3).await?;
+            match reason {
+                "view" => caller.editor = false,
+                "filter" => {
+                    project.update().status("closed").await?;
+                }
+                "stale" => {
+                    project.update().budget(2).await?;
+                }
+                "missing" => {
+                    project.delete().await?;
+                }
+                _ => {}
+            }
+            assert_eq!(
+                json!(action.run_bulk(&projects, &caller, &selection).await?),
+                whole["rejected"],
+                "{reason}"
+            );
+            assert_eq!(Project::find_or_fail(1).await?.status, "open");
+            if reason == "filter" {
+                Project::find_or_fail(3)
+                    .await?
+                    .update()
+                    .status("open")
+                    .await?;
+            }
+        }
+        Ok(())
+    })
+    .await
+}
+
+#[laravel::test]
+async fn a_table_bulk_handler_rechecks_search_and_selectability_for_every_record()
+-> laravel::Result<()> {
+    let action = Action::new("settle").bulk_handler(settle);
+    let projects = scoped_projects().actions([&action]).table(move |table| {
+        table
+            .columns([TextColumn::new(Project::status).searchable(true)])
+            .check_if_record_is_selectable_using(|_, record| async move {
+                Ok(record.key != "3" || !db::in_transaction()?)
+            })
+            .toolbar_actions([BulkAction::new(&action).authorize(true)])
+    });
+    let settings = Page::new("settings").content([projects.get_table()]);
+    let app = table_app(Panel::new("admin").resources([projects]).pages([settings]));
+    app.scope(async || {
+        let case = seed().await?;
+        let user = editor();
+        let selection = app
+            .post(common::PAGE)
+            .acting_as(&user)
+            .json(common::call(
+                "projects",
+                "getRecords",
+                json!({"select":["1","3"],"search":"open"}),
+                json!({}),
+            ))
+            .await
+            .assert_ok()
+            .json();
+        let token = &selection["result"]["recordSelection"]["token"];
+        for status in ["closed", "open"] {
+            Project::find_or_fail(3)
+                .await?
+                .update()
+                .status(status)
+                .await?;
+            app.post(common::PAGE)
+                .acting_as(&user)
+                .json(json!({
+                    "component":"projects.toolbarActions.settle", "method":"action", "arguments":{},
+                    "table":{"component":"projects", "selection":token, "search":"open"}
+                }))
+                .await
+                .assert_ok()
+                .assert_json_path(
+                    "result.bulkResults",
+                    case["wholeSelection"]["rejected"].clone(),
+                );
+        }
+        assert_eq!(Project::find_or_fail(1).await?.status, "open");
+        Ok(())
+    })
+    .await
+}
+
+#[laravel::test]
+async fn a_bulk_handler_limits_records_and_never_reports_a_failed_commit_as_a_rollback()
+-> laravel::Result<()> {
+    async fn publish(_: &User, records: Vec<Project>) -> laravel::Result<()> {
+        assert_eq!(records.len(), 250);
+        for mut record in records {
+            record.update().status("published").await?;
+        }
+        db::after_commit(|| async { Err(ActionFailed.into()) }).await
+    }
+    let app = common::configure([]).with_migrations(migrations()).create();
+    app.scope(async || {
+        let case = seed().await?;
+        for key in 10..=251 {
+            db::table("projects")
+                .insert(values! {
+                    id: key, organization_id: 7, active: true, name: "New", status: "open", budget: 1,
+                })
+                .await?;
+        }
+        let user = editor();
+        let action = Action::new("publish").bulk_handler(publish);
+        let projects = projects(&case).actions([&action]);
+        let all = projects.select_all_records(&user).await?;
+        let error = action.run_bulk(&projects, &user, &all).await.unwrap_err();
+        assert!(error.is::<laravel::validation::InvalidInput>());
+        let selection = projects.select_all_records(&user).except([251]).await?;
+        let results = action.run_bulk(&projects, &user, &selection).await?;
+        assert_eq!(results.len(), 250);
+        assert!(results.iter().all(|result| result.status == BulkStatus::Unknown));
+        assert_eq!(Project::query().filter(Project::status.eq("published")).count().await?, 250);
+        Ok(())
+    }).await
+}
+
 #[laravel::test]
 async fn page_tests_call_grouped_bulk_actions_on_records_selected_across_pages()
 -> laravel::Result<()> {

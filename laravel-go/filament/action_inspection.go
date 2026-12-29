@@ -132,6 +132,8 @@ func (a *ActionBase[Self]) inspectPlacement(run *inspectionRun) map[string]any {
 func (r registeredAction) inspectHandler() map[string]any {
 	action := r.template
 	switch {
+	case action.bulkHandler != "":
+		return unknownFact("[" + action.bulkHandler + "] runs its own checks and writes for the selection.")
 	case action.resourceAction != nil && action.resourceAction.using != nil:
 		return unknownFact("The Using() callback runs its own checks and writes.")
 	case action.resourceAction != nil:

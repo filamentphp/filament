@@ -591,6 +591,51 @@ Outside `runBulk()`, an uncaught `ActionFailed` causes a server error on a page 
 
 Stopping leaves earlier commits intact. A database rollback can't undo external effects. Check an unknown outcome before retrying.
 
+#### Running one handler for the whole selection
+
+Use `bulkHandler()` on a custom resource action to process up to 250 selected records in one database transaction. Filament passes the locked models to the handler once, as an Eloquent collection named `$records`:
+
+```php
+namespace App\Actions;
+
+use App\Models\Order;
+use Filament\Actions\Action;
+use Filament\Actions\ActionFailed;
+use Filament\Resources\Resource;
+use Illuminate\Database\Eloquent\Collection;
+
+class SettleOrders
+{
+    /** @param Collection<int, Order> $records */
+    public function __invoke(Collection $records): void
+    {
+        foreach ($records as $order) {
+            if ($order->getAttribute('status') !== 'paid') {
+                throw new ActionFailed;
+            }
+
+            $order->setAttribute('status', 'settled');
+            $order->saveOrFail();
+        }
+    }
+}
+
+$orders = Resource::make(Order::class)
+    ->actions([
+        Action::make('settle')
+            ->authorize('settle')
+            ->bulkHandler(SettleOrders::class),
+    ]);
+
+$results = $orders->getAction('settle')->runBulk($orders->selectRecords([1, 8]));
+```
+
+Filament checks the registered action's `authorize()` permission for every record, along with record access, selection rules, freshness and any [approval](approvals#approving-an-action-on-selected-records). If one record fails a check, every key is `rejected` and the handler doesn't run.
+
+The handler may also receive `$data`, `$user` and `$action`. Throw `ActionFailed` to roll back the whole selection and mark every key `failed`. An uncertain outcome is `unknown` for every key.
+
+Call `runBulk()` outside a transaction, without `continueUsing`. If you also set `action()`, it handles single records. Use `bulkHandler(null)` before registration to restore per-record bulk processing.
+
 ### Retrying an action safely
 
 If a caller loses the response to a refund, it can check the original result without issuing a second refund. Publish the optional receipt migration and run it before enabling retries:

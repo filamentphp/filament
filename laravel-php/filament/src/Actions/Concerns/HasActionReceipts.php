@@ -149,10 +149,11 @@ trait HasActionReceipts
 
     /**
      * @param  array<array-key, mixed>  $data
-     * @param  array<array-key, mixed> | null  $mapped
+     * @param  array<array-key, mixed> | null  $approved
+     * @param  Closure(self, Model): mixed | null  $map
      * @return array{ActionReceipt, bool}
      */
-    private function claimReceipt(int | string | null $key, array $data, string $requestId, ?string $readIdentifier, bool $api = false, ?string $approvalId = null, ?array $mapped = null): array
+    private function claimReceipt(int | string | null $key, array $data, string $requestId, ?string $readIdentifier, ?string $approvalId = null, ?array $approved = null, ?Closure $map = null): array
     {
         if (! $this->isRetryable()) {
             throw new LogicException('This action does not support safe retries.');
@@ -172,8 +173,8 @@ trait HasActionReceipts
             throw_if($approval->isAppliedByReviewer(), ApprovalConflict::class, Localization::get('filament-actions::approval.errors.review_and_apply'));
             // The round keeps the record version the requester saw, so callers don't have to repeat it.
             $readIdentifier ??= $approval->rounds()->snapshot($approvalId)['readIdentifier'];
-            $approval->rounds()->check($approvalId, $approval->snapshot($key, $mapped ?? $data, $readIdentifier), record: $record);
-            $approval->authorizeRequest($record, $key, $mapped ?? $data);
+            $approval->rounds()->check($approvalId, $approval->snapshot($key, $approved ?? $data, $readIdentifier), record: $record);
+            $approval->authorizeRequest($record, $key, $approved ?? $data);
             $identity['approval'] = $approvalId;
 
             // A used approval can only replay an existing attempt.
@@ -189,7 +190,30 @@ trait HasActionReceipts
             abort_if(in_array($existing->outcome, ['unknown', 'accepted'], true), 404);
         }
 
-        return $receipts->claim($identity, [$api, $readIdentifier, $data], $requestId);
+        $fingerprint = [$map !== null, $readIdentifier, $data];
+
+        if ($approval?->hasInputCondition()) {
+            $input = $data;
+
+            if ($map !== null) {
+                // A retry may have the same wire input but map to different handler data.
+                $input = $map(clone $this, $record ?? abort(404));
+
+                if (! is_array($input)) {
+                    abort(422);
+                }
+
+                $fingerprint[] = $input;
+            }
+
+            if ($approvalId === null) {
+                throw_if($approval->isRequiredFor($record, $key, $input), ApprovalConflict::class, Localization::get('filament-actions::approval.errors.required'));
+            } elseif ($map !== null) {
+                $approval->rounds()->check($approvalId, $approval->snapshot($key, $input, $readIdentifier), record: $record);
+            }
+        }
+
+        return $receipts->claim($identity, $fingerprint, $requestId);
     }
 
     private function finishReceipt(ActionReceipt $receipt, mixed $result, string $outcome = 'success'): bool

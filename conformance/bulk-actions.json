@@ -7,6 +7,18 @@
         { "key": "1", "status": "completed" },
         { "key": "8", "status": "completed" }
     ],
+    "wholeSelection": {
+        "except": [2, 4, 5, 6, 7, 8],
+        "records": [1, 3],
+        "completed": [
+            { "key": "1", "status": "completed" },
+            { "key": "3", "status": "completed" }
+        ],
+        "rejected": [
+            { "key": "1", "status": "rejected" },
+            { "key": "3", "status": "rejected" }
+        ]
+    },
     "except": [2],
     "mixed": [
         { "key": "1", "status": "completed" },

@@ -115,6 +115,7 @@ type receiptBinding[Input, Result any] struct {
 	row      *recordActionTarget
 	guard    func(context.Context, ActionRequest[Input]) (bool, error)
 	project  func(Result) map[string]any
+	mapAPI   func(context.Context, any, map[string]any) (Input, error)
 	load     func(context.Context, any, ActionRequest[Input], *string, *approvedRun) (func(context.Context) (Result, error), error)
 	approval *boundApproval
 }
@@ -122,6 +123,9 @@ type receiptBinding[Input, Result any] struct {
 func (h *recordHandler[T, Input, Result]) binding(resource *Resource[T]) receiptBinding[Input, Result] {
 	binding := receiptBinding[Input, Result]{
 		template: h.template, resource: resource, project: h.project, approval: bindApproval(h.template, resource),
+		mapAPI: func(ctx context.Context, record any, raw map[string]any) (Input, error) {
+			return actionInput[T, Input](ctx, record.(*T), h.template, cloneValue(raw).(map[string]any))
+		},
 		load: func(ctx context.Context, key any, request ActionRequest[Input], identifier *string, approved *approvedRun) (func(context.Context) (Result, error), error) {
 			record, err := resource.actionRecord(ctx, key, h.template, identifier)
 			if err != nil {
@@ -410,6 +414,7 @@ func (b receiptBinding[Input, Result]) prepare(ctx context.Context, target any, 
 		return nil, err
 	}
 	var approved *approvedRun
+	var record any
 	switch {
 	case b.approval == nil && approvalID != "":
 		return nil, errApprovalNotRequired(ctx)
@@ -417,7 +422,7 @@ func (b receiptBinding[Input, Result]) prepare(ctx context.Context, target any, 
 		if approved, err = b.approval.directRun(ctx, identity.Target, identifier); err != nil {
 			return nil, err
 		}
-		if err := b.approval.checkDirect(ctx, request.Key); err != nil {
+		if record, err = approved.precheck(ctx); err != nil {
 			return nil, err
 		}
 	case b.approval != nil:
@@ -429,7 +434,7 @@ func (b receiptBinding[Input, Result]) prepare(ctx context.Context, target any, 
 		if approved, err = b.approval.prepareTarget(ctx, approvalID, identity.Target, input, identifier); err != nil {
 			return nil, err
 		}
-		if err := approved.precheck(ctx); err != nil {
+		if record, err = approved.precheck(ctx); err != nil {
 			return nil, err
 		}
 		// A used approval can only replay the attempt that used it, so a new request ID stores nothing.
@@ -447,7 +452,34 @@ func (b receiptBinding[Input, Result]) prepare(ctx context.Context, target any, 
 		identity.Approval = approvalID
 		identifier = approved.snapshot.ReadIdentifier
 	}
-	row, fresh, err := claimReceipt(ctx, key, identity, []any{request.Input, request.APIInput, identifier}, "unknown", missing)
+	fingerprint := []any{request.Input, request.APIInput, identifier}
+	if approved != nil && b.approval.definition.requiredWhen.call != nil {
+		input := request.Input
+		if request.APIInput != nil {
+			// The same wire input may map to different handler data on a retry.
+			mapped, err := b.mapAPI(ctx, record, request.APIInput)
+			if err != nil {
+				return nil, err
+			}
+			input = &mapped
+			approved.snapshot.Input, err = approvalInput(ctx, mapped)
+			if err != nil {
+				return nil, err
+			}
+			fingerprint = append(fingerprint, approved.snapshot.Input)
+			if !approved.direct {
+				if err := b.approval.checkRound(ctx, approvalID, &approved.snapshot, false, record); err != nil {
+					return nil, err
+				}
+			}
+		}
+		if approved.direct {
+			if err := b.approval.checkInput(ctx, record, *input); err != nil {
+				return nil, err
+			}
+		}
+	}
+	row, fresh, err := claimReceipt(ctx, key, identity, fingerprint, "unknown", missing)
 	if err != nil {
 		return nil, err
 	}

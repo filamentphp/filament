@@ -659,6 +659,74 @@ Outside `RunBulk()`, an unhandled `filament.ErrActionFailed` causes a server err
 
 Stopping leaves earlier commits intact. A database rollback can't undo external effects. Check an unknown outcome before retrying.
 
+#### Running one handler for the whole selection
+
+Use `BulkHandler()` on a custom resource action to process up to 250 selected records in one database transaction. Filament passes the locked models to the handler once, as a slice:
+
+```go
+import (
+	"context"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"go.laravel.com/auth"
+	"go.laravel.com/model"
+
+	"app/models"
+)
+
+type Order struct {
+	ID        int64
+	ManagerID int64
+	Status    string
+}
+
+func settleOrders(ctx context.Context, records []*Order) error {
+	for _, order := range records {
+		if order.Status != "paid" {
+			return filament.ErrActionFailed
+		}
+		order.Status = "settled"
+		if err := model.Save(ctx, order); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+var settle = actions.NewAction("settle").
+	AuthorizeUsing(func(ctx *filament.Context) error {
+		order, err := ctx.Subject[Order]()
+		if err != nil {
+			return err
+		}
+
+		return auth.Allow(auth.User[models.User](ctx).ID == order.ManagerID)
+	}).
+	BulkHandler(settleOrders)
+
+var orders = filament.NewResource[Order]().
+	Actions(settle)
+
+func settleSelected(ctx context.Context) ([]filament.BulkActionResult, error) {
+	selection, err := orders.SelectRecords(ctx, []int64{1, 8})
+	if err != nil {
+		return nil, err
+	}
+
+	return settle.RunBulk(ctx, orders, selection)
+}
+```
+
+Filament checks the registered action's `AuthorizeUsing()` permission for every record, along with record access, selection rules, freshness and any [approval](approvals#approving-an-action-on-selected-records). If one record fails a check, every key is `rejected` and the handler doesn't run.
+
+Return `filament.ErrActionFailed` to roll back the whole selection and mark every key `failed`. An uncertain outcome is `unknown` for every key.
+
+For shared input, use `BulkHandlerWithInput()` with a third parameter for the typed input and pass it after the selection to `RunBulk()`. To keep a single-record handler, call `RecordHandler()` or `Handler()` before `BulkHandler()`; with `Handler()`, both callbacks take the same input type.
+
+Call `RunBulk()` outside a transaction, without `ContinueUsing()`. Use `WithoutBulkHandler()` before registration to restore per-record processing.
+
 ### Retrying an action safely
 
 If you lose the response to a refund, you can check its original result without issuing another refund. Add `filament.ActionReceiptsMigration()` to your application's `[]db.Migration` and run your migrations before enabling retries.

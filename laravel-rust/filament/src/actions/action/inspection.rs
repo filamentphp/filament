@@ -163,6 +163,9 @@ impl Action {
     }
 
     fn handler_fact(&self) -> Value {
+        if self.bulk_handler.is_some() {
+            return unknown("The bulk handler runs its own checks and writes for the selection.");
+        }
         match self.handler_kind {
             Some(HandlerKind::BuiltIn(name, _)) => fixed(name),
             Some(HandlerKind::Using(_)) => {

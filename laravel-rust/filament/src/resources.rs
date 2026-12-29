@@ -1181,8 +1181,12 @@ impl<M: Model, A> Resource<M, A> {
         identifier: Option<&str>,
         run: impl AsyncFnOnce(M) -> laravel::Result<R>,
     ) -> laravel::Result<R> {
-        if !action.requires_record_lock && !action.requires_read_identifier && identifier.is_none()
-        {
+        let lock = action.requires_record_lock
+            || action
+                .approval
+                .as_ref()
+                .is_some_and(|rules| rules.conditional);
+        if !lock && !action.requires_read_identifier && identifier.is_none() {
             let query = self.scoped(access, Some(&key))?;
             return run(query.find_or_fail(key).await?).await;
         }
@@ -1192,7 +1196,7 @@ impl<M: Model, A> Resource<M, A> {
             RecordCheck {
                 required: action.requires_read_identifier,
                 identifier,
-                lock: action.requires_record_lock,
+                lock,
             },
             None,
             run,

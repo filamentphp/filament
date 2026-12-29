@@ -541,31 +541,7 @@ func (r *approvedRun) authorize(ctx context.Context, record, input any) (context
 }
 
 func (r *approvedRun) authorizeKey(ctx context.Context, record any, key string, input any) (context.Context, error) {
-	if r.direct {
-		if err := r.approval.direct(ctx, record, key); err != nil {
-			return nil, err
-		}
-		r.started = true
-
-		return r.mark(ctx), nil
-	}
-	// A previous bulk handler or continuation may have changed the input.
-	mapped, err := approvalInput(ctx, input)
-	if err != nil {
-		return nil, err
-	}
-	snapshot := r.snapshot
-	snapshot.Input = mapped
-	if err := r.approval.checkRound(ctx, r.id, &snapshot, true, record); err != nil {
-		return nil, err
-	}
-	// The requester must still be able to view the locked record. A refusal here leaves the round unused.
-	if record != nil && r.approval.view != nil {
-		if err := r.approval.view(ctx, record); err != nil {
-			return nil, err
-		}
-	}
-	if err := r.approval.authorizeRequest(ctx, record, key, mapped); err != nil {
+	if err := r.checkKey(ctx, record, key, input); err != nil {
 		return nil, err
 	}
 	r.started = true
@@ -573,18 +549,60 @@ func (r *approvedRun) authorizeKey(ctx context.Context, record any, key string, 
 	return r.mark(ctx), nil
 }
 
+// A whole-selection handler must pass every check before consuming the round.
+func (r *approvedRun) checkKey(ctx context.Context, record any, key string, input any) error {
+	if r.direct {
+		if err := r.approval.direct(ctx, record, key); err != nil {
+			return err
+		}
+		if r.snapshot.Input != nil {
+			// An API mapper may have changed between the receipt claim and the locked read.
+			mapped, err := approvalInput(ctx, input)
+			if err != nil {
+				return err
+			}
+			if !reflect.DeepEqual(mapped, r.snapshot.Input) {
+				return approvalConflict(localization.Get(ctx, "filament-actions::approval.errors.changed"))
+			}
+		}
+
+		return r.approval.checkInput(ctx, record, input)
+	}
+	// A previous bulk handler or continuation may have changed the input.
+	mapped, err := approvalInput(ctx, input)
+	if err != nil {
+		return err
+	}
+	snapshot := r.snapshot
+	snapshot.Input = mapped
+	if err := r.approval.checkRound(ctx, r.id, &snapshot, true, record); err != nil {
+		return err
+	}
+	// The requester must still be able to view the locked record. A refusal here leaves the round unused.
+	if record != nil && r.approval.view != nil {
+		if err := r.approval.view(ctx, record); err != nil {
+			return err
+		}
+	}
+
+	return r.approval.authorizeRequest(ctx, record, key, mapped)
+}
+
 // precheck checks the request permission before a receipt is claimed, so a refused attempt claims nothing.
-func (r *approvedRun) precheck(ctx context.Context) error {
+func (r *approvedRun) precheck(ctx context.Context) (any, error) {
 	key := ""
 	if r.snapshot.Target != nil {
 		key = *r.snapshot.Target
 	}
 	record, err := r.approval.target(ctx, key)
 	if err != nil {
-		return err
+		return nil, err
+	}
+	if r.direct {
+		return record, r.approval.direct(ctx, record, key)
 	}
 
-	return r.approval.authorizeRequest(ctx, record, key, r.snapshot.Input)
+	return record, r.approval.authorizeRequest(ctx, record, key, r.snapshot.Input)
 }
 
 func (r *approvedRun) mark(ctx context.Context) context.Context {

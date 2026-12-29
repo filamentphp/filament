@@ -974,6 +974,15 @@ impl<'a, A: Sync + 'static, M: Model + Serialize> Attempt<'a, A, M> {
     }
 
     pub(super) async fn claim(&self, key: Option<M::Key>, data: Value) -> laravel::Result<Claim> {
+        self.claim_with_mapping(key, data, async |_| Ok(None)).await
+    }
+
+    pub(super) async fn claim_with_mapping(
+        &self,
+        key: Option<M::Key>,
+        data: Value,
+        map: impl AsyncFnOnce(Option<M>) -> laravel::Result<Option<Data>>,
+    ) -> laravel::Result<Claim> {
         let mut identity = Identity {
             resource: self.resource.slug.clone(),
             action: self.action.to_owned(),
@@ -1004,20 +1013,26 @@ impl<'a, A: Sync + 'static, M: Model + Serialize> Attempt<'a, A, M> {
         } else if self.approval_id.is_some() {
             return Err(laravel::abort(409));
         } else if self.approval.is_some() {
-            let input = self
-                .approved_input
-                .as_ref()
-                .or_else(|| data.as_object())
-                .or_abort(422)?;
+            // API input isn't handler data until the authorized mapper has run.
+            let input = if self.api {
+                None
+            } else {
+                Some(data.as_object().or_abort(422)?)
+            };
             self.check_direct(&identity.target, record.as_ref(), input)
                 .await?;
         }
         let present = record.is_some();
+        let mapped = map(record).await?;
         let mut stored = serde_json::to_value(&identity)?;
         stored["scope"] = self.scope.clone();
         let stored = serde_json::to_string(&stored)?;
         let request_id = self.request_id.to_owned();
-        let fingerprint = digest((&identity, self.api, data, self.identifier))?;
+        let fingerprint = if let Some(mapped) = mapped {
+            digest((&identity, self.api, data, self.identifier, mapped))?
+        } else {
+            digest((&identity, self.api, data, self.identifier))?
+        };
         if present || identity.target.is_null() {
             // A new attempt needs an unused round. A repeated request ID reads its stored result.
             if let (Some(required), Some(id)) = (&self.approval, &identity.approval)
@@ -1054,14 +1069,16 @@ impl<'a, A: Sync + 'static, M: Model + Serialize> Attempt<'a, A, M> {
         &self,
         target: &Value,
         record: Option<&M>,
-        input: &Data,
+        input: Option<&Data>,
     ) -> laravel::Result<()> {
         match &self.approval {
             Some(Guarded::Record(required)) => {
                 let Some(record) = record else {
                     // A permitted result for a deleted record has a key but no record or data.
                     let key = key_string(target.clone()).or_abort(404)?;
-                    return required.require_direct(self.user, None, Some(&key)).await;
+                    return required
+                        .require_direct(self.user, None, Some(&key), input)
+                        .await;
                 };
                 let action = self
                     .resource
@@ -1073,7 +1090,7 @@ impl<'a, A: Sync + 'static, M: Model + Serialize> Attempt<'a, A, M> {
                     .await
             }
             Some(Guarded::Recordless(required)) => {
-                required.require_direct(self.user, None, None).await
+                required.require_direct(self.user, None, None, input).await
             }
             None => Ok(()),
         }
@@ -1096,7 +1113,7 @@ impl<'a, A: Sync + 'static, M: Model + Serialize> Attempt<'a, A, M> {
         if let (Some(required), Some(id)) = (&self.approval, identity.approval.as_deref()) {
             Box::pin(required.check(self.resource, self.user, id, record.as_ref(), None)).await?;
         } else if fingerprint.is_none() && self.approval.is_some() {
-            self.check_direct(&identity.target, record.as_ref(), &Data::new())
+            self.check_direct(&identity.target, record.as_ref(), None)
                 .await?;
         }
         let mut data = Data::new();
@@ -1229,7 +1246,7 @@ impl<F, A: Authenticatable, M: Model + Serialize, Input, R> ActionHandle<F, ((A,
                                     resource,
                                     user,
                                     &model,
-                                    input.as_object().or_abort(422)?,
+                                    Some(input.as_object().or_abort(422)?),
                                 )
                                 .await?;
                             return approved(&self.action, handler(model)).await;
@@ -1501,9 +1518,11 @@ where
     ) -> laravel::Result<ActionReceipt> {
         let request = self.request(resource, user, request_id)?;
         let data = serde_json::to_value(&input)?;
-        self.execute(request, None, data, async |started| {
+        self.execute(request, None, data.clone(), async |started| {
             if let Some(required) = self.action.approval::<A, ()>()? {
-                required.require_direct(user, None, None).await?;
+                required
+                    .require_direct(user, None, None, Some(data.as_object().or_abort(422)?))
+                    .await?;
             }
             *started = true;
             (self.handler)(user, input).await
@@ -1556,7 +1575,9 @@ where
         let request = self.request(resource, user, request_id)?;
         self.execute(request, None, Value::Object(Data::new()), async |started| {
             if let Some(required) = self.action.approval::<A, ()>()? {
-                required.require_direct(user, None, None).await?;
+                required
+                    .require_direct(user, None, None, Some(&Data::new()))
+                    .await?;
             }
             *started = true;
             (self.handler)(user).await

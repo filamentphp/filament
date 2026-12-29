@@ -26,6 +26,8 @@ pub(crate) use self::inspection::ActionExposure;
 #[cfg(feature = "database")]
 use super::approval::{ApprovalBinding, ApprovalConfig};
 #[cfg(feature = "database")]
+use super::bulk::BulkOnly;
+#[cfg(feature = "database")]
 use super::delete_action;
 #[cfg(feature = "database")]
 use super::handle::RecordBinding;
@@ -585,6 +587,8 @@ pub struct Action {
     pub(crate) registration: Option<Weak<Action>>,
     #[cfg(feature = "database")]
     pub(crate) handler_kind: Option<HandlerKind>,
+    #[cfg(feature = "database")]
+    pub(super) bulk_handler: Option<crate::subject::Instance>,
     pub(crate) tenant_menu_page: Option<&'static str>,
     component: CustomComponent,
     #[cfg(feature = "database")]
@@ -715,6 +719,8 @@ impl Action {
             registration: None,
             #[cfg(feature = "database")]
             handler_kind: None,
+            #[cfg(feature = "database")]
+            bulk_handler: None,
             tenant_menu_page: None,
             label: default_label(&name).into(),
             #[cfg(feature = "database")]
@@ -948,6 +954,7 @@ impl Action {
         Self {
             api: None,
             approval: None,
+            bulk_handler: None,
             result_guard: None,
             result_projection: None,
             requires_read_identifier: false,
@@ -972,6 +979,7 @@ impl Action {
             self.prebuilt = None;
             self.registration = None;
             self.handler_kind = None;
+            self.bulk_handler = None;
         }
         self.component.action_node().form_component_to_save = None;
         self.operation = operation;
@@ -982,6 +990,34 @@ impl Action {
     pub fn handler<S: Signature, F: Handler<S>>(mut self, handler: F) -> ActionHandle<F, S> {
         self.replace_operation(Some(Operation::Unbound));
         ActionHandle::new(self, handler)
+    }
+
+    /// Runs a typed handler once with all selected records in one transaction.
+    #[cfg(feature = "database")]
+    #[must_use]
+    pub fn bulk_handler<A: Authenticatable, M: Model + Serialize, Args: 'static, I: 'static>(
+        mut self,
+        handler: impl for<'a> super::UiHandler<'a, A, (Vec<M>,), Args, I, ()> + Send + Sync + 'static,
+    ) -> ActionHandle<BulkOnly<I>, ((A, M), Args, ())> {
+        self.replace_operation(Some(Operation::Unbound));
+        ActionHandle::from_parts(Arc::new(self), Arc::new(BulkOnly::default()))
+            .bulk_handler(handler)
+    }
+
+    #[cfg(feature = "database")]
+    pub(super) async fn authorize_selected<M: Model>(
+        &self,
+        context: &Context,
+        model: &M,
+    ) -> laravel::Result<()> {
+        if let Some(guard) = &self.component.authorized
+            && !guard
+                .resolve(&context.for_record(Some(model.clone())))
+                .await?
+        {
+            return Err(laravel::abort(403));
+        }
+        Ok(())
     }
 
     /// Enables durable attempts for a registered handler with explicit result authorization.

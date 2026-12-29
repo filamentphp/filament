@@ -66,7 +66,12 @@ trait RequiresApproval
 
         return $this->approval->forAction(
             // Ordinary requests must never authorize a restore or expose its input outside history.
-            ($this->isRecovery ? 'recovery:' : ($this->hasRecordParameter() ? 'record:' : 'recordless:')) . $name,
+            match (true) {
+                $this->isRecovery => 'recovery:',
+                $this->bulkHandler !== null => 'bulk:',
+                $this->hasRecordParameter() => 'record:',
+                default => 'recordless:',
+            } . $name,
             $this->resource,
             $this->approval->isAppliedByReviewer() ? $this->reviewFields() : [],
             $this->ensureRegistered,
@@ -177,6 +182,14 @@ trait RequiresApproval
     {
         $approval = $this->getApproval() ?? throw new LogicException('This action does not require approval.');
 
+        if ($this->bulkHandler !== null) {
+            if ($key instanceof RecordSelection && $this->resource !== null) {
+                $this->checkBulkLimit($key, $this->resource);
+            } elseif ($this->handler === null) {
+                throw new LogicException('Request approval for a record selection.');
+            }
+        }
+
         if (! $key instanceof RecordSelection && ($this->requiresReadIdentifier || $readIdentifier !== null || $this->expectedGeneration !== null)) {
             $request = $this->withCurrentRecord($key, null, $readIdentifier, static fn (): ApprovalRequest => $approval->createRequest($key, $data, $previous, $readIdentifier));
 
@@ -206,9 +219,11 @@ trait RequiresApproval
                     $action->resource?->authorizeView($record);
                 }
                 throw_unless($approval->canRunDirectly($record, $key), ApprovalConflict::class, Localization::get('filament-actions::approval.errors.required'));
+                $input = $map === null ? $data : $map($action, $record);
+                throw_if($approval->isRequiredFor($record, $key, $input), ApprovalConflict::class, Localization::get('filament-actions::approval.errors.required'));
                 $action->isApprovedRun = true;
 
-                return $run($action, $map === null ? $data : $map($action, $record));
+                return $run($action, $input);
             };
 
             return $key === null && ! $this->requiresRecordLock && ! $this->requiresReadIdentifier && $identifier === null

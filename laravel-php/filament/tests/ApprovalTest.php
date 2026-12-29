@@ -8,6 +8,7 @@ use Filament\Actions\ActionFailed;
 use Filament\Actions\ActionInterrupted;
 use Filament\Actions\ActionReceipt;
 use Filament\Actions\Approval;
+use Filament\Actions\ApprovalConflict;
 use Filament\Actions\Approvals;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\ForceDeleteAction;
@@ -29,12 +30,14 @@ use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Timeline;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Support\Facades\DB;
 use LogicException;
+use RuntimeException;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
@@ -85,6 +88,26 @@ class Refund
         if ($this->declined) {
             throw new ActionFailed('Payment declined.');
         }
+    }
+}
+
+class SettleOrders
+{
+    public int $calls = 0;
+
+    public function __invoke(Collection $records, array $data): void
+    {
+        $this->calls++;
+
+        foreach ($records as $record) {
+            $record->increment('refunded', $data['amount']);
+        }
+
+        match ($data['outcome']) {
+            'failure' => throw new ActionFailed,
+            'unknown' => throw new RuntimeException('Lost response.'),
+            default => null,
+        };
     }
 }
 
@@ -142,6 +165,109 @@ beforeEach(function (): void {
         Action::make('bulkRefund')->requiresApproval($this->review)->action(Refund::class),
     ]);
     $this->refund = $this->orders->getAction('refund');
+});
+
+it('adds review to a direct run without granting permission or passing input to a result check', function (): void {
+    $case = $this->case['directRun'];
+    $review = $this->review
+        ->authorizeDirectRunUsing(static fn (Member $user, array $data): bool => $data === [] && $user->support)
+        ->requiredWhen(static fn (array $data): bool => $data['amount'] >= config('testing.limit', $case['reviewFrom']));
+    $this->orders->actions([
+        Action::make('refund')->action(Refund::class)->requiresApproval($review)->retryable()->authorizeResultUsing(static fn (): bool => true),
+        Action::make('other')->action(Refund::class)->requiresApproval($review->requiredWhen(null)),
+        Action::make('restricted')->action(Refund::class)->requiresApproval(Approval::make()->requiredWhen(static fn (): bool => false)),
+    ]);
+    $action = $this->orders->getAction('refund');
+    $attempt = static fn () => $action->attempt(42, ['amount' => $case['allowedAmount']], 'refund-1');
+
+    expect(fn () => $action->run(42, ['amount' => $case['reviewAmount']]))->toThrow(ApprovalConflict::class)
+        ->and(fn () => $this->orders->getAction('restricted')->run(42, ['amount' => 1]))->toThrow(ApprovalConflict::class)
+        ->and($attempt()->outcome)->toBe('success');
+    config(['testing.limit' => 9000]);
+    expect($attempt)->toThrow(ApprovalConflict::class)
+        ->and($action->result('refund-1')->outcome)->toBe('success');
+    $this->orders->getAction('other')->run(42, ['amount' => 10000]);
+
+    $this->requester->support = false;
+    expect(fn () => $action->run(42, ['amount' => 1]))->toThrow(ApprovalConflict::class)
+        ->and(fn () => $action->result('refund-1'))->toThrow(HttpException::class)
+        ->and(Order::sum('refunded'))->toBe(19999);
+});
+
+it('requests review only after validating and normalizing the submitted modal input', function (): void {
+    $seen = [];
+    $this->orders->api()->attributes([Attribute::make('refunded')])->actions([
+        Action::make('refund')->action(Refund::class)->schema([TextInput::make('amount')->integer()->stripCharacters(',')->required()])
+            ->api(static fn (ActionApi $api) => $api->input(['refund_amount' => 'amount']))
+            ->retryable()->authorizeResultUsing(static fn (): bool => true)
+            ->requiresApproval($this->review->authorizeDirectRunUsing(static fn (): bool => true)
+                ->requiredWhen(static function (array $data) use (&$seen): bool {
+                    $seen[] = $data;
+
+                    return $data['amount'] >= 10000 || ($data['amount'] === 42 && DB::transactionLevel() > 0);
+                })),
+    ]);
+    $action = $this->orders->getAction('refund')->subject(Order::findOrFail(42));
+    Panel::make('staff')->resources([$this->orders])->pages([Page::make('support')->content([$action])])->register();
+    $this->get('/staff/support', ['X-Inertia' => 'true'])->assertOk();
+    $submit = fn (string $amount) => $this->postJson('/staff/support', [
+        'component' => 'refund', 'method' => 'applySurface',
+        'arguments' => ['surface' => 'modal', 'key' => 'modal', 'mount' => ['amount' => 1, 'requestId' => 'refund-' . str_replace(',', '', $amount)], 'request' => [
+            'component' => 'form', 'method' => 'submit', 'state' => ['amount' => $amount], 'arguments' => (object) [],
+        ]],
+    ]);
+
+    $submit('')->assertOk()->assertJsonStructure(['result' => ['errors' => ['amount']]]);
+    expect($seen)->toBe([]);
+    $submit('10,000')->assertOk()->assertJsonPath('result.outcome', 'cancel')->assertJsonPath('notifications.0.title', 'Approval requested');
+    expect($seen)->toBe([['amount' => 10000]])
+        ->and(Order::sum('refunded'))->toBe(0)
+        ->and(DB::table('filament_action_receipts')->count())->toBe(0);
+
+    $id = DB::table('filament_approval_rounds')->sole()->id;
+    $this->actingAs($this->reviewer);
+    $action->findApproval($id)->approve();
+    $this->actingAs($this->requester);
+    $post = fn (int $amount) => $this->postJson('/api/staff/orders/42/actions/refund', ['meta' => [
+        'input' => ['refund_amount' => $amount], 'approvalId' => $id, 'requestId' => 'approved-refund',
+    ]], ['Content-Type' => JsonApi::MEDIA_TYPE, 'Accept' => JsonApi::MEDIA_TYPE]);
+    $post(9999)->assertConflict();
+    $post(10000)->assertOk()->assertJsonPath('meta.outcome', 'success');
+    $post(10000)->assertOk()->assertJsonPath('meta.outcome', 'success');
+    $submit('42')->assertOk()->assertJsonPath('result.outcome', 'failure');
+    $submit('9,999')->assertOk();
+    expect(Order::sum('refunded'))->toBe(19999);
+});
+
+it('checks mapped API input under lock and on replay without consulting it for receipt reads', function (): void {
+    $review = $this->review->authorizeDirectRunUsing(static fn (array $data): bool => $data === [])
+        ->requiredWhen(static fn (array $data): bool => $data['amount'] >= 10000);
+    $orders = Resource::make(Order::class)->api()->attributes([Attribute::make('refunded')])->actions([
+        Action::make('refund')->requiresApproval($review)->retryable()->authorizeResultUsing(static fn (): bool => true)
+            ->api(static fn (ActionApi $api) => $api->inputUsing(static function (array $data): array {
+                $input = validator($data, ['units' => 'required|integer'])->validate();
+
+                return ['amount' => $input['units'] * config('testing.rate', 100) + (DB::transactionLevel() ? config('testing.extra', 0) : 0)];
+            }))->action(Refund::class),
+    ]);
+    Panel::make('staff')->resources([$orders])->register();
+    $post = fn (int | string $units, string $requestId = 'refund-1') => $this->postJson('/api/staff/orders/42/actions/refund', ['meta' => [
+        'input' => ['units' => $units], 'requestId' => $requestId,
+    ]], ['Content-Type' => JsonApi::MEDIA_TYPE, 'Accept' => JsonApi::MEDIA_TYPE]);
+    $post('invalid')->assertUnprocessable();
+    $post(100)->assertConflict()->assertJsonPath('meta.outcome', 'rejected');
+    expect(DB::table('filament_action_receipts')->count())->toBe(0);
+    $post(50)->assertOk()->assertJsonPath('meta.outcome', 'success');
+    $post(50)->assertOk()->assertJsonPath('meta.outcome', 'success');
+    $post('50')->assertConflict();
+    config(['testing.rate' => 101]);
+    $post(50)->assertConflict();
+    config(['testing.rate' => 200]);
+    $post(50)->assertConflict()->assertJsonPath('meta.outcome', 'rejected');
+    $this->get('/api/staff/orders/actions/refund/results/refund-1')->assertOk()->assertJsonPath('meta.outcome', 'success');
+    config(['testing.rate' => 100, 'testing.extra' => 1]);
+    $post(50, 'changed-under-lock')->assertConflict()->assertJsonPath('meta.outcome', 'rejected');
+    expect(Order::sum('refunded'))->toBe(5000);
 });
 
 it('matches a modal request to mapped HTTP input and checks approval on replay', function (): void {
@@ -579,6 +705,39 @@ it('binds a bulk approval to the exact selection and reports each record', funct
     expect($row->decision)->toBe('approved')->and($row->outcome)->toBe('partialSuccess')
         ->and(DB::table('orders')->sum('refunded'))->toBe($this->case['input']['amount']);
 });
+
+it('releases an unused whole-selection approval and consumes it exactly once on execution', function (string $outcome, string $status): void {
+    $this->app->singleton(SettleOrders::class);
+    $review = $this->review->authorizeDirectRunUsing(static fn (): bool => true)
+        ->authorizeRequestUsing(static fn (Order $record): bool => ! config('testing.deny') || $record->id !== 43)
+        ->requiredWhen(static fn (Order $record, array $data): bool => $record->id === 43 && $data['amount'] >= 10000);
+    $this->orders->actions([
+        Action::make('settle')->bulkHandler(SettleOrders::class)->requiresApproval($review),
+        Action::make('refund')->action(Refund::class)->requiresApproval($review),
+    ]);
+    $action = $this->orders->getAction('settle');
+    $selection = $this->orders->selectRecords([42, 43]);
+    $data = ['amount' => 10000, 'outcome' => $outcome];
+    expect(array_column($action->runBulk($selection, $data), 'status'))->toBe(['rejected', 'rejected']);
+    $request = $action->requestApproval($selection, $data);
+    $this->actingAs($this->reviewer);
+    $request->approve();
+    $this->actingAs($this->requester);
+    $run = static fn () => $action->runBulk($selection, $data, approval: $request);
+    config(['testing.deny' => true]);
+    expect(fn () => $action->runBulk($selection, ['amount' => 1], approval: $request))->toThrow(ApprovalConflict::class)
+        ->and(array_column($run(), 'status'))->toBe(['rejected', 'rejected'])
+        ->and(DB::table('filament_approval_rounds')->sole()->outcome)->toBeNull()
+        ->and(app(SettleOrders::class)->calls)->toBe(0);
+    config(['testing.deny' => false]);
+    expect(array_column($run(), 'status'))->toBe([$status, $status])
+        ->and(DB::table('filament_approval_rounds')->sole()->outcome)->toBe($outcome)
+        ->and($run)->toThrow(ApprovalConflict::class)
+        ->and(app(SettleOrders::class)->calls)->toBe(1)
+        ->and(Order::sum('refunded'))->toBe($outcome === 'success' ? 20000 : 0);
+
+    expect(array_column($this->orders->getAction('refund')->runBulk($selection, $data), 'status'))->toBe(['completed', 'rejected']);
+})->with([['success', 'completed'], ['failure', 'failed'], ['unknown', 'unknown']]);
 
 it('checks `authorizeDirectRunUsing()` for each selected record', function (): void {
     $allowed = $this->case['otherTarget'];

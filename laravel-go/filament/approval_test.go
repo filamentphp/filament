@@ -63,6 +63,7 @@ type approvalCase struct {
 	Input, Revision        map[string]any
 	Explanation, RequestID string
 	SharedPanels           []string
+	DirectRun              struct{ ReviewFrom, AllowedAmount, ReviewAmount int64 }
 	// Timeline holds, for each step, the entry data each viewer sees, or nil for none.
 	Timeline         map[string]map[string]map[string]any
 	Names            struct{ Requester, Reviewer string }
@@ -261,6 +262,179 @@ func assertStatus(t *testing.T, err error, want int) {
 	t.Helper()
 	if got := web.StatusOf(err); err == nil || got != want {
 		t.Fatalf("got %d (%v), want %d", got, err, want)
+	}
+}
+
+type approvalRefundInput struct {
+	Amount int64 `json:"amount"`
+}
+
+func TestApprovalsCanOnlyAddReviewToDirectRunsAndRetriesNotReceiptReads(t *testing.T) {
+	f := newApprovalFixture(t, newClient(t))
+	limit := f.DirectRun.ReviewFrom
+	checks := 0
+	review := f.review.AuthorizeDirectRunUsing(func(ctx context.Context, order *approvalOrder, target actions.ApprovalTarget) error {
+		return auth.Allow(f.support[auth.User[approvalUser](ctx).ID] && order.ID == f.Target && len(target.Input) == 0)
+	}).RequiredWhen(func(_ context.Context, _ *approvalOrder, input approvalRefundInput) (bool, error) {
+		checks++
+
+		return input.Amount >= limit, nil
+	})
+	run := func(ctx context.Context, order *approvalOrder, input approvalRefundInput) (*approvalOrder, error) {
+		return f.refund(ctx, order, map[string]any{"amount": input.Amount})
+	}
+	refund := actions.NewAction("refund").RequiresApproval(review).Retryable(true).Handler(run).
+		AuthorizeResultUsing(func(context.Context, *approvalOrder, filament.ActionRequest[approvalRefundInput]) error { return nil })
+	other := actions.NewAction("other").RequiresApproval(review.WithoutRequiredWhen()).Handler(run)
+	restricted := actions.NewAction("restricted").RequiresApproval(actions.NewApproval().RequiredWhen(func(context.Context, *approvalOrder, approvalRefundInput) (bool, error) {
+		return false, nil
+	})).Handler(run)
+	orders := filament.NewResource[approvalOrder]().Actions(refund, other, restricted)
+	high, low := approvalRefundInput{f.DirectRun.ReviewAmount}, approvalRefundInput{f.DirectRun.AllowedAmount}
+	_, err := refund.Run(f.requester, orders, f.Target, high)
+	assertStatus(t, err, 409)
+	_, err = restricted.Run(f.requester, orders, f.Target, low)
+	assertStatus(t, err, 409)
+	attempt := func() (filament.ActionReceipt, error) {
+		return refund.Attempt(f.requester, orders, f.Target, low, f.RequestID)
+	}
+	if receipt, err := attempt(); err != nil || receipt.Outcome != "success" {
+		t.Fatalf("got %v, %v, want success", receipt, err)
+	}
+	limit = low.Amount
+	_, err = attempt()
+	assertStatus(t, err, 409)
+	before := checks
+	if receipt, err := refund.Result(f.requester, orders, f.RequestID); err != nil || receipt.Outcome != "success" || checks != before {
+		t.Fatalf("got %v, %v, want success without another input check", receipt, err)
+	}
+	if _, err := other.Run(f.requester, orders, f.Target, high); err != nil {
+		t.Fatal(err)
+	}
+	f.support[requesterID] = false
+	_, err = refund.Result(f.requester, orders, f.RequestID)
+	assertStatus(t, err, 403)
+	if total := f.refunded(t); total != high.Amount+low.Amount {
+		t.Fatalf("got %d refunded, want %d", total, high.Amount+low.Amount)
+	}
+}
+
+func TestApprovalsCheckNormalizedModalInputAndMatchApprovedAPIReplays(t *testing.T) {
+	var f *approvalFixture
+	var seen []int64
+	review := fixtureReview(func() *approvalFixture { return f }).
+		AuthorizeDirectRunUsing(func(context.Context, *approvalOrder, actions.ApprovalTarget) error { return nil }).
+		RequiredWhen(func(ctx context.Context, _ *approvalOrder, input approvalRefundInput) (bool, error) {
+			seen = append(seen, input.Amount)
+
+			return input.Amount >= f.DirectRun.ReviewFrom || (input.Amount == 42 && db.InTransaction(ctx)), nil
+		})
+	refund := actions.NewAction("refund").RequiresApproval(review).
+		Schema([]filament.Component{forms.NewTextInput("amount").Integer().StripCharacters(",").Required(true)}).
+		API(func(api *filament.ActionAPI) { api.Input(map[string]string{"refund_amount": "amount"}) }).Retryable(true).
+		Handler(func(ctx context.Context, order *approvalOrder, input approvalRefundInput) (*approvalOrder, error) {
+			return f.refund(ctx, order, map[string]any{"amount": input.Amount})
+		}).AuthorizeResultUsing(func(context.Context, *approvalOrder, filament.ActionRequest[approvalRefundInput]) error { return nil })
+	orders := filament.NewResource[approvalOrder]().Slug("orders").API(true).Attributes([]filament.ResourceAttribute{filament.NewAttribute("refunded")}).Actions(refund)
+	button, err := actions.Lookup(orders, "refund")
+	if err != nil {
+		t.Fatal(err)
+	}
+	button.Subject(filament.NewSubject[approvalOrder]().ResolveUsing(func(ctx *filament.Context) (*approvalOrder, error) {
+		record, err := model.Find[approvalOrder](ctx, f.Target)
+		return &record, err
+	}))
+	var id string
+	decide := actions.NewAction("decide").Action(filament.NewMethod(func(ctx *filament.Context, _ struct{}) (any, error) {
+		return nil, refund.FindApproval(orders, id).Approve(ctx)
+	}))
+	client := newClient(t, filament.NewPanel("admin").CanAccessPanel[approvalUser](true).Resources(orders).Pages(filament.NewPage("edit").Content(filament.NewSchema(button, decide))))
+	f = newApprovalFixture(t, client)
+	requester := client.ActingAs(&approvalUser{ID: requesterID})
+	requester.Get(editPage).AssertOK()
+	submit := func(amount, id string) *webtest.Response {
+		return requester.PostJSON(methodsURL, call("refund", "applySurface", map[string]any{
+			"surface": "modal", "key": "modal", "mount": map[string]any{"amount": 1, "requestId": id},
+			"request": call("form", "submit", map[string]any{}, map[string]any{"amount": amount}),
+		}, nil))
+	}
+	submit("", "empty").AssertOK().AssertJSONPathWhere("result.errors.amount", func(message string) bool { return message != "" })
+	assertApprovalRequested(t, submit("10,000", "large"), "result.outcome")
+	if diff := gocmp.Diff([]int64{f.DirectRun.ReviewAmount}, seen); diff != "" {
+		t.Fatalf("input checks (-want +got): %s", diff)
+	}
+	if count, err := db.Table("filament_action_receipts").Count(f.requester); err != nil || count != 0 {
+		t.Fatalf("got %d receipts (%v), want none before approval", count, err)
+	}
+	id = f.pendingRound(t)
+	client.ActingAs(&approvalUser{ID: reviewerID}).PostJSON(methodsURL, call("decide", "action", nil, nil)).AssertOK()
+	post := func(amount int64) *webtest.Response {
+		return requester.Do(actionPost(t, "/api/admin/orders/42/actions/refund", map[string]any{
+			"input": map[string]any{"refund_amount": amount}, "approvalId": id, "requestId": "approved-refund",
+		}))
+	}
+	post(f.DirectRun.AllowedAmount).AssertConflict()
+	post(f.DirectRun.ReviewAmount).AssertOK().AssertJSONPath("meta.outcome", "success")
+	post(f.DirectRun.ReviewAmount).AssertOK().AssertJSONPath("meta.outcome", "success")
+	submit("42", "changed").AssertOK().AssertJSONPath("result.outcome", "failure")
+	submit("9,999", "small").AssertOK()
+	if total := f.refunded(t); total != f.DirectRun.AllowedAmount+f.DirectRun.ReviewAmount {
+		t.Fatalf("got %d refunded, want the approved refund and the direct one", total)
+	}
+}
+
+func TestApprovalsRecheckMappedInputUnderLockAndOnReplayButNotOnResultReads(t *testing.T) {
+	threshold := approvalExample(t).DirectRun.ReviewFrom
+	rate, extra, mappings := int64(100), int64(0), 0
+	var f *approvalFixture
+	refund := actions.NewAction("refund").Retryable(true).
+		RequiresApproval(actions.NewApproval().
+			AuthorizeDirectRunUsing(func(context.Context, *approvalOrder, actions.ApprovalTarget) error { return nil }).
+			RequiredWhen(func(_ context.Context, _ *approvalOrder, input approvalRefundInput) (bool, error) {
+				return input.Amount >= threshold, nil
+			})).
+		API(func(api *filament.ActionAPI) {
+			api.InputUsing(func(ctx context.Context, _ *approvalOrder, raw map[string]any) (approvalRefundInput, error) {
+				mappings++
+				units, err := strconv.ParseInt(fmt.Sprint(raw["units"]), 10, 64)
+				if err != nil {
+					return approvalRefundInput{}, web.Errorf(422, "Invalid units")
+				}
+				amount := units * rate
+				if db.InTransaction(ctx) {
+					amount += extra
+				}
+
+				return approvalRefundInput{amount}, nil
+			})
+		}).Handler(func(ctx context.Context, order *approvalOrder, input approvalRefundInput) (*approvalOrder, error) {
+		return f.refund(ctx, order, map[string]any{"amount": input.Amount})
+	}).AuthorizeResultUsing(func(context.Context, *approvalOrder, filament.ActionRequest[approvalRefundInput]) error { return nil })
+	orders := filament.NewResource[approvalOrder]().Slug("orders").API(true).Attributes([]filament.ResourceAttribute{filament.NewAttribute("refunded")}).Actions(refund)
+	client := newClient(t, filament.NewPanel("staff").Resources(orders))
+	f = newApprovalFixture(t, client)
+	requester := client.ActingAs(&approvalUser{ID: requesterID})
+	post := func(units any, id string) *webtest.Response {
+		return requester.Do(actionPost(t, "/api/staff/orders/42/actions/refund", map[string]any{"input": map[string]any{"units": units}, "requestId": id}))
+	}
+	post("invalid", "refund-1").AssertUnprocessable()
+	post(100, "refund-1").AssertConflict().AssertJSONPath("meta.outcome", "rejected")
+	post(50, "refund-1").AssertOK().AssertJSONPath("meta.outcome", "success")
+	post(50, "refund-1").AssertOK().AssertJSONPath("meta.outcome", "success")
+	post("50", "refund-1").AssertConflict()
+	rate = 101
+	post(50, "refund-1").AssertConflict()
+	rate = 200
+	post(50, "refund-1").AssertConflict().AssertJSONPath("meta.outcome", "rejected")
+	before := mappings
+	requester.Get("/api/staff/orders/actions/refund/results/refund-1").AssertOK().AssertJSONPath("meta.outcome", "success")
+	if mappings != before {
+		t.Fatal("result read ran the input mapper")
+	}
+	rate, extra = 100, 1
+	post(50, "changed").AssertConflict().AssertJSONPath("meta.outcome", "rejected")
+	if total := f.refunded(t); total != 5000 {
+		t.Fatalf("got %d refunded, want 5000", total)
 	}
 }
 
@@ -866,6 +1040,94 @@ func TestApprovalsShowReviewersReadableFieldsAndOnlyTheListedActionInputs(t *tes
 			t.Fatal(err)
 		}
 		assertJSONEqual(t, got, test.want)
+	}
+}
+
+func TestApprovalsReleaseUnusedWholeSelectionsAndConsumeStartedRunsOnce(t *testing.T) {
+	for _, test := range []struct {
+		outcome, status string
+		failure         error
+	}{
+		{"success", "completed", nil},
+		{"failure", "failed", filament.ErrActionFailed},
+		{"unknown", "unknown", errors.New("lost response")},
+	} {
+		t.Run(test.outcome, func(t *testing.T) {
+			var f *approvalFixture
+			allowed := true
+			calls := 0
+			review := fixtureReview(func() *approvalFixture { return f }).
+				AuthorizeRequestUsing(func(_ context.Context, record *approvalOrder, _ actions.ApprovalTarget) error {
+					return auth.Allow(allowed || record.ID != f.OtherTarget)
+				}).AuthorizeDirectRunUsing(func(context.Context, *approvalOrder, actions.ApprovalTarget) error { return nil }).
+				RequiredWhen(func(_ context.Context, record *approvalOrder, input approvalRefundInput) (bool, error) {
+					return record.ID == f.OtherTarget && input.Amount >= f.DirectRun.ReviewFrom, nil
+				})
+			settle := actions.NewAction("settle").RequiresApproval(review).BulkHandlerWithInput(func(ctx context.Context, records []*approvalOrder, input approvalRefundInput) error {
+				calls++
+				for _, record := range records {
+					if _, err := f.refund(ctx, record, map[string]any{"amount": input.Amount}); err != nil {
+						return err
+					}
+				}
+
+				return test.failure
+			})
+			individual := actions.NewAction("refund").RequiresApproval(review).Handler(func(_ context.Context, order *approvalOrder, _ approvalRefundInput) (int64, error) {
+				return order.ID, nil
+			})
+			orders := filament.NewResource[approvalOrder]().Actions(settle, individual)
+			f = newHistoryFixture(t, review, orders)
+			selection, err := orders.SelectAllRecords(f.requester)
+			if err != nil {
+				t.Fatal(err)
+			}
+			input := approvalRefundInput{f.DirectRun.ReviewAmount}
+			check := func(status string, options ...filament.BulkActionOption) {
+				t.Helper()
+				results, err := settle.RunBulk(f.requester, orders, selection, input, options...)
+				want := []filament.BulkActionResult{{Key: "42", Status: status}, {Key: "43", Status: status}}
+				if diff := gocmp.Diff(want, results); err != nil || diff != "" {
+					t.Fatalf("results (-want +got): %s, error %v", diff, err)
+				}
+			}
+			check("rejected")
+			request, err := settle.RequestBulkApproval(f.requester, orders, selection, input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := request.Approve(f.reviewer); err != nil {
+				t.Fatal(err)
+			}
+			_, err = settle.RunBulk(f.requester, orders, selection, approvalRefundInput{1}, request)
+			assertStatus(t, err, 409)
+			allowed = false
+			check("rejected", request)
+			if calls != 0 || f.round(t, request.ID).Outcome != nil {
+				t.Fatal("a rejected selection consumed the approval")
+			}
+			allowed = true
+			check(test.status, request)
+			_, err = settle.RunBulk(f.requester, orders, selection, input, request)
+			assertApprovalUnavailable(t, err)
+			if outcome := f.round(t, request.ID).Outcome; calls != 1 || outcome == nil || *outcome != test.outcome {
+				t.Fatalf("got %d calls with outcome %v, want one %s", calls, outcome, test.outcome)
+			}
+			var want int64
+			if test.failure == nil {
+				want = 2 * input.Amount
+				for _, change := range f.changes(t) {
+					assertApprovedChange(t, change, request.ID)
+				}
+			}
+			if total := f.refunded(t); total != want {
+				t.Fatalf("got %d refunded, want %d", total, want)
+			}
+			results, err := individual.RunBulk(f.requester, orders, selection, input)
+			if err != nil || len(results) != 2 || results[0].Status != "completed" || results[1].Status != "rejected" {
+				t.Fatalf("got %v, %v, want only the second record rejected", results, err)
+			}
+		})
 	}
 }
 

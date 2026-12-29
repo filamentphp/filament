@@ -71,7 +71,7 @@ func registerActions(source ActionSource, actions []RegisteredAction) actionRegi
 		if strings.TrimSpace(name) == "" || registry[name].template != nil {
 			panic("filament: each action needs a unique, non-empty name")
 		}
-		if registered.template.requiresReadIdentifier && registered.binding == nil {
+		if registered.template.requiresReadIdentifier && registered.binding == nil && registered.template.bulkHandler == "" {
 			panic("filament: RequiresReadIdentifier needs a shared record handler")
 		}
 		if registered.template.approval != nil && registered.approvals == nil {
@@ -95,6 +95,9 @@ func LookupAction(source ActionSource, name string) (*Action, error) {
 	registered := source.action(name)
 	if registered.template == nil {
 		return nil, fmt.Errorf("filament: unknown action %q", name)
+	}
+	if registered.template.bulkHandler != "" && registered.method.call == nil {
+		return nil, errors.New("filament: use NewBulkAction to place a bulk-only handler")
 	}
 	action := registered.template.snapshot()
 	action.lookup = &actionLookup{source: source, name: name, template: registered.template}
@@ -195,6 +198,7 @@ type recordHandler[T, Input, Result any] struct {
 	template *Action
 	name     string
 	call     func(context.Context, *T, Input) (Result, error)
+	bulk     func(context.Context, []*T, Input) error
 	guard    func(context.Context, *T, ActionRequest[Input]) error
 	project  func(Result) map[string]any
 }
@@ -231,6 +235,9 @@ func (b *boundApproval) directRecordRun(ctx context.Context, key any, identifier
 
 func (h *recordHandler[T, Input, Result]) run(ctx context.Context, resource *Resource[T], key any, identifier *string, output *actionAPIResult, approved *approvedRun, prepare func(context.Context, *T) (Input, error)) (Result, error) {
 	var zero Result
+	if h.call == nil {
+		return zero, errors.New("filament: use RunBulk with a record selection for this action")
+	}
 	if err := checkAction(ctx, resource, h.template); err != nil {
 		return zero, err
 	}
@@ -296,6 +303,21 @@ func (h *recordHandler[T, Input, Result]) registration(source ActionSource) regi
 	resource, ok := source.(*Resource[T])
 	if !ok {
 		panic(fmt.Sprintf("filament: action %q needs a resource for %v", h.template.GetKey(), reflect.TypeFor[T]()))
+	}
+	h.template.checkApprovalInput(reflect.TypeFor[Input]())
+	if h.bulk != nil && h.template.approval != nil && h.template.approval.appliedByReviewer {
+		panic("filament: a bulk handler can't apply changes as the reviewer")
+	}
+	if h.call == nil {
+		if h.bulk == nil || h.template.api != nil || h.template.retryable {
+			panic("filament: register a single-record handler for per-record actions, APIs and retries")
+		}
+		registered := registeredAction{template: h.template, owner: source}
+		if approval := bindApproval(h.template, resource); approval != nil {
+			registered.approvals = &approvalMethods{bound: approval}
+		}
+
+		return registered
 	}
 	method := NewWriteMethod(func(ctx *Context, input Input) (any, error) {
 		key, err := resource.actionSubjectKey(ctx)
@@ -476,6 +498,7 @@ func pageHandlerResult(result any, err error) (any, error) {
 }
 
 func (h *inputHandler[Input, Result]) registration(source ActionSource) registeredAction {
+	h.template.checkApprovalInput(reflect.TypeFor[Input]())
 	method := NewWriteMethod(func(ctx *Context, input Input) (any, error) {
 		return pageHandlerResult(h.Run(ctx.Context, source, input))
 	})

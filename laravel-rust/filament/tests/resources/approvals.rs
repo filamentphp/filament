@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 
 use filament::actions::{
     Action, ActionApi, ActionFailed, ActionHandle, ActionReceipts, Approval, ApprovalContext,
@@ -257,6 +258,386 @@ async fn requested(body: &Value, outcome: &Value) -> laravel::Result<String> {
 
 fn status(result: laravel::Result<impl Sized>) -> u16 {
     result.err().expect("an error").status().as_u16()
+}
+
+#[laravel::test]
+async fn an_input_condition_can_only_add_review_and_never_receives_a_result_read()
+-> laravel::Result<()> {
+    let case = &approval_case()["directRun"];
+    let limit = Arc::new(AtomicI64::new(case["reviewFrom"].as_i64().unwrap()));
+    let threshold = Arc::clone(&limit);
+    let rules = review()
+        .authorize_direct_run_using(|user: &User, context: ApprovalContext<'_, Order>| {
+            assert!(context.data.is_empty());
+            user.editor
+        })
+        .required_when(move |_, context| {
+            assert_eq!(context.key, Some("42"));
+            context.data["amount"].as_i64().unwrap() >= threshold.load(Ordering::Relaxed)
+        });
+    let action = Action::new("refund")
+        .retryable(true)
+        .handler(refund)
+        .requires_approval(rules.clone())
+        .authorize_result_using(|_: &User, _: ResultContext<'_, Order>| true);
+    let other = Action::new("other")
+        .handler(refund)
+        .requires_approval(rules.without_required_when());
+    let restricted = Action::new("restricted")
+        .handler(refund)
+        .requires_approval(review().required_when(|_, _| false));
+    let orders = Resource::new(Order::query).actions([&action, &other, &restricted]);
+    let app = app();
+    Box::pin(app.scope(async || {
+        seed().await?;
+        let requester = editor();
+        let allowed = json!({"amount":case["allowedAmount"]});
+        let large = json!({"amount":case["reviewAmount"]});
+        assert_eq!(
+            status(action.run(&orders, &requester, 42, large.clone()).await),
+            409
+        );
+        assert_eq!(
+            status(
+                restricted
+                    .run(&orders, &requester, 42, allowed.clone())
+                    .await
+            ),
+            409
+        );
+        let attempt = async || {
+            action
+                .attempt(&orders, &requester, 42, allowed.clone(), "refund-1")
+                .await
+        };
+        assert_eq!(attempt().await?.outcome, "success");
+        limit.store(1, Ordering::Relaxed);
+        assert_eq!(status(attempt().await), 409);
+        assert_eq!(
+            action
+                .result(&orders, &requester, "refund-1")
+                .await?
+                .outcome,
+            "success"
+        );
+        other.run(&orders, &requester, 42, large).await?;
+        let denied = User {
+            editor: false,
+            ..editor()
+        };
+        assert_eq!(
+            status(action.result(&orders, &denied, "refund-1").await),
+            409
+        );
+        assert_eq!(
+            refunded().await?,
+            case["allowedAmount"].as_i64().unwrap() + case["reviewAmount"].as_i64().unwrap()
+        );
+        Ok(())
+    }))
+    .await
+}
+
+#[laravel::test]
+async fn a_modal_checks_normalized_input_and_rechecks_under_lock_before_writing()
+-> laravel::Result<()> {
+    let case = &approval_case()["directRun"];
+    let threshold = case["reviewFrom"].as_i64().unwrap();
+    let action = Action::new("refund")
+        .schema([TextInput::new("amount")
+            .integer()
+            .strip_characters(",")
+            .required(true)])
+        .retryable(true)
+        .handler(refund)
+        .requires_approval(
+            review()
+                .authorize_direct_run_using(|_: &User, _: ApprovalContext<'_, Order>| true)
+                .required_when(move |_, context| {
+                    assert_eq!(context.data.len(), 1);
+                    let amount = context.data["amount"].as_i64().unwrap();
+                    amount >= threshold || (amount == 42 && db::in_transaction().unwrap())
+                }),
+        )
+        .authorize_result_using(|_: &User, _: ResultContext<'_, Order>| true)
+        .api(ActionApi::new().input([("refund_amount", "amount")]));
+    let orders = Arc::new(
+        Resource::new(Order::query)
+            .actions([&action])
+            .api(Api::new()),
+    );
+    let button = action
+        .for_subject(&orders)?
+        .subject(Subject::of::<Order>().resolve_using(|_| async { Order::find_or_fail(42).await }));
+    let action = Arc::new(action);
+    let app = panel_app(&orders, [button, approve_on(&action, &orders)]);
+    Box::pin(app.scope(async || {
+        seed().await?;
+        let user = editor();
+        app.get("/staff/support").acting_as(&user).await.assert_ok();
+        let submit = async |amount: &str| {
+            let request = common::call("form", "submit", json!({}), json!({"amount":amount}));
+            let arguments = json!({
+                "surface":"modal", "key":"modal", "request":request,
+                "mount":{"amount":1,"requestId":format!("refund-{}", amount.replace(',', ""))},
+            });
+            app.post("/staff/support")
+                .acting_as(&user)
+                .json(common::call("refund", "applySurface", arguments, json!({})))
+                .await
+                .assert_ok()
+                .json()
+        };
+        assert!(submit("").await["result"]["errors"].get("amount").is_some());
+        let body = submit("10,000").await;
+        let id = requested(&body, &body["result"]["outcome"]).await?;
+        assert_eq!(db::table("filament_action_receipts").count().await?, 0);
+        app.post("/staff/support")
+            .acting_as(&reviewer())
+            .json(common::call(
+                "approve",
+                "action",
+                json!({"id":id}),
+                json!({}),
+            ))
+            .await
+            .assert_ok();
+        let post = async |amount: &Value| {
+            let meta = json!({
+                "input":{"refund_amount":amount}, "approvalId":id, "requestId":"approved-refund",
+            });
+            app.post("/api/staff/orders/42/actions/refund")
+                .acting_as(&user)
+                .header("Content-Type", "application/vnd.api+json")
+                .body(json!({"meta":meta}).to_string())
+                .await
+        };
+        post(&case["allowedAmount"]).await.assert_status(409);
+        for _ in 0..2 {
+            post(&case["reviewAmount"])
+                .await
+                .assert_ok()
+                .assert_json_path("meta.outcome", "success");
+        }
+        assert_eq!(submit("42").await["result"]["outcome"], "failure");
+        submit("9,999").await;
+        app.post("/staff/support")
+            .acting_as(&user)
+            .json(common::call(
+                "refund",
+                "actionResult",
+                json!({"requestId":"refund-9999"}),
+                json!({}),
+            ))
+            .await
+            .assert_ok()
+            .assert_json_path("result.outcome", "success");
+        assert_eq!(
+            refunded().await?,
+            case["allowedAmount"].as_i64().unwrap() + case["reviewAmount"].as_i64().unwrap()
+        );
+        Ok(())
+    }))
+    .await
+}
+
+#[laravel::test]
+async fn api_retries_bind_wire_and_mapped_input_but_receipt_reads_do_not_map_input()
+-> laravel::Result<()> {
+    let threshold = approval_case()["directRun"]["reviewFrom"].as_i64().unwrap();
+    let rate = Arc::new(AtomicI64::new(100));
+    let multiplier = Arc::clone(&rate);
+    let action = Action::new("refund")
+        .retryable(true)
+        .handler(refund)
+        .requires_approval(
+            review()
+                .authorize_direct_run_using(|_: &User, _: ApprovalContext<'_, Order>| true)
+                .required_when(move |_, context| {
+                    context.data["amount"].as_i64().unwrap() >= threshold
+                }),
+        )
+        .authorize_result_using(|_: &User, _: ResultContext<'_, Order>| true)
+        .api(ActionApi::new().input_using(move |_, data| {
+            let rate = multiplier.load(Ordering::Relaxed);
+            async move {
+                let units = data["units"].as_i64().or_abort(422)?;
+                let extra = i64::from(data.contains_key("change") && db::in_transaction()?);
+                Ok(json!({"amount":units * rate + extra}))
+            }
+        }));
+    let orders = Arc::new(
+        Resource::new(Order::query)
+            .actions([&action])
+            .api(Api::new()),
+    );
+    let app = panel_app(&orders, Schema::default());
+    app.scope(async || {
+        seed().await?;
+        let user = editor();
+        let post = async |input: Value, id: &str| {
+            app.post("/api/staff/orders/42/actions/refund")
+                .acting_as(&user)
+                .header("Content-Type", "application/vnd.api+json")
+                .body(json!({"meta":{"input":input,"requestId":id}}).to_string())
+                .await
+        };
+        post(json!({"units":"bad"}), "first")
+            .await
+            .assert_status(422);
+        post(json!({"units":100}), "first")
+            .await
+            .assert_status(409)
+            .assert_json_path("meta.outcome", "rejected");
+        assert_eq!(db::table("filament_action_receipts").count().await?, 0);
+        let submit = async || post(json!({"units":50}), "first").await;
+        for _ in 0..2 {
+            submit()
+                .await
+                .assert_ok()
+                .assert_json_path("meta.outcome", "success");
+        }
+        post(json!({"units":50,"other":1}), "first")
+            .await
+            .assert_status(409);
+        rate.store(101, Ordering::Relaxed);
+        submit().await.assert_status(409);
+        rate.store(200, Ordering::Relaxed);
+        submit()
+            .await
+            .assert_status(409)
+            .assert_json_path("meta.outcome", "rejected");
+        app.get("/api/staff/orders/actions/refund/results/first")
+            .acting_as(&user)
+            .await
+            .assert_ok()
+            .assert_json_path("meta.outcome", "success");
+        rate.store(100, Ordering::Relaxed);
+        post(json!({"units":50,"change":true}), "under-lock")
+            .await
+            .assert_status(409)
+            .assert_json_path("meta.outcome", "rejected");
+        assert_eq!(refunded().await?, 5000);
+        Ok(())
+    })
+    .await
+}
+
+#[laravel::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "each outcome follows the same selection from denial through approval and retry"
+)]
+async fn a_whole_selection_approval_is_released_on_denial_and_consumed_once_on_execution()
+-> laravel::Result<()> {
+    for (outcome, expected) in [
+        ("success", BulkStatus::Completed),
+        ("failure", BulkStatus::Failed),
+        ("unknown", BulkStatus::Unknown),
+    ] {
+        let app = app();
+        Box::pin(app.scope(async || {
+            let case = seed().await?;
+            let threshold = case["directRun"]["reviewFrom"].as_i64().unwrap();
+            let rules = review()
+                .authorize_direct_run_using(|_: &User, _: ApprovalContext<'_, Order>| true)
+                .authorize_request_using(|user: &User, context: ApprovalContext<'_, Order>| {
+                    context.key != Some("43") || user.editor
+                })
+                .required_when(move |_, context| {
+                    context.key == Some("43")
+                        && context.data["amount"].as_i64().unwrap() >= threshold
+                });
+            let calls = Arc::new(AtomicUsize::new(0));
+            let counter = Arc::clone(&calls);
+            let action = Action::new("settle")
+                .bulk_handler(move |user: &User, records: Vec<Order>, input: Value| {
+                    let user = user.clone();
+                    counter.fetch_add(1, Ordering::Relaxed);
+                    async move {
+                        assert_eq!(records.len(), 2);
+                        for order in records {
+                            refund(&user, order, input.clone()).await?;
+                        }
+                        match outcome {
+                            "failure" => Err(ActionFailed.into()),
+                            "unknown" => Err(laravel::Error::msg("lost response")),
+                            _ => Ok(()),
+                        }
+                    }
+                })
+                .requires_approval(rules.clone());
+            let individual = Action::new("refund")
+                .handler(refund)
+                .requires_approval(rules);
+            let orders = Resource::new(Order::query).actions([&action, &individual]);
+            let user = editor();
+            let selection = orders.select_records(&user, [42, 43]).await?;
+            let input = json!({"amount":case["directRun"]["reviewAmount"]});
+            let direct = action
+                .run_bulk(&orders, &user, &selection, input.clone())
+                .await?;
+            assert!(
+                direct
+                    .iter()
+                    .all(|result| result.status == BulkStatus::Rejected)
+            );
+            let approval = action
+                .request_bulk_approval(&orders, &user, &selection, input.clone())
+                .await?;
+            approval.approve(&reviewer()).await?;
+            let run = async |caller: &User| {
+                action
+                    .run_bulk(&orders, caller, &selection, input.clone())
+                    .approval(&approval)
+                    .await
+            };
+            let denied = User {
+                editor: false,
+                ..editor()
+            };
+            assert!(
+                run(&denied)
+                    .await?
+                    .iter()
+                    .all(|result| result.status == BulkStatus::Rejected)
+            );
+            assert_eq!(round(&approval.id).await?.outcome, None);
+            assert_eq!(calls.load(Ordering::Relaxed), 0);
+            assert!(
+                run(&user)
+                    .await?
+                    .iter()
+                    .all(|result| result.status == expected)
+            );
+            assert_eq!(round(&approval.id).await?.outcome.as_deref(), Some(outcome));
+            assert_eq!(status(run(&user).await), 409);
+            assert_eq!(calls.load(Ordering::Relaxed), 1);
+            assert_eq!(
+                refunded().await?,
+                if outcome == "success" {
+                    2 * threshold
+                } else {
+                    0
+                }
+            );
+            if outcome == "success" {
+                let entries = history().await?;
+                assert_eq!(entries.len(), 2);
+                for entry in entries {
+                    attributed(&entry, &approval.id);
+                }
+            }
+            let results = individual
+                .run_bulk(&orders, &user, &selection, input.clone())
+                .await?;
+            assert_eq!(results[0].status, BulkStatus::Completed);
+            assert_eq!(results[1].status, BulkStatus::Rejected);
+            Ok::<_, laravel::Error>(())
+        }))
+        .await?;
+    }
+    Ok(())
 }
 
 #[laravel::test]

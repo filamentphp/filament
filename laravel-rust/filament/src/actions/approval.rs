@@ -42,6 +42,7 @@ use crate::{Context, Panel};
 type Data = Map<String, Value>;
 type Authorize<A, M> =
     dyn for<'a> Fn(&'a A, ApprovalContext<'a, M>) -> BoxFuture<'a, Access> + Send + Sync;
+type Condition<A, M> = dyn Fn(&A, ApprovalContext<'_, M>) -> bool + Send + Sync;
 type Serializer<I> = dyn Fn(&I) -> laravel::Result<Data> + Send + Sync;
 // The stored participant identity, and the actor record history attributes the user's writes to.
 type Participant<A> = fn(&A) -> laravel::Result<(String, Option<Actor>)>;
@@ -62,7 +63,7 @@ impl fmt::Display for ApprovalConflict {
 
 impl std::error::Error for ApprovalConflict {}
 
-fn conflict(message: &'static str) -> laravel::Error {
+pub(super) fn conflict(message: &'static str) -> laravel::Error {
     laravel::Error::new(409, ApprovalConflict(message))
 }
 
@@ -94,6 +95,7 @@ pub struct Approval<A, M = ()> {
     authorize_decision: Option<Arc<Authorize<A, M>>>,
     authorize_view: Option<Arc<Authorize<A, M>>>,
     authorize_direct_run: Option<Arc<Authorize<A, M>>>,
+    required_when: Option<Arc<Condition<A, M>>>,
     applied_by_reviewer: bool,
     published: Option<fn(&M) -> laravel::Result<Value>>,
     reviewable_inputs: Vec<String>,
@@ -111,6 +113,7 @@ impl<A, M> Approval<A, M> {
             authorize_decision: None,
             authorize_view: None,
             authorize_direct_run: None,
+            required_when: None,
             applied_by_reviewer: false,
             published: None,
             reviewable_inputs: Vec::new(),
@@ -223,6 +226,23 @@ impl<A, M> Approval<A, M> {
         self
     }
 
+    /// Requires review of submitted input even when the caller may otherwise run directly.
+    #[must_use]
+    pub fn required_when(
+        mut self,
+        condition: impl Fn(&A, ApprovalContext<'_, M>) -> bool + Send + Sync + 'static,
+    ) -> Self {
+        self.required_when = Some(Arc::new(condition));
+        self
+    }
+
+    /// Removes the input condition without changing direct-run permission.
+    #[must_use]
+    pub fn without_required_when(mut self) -> Self {
+        self.required_when = None;
+        self
+    }
+
     /// Lets a reviewer edit and apply a single record's changes in one decision.
     #[must_use]
     pub fn applied_by_reviewer(mut self, enabled: bool) -> Self {
@@ -302,6 +322,7 @@ impl<A, M> Clone for Approval<A, M> {
             authorize_decision: self.authorize_decision.clone(),
             authorize_view: self.authorize_view.clone(),
             authorize_direct_run: self.authorize_direct_run.clone(),
+            required_when: self.required_when.clone(),
             applied_by_reviewer: self.applied_by_reviewer,
             published: self.published,
             reviewable_inputs: self.reviewable_inputs.clone(),
@@ -567,6 +588,7 @@ pub(crate) struct ApprovalConfig {
     rules: Instance,
     registration: Arc<str>,
     pub(crate) direct: bool,
+    pub(crate) conditional: bool,
     pub(super) shared_panels: BTreeSet<String>,
     fields: Option<reviewer::Fields>,
 }
@@ -588,10 +610,15 @@ impl<A: 'static, M: Model> Required<A, M> {
         resource: &Resource<M, A>,
         user: &A,
         model: &M,
-        data: &Data,
+        data: Option<&Data>,
     ) -> laravel::Result<()> {
-        self.require_direct(user, Some(model), Some(&M::META.key.get(model).to_string()))
-            .await?;
+        self.require_direct(
+            user,
+            Some(model),
+            Some(&M::META.key.get(model).to_string()),
+            data,
+        )
+        .await?;
         resource.authorize_view_any(user).await?;
         resource.authorize_view(user, model).await?;
         if let Some(fields) = action.review_fields() {
@@ -600,11 +627,8 @@ impl<A: 'static, M: Model> Required<A, M> {
                 fields,
                 resource.review_values(user, model, &published).await?,
             )?;
-            if data.keys().any(|name| !fields.contains(name)) {
-                return Err(laravel::abort(422));
-            }
         }
-        Ok(())
+        action.check_review_fields(data)
     }
 
     pub(super) fn apply(&self) -> Option<&Apply<A, M>> {
@@ -642,6 +666,10 @@ impl<A, M> Required<A, M> {
         self.approval.authorize_direct_run.is_some()
     }
 
+    pub(super) fn has_input_condition(&self) -> bool {
+        self.approval.required_when.is_some()
+    }
+
     pub(super) async fn direct(
         &self,
         user: &A,
@@ -663,13 +691,41 @@ impl<A, M> Required<A, M> {
         .allowed())
     }
 
+    pub(super) async fn can_submit_directly(
+        &self,
+        user: &A,
+        record: Option<&M>,
+        key: Option<&str>,
+        data: Option<&Data>,
+    ) -> laravel::Result<bool> {
+        if !self.direct(user, record, key).await? {
+            return Ok(false);
+        }
+        // Receipt lookups have no submission, distinct from a submission without fields.
+        Ok(!data.is_some_and(|data| self.requires_review(user, record, key, data)))
+    }
+
+    pub(super) fn requires_review(
+        &self,
+        user: &A,
+        record: Option<&M>,
+        key: Option<&str>,
+        data: &Data,
+    ) -> bool {
+        self.approval
+            .required_when
+            .as_ref()
+            .is_some_and(|condition| condition(user, ApprovalContext { record, key, data }))
+    }
+
     pub(super) async fn require_direct(
         &self,
         user: &A,
         record: Option<&M>,
         key: Option<&str>,
+        data: Option<&Data>,
     ) -> laravel::Result<()> {
-        if self.direct(user, record, key).await? {
+        if self.can_submit_directly(user, record, key, data).await? {
             Ok(())
         } else {
             Err(request_approval_first())
@@ -705,6 +761,15 @@ impl<A, M> Required<A, M> {
 impl Action {
     pub(super) fn review_fields(&self) -> Option<&[String]> {
         Some(&self.approval.as_ref()?.fields.as_ref()?.names)
+    }
+
+    pub(super) fn check_review_fields(&self, data: Option<&Data>) -> laravel::Result<()> {
+        if let Some((fields, data)) = self.review_fields().zip(data)
+            && data.keys().any(|name| !fields.contains(name))
+        {
+            return Err(laravel::abort(422));
+        }
+        Ok(())
     }
 
     pub(super) fn required_approval<A: 'static, M: 'static>(
@@ -882,6 +947,7 @@ pub(super) fn set_approval<A: Authenticatable + Model, M: 'static>(
         reviewer::fields(action)
     });
     let direct = approval.authorize_direct_run.is_some();
+    let conditional = approval.required_when.is_some();
     let shared_panels = approval.shared_panels.clone();
     let rules = Arc::new(Required {
         approval,
@@ -896,6 +962,7 @@ pub(super) fn set_approval<A: Authenticatable + Model, M: 'static>(
         rules,
         registration,
         direct,
+        conditional,
         shared_panels,
         fields,
     }));
@@ -1066,7 +1133,10 @@ impl<F, A: Authenticatable, M: Model, Input, R: 'static> ActionHandle<F, ((A, M)
     where
         M: Serialize,
     {
-        let registered = self.require(resource).and_then(|()| self.required());
+        let registered = self
+            .require(resource)
+            .and_then(|()| self.action.check_bulk_limit(selection.targets.len()))
+            .and_then(|()| self.required());
         RequestApproval::new(move |previous, _| {
             Box::pin(async move {
                 let review = registered?.review(resource);
@@ -1104,17 +1174,6 @@ where
         request_on_record(&self.action, resource, user, key, to_object(&input))
     }
 
-    /// Requests one review for running the handler on exactly these selected records.
-    pub fn request_bulk_approval<'a, 'r: 'a>(
-        &'a self,
-        resource: &'r Resource<M, A>,
-        user: &'a A,
-        selection: &'a RecordSelection<M, A>,
-        input: I,
-    ) -> RequestApproval<'a, 'r, A, M, true> {
-        self.request_bulk(resource, user, selection, to_object(&input))
-    }
-
     /// Runs the handler once with an approved request for exactly this record and input.
     ///
     /// # Errors
@@ -1148,16 +1207,6 @@ where
         request_on_record(&self.action, resource, user, key, Ok(Data::new()))
     }
 
-    /// Requests one review for running the handler on exactly these selected records.
-    pub fn request_bulk_approval<'a, 'r: 'a>(
-        &'a self,
-        resource: &'r Resource<M, A>,
-        user: &'a A,
-        selection: &'a RecordSelection<M, A>,
-    ) -> RequestApproval<'a, 'r, A, M, true> {
-        self.request_bulk(resource, user, selection, Ok(Data::new()))
-    }
-
     /// Runs the handler once with an approved request for exactly this record.
     ///
     /// # Errors
@@ -1171,6 +1220,33 @@ where
     ) -> laravel::Result<R> {
         let run = async |model| (self.handler)(user, model).await;
         Box::pin(self.run_approved_record(resource, user, key, Data::new(), approval, run)).await
+    }
+}
+
+impl<F, A: Authenticatable, M: Model + Serialize, I: Serialize, R: 'static>
+    ActionHandle<F, ((A, M), (I,), R)>
+{
+    /// Requests one review for running the handler on exactly these selected records.
+    pub fn request_bulk_approval<'a, 'r: 'a>(
+        &'a self,
+        resource: &'r Resource<M, A>,
+        user: &'a A,
+        selection: &'a RecordSelection<M, A>,
+        input: I,
+    ) -> RequestApproval<'a, 'r, A, M, true> {
+        self.request_bulk(resource, user, selection, to_object(&input))
+    }
+}
+
+impl<F, A: Authenticatable, M: Model + Serialize, R: 'static> ActionHandle<F, ((A, M), (), R)> {
+    /// Requests one review for running the handler on exactly these selected records.
+    pub fn request_bulk_approval<'a, 'r: 'a>(
+        &'a self,
+        resource: &'r Resource<M, A>,
+        user: &'a A,
+        selection: &'a RecordSelection<M, A>,
+    ) -> RequestApproval<'a, 'r, A, M, true> {
+        self.request_bulk(resource, user, selection, Ok(Data::new()))
     }
 }
 
@@ -1682,33 +1758,30 @@ impl<M: Model, A: Authenticatable> RecordSelection<M, A> {
     }
 }
 
-/// Runs one record of an approved bulk action inside its locked transaction.
-pub(super) async fn run_approved_target<A: Sync, M: Model, R>(
-    action: &Action,
+/// Checks one record of an approved bulk action inside its locked transaction.
+pub(super) async fn check_approved_target<A: Sync, M: Model>(
     review: &Review<'_, A, M>,
     user: &A,
-    model: M,
+    model: &M,
     (requester, snapshot, id): (&str, &Snapshot, &str),
-    run: impl AsyncFnOnce(M) -> laravel::Result<R>,
-) -> laravel::Result<R> {
+) -> laravel::Result<()> {
     if !db::default_connection()?.in_transaction() {
         return Err(laravel::Error::msg(
             "approved actions must write on the default database connection",
         ));
     }
-    let key = M::META.key.get(&model).to_string();
-    if Some(database::<M>(&models::connection(&model)?)?) != snapshot.database {
+    let key = M::META.key.get(model).to_string();
+    if Some(database::<M>(&models::connection(model)?)?) != snapshot.database {
         return Err(laravel::abort(404));
     }
     review
-        .authorize_request(user, Some(&model), Some(&key), &snapshot.input)
+        .authorize_request(user, Some(model), Some(&key), &snapshot.input)
         .await?;
     review
         .rounds()?
         .check(requester, id, Some(snapshot), true)
         .await?;
-    let run = approved(action, run(model));
-    review.attribute(user, id, async || run.await).await?
+    Ok(())
 }
 
 pub(super) async fn finish_bulk<A, M>(
@@ -1852,6 +1925,14 @@ impl<'r, A, M> Review<'r, A, M> {
                 format!("recovery:{}:{action}", self.approval.applied_by_reviewer)
             }
             (Some(action), _) if self.approval.applied_by_reviewer => format!("edit:{action}"),
+            (Some(action), _)
+                if self
+                    .owner
+                    .and_then(|owner| owner.registered_actions().definition(action))
+                    .is_some_and(|action| action.bulk_handler.is_some()) =>
+            {
+                format!("bulk:{action}")
+            }
             (Some(action), _) => format!("action:{action}"),
             (None, Some(name)) if !name.trim().is_empty() => format!("review:{name}"),
             _ => return Err(laravel::Error::msg("a standalone approval needs a name")),
@@ -1915,7 +1996,7 @@ impl<A: Sync, M: Send + Sync> Review<'_, A, M> {
     }
 
     // Record history groups an approved run's writes under its round, performed by this user.
-    async fn attribute<R>(
+    pub(super) async fn attribute<R>(
         &self,
         user: &A,
         id: &str,
@@ -2715,7 +2796,7 @@ impl ApprovalBinding {
                     return Err(laravel::abort(422));
                 }
                 if required
-                    .direct(&user, Some(&subject), Some(&key.to_string()))
+                    .can_submit_directly(&user, Some(&subject), Some(&key.to_string()), Some(&data))
                     .await?
                 {
                     return Ok(true);
@@ -2766,7 +2847,11 @@ impl ApprovalBinding {
             Box::pin(async move {
                 let user = context.request().user::<A>().await?.or_abort(401)?;
                 let review = scope.0.recordless(scope.1.as_deref());
-                if scope.0.direct(&user, None, None).await? {
+                if scope
+                    .0
+                    .can_submit_directly(&user, None, None, Some(&data))
+                    .await?
+                {
                     return Ok(true);
                 }
                 let previous = Self::previous(context)?;
@@ -2782,7 +2867,10 @@ impl ApprovalBinding {
                 let user = context.request().user::<A>().await?.or_abort(401)?;
                 let review = scope.0.recordless(scope.1.as_deref());
                 let Some(id) = id else {
-                    scope.0.require_direct(&user, None, None).await?;
+                    scope
+                        .0
+                        .require_direct(&user, None, None, Some(&data))
+                        .await?;
                     return approved(&definition, execute).await;
                 };
                 let run = async {

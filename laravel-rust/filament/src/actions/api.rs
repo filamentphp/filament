@@ -14,8 +14,8 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 
 use super::approval::{
-    ApprovalConflict, Guarded, Snapshot, direct_outcome, ensure_approved, request_approval_first,
-    run_approved,
+    ApprovalConflict, Guarded, Snapshot, conflict, direct_outcome, ensure_approved,
+    request_approval_first, run_approved,
 };
 use super::handle::UiHandler;
 use super::receipts::{Attempt, Claim, Pending, Target, settle, valid_id};
@@ -604,46 +604,65 @@ impl<F, A: Send + Sync + 'static, M: Model + Serialize, Args, R: Send + 'static>
                                 }
                                 _ => None,
                             };
-                            let direct_input = if request_id.is_some()
-                                && approval_id.is_none()
-                                && let Some(rules) = &required
-                                && rules.reviewer_applies()
-                                && let Some(record) = resource
-                                    .scoped(&access, Some(&key))?
-                                    .use_write_connection()
-                                    .find(key.clone())
-                                    .await?
-                            {
-                                resource.authorize_view_any(&access).await?;
-                                resource.authorize_view(&access, &record).await?;
-                                let mapped = api
-                                    .validate(
-                                        context.for_record(Some(record)),
-                                        form.as_ref(),
-                                        input.clone(),
-                                    )
-                                    .await?;
-                                Some(rules.input(&mapped)?)
-                            } else {
-                                None
-                            };
+                            let mut mapped_input = None;
                             let pending = if let Some(request_id) = &request_id {
                                 let attempt = api_attempt(resource, &access, action, request_id)?
                                     .with_identifier(identifier.as_deref())
                                     .with_approval(
                                         required.clone().map(Guarded::Record),
                                         approval_id.as_deref(),
-                                        approved
-                                            .as_ref()
-                                            .map(|(_, input)| input.clone())
-                                            .or(direct_input),
+                                        approved.as_ref().map(|(_, input)| input.clone()),
                                     );
-                                match attempt
-                                    .claim(Some(key.clone()), Value::Object(input.clone()))
-                                    .await?
-                                {
-                                    Claim::Replay(receipt) => return respond(receipt),
-                                    Claim::New(pending) => Some(pending),
+                                let map = async |record: Option<M>| {
+                                    let Some(rules) = &required else {
+                                        return Ok(None);
+                                    };
+                                    if !rules.has_input_condition()
+                                        && !(rules.reviewer_applies()
+                                            && approved.is_none()
+                                            && record.is_some())
+                                    {
+                                        return Ok(None);
+                                    }
+                                    let record = record.or_abort(404)?;
+                                    let bound = context.for_record(Some(record.clone()));
+                                    let mapped =
+                                        api.validate(bound, form.as_ref(), input.clone()).await?;
+                                    let data = rules.input(&mapped)?;
+                                    if let Some((_, expected)) = &approved {
+                                        if *expected != data {
+                                            return Err(conflict(
+                                                "filament-actions::approval.errors.changed",
+                                            ));
+                                        }
+                                    } else {
+                                        action.check_review_fields(Some(&data))?;
+                                        if rules.requires_review(
+                                            &access,
+                                            Some(&record),
+                                            Some(&key.to_string()),
+                                            &data,
+                                        ) {
+                                            return Err(request_approval_first());
+                                        }
+                                    }
+                                    if rules.has_input_condition() {
+                                        mapped_input = Some(data);
+                                    }
+                                    Ok(mapped_input.clone())
+                                };
+                                let claim = attempt.claim_with_mapping(
+                                    Some(key.clone()),
+                                    Value::Object(input.clone()),
+                                    map,
+                                );
+                                match claim.await {
+                                    Err(error) if error.is::<InvalidInput>() => {
+                                        return api.respond(Err(error));
+                                    }
+                                    Err(error) => return Err(error),
+                                    Ok(Claim::Replay(receipt)) => return respond(receipt),
+                                    Ok(Claim::New(pending)) => Some(pending),
                                 }
                             } else if action.result_guard.is_some() {
                                 let scope = (action.guard::<A, M>()?.deferred_scope)(&access);
@@ -704,7 +723,10 @@ impl<F, A: Send + Sync + 'static, M: Model + Serialize, Args, R: Send + 'static>
                                         RecordCheck {
                                             required: action.requires_read_identifier,
                                             identifier: identifier.as_deref(),
-                                            lock: action.requires_record_lock,
+                                            lock: action.requires_record_lock
+                                                || required.as_ref().is_some_and(|rules| {
+                                                    rules.has_input_condition()
+                                                }),
                                         },
                                         None,
                                         async |model| {
@@ -712,13 +734,24 @@ impl<F, A: Send + Sync + 'static, M: Model + Serialize, Args, R: Send + 'static>
                                             let input =
                                                 api.validate(bound, form.as_ref(), input).await?;
                                             if let Some(rules) = &required {
+                                                let data = rules.input(&input)?;
+                                                // A fresh write must use exactly the data that claimed its receipt.
+                                                if rules.has_input_condition()
+                                                    && mapped_input
+                                                        .as_ref()
+                                                        .is_some_and(|expected| *expected != data)
+                                                {
+                                                    return Err(conflict(
+                                                        "filament-actions::approval.errors.changed",
+                                                    ));
+                                                }
                                                 rules
                                                     .direct_record(
                                                         action,
                                                         resource,
                                                         &access,
                                                         &model,
-                                                        &rules.input(&input)?,
+                                                        Some(&data),
                                                     )
                                                     .await?;
                                                 return super::approval::approved(

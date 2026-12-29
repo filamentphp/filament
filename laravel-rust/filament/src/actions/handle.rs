@@ -23,8 +23,8 @@ use super::ActionReceipts;
 use super::action::HandlerKind;
 #[cfg(feature = "database")]
 use super::approval::{
-    ApprovalBinding, Guarded, Owner, Snapshot, approved, ensure_approved, page_outcome,
-    run_approved,
+    ApprovalBinding, ApprovalConflict, Guarded, Owner, Snapshot, approved, ensure_approved,
+    page_outcome, run_approved,
 };
 #[cfg(feature = "database")]
 use super::receipts::{BoundReceipts, Guard, Pending, Target};
@@ -108,7 +108,9 @@ where
         self.require(owner)?;
         #[cfg(feature = "database")]
         if let Some(required) = self.action.approval::<A, ()>()? {
-            required.require_direct(access, None, None).await?;
+            required
+                .require_direct(access, None, None, Some(&Map::new()))
+                .await?;
         }
         let handler = (self.handler)(access);
         #[cfg(feature = "database")]
@@ -134,7 +136,9 @@ where
         self.require(owner)?;
         #[cfg(feature = "database")]
         if let Some(required) = self.action.approval::<A, ()>()? {
-            required.require_direct(access, None, None).await?;
+            required
+                .require_direct(access, None, None, Some(&required.input(&input)?))
+                .await?;
         }
         let handler = (self.handler)(access, input);
         #[cfg(feature = "database")]
@@ -240,11 +244,12 @@ impl<F, A: 'static, M: Model, Input, R: 'static> ActionHandle<F, ((A, M), Input,
                             access,
                             Some(&model),
                             Some(&M::META.key.get(&model).to_string()),
+                            Some(&data),
                         )
                         .await?;
                 } else {
                     required
-                        .direct_record(&self.action, resource, access, &model, &data)
+                        .direct_record(&self.action, resource, access, &model, Some(&data))
                         .await?;
                 }
             }
@@ -435,6 +440,11 @@ impl<F, A: Authenticatable, M: Model + Serialize, Input: 'static, R: 'static>
         F: for<'a> UiHandler<'a, A, (M,), Input, Data, R> + Send + Sync + 'static,
     {
         self.require(resource.as_ref())?;
+        if self.action.handler_kind.is_none() {
+            return Err(laravel::Error::msg(
+                "use a bulk action for a selection-only handler",
+            ));
+        }
         let is_registered = resource.registration(Arc::clone(&self.action));
         let receipts = self.bind_receipts(resource)?;
         let project = self.ui_projection();
@@ -630,7 +640,7 @@ impl RecordBinding {
                                                         &resource,
                                                         &user,
                                                         &model,
-                                                        &data,
+                                                        Some(&data),
                                                     )
                                                     .await?;
                                                 approved(&definition, run(model)).await
@@ -662,12 +672,14 @@ impl RecordBinding {
                                     .into())
                                 }
                                 Err(error)
-                                    if error.is::<StaleRecord>()
+                                    if (error.is::<StaleRecord>()
+                                        || (receipt.is_some()
+                                            && error.is::<ApprovalConflict>()))
                                         && !receipt
                                             .as_ref()
                                             .is_some_and(|state| lock(state).handler_started) =>
                                 {
-                                    Err(ActionStop::Failure(StaleRecord.to_string()).into())
+                                    Err(ActionStop::Failure(error.to_string()).into())
                                 }
                                 Err(error)
                                     if definition.requires_record_lock
@@ -748,6 +760,17 @@ where
     (Target, Input, R): Signature,
 {
     fn definition(&self) -> Arc<Action> {
+        #[cfg(feature = "database")]
+        assert!(
+            self.action.handler_kind.is_some()
+                || (self.action.bulk_handler.is_some() && self.action.api.is_none()),
+            "a selection-only action needs a bulk handler and cannot expose a record API"
+        );
+        #[cfg(feature = "database")]
+        assert!(
+            self.action.bulk_handler.is_none() || self.action.review_fields().is_none(),
+            "reviewer-applied approvals can't use a bulk handler"
+        );
         #[cfg(feature = "database")]
         assert!(
             !self.is_retryable() || self.action.result_guard.is_some(),

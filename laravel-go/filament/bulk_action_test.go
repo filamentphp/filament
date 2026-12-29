@@ -12,6 +12,7 @@ import (
 	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/filters"
 	"github.com/filamentphp/filament-laravel-go/schemas"
+	"github.com/filamentphp/filament-laravel-go/tables"
 	gocmp "github.com/google/go-cmp/cmp"
 	"go.laravel.com/auth"
 	"go.laravel.com/db"
@@ -19,12 +20,19 @@ import (
 	"go.laravel.com/web"
 )
 
-func TestBulkActionsFreezePermittedKeysAndCommitOnlySuccessfulWrites(t *testing.T) {
-	var cases struct {
-		Open, Closed, Include, Except, Committed []int64
-		PageSize                                 int
-		Included, Mixed                          []filament.BulkActionResult
+type bulkActionCases struct {
+	Open, Closed, Include, Except, Committed []int64
+	PageSize                                 int
+	Included, Mixed                          []filament.BulkActionResult
+	WholeSelection                           struct {
+		Except, Records     []int64
+		Completed, Rejected []filament.BulkActionResult
 	}
+}
+
+func bulkExamples(t *testing.T) bulkActionCases {
+	t.Helper()
+	var cases bulkActionCases
 	fixture, err := os.ReadFile("../../conformance/bulk-actions.json")
 	if err != nil {
 		t.Fatal(err)
@@ -32,6 +40,194 @@ func TestBulkActionsFreezePermittedKeysAndCommitOnlySuccessfulWrites(t *testing.
 	if err := json.Unmarshal(fixture, &cases); err != nil {
 		t.Fatal(err)
 	}
+
+	return cases
+}
+
+func TestBulkActionsLockAndAuthorizeTheFrozenSelectionBeforeCallingOnce(t *testing.T) {
+	cases := bulkExamples(t)
+	whole := cases.WholeSelection
+	for _, reason := range []string{"completed", "stale", "deleted", "filter", "view", "action", "commit"} {
+		t.Run(reason, func(t *testing.T) {
+			ctx := newClient(t).ActingAs(&projectUser{ID: 1}).Context()
+			for status, ids := range map[string][]int64{"open": cases.Open, "closed": cases.Closed} {
+				for _, id := range ids {
+					if err := model.Create(ctx, &project{ID: id, Status: status}); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			var checks []int64
+			calls := 0
+			settle := actions.NewAction("settle").AuthorizeUsing(func(ctx *filament.Context) error {
+				record, err := ctx.Subject[project]()
+				if err != nil || !db.InTransaction(ctx) {
+					t.Fatalf("missing locked subject: %v", err)
+				}
+				checks = append(checks, record.ID)
+
+				return auth.Allow(reason != "action" || record.ID != 3)
+			}).RecordHandler(func(ctx context.Context, record *project) (int64, error) {
+				return record.ID, model.Update(ctx, record, db.Values{"status": "archived"})
+			}).BulkHandler(func(ctx context.Context, records []*project) error {
+				calls++
+				if !db.InTransaction(ctx) || auth.ID(ctx) != "1" || !gocmp.Equal(checks, whole.Records) {
+					t.Fatalf("expected all authorization checks in the transaction before execution, got %v", checks)
+				}
+				for _, record := range records {
+					if err := model.Update(ctx, record, db.Values{"status": "settled"}); err != nil {
+						return err
+					}
+				}
+				if reason == "commit" {
+					return db.AfterCommit(ctx, func(context.Context) error { return filament.ErrActionFailed })
+				}
+
+				return nil
+			})
+			projects := filament.NewResource[project]().Actions(settle).
+				ReadIdentifierUsing(func(_ context.Context, record *project) (int64, error) { return record.Budget, nil }).
+				Lists(map[string]*filament.RecordList{"open": filament.NewRecordList().Where("status", "open")})
+			selection, err := projects.SelectAllRecords(ctx, filament.ListOptions{List: "open"}, filament.Except(whole.Except))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.Table("projects").WhereEq("id", 9).Update(ctx, db.Values{"status": "open"}); err != nil {
+				t.Fatal(err)
+			}
+			if id, err := settle.Run(ctx, projects, 6); err != nil || id != 6 {
+				t.Fatalf("single handler returned %d, %v", id, err)
+			}
+			want, called, written := whole.Rejected, 0, []int64{}
+			last := db.Table("projects").WhereEq("id", 3)
+			switch reason {
+			case "completed":
+				want, called, written = whole.Completed, 1, whole.Records
+			case "commit":
+				want, called, written = []filament.BulkActionResult{{Key: "1", Status: "unknown"}, {Key: "3", Status: "unknown"}}, 1, whole.Records
+			case "stale":
+				_, err = last.Update(ctx, db.Values{"budget": 12})
+			case "deleted":
+				_, err = last.Delete(ctx)
+			case "filter":
+				_, err = last.Update(ctx, db.Values{"status": "closed"})
+			case "view":
+				projects.AuthorizeRecordUsing(func(_ context.Context, record *project) error { return auth.Allow(record.ID != 3) })
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			results, err := settle.RunBulk(ctx, projects, selection)
+			if diff := gocmp.Diff(want, results); diff != "" || err != nil || calls != called {
+				t.Fatalf("results (-want +got): %s, error %v, got %d calls, want %d", diff, err, calls, called)
+			}
+			committed, err := db.Table("projects").WhereEq("status", "settled").OrderBy("id").Pluck[int64](ctx, "id")
+			if diff := gocmp.Diff(written, committed); diff != "" || err != nil {
+				t.Fatalf("writes (-want +got): %s, error %v", diff, err)
+			}
+		})
+	}
+}
+
+func TestBulkActionsRecheckTableSearchAndSelectabilityForTheWholeSelection(t *testing.T) {
+	whole := bulkExamples(t).WholeSelection
+	for _, reason := range []string{"search", "selectability"} {
+		t.Run(reason, func(t *testing.T) {
+			allowed := true
+			settle := actions.NewAction("settle").BulkHandler(func(context.Context, []*project) error {
+				t.Fatal("called the handler for an ineligible selection")
+
+				return nil
+			})
+			table := tables.NewTable().Columns(tables.NewTextColumn("status").Searchable(true)).
+				CheckIfRecordIsSelectableUsing(func(_ *filament.Context, record filament.Record) (bool, error) {
+					return allowed || record.Key != int64(3), nil
+				}).ToolbarActions(actions.NewBulkAction(settle))
+			projects := filament.NewResource[project]().Actions(settle).Table(table)
+			client := newClient(t, filament.NewPanel("admin").Resources(projects).Pages(filament.NewPage("edit").Content(filament.NewSchema(projects.GetTable())))).ActingAs(&projectUser{ID: 1})
+			for _, id := range whole.Records {
+				if err := model.Create(client.Context(), &project{ID: id, Status: "open"}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			result := client.PostJSON(methodsURL, call("projects", "getRecords", map[string]any{"search": "open", "selectAll": true}, nil)).AssertOK().JSON[selectionResponse]().Result
+			if reason == "search" {
+				if _, err := db.Table("projects").WhereEq("id", 3).Update(client.Context(), db.Values{"status": "closed"}); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				allowed = false
+			}
+			request := call("projects.toolbarActions.settle", "action", nil, nil)
+			request["table"] = map[string]any{"component": "projects", "selection": result.RecordSelection.Token, "search": "open"}
+			client.PostJSON(methodsURL, request).AssertOK().AssertJSONPath("result.bulkResults", whole.Rejected)
+		})
+	}
+}
+
+func TestBulkActionsLimitWholeSelectionsAndKeepRegisteredHandlersFixed(t *testing.T) {
+	ctx := newClient(t).ActingAs(&projectUser{ID: 1}).Context()
+	for id := int64(1); id <= 251; id++ {
+		if err := model.Create(ctx, &project{ID: id}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	calls := 0
+	handler := func(_ context.Context, records []*project) error {
+		calls++
+		if len(records) != 250 {
+			t.Fatalf("got %d records, want 250", len(records))
+		}
+
+		return nil
+	}
+	settle := actions.NewAction("settle").BulkHandler(handler)
+	individual := actions.NewAction("individual").RecordHandler(func(_ context.Context, record *project) (int64, error) {
+		return record.ID, nil
+	}).BulkHandler(handler).WithoutBulkHandler()
+	projects := filament.NewResource[project]().Actions(settle, individual)
+	all, err := projects.SelectAllRecords(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = settle.RunBulk(ctx, projects, all)
+	assertStatus(t, err, 422)
+	if _, err := settle.Run(ctx, projects, 1); err == nil {
+		t.Fatal("a bulk-only action ran on a single record")
+	}
+	for _, size := range []int{0, 1, 250} {
+		keys := make([]int, size)
+		for index := range keys {
+			keys[index] = index + 1
+		}
+		selection, err := projects.SelectRecords(ctx, keys)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if size == 1 {
+			if _, err := settle.RunBulk(ctx, projects, selection, filament.ContinueUsing(func(filament.BulkActionResult) bool { return true })); err == nil {
+				t.Fatal("accepted a per-record continuation")
+			}
+			if results, err := individual.RunBulk(ctx, projects, selection); err != nil || len(results) != 1 || results[0].Status != "completed" {
+				t.Fatalf("got %v, %v, want per-record processing", results, err)
+			}
+		} else if results, err := settle.RunBulk(ctx, projects, selection); err != nil || len(results) != size {
+			t.Fatalf("got %d results, %v, want %d", len(results), err, size)
+		}
+	}
+	if calls != 1 {
+		t.Fatalf("got %d calls, want 1", calls)
+	}
+	defer func() {
+		if recover() == nil {
+			t.Fatal("removed an already registered bulk handler")
+		}
+	}()
+	settle.WithoutBulkHandler()
+}
+
+func TestBulkActionsFreezePermittedKeysAndCommitOnlySuccessfulWrites(t *testing.T) {
+	cases := bulkExamples(t)
 	var missing []int64
 	for id := int64(100); id <= 400; id++ {
 		missing = append(missing, id)

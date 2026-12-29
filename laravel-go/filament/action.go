@@ -17,6 +17,7 @@ import (
 type Action struct {
 	ActionBase[*Action]
 	registered            bool
+	bulkHandler           string
 	sort                  Prop[int]
 	tenantPage            func(*Panel) *tenantScreen
 	lookup                *actionLookup

@@ -351,6 +351,13 @@ func (a *ActionBase[Self]) executePrepared(ctx *Context, arguments map[string]an
 		}
 		// Nothing ran when the round refused the attempt, so the request ID can't have an effect.
 		if attempt != nil && !approved.started && err != nil {
+			if errors.Is(err, errApprovalConflict) && !uncertainActionError(err) {
+				if err := attempt.finish(ctx, "failure"); err != nil {
+					return markActionUncertain(ctx), nil
+				}
+
+				return actionOutcome{outcome: "failure", message: err.Error()}, nil
+			}
 			request, _ := memoOf(ctx).method.innermost()
 			request.terminal = nil
 
