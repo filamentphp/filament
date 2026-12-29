@@ -39,47 +39,49 @@ export default ({
         })
     },
 
-    get isOpenForSearch() {
-        return (
-            !this.$store.sidebar.isMobile &&
-            this.$store.sidebar.isOpen &&
-            !this.$store.sidebar.isOpenDesktop
+    openGlobalSearch(trigger) {
+        this.$store.sidebar.openForSearch(trigger)
+
+        // `x-show` reveals the search field in the next animation frame.
+        requestAnimationFrame(() =>
+            requestAnimationFrame(() =>
+                document
+                    .querySelector(
+                        '.fi-main-sidebar .fi-global-search-field input',
+                    )
+                    ?.focus(),
+            ),
         )
     },
 
-    openForSearch() {
-        this.$store.sidebar.openForSearch()
-        this.focusOnceRevealed('.fi-global-search-field input')
-    },
-
-    collapseAfterSearch() {
-        if (this.isOpenForSearch) {
-            this.$store.sidebar.close()
-        }
-    },
-
-    handleSearchEscape(event) {
+    handleFocusOut(event) {
         if (
-            !this.isOpenForSearch ||
-            event.isComposing ||
-            !event.target.matches('.fi-global-search-field input') ||
-            // The first press only closes the results.
-            !this.$root.querySelector('.fi-global-search-results-ctn').inert
+            !this.$store.sidebar.isOpenForSearch ||
+            this.$el.contains(event.relatedTarget)
         ) {
             return
         }
 
-        this.collapseAfterSearch()
-        this.focusOnceRevealed('.fi-sidebar-global-search-btn')
+        this.$nextTick(() => {
+            // `x-on:click.outside` handles clicks that leave nothing focused.
+            if (
+                document.activeElement === document.body ||
+                this.$el.contains(document.activeElement) ||
+                document.activeElement.closest('[aria-modal=true]')
+            ) {
+                return
+            }
+
+            this.$store.sidebar.closeAfterSearch()
+        })
     },
 
-    focusOnceRevealed(selector) {
-        // `x-show` reveals an element in the next animation frame.
-        requestAnimationFrame(() =>
-            requestAnimationFrame(() =>
-                document.querySelector(`.fi-main-sidebar ${selector}`)?.focus(),
-            ),
-        )
+    handleClickOutside(event) {
+        if (event.target.closest('[aria-modal=true]')) {
+            return
+        }
+
+        this.$store.sidebar.closeAfterSearch()
     },
 
     getFocusableElements() {

@@ -17,9 +17,9 @@
             allowHTML: false,
         })
     "
-    x-on:click="openForSearch()"
+    x-on:click="openGlobalSearch($el)"
     x-show="! $store.sidebar.isOpen"
     class="fi-sidebar-global-search-btn"
 >
-    {{ \Filament\Support\generate_icon_html(Heroicon::MagnifyingGlass, alias: PanelsIconAlias::GLOBAL_SEARCH_FIELD, size: IconSize::Large) }}
+    {{ \Filament\Support\generate_icon_html(Heroicon::OutlinedMagnifyingGlass, alias: PanelsIconAlias::SIDEBAR_OPEN_GLOBAL_SEARCH_BUTTON, size: IconSize::Large) }}
 </button>

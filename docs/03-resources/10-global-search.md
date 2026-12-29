@@ -224,7 +224,7 @@ public function panel(Panel $panel): Panel
 }
 ```
 
-If the sidebar is [collapsible on desktop](../navigation/overview#collapsible-sidebar-on-desktop), a search button is shown while it is collapsed. The button opens the sidebar to search, and the sidebar collapses again once the user leaves it. The [key bindings](#registering-global-search-key-bindings) do the same.
+If the sidebar is [collapsible on desktop](../navigation/overview#collapsible-sidebar-on-desktop) with `sidebarCollapsibleOnDesktop()`, a search button is shown while it is collapsed. The button opens the sidebar to search, and the sidebar collapses again once the user leaves it. The [key bindings](#registering-global-search-key-bindings) do the same, including when the sidebar is fully collapsed with `sidebarFullyCollapsibleOnDesktop()`.
 
 ## Registering global search key bindings
 

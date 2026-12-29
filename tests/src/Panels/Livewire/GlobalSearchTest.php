@@ -534,22 +534,27 @@ describe('collapsed sidebar', function (): void {
     beforeEach(function (): void {
         Artisan::call('filament:assets');
 
-        Filament::getPanel('admin')
-            ->topbar(false)
-            ->sidebarCollapsibleOnDesktop();
+        foreach (['admin', 'spa'] as $panel) {
+            Filament::getPanel($panel)
+                ->topbar(false)
+                ->sidebarCollapsibleOnDesktop()
+                ->globalSearchKeyBindings(['ctrl+k']);
+        }
 
         $this->inputSelector = 'input[type="search"][aria-controls]';
-        $this->triggerSelector = '.fi-sidebar-global-search-btn';
+        $this->tableSearchSelector = 'main input[type="search"]';
+        $this->triggerSelector = 'button[aria-label="' . __('filament-panels::global-search.field.label') . '"]';
         $this->collapseSelector = 'button[aria-label="' . __('filament-panels::layout.actions.sidebar.collapse.label') . '"]:visible';
+        $this->expandSelector = 'button[aria-label="' . __('filament-panels::layout.actions.sidebar.expand.label') . '"]:visible';
     });
 
-    it('searches from a collapsed sidebar that is collapsed again on the next page', function (): void {
+    it('searches from a collapsed sidebar that is collapsed again on the next page', function (string $panel): void {
         Post::query()->delete();
 
         $post = Post::factory()->create();
-        $expectedPath = parse_url(PostResource::getUrl('view', ['record' => $post], panel: 'admin'), PHP_URL_PATH);
+        $expectedPath = parse_url(PostResource::getUrl('view', ['record' => $post], panel: $panel), PHP_URL_PATH);
 
-        visit(PostResource::getUrl(panel: 'admin'))
+        visit(PostResource::getUrl(panel: $panel))
             ->click($this->collapseSelector)
             ->assertMissing($this->inputSelector)
             ->click($this->triggerSelector)
@@ -560,12 +565,11 @@ describe('collapsed sidebar', function (): void {
             ->assertPathIs($expectedPath)
             ->assertVisible($this->triggerSelector)
             ->assertMissing($this->inputSelector);
-    });
+    })->with(['standard panel' => 'admin', 'SPA panel' => 'spa']);
 
     it('collapses the sidebar again when clicking outside it', function (): void {
         visit(PostResource::getUrl(panel: 'admin'))
             ->click($this->collapseSelector)
-            ->assertMissing($this->inputSelector)
             ->click($this->triggerSelector)
             ->assertPresent("{$this->inputSelector}:focus")
             ->click('.fi-header-heading')
@@ -573,20 +577,17 @@ describe('collapsed sidebar', function (): void {
             ->assertMissing($this->inputSelector);
     });
 
-    it('collapses the sidebar again when tabbing out of it', function (): void {
-        $page = visit(PostResource::getUrl(panel: 'admin'))
+    it('collapses the sidebar again when focus leaves it', function (): void {
+        visit(PostResource::getUrl(panel: 'admin'))
             ->click($this->collapseSelector)
-            ->assertMissing($this->inputSelector)
             ->click($this->triggerSelector)
             ->assertPresent("{$this->inputSelector}:focus")
             ->keys($this->inputSelector, 'Tab')
-            ->assertVisible($this->inputSelector);
-
-        $page->script("[...document.querySelectorAll('.fi-main-sidebar :is(a, button)')].filter((element) => element.checkVisibility()).at(-1).focus()");
-
-        $page->keys('.fi-main-sidebar :focus', 'Tab')
+            ->assertVisible($this->inputSelector)
+            ->keys($this->tableSearchSelector, 'a')
             ->assertVisible($this->triggerSelector)
-            ->assertMissing($this->inputSelector);
+            ->assertMissing($this->inputSelector)
+            ->assertPresent("{$this->tableSearchSelector}:focus");
     });
 
     it('closes the results before collapsing the sidebar with Escape', function (): void {
@@ -596,7 +597,6 @@ describe('collapsed sidebar', function (): void {
 
         visit(PostResource::getUrl(panel: 'admin'))
             ->click($this->collapseSelector)
-            ->assertMissing($this->inputSelector)
             ->keys($this->triggerSelector, 'Enter')
             ->assertPresent("{$this->inputSelector}:focus")
             ->type($this->inputSelector, $post->title)
@@ -612,8 +612,7 @@ describe('collapsed sidebar', function (): void {
     it('collapses the sidebar again after searching with a key binding', function (string $method): void {
         Filament::getPanel('admin')
             ->sidebarCollapsibleOnDesktop($method === 'sidebarCollapsibleOnDesktop')
-            ->sidebarFullyCollapsibleOnDesktop($method === 'sidebarFullyCollapsibleOnDesktop')
-            ->globalSearchKeyBindings(['ctrl+k']);
+            ->sidebarFullyCollapsibleOnDesktop($method === 'sidebarFullyCollapsibleOnDesktop');
 
         visit(PostResource::getUrl(panel: 'admin'))
             ->click($this->collapseSelector)
@@ -622,14 +621,29 @@ describe('collapsed sidebar', function (): void {
             ->assertPresent("{$this->inputSelector}:focus")
             ->click('.fi-header-heading')
             ->assertMissing($this->inputSelector)
-            ->keys('.fi-header-heading', 'Control+k')
+            ->keys($this->tableSearchSelector, 'Control+k')
             ->assertPresent("{$this->inputSelector}:focus")
             ->keys($this->inputSelector, 'Escape')
-            ->assertMissing($this->inputSelector);
+            ->assertMissing($this->inputSelector)
+            ->assertPresent("{$this->tableSearchSelector}:focus");
     })->with(['sidebarCollapsibleOnDesktop', 'sidebarFullyCollapsibleOnDesktop']);
+
+    it('keeps the sidebar collapsed after resizing while it is open for a search', function (): void {
+        visit(PostResource::getUrl(panel: 'admin'))
+            ->click($this->collapseSelector)
+            ->click($this->triggerSelector)
+            ->assertPresent("{$this->inputSelector}:focus")
+            ->resize(375, 812)
+            ->assertPresent('#fi-main-sidebar[inert]')
+            ->resize(1280, 720)
+            ->assertVisible($this->triggerSelector)
+            ->assertMissing($this->inputSelector);
+    });
 
     it('keeps a sidebar open that the user expanded', function (): void {
         visit(PostResource::getUrl(panel: 'admin'))
+            ->click($this->collapseSelector)
+            ->click($this->expandSelector)
             ->click($this->inputSelector)
             ->click('.fi-header-heading')
             ->assertVisible($this->inputSelector)

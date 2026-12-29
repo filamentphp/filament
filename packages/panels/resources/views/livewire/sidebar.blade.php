@@ -30,9 +30,8 @@
         x-on:keydown.tab="handleTab($event)"
         x-on:keydown.escape.document="handleEscape($event)"
         @if ($hasGlobalSearchInSidebar && ($isSidebarCollapsibleOnDesktop || $isSidebarFullyCollapsibleOnDesktop))
-            x-on:keydown.escape.capture="handleSearchEscape($event)"
-            x-on:keyup.tab.document="$el.contains(document.activeElement) || collapseAfterSearch()"
-            x-on:click.outside="collapseAfterSearch()"
+            x-on:focusout="handleFocusOut($event)"
+            x-on:click.outside="handleClickOutside($event)"
         @endif
         id="fi-main-sidebar"
         class="fi-sidebar fi-main-sidebar"

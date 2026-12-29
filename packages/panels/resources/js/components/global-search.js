@@ -180,6 +180,19 @@ export default ({ loadingMessage, failureMessage }) => ({
         if (event.target !== this.$refs.input && !target) return
 
         if (event.key === 'Escape') {
+            // Once nothing is left to dismiss, collapse a sidebar opened for this search.
+            if (
+                (!this.query || this.isDismissed) &&
+                this.$store.sidebar.closeAfterSearch({
+                    shouldRestoreFocus: true,
+                })
+            ) {
+                event.preventDefault()
+                event.stopPropagation()
+
+                return
+            }
+
             if (!this.query) return
 
             event.preventDefault()
