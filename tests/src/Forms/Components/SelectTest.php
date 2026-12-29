@@ -1608,7 +1608,8 @@ describe('relationship options and search', function (): void {
 
         // MySQL and MariaDB compare JSON values case-sensitively, so the search term matches the case of the value.
         expect($select->getSearchResults('Alp'))->toBe([$alphaRecord->id => 'Alpha'])
-            ->and($select->getOptionLabels())->toBe([$alphaRecord->id => 'Alpha', $betaRecord->id => 'Beta']);
+            // The labels query has no order, so PostgreSQL can return the records in any order.
+            ->and(collect($select->getOptionLabels())->sortKeys()->all())->toBe([$alphaRecord->id => 'Alpha', $betaRecord->id => 'Beta']);
     })->with(['`HasManyThrough`' => 'posts', '`BelongsToMany`' => 'users']);
 
     it('can search a `BelongsToMany` relationship when the pivot table has a column with the same name', function (): void {
