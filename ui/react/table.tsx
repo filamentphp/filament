@@ -1,3 +1,4 @@
+import { announce } from '@ui-sdk/core'
 import { Button as ButtonRoot } from '@ui-sdk/react/button'
 import { Checkbox } from '@ui-sdk/react/checkbox'
 import {
@@ -92,6 +93,11 @@ import {
 } from './surface-context'
 import { TableGrouping, TableRecords } from './table-grouping'
 import { TableArea, type TableControls } from './table-layout'
+import {
+    ReorderableRows,
+    ReorderRecordsTrigger,
+    ReorderingIndicator,
+} from './table-reordering'
 import { ListTabs } from './tabs'
 import { textColors } from './text'
 import { useTranslations, type Translate, withDetails } from './translations'
@@ -154,6 +160,7 @@ type Selection = Pick<
     | 'groupingDirection'
     | 'search'
     | 'columnSearches'
+    | 'reordering'
 > & {
     page?: number
     perPage?: number
@@ -414,6 +421,8 @@ function TableLayout({
     grouping,
     sorting,
     selectionIndicator,
+    reorderTrigger,
+    reorderingIndicator,
     searchField,
     columnManager,
     searches,
@@ -443,6 +452,8 @@ function TableLayout({
     grouping: ReactNode
     sorting: ReactNode
     selectionIndicator: ReactNode
+    reorderTrigger: ReactNode
+    reorderingIndicator: ReactNode
     searchField: ReactNode
     columnManager: ReactNode
     searches: {
@@ -684,6 +695,7 @@ function TableLayout({
         </Popover>
     )
     const toolbar =
+        reorderTrigger ||
         toolbarActions ||
         searchField ||
         grouping ||
@@ -695,6 +707,8 @@ function TableLayout({
         headerActions,
         toolbarActions,
         selectionIndicator,
+        reorderTrigger,
+        reorderingIndicator,
         search: searchField,
         grouping,
         sorting,
@@ -716,6 +730,7 @@ function TableLayout({
                             {toolbar && (
                                 <div className="fi-ta-header-toolbar">
                                     {selectionIndicator}
+                                    {reorderTrigger}
                                     {toolbarActions}
                                     {searchField}
                                     {grouping}
@@ -727,6 +742,7 @@ function TableLayout({
                         </div>
                     )}
                     {!toolbar && selectionIndicator}
+                    {reorderingIndicator}
                     {activeConditions}
                 </>
             )}
@@ -945,6 +961,7 @@ function TableRow({
     table,
     record,
     hidden,
+    title,
     selection,
     selectionCell,
     loading,
@@ -959,6 +976,7 @@ function TableRow({
     table: TableProps
     record: TableProps['records'][number]
     hidden: boolean
+    title?: string
     selection: Selection
     selectionCell: ReactNode
     loading: boolean
@@ -1004,15 +1022,6 @@ function TableRow({
             }
         }
     }
-    let title
-    for (const cell of cells) {
-        if (cell.type !== 'text-column' || !isVisible(cell)) continue
-        const { state } = componentProps(cell, values)
-        if (typeof state === 'string' && state.trim()) {
-            title = state.trim()
-            break
-        }
-    }
     const labelSuffix =
         title && title !== key
             ? t('filament-tables::table.record_actions.for_title', {
@@ -1020,7 +1029,7 @@ function TableRow({
                   key,
               })
             : t('filament-tables::table.record_actions.for_record', { key })
-    const reordering = 'reordering' in table && table.reordering === true
+    const { reordering } = table
     const label = table.hasRecordUrl
         ? t('filament-tables::table.actions.open.label')
         : recordAction && actionLabel(recordActions ?? [])
@@ -1055,14 +1064,8 @@ function TableRow({
         </td>
     )
 
-    return (
-        <tr
-            className={clickable ? 'fi-ta-row fi-clickable' : 'fi-ta-row'}
-            hidden={hidden}
-            data-selected={record.selected ? '' : undefined}
-            onFocus={() => setFocused(true)}
-            onBlur={() => setFocused(false)}
-        >
+    const content = (
+        <>
             {table.recordActionsPosition === 'before_cells' && actionCell}
             {selectionCell}
             {table.recordActionsPosition === 'before_columns' && actionCell}
@@ -1124,6 +1127,19 @@ function TableRow({
                 )
             })}
             {!before && actionCell}
+        </>
+    )
+
+    if (reordering) return content
+    return (
+        <tr
+            className={clickable ? 'fi-ta-row fi-clickable' : 'fi-ta-row'}
+            hidden={hidden}
+            data-selected={record.selected ? '' : undefined}
+            onFocus={() => setFocused(true)}
+            onBlur={() => setFocused(false)}
+        >
+            {content}
         </tr>
     )
 }
@@ -1159,6 +1175,7 @@ export function Table({
     const surface = useContext(SurfaceActivityContext)
     const draft = useRef<FilterDraft>(null)
     const isVisible = useSchemaVisibility()
+    const values = useFieldState()?.shownValues ?? {}
     const [loaded, setLoaded] = useState<TableProps | null>(null)
     const [filters, setFilters] = useState(
         initial.appliedFilters ?? emptyFilters,
@@ -1170,6 +1187,9 @@ export function Table({
         { bulk: string } | { message: string }
     >()
     const [selectionError, setSelectionError] = useState('')
+    const orderRequest = useRef<AbortController | null>(null)
+    const [savingOrder, setSavingOrder] = useState<string[]>()
+    const [reorderError, setReorderError] = useState('')
     const [outcomes, setOutcomes] = useState<{
         records: BulkActionResult['bulkResults']
         summary: string
@@ -1200,8 +1220,9 @@ export function Table({
     const queued = useRef(false)
     const wanted = useRef<Selection | null>(null)
     const shownKey = useRef(componentKey)
-    const loading = !!pending || actionPending
+    const loading = !!pending || actionPending || !!savingOrder
     const table = loaded ?? initial
+    const { reordering, reorderRecordsTriggerAction } = table
     const emptyState = (form ? schema : (table.emptyState ?? schema)).filter(
         (node) => node.type !== 'slot' || node.props.slot === 'emptyState',
     )
@@ -1275,7 +1296,7 @@ export function Table({
     function visibleActions(nodes: SchemaComponent[]): SchemaComponent[] {
         return nodes.map((node) => {
             if (!isVisible(node)) return node
-            if (isBulk(node) && !selected)
+            if (isBulk(node) && (!selected || reordering))
                 return {
                     type: node.type,
                     key: node.key,
@@ -1287,16 +1308,18 @@ export function Table({
         })
     }
 
-    const selectable = hasBulk(
-        actionSlots.filter(
-            (slot) =>
-                slot.type === 'slot' &&
-                (slot.props.slot === 'toolbarActions'
-                    ? placed('table-toolbar-actions')
-                    : slot.props.slot !== 'headerActions' ||
-                      placed('table-header-actions')),
-        ),
-    )
+    const selectable =
+        !reordering &&
+        hasBulk(
+            actionSlots.filter(
+                (slot) =>
+                    slot.type === 'slot' &&
+                    (slot.props.slot === 'toolbarActions'
+                        ? placed('table-toolbar-actions')
+                        : slot.props.slot !== 'headerActions' ||
+                          placed('table-header-actions')),
+            ),
+        )
     const focused = useRef<HTMLElement | null>(null)
     useLayoutEffect(() => {
         if (
@@ -1310,16 +1333,18 @@ export function Table({
         }
     }, [table, outcomes])
 
-    useLayoutEffect(
-        () => () => {
+    useLayoutEffect(() => {
+        setSavingOrder(undefined)
+        return () => {
+            orderRequest.current?.abort()
+            orderRequest.current = null
             request.current?.abort()
             request.current = null
             deferred.current = null
             refreshing.current = queued.current = false
             automaticRead.current = completionRefresh.current = false
-        },
-        [componentKey, form?.resetVersion],
-    )
+        }
+    }, [componentKey, form?.resetVersion])
 
     // Scoping IDs in a repeater copies the props, but only a new server
     // render replaces the initial records array. A new render or a form reset
@@ -1338,6 +1363,7 @@ export function Table({
         }
         request.current?.abort()
         request.current = null
+        setReorderError('')
         const selection =
             shownKey.current === componentKey ? wanted.current : null
         if (shownKey.current !== componentKey) {
@@ -1372,6 +1398,7 @@ export function Table({
         if (
             selection &&
             (selection.selection ||
+                selection.reordering !== initial.reordering ||
                 selection.columnState ||
                 selection.search ||
                 selection.columnSearches ||
@@ -1411,6 +1438,7 @@ export function Table({
         columnSearchKey,
         grouping,
         groupingDirection,
+        reordering,
     ])
     const searching =
         pending &&
@@ -1422,6 +1450,7 @@ export function Table({
         pending.direction === direction &&
         (pending.search !== search || pending.columnSearches !== columnSearches)
     const displayed = {
+        reordering,
         filters,
         search,
         columnSearches,
@@ -1795,7 +1824,9 @@ export function Table({
         automaticRead.current = reloading
         // A failed tab or filter change must leave the last accepted selection intact.
         selectionMutation.current =
-            key === undefined && !reloading && !!(change || token)
+            key === undefined &&
+            !reloading &&
+            !!(change || token || next.reordering || reordering)
         refreshing.current = reloading && !form
         const { signal } = controller
         const finishSlotRead =
@@ -1890,6 +1921,11 @@ export function Table({
 
             if (key === undefined) {
                 const page = result as TableProps
+                // Reorder reads are flat. Keep the original grouping for when the user finishes.
+                if (page.reordering) {
+                    page.grouping = next.grouping
+                    page.groupingDirection = next.groupingDirection
+                }
                 if (
                     page.activeTab !== undefined &&
                     page.activeTab !== activeTab
@@ -1910,6 +1946,7 @@ export function Table({
                 if (!queued.current || !reloading || switching)
                     wanted.current = {
                         ...next,
+                        reordering: page.reordering,
                         page: 'page' in page ? page.page : undefined,
                         cursor: page.cursor,
                         perPage: page.perPage,
@@ -1925,6 +1962,7 @@ export function Table({
                 else
                     wanted.current = {
                         ...next,
+                        reordering: page.reordering,
                         selection: page.recordSelection?.token,
                     }
                 if (token && !page.recordSelection)
@@ -1982,6 +2020,7 @@ export function Table({
                 if (mutation || page.activeTab !== table.activeTab)
                     setOutcomes(undefined)
                 if (!reloading) setSelectionError('')
+                setReorderError('')
                 setStale(undefined)
                 setLoaded(page)
                 setFilters(applied)
@@ -2085,6 +2124,87 @@ export function Table({
         )
     }
 
+    function recordLabel(record: TableProps['records'][number]) {
+        for (const cell of record.cells) {
+            if (cell.type !== 'text-column' || !isVisible(cell)) continue
+            const { state } = componentProps(cell, values)
+            if (typeof state === 'string' && state.trim()) return state.trim()
+        }
+        return record.key
+    }
+
+    async function saveOrder(order: string[], movedKey: string) {
+        const { reorderToken } = table
+        if (
+            !reordering ||
+            !reorderToken ||
+            loading ||
+            stale ||
+            refreshHolds.current ||
+            (request.current && !automaticRead.current)
+        )
+            return
+
+        const release = holdRefresh()
+        const controller = new AbortController()
+        orderRequest.current = controller
+        setSavingOrder(order)
+        setReorderError('')
+        try {
+            const response = await read(
+                'reorderTable',
+                {
+                    ...displayed,
+                    reorderToken,
+                    movedKey,
+                    toIndex: order.indexOf(movedKey),
+                },
+                controller.signal,
+                'isolated',
+            )
+            if (controller.signal.aborted) return
+            if (
+                response.outcome ||
+                hasValidationErrors(response) ||
+                response.result !== null
+            )
+                throw new Error()
+
+            queued.current = false
+            const refreshed = await requestRecords(selection)
+            if (!controller.signal.aborted && !refreshed) setStale(selection)
+        } catch (error) {
+            if (controller.signal.aborted) return
+            const index = records.findIndex((record) => record.key === movedKey)
+            announce(
+                t('filament::components/reorder.cancel', {
+                    label: recordLabel(records[index]),
+                    position: index + 1,
+                    total: records.length,
+                }),
+                { priority: 'assertive' },
+            )
+            const status =
+                error instanceof MethodError ? error.status : undefined
+            setReorderError(
+                t(
+                    status === 409
+                        ? 'filament-tables::table.reordering.conflict'
+                        : status === 403 || status === 422
+                          ? 'filament-tables::table.reordering.unavailable'
+                          : 'filament-tables::table.reordering.failure',
+                ),
+            )
+            setStale(selection)
+        } finally {
+            if (orderRequest.current === controller) {
+                orderRequest.current = null
+                setSavingOrder(undefined)
+            }
+            release()
+        }
+    }
+
     function applySearch(value: string, name?: string) {
         if (saves > 0 || (request.current && !refreshing.current)) return false
         if (name === undefined) {
@@ -2167,6 +2287,7 @@ export function Table({
             const { kind, field, filter, value } = change
             if (kind === 'sort') {
                 if (
+                    reordering ||
                     filter !== undefined ||
                     (value !== 'asc' && value !== 'desc')
                 )
@@ -2209,6 +2330,7 @@ export function Table({
                 if (!available()) return
                 const controls: Record<string, string> = {}
                 if (
+                    !reordering &&
                     sort &&
                     sortChoices(table).some(({ name }) => name === sort)
                 )
@@ -2248,7 +2370,7 @@ export function Table({
     })
 
     const headings = columns.map(({ name, label, sortable }) => {
-        const order = sort === name ? direction : null
+        const order = !reordering && sort === name ? direction : null
         const nextSort = () =>
             load({
                 sort: order === 'desc' ? null : name,
@@ -2268,7 +2390,7 @@ export function Table({
                           : undefined
                 }
             >
-                {sortable ? (
+                {sortable && !reordering ? (
                     <ButtonRoot
                         className="fi-ta-header-cell-sort-btn"
                         disabled={loading && !searching}
@@ -2373,7 +2495,6 @@ export function Table({
         if (node.type === 'action-group') return !!node.schema?.some(hasTrigger)
         return !('hiddenTrigger' in node.props && node.props.hiddenTrigger)
     }
-    const reordering = 'reordering' in table && table.reordering === true
     const showActions =
         !reordering &&
         records.some((record) => record.recordActions?.some(hasTrigger))
@@ -2391,7 +2512,7 @@ export function Table({
     )
     const renderRow = (
         record: TableProps['records'][number],
-        hidden: boolean,
+        hidden = false,
     ) => (
         <TableRow
             key={record.key}
@@ -2399,6 +2520,7 @@ export function Table({
             table={table}
             record={record}
             hidden={hidden}
+            title={recordLabel(record)}
             loading={loading}
             selection={displayed}
             selectionCell={selectionCell(record)}
@@ -2417,6 +2539,8 @@ export function Table({
                         return previous
                     return {
                         ...current,
+                        // An edit can invalidate the signed window even when the record stays visible.
+                        ...(reordering && { reorderToken: undefined }),
                         records: row
                             ? current.records.map((item) =>
                                   item === record ? row : item,
@@ -2432,6 +2556,7 @@ export function Table({
                         ),
                     })
                 if (
+                    reordering ||
                     reload ||
                     moved ||
                     (!row && (table.paginationPageOptions.length || selected))
@@ -2603,6 +2728,28 @@ export function Table({
                     scope={scope}
                     filtersHeading={nestedHeading}
                     toolbarActions={actions(toolbarLayout.actions)}
+                    reorderTrigger={
+                        reorderRecordsTriggerAction &&
+                        hasTrigger(reorderRecordsTriggerAction) && (
+                            <ReorderRecordsTrigger
+                                componentKey={componentKey}
+                                action={reorderRecordsTriggerAction}
+                                busy={loading || saves > 0}
+                                toggle={() =>
+                                    load({
+                                        reordering: reordering
+                                            ? undefined
+                                            : true,
+                                    })
+                                }
+                            />
+                        )
+                    }
+                    reorderingIndicator={
+                        reordering && (
+                            <ReorderingIndicator saving={!!savingOrder} />
+                        )
+                    }
                     selectionIndicator={
                         selectable && (
                             <div className="fi-ta-selection-indicator">
@@ -2758,9 +2905,9 @@ export function Table({
                                 : announcement.message)}
                     </div>
                     <div className="fi-ta-selection-error" role="alert">
-                        {selectionError}
+                        {reordering ? reorderError : selectionError}
                     </div>
-                    {outcomes && (
+                    {!reordering && outcomes && (
                         <Collapsible
                             className="fi-ta-bulk-results"
                             defaultOpen={
@@ -2857,7 +3004,11 @@ export function Table({
                     </div>
                     <div className="fi-ta-content-ctn" aria-busy={loading}>
                         <table
-                            className="fi-ta-table"
+                            className={
+                                reordering
+                                    ? 'fi-ta-table fi-ta-table-reordering'
+                                    : 'fi-ta-table'
+                            }
                             aria-label={
                                 hasHeading ? heading.plain : componentKey
                             }
@@ -2867,6 +3018,18 @@ export function Table({
                         >
                             <thead>
                                 <tr>
+                                    {reordering && (
+                                        <th
+                                            className="fi-ta-header-cell fi-ta-selection-cell"
+                                            scope="col"
+                                        >
+                                            <span className="fi-sr-only">
+                                                {t(
+                                                    'filament-tables::table.reorder_indicator',
+                                                )}
+                                            </span>
+                                        </th>
+                                    )}
                                     {table.recordActionsPosition ===
                                         'before_cells' && actionsHeading}
                                     {selectable && (
@@ -2920,7 +3083,7 @@ export function Table({
                                 ) && (
                                     <tr className="fi-ta-individual-search-row">
                                         {before && showActions && <td />}
-                                        {selectable && <td />}
+                                        {(reordering || selectable) && <td />}
                                         {columns.map((column) => (
                                             <td
                                                 key={column.name}
@@ -2956,6 +3119,16 @@ export function Table({
                                     Number(showActions)
                                 }
                                 renderRow={renderRow}
+                                reorderableRows={
+                                    <ReorderableRows
+                                        table={table}
+                                        savingOrder={savingOrder}
+                                        busy={loading || saves > 0 || !!stale}
+                                        save={saveOrder}
+                                        labelFor={recordLabel}
+                                        renderRow={renderRow}
+                                    />
+                                }
                             />
                         </table>
                     </div>

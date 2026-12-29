@@ -443,6 +443,8 @@ export interface SchemaComponentProps {
     'table-filter-indicators': Record<string, never>
     'table-column-manager': Record<string, never>
     'table-pagination': Record<string, never>
+    'table-reorder-trigger': Record<string, never>
+    'table-reordering-indicator': Record<string, never>
     'text-column': TextColumnProps
     'checkbox-column': CheckboxColumnProps
     'unordered-list': UnorderedListProps
@@ -1359,6 +1361,11 @@ export type TableProps = Pagination & {
     description?: TextContent
     headingLevel?: HeadingLevel
     headerActionsPosition?: 'adaptive' | 'bottom'
+    reorderRecordsTriggerAction?: SchemaComponent
+    /** Request the position order instead of applying the chosen sort. */
+    reordering?: true
+    /** Identifies the displayed window for `reorderTable` alongside `movedKey` and the zero-based `toIndex`. */
+    reorderToken?: string
     activeTab?: string
     tabs?: {
         key: string

@@ -291,6 +291,133 @@ fn cursor_table<A>(table: Table<A>) -> Table<A> {
 
 Pass `PaginationMode::Default` to `pagination_mode()` to count records or use `without_pagination_mode()` to clear the current setting and restore the [inherited mode](../resources/overview#choosing-a-pagination-mode).
 
+## Reordering records
+
+Use `reorderable()` to let signed-in users drag records into order. Pass an integer field name or model column to store the position. To display that order outside reordering mode, use `default_sort()`:
+
+```rust
+use filament::tables::{Table, TextColumn};
+
+Table::new()
+    .columns([TextColumn::new("sort"), TextColumn::new("name")])
+    .reorderable("sort")
+    .default_sort("sort")
+```
+
+Choose **Reorder records** to start. Drag a handle or click it to move a record up or down. With a handle focused, press Space to pick up the record, use the arrow keys to move it, then press Space to drop it or Escape to cancel.
+
+Each move saves immediately. **Finish reordering records** restores the previous sort and grouping.
+
+Filament numbers the full list from 1. Use `reorderable_direction(Direction::Desc)` to put the highest position first, or `without_reordering()` to remove reordering. Like `default_sort()`, the field and direction can be callbacks that receive `&A`.
+
+### Authorizing reordering
+
+Use `authorize_reorder_using()` on the resource to check a policy method. You can also set a condition with `reorderable_condition()` or restrict access with `authorize_reorder()` on the table:
+
+```rust
+use filament::resources::Resource;
+use filament::tables::TextColumn;
+use laravel::model::model;
+
+use crate::models::User;
+
+#[model]
+struct Task {
+    id: u64,
+    name: String,
+    position: i64,
+}
+
+fn tasks() -> Resource<Task, User> {
+    Resource::new(Task::query)
+        .authorize_reorder_using(|user: &User| user.is_admin)
+        .table(|table| table
+            .columns([TextColumn::new(Task::position), TextColumn::new(Task::name)])
+            .reorderable(Task::position)
+            .default_sort(Task::position))
+}
+```
+
+<DynamicSetting language="rust" methods="reorderable_condition() authorize_reorder()" expressions="none" />
+
+Use `reorderable_condition(true)` to remove the condition without changing the authorization checks.
+
+Filament reloads the records in the current scope before saving. It rejects the entire move if the order has changed or a resource's view or edit policy denies any record in it. For a standalone `query()`, restrict the query to records the user may change.
+
+### Enabling pagination while reordering
+
+By default, reordering shows all matching records. Use `paginated_while_reordering(true)` to restrict moves to the current page. Cursor pagination switches to simple pagination while reordering:
+
+```rust
+use filament::tables::Table;
+
+Table::new()
+    .reorderable("sort")
+    .paginated_while_reordering(true)
+```
+
+<DynamicSetting language="rust" methods="paginated_while_reordering()" expressions="none" />
+
+Filters, searches and tabs stay active. When reordering a subset, Filament reuses its positions and leaves other records alone. For example, dragging a record from position 12 to the top of a filtered list with positions 4, 8 and 12 leaves position 6 unchanged. Give each record a distinct integer position.
+
+### Customizing the reorder trigger action
+
+Use `reorder_records_trigger_action()` to customize the button that starts and finishes reordering:
+
+```rust
+use filament::tables::Table;
+
+Table::new()
+    .reorderable("sort")
+    .reorder_records_trigger_action(|_context, action, is_reordering| action
+        .button()
+        .label(if is_reordering { "Done" } else { "Prioritize" }))
+```
+
+Use `without_reorder_records_trigger_action()` to restore the default button.
+
+### Customizing how the order is saved
+
+To replace the default update, register a [shared action without a record](../actions/overview#registering-an-action-without-a-record). This example uses your application's `async fn save_priorities(user: &User, input: ProjectOrder) -> laravel::Result<()>`:
+
+```rust
+use std::sync::Arc;
+
+use filament::actions::Action;
+use filament::resources::Resource;
+use filament::tables::TextColumn;
+use filament::{Page, Panel};
+
+use crate::models::{Project, User, save_priorities};
+
+fn panel() -> laravel::Result<Panel<User>> {
+    let prioritize = Action::new("prioritize")
+        .handler(save_priorities);
+    let projects = Arc::new(Resource::<_, User>::new(Project::query)
+        .actions([&prioritize]));
+    let table = projects
+        .get_table()
+        .columns([TextColumn::new(Project::name)])
+        .reorderable("sort")
+        .reorder_records_using(prioritize.for_user(&projects)?);
+
+    Ok(Panel::new("admin")
+        .login::<User>()
+        .resources([projects])
+        .pages([Page::new("priorities").content([table])]))
+}
+```
+
+Derive `Deserialize` on `ProjectOrder`. It receives the displayed keys in `order: Vec<String>` and their new integer positions at the same indexes in `positions: Vec<i64>`. You can call the same action outside the table with `prioritize.run(&projects, user, input).await?`. Authorize and validate the input in the handler for callers outside the table.
+
+Use `before_reordering()` and `after_reordering()` to run code around either save. Both async callbacks receive `Context` and the new list of keys as `Vec<String>` and return `laravel::Result<()>`. For model queries, an error in either hook rolls back the transaction.
+
+Remove either hook with `without_before_reordering()` or `without_after_reordering()`. Use `without_reorder_records_using()` to restore the default model update without removing the hooks.
+
+With [custom records](#supplying-your-own-records), supply a save action and restrict the records to those the user can change. When `options.is_reordering` is `true`, return records in the requested order, including their positions for partial lists.
+
+When `options.is_paginated` is `true`, return a paginator using `options.page` and `options.per_page` from your `records()` callback. Otherwise, return all matches.
+
 ## Searching records
 
 Use `searchable(true)` on a column to include it in the table search. Use `searchable_is_individual(true)` to add a search field below its heading and `searchable_is_global(false)` to search that column only from its own field:
@@ -549,7 +676,7 @@ Table::new()
 
 If the table is inside a form, use an action with a modal form to collect input. The header and footer can't contain a nested form or fields bound to the surrounding form.
 
-`Heading` includes the description. You may also place `ToolbarActions`, `SelectionIndicator`, `Grouping`, `Sorting`, `FilterIndicators` and `ColumnManager` from `filament::tables`. Each control appears only when the table can use it. Pass `filament::Schema::default()` to hide an area or call `without_header()` or `without_footer()` to restore its default layout.
+`Heading` includes the description. You may also place `ToolbarActions`, `SelectionIndicator`, `ReorderRecordsTrigger`, `ReorderingIndicator`, `Grouping`, `Sorting`, `FilterIndicators` and `ColumnManager` from `filament::tables`. Each control appears only when the table can use it. Pass `filament::Schema::default()` to hide an area or call `without_header()` or `without_footer()` to restore its default layout.
 
 ## Customizing headings
 

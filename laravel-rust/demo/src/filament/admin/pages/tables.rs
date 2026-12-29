@@ -98,6 +98,7 @@ pub fn page(projects: &Resource<Project, Session>) -> Page {
                 ])
                 .filters([QueryBuilder::new()
                     .constraints([TextConstraint::new(Task::name).nullable(true)])])
+                .reorderable(Task::position)
                 .default_sort(Task::position)
                 .empty_state_heading("No tasks yet")]),
     ))

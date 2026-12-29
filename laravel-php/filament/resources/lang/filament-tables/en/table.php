@@ -5,15 +5,39 @@ return [
         'column_manager' => [
             'label' => 'Columns',
         ],
+        'disable_reordering' => [
+            'label' => 'Finish reordering records',
+        ],
+        'enable_reordering' => [
+            'label' => 'Reorder records',
+        ],
         'filter' => [
             'label' => 'Filters',
         ],
         'group' => [
             'label' => 'Group',
         ],
+        'move_record_down' => [
+            'label' => 'Move :label down',
+        ],
+        'move_record_up' => [
+            'label' => 'Move :label up',
+        ],
         'open' => [
             'label' => 'Open record',
         ],
+        'reorder_record' => [
+            'label' => 'Reorder item :key',
+        ],
+    ],
+    'reorder_indicator' => 'Drag and drop the records into order.',
+    'reordering' => [
+        'conflict' => 'The order has changed. Refresh and try again.',
+        'failure' => "Couldn't save the order.",
+        'instructions' => 'Press Space to pick up, use the arrow keys to move, then Space to drop or Escape to cancel.',
+        'position' => ':label, position :position of :count.',
+        'saving' => 'Saving order...',
+        'unavailable' => "These records can't be reordered.",
     ],
     'bulk_actions' => [
         'counts' => [

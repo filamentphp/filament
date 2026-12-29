@@ -27,6 +27,7 @@ type Table struct {
 	listTabs
 	selectionSettings
 	groupingSettings
+	reorderSettings
 	search           tableSearch
 	keySet           bool
 	embeddable       Prop[bool]
@@ -75,6 +76,7 @@ func NewTable() *Table {
 	table.clearWhenFiltered = fixed(true)
 	table.headingLevel = fixed(HeadingLevelH2)
 	table.headerActionsPosition = fixed(HeaderActionsPositionAdaptive)
+	table.reorderCondition = fixed(true)
 	table.WithoutSearchPlaceholder().WithoutSearchDebounce()
 	table.ComponentBase = NewLeafComponentBase(table, "a table", "emptyState", "headerActions", "toolbarActions", "header", "footer")
 	table.ComponentBase.Key("table")
@@ -148,6 +150,7 @@ func (t *Table) Records[F recordProvider[ListOptions]](load F) *Table {
 	t.paginatedRecords = !all
 	t.records = func(ctx *Context, selection *resolvedList) (*RecordPage, error) {
 		options := selection.options
+		options.IsPaginated = t.paginatedRecords && (!options.IsReordering || selection.reordering.paginated)
 		options.Cursor, options.PaginationMode = selection.position.Native, selection.mode
 		options.ColumnSearches = maps.Clone(options.ColumnSearches)
 		if options.Search != nil {
@@ -156,6 +159,20 @@ func (t *Table) Records[F recordProvider[ListOptions]](load F) *Table {
 		rows, page, err := loadRecords(ctx, options, load)
 		if err != nil {
 			return nil, err
+		}
+		if options.IsReordering && page != nil {
+			// RecordPage would report the requested window, not the one the provider returned.
+			numbered, ok := page.(interface{ CurrentPage() int })
+			if !ok || numbered.CurrentPage() != options.Page || options.IsPaginated && page.PerPage() != options.PerPage {
+				return nil, orderConflict(ctx)
+			}
+		}
+		if options.IsReordering && !options.IsPaginated {
+			if page != nil && (page.HasMorePages() || page.PerPage() < len(rows)) {
+				return nil, errors.New("filament: return all records when reordering without pagination")
+			}
+
+			return &RecordPage{total: len(rows), items: rows, selection: selection}, nil
 		}
 		if page == nil {
 			page = pagination.New(rows, len(rows), pagination.Page{Number: 1, Size: options.PerPage})
@@ -443,6 +460,7 @@ const (
 	resolveBulk
 	resolveActionFilters
 	refreshRecord
+	saveOrder
 )
 
 type tableArguments struct {
@@ -459,6 +477,7 @@ type tableArguments struct {
 	Cursor            *string         `json:"cursor"`
 	Key               string          `json:"key,omitempty"`
 	Selection         *string         `json:"selection"`
+	Reordering        bool            `json:"reordering,omitempty"`
 	// An explicit null is a malformed selection change, not an omitted one.
 	Select    jsontext.Value `json:"select,omitempty"`
 	Deselect  jsontext.Value `json:"deselect,omitempty"`
@@ -481,6 +500,9 @@ func (t *Table) Methods() map[string]Method {
 	}
 	if t.hasEditableColumns() {
 		methods["updateTableColumnState"] = Method{isolated: true, call: t.updateTableColumnState}
+	}
+	if t.reorderColumn != nil {
+		methods["reorderTable"] = Method{isolated: true, call: t.reorderTable}
 	}
 	if len(t.tabs) > 0 {
 		methods["getTabBadges"] = NewMethod(func(ctx *Context, _ struct{}) (map[string]string, error) {
@@ -658,14 +680,29 @@ func (t *Table) selectedRecords(ctx *Context, arguments tableArguments, operatio
 	if err != nil {
 		return nil, err
 	}
-	request, err := arguments.options()
 	rendering := operation == renderTable || operation == getRecords || operation == refreshRecord
+	var available *tableReordering
+	if rendering || operation == saveOrder {
+		available, err = t.resolveReordering(ctx, operation)
+		if err != nil {
+			return nil, err
+		}
+		if arguments.Reordering && available == nil && (operation == saveOrder || operation == refreshRecord) {
+			return nil, web.Errorf(http.StatusForbidden, "%s", localization.Get(ctx, "filament-tables::table.reordering.unavailable"))
+		}
+	}
 	read := listRead{
 		table: t, tab: tab,
-		sortColumns:  t.columns,
-		controls:     rendering || operation == resolveBulk,
-		controlsOnly: operation == resolveActionFilters,
-		withSubjects: operation == refreshRecord || (rendering || operation == resolveRecord) && len(t.recordActions) > 0,
+		reorderOption: available,
+		sortColumns:   t.columns,
+		controls:      rendering || operation == resolveBulk,
+		controlsOnly:  operation == resolveActionFilters,
+		withSubjects:  operation == refreshRecord || operation == saveOrder || (rendering || operation == resolveRecord) && len(t.recordActions) > 0,
+	}
+	if arguments.Reordering && available != nil {
+		arguments.Grouping, arguments.GroupingDirection = nil, nil
+		read.reordering = available
+		read.withSubjects = operation == refreshRecord || operation == saveOrder
 	}
 	if read.controls && t.hasBulkActions(ctx) {
 		if t.resource == nil {
@@ -676,6 +713,7 @@ func (t *Table) selectedRecords(ctx *Context, arguments tableArguments, operatio
 	if rendering {
 		read.arguments = &arguments
 	}
+	request, err := arguments.options()
 	var page *RecordPage
 	var selection *resolvedList
 	if err == nil {
@@ -716,10 +754,33 @@ func (t *Table) selectedRecords(ctx *Context, arguments tableArguments, operatio
 		identities[index], seen[key] = key, true
 	}
 
-	return &selectedTablePage{selection, page, rows, identities}, nil
+	selected := &selectedTablePage{selection, page, rows, identities}
+	if selection.reordering != nil {
+		if err := selection.reordering.capture(ctx, t, selected); err != nil {
+			return nil, err
+		}
+	}
+
+	return selected, nil
 }
 
 func (t *Table) read(ctx *Context, arguments tableArguments, operation tableRead) (any, error) {
+	if resolved := ctx.where.tree; operation != openRecord && resolved != nil && (t.reorderColumn != nil || len(t.recordActions) > 0 || t.hasEditableColumns()) {
+		// Row controls and reordering inherit the table's disabled state, including on getRecords reads.
+		index := resolved.indexOf(ctx.where.key)
+		if operation == getRecords {
+			var err error
+			ctx, err = resolved.contextAround(ctx, index, ctx.State)
+			if err != nil {
+				return nil, err
+			}
+		}
+		flags, err := resolved.own(ctx, index, ctx.State)
+		if err != nil {
+			return nil, err
+		}
+		ctx.where.inheritDisabled(flags)
+	}
 	selected, err := t.selectedRecords(ctx, arguments, operation)
 	if err != nil {
 		return nil, err
@@ -737,21 +798,6 @@ func (t *Table) read(ctx *Context, arguments tableArguments, operation tableRead
 		return url, err
 	}
 
-	if resolved := ctx.where.tree; (len(t.recordActions) > 0 || selected.selection.columns.hasEditable) && resolved != nil {
-		// Row controls inherit the table's disabled state, including on getRecords reads.
-		index := resolved.indexOf(ctx.where.key)
-		if operation == getRecords {
-			ctx, err = resolved.contextAround(ctx, index, ctx.State)
-			if err != nil {
-				return nil, err
-			}
-		}
-		flags, err := resolved.own(ctx, index, ctx.State)
-		if err != nil {
-			return nil, err
-		}
-		ctx.where.inheritDisabled(flags)
-	}
 	props, err := t.props(ctx, arguments, selected)
 	if err != nil {
 		return nil, err
@@ -824,6 +870,9 @@ func (t *Table) load(ctx *Context, request ListOptions, read listRead) (*RecordP
 		} else {
 			read.denied[attribute.name] = true
 		}
+	}
+	if err := read.checkReorderPosition(ctx, nil, fields); err != nil {
+		return nil, nil, err
 	}
 	defaults := t.defaults
 	read.only = intersectAllowed(read.only, defaults.only)
@@ -981,7 +1030,7 @@ func (t *Table) renderRecord(ctx, here *Context, selected *selectedTablePage, in
 	if selection.grouping != nil {
 		record["group"] = selected.rows[index].Group
 	}
-	if here != nil && len(t.recordActions) > 0 {
+	if here != nil && len(t.recordActions) > 0 && selection.reordering == nil {
 		if err := t.renderRecordActions(here, key, record); err != nil {
 			return nil, err
 		}
@@ -1045,7 +1094,7 @@ func (t *Table) props(ctx *Context, arguments tableArguments, selected *selected
 	manager := selection.columns
 	visible := selected.visibleColumns()
 	records := make([]map[string]any, len(rows))
-	withSubjects := len(t.recordActions) > 0 || manager.hasEditable
+	withSubjects := len(t.recordActions) > 0 && selection.reordering == nil || manager.hasEditable
 	for index := range rows {
 		var here *Context
 		if withSubjects {
@@ -1064,12 +1113,23 @@ func (t *Table) props(ctx *Context, arguments tableArguments, selected *selected
 	props["appliedFilters"] = selection.appliedFilters
 	props["sort"], props["direction"] = arguments.Sort, *cmp.Or(arguments.Direction, new("asc"))
 	props["paginationPageOptions"] = selection.sizes
-	props["hasRecordUrl"] = t.recordURL != nil
+	props["hasRecordUrl"] = t.recordURL != nil && selection.reordering == nil
 	maps.Copy(props, selected.page.metadata())
 	if manager.props != nil {
 		props["columnManager"] = manager.props
 	}
-	if err := t.recordActionsProps(ctx, props); err != nil {
+	if selection.canReorder {
+		trigger, err := t.renderReorderTrigger(ctx, selection.reordering != nil)
+		if err != nil {
+			return nil, err
+		}
+		if trigger != nil {
+			props["reorderRecordsTriggerAction"] = trigger
+		}
+	}
+	if selection.reordering != nil {
+		props["reordering"], props["reorderToken"] = true, selection.reordering.token
+	} else if err := t.recordActionsProps(ctx, props); err != nil {
 		return nil, err
 	}
 	if selection.options.Cursor != "" {

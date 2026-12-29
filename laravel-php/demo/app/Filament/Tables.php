@@ -144,6 +144,7 @@ class Tables extends Page
                         ->select('id')))
                     ->columns([TextColumn::make('position'), TextColumn::make('name')->sortable()])
                     ->filters([QueryBuilder::make()->constraints([TextConstraint::make('name')->nullable()])])
+                    ->reorderable('position')
                     ->defaultSort('position')
                     ->emptyStateHeading('No tasks yet'),
             ]),

@@ -21,8 +21,8 @@ pub use checkbox_column::CheckboxColumn;
 pub(crate) use column::Cell;
 pub use column::{Column, ColumnState, IntoColumns, IntoSortable};
 pub use controls::{
-    ColumnManager, FilterIndicators, Grouping, HeaderActions, Heading, Pagination, Search,
-    SelectionIndicator, Sorting, ToolbarActions,
+    ColumnManager, FilterIndicators, Grouping, HeaderActions, Heading, Pagination,
+    ReorderRecordsTrigger, ReorderingIndicator, Search, SelectionIndicator, Sorting, ToolbarActions,
 };
 pub use group::{Group, RecordGroup};
 pub use header::HeaderActionsPosition;
@@ -33,7 +33,7 @@ pub(crate) use record_actions::{RecordActionRequest, RecordActionSchema};
 pub use search::{IntoSearchable, IntoTableSearchable};
 pub(crate) use table::{ActionTable, TableRequest};
 #[cfg(feature = "database")]
-pub(crate) use table::{Caller, ResolveAccess};
+pub(crate) use table::{Caller, Reordering, ResolveAccess};
 pub use table::{ListOptions, Records, Table};
 pub use text_column::TextColumn;
 

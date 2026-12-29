@@ -30,10 +30,12 @@ use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\EmptyState;
 use Filament\Schemas\Method;
 use Filament\Schemas\Slot;
+use Filament\Schemas\Tree;
 use Filament\Subject\SubjectScope;
 use Filament\Tables\Columns\Column;
 use Filament\Tables\Columns\EditableColumn;
 use Filament\Tables\Concerns\CanGroupRecords;
+use Filament\Tables\Concerns\CanReorderRecords;
 use Filament\Tables\Concerns\CanSearchRecords;
 use Filament\Tables\Concerns\HasBulkActions;
 use Filament\Tables\Concerns\HasHeader;
@@ -51,6 +53,7 @@ use Throwable;
 class Table extends Component
 {
     use CanGroupRecords;
+    use CanReorderRecords;
     use CanSearchRecords;
     use HasBulkActions;
     use HasHeader;
@@ -498,6 +501,7 @@ class Table extends Component
     {
         return [...parent::getMethods(),
             ...$this->tabs === [] ? [] : ['getTabBadges' => Method::make($this->getTabBadges(...))],
+            ...$this->reorderColumn === null ? [] : ['reorderTable' => Method::isolated($this->reorderTable(...))],
             ...$this->hasEditableColumns() ? ['updateTableColumnState' => Method::isolated($this->updateTableColumnState(...))] : [],
             'getRecords' => Method::make(function (Context $context, array $arguments): array {
                 $result = $this->read($context, $arguments);
@@ -635,19 +639,26 @@ class Table extends Component
      * @param  array<array-key, mixed>  $arguments
      * @return array{array<array-key, Record>, array<string, mixed>, ListSelection, array<array-key, SubjectScope>, ?\Filament\Resources\Resource, ?Builder<Model>, ?string, array<array-key, SubjectScope>, ?ColumnManager}
      */
-    private function selectedRecords(Context $context, array $arguments, bool $opening = false, bool $withSubjects = false, bool $keyed = false, bool $rendering = false, bool $controlsOnly = false): array
+    private function selectedRecords(Context $context, array $arguments, bool $opening = false, bool $withSubjects = false, bool $keyed = false, bool $rendering = false, bool $controlsOnly = false, ?TableReordering $reordering = null): array
     {
         [$filters, $sort, $direction, $page, $perPage, $cursor, $activeTab] = $this->selectionInput($context, $arguments);
 
+        if ($keyed && ($arguments['reordering'] ?? false) === true) {
+            $reordering = $this->resolveReordering($context) ?? abort(403);
+        }
+
         try {
-            [$rows, $pagination, $selection, $models, $resource, $query, $manager] = $this->loadRecords($context, $filters, $sort, $direction, $page, $perPage, $opening, $cursor, $activeTab, $withSubjects, $arguments, $rendering, $controlsOnly);
+            if ($reordering && ! $reordering->paginated && $page !== 1) {
+                throw new InvalidSelection('page');
+            }
+            [$rows, $pagination, $selection, $models, $resource, $query, $manager] = $this->loadRecords($context, $filters, $sort, $direction, $page, $perPage, $opening, $cursor, $activeTab, $withSubjects, $arguments, $rendering, $controlsOnly, $reordering);
 
             if (! $opening && ! $keyed && ! $controlsOnly && ($rows === []) && (($page > 1) || ($cursor !== null))) {
                 $lastPage = is_int($pagination['total'] ?? null) ? max(1, (int) ceil($pagination['total'] / $selection->perPage)) : 1;
 
                 if (($cursor !== null) || ($page > $lastPage)) {
                     $cursor = null;
-                    [$rows, $pagination, $selection, $models, $resource, $query, $manager] = $this->loadRecords($context, $filters, $sort, $direction, $lastPage, $perPage, $opening, null, $activeTab, $withSubjects, $arguments, $rendering);
+                    [$rows, $pagination, $selection, $models, $resource, $query, $manager] = $this->loadRecords($context, $filters, $sort, $direction, $lastPage, $perPage, $opening, null, $activeTab, $withSubjects, $arguments, $rendering, reordering: $reordering);
                 }
             }
         } catch (InvalidSelection $exception) {
@@ -665,21 +676,29 @@ class Table extends Component
             }
             $records[$row->key] = $row;
 
-            if ($withSubjects && ((! $opening && ! $keyed) || ((string) $row->key === ($arguments['key'] ?? null)))) {
+            if ($withSubjects && ($reordering?->saving || (! $opening && ! $keyed) || ((string) $row->key === ($arguments['key'] ?? null)))) {
                 $record = $this->query === null ? $row : $models[$row->key];
 
-                if ($resource === null || ($record instanceof Model && $resource->canView($record))) {
-                    $subjects[$row->key] = new SubjectScope($record::class, $record, $context->getSubjectScope(), $resource);
+                if ($resource !== null) {
+                    assert($record instanceof Model);
 
-                    if (! $opening && $record instanceof Model && Resource::isRecordTrashed($record)) {
-                        $readOnly[$row->key] = $subjects[$row->key];
+                    if ($reordering?->saving) {
+                        $resource->authorizeView($record);
+                    } elseif (! $resource->canView($record)) {
+                        continue;
                     }
+                }
+
+                $subjects[$row->key] = new SubjectScope($record::class, $record, $context->getSubjectScope(), $resource);
+
+                if (! $opening && $record instanceof Model && Resource::isRecordTrashed($record)) {
+                    $readOnly[$row->key] = $subjects[$row->key];
                 }
             }
         }
 
         // A resource can share reads while the panel still limits form writes to the tenant's models.
-        if ($subjects && $resource && $manager?->hasEditableColumns && $context->getTenantIdentity() !== null) {
+        if ($subjects && $resource && ($manager?->hasEditableColumns || $reordering?->saving) && $context->getTenantIdentity() !== null) {
             $panel = Panel::fromRequest($context->request);
             $model = $resource->getModel();
 
@@ -689,6 +708,8 @@ class Table extends Component
                 $readOnly += array_diff_key($subjects, $owned->flip()->all());
             }
         }
+
+        $reordering?->capture($context, $this->getTableSessionKey($context), $activeTab, $activeTab === null ? $this->listName : $this->tabs[$activeTab]->getList(), $selection, is_int($pagination['page'] ?? null) ? $pagination['page'] : 1, $records, $models);
 
         return [$records, [...$pagination, ...($cursor !== null ? ['cursor' => $cursor] : [])], $selection, $subjects, $resource, $query, $activeTab, $readOnly, $manager];
     }
@@ -761,7 +782,7 @@ class Table extends Component
             assert($manager instanceof ColumnManager);
             $columns = array_values($manager->visible);
             $actions = $this->getRecordActions();
-            [, $checkboxes] = $query === null ? [[], []] : $this->selectionControls($context, [], [$key => $records[$key]], $pagination, $selection, $resource, $query, $activeTab);
+            [, $checkboxes] = $resource === null || $query === null ? [[], []] : $this->selectionControls($context, [], [$key => $records[$key]], $pagination, $selection, $resource, $query, $activeTab);
 
             return [
                 'columns' => array_map(static fn (Column $column): string => $column->getName(), $columns),
@@ -781,9 +802,12 @@ class Table extends Component
      */
     private function read(Context $context, array $arguments, bool $controlsOnly = false): array
     {
-        $actions = $controlsOnly ? [] : $this->getRecordActions();
+        $requested = ! $controlsOnly && ($arguments['reordering'] ?? false) === true;
+        $reordering = $requested ? $this->resolveReordering($context) : null;
+        $actions = $controlsOnly || $reordering ? [] : $this->getRecordActions();
         $schema = $actions === [] ? null : Schema::from($actions);
-        [$records, $pagination, $selection, $subjects, $resource, $query, $activeTab, $readOnly, $manager] = $this->selectedRecords($context, $arguments, withSubjects: $schema !== null, rendering: true, controlsOnly: $controlsOnly);
+        [$records, $pagination, $selection, $subjects, $resource, $query, $activeTab, $readOnly, $manager] = $this->selectedRecords($context, $arguments, withSubjects: $schema !== null, rendering: true, controlsOnly: $controlsOnly, reordering: $reordering);
+        $available = $controlsOnly || $requested ? $reordering : $this->resolveReordering($context, source: $resource ?? $query);
         assert($manager instanceof ColumnManager);
         $columns = array_values($manager->visible);
         $sorts = [];
@@ -796,7 +820,7 @@ class Table extends Component
             }
         }
 
-        [$controls, $checkboxes] = $query === null ? [[], []] : $this->selectionControls($context, $arguments, $records, $pagination, $selection, $resource, $query, $activeTab);
+        [$controls, $checkboxes] = $resource === null || $query === null ? [[], []] : $this->selectionControls($context, $arguments, $records, $pagination, $selection, $resource, $query, $activeTab);
         $search = $selection->search;
 
         $tabs = [];
@@ -805,9 +829,18 @@ class Table extends Component
             $tabs[] = $tab->getProps($context->inside(''), (string) $tabKey, fn (array $attributes): array => $this->evaluateAttributes($attributes, $context, ['tab' => $tab]));
         }
 
+        if ($available) {
+            $owner = $context->getResolvedComponent();
+            $action = $this->getReorderRecordsTriggerAction($context, $reordering !== null);
+            $tree = new Tree([$action], $context, $context->state, $owner->key ?? $this->getKey(), parent: $owner);
+            $trigger = $tree->render($context, $context->state, $owner)[0];
+        }
+
         $result = [
             ...$this->headerProps($context),
             ...$tabs === [] ? [] : ['tabs' => $tabs, 'activeTab' => $activeTab],
+            ...isset($trigger) && ! ($trigger['hidden'] ?? false) ? ['reorderRecordsTriggerAction' => $trigger] : [],
+            ...$reordering ? ['reordering' => true, 'reorderToken' => $reordering->token] : [],
             ...$controls,
             ...$manager->props === null ? [] : ['columnManager' => $manager->props],
             'columns' => array_map(static fn (Column $column): array => [
@@ -828,8 +861,8 @@ class Table extends Component
             ...($sorts ? ['sorts' => $sorts] : []),
             'sort' => $arguments['sort'] ?? null, 'direction' => $arguments['direction'] ?? 'asc',
             ...$pagination,
-            'paginationPageOptions' => (($this->records !== null) && ! $this->isPaginated) ? [] : $selection->pageOptions,
-            'hasRecordUrl' => $this->recordUrl !== null,
+            'paginationPageOptions' => (($this->records !== null) && ! $this->isPaginated) || ($reordering && ! $reordering->paginated) ? [] : $selection->pageOptions,
+            'hasRecordUrl' => ! $reordering && $this->recordUrl !== null,
         ];
 
         if (array_key_exists('columnManager', $arguments)) {
@@ -934,11 +967,11 @@ class Table extends Component
      * @param  array<array-key, mixed>  $arguments
      * @return array{Builder<Model>, ListSelection, ?\Filament\Resources\Resource, ?RecordList, ?Table, array<string, Attribute>, array<string, array{string, string, string, ?Closure} | null>}
      */
-    private function resolveQuery(Context $context, array $filters, ?string $sort, string $direction, int $page, ?int $perPage, array $arguments, ?ListTab $tab): array
+    private function resolveQuery(Context $context, array $filters, ?string $sort, string $direction, int $page, ?int $perPage, array $arguments, ?ListTab $tab, ?TableReordering $reordering = null): array
     {
         $list = $this->resolveList();
         $listName = $tab === null ? $this->listName : $tab->getList();
-        $source = $context->evaluate($this->query, $this);
+        $source = $reordering->source ?? $context->evaluate($this->query, $this);
         $resource = $source instanceof Resource ? $source : null;
         $resource?->authorizeViewAny();
         $registeredTable = null;
@@ -1105,14 +1138,19 @@ class Table extends Component
      * @param  array<array-key, mixed>  $arguments
      * @return array{list<Record>, array<string, mixed>, ListSelection, array<array-key, Model>, ?\Filament\Resources\Resource, ?Builder<Model>, ?ColumnManager}
      */
-    private function loadRecords(Context $context, array $filters, ?string $sort, string $direction, int $page, ?int $perPage, bool $opening, ?string $cursor, ?string $activeTab, bool $withSubjects, array $arguments, bool $rendering, bool $controlsOnly = false): array
+    private function loadRecords(Context $context, array $filters, ?string $sort, string $direction, int $page, ?int $perPage, bool $opening, ?string $cursor, ?string $activeTab, bool $withSubjects, array $arguments, bool $rendering, bool $controlsOnly = false, ?TableReordering $reordering = null): array
     {
         $tab = $this->tabs[$activeTab] ?? null;
         $listName = $tab === null ? $this->listName : $tab->getList();
         $scope = ['table', request()->path(), $this->resourceSlug, $listName, $context->getComponentDefinitionPath(), $context->getContainer(), $activeTab];
 
+        if ($reordering) {
+            $arguments['grouping'] = '';
+            unset($arguments['groupingDirection']);
+        }
+
         if ($this->query !== null) {
-            [$query, $selection, $resource, $registeredList, $registeredTable, $bound, $resolvedAggregates] = $this->resolveQuery($context, $filters, $sort, $direction, $page, $perPage, $arguments, $tab);
+            [$query, $selection, $resource, $registeredList, $registeredTable, $bound, $resolvedAggregates] = $this->resolveQuery($context, $filters, $sort, $direction, $page, $perPage, $arguments, $tab, $reordering);
             $model = $query->getModel();
             $inputs = clone $selection;
             $manager = $rendering ? app(ColumnManager::class, compact('context', 'selection', 'arguments') + ['table' => $this]) : null;
@@ -1196,12 +1234,27 @@ class Table extends Component
                 }
             }
 
+            if ($reordering) {
+                $inputs->sort = $reordering->column;
+                $inputs->sortQuery = null;
+                $inputs->direction = $reordering->direction;
+
+                if ($inputs->paginationMode === PaginationMode::Cursor) {
+                    $inputs->paginationMode = PaginationMode::Simple;
+                }
+            }
             $position = $inputs->resolveCursor([$query->getModel()::class, ...$scope], $page, $cursor);
             $this->applyListFilters($query, $inputs, true);
-            $source = ! $opening && $resource !== null && $this->hasBulkActions($context->getChildComponents(), $context) ? clone $query : null;
+            $source = $reordering?->saving || (! $opening && $resource !== null && $this->hasBulkActions($context->getChildComponents(), $context)) ? clone $query : null;
+
+            if ($reordering?->saving) {
+                $query->lockForUpdate();
+            } elseif ($rendering && $resource === null && $this->reorderColumn !== null) {
+                $source = $query;
+            }
             $models = [];
 
-            if ($withSubjects || $manager?->hasEditableColumns) {
+            if ($withSubjects || $manager?->hasEditableColumns || $reordering) {
                 // Keep the full models server-side before pagination projects them into display records.
                 if ($query->getQuery()->columns === null) {
                     $query->select($query->qualifyColumn('*'));
@@ -1214,6 +1267,14 @@ class Table extends Component
                         }
                     }
                 });
+            }
+
+            if ($reordering && ! $reordering->paginated) {
+                $this->applyListOrder($query, $inputs, $inputs->direction);
+                $aliases = $this->selectDisplayAttributes($query, $inputs);
+                $rows = array_map(fn (Model $model): Record => $this->toRecord($model, $inputs->attributes, $aliases), $query->get()->all());
+
+                return [array_values($rows), ['page' => 1, 'perPage' => $selection->perPage, 'total' => count($rows)], $selection, $models, $resource, $source, $manager];
             }
 
             $results = $this->paginateFilteredQuery($query, $inputs, $page, $position);
@@ -1252,8 +1313,20 @@ class Table extends Component
             return [[], [], $selection, [], null, null, $manager];
         }
 
+        $paginated = $reordering->paginated ?? $this->isPaginated;
+
+        if ($reordering) {
+            $selection->sort = $reordering->column;
+            $selection->direction = $reordering->direction;
+
+            if ($selection->paginationMode === PaginationMode::Cursor) {
+                $selection->paginationMode = PaginationMode::Simple;
+            }
+        }
         $position = $selection->resolveCursor($scope, $page, $cursor);
         $results = $context->evaluate($this->records, $this, [
+            'isReordering' => $reordering !== null,
+            'isPaginated' => $paginated,
             'filters' => $selection->values,
             'search' => $search->search,
             'columnSearches' => $search->columnSearches,
@@ -1270,8 +1343,12 @@ class Table extends Component
             'recordsPerPage' => $selection->perPage,
         ]);
 
-        if ($this->isPaginated !== ($results instanceof Paginator || $results instanceof CursorPaginator) || ! is_iterable($results)) {
+        if ($paginated !== ($results instanceof Paginator || $results instanceof CursorPaginator) || ! is_iterable($results)) {
             throw new LogicException('Return a keyed paginator for a paginated table or keyed records otherwise.');
+        }
+
+        if ($reordering && $results instanceof Paginator && ($results->currentPage() !== $page || $results->perPage() !== $selection->perPage)) {
+            abort(409);
         }
 
         $rows = [];
@@ -1304,7 +1381,7 @@ class Table extends Component
             $rows[] = app(Record::class, ['key' => $key, 'attributes' => $values, 'group' => $group]);
         }
 
-        return [$rows, $this->isPaginated ? $selection->customPagination($results) : ['page' => 1, 'perPage' => $selection->perPage, 'total' => count($rows)], $selection, [], null, null, $manager];
+        return [$rows, $paginated ? $selection->customPagination($results) : ['page' => 1, 'perPage' => $selection->perPage, 'total' => count($rows)], $selection, [], null, null, $manager];
     }
 
     /** @return array<string, mixed> */

@@ -5,15 +5,39 @@ return [
         'column_manager' => [
             'label' => 'الأعمدة',
         ],
+        'disable_reordering' => [
+            'label' => 'إنهاء إعادة ترتيب السجلات',
+        ],
+        'enable_reordering' => [
+            'label' => 'إعادة ترتيب السجلات',
+        ],
         'filter' => [
             'label' => 'عوامل التصفية',
         ],
         'group' => [
             'label' => 'مجموعة',
         ],
+        'move_record_down' => [
+            'label' => 'تحريك :label لأسفل',
+        ],
+        'move_record_up' => [
+            'label' => 'تحريك :label لأعلى',
+        ],
         'open' => [
             'label' => 'فتح السجل',
         ],
+        'reorder_record' => [
+            'label' => 'إعادة ترتيب العنصر :key',
+        ],
+    ],
+    'reorder_indicator' => 'قم بسحب وإسقاط السجلات بالترتيب.',
+    'reordering' => [
+        'conflict' => 'تغيّر الترتيب. حدّث الصفحة وحاول مرة أخرى.',
+        'failure' => 'تعذّر حفظ الترتيب.',
+        'instructions' => 'اضغط على مفتاح المسافة للالتقاط، واستخدم مفاتيح الأسهم للتحريك، ثم اضغط على المسافة للإفلات أو Escape للإلغاء.',
+        'position' => ':label، الموضع :position من :count.',
+        'saving' => 'جارٍ حفظ الترتيب...',
+        'unavailable' => 'لا يمكن إعادة ترتيب هذه السجلات.',
     ],
     'bulk_actions' => [
         'counts' => [

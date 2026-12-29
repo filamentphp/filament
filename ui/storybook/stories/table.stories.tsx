@@ -360,6 +360,73 @@ export const CustomHeader: Story = projectHeader('adaptive', [
     ]),
 ])
 
+let priorities = projects.slice(0, 7)
+
+function priorityPage(
+    selection: Selection & { reordering?: true },
+): TableProps {
+    const { reordering } = selection
+    const label = reordering ? 'Finish reordering' : 'Reorder projects'
+    const result = page(
+        reordering
+            ? { ...selection, sort: null, page: 1, perPage: priorities.length }
+            : selection,
+        priorities,
+    )
+    return {
+        ...result,
+        sort: selection.sort,
+        perPage: selection.perPage,
+        reorderRecordsTriggerAction: button(
+            label,
+            {
+                trigger: 'iconButton',
+                icon: reordering
+                    ? 'tables::actions.disable-reordering'
+                    : 'tables::actions.enable-reordering',
+            },
+            { key: 'reorderRecords' },
+        ),
+        ...(reordering && {
+            reordering,
+            reorderToken: 'project-priorities',
+            records: result.records.map(({ key, cells }) => ({ key, cells })),
+            paginationPageOptions: [],
+        }),
+    }
+}
+
+/** Drag a handle, or press Space, move with the arrow keys and press Space again. */
+export const Reordering: Story = {
+    parameters: {
+        server: (({ method, arguments: input }) => {
+            if (method === 'getRecords')
+                return { result: priorityPage(input as unknown as Selection) }
+            if (method === 'reorderTable') {
+                const order = priorityPage(
+                    input as unknown as Selection,
+                ).records.map(({ key }) => key)
+                const movedKey = input.movedKey as string
+                order.splice(order.indexOf(movedKey), 1)
+                order.splice(input.toIndex as number, 0, movedKey)
+                const visible = new Map(
+                    priorities.map((project) => [project.key, project]),
+                )
+                let index = 0
+                priorities = priorities.map((project) =>
+                    order.includes(project.key)
+                        ? visible.get(order[index++])!
+                        : project,
+                )
+            }
+            return { result: null }
+        }) satisfies Server,
+    },
+    render: () => (
+        <SchemaStory wide schema={[table(priorityPage(firstPage))]} />
+    ),
+}
+
 const reports = [
     {
         key: '1042',

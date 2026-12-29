@@ -22,7 +22,7 @@ use filament::realtime;
 use filament::resources::filters::{Filter, QueryBuilder, SelectFilter};
 use filament::resources::pages::{CreateRecord, ListRecords, ListTab};
 use filament::resources::{Attribute, Record, RecordList, Resource};
-use filament::schemas::{Method, Modal, Section, Text, Timeline};
+use filament::schemas::{Component, Method, Modal, Section, Text, Timeline};
 use filament::tables::{CheckboxColumn, PaginationMode, Table, TextColumn};
 use filament::testing::{acting_as, page};
 use filament::{Context, HasTenants, History, Page, Panel, Realtime, Schema, Subject, Upload};
@@ -3701,6 +3701,120 @@ async fn record_actions_recover_a_shared_handlers_receipt_only_for_its_original_
     invoke(7, "north", "projects", "11", "actionResult")
         .await
         .assert_forbidden();
+    Ok(())
+}
+
+#[laravel::test]
+async fn reordering_never_writes_the_tenant_ownership_column() -> laravel::Result<()> {
+    let projects = Resource::<_, User>::new(Project::query).table(|table| {
+        table
+            .columns([TextColumn::new(Project::name)])
+            .reorderable(Project::organization_id)
+            .before_reordering(|_, _| async { panic!("tenant assignment reached a hook") })
+    });
+    let standalone = Table::new()
+        .query(Project::query())
+        .columns([TextColumn::new(Project::name)])
+        .reorderable("projects.organization_id")
+        .before_reordering(|_, _| async { panic!("tenant assignment reached a hook") });
+    let page =
+        Page::new("projects").content([Component::from(projects.get_table()), standalone.into()]);
+    let app = app([panel().pages([page]).resources([projects])]);
+    app.scope(seed_projects).await?;
+    let url = methods_url(&app, "/app/north/projects").await;
+    for table in ["projects", "table"] {
+        let call = |method, arguments| {
+            app.post(&url).acting_as(&member()).json(common::call(
+                table,
+                method,
+                arguments,
+                json!({}),
+            ))
+        };
+        let response = call("getRecords", json!({"reordering": true}))
+            .await
+            .assert_ok()
+            .json();
+        call("reorderTable", json!({
+            "reordering": true, "movedKey": "13", "toIndex": 0, "reorderToken": response["result"]["reorderToken"]
+        })).await.assert_forbidden();
+    }
+    app.scope(async || {
+        assert_eq!(Project::find_or_fail(11).await?.organization_id, Some(1));
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+}
+
+#[laravel::test]
+async fn reordering_rechecks_the_tenant_even_on_shared_resource_reads() -> laravel::Result<()> {
+    fn table(table: Table<User>) -> Table<User> {
+        table
+            .columns([TextColumn::new(Project::name)])
+            .reorderable(Project::sponsor_id)
+    }
+    let catalogue = || {
+        Resource::<_, User>::new(Project::query)
+            .slug("catalogue")
+            .scope_to_tenant(false)
+            .table(table)
+    };
+    let projects = Resource::<_, User>::new(Project::query).table(table);
+    let shared = catalogue();
+    let control = catalogue();
+    let app = app([
+        panel()
+            .pages([Page::new("projects").content([projects.get_table(), shared.get_table()])])
+            .resources([projects, shared]),
+        Panel::new("shared")
+            .can_access_panel::<User>(true)
+            .tenant::<Organization>()
+            .pages([Page::new("projects").content([control.get_table()])])
+            .resources([control]),
+    ]);
+    app.scope(seed_projects).await?;
+    let north = methods_url(&app, "/app/north/projects").await;
+    let south = methods_url(&app, "/app/south/projects").await;
+    let control = methods_url(&app, "/shared/1/projects").await;
+    let call = |url: &str, table, method, arguments| {
+        app.post(url)
+            .acting_as(&member())
+            .json(common::call(table, method, arguments, json!({})))
+    };
+    let read = json!({"reordering": true});
+    let response = call(&north, "catalogue", "getRecords", read.clone())
+        .await
+        .assert_ok()
+        .json();
+    let mut shared_move = json!({"reordering": true, "movedKey": "13", "toIndex": 0, "reorderToken": response["result"]["reorderToken"]});
+    call(&north, "catalogue", "reorderTable", shared_move.clone())
+        .await
+        .assert_forbidden();
+    let response = call(&north, "projects", "getRecords", read.clone())
+        .await
+        .assert_ok()
+        .json();
+    let save = json!({"reordering": true, "movedKey": "13", "toIndex": 0, "reorderToken": response["result"]["reorderToken"]});
+    call(&south, "projects", "reorderTable", save.clone())
+        .await
+        .assert_status(409);
+    call(&north, "projects", "reorderTable", save)
+        .await
+        .assert_ok();
+    app.scope(async || {
+        assert_eq!(Project::find_or_fail(13).await?.sponsor_id, Some(1));
+        assert_eq!(Project::find_or_fail(12).await?.sponsor_id, Some(1));
+        Ok::<_, laravel::Error>(())
+    })
+    .await?;
+    let response = call(&control, "catalogue", "getRecords", read)
+        .await
+        .assert_ok()
+        .json();
+    shared_move["reorderToken"] = response["result"]["reorderToken"].clone();
+    call(&control, "catalogue", "reorderTable", shared_move)
+        .await
+        .assert_ok();
     Ok(())
 }
 

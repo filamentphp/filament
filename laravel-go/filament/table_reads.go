@@ -152,7 +152,7 @@ func (r *Resource[T]) tableFields(ctx *Context, read *listRead, only []string) (
 
 func (p *tableProjection) resolveFields[T any](ctx *Context, resource *Resource[T], requested map[string]*Attribute, searchFields map[string]bool) (map[string]resourceField, map[string]bool, error) {
 	if len(requested) == 0 {
-		return map[string]resourceField{}, nil, nil
+		return map[string]resourceField{}, map[string]bool{}, nil
 	}
 	names := intersectAllowed(slices.Sorted(maps.Keys(requested)), p.only)
 	if resource != nil && resource.attributes != nil {
@@ -248,9 +248,27 @@ func (p *tableProjection) resolveFields[T any](ctx *Context, resource *Resource[
 
 func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[T], list *RecordList, only []string, read listRead, request ListOptions) (*RecordPage, *resolvedList, error) {
 	table := read.table
+	key, _ := modelKey[T]()
 	projection, err := resource.tableFields(ctx, &read, only)
 	if err != nil {
 		return nil, nil, err
+	}
+	if option := read.reorderOption; option != nil {
+		option.column = strings.TrimPrefix(option.column, modelTable[T]()+".")
+		if err := read.checkReorderPosition(ctx, projection.definitions, projection.public); err != nil {
+			return nil, nil, err
+		}
+	}
+	var position db.Field
+	if reorder := read.reordering; reorder != nil {
+		field, err := persistenceColumn[T](reorder.column)
+		if err != nil || field.Column == key.Column {
+			return nil, nil, errors.New("filament: reorder records by a position column on the model")
+		}
+		position = field
+		if resource == nil && !reflect.DeepEqual(query, query.On(nil)) {
+			return nil, nil, errors.New("filament: reordering requires a query on the request connection")
+		}
 	}
 	public := projection.public
 	read.checkModel = checkFilterModels[T]
@@ -303,8 +321,7 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 	}
 	selection.source = selection.tableCursorSource(ctx, read)
 	selection.standaloneQuery = resource == nil
-	key, _ := modelKey[T]()
-	if selection.columns != nil && selection.columns.hasEditable {
+	if selection.columns != nil && selection.columns.hasEditable || read.reordering != nil && read.reordering.operation == saveOrder {
 		read.withSubjects = true
 		selection.editor = newTableEditor(resource, key.Column)
 	}
@@ -322,7 +339,7 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 	// Select leaves the model builder, losing With and On. Only project an
 	// untouched standalone builder: Laravel doesn't expose those settings.
 	// tenantquery:allow model.Query: Compare with a fresh builder without executing it.
-	if resource == nil && !reflect.DeepEqual(query, model.Query[T]()) {
+	if resource == nil && read.reordering == nil && !reflect.DeepEqual(query, model.Query[T]()) {
 		// Deduplicate joined models without comparing JSON. Match the cursor's
 		// index order so SQLite can stop grouping as soon as the page is full.
 		group := []string{key.Column}
@@ -337,6 +354,11 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 	if err != nil {
 		return nil, nil, err
 	}
+	if reorder := read.reordering; reorder != nil && reorder.operation == saveOrder {
+		if err := reorder.prepareWrite(ctx, query.Reorder(), resource, key.Column); err != nil {
+			return nil, nil, err
+		}
+	}
 	if resource != nil && (read.bulkActions || read.unpaginated) {
 		// Capture the mounted table's actual predicates, before the cursor or page bounds.
 		if read.unpaginated {
@@ -350,7 +372,7 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 	fields = selection.groupInputs(fields)
 	summaries := projection.summaries
 	columns := readColumns(key.Column, fields)
-	if read.withSubjects || checksRecords(fields) || slices.ContainsFunc(summaries, func(value *relatedValue) bool { return value.field.attribute.checksView() }) {
+	if read.withSubjects || read.reordering != nil || checksRecords(fields) || slices.ContainsFunc(summaries, func(value *relatedValue) bool { return value.field.attribute.checksView() }) {
 		// Actions and an attribute's view decision get the whole record.
 		for _, field := range db.Fields(reflect.TypeFor[T]()) {
 			if !slices.Contains(columns, field.Column) {
@@ -364,9 +386,29 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 	}
 	var positions []cursorPosition
 	load := func(_ context.Context, bounded *db.Query) ([]Record, error) {
+		if read.reordering != nil && read.reordering.operation == saveOrder {
+			bounded = bounded.LockForUpdate()
+		}
 		models, values, err := tableModels[T](ctx, bounded, columns, summaries)
 		if err != nil {
 			return nil, err
+		}
+		if reorder := read.reordering; reorder != nil {
+			// Simple pagination reads one extra record to detect the next page.
+			count := len(models)
+			if reorder.paginated {
+				count = min(count, page.Size)
+			}
+			reorder.slots, reorder.versions = make([]any, count), make([]string, count)
+			for index := range count {
+				reorder.slots[index] = displayValue(position.Value(reflect.ValueOf(models[index])))
+				if resource != nil {
+					reorder.versions[index], err = resource.readIdentifier(ctx, &models[index])
+					if err != nil {
+						return nil, err
+					}
+				}
+			}
 		}
 		if selection.mode == PaginationModeCursor {
 			boundaries, err := selection.positions(models, key)
@@ -392,6 +434,11 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 		return rows, selection.describeGroups(ctx, rows, output)
 	}
 	selected := query.Select(columns...)
+	if read.reordering != nil && !read.reordering.paginated {
+		rows, err := load(ctx, selected)
+
+		return &RecordPage{total: len(rows), items: rows, selection: selection}, selection, err
+	}
 	if selection.mode != PaginationModeDefault {
 		rows, err := selection.loadUncounted(ctx, query, key.Column, func(bounded *model.Builder[T]) ([]Record, error) {
 			return load(ctx, bounded.Select(columns...))
@@ -424,7 +471,11 @@ func (s *resolvedList) projectRow[T any](ctx context.Context, record T, key db.F
 	}
 	s.actionSubjects[identity] = func(ctx *Context) (*Context, error) {
 		if resource != nil {
-			if allowed, err := resource.CanView(ctx, &record); err != nil || !allowed {
+			if err := resource.AuthorizeView(ctx, &record); err != nil {
+				if s.reordering == nil || s.reordering.operation != saveOrder {
+					_, err = resourceAllowed(err)
+				}
+
 				return nil, err
 			}
 			if source, ok := s.tableRecords.(*tableSource[T]); ok {

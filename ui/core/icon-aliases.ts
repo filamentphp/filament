@@ -106,6 +106,8 @@ export const iconAliases = {
     'schema::components.wizard.completed-step': 'heroicon-o-check',
     'section.collapse-button': 'heroicon-m-chevron-down',
     'tables::actions.column-manager': 'heroicon-m-view-columns',
+    'tables::actions.disable-reordering': 'heroicon-m-check',
+    'tables::actions.enable-reordering': 'heroicon-m-arrows-up-down',
     'tables::actions.filter': 'heroicon-m-funnel',
     'tables::actions.group': 'heroicon-m-rectangle-stack',
     'tables::column-manager.move-down': 'heroicon-m-chevron-down',

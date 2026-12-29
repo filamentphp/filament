@@ -352,6 +352,60 @@ it('limits checkbox updates to the tenant even when another resource shares read
     expect(DB::table('projects')->where('approved', true)->count())->toBe(3);
 });
 
+it('rechecks the entire reorder window against tenant ownership even for shared reads', function (): void {
+    DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer, position integer)');
+    DB::table('projects')->insert($this->tenancy['projects']);
+    DB::table('projects')->insert(['id' => 14, 'organization_id' => 2, 'sponsor_id' => 3]);
+    DB::table('projects')->update(['position' => DB::raw('id - 10')]);
+    $table = Table::make()->columns([TextColumn::make('sponsor_id')])->reorderable('position');
+    $projects = Resource::make(Project::class)->table($table)->modifyQueryUsing(static function (Builder $query): void {
+        expect((clone $query)->orderBy('id')->pluck('id')->all())->toBe(request()->is('app/north/*') ? [11, 13] : [12, 14]);
+    });
+    $shared = Resource::make(Project::class)->slug('catalogue')->scopeToTenant(false)->table($table);
+    Panel::make('app')->resources([$projects, $shared])->tenant(Organization::class, 'slug')
+        ->pages([Page::make('overview')->content([$projects->getTable(), $shared->getTable()])])->register();
+    Panel::make('shared')->resources([$shared])->tenant(Organization::class, 'slug')
+        ->pages([Page::make('overview')->content([$shared->getTable()])])->register();
+
+    $move = function (string $url, string $component, array $keys): array {
+        $arguments = ['reordering' => true];
+        $token = $this->postJson($url, compact('component', 'arguments') + ['method' => 'getRecords'])->assertOk()
+            ->assertJsonPath('result.records.*.key', $keys)->json('result.reorderToken');
+
+        return ['component' => $component, 'method' => 'reorderTable', 'arguments' => $arguments + ['movedKey' => last($keys), 'toIndex' => 0, 'reorderToken' => $token]];
+    };
+    $north = $this->get('/app/north/overview', ['X-Inertia' => 'true'])->assertOk()->json('props.page.methodsUrl');
+    $south = $this->get('/app/south/overview', ['X-Inertia' => 'true'])->assertOk()->json('props.page.methodsUrl');
+    $catalogue = $this->get('/shared/south/overview', ['X-Inertia' => 'true'])->assertOk()->json('props.page.methodsUrl');
+    $save = $move($north, 'projects', ['11', '13']);
+    $this->postJson($south, $save)->assertConflict();
+    $this->postJson($north, $move($north, 'catalogue', ['11', '12', '13', '14']))->assertForbidden();
+    expect(Project::orderBy('id')->pluck('position')->all())->toBe([1, 2, 3, 4]);
+    $this->postJson($catalogue, $move($catalogue, 'catalogue', ['11', '12', '13', '14']))->assertOk();
+    expect(Project::orderBy('id')->pluck('position')->all())->toBe([2, 3, 4, 1]);
+    $this->postJson($north, $move($north, 'projects', ['11', '13']))->assertOk();
+    expect(Project::orderBy('id')->pluck('position')->all())->toBe([2, 3, 1, 1]);
+    $this->postJson($south, $move($south, 'projects', ['14', '12']))->assertOk();
+    expect(Project::orderBy('id')->pluck('position')->all())->toBe([2, 1, 1, 2]);
+});
+
+it('rejects reordering by the panel or resource tenant ownership column', function (string $column): void {
+    DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer)');
+    DB::table('projects')->insert($this->tenancy['projects']);
+    DB::table('projects')->update(['sponsor_id' => DB::raw('organization_id')]);
+    $table = Table::make()->columns([TextColumn::make('sponsor_id')])->reorderable($column);
+    $projects = Resource::make(Project::class)->tenantOwnershipRelationshipName('sponsor')->table($table);
+    Panel::make('app')->resources([$projects])->tenant(Organization::class, 'slug')
+        ->pages([Page::make('overview')->content([$projects->getTable()])])->register();
+    $url = $this->get('/app/north/overview', ['X-Inertia' => 'true'])->assertOk()->json('props.page.methodsUrl');
+    $read = ['component' => 'projects', 'arguments' => ['reordering' => true]];
+    $token = $this->postJson($url, $read + ['method' => 'getRecords'])->assertOk()->json('result.reorderToken');
+    $this->postJson($url, ['component' => 'projects', 'method' => 'reorderTable', 'arguments' => [
+        'reordering' => true, 'movedKey' => '13', 'toIndex' => 0, 'reorderToken' => $token,
+    ]])->assertForbidden();
+    expect(Project::find(11)->{$column})->toBe(1);
+})->with(['organization_id', 'sponsor_id']);
+
 it('binds a table cursor to the current tenant and tab even when the list is shared', function (): void {
     DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer)');
     DB::table('projects')->insert($this->tenancy['projects']);

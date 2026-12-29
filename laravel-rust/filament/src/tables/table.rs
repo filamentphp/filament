@@ -1,5 +1,6 @@
 mod column_manager;
 mod grouping;
+mod reordering;
 #[cfg(feature = "database")]
 mod selection;
 
@@ -56,6 +57,8 @@ use crate::schemas::{
 use crate::{Color, Context, Subject};
 use column_manager::ColumnManager;
 use grouping::GroupingSettings;
+pub(crate) use reordering::Reordering;
+use reordering::{Movement, ReorderingSettings};
 #[cfg(feature = "database")]
 use selection::{Changes, Controls, SelectionSettings};
 
@@ -82,6 +85,10 @@ pub struct ListOptions {
     pub grouping: Option<String>,
     /// The direction of the grouping before the list sort.
     pub grouping_direction: Direction,
+    /// Whether the user is changing the order of the records.
+    pub is_reordering: bool,
+    /// Whether the provider should return a paginator instead of all matches.
+    pub is_paginated: bool,
     /// The pagination mode resolved for this read.
     pub pagination_mode: PaginationMode,
     /// The requested page, starting at one.
@@ -108,6 +115,8 @@ impl ListOptions {
             direction,
             grouping: None,
             grouping_direction: Direction::Asc,
+            is_reordering: false,
+            is_paginated: true,
             pagination_mode,
             page,
             per_page,
@@ -149,6 +158,7 @@ impl ListOptions {
 pub struct Records {
     pub(crate) rows: Vec<Record<String>>,
     pub(crate) pagination: Option<Pagination>,
+    returned_page: Option<(u64, u64)>,
 }
 
 impl Records {
@@ -158,6 +168,7 @@ impl Records {
         Self {
             rows,
             pagination: Some(Pagination::Simple(has_more)),
+            returned_page: None,
         }
     }
 
@@ -171,6 +182,7 @@ impl Records {
         Self {
             rows,
             pagination: Some(Pagination::Cursor { previous, next }),
+            returned_page: None,
         }
     }
 }
@@ -180,6 +192,7 @@ impl From<Vec<Record<String>>> for Records {
         Self {
             rows,
             pagination: None,
+            returned_page: None,
         }
     }
 }
@@ -188,6 +201,7 @@ impl From<Paginator<Record<String>>> for Records {
     fn from(page: Paginator<Record<String>>) -> Self {
         Self {
             pagination: Some(Pagination::Counted(page.total())),
+            returned_page: Some((page.current_page(), page.per_page())),
             rows: page.into_items(),
         }
     }
@@ -195,8 +209,11 @@ impl From<Paginator<Record<String>>> for Records {
 
 impl From<SimplePaginator<Record<String>>> for Records {
     fn from(page: SimplePaginator<Record<String>>) -> Self {
-        let more = page.has_more_pages();
-        Self::simple(page.into_items(), more)
+        Self {
+            pagination: Some(Pagination::Simple(page.has_more_pages())),
+            returned_page: Some((page.current_page(), page.per_page())),
+            rows: page.into_items(),
+        }
     }
 }
 
@@ -322,6 +339,9 @@ pub struct Table<A = Context> {
     pub(crate) plural_model_label: Option<String>,
     #[cfg(feature = "database")]
     query: Option<LoadQuery<A>>,
+    #[cfg(feature = "database")]
+    model_connection: Option<&'static str>,
+    reordering: ReorderingSettings<A>,
     pub(crate) access: Option<ResolveAccess<A>>,
     pub(super) records: Option<Load>,
     url: Option<RecordUrl>,
@@ -364,6 +384,9 @@ impl<A> Table<A> {
             plural_model_label: None,
             #[cfg(feature = "database")]
             query: None,
+            #[cfg(feature = "database")]
+            model_connection: None,
+            reordering: ReorderingSettings::default(),
             access: None,
             records: None,
             url: None,
@@ -665,6 +688,7 @@ impl<A> Table<A> {
     {
         let query = Arc::new(query.into());
         self.component.resource_reads = Arc::default();
+        self.model_connection = M::META.connection;
         self.query = Some(Box::new(move |table, context, access, arguments| {
             let query = Arc::clone(&query);
             Box::pin(async move {
@@ -690,11 +714,17 @@ impl<A> Table<A> {
         A: Send + Sync + 'static,
     {
         self.component.resource_reads = Arc::new([(slug.clone(), list.clone())]);
+        self.model_connection = M::META.connection;
         self.query = Some(Box::new(move |table, context, access, arguments| {
             let (slug, list) = (slug.clone(), list.clone());
             Box::pin(async move {
                 let resource = context.panel.resource::<M, A>(&slug)?;
                 resource.authorize_view_any(access).await?;
+                if arguments.reorder.is_some() {
+                    arguments.check_reorder_access(
+                        resource.reorder_authorization_response(access).await?,
+                    )?;
+                }
                 let (query, source, mode) = table
                     .resource_source(resource, context, access, arguments, list.as_deref())
                     .await?;
@@ -1020,12 +1050,25 @@ impl<A> Table<A> {
         arguments.key = None;
         let selection = self.select(context, &caller, &mut arguments).await?;
         arguments.selected(&selection.records.rows)?;
-        let Value::Object(props) = Display::new(self)
+        let trigger = if arguments.reorder.is_some() {
+            self.reordering.trigger(context, arguments.reordering).await?
+        } else {
+            None
+        };
+        let token = arguments.reorder_token.take();
+        let Value::Object(mut props) = Display::new(self, arguments.active_reordering().is_some())
             .render(context, &caller, arguments, selection)
             .await?
         else {
             unreachable!("table props are an object")
         };
+        if let Some(token) = token {
+            props.insert("reordering".to_owned(), true.into());
+            props.insert("reorderToken".to_owned(), token.into());
+        }
+        if let Some(trigger) = trigger {
+            props.insert("reorderRecordsTriggerAction".to_owned(), json!(trigger));
+        }
         self.header.props(context, Props::from(props)).await
     }
 
@@ -1045,7 +1088,7 @@ impl<A> Table<A> {
         let caller = self.caller(context).await?;
         let mut selection = self.select(context, &caller, &mut arguments).await?;
         let index = arguments.selected(&selection.records.rows)?.or_abort(404)?;
-        Display::new(self)
+        Display::new(self, false)
             .open(context, selection.records.rows.swap_remove(index))
             .await
     }
@@ -1068,6 +1111,42 @@ impl<A> Table<A> {
 
     fn has_editable_columns(&self) -> bool {
         self.columns.iter().any(|column| column.cell.is_editable())
+    }
+
+    fn register_writes(self: &Arc<Self>, component: &mut CustomComponent)
+    where
+        A: Send + Sync + 'static,
+    {
+        if self.reordering.column.is_some() {
+            let source = Arc::clone(self);
+            let mut reorder = Method::new(move |context, arguments| {
+                let table = Arc::clone(&source);
+                async move {
+                    table
+                        .reorder_table(&context, arguments)
+                        .await
+                        .map_err(selection_error)
+                }
+            });
+            reorder.mode = MethodMode::Isolated;
+            component.methods.insert("reorderTable".to_owned(), reorder);
+        }
+        if self.has_editable_columns() {
+            let source = Arc::clone(self);
+            let mut edit = Method::new(move |context, arguments| {
+                let table = Arc::clone(&source);
+                async move {
+                    table
+                        .update_column(&context, arguments)
+                        .await
+                        .map_err(selection_error)
+                }
+            });
+            edit.mode = MethodMode::Isolated;
+            component
+                .methods
+                .insert("updateTableColumnState".to_owned(), edit);
+        }
     }
 
     async fn update_column(
@@ -1133,7 +1212,7 @@ impl<A> Table<A> {
         if let Some(index) = arguments.selected(&selection.records.rows)?
             && let Some(row) = selection.row(index)
         {
-            let display = Display::new(self);
+            let display = Display::new(self, arguments.active_reordering().is_some());
             let columns: Vec<_> = selection
                 .manager
                 .visible
@@ -1148,26 +1227,26 @@ impl<A> Table<A> {
         Ok(json!({"record": null}))
     }
 
-    async fn select(
+    async fn standalone_options(
         &self,
         context: &Context,
         access: &A,
         arguments: &mut Arguments,
-    ) -> laravel::Result<Selection<A>> {
-        #[cfg(feature = "database")]
-        if let Some(query) = &self.query {
-            return query(self, context, access, arguments).await;
-        }
-        let load = self
-            .records
-            .as_ref()
-            .ok_or_else(|| laravel::Error::msg("a standalone table needs records"))?;
+    ) -> laravel::Result<(ResolvedList<A>, ListOptions, CursorScope)> {
+        arguments.check_position_view(self).await?;
         let mut list = self.standalone_list(access, arguments).await?;
+        if let Some(reorder) = &mut arguments.reorder {
+            if self.reordering.save.is_none() {
+                return Err(missing_reorder_action());
+            }
+            reorder.paginated &= !list.sizes.is_empty();
+        }
         let mode = if list.sizes.is_empty() {
             PaginationMode::Default
         } else {
             self.layers(self.named.as_deref()).pagination_mode(access)
         };
+        let mode = arguments.reorder_mode(mode)?;
         if mode == PaginationMode::Cursor {
             list.restrict_cursor_sorts(arguments.sort.as_deref(), |_| false)?;
         }
@@ -1195,7 +1274,17 @@ impl<A> Table<A> {
             arguments.page,
             list.size,
         );
-        self.provider_grouping(access, &mut list, arguments, &mut options)?;
+        if let Some(reorder) = arguments.active_reordering() {
+            options.is_reordering = true;
+            options.sort = Some(reorder.column.name.to_owned());
+            options.direction = reorder.direction;
+            if !reorder.paginated {
+                list.sizes = Arc::default();
+            }
+        } else {
+            self.provider_grouping(access, &mut list, arguments, &mut options)?;
+        }
+        options.is_paginated = !list.sizes.is_empty();
         let source = json!([
             "table",
             context.request().uri().path(),
@@ -1205,12 +1294,39 @@ impl<A> Table<A> {
         let scope = options
             .resolve_cursor(context, source, arguments.cursor.as_deref())
             .await?;
+        Ok((list, options, scope))
+    }
+
+    async fn select(
+        &self,
+        context: &Context,
+        access: &A,
+        arguments: &mut Arguments,
+    ) -> laravel::Result<Selection<A>> {
+        self.reordering.resolve(context, access, arguments).await?;
+        #[cfg(feature = "database")]
+        if let Some(query) = &self.query {
+            return query(self, context, access, arguments).await;
+        }
+        let load = self
+            .records
+            .as_ref()
+            .ok_or_else(|| laravel::Error::msg("a standalone table needs records"))?;
+        let (list, mut options, scope) =
+            self.standalone_options(context, access, arguments).await?;
+        let mode = options.pagination_mode;
         let manager = ColumnManager::resolve(context, self, &list, arguments).await?;
-        let fetch = async |options| {
-            if arguments.controls_only {
+        let controls_only = arguments.controls_only;
+        let fetch = async |options: ListOptions| {
+            if controls_only {
                 return Ok(Vec::new().into());
             }
+            let expected = (options.page, options.per_page);
+            let reordering = options.is_reordering;
             let mut records = load(context.clone(), options).await?;
+            if reordering && records.returned_page.is_some_and(|page| page != expected) {
+                return Err(laravel::abort(409));
+            }
             if list.sizes.is_empty() != records.pagination.is_none() {
                 return Err(laravel::Error::msg(
                     "return a paginator for a paginated table or a vector of records otherwise",
@@ -1231,7 +1347,41 @@ impl<A> Table<A> {
             arguments.cursor = None;
             options.page = page;
             options.cursor = None;
-            records = fetch(options).await?;
+            records = fetch(options.clone()).await?;
+        }
+        if let Some(reorder) = arguments.active_reordering() {
+            let column = reorder.column.name;
+            let slots = records
+                .rows
+                .iter()
+                .map(|record| record.attributes.get(column).cloned().unwrap_or_default())
+                .collect();
+            let rows = records
+                .rows
+                .iter()
+                .map(|record| (record.key.clone(), record.read_identifier.clone()))
+                .collect();
+            let window = self.capture(context, arguments, &list, rows, slots).await?;
+            if arguments.movement.is_some() {
+                arguments.authorize_positions(&records.rows).await?;
+            }
+            if let Some(window) = window {
+                if let Some(pagination) = &records.pagination {
+                    if arguments.page > 1 {
+                        options.page = arguments.page - 1;
+                        let previous = fetch(options.clone()).await?;
+                        window.check_neighbor(previous.rows.last(), column)?;
+                    }
+                    if pagination.has_more(arguments.page, list.size) {
+                        options.page = arguments.page.checked_add(1).or_abort(409)?;
+                        let next = fetch(options).await?;
+                        window.check_neighbor(next.rows.first(), column)?;
+                    }
+                }
+                self.reordering
+                    .save(context, &window, || async { Err(missing_reorder_action()) })
+                    .await?;
+            }
         }
         for name in &list.hidden_columns {
             for record in &mut records.rows {
@@ -1271,6 +1421,7 @@ impl<A> Table<A> {
             self.named.as_deref()
         };
         let layers = self.layers(named);
+        let mode = arguments.reorder_mode(mode)?;
         let mut plan = DisplayPlan::new(context, resource.as_ref(), access, self, &layers).await?;
         let defaults = arguments.filters.is_none();
         let paginate = |page, cursor: Option<&str>| -> laravel::Result<_> {
@@ -1286,6 +1437,7 @@ impl<A> Table<A> {
             )
             .with_context(context, defaults)
             .with_mode(mode)
+            .with_reordering(arguments.active_reordering())
             .page(page);
             if let Some(cursor) = cursor {
                 query = query.cursor(cursor);
@@ -1304,7 +1456,7 @@ impl<A> Table<A> {
                 resource.as_ref(),
                 access,
                 &layers,
-                &Display::new(self).cells,
+                &Display::new(self, false).cells,
                 &manager.visible,
                 context.table_has_bulk_actions && self.selection.check.is_some(),
             )
@@ -1344,6 +1496,16 @@ impl<A> Table<A> {
     {
         let tab = resource.as_ref().and_then(|source| source.tab);
         let registered = resource.as_ref().map(|source| source.resource);
+        if let Some(reorder) = &mut arguments.reorder {
+            reorder.resolve_column(context, registered)?;
+            if let Some(resource) = registered {
+                let (readable, declared) =
+                    Attributes::reorder_attribute(resource, access, reorder.column.name)?;
+                arguments.check_reorder_access(readable.into())?;
+                arguments.position_attributes.extend(declared);
+            }
+            arguments.check_position_view(self).await?;
+        }
         let SelectedRecords {
             page,
             query,
@@ -1353,8 +1515,13 @@ impl<A> Table<A> {
         } = self
             .selected_records(context, source, arguments, access, resource, mode)
             .await?;
+        if arguments.active_reordering().is_some() {
+            self.reorder_models(context, access, arguments, registered, &query, &models)
+                .await?;
+        }
         let controls = if !arguments.controls_only
             && arguments.key.is_none()
+            && arguments.movement.is_none()
             && context.table_has_bulk_actions
         {
             Some(
@@ -1366,7 +1533,9 @@ impl<A> Table<A> {
         };
         let editing = arguments.edit.is_some() || manager.has_visible_editable_columns;
         let subjects = if arguments.controls_only
-            || (self.record_actions.is_empty() && !editing)
+            || arguments.movement.is_some()
+            || ((self.record_actions.is_empty() || arguments.active_reordering().is_some())
+                && !editing)
             || arguments.opening_url
         {
             None
@@ -1399,6 +1568,7 @@ impl<A> Table<A> {
         let records = Records {
             rows,
             pagination: Some(page.pagination),
+            returned_page: None,
         };
         Ok(Selection {
             records,
@@ -1513,22 +1683,7 @@ impl<A: Send + Sync + 'static> From<Table<A>> for Component {
         });
         let table = Arc::new(table);
         component.table = Some(table.clone());
-        if table.has_editable_columns() {
-            let source = Arc::clone(&table);
-            let mut edit = Method::new(move |context, arguments| {
-                let table = Arc::clone(&source);
-                async move {
-                    table
-                        .update_column(&context, arguments)
-                        .await
-                        .map_err(selection_error)
-                }
-            });
-            edit.mode = MethodMode::Isolated;
-            component
-                .methods
-                .insert("updateTableColumnState".to_owned(), edit);
-        }
+        table.register_writes(&mut component);
         component.record_actions = table.record_action_schema();
         component = if let Some(content) = table.fixed_empty_state() {
             component.slot("emptyState", [content])
@@ -1622,6 +1777,10 @@ fn applied_filters<'de, D: Deserializer<'de>>(
     Ok(filters)
 }
 
+fn missing_reorder_action() -> laravel::Error {
+    laravel::Error::msg("custom records require a reorder_records_using() action")
+}
+
 fn invalid_selection_input(field: &str) -> laravel::Error {
     InvalidInput::new()
         .with(
@@ -1645,6 +1804,10 @@ enum ColumnEdit {
 
 #[derive(Deserialize)]
 #[serde(default, rename_all = "camelCase")]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "the browser's reorder flag is independent of the server's read and rendering flags"
+)]
 struct Arguments {
     #[cfg(feature = "database")]
     #[serde(deserialize_with = "explicit_value")]
@@ -1668,6 +1831,15 @@ struct Arguments {
     cursor: Option<String>,
     per_page: Option<u64>,
     key: Option<String>,
+    reordering: bool,
+    #[serde(skip)]
+    reorder: Option<Reordering>,
+    #[serde(skip)]
+    position_attributes: Vec<Arc<crate::Attribute>>,
+    #[serde(skip)]
+    movement: Option<Movement>,
+    #[serde(skip)]
+    reorder_token: Option<String>,
     #[cfg(feature = "database")]
     #[serde(flatten)]
     changes: Changes,
@@ -1686,9 +1858,10 @@ impl Arguments {
         &self,
         mut query: Paginate<'a, M, A>,
     ) -> laravel::Result<Paginate<'a, M, A>> {
-        query = query
-            .direction(self.direction()?)
-            .with_grouping(self.grouping_request()?);
+        query = query.direction(self.direction()?);
+        if self.active_reordering().is_none() {
+            query = query.with_grouping(self.grouping_request()?);
+        }
         if let Some(sort) = &self.sort {
             query = query.sort(sort);
         }
@@ -1749,6 +1922,7 @@ impl Arguments {
     fn last_page(&self, empty: bool, total: Option<u64>, size: u64) -> Option<u64> {
         let last = total.unwrap_or_default().div_ceil(size).max(1);
         (!self.controls_only
+            && self.movement.is_none()
             && self.key.is_none()
             && empty
             && (self.page > last || self.cursor.is_some()))
@@ -1800,6 +1974,11 @@ impl Default for Arguments {
             cursor: None,
             per_page: None,
             key: None,
+            reordering: false,
+            reorder: None,
+            position_attributes: Vec::new(),
+            movement: None,
+            reorder_token: None,
             #[cfg(feature = "database")]
             changes: Changes::default(),
             opening_url: false,
@@ -1879,18 +2058,20 @@ struct Display<'a, A> {
     tabs: Option<&'a ListTabs>,
     cells: Vec<&'a Cell>,
     actions: &'a RecordActions,
+    reordering: bool,
     search: &'a TableSearch<A>,
     grouping: &'a GroupingSettings,
     url: &'a RecordUrl,
 }
 
 impl<'a, A> Display<'a, A> {
-    fn new(table: &'a Table<A>) -> Self {
+    fn new(table: &'a Table<A>, reordering: bool) -> Self {
         Self {
             #[cfg(feature = "database")]
             tabs: table.tabs.as_ref(),
             cells: table.columns.iter().map(|column| &column.cell).collect(),
             actions: &table.record_actions,
+            reordering,
             search: &table.search,
             grouping: &table.grouping,
             url: table.url.as_ref().unwrap_or(&RecordUrl::Disabled),
@@ -1917,7 +2098,8 @@ impl<'a, A> Display<'a, A> {
         if self.cells.is_empty() {
             return Err(laravel::Error::msg("a table needs columns"));
         }
-        let needs_row = !self.actions.is_empty() || selection.manager.has_visible_editable_columns;
+        let needs_row = (!self.reordering && !self.actions.is_empty())
+            || selection.manager.has_visible_editable_columns;
         let mut rows = Vec::with_capacity(selection.records.rows.len());
         for index in 0..selection.records.rows.len() {
             let row = if needs_row {
@@ -1966,14 +2148,17 @@ impl<'a, A> Display<'a, A> {
             });
         }
         let mut result = json!({"key": record.key, "cells": cells});
-        if let Some(group) = &record.group {
+        if !self.reordering
+            && let Some(group) = &record.group
+        {
             result["group"] = json!(group);
         }
         #[cfg(feature = "database")]
         if let Some(selectable) = row.as_ref().and_then(|row| row.selectable) {
             result["selectable"] = selectable.into();
         }
-        if !self.actions.is_empty()
+        if !self.reordering
+            && !self.actions.is_empty()
             && let Some(row) = row
         {
             self.actions
@@ -2001,8 +2186,6 @@ impl<'a, A> Display<'a, A> {
             records,
             mut list,
             manager,
-            #[cfg(feature = "database")]
-                controls: selection_controls,
             ..
         } = selection;
         let pagination = records
@@ -2051,12 +2234,14 @@ impl<'a, A> Display<'a, A> {
             "appliedFilters": list.applied,
             "sort": arguments.sort, "direction": arguments.direction,
             "paginationPageOptions": list.sizes.as_ref(),
-            "hasRecordUrl": !matches!(self.url, RecordUrl::Disabled),
+            "hasRecordUrl": !self.reordering && !matches!(self.url, RecordUrl::Disabled),
         });
         pagination.append_to(&mut result, arguments.page, list.size);
-        self.actions.props(context, &mut result).await?;
+        if !self.reordering {
+            self.actions.props(context, &mut result).await?;
+        }
         #[cfg(feature = "database")]
-        if let Some(controls) = selection_controls {
+        if let Some(controls) = selection.controls {
             controls.apply(&mut result);
         }
         #[cfg(feature = "database")]

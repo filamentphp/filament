@@ -61,3 +61,15 @@ Set `titlePrefixedWithLabel: false` to show the title without the grouping label
 The controls appear in a dropdown on narrow tables. Set `groupingSettingsInDropdownOnDesktop: true` to use the dropdown on wider tables too. To customize the trigger, pass action trigger props such as `groupRecordsTriggerAction: { trigger: 'button', label: 'Group projects' }`.
 
 Set `groupingDirectionSettingHidden: true` to hide only the direction. For a fixed grouping, include its label in `groups` and set `groupingSettingsHidden: true` to hide both controls.
+
+## Reordering records
+
+Provide a `button` schema component in `TableProps.reorderRecordsTriggerAction` to let users switch modes. Include the label, trigger style and any icon in its `props`. Omit the component to hide the trigger.
+
+In a custom header or footer, place `table-reorder-trigger` for the button and `table-reordering-indicator` for instructions and save progress.
+
+When `getRecords()` receives `reordering: true`, return ungrouped records in position order, `reordering: true` and an opaque `reorderToken` for that window. Keep the requested `sort` and `direction` for when the user finishes. Return empty `paginationPageOptions` to show all matching records.
+
+Dropping a record calls `reorderTable()` with the displayed query, `reorderToken`, the record's string key as `movedKey` and its zero-based final index in the displayed window as `toIndex`. Recheck access and the exact window before saving.
+
+Return `null` on success so the table reloads. Return HTTP 409 if the order changed, or HTTP 422 if the positions are ambiguous. The table also reloads after an inline edit to get a fresh token before another move.

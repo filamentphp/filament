@@ -90,6 +90,7 @@ type Resource[T any] struct {
 	form                *Schema
 	infolist            *Schema
 	authorizeCreate     func(context.Context) error
+	authorizeReorder    func(context.Context) error
 	authorizeResource   func(context.Context) error
 	authorizeRecord     func(context.Context, *T) error
 	authorizeEdit       func(context.Context, *T) error
@@ -349,6 +350,14 @@ func (r *Resource[T]) GetTableForList(name string) *Table {
 	slug := r.slug
 	table.list = &tableList{slug: slug, name: name, paginationMode: definition.paginationMode}
 	table.checkFilters = checkFilterModels[T]
+	table.reorderPolicy = func(ctx *Context) error {
+		resource, err := registeredResource[T](ctx, slug)
+		if err != nil {
+			return err
+		}
+
+		return resource.AuthorizeReorder(ctx)
+	}
 
 	table.resource = func(ctx *Context) (ResourceReader, error) {
 		resource, err := registeredResource[T](ctx, slug)
@@ -854,17 +863,19 @@ func (r *Resource[T]) findInQuery(ctx context.Context, query *model.Builder[T], 
 	return query.Find(ctx, key)
 }
 
-func (r *Resource[T]) query(ctx context.Context, lookup any, listModifiers []any, mode PaginationMode) (*model.Builder[T], error) {
+func (r *Resource[T]) tenantOwnership(ctx context.Context) (*tenantOwnership[T], error) {
 	tenant, err := r.verifiedTenant(ctx)
-	if err != nil {
+	if err != nil || tenant == nil {
 		return nil, err
 	}
-	var ownership *tenantOwnership[T]
-	if tenant != nil {
-		ownership, err = ownershipFor[T](tenant, r.ownership)
-		if err != nil {
-			return nil, err
-		}
+
+	return ownershipFor[T](tenant, r.ownership)
+}
+
+func (r *Resource[T]) query(ctx context.Context, lookup any, listModifiers []any, mode PaginationMode) (*model.Builder[T], error) {
+	ownership, err := r.tenantOwnership(ctx)
+	if err != nil {
+		return nil, err
 	}
 	query := ownership.newQuery()
 	for _, modify := range r.modifiers {

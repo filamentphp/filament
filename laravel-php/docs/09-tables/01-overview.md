@@ -235,6 +235,108 @@ Table::make()
 
 Pass `PaginationMode::Default` to count records or `null` to clear the current setting and restore the [inherited mode](../resources/overview#choosing-a-pagination-mode).
 
+## Reordering records
+
+Use `reorderable()` to let signed-in users drag records into order. Pass the name of an integer column to store the position. To display that order outside reordering mode, use `defaultSort()`:
+
+```php
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Table;
+
+Table::make()
+    ->columns([
+        TextColumn::make('sort'),
+        TextColumn::make('name'),
+    ])
+    ->reorderable('sort')
+    ->defaultSort('sort');
+```
+
+Choose **Reorder records** to start. Drag a handle or click it to move a record up or down. With a handle focused, press Space to pick up the record, use the arrow keys to move it, then press Space to drop it or Escape to cancel.
+
+Each move saves immediately. **Finish reordering records** restores the previous sort and grouping.
+
+Filament numbers the full list from 1. Pass `direction: 'desc'` to put the highest position first, or `null` as the column to remove reordering.
+
+### Authorizing reordering
+
+Use the model policy's `reorder()` method to control who can reorder records. You may further restrict access on the resource with `authorizeReorderUsing()`, or on a table with the second argument to `reorderable()` or `authorizeReorder()`:
+
+```php
+use App\Models\User;
+use Filament\Tables\Table;
+
+Table::make()
+    ->reorderable('sort')
+    ->authorizeReorder(static fn (User $user): bool => $user->can('prioritize-projects'));
+```
+
+<DynamicSetting language="php" methods="reorderable() authorizeReorder()" expressions="none" />
+
+Filament reloads the records in the current scope before saving. It rejects the entire move if the order has changed or the user can't view and update every record in it.
+
+### Enabling pagination while reordering
+
+By default, reordering shows all matching records. Use `paginatedWhileReordering()` to restrict moves to the current page. Cursor pagination switches to simple pagination while reordering:
+
+```php
+use Filament\Tables\Table;
+
+Table::make()
+    ->reorderable('sort')
+    ->paginatedWhileReordering();
+```
+
+<DynamicSetting language="php" methods="paginatedWhileReordering()" expressions="none" />
+
+Filters, searches and tabs stay active. When reordering a subset, Filament reuses its positions and leaves other records alone. For example, dragging a record from position 12 to the top of a filtered list with positions 4, 8 and 12 leaves position 6 unchanged. Give each record a distinct integer position.
+
+### Customizing the reorder trigger action
+
+Use `reorderRecordsTriggerAction()` to customize the button that starts and finishes reordering:
+
+```php
+use Filament\Actions\Action;
+use Filament\Tables\Table;
+
+Table::make()
+    ->reorderable('sort')
+    ->reorderRecordsTriggerAction(static fn (Action $action, bool $isReordering): Action => $action
+        ->button()
+        ->label($isReordering ? 'Done' : 'Prioritize'));
+```
+
+### Customizing how the order is saved
+
+To replace the default update, register a [shared action without a record](../actions/overview#registering-an-action-without-a-record) on your resource. Give its handler an `__invoke(User $user, array $data)` method, then pass the action to `reorderRecordsUsing()` in `configureTable()`:
+
+```php
+use Filament\Resources\Resource;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Table;
+
+class ProjectResource extends Resource
+{
+    public function configureTable(Table $table): Table
+    {
+        return $table
+            ->columns([TextColumn::make('name')])
+            ->reorderable('sort')
+            ->reorderRecordsUsing($this->getAction('prioritize'));
+    }
+}
+```
+
+The handler receives the displayed keys in `$data['order']` and their new integer positions at the same indexes in `$data['positions']`. You can call the same action outside the table with `$projects->getAction('prioritize')->run(data: ['order' => ['8', '3'], 'positions' => [1, 2]])`. Authorize and validate the input in the handler for callers outside the table.
+
+Use `beforeReordering()` and `afterReordering()` to run code around either save. Both callbacks receive the new list of keys as `array $order`. For model queries, an exception in either hook rolls back the transaction.
+
+Pass `null` to `beforeReordering()`, `afterReordering()`, `reorderRecordsUsing()` or `reorderRecordsTriggerAction()` to remove that customization.
+
+With [custom records](#supplying-your-own-records), supply a save action and restrict the records to those the user can change. When `bool $isReordering` is `true`, return records in the requested order, including their positions for partial lists.
+
+When `bool $isPaginated` is `true`, return a paginator using `$page` and `$recordsPerPage` from your `records()` callback. Otherwise, return all matches.
+
 ## Searching records
 
 Use `searchable()` on a column to include it in the table search. Pass `isIndividual: true` to add a search field below its heading. Use `isGlobal: false` to search that column only from its own field:
@@ -465,7 +567,7 @@ Table::make()
 
 If the table is inside a form, use an action with a modal form to collect input. The header and footer can't contain a nested form or fields bound to the surrounding form.
 
-`Heading` includes the description. You may also place `ToolbarActions`, `SelectionIndicator`, `Grouping`, `Sorting`, `FilterIndicators` and `ColumnManager` from `Filament\Tables\Components`. Each control appears only when the table can use it. Pass `[]` to hide an area or `null` to restore its default layout.
+`Heading` includes the description. You may also place `ToolbarActions`, `SelectionIndicator`, `ReorderRecordsTrigger`, `ReorderingIndicator`, `Grouping`, `Sorting`, `FilterIndicators` and `ColumnManager` from `Filament\Tables\Components`. Each control appears only when the table can use it. Pass `[]` to hide an area or `null` to restore its default layout.
 
 ## Customizing headings
 

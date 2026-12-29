@@ -225,6 +225,28 @@ impl<A> Attributes<A> {
         Ok((declared, readable))
     }
 
+    pub(crate) fn reorder_attribute<M: Model>(
+        resource: &super::Resource<M, A>,
+        access: &A,
+        field: &str,
+    ) -> laravel::Result<(bool, Option<Arc<crate::Attribute>>)> {
+        let mut position = (true, None);
+        Self::visit_declared::<M>(
+            resource.attributes.as_ref(),
+            access,
+            |attribute, name, allowed| {
+                if name == field {
+                    position = (
+                        allowed && (attribute.readable.0)(access),
+                        attribute.case.clone(),
+                    );
+                }
+                Ok(())
+            },
+        )?;
+        Ok(position)
+    }
+
     // Visits every declared attribute with whether its group is readable.
     fn visit_declared<M: Model>(
         attributes: Option<&Self>,

@@ -3877,6 +3877,152 @@
                     "properties": {
                         "type": {
                             "type": "string",
+                            "const": "table-reorder-trigger"
+                        },
+                        "key": {
+                            "type": "string",
+                            "description": "The absolute key that addresses the component's methods and partial renders: the keys of the keyed components around it and its own, such as `settings.billing.city`. A field's own key is its name unless it sets one."
+                        },
+                        "hidden": {
+                            "type": "boolean",
+                            "const": false
+                        },
+                        "realtime": {
+                            "$ref": "#/definitions/RealtimeSubscription"
+                        },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
+                        },
+                        "lazyLoaded": {
+                            "$ref": "#/definitions/LazyLoading"
+                        },
+                        "hiddenWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
+                        },
+                        "itemsFrom": {
+                            "type": "string",
+                            "description": "In an item template only, the absolute path of the collection being previewed."
+                        },
+                        "props": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "not": {}
+                            }
+                        },
+                        "expressions": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/Expression"
+                            },
+                            "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
+                        },
+                        "schema": {},
+                        "surfaces": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/ModalSurfaceDefinition"
+                            }
+                        },
+                        "schemaLayout": {
+                            "$ref": "#/definitions/SchemaLayout"
+                        },
+                        "columnSpan": {
+                            "$ref": "#/definitions/ColumnSpan"
+                        },
+                        "grow": {
+                            "type": "boolean",
+                            "description": "Whether this child grows in a flex layout. Defaults to true."
+                        },
+                        "growWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "A boolean expression controlling growth in the surrounding flex layout."
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "props"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
+                            "const": "table-reordering-indicator"
+                        },
+                        "key": {
+                            "type": "string",
+                            "description": "The absolute key that addresses the component's methods and partial renders: the keys of the keyed components around it and its own, such as `settings.billing.city`. A field's own key is its name unless it sets one."
+                        },
+                        "hidden": {
+                            "type": "boolean",
+                            "const": false
+                        },
+                        "realtime": {
+                            "$ref": "#/definitions/RealtimeSubscription"
+                        },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
+                        },
+                        "lazyLoaded": {
+                            "$ref": "#/definitions/LazyLoading"
+                        },
+                        "hiddenWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
+                        },
+                        "itemsFrom": {
+                            "type": "string",
+                            "description": "In an item template only, the absolute path of the collection being previewed."
+                        },
+                        "props": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "not": {}
+                            }
+                        },
+                        "expressions": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/Expression"
+                            },
+                            "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
+                        },
+                        "schema": {},
+                        "surfaces": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/ModalSurfaceDefinition"
+                            }
+                        },
+                        "schemaLayout": {
+                            "$ref": "#/definitions/SchemaLayout"
+                        },
+                        "columnSpan": {
+                            "$ref": "#/definitions/ColumnSpan"
+                        },
+                        "grow": {
+                            "type": "boolean",
+                            "description": "Whether this child grows in a flex layout. Defaults to true."
+                        },
+                        "growWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "A boolean expression controlling growth in the surrounding flex layout."
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "props"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
                             "const": "text-column"
                         },
                         "key": {
@@ -8399,6 +8545,18 @@
                                 "bottom"
                             ]
                         },
+                        "reorderRecordsTriggerAction": {
+                            "$ref": "#/definitions/SchemaComponent"
+                        },
+                        "reordering": {
+                            "type": "boolean",
+                            "const": true,
+                            "description": "Request the position order instead of applying the chosen sort."
+                        },
+                        "reorderToken": {
+                            "type": "string",
+                            "description": "Identifies the displayed window for `reorderTable` alongside `movedKey` and the zero-based `toIndex`."
+                        },
                         "activeTab": {
                             "type": "string"
                         },
@@ -8860,6 +9018,18 @@
                                 "bottom"
                             ]
                         },
+                        "reorderRecordsTriggerAction": {
+                            "$ref": "#/definitions/SchemaComponent"
+                        },
+                        "reordering": {
+                            "type": "boolean",
+                            "const": true,
+                            "description": "Request the position order instead of applying the chosen sort."
+                        },
+                        "reorderToken": {
+                            "type": "string",
+                            "description": "Identifies the displayed window for `reorderTable` alongside `movedKey` and the zero-based `toIndex`."
+                        },
                         "activeTab": {
                             "type": "string"
                         },
@@ -9320,6 +9490,18 @@
                                 "adaptive",
                                 "bottom"
                             ]
+                        },
+                        "reorderRecordsTriggerAction": {
+                            "$ref": "#/definitions/SchemaComponent"
+                        },
+                        "reordering": {
+                            "type": "boolean",
+                            "const": true,
+                            "description": "Request the position order instead of applying the chosen sort."
+                        },
+                        "reorderToken": {
+                            "type": "string",
+                            "description": "Identifies the displayed window for `reorderTable` alongside `movedKey` and the zero-based `toIndex`."
                         },
                         "activeTab": {
                             "type": "string"
@@ -12786,6 +12968,8 @@
                             "table-filter-indicators",
                             "table-column-manager",
                             "table-pagination",
+                            "table-reorder-trigger",
+                            "table-reordering-indicator",
                             "text-column",
                             "checkbox-column",
                             "unordered-list",
@@ -13972,6 +14156,18 @@
                         "not": {}
                     }
                 },
+                "table-reorder-trigger": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "not": {}
+                    }
+                },
+                "table-reordering-indicator": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "not": {}
+                    }
+                },
                 "text-column": {
                     "$ref": "#/definitions/TextColumnProps"
                 },
@@ -14073,6 +14269,8 @@
                 "table-filter-indicators",
                 "table-column-manager",
                 "table-pagination",
+                "table-reorder-trigger",
+                "table-reordering-indicator",
                 "text-column",
                 "checkbox-column",
                 "unordered-list",

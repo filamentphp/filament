@@ -61,6 +61,8 @@ class Resource
 
     protected ?Closure $authorizeResourceUsing = null;
 
+    protected ?Closure $authorizeReorderUsing = null;
+
     protected ?Closure $authorizeCreateUsing = null;
 
     protected ?Schema $form = null;
@@ -235,6 +237,28 @@ class Resource
     final public function authorizeViewAny(): void
     {
         $this->getViewAnyAuthorizationResponse()->authorize();
+    }
+
+    public function authorizeReorderUsing(Closure $callback): static
+    {
+        $this->authorizeReorderUsing = $callback;
+
+        return $this;
+    }
+
+    public function getReorderAuthorizationResponse(): Response
+    {
+        return $this->authorizationResponse('reorder', $this->authorizeReorderUsing);
+    }
+
+    final public function canReorder(): bool
+    {
+        return $this->getReorderAuthorizationResponse()->allowed();
+    }
+
+    final public function authorizeReorder(): void
+    {
+        $this->getReorderAuthorizationResponse()->authorize();
     }
 
     public function authorizeCreateUsing(Closure $callback): static

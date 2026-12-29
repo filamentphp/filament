@@ -213,3 +213,13 @@ pub async fn authorize_comment(_: Context, _: Operation) -> laravel::Result<()> 
 pub async fn sync_catalogue(_: &User) -> laravel::Result<u64> {
     Err(laravel::Error::msg("application policy required"))
 }
+
+#[derive(serde::Deserialize)]
+pub struct ProjectOrder {
+    pub order: Vec<String>,
+    pub positions: Vec<i64>,
+}
+
+pub async fn save_priorities(_: &User, _: ProjectOrder) -> laravel::Result<()> {
+    Err(laravel::Error::msg("application policy required"))
+}

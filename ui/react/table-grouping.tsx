@@ -217,9 +217,11 @@ export function TableRecords({
     table,
     colSpan,
     renderRow,
+    reorderableRows,
 }: {
     table: TableProps
     colSpan: number
+    reorderableRows: ReactNode
     renderRow: (
         record: TableProps['records'][number],
         hidden: boolean,
@@ -227,10 +229,8 @@ export function TableRecords({
 }) {
     const [collapsed, setCollapsed] = useState(() => new Map<string, boolean>())
     const { records } = table
-    if (
-        !records.some((record) => record.group) ||
-        ('reordering' in table && table.reordering === true)
-    ) {
+    if (table.reordering) return reorderableRows
+    if (!records.some((record) => record.group)) {
         return (
             <tbody className="fi-ta-records">
                 {records.map((record) => renderRow(record, false))}

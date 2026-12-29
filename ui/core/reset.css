@@ -28,6 +28,7 @@
     .fi-sc-image,
     .fi-in-entry,
     .fi-ta,
+    .fi-ta-row[data-drag-preview],
     .fi-ta-col-manager-dropdown,
     .fi-ta-col-manager-item[data-drag-preview],
     .fi-ta-grouping-dropdown,

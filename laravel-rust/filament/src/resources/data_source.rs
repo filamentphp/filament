@@ -370,6 +370,7 @@ impl DataSource {
         let Records {
             mut rows,
             pagination,
+            ..
         } = load(context.clone(), options).await?;
         if mode != PaginationMode::Cursor && matches!(pagination, Some(Pagination::Cursor { .. })) {
             return Err(laravel::Error::msg(

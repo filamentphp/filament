@@ -41,9 +41,9 @@ use super::{
     SelectedField, matches_keys, project,
 };
 use crate::Context;
-#[cfg(feature = "database")]
-use crate::tables::Table;
 use crate::tables::{Column, Direction, PaginationMode};
+#[cfg(feature = "database")]
+use crate::tables::{Reordering, Table};
 use grouping::{DefaultGroup, Groups};
 pub(crate) use grouping::{Grouping, GroupingRequest};
 pub use grouping::{IntoDefaultGroup, IntoGroups};
@@ -1195,6 +1195,7 @@ pub struct Paginate<'a, M: Model, A> {
     search_term: Option<String>,
     column_searches: Vec<(AttributeName<String>, String)>,
     mode: Option<PaginationMode>,
+    reordering: Option<Reordering>,
     context: Option<&'a Context>,
     defaults: bool,
     data: Option<DataSelection<'a, M, A>>,
@@ -1234,6 +1235,7 @@ impl<'a, M: Model, A> Paginate<'a, M, A> {
             search_term: None,
             column_searches: Vec::new(),
             mode: None,
+            reordering: None,
             context: None,
             defaults: false,
             data: None,
@@ -1248,6 +1250,11 @@ impl<'a, M: Model, A> Paginate<'a, M, A> {
 
     pub(crate) fn with_mode(mut self, mode: PaginationMode) -> Self {
         self.mode = Some(mode);
+        self
+    }
+
+    pub(crate) fn with_reordering(mut self, reordering: Option<Reordering>) -> Self {
+        self.reordering = reordering;
         self
     }
 
@@ -1811,9 +1818,12 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
         });
         self.authorize_fields(&mut list, &mut attributes, context, mode)
             .await?;
-        let group_input = self
-            .resolve_grouping(&layers, &mut list, context, mode)
-            .await?;
+        let group_input = if self.reordering.is_some() {
+            None
+        } else {
+            self.resolve_grouping(&layers, &mut list, context, mode)
+                .await?
+        };
         if let Some(requested) = &self.sort {
             let name = requested
                 .resolve::<M>()
@@ -1883,6 +1893,7 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
             search_only,
             attributes,
             list,
+            tied_boundary: false,
         })
     }
 
@@ -1919,7 +1930,10 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
         if self.cursor.is_some() && prepared.mode != PaginationMode::Cursor {
             return Err(invalid_selection("cursor"));
         }
-        let mut prepared = prepared.order(self.access)?;
+        let mut prepared = match self.reordering {
+            Some(reorder) => prepared.reorder(reorder),
+            None => prepared.order(self.access)?,
+        };
         if let Some(plan) = display {
             if let Some(projected) = &plan.projected {
                 prepared.attributes.retain(|field| {
@@ -1933,19 +1947,7 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
                 }
             }
         }
-        let (models, pagination) = match prepared.mode {
-            PaginationMode::Default => {
-                let page = prepared.query.paginate(size).page(self.page).await?;
-                let total = page.total();
-                (page.into_items(), Pagination::Counted(total))
-            }
-            PaginationMode::Simple => {
-                let page = prepared.query.simple_paginate(size).page(self.page).await?;
-                let more = page.has_more_pages();
-                (page.into_items(), Pagination::Simple(more))
-            }
-            PaginationMode::Cursor => self.cursor_page(&prepared).await?,
-        };
+        let (models, pagination) = self.read_models(&mut prepared).await?;
 
         let checked = |model: &M| -> laravel::Result<_> {
             let mut record = prepared.checked(model)?;
@@ -1999,6 +2001,40 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
             models,
         ))
     }
+
+    async fn read_models(
+        &self,
+        prepared: &mut ListQuery<M, A>,
+    ) -> laravel::Result<(Vec<M>, Pagination)> {
+        let size = prepared.list.size;
+        if let Some(reorder) = self.reordering {
+            if reorder.saving {
+                let (models, tied_boundary) = reorder
+                    .locked_records(&prepared.query, self.page, size)
+                    .await?;
+                prepared.tied_boundary = tied_boundary;
+                return Ok((models, Pagination::Counted(0)));
+            }
+            if !reorder.paginated {
+                let models = prepared.query.get().await?;
+                let total = models.len() as u64;
+                return Ok((models, Pagination::Counted(total)));
+            }
+        }
+        match prepared.mode {
+            PaginationMode::Default => {
+                let page = prepared.query.paginate(size).page(self.page).await?;
+                let total = page.total();
+                Ok((page.into_items(), Pagination::Counted(total)))
+            }
+            PaginationMode::Simple => {
+                let page = prepared.query.simple_paginate(size).page(self.page).await?;
+                let more = page.has_more_pages();
+                Ok((page.into_items(), Pagination::Simple(more)))
+            }
+            PaginationMode::Cursor => self.cursor_page(prepared).await,
+        }
+    }
 }
 
 #[cfg(feature = "database")]
@@ -2031,6 +2067,7 @@ pub(crate) struct ListQuery<M: Model, A> {
     search_only: BTreeSet<&'static str>,
     attributes: Vec<SelectedField<M>>,
     pub list: ResolvedList<A>,
+    pub tied_boundary: bool,
 }
 
 #[cfg(feature = "database")]
@@ -2088,6 +2125,19 @@ impl<M: Model + Serialize, A> ListQuery<M, A> {
         }
         self.query = self.query.order_by(M::META.key.expr().order(direction));
         Ok(self)
+    }
+
+    fn reorder(mut self, reorder: Reordering) -> Self {
+        let column = db::col(format!("{}.{}", M::META.table, reorder.database_column));
+        self.query = self
+            .query
+            .unordered()
+            .order_by(column.order(reorder.direction))
+            .order_by(M::META.key.expr().order(reorder.direction));
+        if !reorder.paginated {
+            self.list.sizes = Arc::default();
+        }
+        self
     }
 
     pub(crate) fn without_filters(&mut self) -> laravel::Result<()> {

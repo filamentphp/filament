@@ -4,6 +4,8 @@
 pub(crate) mod edit;
 #[cfg(feature = "database")]
 pub(crate) mod model;
+#[cfg(feature = "database")]
+mod record_order;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -19,6 +21,8 @@ use crate::{Context, Schema, Subject};
 pub use edit::EditConflict;
 #[cfg(feature = "database")]
 pub use model::{ModelPersistence, Operation, OrderColumn};
+#[cfg(feature = "database")]
+pub(crate) use record_order::save_record_order;
 
 // A committed write can still have an after-commit error. It must not enter validation
 // or the failure path for a transaction that rolled back.

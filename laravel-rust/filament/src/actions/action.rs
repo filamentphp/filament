@@ -757,6 +757,35 @@ impl Action {
         self.component.key.as_deref().unwrap_or_default()
     }
 
+    pub(crate) async fn is_authorized(&self, context: &Context) -> laravel::Result<bool> {
+        match &self.component.authorized {
+            Some(check) => check.resolve(context).await,
+            None => Ok(true),
+        }
+    }
+
+    /// Runs a registered user handler with server-derived input, without its UI lifecycle.
+    pub(crate) async fn run_shared(
+        &self,
+        context: &Context,
+        data: Map<String, Value>,
+    ) -> laravel::Result<()> {
+        let Some(Operation::Call(method, Call::Shared(registered))) = &self.operation else {
+            return Err(laravel::Error::msg(
+                "expected a shared action bound with for_user()",
+            ));
+        };
+        if !registered(&context.panel.shared_actions) {
+            return Err(laravel::abort(404));
+        }
+        #[cfg(feature = "database")]
+        if self.record.is_some() || self.retryable {
+            return Err(laravel::Error::msg("expected a non-retryable user action"));
+        }
+        method.call(context.clone(), data).await?;
+        Ok(())
+    }
+
     #[cfg(feature = "database")]
     pub(super) async fn resolve_label(&self, context: &Context) -> laravel::Result<String> {
         self.label.resolve(context).await

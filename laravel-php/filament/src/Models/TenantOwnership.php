@@ -70,6 +70,18 @@ class TenantOwnership
         $query->whereHas($this->name, $matches);
     }
 
+    public function ownsColumn(Model $record, string $column): bool
+    {
+        if ($record::class === $this->tenant::class) {
+            return strcasecmp($column, $record->getKeyName()) === 0;
+        }
+
+        $relationship = $this->relationship($record->newInstance());
+
+        return ($relationship instanceof BelongsTo && strcasecmp($column, $relationship->getForeignKeyName()) === 0)
+            || ($relationship instanceof MorphTo && strcasecmp($column, $relationship->getMorphType()) === 0);
+    }
+
     public function check(Model $record, bool $lock = false): void
     {
         // @phpstan-ignore filament.directQuery (Check this record against the explicit ownership rule below, not the model default.)

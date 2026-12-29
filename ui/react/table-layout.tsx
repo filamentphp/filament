@@ -8,6 +8,8 @@ export interface TableControls {
     headerActions: ReactNode
     toolbarActions: ReactNode
     selectionIndicator: ReactNode
+    reorderTrigger: ReactNode
+    reorderingIndicator: ReactNode
     search: ReactNode
     grouping: ReactNode
     sorting: ReactNode
@@ -44,6 +46,8 @@ export const tableControls = {
     'table-header-actions': control('headerActions'),
     'table-toolbar-actions': control('toolbarActions'),
     'table-selection-indicator': control('selectionIndicator'),
+    'table-reorder-trigger': control('reorderTrigger'),
+    'table-reordering-indicator': control('reorderingIndicator'),
     'table-search': control('search'),
     'table-grouping': control('grouping'),
     'table-sorting': control('sorting'),

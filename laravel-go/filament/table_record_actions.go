@@ -180,24 +180,32 @@ type recordActionTarget struct {
 	missing bool
 }
 
-func (t *Table) renderRecordActions(ctx *Context, key string, row map[string]any) error {
-	root := recordActionsKey(ctx.where.key, key)
-	// Only the component keys are row-specific. State, expressions and form
+func resolveTableActions(ctx *Context, root string, recordActions bool, actions ...Component) (*tree, error) {
+	// Only the component keys are table-specific. State, expressions and form
 	// refresh targets still belong to the containing page or form.
 	source := ctx.where.tree
 	resolved := &tree{source: source, rootKeys: source.rootKeys, flags: map[int]ownFlags{}, hiddenUsing: map[int]bool{}, values: ctx.State, stale: true}
-	mode := resolveMode{live: true, recordActions: true, ctx: ctx, state: ctx.State, entryScope: ctx.where.entryScope}
-	if err := resolved.walk(NewSchema(t.recordActions...), levels(root), ctx.where.container, -1, mode); err != nil {
-		return err
+	mode := resolveMode{live: true, recordActions: recordActions, ctx: ctx, state: ctx.State, entryScope: ctx.where.entryScope}
+	if err := resolved.walk(NewSchema(actions...), levels(root), ctx.where.container, -1, mode); err != nil {
+		return nil, err
 	}
 	resolved.index()
 	if repeated := resolved.duplicateKeys(); len(repeated) > 0 {
-		return fmt.Errorf("filament: more than one component has the key %q", repeated[0])
+		return nil, fmt.Errorf("filament: more than one component has the key %q", repeated[0])
 	}
 	if targets := memoOf(ctx).formTargets; targets != nil {
 		if err := resolved.checkRefreshTargets(targets, mode); err != nil {
-			return err
+			return nil, err
 		}
+	}
+
+	return resolved, nil
+}
+
+func (t *Table) renderRecordActions(ctx *Context, key string, row map[string]any) error {
+	resolved, err := resolveTableActions(ctx, recordActionsKey(ctx.where.key, key), true, t.recordActions...)
+	if err != nil {
+		return err
 	}
 	nodes, err := resolved.renderRoots(ctx, ctx.State)
 	row["recordActions"] = nodes

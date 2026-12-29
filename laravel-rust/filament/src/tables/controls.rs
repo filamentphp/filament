@@ -63,6 +63,16 @@ table_control!(
     "The table's record selection indicator."
 );
 table_control!(
+    ReorderRecordsTrigger,
+    "table-reorder-trigger",
+    "The action that starts or finishes reordering."
+);
+table_control!(
+    ReorderingIndicator,
+    "table-reordering-indicator",
+    "Instructions and save progress while reordering."
+);
+table_control!(
     ToolbarActions,
     "table-toolbar-actions",
     "The table's toolbar actions."

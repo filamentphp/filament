@@ -33,10 +33,17 @@
 
     & > .fi-ta-header-ctn,
     & > .fi-ta-selection-indicator,
+    & > .fi-ta-reorder-indicator,
     & > .fi-ta-filter-indicators {
         @apply px-fi-section py-fi-action;
 
         border-block-end: var(--fi-border-width) solid var(--fi-divider-color);
+    }
+
+    & .fi-ta-reorder-indicator {
+        @apply gap-fi-control-gap text-fi-tight text-fi-muted flex basis-full items-center;
+
+        font-weight: var(--font-weight-medium, 500);
     }
 
     & .fi-ta-grouping-settings {
@@ -362,6 +369,7 @@
     }
 }
 
+.fi-ta-reorder-handle,
 .fi-ta-col-manager-reorder-controls > button {
     @apply text-fi-muted cursor-pointer bg-transparent p-0;
 
@@ -385,13 +393,45 @@
     }
 }
 
+.fi-ta-reorder-handle {
+    @apply relative z-1 flex touch-none items-center justify-center select-none;
+
+    width: var(--fi-inset-button-size);
+    height: var(--fi-inset-button-size);
+    border-radius: var(--fi-inset-button-radius);
+
+    &:not([aria-disabled='true']) {
+        @apply cursor-grab;
+
+        &:active {
+            @apply cursor-grabbing;
+        }
+    }
+}
+
+.fi-ta-table-reordering .fi-ta-row {
+    @apply bg-fi-surface;
+
+    &[data-moving] {
+        background-color: var(--fi-selected-fill);
+        outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+        outline-offset: calc(-1 * var(--fi-focus-width));
+    }
+
+    &[data-dragging] {
+        opacity: var(--fi-opacity-disabled);
+    }
+}
+
+/* UI SDK moves the preview outside the table. */
+.fi-ta-row[data-drag-preview] {
+    @apply bg-fi-surface text-fi-text grid items-center overflow-hidden;
+
+    box-shadow: var(--fi-overlay-shadow);
+}
+
+.fi-ta-row[data-drag-preview],
 .fi-ta-table {
-    /* WebKit paints translucent collapsed borders more than once. */
-    @apply w-full border-separate border-spacing-0 text-start;
-
-    font: inherit;
-    color: inherit;
-
     & .fi-ta-header-cell,
     & .fi-ta-individual-search-cell,
     & .fi-ta-cell {
@@ -405,6 +445,14 @@
             @apply pe-fi-section;
         }
     }
+}
+
+.fi-ta-table {
+    /* WebKit paints translucent collapsed borders more than once. */
+    @apply w-full border-separate border-spacing-0 text-start;
+
+    font: inherit;
+    color: inherit;
 
     & .fi-ta-individual-search-cell {
         @apply py-fi-control-block;
@@ -617,7 +665,12 @@ button.fi-ta-col,
     @apply gap-fi-action flex flex-wrap items-center;
 }
 
-.fi-ta-header-toolbar > .fi-ta-actions:first-child {
+.fi-ta-header-toolbar > .fi-ta-actions:first-child,
+.fi-ta-header-toolbar
+    > .fi-ta-reorder-records-trigger:first-child:not(:has(+ .fi-ta-actions)),
+.fi-ta-header-toolbar
+    > .fi-ta-reorder-records-trigger:first-child
+    + .fi-ta-actions {
     @apply me-auto;
 }
 
@@ -697,6 +750,7 @@ button.fi-ta-col,
     .fi-ta-ctn > .fi-ta-header-ctn,
     .fi-ta-ctn > .fi-ta-footer,
     .fi-ta-ctn > .fi-ta-selection-indicator,
+    .fi-ta-ctn > .fi-ta-reorder-indicator,
     .fi-ta-ctn > .fi-ta-filter-indicators,
     .fi-ta-ctn > .fi-pagination {
         @apply px-fi-group;

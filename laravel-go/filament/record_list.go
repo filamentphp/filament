@@ -38,6 +38,9 @@ type ListOptions struct {
 	Cursor            string
 	// PaginationMode tells Records which paginator to return. The list sets it, never the caller.
 	PaginationMode PaginationMode
+	// The table sets these flags for Records callbacks, never the caller.
+	IsReordering bool
+	IsPaginated  bool
 }
 
 // RecordList defines a paginated list within the resource's scope.
@@ -541,6 +544,8 @@ type listRead struct {
 	related       map[string]*relatedValue
 	table         *Table
 	arguments     *tableArguments
+	reorderOption *tableReordering
+	reordering    *tableReordering
 	tab           *ListTab
 	sortColumns   []Column
 	controls      bool
@@ -568,6 +573,8 @@ type listRead struct {
 type resolvedList struct {
 	definition         *RecordList
 	tab                *ListTab
+	canReorder         bool
+	reordering         *tableReordering
 	tableRecords       tableRecords
 	activeFilters      map[string]listCondition
 	fields             map[string]resourceField
@@ -606,14 +613,14 @@ type resolvedList struct {
 }
 
 func (r *RecordList) resolve(ctx context.Context, request ListOptions, fields map[string]resourceField, read listRead) (*resolvedList, error) {
-	selection := &resolvedList{definition: r, tab: read.tab, fields: fields, options: request, sortable: map[string]bool{}}
+	selection := &resolvedList{definition: r, tab: read.tab, canReorder: read.reorderOption != nil, reordering: read.reordering, fields: fields, options: request, sortable: map[string]bool{}}
 	if err := r.resolvePage(ctx, selection, read.optionRead); err != nil {
 		return nil, err
 	}
 	if err := r.resolveOrder(ctx, selection, read); err != nil {
 		return nil, err
 	}
-	if !read.optionRead {
+	if !read.optionRead && read.reordering == nil {
 		if err := r.resolveGrouping(ctx, selection, read); err != nil {
 			return nil, err
 		}
@@ -628,6 +635,14 @@ func (r *RecordList) resolve(ctx context.Context, request ListOptions, fields ma
 	}
 	if err := selection.resolveSearch(ctx, read); err != nil {
 		return nil, err
+	}
+	if reorder := read.reordering; reorder != nil {
+		selection.options.IsReordering = true
+		selection.options.Sort, selection.options.Direction = reorder.column, reorder.direction.String()
+		selection.sortQuery = nil
+		if !reorder.paginated {
+			selection.sizes = []int{}
+		}
 	}
 
 	return selection, nil
@@ -646,6 +661,16 @@ func (r *RecordList) resolvePage(ctx context.Context, selection *resolvedList, o
 	}
 	if selection.mode != PaginationModeDefault && selection.mode != PaginationModeSimple && selection.mode != PaginationModeCursor {
 		return errors.New("filament: invalid pagination mode")
+	}
+	if reorder := selection.reordering; reorder != nil {
+		if !reorder.paginated {
+			if selection.options.Page > 1 {
+				return InvalidSelection("page")
+			}
+			selection.mode = PaginationModeDefault
+		} else if selection.mode == PaginationModeCursor {
+			selection.mode = PaginationModeSimple
+		}
 	}
 	if selection.mode != PaginationModeCursor && selection.options.Cursor != "" {
 		return InvalidSelection("cursor")
@@ -1121,7 +1146,7 @@ func (s *resolvedList) pageQuery[T any](ctx context.Context, query *model.Builde
 		if err != nil {
 			return nil, err
 		}
-		if ownership != nil || len(s.definition.modifiers) > 0 {
+		if ownership != nil || len(s.definition.modifiers) > 0 || s.reordering != nil {
 			// WhereGroup starts a clean builder retaining On and With. Keep the
 			// source joins available to filters but all union branches inside the tenant scope.
 			query.WhereGroup(func(group *model.Builder[T]) *model.Builder[T] {

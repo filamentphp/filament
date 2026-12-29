@@ -2,7 +2,6 @@ import type { Reorder, ReorderDraft } from '@ui-sdk/core'
 import { createParts, usePart, usePrimitive } from '@ui-sdk/react/primitive'
 import { Toolbar } from '@ui-sdk/react/toolbar'
 import {
-    Component,
     createContext,
     type HTMLAttributes,
     type ReactNode,
@@ -41,6 +40,7 @@ import {
 import { Icon } from './icon'
 import { type OperationOptions, OperationScopeContext } from './operation-scope'
 import { PanelIdContext } from './panel-id'
+import { ReorderAnimation, reorderHandle } from './reorder-list'
 import { RepeatableTable, RepeatableTableCells } from './repeatable-table'
 import { gridStyle, Schema } from './schema'
 import { useTranslations } from './translations'
@@ -612,65 +612,6 @@ export function RepeaterField({
     )
 }
 
-// Measure immediately before React moves the rows. A collapse or validation error can change their heights between moves.
-class ReorderAnimation extends Component<{
-    elements: Map<string, HTMLElement>
-    order: string[]
-}> {
-    animations: Animation[] = []
-
-    getSnapshotBeforeUpdate(previous: ReorderAnimation['props']) {
-        const { order, elements } = this.props
-        if (sameValue(previous.order, order)) return null
-        if (
-            previous.order.length !== order.length ||
-            matchMedia('(prefers-reduced-motion: reduce)').matches
-        )
-            return []
-
-        return Array.from(elements.values(), (element) => ({
-            element,
-            position: element.getBoundingClientRect(),
-        }))
-    }
-
-    componentDidUpdate(
-        _previous: ReorderAnimation['props'],
-        _state: unknown,
-        before: ReturnType<ReorderAnimation['getSnapshotBeforeUpdate']>,
-    ) {
-        if (!before) return
-        this.cancel()
-        for (const { element, position } of before) {
-            if (!element.isConnected || element.hasAttribute('data-dragging'))
-                continue
-            const after = element.getBoundingClientRect()
-            const x = position.left - after.left
-            const y = position.top - after.top
-            if (x || y)
-                this.animations.push(
-                    element.animate(
-                        [{ translate: `${x}px ${y}px` }, { translate: '0 0' }],
-                        { duration: 300, easing: 'ease-out' },
-                    ),
-                )
-        }
-    }
-
-    cancel() {
-        for (const animation of this.animations) animation.cancel()
-        this.animations = []
-    }
-
-    componentWillUnmount() {
-        this.cancel()
-    }
-
-    render() {
-        return null
-    }
-}
-
 function canClone(
     schema: SchemaComponent[],
     values: Record<string, FormValue>,
@@ -955,39 +896,7 @@ export function RepeaterItem({
         'aria-description': t(
             'filament-forms::components.repeater.reordering.instructions',
         ),
-        onPointerDown(event) {
-            if (
-                busy ||
-                moving ||
-                event.currentTarget.matches(':disabled, [aria-disabled=true]')
-            )
-                return
-            pickUp()
-            reorder.pointerdown(event.nativeEvent, item)
-        },
-        onBlur(event) {
-            if (moving?.key === item && event.relatedTarget) reorder.cancel()
-        },
-        onKeyDown(event) {
-            if (
-                busy ||
-                event.currentTarget.matches(':disabled, [aria-disabled=true]')
-            )
-                return
-            if (
-                event.key === ' ' ||
-                event.key === 'Enter' ||
-                moving?.key === item
-            ) {
-                if (!moving) pickUp()
-                if (event.key === 'Tab') reorder.cancel()
-                else if (reorder.keydown(event.nativeEvent, item)) {
-                    // The toolbar's arrow keys would move focus off the picked-up item.
-                    event.preventDefault()
-                    event.stopPropagation()
-                }
-            }
-        },
+        ...reorderHandle(reorder, moving, item, busy, pickUp),
     }
     const handle =
         draggable &&

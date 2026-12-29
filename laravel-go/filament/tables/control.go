@@ -32,6 +32,12 @@ func NewFilterIndicators() *Control { return newControl("table-filter-indicators
 // NewSelectionIndicator displays the current selection.
 func NewSelectionIndicator() *Control { return newControl("table-selection-indicator") }
 
+// NewReorderRecordsTrigger places the action that starts or finishes reordering.
+func NewReorderRecordsTrigger() *Control { return newControl("table-reorder-trigger") }
+
+// NewReorderingIndicator displays instructions and save progress while reordering.
+func NewReorderingIndicator() *Control { return newControl("table-reordering-indicator") }
+
 // NewToolbarActions displays the actions configured with Table.ToolbarActions.
 func NewToolbarActions() *Control { return newControl("table-toolbar-actions") }
 

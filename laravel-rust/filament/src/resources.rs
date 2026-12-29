@@ -275,6 +275,7 @@ pub struct Resource<M: Model, A> {
     form: Schema,
     infolist: Schema,
     create: Option<AuthorizeResource<A>>,
+    reorder: Option<AuthorizeResource<A>>,
     placements: BTreeMap<String, Placement<Self>>,
     view_any: Option<AuthorizeResource<A>>,
     view: Option<AuthorizeRecord<M, A>>,
@@ -316,6 +317,7 @@ impl<M: Model, A> Resource<M, A> {
             form: Schema::default(),
             infolist: Schema::default(),
             create: None,
+            reorder: None,
             placements: BTreeMap::new(),
             view_any: None,
             view: None,
@@ -463,6 +465,47 @@ impl<M: Model, A> Resource<M, A> {
     /// Returns the original denial or policy error.
     pub async fn authorize_create(&self, access: &A) -> laravel::Result<()> {
         self.create_authorization_response(access)
+            .await?
+            .authorize()
+    }
+
+    /// Checks a policy method before offering or saving a change of order.
+    #[must_use]
+    pub fn authorize_reorder_using<Marker: 'static>(
+        mut self,
+        authorize: impl Ability<A, (), Marker> + 'static,
+    ) -> Self {
+        self.reorder = Some(Box::new(move |access| {
+            Box::pin(authorize.check(Some(access), ()))
+        }));
+        self
+    }
+
+    /// Returns the reorder decision, allowing reordering if no policy was configured.
+    ///
+    /// # Errors
+    /// Returns the policy error if it could not decide.
+    pub async fn reorder_authorization_response(&self, access: &A) -> laravel::Result<Access> {
+        match &self.reorder {
+            Some(authorize) => authorize(access).await,
+            None => Ok(Access::allow()),
+        }
+    }
+
+    /// Whether this caller may reorder records.
+    ///
+    /// # Errors
+    /// Returns the policy error if it could not decide.
+    pub async fn can_reorder(&self, access: &A) -> laravel::Result<bool> {
+        Ok(self.reorder_authorization_response(access).await?.allowed())
+    }
+
+    /// Enforces the reorder policy.
+    ///
+    /// # Errors
+    /// Returns the original denial or policy error.
+    pub async fn authorize_reorder(&self, access: &A) -> laravel::Result<()> {
+        self.reorder_authorization_response(access)
             .await?
             .authorize()
     }

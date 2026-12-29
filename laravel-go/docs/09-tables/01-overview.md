@@ -286,6 +286,135 @@ tables.NewTable().
 
 Pass `filament.PaginationModeDefault` to `PaginationMode()` to count records or use `WithoutPaginationMode()` to clear the current setting and restore the [inherited mode](../resources/overview#choosing-a-pagination-mode).
 
+## Reordering records
+
+Use `Reorderable()` to let signed-in users drag records into order. Pass the name of an integer column to store the position. To display that order outside reordering mode, include the column and use `DefaultSort()`:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/tables"
+
+tables.NewTable().
+	Columns(tables.NewTextColumn("sort"), tables.NewTextColumn("name")).
+	Reorderable("sort").
+	DefaultSort("sort")
+```
+
+Choose **Reorder records** to start. Drag a handle or click it to move a record up or down. With a handle focused, press Space to pick up the record, use the arrow keys to move it, then press Space to drop it or Escape to cancel.
+
+Each move saves immediately. **Finish reordering records** restores the previous sort and grouping.
+
+Filament numbers the full list from 1. Use `ReorderableDirection(db.Desc)` to put the highest position first, or `WithoutReordering()` to remove reordering.
+
+### Authorizing reordering
+
+Use the resource's `AuthorizeReorderUsing()` policy to control who can reorder records. You can also use `ReorderableCondition()` or restrict access with `AuthorizeReorder()`:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/tables"
+	"go.laravel.com/auth"
+
+	"app/models"
+)
+
+tables.NewTable().
+	Columns(tables.NewTextColumn("name")).
+	Reorderable("sort").
+	AuthorizeReorder(func(ctx *filament.Context) error {
+		user := auth.User[models.User](ctx)
+		return auth.Allow(user != nil && user.IsAdmin)
+	})
+```
+
+<DynamicSetting language="go" methods="Reorderable() ReorderableCondition() ReorderableDirection() AuthorizeReorder()" expressions="none" />
+
+Use `ReorderableCondition(true)` to remove the condition and `ReorderableDirection(db.Asc)` to restore ascending order.
+
+Filament reloads the records in the current scope before saving. It rejects the entire move if the order has changed or the user can't view and update every resource record in it. For a standalone `Query()`, use the request connection and restrict the query to records the user can change.
+
+### Enabling pagination while reordering
+
+By default, reordering shows all matching records. Use `PaginatedWhileReordering(true)` to restrict moves to the current page. Cursor pagination switches to simple pagination while reordering:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/tables"
+
+tables.NewTable().
+	Reorderable("sort").
+	PaginatedWhileReordering(true)
+```
+
+<DynamicSetting language="go" methods="PaginatedWhileReordering()" expressions="none" />
+
+Filters, searches and tabs stay active. When reordering a subset, Filament reuses its positions and leaves other records alone. For example, dragging a record from position 12 to the top of a filtered list with positions 4, 8 and 12 leaves position 6 unchanged. Give each record a distinct integer position.
+
+### Customizing the reorder trigger action
+
+Use `ReorderRecordsTriggerAction()` to customize the button that starts and finishes reordering:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/tables"
+)
+
+tables.NewTable().
+	Reorderable("sort").
+	ReorderRecordsTriggerAction(func(ctx *filament.Context, action *actions.Action, active bool) {
+		label := "Prioritize"
+		if active {
+			label = "Done"
+		}
+
+		action.Button().
+			Label(label)
+	})
+```
+
+The callback receives an isolated copy of the current context. You may return a `*actions.Action` to replace the button or use `WithoutReorderRecordsTriggerAction()` to restore the default icon button.
+
+### Customizing how the order is saved
+
+To replace the default update, use a [shared action without a record](../actions/overview#registering-an-action-without-a-record). This example assumes the resource already registers `prioritize` with an `InputHandler()` that accepts `Order`:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/tables"
+)
+
+type Order struct {
+	Order     []string `json:"order"`
+	Positions []int    `json:"positions"`
+}
+
+func Priorities[T any](projects *filament.Resource[T]) (*tables.Table, error) {
+	action, err := actions.Lookup(projects, "prioritize")
+	if err != nil {
+		return nil, err
+	}
+
+	return projects.GetTable().
+		Reorderable("sort").
+		ReorderRecordsUsing(action), nil
+}
+```
+
+The handler receives the displayed keys in `Order` and their new integer positions at the same indexes in `Positions`. Call the original handler outside the table with `prioritize.Run(ctx, projects, Order{Order: []string{"8", "3"}, Positions: []int{1, 2}})`. Authorize and validate the input in the handler for callers outside the table.
+
+Use `WithoutReorderRecordsUsing()` to restore the default model update.
+
+Use `BeforeReordering()` and `AfterReordering()` to run code around either save. Both callbacks take `func(ctx *filament.Context, order []string) error`. For model queries, an error in either hook rolls back the transaction.
+
+Use `WithoutBeforeReordering()` or `WithoutAfterReordering()` to remove one hook without affecting the other.
+
+With [custom records](#supplying-your-own-records), supply a save action and restrict the records to those the user can change. When `options.IsReordering` is true, return records in the requested order, including their positions for partial lists.
+
+If your `Records()` callback returns a paginator, use `options.Page` and `options.PerPage` when `options.IsPaginated` is true. Otherwise, return all matches on page 1.
+
 ## Searching records
 
 Use `Searchable(true)` on a column to include it in the table search. Add `SearchableIsIndividual(true)` to display a search field below its heading. Use `SearchableIsGlobal(false)` to search that column only from its own field:
@@ -548,7 +677,7 @@ tables.NewTable().
 
 If the table is inside a form, use an action with a modal form to collect input. The header and footer can't contain a nested form or fields bound to the surrounding form.
 
-`NewHeading()` includes the description. You may also place `NewToolbarActions()`, `NewSelectionIndicator()`, `NewGrouping()`, `NewSorting()`, `NewFilterIndicators()` and `NewColumnManager()` from `tables`. Each control appears only when the table can use it.
+`NewHeading()` includes the description. You may also place `NewToolbarActions()`, `NewSelectionIndicator()`, `NewReorderRecordsTrigger()`, `NewReorderingIndicator()`, `NewGrouping()`, `NewSorting()`, `NewFilterIndicators()` and `NewColumnManager()` from `tables`. Each control appears only when the table can use it.
 
 Pass `filament.NewSchema()` to hide an area. Use `WithoutHeader()` or `WithoutFooter()` to restore its default layout.
 
