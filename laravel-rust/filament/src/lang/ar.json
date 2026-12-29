@@ -952,6 +952,7 @@
     "filament-tables::table.actions.move_record_up.label": "تحريك :label لأعلى",
     "filament-tables::table.actions.open.label": "فتح السجل",
     "filament-tables::table.actions.reorder_record.label": "إعادة ترتيب العنصر :key",
+    "filament-tables::table.actions.toggle_record_content.label": "توسيع/طي العنصر :key",
     "filament-tables::table.bulk_actions.counts.completed": "المكتملة: :count",
     "filament-tables::table.bulk_actions.counts.failed": "الفاشلة: :count",
     "filament-tables::table.bulk_actions.counts.rejected": "المرفوضة: :count",

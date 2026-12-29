@@ -14,6 +14,7 @@ use Filament\Resources\Attribute;
 use Filament\Resources\Record;
 use Filament\Schemas\Concerns\HasName;
 use Filament\Subject\HasRequiredAttributes;
+use Filament\Tables\Columns\Concerns\HasLayout;
 use Filament\Tables\Table;
 use Illuminate\Support\Reflector;
 use Illuminate\Support\Str;
@@ -25,6 +26,7 @@ abstract class Column
 {
     use CanAggregateRelatedModels;
     use HasAttributeCase;
+    use HasLayout;
     use HasName;
     use HasRequiredAttributes;
 
@@ -147,7 +149,12 @@ abstract class Column
     /** @internal */
     public function needsBoundAttributes(): bool
     {
-        return $this->usesRecord($this->state, hasState: false) || $this->usesRecord($this->formatStateUsing);
+        return $this->usesRecord($this->state, hasState: false)
+            || $this->usesRecord($this->formatStateUsing)
+            || $this->usesRecord($this->isHidden)
+            || $this->usesRecord($this->isVisible)
+            || $this->usesRecord($this->visibleFrom)
+            || $this->usesRecord($this->hiddenFrom);
     }
 
     protected function usesRecord(mixed $setting, bool $hasState = true): bool

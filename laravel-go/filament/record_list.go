@@ -548,6 +548,7 @@ type listRead struct {
 	reordering    *tableReordering
 	tab           *ListTab
 	sortColumns   []Column
+	hiddenColumns map[string]bool
 	controls      bool
 	controlsOnly  bool // Resolve the filters, sorts and their forms without reading records.
 	bulkActions   bool
@@ -579,6 +580,7 @@ type resolvedList struct {
 	activeFilters      map[string]listCondition
 	fields             map[string]resourceField
 	columns            *columnManager
+	hiddenColumns      map[string]bool
 	inputs             map[string][]string
 	actionSubjects     map[string]func(*Context) (*Context, error)
 	editor             *tableEditor
@@ -1002,7 +1004,8 @@ func (r *RecordList) resolveOrder(ctx context.Context, selection *resolvedList, 
 		if queries[name] == nil && read.modelColumn != nil {
 			return errors.New("filament: a model sort needs a query")
 		}
-		selection.sortable[name] = r.sorts == nil || slices.Contains(r.sorts, name)
+		// Hiding a column limits user sorts, not an authorized default order.
+		selection.sortable[name] = !read.hiddenColumns[name] && (r.sorts == nil || slices.Contains(r.sorts, name))
 		if selection.sortable[name] && column == nil {
 			selection.namedSorts = append(selection.namedSorts, name)
 		}
@@ -1015,7 +1018,7 @@ func (r *RecordList) resolveOrder(ctx context.Context, selection *resolvedList, 
 	options.Direction = direction.String()
 	if read.table != nil {
 		for binding := range read.table.bindings {
-			if _, custom := selection.sortable[binding.name]; custom || !read.controls && binding.name != requestedSort {
+			if _, custom := selection.sortable[binding.name]; custom || read.hiddenColumns[binding.name] || !read.controls && binding.name != requestedSort {
 				continue
 			}
 			field, readable := fields[binding.name]

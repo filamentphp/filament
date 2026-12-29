@@ -415,6 +415,10 @@ With [custom records](#supplying-your-own-records), supply a save action and res
 
 If your `Records()` callback returns a paginator, use `options.Page` and `options.PerPage` when `options.IsPaginated` is true. Otherwise, return all matches on page 1.
 
+## Arranging columns
+
+Use a [responsive layout](layout) to stack values on mobile, arrange columns side by side or collapse extra details.
+
 ## Searching records
 
 Use `Searchable(true)` on a column to include it in the table search. Add `SearchableIsIndividual(true)` to display a search field below its heading. Use `SearchableIsGlobal(false)` to search that column only from its own field:

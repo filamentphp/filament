@@ -165,6 +165,51 @@ func recordActionsConformancePage() *filament.Page {
 	))
 }
 
+func tableLayoutConformancePage() *filament.Page {
+	return filament.NewPage("table-layout").Content(filament.NewSchema(
+		tables.NewTable().Key("projects").ColumnManager(true).Columns(
+			tables.NewSplit(
+				tables.NewStack(
+					tables.NewTextColumn("name").Sortable(true),
+					tables.NewTextColumn("owner").VisibleFrom(filament.BreakpointSm).Toggleable(true).ToggledHiddenByDefault(true),
+				).Space(1).AlignEnd(),
+				tables.NewTextColumn("status").Grow(false),
+			).From(filament.BreakpointMd),
+			tables.NewPanel(
+				tables.NewGrid(filament.Columns{"md": 3}).Schema(
+					tables.NewTextColumn("notes").ColumnSpan(filament.ColumnSpans{"md": {Count: 2}}),
+					tables.NewTextColumn("tasks"),
+				).HiddenFrom(filament.BreakpointXl),
+			).Collapsed(func(_ *filament.Context, record filament.Record) (bool, error) {
+				return record.Key == "p7", nil
+			}).Hidden(func(_ *filament.Context, record *filament.Record) (bool, error) {
+				return record != nil && record.Key == "p9", nil
+			}),
+			tables.NewStack(tables.NewTextColumn("secret").Sortable(true).Searchable(true).SearchableIsIndividual(true)).Hidden(true),
+		).Records(func(*filament.Context, filament.ListOptions) ([]filament.Record, error) {
+			return []filament.Record{
+				{Key: "p7", Attributes: map[string]any{"name": "Oak", "owner": "Ada", "status": "Open", "notes": "Call", "tasks": 3}},
+				{Key: "p8", Attributes: map[string]any{"name": "Pine", "owner": "Grace", "status": "Open", "notes": "Email", "tasks": 2}},
+				{Key: "p9", Attributes: map[string]any{"name": "Yew", "owner": "Lin", "status": "Closed", "notes": "Private", "tasks": 1}},
+			}, nil
+		}).RecordURL(func(_ *filament.Context, record filament.Record) (string, error) {
+			return "/projects/" + record.Key.(string), nil
+		}),
+		tables.NewTable().Key("mobile").StackedOnMobile(true).Columns(
+			tables.NewTextColumn("name").HiddenFrom(filament.BreakpointLg),
+			tables.NewTextColumn("owner").VisibleFrom(func(_ *filament.Context, record *filament.Record) (filament.Breakpoint, error) {
+				if record == nil {
+					return filament.BreakpointMd, nil
+				}
+
+				return "", nil
+			}),
+		).Records(func(*filament.Context, filament.ListOptions) ([]filament.Record, error) {
+			return []filament.Record{{Key: "p7", Attributes: map[string]any{"name": "Oak", "owner": "Ada"}}}, nil
+		}),
+	))
+}
+
 func tablesConformancePage() *filament.Page {
 	return filament.NewPage("tables").Content(filament.NewSchema(
 		tables.NewTable().Key("recent").

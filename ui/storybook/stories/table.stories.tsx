@@ -1434,6 +1434,97 @@ const bulkServer: Server = (request) => {
     }
 }
 
+function layoutPage(
+    input: Record<string, unknown>,
+    stacked: boolean,
+): TableProps {
+    const result = bulkPage(input)
+    if (stacked)
+        return {
+            ...result,
+            stackedOnMobile: true,
+            columns: columns.map((column) =>
+                column.name === 'updated'
+                    ? { ...column, visibleFrom: 'lg' }
+                    : column,
+            ),
+        }
+    return {
+        ...result,
+        hasColumnsLayout: true,
+        records: result.records.map((record) => {
+            const project = bulkProjects.find(({ key }) => key === record.key)!
+            return {
+                ...record,
+                cells: [
+                    ...record.cells.slice(0, 3),
+                    text(`Open tasks: ${project.tasks}`),
+                    text(`Updated: ${project.updated}`),
+                ],
+                layout: [
+                    {
+                        type: 'split',
+                        from: 'md',
+                        children: [
+                            {
+                                type: 'stack',
+                                space: 1,
+                                children: [{ name: 'name' }, { name: 'owner' }],
+                            },
+                            { name: 'status', grow: false },
+                        ],
+                    },
+                    {
+                        type: 'panel',
+                        collapsed: true,
+                        children: [
+                            {
+                                type: 'grid',
+                                columns: { sm: 2 },
+                                children: [
+                                    { name: 'tasks' },
+                                    { name: 'updated' },
+                                ],
+                            },
+                        ],
+                    },
+                ],
+            }
+        }),
+    }
+}
+
+function layoutStory(stacked: boolean): Story {
+    const server: Server = (request) =>
+        request.method === 'getRecords'
+            ? { result: layoutPage(request.arguments, stacked) }
+            : bulkServer(request)
+    return {
+        parameters: { server },
+        render: () => (
+            <SchemaStory
+                wide
+                schema={[
+                    table(layoutPage({}, stacked), [
+                        noResults,
+                        slot('toolbarActions', [
+                            confirmedButton(
+                                'Archive selected',
+                                'archive',
+                                { heading: 'Archive selected projects?' },
+                                { bulk: true },
+                            ),
+                        ]),
+                    ]),
+                ]}
+            />
+        ),
+    }
+}
+
+export const ColumnLayout = layoutStory(false)
+export const StackedOnMobile = layoutStory(true)
+
 /** Select rows or all matching projects, exclude rows, then archive or inspect a partial result. */
 export const BulkSelection: Story = {
     parameters: { server: bulkServer },

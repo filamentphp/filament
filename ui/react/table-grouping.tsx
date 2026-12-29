@@ -1,8 +1,8 @@
 import { Button as ButtonRoot } from '@ui-sdk/react/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@ui-sdk/react/popover'
-import { type ReactNode, useState } from 'react'
+import { Fragment, type ReactNode, useState } from 'react'
 
-import type { RecordGroup, TableProps } from '../core/contract'
+import type { HeadingLevel, RecordGroup, TableProps } from '../core/contract'
 import { actionAttributes, actionTrigger, withBadge } from './action-trigger'
 import { Button } from './button'
 import { Icon } from './icon'
@@ -150,13 +150,13 @@ export function TableGrouping({
 function GroupHeader({
     table,
     group,
-    colSpan,
+    heading: Heading,
     collapsed,
     toggle,
 }: {
     table: TableProps
     group: RecordGroup
-    colSpan: number
+    heading: HeadingLevel | 'p' | 'div'
     collapsed: boolean
     toggle: () => void
 }) {
@@ -165,61 +165,56 @@ function GroupHeader({
     const title = group.title || '—'
 
     return (
-        <tr className="fi-ta-row fi-ta-group-header-row">
-            <th
-                className="fi-ta-group-header-cell"
-                scope="rowgroup"
-                colSpan={colSpan}
-            >
-                <div
-                    className={[
-                        'fi-ta-group-header',
-                        table.collapsible && 'fi-collapsible',
-                        collapsed && 'fi-collapsed',
-                    ]
-                        .filter(Boolean)
-                        .join(' ')}
+        <div
+            className={[
+                'fi-ta-group-header',
+                table.collapsible && 'fi-collapsible',
+                collapsed && 'fi-collapsed',
+            ]
+                .filter(Boolean)
+                .join(' ')}
+        >
+            <div>
+                <Heading className="fi-ta-group-heading">
+                    <bdi>{prefix ? `${prefix}: ${title}` : title}</bdi>
+                </Heading>
+                {group.description && (
+                    <p className="fi-ta-group-description">
+                        <bdi>{group.description}</bdi>
+                    </p>
+                )}
+            </div>
+            {table.collapsible && (
+                <ButtonRoot
+                    className="fi-icon-btn"
+                    aria-label={
+                        prefix
+                            ? `${prefix}: ${title}`
+                            : group.title || label || group.id
+                    }
+                    aria-expanded={!collapsed}
+                    onClick={toggle}
                 >
-                    <div>
-                        <div className="fi-ta-group-heading">
-                            <bdi>{prefix ? `${prefix}: ${title}` : title}</bdi>
-                        </div>
-                        {group.description && (
-                            <p className="fi-ta-group-description">
-                                <bdi>{group.description}</bdi>
-                            </p>
-                        )}
-                    </div>
-                    {table.collapsible && (
-                        <ButtonRoot
-                            className="fi-icon-btn"
-                            aria-label={
-                                prefix
-                                    ? `${prefix}: ${title}`
-                                    : group.title || label || group.id
-                            }
-                            aria-expanded={!collapsed}
-                            onClick={toggle}
-                        >
-                            <Icon
-                                alias="tables::grouping.collapse-button"
-                                size="sm"
-                            />
-                        </ButtonRoot>
-                    )}
-                </div>
-            </th>
-        </tr>
+                    <Icon alias="tables::grouping.collapse-button" size="sm" />
+                </ButtonRoot>
+            )}
+        </div>
     )
 }
 
 export function TableRecords({
     table,
+    label,
+    groupHeading,
+    stacked,
     colSpan,
     renderRow,
     reorderableRows,
 }: {
     table: TableProps
+    label: string
+    groupHeading: HeadingLevel | 'p' | 'div'
+    stacked: boolean
     colSpan: number
     reorderableRows: ReactNode
     renderRow: (
@@ -230,17 +225,10 @@ export function TableRecords({
     const [collapsed, setCollapsed] = useState(() => new Map<string, boolean>())
     const { records } = table
     if (table.reordering) return reorderableRows
-    if (!records.some((record) => record.group)) {
-        return (
-            <tbody className="fi-ta-records">
-                {records.map((record) => renderRow(record, false))}
-            </tbody>
-        )
-    }
-
+    const grouped = records.some((record) => record.group)
     const sections: { group?: RecordGroup; records: TableProps['records'] }[] =
-        []
-    for (const record of records) {
+        grouped ? [] : [{ records }]
+    for (const record of grouped ? records : []) {
         const previous = sections.at(-1)
         if (
             previous &&
@@ -261,23 +249,57 @@ export function TableRecords({
             (collapsed.get(identity) ?? table.collapsedGroupsByDefault)
         )
 
+        const header = group && (
+            <GroupHeader
+                group={group}
+                table={table}
+                heading={groupHeading}
+                collapsed={hidden}
+                toggle={() =>
+                    setCollapsed((previous) =>
+                        new Map(previous).set(identity, !hidden),
+                    )
+                }
+            />
+        )
+        const rows = records.map((record) => renderRow(record, hidden))
+        const key = grouped ? records[0].key : 'records'
+        const name = group?.title || label
+        if (table.hasColumnsLayout) {
+            return (
+                <Fragment key={key}>
+                    {header && (
+                        <div className="fi-ta-group-header-cell">{header}</div>
+                    )}
+                    <ul className="fi-ta-content" aria-label={name}>
+                        {rows}
+                    </ul>
+                </Fragment>
+            )
+        }
+        const headingRow = header && (
+            <tr className="fi-ta-row fi-ta-group-header-row">
+                <th
+                    className="fi-ta-group-header-cell"
+                    scope={stacked ? undefined : 'rowgroup'}
+                    colSpan={colSpan}
+                >
+                    {header}
+                </th>
+            </tr>
+        )
         return (
-            <tbody key={records[0].key} className="fi-ta-records">
-                {group && (
-                    <GroupHeader
-                        group={group}
-                        table={table}
-                        colSpan={colSpan}
-                        collapsed={hidden}
-                        toggle={() =>
-                            setCollapsed((previous) =>
-                                new Map(previous).set(identity, !hidden),
-                            )
-                        }
-                    />
-                )}
-                {records.map((record) => renderRow(record, hidden))}
-            </tbody>
+            <Fragment key={key}>
+                {stacked && headingRow && <tbody>{headingRow}</tbody>}
+                <tbody
+                    className={stacked ? 'fi-ta-content' : 'fi-ta-records'}
+                    role={stacked ? 'list' : undefined}
+                    aria-label={stacked ? name : undefined}
+                >
+                    {!stacked && headingRow}
+                    {rows}
+                </tbody>
+            </Fragment>
         )
     })
 }

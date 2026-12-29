@@ -125,6 +125,15 @@ impl<T: Serialize> Serialize for Responsive<T> {
 }
 
 impl Responsive<usize> {
+    pub(crate) fn remove(&mut self, breakpoint: Breakpoint) {
+        if let Some(columns) = &mut self.0 {
+            Arc::make_mut(columns).remove(&breakpoint);
+            if columns.is_empty() {
+                self.0 = None;
+            }
+        }
+    }
+
     pub(crate) fn merge_columns(&mut self, columns: Self) {
         // A standalone grid omits a count of one, but it still overrides `Lg` here.
         self.merge(if columns.is_default() {

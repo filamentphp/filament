@@ -1149,11 +1149,10 @@ impl<'a, M: Model + Serialize> DisplayPlan<'a, M> {
         layers: &ListLayers<'_, A>,
         cells: &[&'a Cell],
         visible: &[usize],
-        checks_selection: bool,
+        mut needs_bound: bool,
     ) -> laravel::Result<()> {
         let mut needed = BTreeSet::new();
         let mut requested = BTreeMap::new();
-        let mut needs_bound = checks_selection;
         for &index in visible {
             let cell = cells[index];
             needs_bound |= cell.needs_bound_attributes();

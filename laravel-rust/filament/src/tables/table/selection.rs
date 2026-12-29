@@ -91,7 +91,7 @@ impl TableRequest {
         let read = Paginate::new(source, access)
             .with_context(context, arguments.filters.is_none())
             .with_mode(mode);
-        let query = arguments
+        let mut query = arguments
             .apply(read)?
             .prepare(Some(&plan))
             .await?
@@ -118,6 +118,8 @@ impl TableRequest {
         if let Some((key, _)) = tab {
             state.insert("tab".to_owned(), key.into());
         }
+        // Export defaults use visibility without a record, even for explicit layouts.
+        query.list.row_only_columns.clear();
         let manager = ColumnManager::resolve(context, table, &query.list, &arguments).await?;
         let visible = manager
             .visible

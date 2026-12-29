@@ -26,6 +26,7 @@ use Filament\Schemas\Slot;
 use Filament\Schemas\Tree;
 use Filament\Subject\SubjectScope;
 use Filament\Tables\Columns\Column;
+use Filament\Tables\Columns\Layout\Component as ColumnLayout;
 use Filament\Tables\Table;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Container\BindingResolutionException;
@@ -869,7 +870,7 @@ class Context
         $objects = [$this, $this->request, $this->state];
 
         foreach ($parameters as $object) {
-            if (($object instanceof Record) || ($object instanceof Column) || ($object instanceof ExportColumn) || ($object instanceof Exporter) || ($object instanceof EmptyState) || ($object instanceof ListTab) || ($object instanceof Schema) || ($object instanceof ActionTrigger)) {
+            if (($object instanceof Record) || ($object instanceof Column) || ($object instanceof ColumnLayout) || ($object instanceof ExportColumn) || ($object instanceof Exporter) || ($object instanceof EmptyState) || ($object instanceof ListTab) || ($object instanceof Schema) || ($object instanceof ActionTrigger)) {
                 $objects[] = $object;
             }
         }

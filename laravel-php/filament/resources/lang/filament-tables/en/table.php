@@ -29,6 +29,9 @@ return [
         'reorder_record' => [
             'label' => 'Reorder item :key',
         ],
+        'toggle_record_content' => [
+            'label' => 'Expand/collapse item :key',
+        ],
     ],
     'reorder_indicator' => 'Drag and drop the records into order.',
     'reordering' => [

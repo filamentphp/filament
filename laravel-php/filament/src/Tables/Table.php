@@ -34,10 +34,12 @@ use Filament\Schemas\Tree;
 use Filament\Subject\SubjectScope;
 use Filament\Tables\Columns\Column;
 use Filament\Tables\Columns\EditableColumn;
+use Filament\Tables\Columns\Layout\Component as Layout;
 use Filament\Tables\Concerns\CanGroupRecords;
 use Filament\Tables\Concerns\CanReorderRecords;
 use Filament\Tables\Concerns\CanSearchRecords;
 use Filament\Tables\Concerns\HasBulkActions;
+use Filament\Tables\Concerns\HasColumnLayout;
 use Filament\Tables\Concerns\HasHeader;
 use Filament\Tables\Concerns\HasRecordActions;
 use Filament\Tables\Enums\PaginationMode;
@@ -48,6 +50,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use LogicException;
+use stdClass;
 use Throwable;
 
 class Table extends Component
@@ -56,6 +59,7 @@ class Table extends Component
     use CanReorderRecords;
     use CanSearchRecords;
     use HasBulkActions;
+    use HasColumnLayout;
     use HasHeader;
     use HasRecordActions;
     use ReadsModels;
@@ -120,7 +124,9 @@ class Table extends Component
             $this->emptyState = $this->emptyState->copyForConfiguration();
         }
 
-        if ($this->tableColumns !== null) {
+        if ($this->hasColumnsLayout()) {
+            $this->columns(array_map(static fn (Column | Layout $component) => clone $component, $this->columnsLayout));
+        } elseif ($this->tableColumns !== null) {
             $this->tableColumns = array_map(static fn (Column $column): Column => clone $column, $this->tableColumns);
         }
 
@@ -225,7 +231,7 @@ class Table extends Component
         return $this;
     }
 
-    /** @param list<Column> | array<string, int> | int $columns */
+    /** @param list<Column | Layout> | array<string, int> | int $columns */
     public function columns(array | int $columns = 2): static
     {
         if (! is_array($columns)) {
@@ -233,13 +239,20 @@ class Table extends Component
         }
 
         $this->tableColumns = [];
+        $this->columnsLayout = [];
+        $components = [];
 
         foreach ($columns as $column) {
-            if ((! $column instanceof Column) || (trim($column->getName()) === '') || isset($this->tableColumns[$column->getName()])) {
-                throw new LogicException('Table columns need unique, non-empty names.');
+            if (! $column instanceof Column && ! $column instanceof Layout) {
+                throw new LogicException('Expected a list of table columns.');
             }
 
-            $this->tableColumns[$column->getName()] = $column;
+            $components[] = $column;
+            $this->registerColumn($column);
+        }
+
+        if (array_any($components, static fn ($column): bool => $column instanceof Layout)) {
+            $this->columnsLayout = $components;
         }
 
         return $this;
@@ -260,6 +273,10 @@ class Table extends Component
 
     public function hasColumnManager(Context $context, ?bool $default = null): bool
     {
+        if ($this->hasColumnsLayout()) {
+            return false;
+        }
+
         return (bool) ($context->evaluate($this->hasColumnManager, $this) ?? $default ?? (
             $this->hasReorderableColumns($context) || array_any($this->getColumns() ?? [], fn (Column $column): bool => $column->isToggleable($context, $this))
         ));
@@ -764,6 +781,7 @@ class Table extends Component
         $subject = $subjects[$key] ?? abort(404);
         $here = $context->withSubjectScope($subject);
         abort_unless(isset($manager->visible[$name]), 404);
+        abort_if(isset($this->getHiddenColumns($context, $selection->recordFor($records[$key]))[$name]), 404);
         $display = $selection->recordFor($records[$key], $name);
         abort_if(isset($readOnly[$key]) || ! $column->canRead($here, $display), 404);
 
@@ -836,6 +854,15 @@ class Table extends Component
             $trigger = $tree->render($context, $context->state, $owner)[0];
         }
 
+        $rows = [];
+
+        foreach (array_values($records) as $index => $record) {
+            $rows[] = [
+                ...$this->renderRecord($context, $record, $selection, $columns, $subjects[$record->key] ?? null, $schema, isset($readOnly[$record->key]), $this->rowLoop($index, count($records))),
+                ...($checkboxes[$record->key] ?? []),
+            ];
+        }
+
         $result = [
             ...$this->headerProps($context),
             ...$tabs === [] ? [] : ['tabs' => $tabs, 'activeTab' => $activeTab],
@@ -843,8 +870,10 @@ class Table extends Component
             ...$reordering ? ['reordering' => true, 'reorderToken' => $reordering->token] : [],
             ...$controls,
             ...$manager->props === null ? [] : ['columnManager' => $manager->props],
-            'columns' => array_map(static fn (Column $column): array => [
+            ...$this->hasColumnsLayout() ? ['hasColumnsLayout' => true] : ($context->evaluateBoolean($this->isStackedOnMobile, $this, parameters: ['table' => $this]) ? ['stackedOnMobile' => true] : []),
+            'columns' => array_map(fn (Column $column): array => [
                 'name' => $column->getName(), 'label' => $manager->labels[$column->getName()], 'sortable' => in_array($column->getName(), $selection->sorts, true),
+                ...$this->hasColumnsLayout() ? [] : $column->getLayoutProps($context, $this),
                 ...isset($search->individual[$column->getName()]) ? ['individuallySearchable' => true] : [],
             ], $columns),
             ...($schema !== null ? $this->recordActionsProps($context) : []),
@@ -852,10 +881,7 @@ class Table extends Component
             ...($search?->enabled || $search?->individual) ? ['searchDebounce' => $this->getSearchDebounce($context), 'searchOnBlur' => $this->isSearchOnBlur($context)] : [],
             ...($search?->search !== null) ? ['search' => $search->search] : [],
             ...$search?->columnSearches ? ['columnSearches' => (object) $search->columnSearches] : [],
-            'records' => array_map(fn (Record $record): array => [
-                ...$this->renderRecord($context, $record, $selection, $columns, $subjects[$record->key] ?? null, $schema, isset($readOnly[$record->key])),
-                ...($checkboxes[$record->key] ?? []),
-            ], array_values($records)),
+            'records' => $rows,
             ...$this->renderFilters($context, $selection),
             ...$this->renderGrouping($context, $selection),
             ...($sorts ? ['sorts' => $sorts] : []),
@@ -886,15 +912,25 @@ class Table extends Component
      * @param  list<Column>  $columns
      * @return array<string, mixed>
      */
-    private function renderRecord(Context $context, Record $record, ListSelection $selection, array $columns, ?SubjectScope $subject, ?Schema $actions, bool $readOnly): array
+    private function renderRecord(Context $context, Record $record, ListSelection $selection, array $columns, ?SubjectScope $subject, ?Schema $actions, bool $readOnly, ?stdClass $rowLoop = null): array
     {
         $cells = [];
         $canEdit = null;
+        $layoutRecord = $selection->recordFor($record);
+        $hidden = $this->getHiddenColumns($context, $layoutRecord, $rowLoop);
+        $shown = [];
 
         foreach ($columns as $column) {
+            if (isset($hidden[$column->getName()])) {
+                $cells[] = ['type' => $column->getType(), 'hidden' => true, 'props' => (object) []];
+
+                continue;
+            }
+
             $display = $selection->recordFor($record, $column->getName());
 
             if (! $column instanceof EditableColumn) {
+                $shown[$column->getName()] = true;
                 $cells[] = $column->render($context, $display);
 
                 continue;
@@ -908,6 +944,7 @@ class Table extends Component
                 continue;
             }
 
+            $shown[$column->getName()] = true;
             $owner = $context->getResolvedComponent();
             $canEdit ??= ! $readOnly
                 && ! $owner?->tree->isDisabled
@@ -921,10 +958,22 @@ class Table extends Component
             $cells[] = $cell;
         }
 
+        $columnVisibility = [];
+
+        if (! $this->hasColumnsLayout()) {
+            foreach ($columns as $column) {
+                if (isset($shown[$column->getName()]) && $column->hasDynamicBreakpoints()) {
+                    $columnVisibility[$column->getName()] = (object) $column->getLayoutProps($context, $this, $layoutRecord, $rowLoop);
+                }
+            }
+        }
+
         return [
             'key' => (string) $record->key,
             'cells' => $cells,
             ...($record->group === null ? [] : ['group' => $record->group]),
+            ...$columnVisibility ? ['columnVisibility' => (object) $columnVisibility] : [],
+            ...$this->hasColumnsLayout() ? ['layout' => $this->renderLayout($this->columnsLayout, $context, $layoutRecord, $rowLoop, $shown)] : [],
             ...($subject !== null && $actions !== null ? $this->renderRecordActions($context, (string) $record->key, $subject, $actions) : []),
         ];
     }
@@ -954,7 +1003,7 @@ class Table extends Component
                 $this->applyListFilters($query, $selection, true);
             }
             $this->applyListOrder($query, $selection, $selection->direction);
-            $manager = $visibleOnly ? app(ColumnManager::class, compact('context', 'selection') + ['table' => $this, 'arguments' => $state]) : null;
+            $manager = $visibleOnly ? app(ColumnManager::class, compact('context', 'selection') + ['table' => $this, 'arguments' => $state, 'forExport' => true]) : null;
         } catch (InvalidSelection $exception) {
             throw ValidationException::withMessages(['table.' . $exception->field => $exception->getMessage()]);
         }
@@ -1064,7 +1113,7 @@ class Table extends Component
         }
 
         $searchable = array_diff_key($readable, array_diff_key($bound, $selection->attributes));
-        $selection->search = $this->resolveSearch($context, $selection->attributes, $searchable, $arguments);
+        $selection->search = $this->resolveSearch($context, $selection, $searchable, $arguments);
         $selection->search->related = $related;
 
         return [$query, $selection, $resource, $registeredList, $registeredTable, $bound, $aggregates];
@@ -1161,7 +1210,7 @@ class Table extends Component
 
             if ($manager !== null) {
                 $needed = $manager->visible;
-                $needsBoundAttributes = false;
+                $needsBoundAttributes = $this->hasColumnsLayout();
                 $requested = [];
                 $aggregates = [];
 
@@ -1306,7 +1355,7 @@ class Table extends Component
             groupingDirection: $this->groupingInput($arguments, 'groupingDirection'),
             groupAttributes: fn (array $requested): array => $this->viewableAttributes(array_intersect_key($this->getBoundAttributes(), $requested) + $requested),
         );
-        $search = $selection->search = $this->resolveSearch($context, $selection->attributes, [], $arguments);
+        $search = $selection->search = $this->resolveSearch($context, $selection, [], $arguments);
         $manager = $rendering ? app(ColumnManager::class, compact('context', 'selection', 'arguments') + ['table' => $this]) : null;
 
         if ($controlsOnly) {

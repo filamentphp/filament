@@ -5,10 +5,11 @@ use filament::forms::{Form, Radio, Select, TextInput};
 use filament::infolists::TextEntry;
 use filament::resources::filters::SelectFilter;
 use filament::resources::{AttributeName, Record, RecordList};
-use filament::schemas::{HeadingLevel, Method, Text};
+use filament::schemas::{Breakpoint, HeadingLevel, Method, Span, Text};
 use filament::tables::{
-    CheckboxColumn, Column, Direction, Group, HeaderActions, HeaderActionsPosition, Heading,
-    Pagination, RecordActionsPosition, Table, TextColumn, Toolbar, ToolbarActions,
+    CheckboxColumn, Column, Direction, Grid, Group, HeaderActions, HeaderActionsPosition, Heading,
+    Pagination, Panel, RecordActionsPosition, Split, Stack, Table, TextColumn, Toolbar,
+    ToolbarActions,
 };
 use filament::{Attribute, Attributes, Color, Context, HasLabel, Page};
 use laravel::pagination::Paginator;
@@ -307,6 +308,85 @@ pub(super) fn live_tasks() -> Page {
             };
             Ok(Paginator::new(rows, 1, 1, options.page))
         })])
+}
+
+pub(super) fn layout() -> Page {
+    Page::new("table-layout").content((
+        Table::new()
+            .key("projects")
+            .column_manager(true)
+            .columns((
+                Split::new((
+                    Stack::new([
+                        TextColumn::new("name").sortable(true),
+                        TextColumn::new("owner")
+                            .visible_from(Breakpoint::Sm)
+                            .toggleable(true)
+                            .toggled_hidden_by_default(true),
+                    ])
+                    .space(1)
+                    .align_end(),
+                    TextColumn::new("status").grow(false),
+                ))
+                .from(Breakpoint::Md),
+                Panel::new([Grid::new([(Breakpoint::Md, 3)])
+                    .schema([
+                        TextColumn::new("notes").column_span([(Breakpoint::Md, Span::Count(2))]),
+                        TextColumn::new("tasks"),
+                    ])
+                    .hidden_from(Breakpoint::Xl)])
+                .collapsed(|_, record: Record<String>| async move { Ok(record.key == "p7") })
+                .hidden(|_, record: Option<Record<String>>| async move {
+                    Ok(record.is_some_and(|record| record.key == "p9"))
+                }),
+                Stack::new([TextColumn::new("secret")
+                    .sortable(true)
+                    .searchable(true)
+                    .searchable_is_individual(true)])
+                .hidden(true),
+            ))
+            .records(|_, _| async {
+                Ok([
+                    ("p7", "Oak", "Ada", "Open", "Call", 3),
+                    ("p8", "Pine", "Grace", "Open", "Email", 2),
+                    ("p9", "Yew", "Lin", "Closed", "Private", 1),
+                ]
+                .into_iter()
+                .map(|(key, name, owner, status, notes, tasks)| {
+                    Record::new(
+                        key.to_owned(),
+                        [
+                            ("name", json!(name)),
+                            ("owner", json!(owner)),
+                            ("status", json!(status)),
+                            ("notes", json!(notes)),
+                            ("tasks", json!(tasks)),
+                        ],
+                    )
+                })
+                .collect::<Vec<_>>())
+            })
+            .record_url(|_, record: Record<String>| async move {
+                Ok(format!("/projects/{}", record.key))
+            }),
+        Table::new()
+            .key("mobile")
+            .stacked_on_mobile(true)
+            .columns([
+                TextColumn::new("name").hidden_from(Breakpoint::Lg),
+                TextColumn::new("owner").visible_from(
+                    |_, record: Option<Record<String>>| async move {
+                        Ok(record.is_none().then_some(Breakpoint::Md))
+                    },
+                ),
+            ])
+            .records(|_, _| async {
+                Ok(vec![Record::new(
+                    "p7".to_owned(),
+                    [("name", json!("Oak")), ("owner", json!("Ada"))],
+                )])
+            }),
+    ))
 }
 
 pub(super) fn page() -> Page {

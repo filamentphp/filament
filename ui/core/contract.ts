@@ -1354,6 +1354,30 @@ export interface TableFiltersProps {
     layout?: 'dropdown'
 }
 
+export interface TableColumnVisibility {
+    visibleFrom?: FlexProps['from']
+    hiddenFrom?: FlexProps['from']
+}
+
+/** Layout leaves refer to the same named columns used for sorting and editing. */
+export type TableLayout = TableColumnVisibility & {
+    grow?: boolean
+    columnSpan?: ColumnSpan
+} & (
+        | { name: string }
+        | ({
+              children: TableLayout[]
+              extraAttributes?: ExtraAttributes
+              /** Presence marks the row's disclosure, including an initially open one. */
+              collapsed?: boolean
+          } & (
+              | { type: 'split'; from?: FlexProps['from'] }
+              | { type: 'stack'; space?: number | string; alignment?: string }
+              | { type: 'grid'; columns?: Responsive<ColumnCount> }
+              | { type: 'panel' }
+          ))
+    )
+
 /** One page of a `table`, also returned by its `getRecords` method. */
 export type TableProps = Pagination & {
     extraAttributes?: ExtraAttributes
@@ -1388,12 +1412,14 @@ export type TableProps = Pagination & {
         deferred: boolean
         persists: boolean
     }
-    columns: {
+    hasColumnsLayout?: true
+    stackedOnMobile?: true
+    columns: (TableColumnVisibility & {
         name: string
         label: string
         sortable: boolean
         individuallySearchable?: boolean
-    }[]
+    })[]
     searchable?: boolean
     searchPlaceholder?: string
     /** @asType integer */
@@ -1406,6 +1432,9 @@ export type TableProps = Pagination & {
         key: string
         cells: SchemaComponent[]
         group?: RecordGroup
+        layout?: TableLayout[]
+        /** Per-record bounds replace both of the ordinary column's defaults. */
+        columnVisibility?: Record<string, TableColumnVisibility>
         selectable?: boolean
         selected?: true
         recordActions?: SchemaComponent[]

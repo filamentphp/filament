@@ -32,6 +32,9 @@ type Table struct {
 	keySet           bool
 	embeddable       Prop[bool]
 	columns          []Column
+	columnsLayout    tableLayout
+	hasColumnsLayout bool
+	stackedOnMobile  Prop[bool]
 	defaults         RecordList
 	standaloneList   *RecordList
 	resource         func(*Context) (ResourceReader, error)
@@ -225,16 +228,11 @@ func (t *Table) validateResourceDefinition() {
 	}
 }
 
-// Columns replaces the columns in display order.
-func (t *Table) Columns(columns ...Column) *Table {
-	seen := map[string]bool{}
-	for _, column := range columns {
-		if nilResourceDefinition(column) || seen[column.columnBase().name] {
-			panic("filament: table columns need unique names")
-		}
-		seen[column.columnBase().name] = true
-	}
-	t.columns = append([]Column{}, columns...)
+// Columns replaces the columns and layout groups in display order.
+func (t *Table) Columns(columns ...ColumnLayout) *Table {
+	t.columns = make([]Column, 0, len(columns))
+	t.hasColumnsLayout = false
+	t.columnsLayout = t.registerColumns(columns, map[string]bool{}, map[*columnGroup]bool{})
 
 	return t
 }
@@ -978,12 +976,24 @@ func (p *selectedTablePage) visibleColumns() []visibleColumn {
 	return visible
 }
 
-func (t *Table) renderRecord(ctx, here *Context, selected *selectedTablePage, index int, visible []visibleColumn) (map[string]any, error) {
+func (t *Table) renderRecord(ctx, here *Context, selected *selectedTablePage, index int, visible []visibleColumn, loop *RowLoop) (map[string]any, error) {
 	selection := selected.selection
+	layoutContext := t.rowLayoutContext(ctx, selected, index, loop)
+	hidden, err := t.columnsLayout.hiddenColumns(layoutContext)
+	if err != nil {
+		return nil, err
+	}
+	shown := map[string]bool{}
+	var visibility map[string]map[string]any
 	cells := make([]wireNode, len(visible))
 	var canEdit *bool
 	for position, column := range visible {
 		settings := column.columnBase()
+		if hidden[settings.name] {
+			cells[position] = hiddenNode(settings.kind)
+
+			continue
+		}
 		display := selection.recordFor(selected.rows[index], settings.name)
 		source := ctx
 		editable, ok := column.Column.(editableColumn)
@@ -1024,11 +1034,32 @@ func (t *Table) renderRecord(ctx, here *Context, selected *selectedTablePage, in
 			}
 		}
 		cells[position] = cell
+		if t.hasColumnsLayout {
+			shown[settings.name] = true
+		} else if layout := column.layoutBase(); layout.hasDynamicBreakpoints() {
+			bounds := map[string]any{}
+			if err := layout.visibilityProps(layoutContext, bounds); err != nil {
+				return nil, err
+			}
+			if visibility == nil {
+				visibility = map[string]map[string]any{}
+			}
+			// An empty object clears the bounds on the heading for this row.
+			visibility[settings.name] = bounds
+		}
 	}
 	key := selected.identities[index]
 	record := map[string]any{"key": key, "cells": cells}
 	if selection.grouping != nil {
 		record["group"] = selected.rows[index].Group
+	}
+	if t.hasColumnsLayout {
+		record["layout"], err = t.columnsLayout.render(layoutContext, shown)
+		if err != nil {
+			return nil, err
+		}
+	} else if len(visibility) > 0 {
+		record["columnVisibility"] = visibility
 	}
 	if here != nil && len(t.recordActions) > 0 && selection.reordering == nil {
 		if err := t.renderRecordActions(here, key, record); err != nil {
@@ -1092,6 +1123,13 @@ func (t *Table) props(ctx *Context, arguments tableArguments, selected *selected
 		return nil, err
 	}
 	manager := selection.columns
+	if t.hasColumnsLayout {
+		props["hasColumnsLayout"] = true
+	} else if stacked, err := t.stackedOnMobile.Resolve(t.layoutContext(ctx)); err != nil {
+		return nil, err
+	} else if stacked {
+		props["stackedOnMobile"] = true
+	}
 	visible := selected.visibleColumns()
 	records := make([]map[string]any, len(rows))
 	withSubjects := len(t.recordActions) > 0 && selection.reordering == nil || manager.hasEditable
@@ -1103,7 +1141,7 @@ func (t *Table) props(ctx *Context, arguments tableArguments, selected *selected
 				return nil, err
 			}
 		}
-		records[index], err = t.renderRecord(ctx, here, selected, index, visible)
+		records[index], err = t.renderRecord(ctx, here, selected, index, visible, newRowLoop(index, len(rows), nil))
 		if err != nil {
 			return nil, err
 		}

@@ -29,6 +29,9 @@ return [
         'reorder_record' => [
             'label' => 'إعادة ترتيب العنصر :key',
         ],
+        'toggle_record_content' => [
+            'label' => 'توسيع/طي العنصر :key',
+        ],
     ],
     'reorder_indicator' => 'قم بسحب وإسقاط السجلات بالترتيب.',
     'reordering' => [

@@ -8,9 +8,9 @@ use std::io::{Cursor, Read};
 use filament::actions::exports::{ExportColumn, Exporter};
 use filament::actions::{ActionReceipts, ExportAction, ExportBulkAction};
 use filament::resources::filters::SelectFilter;
-use filament::resources::{Attribute as ResourceAttribute, RecordList, Resource};
+use filament::resources::{Attribute as ResourceAttribute, Record, RecordList, Resource};
 use filament::schemas::Modal;
-use filament::tables::{Direction, TextColumn};
+use filament::tables::{Direction, Stack, TextColumn};
 use filament::{Attribute, Attributes, Context, Page, Panel, Width};
 use laravel::auth::{self, Access};
 use laravel::db::{self, col, values};
@@ -444,6 +444,44 @@ async fn named_columns_ignore_case_rules_but_respect_the_registered_list_and_rea
         Ok(())
     })
     .await
+}
+
+#[laravel::test]
+async fn table_layout_export_defaults_ignore_preferences_and_exclude_row_only_columns()
+-> laravel::Result<()> {
+    let export = ExportAction::new()
+        .exporter(OrderExporter)
+        .enable_visible_table_columns_by_default(true);
+    let orders = Resource::<_, User>::new(Order::query)
+        .actions([&export])
+        .table(|table| {
+            table
+                .persist_columns_in_session(false)
+                .columns([Stack::new([
+                    TextColumn::new(Order::number)
+                        .toggleable(true)
+                        .toggled_hidden_by_default(true),
+                    TextColumn::new(Order::status).visible(
+                        |_, record: Option<Record<String>>| async move { Ok(record.is_some()) },
+                    ),
+                    TextColumn::new(Order::notes).hidden(true),
+                ])])
+        });
+    let table = orders
+        .get_table()
+        .toolbar_actions([orders.action("export")?]);
+    let app = panel_app(orders, Page::new("reports").content([table]));
+    app.scope(async || {
+        let (mut fixture, user) = seed().await?;
+        fixture["table"] = json!({"component":"orders", "filters":{}, "columnState":{"reordered":false,"columns":[{"name":"number","visible":false}]}});
+        let response = app.post(PAGE).acting_as(&user).json(prepare(&fixture)).await.assert_ok().json();
+        let state = &response["result"]["schema"][0]["props"]["state"];
+        assert_eq!(state["columnMap.number.isEnabled"], true, "{state}");
+        for name in ["status", "notes", "reference"] {
+            assert_eq!(state[format!("columnMap.{name}.isEnabled")], false, "{state}");
+        }
+        Ok(())
+    }).await
 }
 
 #[laravel::test]

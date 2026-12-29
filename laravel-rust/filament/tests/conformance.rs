@@ -463,6 +463,7 @@ fn fixture() -> Panel {
         tables::enum_presentation(),
         tables::page(),
         tables::header(),
+        tables::layout(),
         tables::record_actions(),
         tables::approvals(),
         timeline::page(),

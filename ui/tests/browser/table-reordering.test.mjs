@@ -54,6 +54,61 @@ const handles = (page) => page.getByRole('button', { name: /^Reorder item / })
 const names = (page) => page.locator('tbody .fi-ta-text')
 const announcement = (page) => page.locator('body > [aria-live="assertive"]')
 
+for (const split of [true, false]) {
+    test(`reorders ${split ? 'split' : 'mobile stacked'} records without table headings`, async (context) => {
+        const props = {
+            ...table.props,
+            hasColumnsLayout: split,
+            stackedOnMobile: !split,
+            records: table.props.records.map((row) => ({
+                ...row,
+                layout: split
+                    ? [
+                          { type: 'split', children: [{ name: 'name' }] },
+                          {
+                              type: 'panel',
+                              collapsed: true,
+                              children: [{ name: 'approved' }],
+                          },
+                      ]
+                    : undefined,
+            })),
+        }
+        const page = await schemaPage(
+            context,
+            [{ ...table, props }],
+            (request) => {
+                if (request.method === 'reorderTable') {
+                    props.records = move(props.records, request.arguments)
+                    return { result: null }
+                }
+                return { result: props }
+            },
+        )
+        await page.setViewportSize({ width: 390, height: 830 })
+        const list = page.getByRole('list', { name: 'projects' })
+        await expect(list.getByRole('listitem')).toHaveCount(3)
+        await expect(
+            page.getByRole('button', { name: /Expand\/collapse/ }),
+        ).toHaveCount(0)
+        await handles(page).first().press('Space')
+        await page.keyboard.press('ArrowDown')
+        await page.keyboard.press('Space')
+        await expect(list.locator('.fi-ta-text')).toHaveText([
+            keys[1],
+            keys[0],
+            keys[2],
+        ])
+        await handles(page).first().click()
+        await page
+            .getByRole('menuitem', { name: `Move ${keys[1]} down` })
+            .click()
+        await expect(list.locator('.fi-ta-text')).toHaveText(keys)
+        await expect(handles(page).first()).toBeEnabled()
+        await checkAccessibility(page)
+    })
+}
+
 test('the reorder trigger respects hidden and disabled schema actions', async (context) => {
     const props = {
         ...table.props,

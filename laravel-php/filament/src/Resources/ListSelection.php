@@ -43,6 +43,9 @@ class ListSelection
     /** @var array<string, Attribute> */
     public array $columnViewRules = [];
 
+    /** @var array<string, true> */
+    public array $hiddenColumns = [];
+
     /** @var array<string, array{string, string, string, ?Closure}> */
     public array $aggregates = [];
 

@@ -7,6 +7,7 @@ mod controls;
 mod editable_column;
 mod group;
 mod header;
+mod layout;
 mod record_actions;
 mod search;
 mod table;
@@ -28,6 +29,10 @@ pub use group::{Group, RecordGroup};
 pub use header::HeaderActionsPosition;
 #[cfg(feature = "database")]
 pub use laravel::db::Direction;
+pub(crate) use layout::LayoutRow;
+#[doc(hidden)]
+pub use layout::Placement;
+pub use layout::{Grid, IntoLayoutSetting, Layout, Panel, RowLoop, Split, Stack, StackValue};
 pub use record_actions::RecordActionsPosition;
 pub(crate) use record_actions::{RecordActionRequest, RecordActionSchema};
 pub use search::{IntoSearchable, IntoTableSearchable};

@@ -581,6 +581,7 @@ test('row activation follows the available action in forms and read-only embeds'
 
 test('a confirmed row action receipt refreshes the table without repeating the write', async (context) => {
     const key = 'projects.recordActions-37.archive'
+    const writing = Promise.withResolvers()
     const row = {
         ...record('7', 'Oak', 'open'),
         recordActions: [
@@ -598,11 +599,19 @@ test('a confirmed row action receipt refreshes the table without repeating the w
     const calls = []
     const page = await schemaPage(
         context,
-        [{ ...table, props: { ...table.props, records: [row] } }],
+        [
+            {
+                ...table,
+                props: {
+                    ...table.props,
+                    stackedOnMobile: true,
+                    records: [row],
+                },
+            },
+        ],
         (request) => {
             calls.push(request.method)
-            if (request.method === 'action')
-                return { result: null, outcome: 'unknown' }
+            if (request.method === 'action') return writing.promise
             if (request.method === 'actionResult')
                 return {
                     result: {
@@ -619,6 +628,10 @@ test('a confirmed row action receipt refreshes the table without repeating the w
         },
     )
     await page.getByRole('button', { name: 'Archive for Oak (7)' }).click()
+    await expect.poll(() => calls).toEqual(['action'])
+    await page.setViewportSize({ width: 390, height: 800 })
+    await expect(page.getByRole('listitem').getByText('Oak')).toBeVisible()
+    writing.resolve({ result: null, outcome: 'unknown' })
     await expect(page.getByText('Maple')).toBeVisible()
     expect(calls).toEqual(['action', 'actionResult', 'getRecords'])
 })
@@ -890,6 +903,355 @@ test('editing a grouping value moves the record under its new heading', async (c
     await expect(sections).toHaveCount(2)
 })
 
+test('a responsive row keeps the link, sort, selection, action and editable details independent', async (context) => {
+    const row = {
+        ...report('r7', 'Travel'),
+        group: { id: 'owner', key: null, title: 'Unassigned' },
+        layout: [
+            {
+                type: 'split',
+                from: 'md',
+                hiddenFrom: 'xl',
+                children: [
+                    {
+                        type: 'stack',
+                        collapsed: true,
+                        children: [{ name: 'name' }],
+                    },
+                ],
+            },
+            {
+                type: 'panel',
+                collapsed: true,
+                children: [
+                    {
+                        type: 'grid',
+                        columns: { md: 2 },
+                        hiddenFrom: 'xl',
+                        children: [{ name: 'approved' }],
+                    },
+                ],
+            },
+        ],
+        recordActions: [
+            {
+                type: 'button',
+                key: 'review',
+                props: { label: 'Review', url: '#review' },
+            },
+        ],
+    }
+    const props = {
+        ...table.props,
+        hasColumnsLayout: true,
+        grouping: 'owner',
+        collapsible: true,
+        columns: reportColumns,
+        records: [row],
+        filters: [],
+        recordActionsPosition: 'after_content',
+    }
+    const schema = [
+        {
+            type: 'slot',
+            props: { slot: 'toolbarActions' },
+            schema: [
+                {
+                    type: 'button',
+                    key: 'archive',
+                    props: {
+                        label: 'Archive',
+                        bulk: true,
+                        action: { method: 'action', writing: true },
+                    },
+                },
+            ],
+        },
+    ]
+    const calls = []
+    const page = await schemaPage(
+        context,
+        [{ ...table, props, schema }],
+        ({ method, arguments: args }) => {
+            calls.push(method)
+            if (method === 'openRecord') return { result: '#travel' }
+            if (method === 'updateTableColumnState')
+                return {
+                    result: {
+                        columns: ['name', 'approved'],
+                        record: {
+                            ...row,
+                            cells: report('r7', 'Travel', args.input).cells,
+                        },
+                    },
+                }
+            return {
+                result: {
+                    ...props,
+                    sort: args.sort,
+                    direction: args.direction,
+                    ...(args.select && {
+                        records: [{ ...row, selected: true }],
+                        recordSelection: {
+                            count: 1,
+                            token: 'selected',
+                            all: false,
+                            excluded: 0,
+                        },
+                    }),
+                },
+            }
+        },
+        (page) =>
+            page.addInitScript(() => {
+                window.exampleLocalization = {
+                    locale: 'ar',
+                    direction: 'rtl',
+                    translations: {
+                        'filament-tables::table.actions.toggle_record_content.label':
+                            'تفاصيل السجل :key',
+                        'filament-tables::table.bulk_actions.record':
+                            'السجل :key',
+                    },
+                }
+            }),
+    )
+    const toggle = page.getByRole('button', { name: 'تفاصيل السجل r7' })
+    await expect(toggle).toHaveCount(0)
+    await expect(page.getByText('السجل r7', { exact: true })).toBeVisible()
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    await page.getByRole('combobox', { name: 'Sort by' }).click()
+    await page.getByRole('option', { name: 'Name' }).click()
+    await expect(
+        page.getByRole('combobox', { name: 'Sort direction' }),
+    ).toHaveText('Ascending')
+    await toggle.press('Space')
+    const edit = page.getByRole('checkbox', {
+        name: 'Approved for Travel (r7)',
+    })
+    await edit.click()
+    await expect(edit).toBeChecked()
+    const group = page.getByRole('button', { name: 'Unassigned' })
+    await group.click()
+    await expect(edit).toBeHidden()
+    await expect(toggle).toBeHidden()
+    await group.click()
+    await expect(edit).toBeVisible()
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    await toggle.click()
+    await expect(edit).toBeHidden()
+    await page.getByRole('checkbox', { name: 'Select current page' }).click()
+    await expect(
+        page.getByRole('checkbox', { name: 'Select record r7' }),
+    ).toBeChecked()
+    await page.getByRole('link', { name: /Review/ }).click()
+    await expect(page).toHaveURL(/#review$/)
+    await page
+        .getByRole('button', { name: 'Open record: Travel (r7)' })
+        .press('Enter')
+    await expect(page).toHaveURL(/#travel$/)
+    expect(calls).toEqual([
+        'getRecords',
+        'updateTableColumnState',
+        'getRecords',
+        'openRecord',
+    ])
+    await checkAccessibility(page)
+})
+
+test('stacking on mobile keeps headings paired with the right cells and restores the table at sm', async (context) => {
+    const props = {
+        ...table.props,
+        stackedOnMobile: true,
+        columns: [
+            { ...table.props.columns[0], visibleFrom: 'md' },
+            { ...table.props.columns[1], hiddenFrom: 'lg' },
+        ],
+    }
+    const page = await schemaPage(context, [
+        {
+            ...table,
+            props,
+            schema: [
+                {
+                    type: 'slot',
+                    props: { slot: 'footer' },
+                    schema: [{ type: 'table-sorting', props: {} }],
+                },
+            ],
+        },
+    ])
+    await expect(page.getByRole('columnheader')).toHaveCount(1)
+    await expect(page.getByRole('columnheader')).toHaveText('Name')
+    await page.setViewportSize({ width: 640, height: 800 })
+    await expect(page.getByRole('columnheader')).toHaveText('Status')
+    await expect(
+        page.getByRole('button', { name: 'Open record: Open' }),
+    ).toBeVisible()
+    await page.setViewportSize({ width: 390, height: 800 })
+    await expect(page.getByRole('table')).toHaveCount(0)
+    await expect(
+        page.getByRole('listitem').getByText('Status', { exact: true }),
+    ).toBeVisible()
+    await expect(
+        page.getByRole('button', { name: 'Open record: Open' }),
+    ).toBeVisible()
+    await expect(page.getByRole('combobox', { name: 'Sort by' })).toHaveCount(1)
+    await expect(
+        page
+            .locator('.fi-ta-footer')
+            .getByRole('combobox', { name: 'Sort by' }),
+    ).toBeVisible()
+    await page.setViewportSize({ width: 768, height: 800 })
+    await expect(page.getByRole('columnheader')).toHaveText(['Name', 'Status'])
+    await expect(page.getByRole('combobox', { name: 'Sort by' })).toHaveCount(0)
+})
+
+test('a split stacks below its breakpoint and a grid respects the requested spans', async (context) => {
+    const names = ['name', 'status', 'email', 'phone']
+    const props = {
+        ...table.props,
+        hasColumnsLayout: true,
+        columns: names.map((name) => ({ name, label: name, sortable: false })),
+        records: [
+            {
+                key: '7',
+                cells: ['Oak', 'Open', 'admin@example.com', '555'].map(
+                    (state) => ({ type: 'text-column', props: { state } }),
+                ),
+                layout: [
+                    {
+                        type: 'split',
+                        from: 'md',
+                        children: [
+                            { name: 'name' },
+                            { name: 'status', grow: false },
+                        ],
+                    },
+                    {
+                        type: 'grid',
+                        columns: { md: 3 },
+                        children: [
+                            { name: 'email', columnSpan: { md: 2 } },
+                            { name: 'phone' },
+                        ],
+                    },
+                ],
+            },
+        ],
+    }
+    const page = await schemaPage(context, [{ ...table, props }])
+    const boxes = () =>
+        Promise.all(
+            ['Oak', 'Open', 'admin@example.com', '555'].map((text) =>
+                page
+                    .getByRole('listitem')
+                    .locator('div.fi-ta-col', { hasText: text })
+                    .boundingBox(),
+            ),
+        )
+    await page.setViewportSize({ width: 767, height: 800 })
+    const narrow = await boxes()
+    expect(narrow[1].y).toBeGreaterThan(narrow[0].y)
+    expect(narrow[3].y).toBeGreaterThan(narrow[2].y)
+    await page.setViewportSize({ width: 768, height: 800 })
+    const [name, status, email, phone] = await boxes()
+    expect(status.x).toBeGreaterThan(name.x + name.width)
+    expect(name.width).toBeGreaterThan(status.width)
+    expect(phone.x).toBeGreaterThan(email.x + email.width)
+    expect(email.width).toBeGreaterThan(phone.width * 2)
+})
+
+test('a row action keeps its draft when the table stacks and remains reachable without visible columns', async (context) => {
+    const key = 'projects.recordActions-37.edit'
+    const edit = modalButton(key)
+    edit.props.hiddenTrigger = true
+    const props = {
+        ...table.props,
+        stackedOnMobile: true,
+        hasRecordUrl: false,
+        columns: table.props.columns.map((column) => ({
+            ...column,
+            visibleFrom: 'md',
+        })),
+        records: [
+            {
+                ...record('7', 'Oak', 'open'),
+                recordAction: key,
+                recordActions: [edit],
+            },
+        ],
+    }
+    const page = await schemaPage(context, [{ ...table, props }], () => ({
+        result: surfaceContent({ name: 'Oak' }, [surfaceField()]),
+    }))
+    await page.getByRole('button', { name: 'Edit: Oak (7)' }).click()
+    const name = page.getByRole('textbox', { name: 'Member name' })
+    await name.fill('Draft')
+    await page.setViewportSize({ width: 390, height: 800 })
+    await expect(
+        page.getByRole('listitem', { includeHidden: true }).first(),
+    ).toBeAttached()
+    await expect(name).toHaveValue('Draft')
+    await page.keyboard.press('Escape')
+    await page.setViewportSize({ width: 650, height: 800 })
+    await page
+        .getByRole('row')
+        .last()
+        .getByRole('button', { name: 'Edit: (7)' })
+        .press('Enter')
+    await expect(name).toHaveValue('Oak')
+})
+
+test('per-record breakpoints preserve header alignment and a pending edit across mobile stacking', async (context) => {
+    const pending = Promise.withResolvers()
+    const travel = { ...report('r7', 'Travel'), columnVisibility: { name: {} } }
+    const props = {
+        ...table.props,
+        stackedOnMobile: true,
+        columns: [{ ...reportColumns[0], visibleFrom: 'md' }, reportColumns[1]],
+        records: [
+            travel,
+            {
+                ...report('r9', 'Supplies'),
+                columnVisibility: { approved: { visibleFrom: 'lg' } },
+            },
+        ],
+    }
+    const page = await schemaPage(
+        context,
+        [{ ...table, props }],
+        () => pending.promise,
+    )
+    await page.setViewportSize({ width: 640, height: 800 })
+    await expect(page.getByRole('columnheader')).toHaveText([
+        'Name',
+        'Approved',
+    ])
+    await expect(page.getByRole('row').last().getByRole('cell')).toHaveCount(2)
+    await expect(page.getByText('Supplies', { exact: true })).toHaveCount(0)
+    await expect(
+        page.getByRole('row').last().getByText('Record r9'),
+    ).toBeVisible()
+    const checkbox = page.getByRole('checkbox', { name: /Travel/ })
+    await checkbox.click()
+    await expect(checkbox).toHaveAttribute('aria-busy', 'true')
+    await page.setViewportSize({ width: 390, height: 800 })
+    await expect(
+        page.getByRole('list', { name: 'projects' }).getByRole('listitem'),
+    ).toHaveCount(2)
+    pending.resolve({
+        result: {
+            columns: ['name', 'approved'],
+            record: { ...travel, cells: report('r7', 'Travel', true).cells },
+        },
+    })
+    await expect(checkbox).toBeChecked()
+    await expect(checkbox).not.toHaveAttribute('aria-busy', 'true')
+    await checkAccessibility(page)
+})
+
 test('an editable cell saves independently, restores rejected input and refreshes just its row', async (context) => {
     const requests = []
     const pending = Promise.withResolvers()
@@ -1145,6 +1507,7 @@ test('editable rows finish saving before the latest requested page loads', async
 test('searches entered during an editable cell save apply together after the write', async (context) => {
     const props = {
         ...table.props,
+        stackedOnMobile: true,
         columns: [
             { ...reportColumns[0], individuallySearchable: true },
             approved,
@@ -1180,6 +1543,9 @@ test('searches entered during an editable cell save apply together after the wri
     await search.fill('Equip')
     await name.fill('ment')
     await name.press('Enter')
+    await page.setViewportSize({ width: 390, height: 800 })
+    await expect(page.getByRole('columnheader')).toHaveCount(0)
+    await expect(name).toHaveValue('ment')
     expect(requests).toMatchObject([
         {
             method: 'updateTableColumnState',
@@ -3111,6 +3477,7 @@ test('grouping collapses by ID and nullable key, not title, without requesting r
     const calls = []
     const props = (grouping) => ({
         ...table.props,
+        stackedOnMobile: true,
         filters: [],
         paginationPageOptions: [],
         groups,
@@ -3152,6 +3519,17 @@ test('grouping collapses by ID and nullable key, not title, without requesting r
     await headings.last().press('Enter')
     expect(calls).toEqual([])
     await checkAccessibility(page)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expect(page.getByText('Oak')).toBeVisible()
+    await expect(page.getByText('Ash')).toBeHidden()
+    await headings.first().click()
+    await expect(page.getByText('Elm')).toBeHidden()
+    await headings.last().click()
+    await expect(page.getByText('Ash')).toBeVisible()
+    await checkAccessibility(page)
+    await page.setViewportSize({ width: 1100, height: 844 })
+    await expect(page.getByText('Ash')).toBeVisible()
+    await headings.first().click()
     const groupBy = page.getByRole('combobox', { name: 'Group by' })
     await groupBy.click()
     await page.getByRole('option', { name: 'Owner' }).click()

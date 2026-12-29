@@ -337,6 +337,10 @@ With [custom records](#supplying-your-own-records), supply a save action and res
 
 When `bool $isPaginated` is `true`, return a paginator using `$page` and `$recordsPerPage` from your `records()` callback. Otherwise, return all matches.
 
+## Arranging columns
+
+Use a [responsive layout](layout) to stack values on mobile, arrange columns side by side or collapse extra details.
+
 ## Searching records
 
 Use `searchable()` on a column to include it in the table search. Pass `isIndividual: true` to add a search field below its heading. Use `isGlobal: false` to search that column only from its own field:

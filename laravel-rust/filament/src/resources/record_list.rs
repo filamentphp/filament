@@ -777,7 +777,9 @@ impl<A> ListLayers<'_, A> {
             #[cfg(feature = "database")]
             search_overrides: BTreeMap::new(),
             fields: None,
+            denied_columns: BTreeSet::new(),
             hidden_columns: BTreeSet::new(),
+            row_only_columns: BTreeSet::new(),
         })
     }
 }
@@ -799,13 +801,16 @@ pub(crate) struct ResolvedList<A> {
     #[cfg(feature = "database")]
     search_overrides: BTreeMap<&'static str, Arc<Rule<A, bool>>>,
     pub fields: Option<BTreeSet<&'static str>>,
+    pub denied_columns: BTreeSet<&'static str>,
     pub hidden_columns: BTreeSet<&'static str>,
+    // Hidden without a record, but still eligible to render in an explicit layout.
+    pub row_only_columns: BTreeSet<&'static str>,
 }
 
 impl<A> ResolvedList<A> {
     pub(crate) fn deny_column(&mut self, column: &Column<A>) {
         let name = column.cell.name.name;
-        self.hidden_columns.insert(name);
+        self.denied_columns.insert(name);
         self.sortable.remove(name);
         self.custom_sorts.retain(|(key, _)| *key != name);
         if self.sort.is_some_and(|sort| sort.name == name) {
@@ -1582,6 +1587,9 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
                 list.deny_column(column);
             }
         }
+        if let ListSource::Query { table, .. } = &self.source {
+            table.restrict_columns(context, list).await?;
+        }
         if mode == PaginationMode::Cursor {
             list.restrict_cursor_sorts(
                 self.sort.as_ref().map(|sort| sort.name.as_str()),
@@ -1619,6 +1627,7 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
                     .resolve_search(
                         self.access,
                         Some((&available, visible)),
+                        &list.denied_columns,
                         &list.hidden_columns,
                     )
                     .await?

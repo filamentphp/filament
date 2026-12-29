@@ -34,13 +34,17 @@ class ColumnManager
         Table $table,
         ListSelection $selection,
         array $arguments,
+        bool $forExport = false,
     ) {
         $columns = $table->getColumns() ?: throw new LogicException('A table needs columns.');
+        $columns = array_diff_key($columns, $table->hasColumnsLayout() && ! $forExport
+            ? $table->getHiddenColumns($context, staticOnly: true)
+            : $selection->hiddenColumns);
         $columns = array_filter($columns, static fn (Column $column): bool => $column->getAttribute() !== null
             ? isset($selection->attributes[$column->getName()])
             : ! $column instanceof EditableColumn || $column->canViewAttribute());
-        $toggleable = array_map(static fn (Column $column): bool => $column->isToggleable($context, $table), $columns);
-        $reorderable = $table->hasReorderableColumns($context);
+        $toggleable = array_map(static fn (Column $column): bool => ! $table->hasColumnsLayout() && $column->isToggleable($context, $table), $columns);
+        $reorderable = ! $table->hasColumnsLayout() && $table->hasReorderableColumns($context);
         $enabled = $table->hasColumnManager($context, $reorderable || in_array(true, $toggleable, true));
         $choices = [];
         $reordered = false;

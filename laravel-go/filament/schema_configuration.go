@@ -381,9 +381,7 @@ func checkBreakpoints[V any](values map[string]V) {
 		panic("filament: configure at least one breakpoint")
 	}
 	for breakpoint := range values {
-		switch breakpoint {
-		case "default", "sm", "md", "lg", "xl", "2xl":
-		default:
+		if !Breakpoint(breakpoint).valid() {
 			panic(fmt.Sprintf("filament: unsupported breakpoint %q", breakpoint))
 		}
 	}

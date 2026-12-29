@@ -7,6 +7,7 @@ use Filament\Context;
 use Filament\Localization;
 use Filament\Resources\Attribute;
 use Filament\Resources\ListSearch;
+use Filament\Resources\ListSelection;
 use Filament\Tables\Columns\Column;
 use Illuminate\Database\Eloquent\Builder;
 use LogicException;
@@ -142,12 +143,12 @@ trait CanSearchRecords
     }
 
     /**
-     * @param  array<string, Attribute>  $attributes
      * @param  array<string, Attribute>  $available
      * @param  array<array-key, mixed>  $arguments
      */
-    private function resolveSearch(Context $context, array $attributes, array $available, array $arguments): ListSearch
+    private function resolveSearch(Context $context, ListSelection $selection, array $available, array $arguments): ListSearch
     {
+        $attributes = $selection->attributes;
         $global = $individual = $split = $aggregateColumns = [];
         $columnSearches = $arguments['columnSearches'] ?? [];
         $denied = $this->records === null ? [] : array_diff_key($this->getBoundAttributes(), $attributes);
@@ -162,7 +163,7 @@ trait CanSearchRecords
                 $aggregateColumns[$name] = true;
             }
 
-            if ($column->getAttribute() !== null && ! isset($attributes[$name])) {
+            if (isset($selection->hiddenColumns[$name]) || ($column->getAttribute() !== null && ! isset($attributes[$name]))) {
                 continue;
             }
 

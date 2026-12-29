@@ -648,6 +648,7 @@ class RecordList
         $queries = $this->getSortQueries();
         $columns = $table?->getColumns() ?? [];
         $relatedSorts = [];
+        $hiddenColumns = $table && $tableContext ? $table->getHiddenColumns($tableContext) : [];
 
         foreach ($columns as $name => $column) {
             if (($query = $column->getSortQuery()) !== null) {
@@ -683,7 +684,7 @@ class RecordList
         $sorts = [];
         $mode = $this->getPaginationMode();
         $allowed = $this->getSorts();
-        $attributeSorts = $queries ? array_diff_key($attributes, $queries) : $attributes;
+        $attributeSorts = array_diff_key($attributes, $queries, $hiddenColumns);
 
         foreach ($queries as $name => $query) {
             $column = $columns[$name] ?? null;
@@ -712,7 +713,7 @@ class RecordList
                 throw new LogicException("Model sort [{$name}] needs a query.");
             }
 
-            if (($allowed === null) || in_array($name, $allowed, true)) {
+            if (! isset($hiddenColumns[$name]) && (($allowed === null) || in_array($name, $allowed, true))) {
                 $sorts[] = $name;
             }
         }
@@ -822,6 +823,7 @@ class RecordList
         }
 
         $selection = new ListSelection($attributes, $available, $values, $sorts, $sort, $direction, $options, $perPage, $comparisons, array_intersect_key($filters, $values), $prepared->schemas, $prepared->drafts, $mode);
+        $selection->hiddenColumns = $hiddenColumns;
 
         if (! $forOptions) {
             $this->selectGrouping($selection, $grouping, $groupingDirection, $groupAttributes, $only);

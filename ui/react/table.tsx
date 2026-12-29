@@ -91,6 +91,7 @@ import {
     MethodTransportContext,
     SurfaceActivityContext,
 } from './surface-context'
+import { RecordLayout, useTableColumnLayout } from './table-column-layout'
 import { TableGrouping, TableRecords } from './table-grouping'
 import { TableArea, type TableControls } from './table-layout'
 import {
@@ -420,6 +421,7 @@ function TableLayout({
     toolbarActions,
     grouping,
     sorting,
+    toolbarSorting,
     selectionIndicator,
     reorderTrigger,
     reorderingIndicator,
@@ -451,6 +453,7 @@ function TableLayout({
     toolbarActions: ReactNode
     grouping: ReactNode
     sorting: ReactNode
+    toolbarSorting: ReactNode
     selectionIndicator: ReactNode
     reorderTrigger: ReactNode
     reorderingIndicator: ReactNode
@@ -699,7 +702,7 @@ function TableLayout({
         toolbarActions ||
         searchField ||
         grouping ||
-        sorting ||
+        toolbarSorting ||
         filters ||
         columnManager
     const layout: TableControls = {
@@ -734,7 +737,7 @@ function TableLayout({
                                     {toolbarActions}
                                     {searchField}
                                     {grouping}
-                                    {sorting}
+                                    {toolbarSorting}
                                     {filters}
                                     {columnManager}
                                 </div>
@@ -959,6 +962,7 @@ function TableActionScope({
 function TableRow({
     componentKey,
     table,
+    layout,
     record,
     hidden,
     title,
@@ -974,6 +978,7 @@ function TableRow({
 }: {
     componentKey: string
     table: TableProps
+    layout: ReturnType<typeof useTableColumnLayout>
     record: TableProps['records'][number]
     hidden: boolean
     title?: string
@@ -1054,78 +1059,178 @@ function TableRow({
             </ButtonScope>
         </TableActionScope>
     )
-    const actionCell = showActions && (
-        <td className="fi-ta-cell">
-            <div
-                className={`fi-ta-actions fi-align-${table.recordActionsAlignment ?? 'end'}`}
-            >
-                {actions}
-            </div>
+    const actionButtons = showActions ? (
+        <div
+            className={`fi-ta-actions fi-align-${table.recordActionsAlignment ?? 'end'}`}
+        >
+            {actions}
+        </div>
+    ) : (
+        actions
+    )
+    const presentation = layout.stacked ? 'presentation' : undefined
+    const actionCell = (showActions || actions) && (
+        <td className="fi-ta-cell" role={presentation} hidden={!showActions}>
+            {actionButtons}
         </td>
     )
+    const bounds = record.columnVisibility
+    const rowColumns = bounds
+        ? table.columns.map((column) =>
+              Object.hasOwn(bounds, column.name)
+                  ? { name: column.name, ...bounds[column.name] }
+                  : column,
+          )
+        : table.columns
+    const first = layout.firstColumn(record.layout ?? rowColumns, (index) =>
+        isVisible(cells[index]),
+    )
+    const linkColumn =
+        first ?? layout.indices.get(layout.visibleColumns[0]?.name)
+    const fallback =
+        first === undefined &&
+        (clickable || reordering) &&
+        t('filament-tables::table.bulk_actions.record', { key })
+    const cellId =
+        clickable &&
+        first !== undefined &&
+        cells[first].type !== 'checkbox-column'
+            ? `${id}-cell`
+            : undefined
+    const link = clickable && (
+        <ButtonRoot
+            className="fi-ta-col"
+            aria-labelledby={[`${id}-open`, cellId, `${id}-key`]
+                .filter(Boolean)
+                .join(' ')}
+            disabled={loading}
+            focusableWhenDisabled
+            onClick={(event) =>
+                table.hasRecordUrl
+                    ? open()
+                    : trigger.current?.(event.currentTarget)
+            }
+        >
+            <span id={`${id}-open`} className="fi-sr-only">
+                {label}:
+            </span>
+            <span id={`${id}-key`} className="fi-sr-only">
+                ({key})
+            </span>
+        </ButtonRoot>
+    )
+
+    function renderCell(index: number) {
+        const { name, label: heading } = table.columns[index]
+        const cell = cells[index]
+        if (layout.isList && !isVisible(cell)) return null
+        return (
+            <>
+                {layout.isList && heading && (
+                    <span
+                        className={
+                            layout.stacked ? 'fi-ta-cell-label' : 'fi-sr-only'
+                        }
+                    >
+                        {heading}
+                    </span>
+                )}
+                <div
+                    className="fi-ta-col"
+                    id={index === first ? cellId : undefined}
+                >
+                    <CellContext
+                        value={{
+                            name,
+                            save,
+                            edit,
+                            busy: busy || loading,
+                            label: t(
+                                'filament-tables::table.columns.editable.label',
+                                {
+                                    column: heading || name,
+                                    record: labelSuffix,
+                                },
+                            ),
+                        }}
+                    >
+                        <Schema schema={[cell]} unwrapped />
+                    </CellContext>
+                </div>
+            </>
+        )
+    }
+
+    const rowProps = {
+        hidden,
+        'data-selected': record.selected ? '' : undefined,
+        onFocus: () => setFocused(true),
+        onBlur: () => setFocused(false),
+    }
+    const className = clickable ? 'fi-ta-record fi-clickable' : 'fi-ta-record'
+    if (table.hasColumnsLayout) {
+        const afterContent = table.recordActionsPosition === 'after_content'
+        const content = (
+            <RecordLayout
+                record={record}
+                reordering={reordering}
+                fallback={fallback}
+                visible={layout.visible}
+                renderCell={(name) => renderCell(layout.indices.get(name)!)}
+                controls={!before && !afterContent && actionButtons}
+            >
+                {table.recordActionsPosition === 'before_cells' &&
+                    actionButtons}
+                {selectionCell}
+                {table.recordActionsPosition === 'before_columns' &&
+                    actionButtons}
+                {link}
+            </RecordLayout>
+        )
+        if (reordering) return content
+        return (
+            <li {...rowProps} className={className}>
+                {content}
+                {afterContent && actionButtons}
+            </li>
+        )
+    }
 
     const content = (
         <>
             {table.recordActionsPosition === 'before_cells' && actionCell}
             {selectionCell}
             {table.recordActionsPosition === 'before_columns' && actionCell}
-            {table.columns.map(({ name, label: heading }, index) => {
-                const cell = cells[index]
-                const cellId =
-                    clickable && index === 0 && cell.type !== 'checkbox-column'
-                        ? `${id}-cell`
-                        : undefined
-                return (
-                    <td key={name} className="fi-ta-cell">
-                        {clickable && index === 0 && (
-                            <ButtonRoot
-                                className="fi-ta-col"
-                                aria-labelledby={[
-                                    `${id}-open`,
-                                    cellId,
-                                    `${id}-key`,
-                                ]
-                                    .filter(Boolean)
-                                    .join(' ')}
-                                disabled={loading}
-                                focusableWhenDisabled
-                                onClick={(event) =>
-                                    table.hasRecordUrl
-                                        ? open()
-                                        : trigger.current?.(event.currentTarget)
-                                }
-                            >
-                                <span id={`${id}-open`} className="fi-sr-only">
-                                    {label}:
-                                </span>
-                                <span id={`${id}-key`} className="fi-sr-only">
-                                    ({key})
-                                </span>
-                            </ButtonRoot>
-                        )}
-                        <div className="fi-ta-col" id={cellId}>
-                            <CellContext
-                                value={{
-                                    name,
-                                    save,
-                                    edit,
-                                    busy: busy || loading,
-                                    label: t(
-                                        'filament-tables::table.columns.editable.label',
-                                        {
-                                            column: heading || name,
-                                            record: labelSuffix,
-                                        },
-                                    ),
-                                }}
-                            >
-                                <Schema schema={[cell]} unwrapped />
-                            </CellContext>
-                        </div>
-                        {!showActions && index === 0 && actions}
-                    </td>
-                )
-            })}
+            {layout.stacked || !layout.visibleColumns.length ? (
+                <td
+                    role={presentation}
+                    className="fi-ta-cell fi-ta-record-content"
+                >
+                    {link}
+                    {fallback}
+                    {layout.visibleColumns.map(({ name }) => {
+                        const index = layout.indices.get(name)!
+                        if (
+                            !layout.visible(rowColumns[index]) ||
+                            !isVisible(cells[index])
+                        )
+                            return null
+                        return <div key={name}>{renderCell(index)}</div>
+                    })}
+                </td>
+            ) : (
+                layout.visibleColumns.map((column) => {
+                    const index = layout.indices.get(column.name)!
+                    return (
+                        <td key={column.name} className="fi-ta-cell">
+                            {index === linkColumn && link}
+                            {index === linkColumn && fallback}
+                            {layout.visible(rowColumns[index]) &&
+                                renderCell(index)}
+                        </td>
+                    )
+                })
+            )}
             {!before && actionCell}
         </>
     )
@@ -1133,11 +1238,15 @@ function TableRow({
     if (reordering) return content
     return (
         <tr
-            className={clickable ? 'fi-ta-row fi-clickable' : 'fi-ta-row'}
-            hidden={hidden}
-            data-selected={record.selected ? '' : undefined}
-            onFocus={() => setFocused(true)}
-            onBlur={() => setFocused(false)}
+            {...rowProps}
+            role={layout.stacked ? 'listitem' : undefined}
+            className={
+                layout.stacked
+                    ? className
+                    : clickable
+                      ? 'fi-ta-row fi-clickable'
+                      : 'fi-ta-row'
+            }
         >
             {content}
         </tr>
@@ -1423,6 +1532,8 @@ export function Table({
     }, [componentKey, initial.records, form?.resetVersion])
 
     const { cursor, perPage, sort, direction, columns, records } = table
+    const layout = useTableColumnLayout(root, table)
+    const { visibleColumns } = layout
     const page = 'page' in table ? table.page : undefined
     const { grouping, search, columnSearches } = table
     const groupingDirection = groupDirection(table)
@@ -2369,7 +2480,7 @@ export function Table({
         }
     })
 
-    const headings = columns.map(({ name, label, sortable }) => {
+    const headings = visibleColumns.map(({ name, label, sortable }) => {
         const order = !reordering && sort === name ? direction : null
         const nextSort = () =>
             load({
@@ -2430,14 +2541,40 @@ export function Table({
         })
     }
 
+    const selectPage = selectable && (
+        <Checkbox
+            ref={pageCheckbox}
+            className="fi-checkbox-input fi-ta-page-checkbox"
+            aria-label={t(
+                'filament-tables::table.fields.bulk_select_page.label',
+            )}
+            aria-description={selectionDescription}
+            checked={pageChecked ? true : checked ? 'indeterminate' : false}
+            readOnly={loading}
+            disabled={!available.length || (!pageChecked && pageOverCap)}
+            onCheckedChange={(checked) =>
+                choose(
+                    available.map((record) => record.key),
+                    checked === true,
+                )
+            }
+        >
+            <CheckboxMark />
+        </Checkbox>
+    )
+
     function selectionCell({
         key,
         selectable: canSelect,
         selected: isSelected,
     }: TableProps['records'][number]) {
+        const Cell = table.hasColumnsLayout ? 'div' : 'td'
         return (
             selectable && (
-                <td className="fi-ta-cell fi-ta-selection-cell">
+                <Cell
+                    role={layout.stacked ? 'presentation' : undefined}
+                    className="fi-ta-cell fi-ta-selection-cell"
+                >
                     <Checkbox
                         className="fi-checkbox-input fi-ta-record-checkbox"
                         aria-label={t(
@@ -2485,7 +2622,7 @@ export function Table({
                     >
                         <CheckboxMark />
                     </Checkbox>
-                </td>
+                </Cell>
             )
         )
     }
@@ -2518,6 +2655,7 @@ export function Table({
             key={record.key}
             componentKey={componentKey}
             table={table}
+            layout={layout}
             record={record}
             hidden={hidden}
             title={recordLabel(record)}
@@ -2579,6 +2717,42 @@ export function Table({
         !table.groupingSettingsHidden &&
         !reordering &&
         page !== undefined
+    const hasSorts =
+        !!table.sorts?.length ||
+        columns.some(
+            (column) =>
+                column.sortable &&
+                (layout.isList || !visibleColumns.includes(column)),
+        )
+    const footerSorts =
+        customFooter && contains([customFooter], 'table-sorting')
+    const contentSorts =
+        layout.isList &&
+        !footerSorts &&
+        (customHeader
+            ? !contains([customHeader], 'table-sorting')
+            : table.hasColumnsLayout || !table.sorts?.length)
+    const sorting = hasSorts && !reordering && (
+        <TableSorting
+            table={table}
+            loading={loading && !searching}
+            load={load}
+        />
+    )
+    function columnSearch(column: TableProps['columns'][number]) {
+        return (
+            column.individuallySearchable && (
+                <SearchField
+                    key={`${componentKey}:${column.name}`}
+                    table={table}
+                    column={column}
+                    loading={loading}
+                    clearers={clearers}
+                    apply={(value) => applySearch(value, column.name)}
+                />
+            )
+        )
+    }
 
     function scope(children: ReactNode) {
         return (
@@ -2645,6 +2819,34 @@ export function Table({
     const hasHeading = !!heading.plain.trim() && placed('table-heading')
     const hasDescription = !!description.plain.trim() && placed('table-heading')
     const nestedHeading = hasHeading ? childHeading[Heading] : Heading
+    const tableLabel = hasHeading ? heading.plain : componentKey
+    const rows = (
+        <TableRecords
+            key={componentKey}
+            table={table}
+            label={tableLabel}
+            groupHeading={layout.isList ? nestedHeading : 'div'}
+            stacked={layout.stacked}
+            colSpan={
+                Math.max(1, visibleColumns.length) +
+                Number(selectable) +
+                Number(showActions)
+            }
+            renderRow={renderRow}
+            reorderableRows={
+                <ReorderableRows
+                    table={table}
+                    label={tableLabel}
+                    stacked={layout.stacked}
+                    savingOrder={savingOrder}
+                    busy={loading || saves > 0 || !!stale}
+                    save={saveOrder}
+                    labelFor={recordLabel}
+                    renderRow={renderRow}
+                />
+            }
+        />
+    )
     const title = (hasHeading || hasDescription) && (
         <div>
             {hasHeading && (
@@ -2808,16 +3010,8 @@ export function Table({
                             />
                         )
                     }
-                    sorting={
-                        !reordering &&
-                        !!table.sorts?.length && (
-                            <TableSorting
-                                table={table}
-                                loading={loading && !searching}
-                                load={load}
-                            />
-                        )
-                    }
+                    sorting={sorting}
+                    toolbarSorting={!contentSorts && !footerSorts && sorting}
                     searches={searches}
                     columnManager={
                         table.columnManager && (
@@ -3003,134 +3197,132 @@ export function Table({
                         )}
                     </div>
                     <div className="fi-ta-content-ctn" aria-busy={loading}>
-                        <table
-                            className={
-                                reordering
-                                    ? 'fi-ta-table fi-ta-table-reordering'
-                                    : 'fi-ta-table'
-                            }
-                            aria-label={
-                                hasHeading ? heading.plain : componentKey
-                            }
-                            aria-description={
-                                hasDescription ? description.plain : undefined
-                            }
-                        >
-                            <thead>
-                                <tr>
-                                    {reordering && (
-                                        <th
-                                            className="fi-ta-header-cell fi-ta-selection-cell"
-                                            scope="col"
-                                        >
-                                            <span className="fi-sr-only">
-                                                {t(
-                                                    'filament-tables::table.reorder_indicator',
-                                                )}
-                                            </span>
-                                        </th>
-                                    )}
-                                    {table.recordActionsPosition ===
-                                        'before_cells' && actionsHeading}
-                                    {selectable && (
-                                        <th
-                                            className="fi-ta-header-cell fi-ta-selection-cell"
-                                            scope="col"
-                                        >
-                                            <Checkbox
-                                                ref={pageCheckbox}
-                                                className="fi-checkbox-input fi-ta-page-checkbox"
-                                                aria-label={t(
-                                                    'filament-tables::table.fields.bulk_select_page.label',
-                                                )}
-                                                aria-description={
-                                                    selectionDescription
-                                                }
-                                                checked={
-                                                    pageChecked
-                                                        ? true
-                                                        : checked
-                                                          ? 'indeterminate'
-                                                          : false
-                                                }
-                                                readOnly={loading}
-                                                disabled={
-                                                    !available.length ||
-                                                    (!pageChecked &&
-                                                        pageOverCap)
-                                                }
-                                                onCheckedChange={(checked) =>
-                                                    choose(
-                                                        available.map(
-                                                            (record) =>
-                                                                record.key,
-                                                        ),
-                                                        checked === true,
-                                                    )
-                                                }
-                                            >
-                                                <CheckboxMark />
-                                            </Checkbox>
-                                        </th>
-                                    )}
-                                    {table.recordActionsPosition ===
-                                        'before_columns' && actionsHeading}
-                                    {headings}
-                                    {!before && actionsHeading}
-                                </tr>
-                                {columns.some(
-                                    (column) => column.individuallySearchable,
-                                ) && (
-                                    <tr className="fi-ta-individual-search-row">
-                                        {before && showActions && <td />}
-                                        {(reordering || selectable) && <td />}
-                                        {columns.map((column) => (
-                                            <td
-                                                key={column.name}
-                                                className="fi-ta-individual-search-cell"
-                                            >
-                                                {column.individuallySearchable && (
-                                                    <SearchField
-                                                        key={componentKey}
-                                                        table={table}
-                                                        column={column}
-                                                        loading={loading}
-                                                        clearers={clearers}
-                                                        apply={(value) =>
-                                                            applySearch(
-                                                                value,
-                                                                column.name,
-                                                            )
-                                                        }
-                                                    />
-                                                )}
-                                            </td>
-                                        ))}
-                                        {!before && showActions && <td />}
-                                    </tr>
+                        {layout.isList && (
+                            <div className="fi-ta-content-header">
+                                {selectPage && (!contentSorts || !sorting) ? (
+                                    <label>
+                                        {selectPage}
+                                        {t(
+                                            'filament-tables::table.fields.bulk_select_page.label',
+                                        )}
+                                    </label>
+                                ) : (
+                                    selectPage
                                 )}
-                            </thead>
-                            <TableRecords
-                                key={componentKey}
-                                table={table}
-                                colSpan={
-                                    columns.length +
-                                    Number(selectable) +
-                                    Number(showActions)
+                                {contentSorts && sorting}
+                                {table.hasColumnsLayout &&
+                                    columns.map(columnSearch)}
+                            </div>
+                        )}
+                        {table.hasColumnsLayout ? (
+                            rows
+                        ) : (
+                            // Keep each row's pending edit and validation state across the mobile breakpoint.
+                            <table
+                                className={
+                                    layout.stacked
+                                        ? 'fi-ta-stacked'
+                                        : 'fi-ta-table'
                                 }
-                                renderRow={renderRow}
-                                reorderableRows={
-                                    <ReorderableRows
-                                        table={table}
-                                        savingOrder={savingOrder}
-                                        busy={loading || saves > 0 || !!stale}
-                                        save={saveOrder}
-                                        labelFor={recordLabel}
-                                        renderRow={renderRow}
-                                    />
+                                role={
+                                    layout.stacked ? 'presentation' : undefined
                                 }
-                            />
-                        </table>
+                                aria-label={
+                                    layout.stacked ? undefined : tableLabel
+                                }
+                                aria-description={
+                                    !layout.stacked && hasDescription
+                                        ? description.plain
+                                        : undefined
+                                }
+                            >
+                                <thead>
+                                    {!layout.stacked && (
+                                        <tr>
+                                            {reordering && (
+                                                <th
+                                                    className="fi-ta-header-cell fi-ta-selection-cell"
+                                                    scope="col"
+                                                >
+                                                    <span className="fi-sr-only">
+                                                        {t(
+                                                            'filament-tables::table.reorder_indicator',
+                                                        )}
+                                                    </span>
+                                                </th>
+                                            )}
+                                            {table.recordActionsPosition ===
+                                                'before_cells' &&
+                                                actionsHeading}
+                                            {selectable && (
+                                                <th
+                                                    className="fi-ta-header-cell fi-ta-selection-cell"
+                                                    scope="col"
+                                                >
+                                                    {selectPage}
+                                                </th>
+                                            )}
+                                            {table.recordActionsPosition ===
+                                                'before_columns' &&
+                                                actionsHeading}
+                                            {headings}
+                                            {!visibleColumns.length && (
+                                                <th
+                                                    className="fi-ta-header-cell fi-ta-record-heading"
+                                                    scope="col"
+                                                >
+                                                    {t(
+                                                        'filament-tables::table.default_model_label',
+                                                    )}
+                                                </th>
+                                            )}
+                                            {!before && actionsHeading}
+                                        </tr>
+                                    )}
+                                    {columns.some(
+                                        (column) =>
+                                            column.individuallySearchable,
+                                    ) && (
+                                        <tr
+                                            className="fi-ta-individual-search-row"
+                                            hidden={
+                                                !visibleColumns.some(
+                                                    (column) =>
+                                                        column.individuallySearchable,
+                                                )
+                                            }
+                                        >
+                                            {!layout.stacked &&
+                                                before &&
+                                                showActions && <td />}
+                                            {!layout.stacked &&
+                                                (reordering || selectable) && (
+                                                    <td />
+                                                )}
+                                            {columns.map((column) => (
+                                                <td
+                                                    key={column.name}
+                                                    hidden={
+                                                        !visibleColumns.includes(
+                                                            column,
+                                                        ) ||
+                                                        (layout.stacked &&
+                                                            !column.individuallySearchable)
+                                                    }
+                                                    className="fi-ta-individual-search-cell"
+                                                >
+                                                    {columnSearch(column)}
+                                                </td>
+                                            ))}
+                                            {!layout.stacked &&
+                                                !before &&
+                                                showActions && <td />}
+                                        </tr>
+                                    )}
+                                </thead>
+                                {rows}
+                            </table>
+                        )}
                     </div>
                     {!records.length &&
                         emptyState.some(

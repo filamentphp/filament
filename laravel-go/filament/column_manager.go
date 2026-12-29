@@ -31,9 +31,21 @@ type columnChoice struct {
 // Validate filters, searches and sorts against the full authorized selection, independently
 // of which columns the user has chosen to display.
 func (r listRead) resolveTable(ctx *Context, defaults *RecordList, request ListOptions, fields map[string]resourceField) (*resolvedList, error) {
+	hidden, err := r.table.columnsLayout.hiddenColumns(r.table.layoutContext(ctx))
+	if err != nil {
+		return nil, err
+	}
+	r.hiddenColumns = hidden
 	selection, err := defaults.resolve(ctx, request, fields, r)
-	if err != nil || r.arguments == nil {
-		return selection, err
+	if err != nil {
+		return nil, err
+	}
+	selection.hiddenColumns = hidden
+	if r.arguments == nil {
+		return selection, nil
+	}
+	if r.table.hasColumnsLayout && len(hidden) > 0 {
+		r.table.columnsLayout.keepOnlyFixedHidden(hidden)
 	}
 	selection.columns, err = r.table.resolveColumns(ctx, selection, r.arguments, r.controlsOnly)
 
@@ -47,6 +59,10 @@ func (t *Table) resolveColumns(ctx *Context, selection *resolvedList, arguments 
 	var names []string
 	var enabled bool
 	for _, column := range t.columns {
+		settings := column.columnBase()
+		if selection.hiddenColumns[settings.name] {
+			continue
+		}
 		readable, err := selection.columnVisible(ctx, column)
 		if err != nil {
 			return nil, err
@@ -54,24 +70,30 @@ func (t *Table) resolveColumns(ctx *Context, selection *resolvedList, arguments 
 		if !readable {
 			continue
 		}
-		settings := column.columnBase()
-		allowed, err := settings.toggleable.Resolve(ctx)
+		if !t.hasColumnsLayout {
+			allowed, err := settings.toggleable.Resolve(ctx)
+			if err != nil {
+				return nil, err
+			}
+			enabled = enabled || allowed
+			toggleable[settings.name] = allowed
+		}
+		names = append(names, settings.name)
+		columns[settings.name] = column
+	}
+	var reorderable bool
+	if !t.hasColumnsLayout {
+		var err error
+		reorderable, err = t.reorderableColumns.Resolve(ctx)
 		if err != nil {
 			return nil, err
 		}
-		enabled = enabled || allowed
-		names = append(names, settings.name)
-		columns[settings.name], toggleable[settings.name] = column, allowed
-	}
-	reorderable, err := t.reorderableColumns.Resolve(ctx)
-	if err != nil {
-		return nil, err
-	}
-	enabled = enabled || reorderable
-	if t.columnManager != nil {
-		enabled, err = t.columnManager.Resolve(ctx)
-		if err != nil {
-			return nil, err
+		enabled = enabled || reorderable
+		if t.columnManager != nil {
+			enabled, err = t.columnManager.Resolve(ctx)
+			if err != nil {
+				return nil, err
+			}
 		}
 	}
 
@@ -122,6 +144,11 @@ func (t *Table) resolveColumns(ctx *Context, selection *resolvedList, arguments 
 		// A sort can outlive the visible column, and controls-only reads have no current sort.
 		if visible || controlsOnly {
 			header := map[string]any{"name": name, "label": label, "sortable": selection.sortable[name]}
+			if !t.hasColumnsLayout {
+				if err := column.layoutBase().visibilityProps(t.layoutContext(ctx), header); err != nil {
+					return nil, err
+				}
+			}
 			if _, ok := selection.search.individual[name]; ok {
 				header["individuallySearchable"] = true
 			}

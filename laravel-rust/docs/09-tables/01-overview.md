@@ -418,6 +418,10 @@ With [custom records](#supplying-your-own-records), supply a save action and res
 
 When `options.is_paginated` is `true`, return a paginator using `options.page` and `options.per_page` from your `records()` callback. Otherwise, return all matches.
 
+## Arranging columns
+
+Use a [responsive layout](layout) to stack values on mobile, arrange columns side by side or collapse extra details.
+
 ## Searching records
 
 Use `searchable(true)` on a column to include it in the table search. Use `searchable_is_individual(true)` to add a search field below its heading and `searchable_is_global(false)` to search that column only from its own field:

@@ -262,7 +262,7 @@ trait HasBulkActions
                     $requested = $this->withQueryColumns($bound, []);
                     [$readable, $related] = $this->queryColumns($context, $query, $requested, $resource, $registeredTable, $definition);
                     $searchable = array_diff_key($readable, array_diff_key($bound, $current->attributes));
-                    $current->search = $this->resolveSearch($context, $current->attributes, $searchable, $search);
+                    $current->search = $this->resolveSearch($context, $current, $searchable, $search);
                     $current->search->related = $related;
 
                     if (! TableSelection::allowsSearch($current, $snapshot->searchTargets)) {

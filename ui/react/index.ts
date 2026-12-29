@@ -85,6 +85,8 @@ export type {
     SelectOption,
     SelectOptionGroup,
     TableColumn,
+    TableColumnVisibility,
+    TableLayout,
     TableProps,
     TabBadgeProps,
     TabProps,

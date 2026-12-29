@@ -1,0 +1,118 @@
+{
+    "description": "Nested columns keep a stable sort, link and cell order. Hidden groups omit their data and empty disclosures. Screen visibility is independent of permissions.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/table-layout",
+                "json": {
+                    "component": "projects",
+                    "method": "getRecords",
+                    "arguments": { "sort": "name" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": {
+                        "hasColumnsLayout": true,
+                        "columns": [
+                            { "name": "name", "label": "Name", "sortable": true },
+                            { "name": "owner", "label": "Owner", "sortable": false },
+                            { "name": "status", "label": "Status", "sortable": false },
+                            { "name": "notes", "label": "Notes", "sortable": false },
+                            { "name": "tasks", "label": "Tasks", "sortable": false }
+                        ],
+                        "records": [
+                            {
+                                "key": "p7",
+                                "layout": [
+                                    {
+                                        "type": "split",
+                                        "from": "md",
+                                        "children": [
+                                            {
+                                                "type": "stack",
+                                                "space": 1,
+                                                "alignment": "end",
+                                                "children": [{ "name": "name" }, { "name": "owner", "visibleFrom": "sm" }]
+                                            },
+                                            { "name": "status", "grow": false }
+                                        ]
+                                    },
+                                    {
+                                        "type": "panel",
+                                        "collapsed": true,
+                                        "children": [
+                                            {
+                                                "type": "grid",
+                                                "columns": { "md": 3 },
+                                                "hiddenFrom": "xl",
+                                                "children": [{ "name": "notes", "columnSpan": { "md": 2 } }, { "name": "tasks" }]
+                                            }
+                                        ]
+                                    }
+                                ],
+                                "cells": [
+                                    { "type": "text-column", "props": { "state": "Oak" } },
+                                    { "type": "text-column", "props": { "state": "Ada" } },
+                                    { "type": "text-column", "props": { "state": "Open" } },
+                                    { "type": "text-column", "props": { "state": "Call" } },
+                                    { "type": "text-column", "props": { "state": 3 } }
+                                ]
+                            },
+                            { "key": "p8", "layout": ["$any", { "$etc": true, "collapsed": false }], "cells": "$any" },
+                            {
+                                "key": "p9",
+                                "layout": [{ "$etc": true, "type": "split" }],
+                                "cells": [
+                                    "$any", "$any", "$any",
+                                    { "type": "text-column", "hidden": true, "props": {} },
+                                    { "type": "text-column", "hidden": true, "props": {} }
+                                ]
+                            }
+                        ],
+                        "filters": [], "appliedFilters": {}, "sort": "name", "direction": "asc",
+                        "page": 1, "perPage": 10, "paginationPageOptions": [], "total": 3, "hasRecordUrl": true
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST", "path": "/admin/table-layout",
+                "json": { "component": "projects", "method": "getRecords", "arguments": { "sort": "secret" } }
+            },
+            "response": { "status": 422 }
+        },
+        {
+            "request": {
+                "method": "POST", "path": "/admin/table-layout",
+                "json": { "component": "projects", "method": "openRecord", "arguments": { "key": "p9" } }
+            },
+            "response": { "status": 200, "json": { "result": "/projects/p9" } }
+        },
+        {
+            "request": {
+                "method": "POST", "path": "/admin/table-layout",
+                "json": { "component": "mobile", "method": "getRecords" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": {
+                        "$etc": true,
+                        "stackedOnMobile": true,
+                        "columns": [
+                            { "name": "name", "label": "Name", "sortable": false, "hiddenFrom": "lg" },
+                            { "name": "owner", "label": "Owner", "sortable": false, "visibleFrom": "md" }
+                        ],
+                        "records": [
+                            { "$etc": true, "key": "p7", "columnVisibility": { "owner": {} } }
+                        ]
+                    }
+                }
+            }
+        }
+    ]
+}

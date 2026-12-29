@@ -28,9 +28,19 @@ export const components = {
 
 `TextColumnProps.state` is a string, number, boolean or `null`. To reuse the built-in labels, colors, icons and badges, pass the props to `<TextColumn {...props} />` from `@filament-hq/ui/react`. For a list, `state` is `null` and each element of `items` has its own `state` and optional `color` and `icon`. The column's `badge` setting applies to every item.
 
-Return the cell's content, not a `<td>`. Give it a readable text equivalent. The table uses the first data cell to name the button that opens a record URL or runs a record action. Put actions in the table's record actions rather than inside the cell.
+Return the cell's content, not a `<td>`. Give it a readable text equivalent. The button that opens a record URL or runs a record action uses the first visible cell outside the collapsible group and the record key. If that cell is a checkbox, the button uses the key alone. Put actions in the table's record actions rather than inside the cell.
 
 For an editable boolean, use the built-in `checkbox-column`. It labels the checkbox with the column and record, saves changes independently of the surrounding form and displays validation errors in the cell.
+
+## Arranging columns within a record
+
+Set `TableProps.stackedOnMobile` to stack values with their labels below `sm`. For a custom layout, set `hasColumnsLayout` and give each record a `layout` of `TableLayout` items instead of sending a column manager.
+
+A `split`, `stack`, `grid` or `panel` groups `children`. Each leaf refers to a column by `name`. Keep `cells` in column order even when a column is hidden for one record. Omit that leaf from the layout and send a hidden cell with empty props in its place.
+
+Use `visibleFrom` or `hiddenFrom` on a group, leaf or ordinary column to change visibility by viewport width. Set `collapsed` on one top-level group to give it a disclosure button. These settings leave the data in the browser, so check permissions before sending values.
+
+For an ordinary table, `record.columnVisibility` maps column names to replacement bounds for that record. An empty object for a column clears both bounds. When `updateTableColumnState` refreshes a record, return its current layout or visibility overrides with its cells.
 
 ## Managing columns
 
@@ -44,7 +54,7 @@ Check each name against the current user's permissions before loading data. When
 
 ## Sorting without a matching column
 
-For an order that doesn't correspond to a column, include its `name` and `label` in `TableProps.sorts`. Include a hidden column's sort only while it's active. The table shows these choices alongside visible sortable columns in the **Sort by** dropdown.
+For an order that doesn't correspond to a column, include its `name` and `label` in `TableProps.sorts`. Include a column hidden by the manager only while its sort is active. Responsive columns stay in `columns`, so the **Sort by** dropdown already includes them.
 
 The table sends the chosen name as `sort` and `asc` or `desc` as `direction` to `getRecords()`. Choosing **Default** sends `null` for `sort`.
 

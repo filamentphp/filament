@@ -336,6 +336,10 @@ func resolveTableSelection[T any](ctx *Context) (*Resource[T], *RecordSelection[
 			if err != nil {
 				return nil, err
 			}
+			read.hiddenColumns, err = table.columnsLayout.hiddenColumns(table.layoutContext(transaction))
+			if err != nil {
+				return nil, err
+			}
 			current.fields = projection.public
 			current.options.Search, current.options.ColumnSearches = list.options.Search, list.options.ColumnSearches
 			if err := current.resolveSearch(ctx, read); err != nil {

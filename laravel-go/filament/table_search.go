@@ -108,7 +108,7 @@ func (t *Table) searchTargets(ctx context.Context, search *listSearch, read list
 		settings := column.columnBase()
 		options := settings.search
 		bound := settings.bound() || t.records == nil && settings.state == nil
-		if options.enabled == nil || bound && !allowed(settings.name) {
+		if read.hiddenColumns[settings.name] || options.enabled == nil || bound && !allowed(settings.name) {
 			continue
 		}
 		enabled, err := options.enabled(ctx)

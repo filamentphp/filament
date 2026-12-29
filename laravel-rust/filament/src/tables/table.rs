@@ -30,6 +30,7 @@ use url::form_urlencoded;
 use super::column::Cell;
 use super::editable_column::{EditableColumn, Row, after_save_error};
 use super::header::Header;
+use super::layout::{Hidden, Layout, LayoutRow, RowLoop};
 use super::record_actions::{RecordActionSchema, RecordActions};
 use super::search::TableSearch;
 use super::{Column, Direction, IntoColumns, PaginationMode};
@@ -323,6 +324,8 @@ pub struct Table<A = Context> {
     defer_column_manager: Prop<bool>,
     persist_columns_in_session: Prop<bool>,
     pub(crate) columns: Vec<Column<A>>,
+    layout: Vec<Layout<usize>>,
+    stacked_on_mobile: Prop<bool>,
     pub(super) search: TableSearch<A>,
     grouping: GroupingSettings,
     pub(crate) defaults: RecordList<A>,
@@ -370,6 +373,8 @@ impl<A> Table<A> {
             defer_column_manager: true.into(),
             persist_columns_in_session: true.into(),
             columns: Vec::new(),
+            layout: Vec::new(),
+            stacked_on_mobile: false.into(),
             search: TableSearch::default(),
             grouping: GroupingSettings::default(),
             defaults: RecordList::new(),
@@ -447,7 +452,20 @@ impl<A> Table<A> {
     /// Panics for an empty list or repeated column names.
     #[must_use]
     pub fn columns<Kind>(mut self, columns: impl IntoColumns<A, Kind>) -> Self {
-        self.columns = columns.into_columns();
+        self.columns.clear();
+        self.layout = columns
+            .into_columns()
+            .into_iter()
+            .map(|node| node.register(&mut self.columns))
+            .collect();
+        if !self.has_columns_layout()
+            && self
+                .columns
+                .iter()
+                .all(|column| column.cell.placement.is_none())
+        {
+            self.layout.clear();
+        }
         let mut names = BTreeSet::new();
         assert!(
             !self.columns.is_empty()
@@ -479,7 +497,20 @@ impl<A> Table<A> {
         self
     }
 
-    /// Shows or hides the column manager regardless of the columns' settings.
+    /// Stacks ordinary columns with their labels on small screens.
+    #[must_use]
+    pub fn stacked_on_mobile(mut self, condition: impl Into<Prop<bool>>) -> Self {
+        self.stacked_on_mobile = condition.into();
+        self
+    }
+
+    /// Whether any column group defines an explicit row layout.
+    #[must_use]
+    pub fn has_columns_layout(&self) -> bool {
+        self.layout.iter().any(Layout::is_group)
+    }
+
+    /// Shows or hides the column manager for ordinary columns.
     #[must_use]
     pub fn column_manager(mut self, condition: impl Into<Prop<bool>>) -> Self {
         self.column_manager = Some(condition.into());
@@ -929,8 +960,33 @@ impl<A> Table<A> {
         }
     }
 
+    pub(crate) async fn restrict_columns(
+        &self,
+        context: &Context,
+        list: &mut ResolvedList<A>,
+    ) -> laravel::Result<()> {
+        if self.layout.is_empty() {
+            return Ok(());
+        }
+        // Export and action requests also resolve visibility without rendering the table.
+        let mut here = context.clone();
+        let display = Display::new(self, false);
+        here.columns_layout = Some(display.explicit);
+        for (index, reason) in Layout::hidden_columns(&self.layout, &display.cells, &here).await? {
+            let name = self.columns[index].cell.name.name;
+            // Visibility limits user controls, not authorized inputs or the server's default sort.
+            list.sortable.remove(name);
+            list.hidden_columns.insert(name);
+            if display.explicit && matches!(reason, Hidden::Conditional) {
+                list.row_only_columns.insert(name);
+            }
+        }
+        Ok(())
+    }
+
     async fn standalone_list(
         &self,
+        context: &Context,
         access: &A,
         arguments: &Arguments,
     ) -> laravel::Result<ResolvedList<A>> {
@@ -983,6 +1039,7 @@ impl<A> Table<A> {
                 list.deny_column(column);
             }
         }
+        self.restrict_columns(context, &mut list).await?;
         list.filters.retain(|filter| {
             filter
                 .comparison()
@@ -1041,10 +1098,12 @@ impl<A> Table<A> {
         }))
     }
 
-    async fn read(&self, context: &Context, mut arguments: Arguments) -> laravel::Result<Props>
+    async fn read(&self, mut context: Context, mut arguments: Arguments) -> laravel::Result<Props>
     where
         A: Send + Sync + 'static,
     {
+        context.columns_layout = Some(self.has_columns_layout());
+        let context = &context;
         let caller = self.caller(context).await?;
         arguments.rendering = true;
         arguments.key = None;
@@ -1137,7 +1196,7 @@ impl<A> Table<A> {
                 let table = Arc::clone(&source);
                 async move {
                     table
-                        .update_column(&context, arguments)
+                        .update_column(context, arguments)
                         .await
                         .map_err(selection_error)
                 }
@@ -1151,7 +1210,7 @@ impl<A> Table<A> {
 
     async fn update_column(
         &self,
-        context: &Context,
+        mut context: Context,
         mut request: Map<String, Value>,
     ) -> laravel::Result<Value>
     where
@@ -1181,12 +1240,22 @@ impl<A> Table<A> {
         arguments.rendering = true;
         arguments.column_manager = None;
 
+        context.columns_layout = Some(self.has_columns_layout());
+        let context = &context;
         let caller = self.caller(context).await?;
         let selection = self.select(context, &caller, &mut arguments).await?;
         if !selection.manager.visible.contains(&column) {
             return Err(laravel::abort(404));
         }
         let index = arguments.selected(&selection.records.rows)?.or_abort(404)?;
+        if !self.layout.is_empty() {
+            let here = selection.layout_context(context, index, None);
+            let hidden =
+                Layout::hidden_columns(&self.layout, &Display::new(self, false).cells, &here).await?;
+            if hidden.contains_key(&column) {
+                return Err(laravel::abort(404));
+            }
+        }
         let row = selection.row(index).or_abort(404)?;
         let here = row.subject.context(context, "cell").await?;
         let (here, _) = selection
@@ -1220,7 +1289,7 @@ impl<A> Table<A> {
                 .map(|&index| display.cells[index].name.name)
                 .collect();
             let record = display
-                .render_record(context, &selection, index, Some(row))
+                .render_record(context, &selection, index, Some(row), None)
                 .await?;
             return Ok(json!({"columns": columns, "record": record}));
         }
@@ -1234,7 +1303,7 @@ impl<A> Table<A> {
         arguments: &mut Arguments,
     ) -> laravel::Result<(ResolvedList<A>, ListOptions, CursorScope)> {
         arguments.check_position_view(self).await?;
-        let mut list = self.standalone_list(access, arguments).await?;
+        let mut list = self.standalone_list(context, access, arguments).await?;
         if let Some(reorder) = &mut arguments.reorder {
             if self.reordering.save.is_none() {
                 return Err(missing_reorder_action());
@@ -1254,7 +1323,7 @@ impl<A> Table<A> {
         list.resolve_filters(access, arguments.take_filters(), context, true, defaults)
             .await?;
         list.search = self
-            .resolve_search(access, None, &list.hidden_columns)
+            .resolve_search(access, None, &list.denied_columns, &list.hidden_columns)
             .await?;
         list.search.resolve(
             access,
@@ -1383,7 +1452,7 @@ impl<A> Table<A> {
                     .await?;
             }
         }
-        for name in &list.hidden_columns {
+        for name in &list.denied_columns {
             for record in &mut records.rows {
                 record.attributes.remove(*name);
             }
@@ -1458,7 +1527,8 @@ impl<A> Table<A> {
                 &layers,
                 &Display::new(self, false).cells,
                 &manager.visible,
-                context.table_has_bulk_actions && self.selection.check.is_some(),
+                !self.layout.is_empty()
+                    || (context.table_has_bulk_actions && self.selection.check.is_some()),
             )
             .await?;
         }
@@ -1712,7 +1782,7 @@ impl<A: Send + Sync + 'static> From<Table<A>> for Component {
                 async move {
                     table
                         .read(
-                            &context,
+                            context,
                             Arguments {
                                 controls_only: true,
                                 ..Arguments::default()
@@ -1726,7 +1796,7 @@ impl<A: Send + Sync + 'static> From<Table<A>> for Component {
         let initial = Arc::clone(&table);
         component = component.props(move |context: Context| {
             let table = Arc::clone(&initial);
-            async move { table.read(&context, Arguments::default()).await }
+            async move { table.read(context, Arguments::default()).await }
         });
         let records = Arc::clone(&table);
         component = component.method(
@@ -1736,7 +1806,7 @@ impl<A: Send + Sync + 'static> From<Table<A>> for Component {
                 async move {
                     arguments.direction().map_err(selection_error)?;
                     table
-                        .read(&context, arguments)
+                        .read(context, arguments)
                         .await
                         .map(|props| props.values)
                         .map_err(selection_error)
@@ -2014,6 +2084,27 @@ struct Selection<A> {
 }
 
 impl<A> Selection<A> {
+    fn layout_context(
+        &self,
+        context: &Context,
+        index: usize,
+        position: Option<RowLoop>,
+    ) -> Context {
+        let mut record = self.records.rows[index].clone();
+        // Extra inputs belong only to the cell that requested them.
+        if let Some(fields) = &self.list.fields {
+            record
+                .attributes
+                .retain(|name, _| fields.contains(name.as_str()));
+        }
+        let mut here = context.clone();
+        here.layout_row = Some(Arc::new(LayoutRow {
+            record: Arc::new(record),
+            position: position.map(Arc::new),
+        }));
+        here
+    }
+
     fn row(&self, index: usize) -> Option<Row> {
         match &self.models {
             Some(models) => models[index].clone(),
@@ -2057,6 +2148,9 @@ struct Display<'a, A> {
     #[cfg(feature = "database")]
     tabs: Option<&'a ListTabs>,
     cells: Vec<&'a Cell>,
+    layout: &'a [Layout<usize>],
+    explicit: bool,
+    stacked_on_mobile: &'a Prop<bool>,
     actions: &'a RecordActions,
     reordering: bool,
     search: &'a TableSearch<A>,
@@ -2070,6 +2164,9 @@ impl<'a, A> Display<'a, A> {
             #[cfg(feature = "database")]
             tabs: table.tabs.as_ref(),
             cells: table.columns.iter().map(|column| &column.cell).collect(),
+            layout: &table.layout,
+            explicit: table.has_columns_layout(),
+            stacked_on_mobile: &table.stacked_on_mobile,
             actions: &table.record_actions,
             reordering,
             search: &table.search,
@@ -2107,7 +2204,15 @@ impl<'a, A> Display<'a, A> {
             } else {
                 None
             };
-            rows.push(self.render_record(context, selection, index, row).await?);
+            let position = RowLoop {
+                index,
+                count: selection.records.rows.len(),
+                parent: None,
+            };
+            rows.push(
+                self.render_record(context, selection, index, row, Some(position))
+                    .await?,
+            );
         }
         Ok(rows)
     }
@@ -2118,27 +2223,34 @@ impl<'a, A> Display<'a, A> {
         selection: &Selection<A>,
         index: usize,
         row: Option<Row>,
+        position: Option<RowLoop>,
     ) -> laravel::Result<Value> {
         let record = &selection.records.rows[index];
         let mut cells = Vec::with_capacity(selection.manager.visible.len());
+        let layout_context =
+            (!self.layout.is_empty()).then(|| selection.layout_context(context, index, position));
+        let layout_context = layout_context.as_ref().unwrap_or(context);
+        let hidden = Layout::hidden_columns(self.layout, &self.cells, layout_context).await?;
         let mut bound = None;
         for &column in &selection.manager.visible {
             let cell = self.cells[column];
-            let Some(edit) = &cell.editable else {
-                cells.push(selection.render_cell(context, index, cell).await?);
-                continue;
-            };
-            if let Some(row) = &row {
-                let here = match &bound {
-                    Some(here) => here,
-                    None => bound.insert(row.subject.context(context, "cell").await?),
-                };
-                if let Some((here, mut node)) =
-                    selection.editable_cell(here, index, cell, edit).await?
-                {
-                    edit.render(cell, &here, row, &mut node).await?;
-                    cells.push(node);
+            if !hidden.contains_key(&column) {
+                let Some(edit) = &cell.editable else {
+                    cells.push(selection.render_cell(context, index, cell).await?);
                     continue;
+                };
+                if let Some(row) = &row {
+                    let here = match &bound {
+                        Some(here) => here,
+                        None => bound.insert(row.subject.context(context, "cell").await?),
+                    };
+                    if let Some((here, mut node)) =
+                        selection.editable_cell(here, index, cell, edit).await?
+                    {
+                        edit.render(cell, &here, row, &mut node).await?;
+                        cells.push(node);
+                        continue;
+                    }
                 }
             }
             cells.push(Node {
@@ -2152,6 +2264,32 @@ impl<'a, A> Display<'a, A> {
             && let Some(group) = &record.group
         {
             result["group"] = json!(group);
+        }
+        if !self.layout.is_empty() {
+            let shown =
+                selection
+                    .manager
+                    .visible
+                    .iter()
+                    .zip(&cells)
+                    .filter_map(|(&column, node)| {
+                        (!node.hidden).then_some((column, self.cells[column]))
+                    });
+            if self.explicit {
+                result["layout"] = Value::Array(
+                    Layout::render(self.layout, layout_context, &shown.collect()).await?,
+                );
+            } else {
+                for (_, cell) in shown {
+                    if let Some(placement) = &cell.placement
+                        && placement.has_dynamic_bounds()
+                    {
+                        let mut bounds = json!({});
+                        placement.render_bounds(layout_context, &mut bounds).await?;
+                        result["columnVisibility"][cell.name.name] = bounds;
+                    }
+                }
+            }
         }
         #[cfg(feature = "database")]
         if let Some(selectable) = row.as_ref().and_then(|row| row.selectable) {
@@ -2237,6 +2375,11 @@ impl<'a, A> Display<'a, A> {
             "hasRecordUrl": !self.reordering && !matches!(self.url, RecordUrl::Disabled),
         });
         pagination.append_to(&mut result, arguments.page, list.size);
+        if self.explicit {
+            result["hasColumnsLayout"] = true.into();
+        } else if self.stacked_on_mobile.resolve(context).await? {
+            result["stackedOnMobile"] = true.into();
+        }
         if !self.reordering {
             self.actions.props(context, &mut result).await?;
         }

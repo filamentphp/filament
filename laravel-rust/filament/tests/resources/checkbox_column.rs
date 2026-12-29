@@ -4,7 +4,8 @@ use std::sync::{Arc, Mutex};
 use filament::actions::{Action, BulkAction};
 use filament::resources::filters::TextFilter;
 use filament::resources::{Record, Resource};
-use filament::tables::{CheckboxColumn, Table, TextColumn};
+use filament::schemas::Breakpoint;
+use filament::tables::{CheckboxColumn, Panel as TablePanel, Stack, Table, TextColumn};
 use filament::{Attribute, Attributes, Context, Page, Panel};
 use laravel::auth::Access;
 use laravel::config::database::ConnectionConfig;
@@ -170,6 +171,134 @@ async fn edits_recheck_the_resource_and_attribute_and_refresh_actions_on_the_sav
         Ok(())
     })
     .await
+}
+
+#[laravel::test]
+async fn table_layout_rechecks_edits_and_refreshes_with_only_the_authorized_projection()
+-> laravel::Result<()> {
+    let projects = scoped_projects().authorize_edit_using(|user: &User, _: &Project| user.editor);
+    let table = projects.get_table().columns((
+        Stack::new((
+            TextColumn::new(Project::name),
+            TextColumn::new("summary")
+                .requires([Project::budget])
+                .state(|_, record: Record<String>| async move {
+                    Ok(record.attributes["budget"].clone())
+                }),
+        )),
+        TablePanel::new([CheckboxColumn::new(Project::active)
+            .sortable(true)
+            .searchable(true)
+            .searchable_is_individual(true)
+            .visible(|_, record: Option<Record<String>>| async move {
+                Ok(record.is_some_and(|record| record.attributes["active"] == true))
+            })])
+        .collapsed(|_, record: Record<String>| async move {
+            assert!(!record.attributes.contains_key("budget"));
+            Ok(record.attributes["name"] == "Oak")
+        }),
+    ));
+    let app = table_app(
+        Panel::new("admin")
+            .resources([projects])
+            .pages([Page::new("settings").content([table])]),
+    );
+    app.scope(super::seed).await?;
+    let read = |arguments| {
+        app.post(common::PAGE)
+            .acting_as(&editor())
+            .json(common::call("projects", "getRecords", arguments, json!({})))
+    };
+    read(json!({}))
+        .await
+        .assert_ok()
+        .assert_json_path("result.records.0.layout.1.collapsed", true)
+        .assert_json_path("result.records.0.cells.1.props.state", 60)
+        .assert_json_path("result.columns.2.sortable", false)
+        .assert_json_path("result.records.1.cells.2.hidden", true);
+    read(json!({"sort":"active"})).await.assert_status(422);
+    read(json!({"columnSearches":{"active":"true"}}))
+        .await
+        .assert_status(422);
+    let save = |user: &User, key| {
+        app.post(common::PAGE).acting_as(user).json(common::call(
+            "projects",
+            "updateTableColumnState",
+            json!({"key":key,"column":"active","input":false}),
+            json!({}),
+        ))
+    };
+    save(&editor(), "2").await.assert_not_found();
+    save(&editor(), "3").await.assert_not_found();
+    save(&member(2, 7), "1").await.assert_forbidden();
+    save(&editor(), "1")
+        .await
+        .assert_ok()
+        .assert_json_path("result.columns", json!(["name", "summary", "active"]))
+        .assert_json_path(
+            "result.record.cells.2",
+            json!({"type":"checkbox-column","hidden":true,"props":{}}),
+        )
+        .assert_json_path(
+            "result.record.layout",
+            json!([{"type":"stack","children":[{"name":"name"},{"name":"summary"}]}]),
+        );
+    save(&editor(), "1").await.assert_not_found();
+    Ok(())
+}
+
+#[laravel::test]
+async fn table_layout_resolves_ordinary_cell_bounds_from_authorized_hidden_bindings()
+-> laravel::Result<()> {
+    let projects = scoped_projects();
+    let table = projects.get_table().columns([
+        TextColumn::new(Project::name)
+            .visible_from(Breakpoint::Sm)
+            .hidden_from(
+                |context: Context, record: Option<Record<String>>| async move {
+                    assert_eq!(context.table_key(), Some("projects"));
+                    assert!(!context.has_columns_layout());
+                    let Some(record) = record else {
+                        return Ok(Some(Breakpoint::Lg));
+                    };
+                    assert_ne!(record.attributes["status"], "closed");
+                    Ok((record.attributes["active"] == true).then_some(Breakpoint::Xl))
+                },
+            )
+            .hidden(|_, record: Option<Record<String>>| async move {
+                Ok(record.is_some_and(|record| record.attributes["status"] == "closed"))
+            }),
+        TextColumn::new(Project::status).hidden(true),
+        TextColumn::new(Project::active)
+            .toggleable(true)
+            .toggled_hidden_by_default(true),
+    ]);
+    let app = table_app(
+        Panel::new("admin")
+            .resources([projects])
+            .pages([Page::new("settings").content([table])]),
+    );
+    app.scope(super::seed).await?;
+    let response = app
+        .post(common::PAGE)
+        .acting_as(&editor())
+        .json(common::call("projects", "getRecords", json!({}), json!({})))
+        .await
+        .assert_ok()
+        .assert_json_path("result.columns.0.hiddenFrom", "lg")
+        .json();
+    let rows = &response["result"]["records"];
+    assert_eq!(
+        rows[0]["columnVisibility"],
+        json!({"name":{"visibleFrom":"sm","hiddenFrom":"xl"}})
+    );
+    assert_eq!(
+        rows[1]["columnVisibility"],
+        json!({"name":{"visibleFrom":"sm"}})
+    );
+    assert_eq!(rows[2]["cells"][0]["hidden"], true);
+    assert!(rows[2].get("columnVisibility").is_none());
+    Ok(())
 }
 
 #[laravel::test]

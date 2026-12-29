@@ -337,6 +337,7 @@ impl<A> Table<A> {
         access: &A,
         fields: Option<(&BTreeSet<String>, &BTreeSet<&str>)>,
         denied: &BTreeSet<&str>,
+        hidden: &BTreeSet<&str>,
     ) -> laravel::Result<ListSearch<A>> {
         let mut search = ListSearch::new(self.search.split.clone());
         // Standalone providers may search undeclared fields, but aliases and extra targets
@@ -354,6 +355,7 @@ impl<A> Table<A> {
             #[cfg(not(feature = "database"))]
             let related = false;
             if denied.contains(name)
+                || hidden.contains(name)
                 || related && !allowed(name)
                 || column.cell.bound()
                     && fields.is_some_and(|(available, visible)| {

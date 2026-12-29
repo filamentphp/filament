@@ -175,6 +175,8 @@ function ReorderHandle({
 
 export function ReorderableRows({
     table,
+    label,
+    stacked,
     savingOrder,
     busy,
     save,
@@ -182,6 +184,8 @@ export function ReorderableRows({
     renderRow,
 }: {
     table: TableProps
+    label: string
+    stacked: boolean
     savingOrder?: string[]
     busy: boolean
     save: (order: string[], key: string) => void
@@ -191,6 +195,8 @@ export function ReorderableRows({
     const t = useTranslations()
     const elements = useRef(new Map<string, HTMLElement>()).current
     const pickedUp = useRef('')
+    const isList = stacked || table.hasColumnsLayout
+    const Cell = table.hasColumnsLayout ? 'div' : 'td'
     const records = new Map(table.records.map((record) => [record.key, record]))
     const disabled = busy || !table.reorderToken || records.size < 2
     const list = usePrimitive(reorderList, {
@@ -213,7 +219,11 @@ export function ReorderableRows({
         'root',
         {},
         {
-            className: 'fi-ta-records',
+            className: isList
+                ? 'fi-ta-content fi-ta-table-reordering'
+                : 'fi-ta-records fi-ta-table-reordering',
+            role: stacked ? 'list' : undefined,
+            'aria-label': isList ? label : undefined,
             children: ({
                 order,
                 moving,
@@ -227,6 +237,7 @@ export function ReorderableRows({
                         if (!record) return null
                         const pickUp = () => {
                             pickedUp.current = key
+                            if (isList) return
                             // The SDK clones the row outside the table. Keep the preview's cells aligned.
                             const row = elements.get(key)
                             if (!row) return
@@ -241,7 +252,13 @@ export function ReorderableRows({
                             <SortableRow
                                 key={key}
                                 value={key}
-                                className="fi-ta-row"
+                                render={
+                                    table.hasColumnsLayout ? <li /> : undefined
+                                }
+                                role={stacked ? 'listitem' : undefined}
+                                className={
+                                    isList ? 'fi-ta-record' : 'fi-ta-row'
+                                }
                                 ref={(element) => {
                                     if (!element) return
                                     elements.set(key, element)
@@ -250,7 +267,10 @@ export function ReorderableRows({
                                     }
                                 }}
                             >
-                                <td className="fi-ta-cell fi-ta-selection-cell">
+                                <Cell
+                                    role={stacked ? 'presentation' : undefined}
+                                    className="fi-ta-cell fi-ta-selection-cell"
+                                >
                                     <ReorderHandle
                                         recordKey={key}
                                         label={labelFor(record)}
@@ -261,7 +281,7 @@ export function ReorderableRows({
                                         moving={moving}
                                         pickUp={pickUp}
                                     />
-                                </td>
+                                </Cell>
                                 {renderRow(record)}
                             </SortableRow>
                         )
@@ -270,6 +290,6 @@ export function ReorderableRows({
                 </>
             ),
         },
-        'tbody',
+        table.hasColumnsLayout ? 'ul' : 'tbody',
     )
 }

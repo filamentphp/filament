@@ -15,11 +15,11 @@ use filament::query_builder::{
 };
 use filament::resources::Record;
 use filament::resources::filters::{Filter, Indicator, QueryBuilder, SelectFilter};
-use filament::schemas::{EmptyState, HeadingLevel, Method, Section, Text};
+use filament::schemas::{Breakpoint, EmptyState, HeadingLevel, Method, Section, Span, Text};
 use filament::tables::{
-    CheckboxColumn, Column, ColumnManager, Direction, FilterIndicators, Grouping,
-    HeaderActionsPosition, RecordActionsPosition, Search, SelectionIndicator, Sorting, Table,
-    TextColumn, Toolbar,
+    CheckboxColumn, Column, ColumnManager, Direction, FilterIndicators, Grid, Grouping,
+    HeaderActionsPosition, IntoColumns, Layout, RecordActionsPosition, Search, SelectionIndicator,
+    Sorting, Split, Stack, Table, TextColumn, Toolbar,
 };
 use filament::{
     Alignment, Attribute, Attributes, Color, Context, HtmlString, Page, Panel, Schema, Subject,
@@ -31,6 +31,194 @@ use laravel::testing::prelude::*;
 use laravel::validation::InvalidInput;
 use serde::{Deserialize, Serialize, de::IgnoredAny};
 use serde_json::Value;
+
+#[test]
+#[should_panic(expected = "a table needs unique columns")]
+fn table_layout_rejects_duplicate_names_across_nested_groups() {
+    let _ = Table::new().columns((
+        TextColumn::new("name"),
+        Split::new([Stack::new([TextColumn::new("name")]).hidden(true)]),
+    ));
+}
+
+#[laravel::test]
+async fn table_layout_resolves_nested_custom_cells_without_exposing_row_only_controls() {
+    let table = Table::new()
+        .columns((
+            TextColumn::new("name").sortable(true),
+            Split::new([TextColumn::new("replaced")])
+                .components([Grid::default()
+                    .columns([(Breakpoint::Md, 2), (Breakpoint::Xl, 4)])
+                    .without_columns(Breakpoint::Lg)
+                    .schema((
+                        Stack::new([Column::custom("summary", "summary-column")
+                            .sortable(true)
+                            .searchable(true)
+                            .searchable_is_individual(true)
+                            .grow(false)
+                            .without_grow()
+                            .column_span_full()
+                            .column_span([(Breakpoint::Md, Span::Count(2))])
+                            .visible_from(Breakpoint::Sm)
+                            .without_visible_from()
+                            .hidden_from(Breakpoint::Xl)
+                            .without_hidden_from()
+                            .format_state_using(|_, state| async move {
+                                assert_eq!(state, "shown");
+                                Ok(state)
+                            })])
+                        .space(1)
+                        .without_space()
+                        .space(|_: Context| async { Ok("my-gap") })
+                        .align_between()
+                        .without_alignment()
+                        .alignment(|context: Context, record: Record<String>| async move {
+                            assert_eq!(record.key, "a");
+                            let position = context.row_loop().unwrap();
+                            assert!(position.is_last() && position.is_even());
+                            assert_eq!(position.depth(), 2);
+                            assert!(position.parent.as_ref().unwrap().is_first());
+                            Ok(Alignment::Center)
+                        })
+                        .collapsed(false)
+                        .collapsible(false),
+                        TextColumn::new("secret").visible(false),
+                    ))])
+                .from(Breakpoint::Xl)
+                .without_from()
+                .from(|_: Context| async { Ok(Breakpoint::Md) })
+                .extra_attributes([("title", "replaced")])
+                .extra_attributes([("class", "first")])
+                .merge_extra_attributes(|_, record: Record<String>| async move {
+                    Ok(BTreeMap::from([("class".to_owned(), json!(record.key))]))
+                })
+                .visible(|_, record: Option<Record<String>>| async move {
+                    Ok(record.is_some_and(|record| record.key == "a"))
+                })
+                .collapsible(true),
+        ))
+        .stacked_on_mobile(|_: Context| async { panic!("explicit layout") })
+        .column_manager(|_: Context| async { panic!("explicit layout") })
+        .records(|_, options| async move {
+            assert!(options.search_columns.is_empty());
+            Ok(vec![
+                Record::new("a".to_owned(), [("summary", json!("shown"))]),
+                Record::new("b".to_owned(), [("summary", json!("hidden"))]),
+            ])
+        });
+    let app = common::app([Panel::new("admin").pages([Page::new("settings").content([table])])]);
+    let read = |arguments| {
+        app.post(common::PAGE)
+            .json(common::call("table", "getRecords", arguments, json!({})))
+    };
+    let response = read(json!({"columnManager":"ignored"}))
+        .await
+        .assert_ok()
+        .json();
+    assert_eq!(
+        response["result"]["columns"],
+        json!([
+            {"name":"name","label":"Name","sortable":true},
+            {"name":"summary","label":"Summary","sortable":false}
+        ])
+    );
+    let rows = &response["result"]["records"];
+    assert_eq!(
+        rows[0]["layout"][1],
+        json!({
+            "type":"split", "from":"md", "extraAttributes":{"class":"first a"}, "collapsed":true,
+            "children":[{"type":"grid", "columns":{"md":2,"xl":4}, "children":[
+                {"type":"stack", "space":"my-gap", "alignment":"center", "children":[
+                    {"name":"summary", "columnSpan":{"default":"full","md":2}}
+                ]}
+            ]}]
+        })
+    );
+    assert_eq!(rows[0]["cells"][1]["props"]["state"], "shown");
+    assert_eq!(rows[1]["layout"], json!([{"name":"name"}]));
+    assert_eq!(
+        rows[1]["cells"][1],
+        json!({"type":"summary-column","hidden":true,"props":{}})
+    );
+    read(json!({"sort":"summary"})).await.assert_status(422);
+    read(json!({"columnSearches":{"summary":"Oak"}}))
+        .await
+        .assert_status(422);
+}
+
+#[laravel::test]
+async fn replacing_a_table_layout_restores_plain_column_visibility_and_preferences() {
+    let table = Table::new()
+        .columns([Stack::new([TextColumn::new("old")])])
+        .columns([
+            TextColumn::new("name")
+                .visible_from(Breakpoint::Sm)
+                .toggleable(true),
+            TextColumn::new("owner")
+                .visible(|_, record: Option<Record<String>>| async move { Ok(record.is_some()) }),
+        ])
+        .stacked_on_mobile(true)
+        .stacked_on_mobile(false)
+        .records(|_, _| async { Ok(vec![Record::new("1".to_owned(), [("name", json!("Oak"))])]) });
+    let app = common::app([Panel::new("admin").pages([Page::new("settings").content([table])])]);
+    let page = app.get(common::PAGE).await.assert_ok().assert_inertia();
+    let table = page.prop("page.schema.0.props").unwrap();
+    assert!(table.get("stackedOnMobile").is_none());
+    assert!(table.get("hasColumnsLayout").is_none());
+    assert!(table["records"][0].get("layout").is_none());
+    assert!(table["records"][0].get("columnVisibility").is_none());
+    assert_eq!(
+        table["columns"],
+        json!([{"name":"name","label":"Name","sortable":false,"visibleFrom":"sm"}])
+    );
+    assert_eq!(table["columnManager"]["columns"][0]["toggleable"], true);
+}
+
+#[laravel::test]
+async fn table_layout_hides_controls_but_keeps_authorized_bindings_and_the_server_order() {
+    let columns: Vec<Layout<Column>> = [Split::new([
+        TextColumn::new("name").searchable("rank"),
+        TextColumn::new("rank")
+            .sortable(true)
+            .searchable(true)
+            .hidden(true),
+    ])
+    .from(|context: Context, record: Record<String>| async move {
+        assert_eq!(context.table_key(), Some("scores"));
+        assert!(context.has_columns_layout());
+        Ok((record.attributes["rank"] == 1).then_some(Breakpoint::Lg))
+    })]
+    .into_columns();
+    let table = Table::new()
+        .key("scores")
+        .columns(columns)
+        .default_sort("rank")
+        .records(|_, options| async move {
+            assert_eq!(options.sort.as_deref(), Some("rank"));
+            assert_eq!(options.search_columns, ["rank"]);
+            Ok([1, 2]
+                .map(|rank| {
+                    Record::new(
+                        rank.to_string(),
+                        [("name", json!("Ada")), ("rank", json!(rank))],
+                    )
+                })
+                .to_vec())
+        });
+    let app = common::app([Panel::new("admin").pages([Page::new("settings").content([table])])]);
+    let read = |arguments| {
+        app.post(common::PAGE)
+            .json(common::call("scores", "getRecords", arguments, json!({})))
+    };
+    let response = read(json!({"search":"one"})).await.assert_ok().json();
+    let rows = &response["result"]["records"];
+    assert_eq!(rows[0]["layout"][0]["from"], "lg");
+    assert_eq!(
+        rows[1]["layout"],
+        json!([{"type":"split","children":[{"name":"name"}]}])
+    );
+    read(json!({"sort":"rank"})).await.assert_status(422);
+}
 
 #[laravel::test]
 async fn checkbox_columns_require_custom_saves_and_honor_ancestor_and_column_access() {

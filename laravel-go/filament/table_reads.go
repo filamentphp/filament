@@ -285,14 +285,20 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 		selection.inputs = map[string][]string{}
 		private := map[string]*Attribute{}
 		fields = map[string]resourceField{}
+		// A user preference must not change the inputs of a visibility or
+		// state callback. Requires still adds inputs only to its own column.
+		if table.hasColumnsLayout || slices.ContainsFunc(manager.visible, func(column Column) bool {
+			layout := column.layoutBase()
+
+			return column.columnBase().stateCallback || layout.hidden.hasCallback() ||
+				layout.visible != nil && layout.visible.hasCallback() || layout.hasDynamicBreakpoints()
+		}) {
+			maps.Copy(fields, public)
+		}
 		for _, column := range manager.visible {
 			settings := column.columnBase()
 			if field, ok := public[settings.name]; ok {
 				fields[settings.name] = field
-			}
-			// Requires adds private inputs to the authorized bindings State already sees.
-			if settings.stateCallback && len(fields) < len(public) {
-				maps.Copy(fields, public)
 			}
 			names, err := settings.requires.Resolve(ctx)
 			if err != nil {

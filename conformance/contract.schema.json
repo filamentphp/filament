@@ -8651,10 +8651,19 @@
                             ],
                             "additionalProperties": false
                         },
+                        "hasColumnsLayout": {
+                            "type": "boolean",
+                            "const": true
+                        },
+                        "stackedOnMobile": {
+                            "type": "boolean",
+                            "const": true
+                        },
                         "columns": {
                             "type": "array",
                             "items": {
                                 "type": "object",
+                                "additionalProperties": false,
                                 "properties": {
                                     "name": {
                                         "type": "string"
@@ -8667,14 +8676,35 @@
                                     },
                                     "individuallySearchable": {
                                         "type": "boolean"
+                                    },
+                                    "visibleFrom": {
+                                        "type": "string",
+                                        "enum": [
+                                            "default",
+                                            "sm",
+                                            "md",
+                                            "lg",
+                                            "xl",
+                                            "2xl"
+                                        ]
+                                    },
+                                    "hiddenFrom": {
+                                        "type": "string",
+                                        "enum": [
+                                            "default",
+                                            "sm",
+                                            "md",
+                                            "lg",
+                                            "xl",
+                                            "2xl"
+                                        ]
                                     }
                                 },
                                 "required": [
-                                    "name",
                                     "label",
+                                    "name",
                                     "sortable"
-                                ],
-                                "additionalProperties": false
+                                ]
                             }
                         },
                         "searchable": {
@@ -8714,6 +8744,19 @@
                                     },
                                     "group": {
                                         "$ref": "#/definitions/RecordGroup"
+                                    },
+                                    "layout": {
+                                        "type": "array",
+                                        "items": {
+                                            "$ref": "#/definitions/TableLayout"
+                                        }
+                                    },
+                                    "columnVisibility": {
+                                        "type": "object",
+                                        "additionalProperties": {
+                                            "$ref": "#/definitions/TableColumnVisibility"
+                                        },
+                                        "description": "Per-record bounds replace both of the ordinary column's defaults."
                                     },
                                     "selectable": {
                                         "type": "boolean"
@@ -9124,10 +9167,19 @@
                             ],
                             "additionalProperties": false
                         },
+                        "hasColumnsLayout": {
+                            "type": "boolean",
+                            "const": true
+                        },
+                        "stackedOnMobile": {
+                            "type": "boolean",
+                            "const": true
+                        },
                         "columns": {
                             "type": "array",
                             "items": {
                                 "type": "object",
+                                "additionalProperties": false,
                                 "properties": {
                                     "name": {
                                         "type": "string"
@@ -9140,14 +9192,35 @@
                                     },
                                     "individuallySearchable": {
                                         "type": "boolean"
+                                    },
+                                    "visibleFrom": {
+                                        "type": "string",
+                                        "enum": [
+                                            "default",
+                                            "sm",
+                                            "md",
+                                            "lg",
+                                            "xl",
+                                            "2xl"
+                                        ]
+                                    },
+                                    "hiddenFrom": {
+                                        "type": "string",
+                                        "enum": [
+                                            "default",
+                                            "sm",
+                                            "md",
+                                            "lg",
+                                            "xl",
+                                            "2xl"
+                                        ]
                                     }
                                 },
                                 "required": [
-                                    "name",
                                     "label",
+                                    "name",
                                     "sortable"
-                                ],
-                                "additionalProperties": false
+                                ]
                             }
                         },
                         "searchable": {
@@ -9187,6 +9260,19 @@
                                     },
                                     "group": {
                                         "$ref": "#/definitions/RecordGroup"
+                                    },
+                                    "layout": {
+                                        "type": "array",
+                                        "items": {
+                                            "$ref": "#/definitions/TableLayout"
+                                        }
+                                    },
+                                    "columnVisibility": {
+                                        "type": "object",
+                                        "additionalProperties": {
+                                            "$ref": "#/definitions/TableColumnVisibility"
+                                        },
+                                        "description": "Per-record bounds replace both of the ordinary column's defaults."
                                     },
                                     "selectable": {
                                         "type": "boolean"
@@ -9597,10 +9683,19 @@
                             ],
                             "additionalProperties": false
                         },
+                        "hasColumnsLayout": {
+                            "type": "boolean",
+                            "const": true
+                        },
+                        "stackedOnMobile": {
+                            "type": "boolean",
+                            "const": true
+                        },
                         "columns": {
                             "type": "array",
                             "items": {
                                 "type": "object",
+                                "additionalProperties": false,
                                 "properties": {
                                     "name": {
                                         "type": "string"
@@ -9613,14 +9708,35 @@
                                     },
                                     "individuallySearchable": {
                                         "type": "boolean"
+                                    },
+                                    "visibleFrom": {
+                                        "type": "string",
+                                        "enum": [
+                                            "default",
+                                            "sm",
+                                            "md",
+                                            "lg",
+                                            "xl",
+                                            "2xl"
+                                        ]
+                                    },
+                                    "hiddenFrom": {
+                                        "type": "string",
+                                        "enum": [
+                                            "default",
+                                            "sm",
+                                            "md",
+                                            "lg",
+                                            "xl",
+                                            "2xl"
+                                        ]
                                     }
                                 },
                                 "required": [
-                                    "name",
                                     "label",
+                                    "name",
                                     "sortable"
-                                ],
-                                "additionalProperties": false
+                                ]
                             }
                         },
                         "searchable": {
@@ -9660,6 +9776,19 @@
                                     },
                                     "group": {
                                         "$ref": "#/definitions/RecordGroup"
+                                    },
+                                    "layout": {
+                                        "type": "array",
+                                        "items": {
+                                            "$ref": "#/definitions/TableLayout"
+                                        }
+                                    },
+                                    "columnVisibility": {
+                                        "type": "object",
+                                        "additionalProperties": {
+                                            "$ref": "#/definitions/TableColumnVisibility"
+                                        },
+                                        "description": "Per-record bounds replace both of the ordinary column's defaults."
                                     },
                                     "selectable": {
                                         "type": "boolean"
@@ -9974,6 +10103,322 @@
                 "key",
                 "title"
             ],
+            "additionalProperties": false
+        },
+        "TableLayout": {
+            "anyOf": [
+                {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "name": {
+                            "type": "string"
+                        },
+                        "grow": {
+                            "type": "boolean"
+                        },
+                        "columnSpan": {
+                            "$ref": "#/definitions/ColumnSpan"
+                        },
+                        "visibleFrom": {
+                            "type": "string",
+                            "enum": [
+                                "default",
+                                "sm",
+                                "md",
+                                "lg",
+                                "xl",
+                                "2xl"
+                            ]
+                        },
+                        "hiddenFrom": {
+                            "type": "string",
+                            "enum": [
+                                "default",
+                                "sm",
+                                "md",
+                                "lg",
+                                "xl",
+                                "2xl"
+                            ]
+                        }
+                    },
+                    "required": [
+                        "name"
+                    ]
+                },
+                {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "type": {
+                            "type": "string",
+                            "const": "split"
+                        },
+                        "from": {
+                            "type": "string",
+                            "enum": [
+                                "default",
+                                "sm",
+                                "md",
+                                "lg",
+                                "xl",
+                                "2xl"
+                            ]
+                        },
+                        "children": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/TableLayout"
+                            }
+                        },
+                        "extraAttributes": {
+                            "$ref": "#/definitions/ExtraAttributes"
+                        },
+                        "collapsed": {
+                            "type": "boolean",
+                            "description": "Presence marks the row's disclosure, including an initially open one."
+                        },
+                        "grow": {
+                            "type": "boolean"
+                        },
+                        "columnSpan": {
+                            "$ref": "#/definitions/ColumnSpan"
+                        },
+                        "visibleFrom": {
+                            "type": "string",
+                            "enum": [
+                                "default",
+                                "sm",
+                                "md",
+                                "lg",
+                                "xl",
+                                "2xl"
+                            ]
+                        },
+                        "hiddenFrom": {
+                            "type": "string",
+                            "enum": [
+                                "default",
+                                "sm",
+                                "md",
+                                "lg",
+                                "xl",
+                                "2xl"
+                            ]
+                        }
+                    },
+                    "required": [
+                        "children",
+                        "type"
+                    ]
+                },
+                {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "type": {
+                            "type": "string",
+                            "const": "stack"
+                        },
+                        "space": {
+                            "type": [
+                                "number",
+                                "string"
+                            ]
+                        },
+                        "alignment": {
+                            "type": "string"
+                        },
+                        "children": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/TableLayout"
+                            }
+                        },
+                        "extraAttributes": {
+                            "$ref": "#/definitions/ExtraAttributes"
+                        },
+                        "collapsed": {
+                            "type": "boolean",
+                            "description": "Presence marks the row's disclosure, including an initially open one."
+                        },
+                        "grow": {
+                            "type": "boolean"
+                        },
+                        "columnSpan": {
+                            "$ref": "#/definitions/ColumnSpan"
+                        },
+                        "visibleFrom": {
+                            "type": "string",
+                            "enum": [
+                                "default",
+                                "sm",
+                                "md",
+                                "lg",
+                                "xl",
+                                "2xl"
+                            ]
+                        },
+                        "hiddenFrom": {
+                            "type": "string",
+                            "enum": [
+                                "default",
+                                "sm",
+                                "md",
+                                "lg",
+                                "xl",
+                                "2xl"
+                            ]
+                        }
+                    },
+                    "required": [
+                        "children",
+                        "type"
+                    ]
+                },
+                {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "type": {
+                            "type": "string",
+                            "const": "grid"
+                        },
+                        "columns": {
+                            "$ref": "#/definitions/Responsive%3CColumnCount%3E"
+                        },
+                        "children": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/TableLayout"
+                            }
+                        },
+                        "extraAttributes": {
+                            "$ref": "#/definitions/ExtraAttributes"
+                        },
+                        "collapsed": {
+                            "type": "boolean",
+                            "description": "Presence marks the row's disclosure, including an initially open one."
+                        },
+                        "grow": {
+                            "type": "boolean"
+                        },
+                        "columnSpan": {
+                            "$ref": "#/definitions/ColumnSpan"
+                        },
+                        "visibleFrom": {
+                            "type": "string",
+                            "enum": [
+                                "default",
+                                "sm",
+                                "md",
+                                "lg",
+                                "xl",
+                                "2xl"
+                            ]
+                        },
+                        "hiddenFrom": {
+                            "type": "string",
+                            "enum": [
+                                "default",
+                                "sm",
+                                "md",
+                                "lg",
+                                "xl",
+                                "2xl"
+                            ]
+                        }
+                    },
+                    "required": [
+                        "children",
+                        "type"
+                    ]
+                },
+                {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "type": {
+                            "type": "string",
+                            "const": "panel"
+                        },
+                        "children": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/TableLayout"
+                            }
+                        },
+                        "extraAttributes": {
+                            "$ref": "#/definitions/ExtraAttributes"
+                        },
+                        "collapsed": {
+                            "type": "boolean",
+                            "description": "Presence marks the row's disclosure, including an initially open one."
+                        },
+                        "grow": {
+                            "type": "boolean"
+                        },
+                        "columnSpan": {
+                            "$ref": "#/definitions/ColumnSpan"
+                        },
+                        "visibleFrom": {
+                            "type": "string",
+                            "enum": [
+                                "default",
+                                "sm",
+                                "md",
+                                "lg",
+                                "xl",
+                                "2xl"
+                            ]
+                        },
+                        "hiddenFrom": {
+                            "type": "string",
+                            "enum": [
+                                "default",
+                                "sm",
+                                "md",
+                                "lg",
+                                "xl",
+                                "2xl"
+                            ]
+                        }
+                    },
+                    "required": [
+                        "children",
+                        "type"
+                    ]
+                }
+            ],
+            "description": "Layout leaves refer to the same named columns used for sorting and editing."
+        },
+        "TableColumnVisibility": {
+            "type": "object",
+            "properties": {
+                "visibleFrom": {
+                    "type": "string",
+                    "enum": [
+                        "default",
+                        "sm",
+                        "md",
+                        "lg",
+                        "xl",
+                        "2xl"
+                    ]
+                },
+                "hiddenFrom": {
+                    "type": "string",
+                    "enum": [
+                        "default",
+                        "sm",
+                        "md",
+                        "lg",
+                        "xl",
+                        "2xl"
+                    ]
+                }
+            },
             "additionalProperties": false
         },
         "ActionTriggerProps": {

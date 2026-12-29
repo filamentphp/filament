@@ -16,6 +16,7 @@ import (
 // Column displays a scalar cell. Embed [ColumnBase] and optionally override
 // Props to send additional settings to a custom renderer.
 type Column interface {
+	ColumnLayout
 	columnBase() *columnSettings
 	Props(ctx *Context, state any) (map[string]any, error)
 }
@@ -70,8 +71,8 @@ type aggregateName interface {
 
 // ColumnBase binds a column to its named attribute unless State is set.
 type ColumnBase[Self any] struct {
+	columnLayoutBase[Self]
 	settings columnSettings
-	self     Self
 }
 
 // NewColumnBase uses kind as the registered cell type and derives a label from name.
@@ -81,7 +82,10 @@ func NewColumnBase[Self any](self Self, kind, name string) ColumnBase[Self] {
 		panic("filament: a table column needs a type and name")
 	}
 
-	return ColumnBase[Self]{self: self, settings: columnSettings{kind: kind, Attribute: NewAttribute(name), label: fixed(label)}}
+	return ColumnBase[Self]{
+		columnLayoutBase: columnLayoutBase[Self]{self: self},
+		settings:         columnSettings{kind: kind, Attribute: NewAttribute(name), label: fixed(label)},
+	}
 }
 
 // Label changes the column heading. The server works out an [Expression].

@@ -96,6 +96,7 @@ use Filament\Support\State\LazyLoadedStateGroup;
 use Filament\Tables\Actions\HeaderActionsPosition;
 use Filament\Tables\Columns\CheckboxColumn;
 use Filament\Tables\Columns\Column;
+use Filament\Tables\Columns\Layout;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Components\HeaderActions;
 use Filament\Tables\Components\Heading;
@@ -788,6 +789,33 @@ class ConformanceFixture
                     ->recordAction('edit'),
             ]),
             static::approvalPage(),
+            Page::make('table-layout')->content([
+                Table::make()->key('projects')->columnManager()->columns([
+                    Layout\Split::make([
+                        Layout\Stack::make([
+                            TextColumn::make('name')->sortable(),
+                            TextColumn::make('owner')->visibleFrom('sm')->toggleable(isToggledHiddenByDefault: true),
+                        ])->space(1)->alignEnd(),
+                        TextColumn::make('status')->grow(false),
+                    ])->from(Breakpoint::Md),
+                    Layout\Panel::make([
+                        Layout\Grid::make(['md' => 3])->schema([
+                            TextColumn::make('notes')->columnSpan(['md' => 2]),
+                            TextColumn::make('tasks'),
+                        ])->hiddenFrom('xl'),
+                    ])->collapsed(static fn (Record $record): bool => $record->key === 'p7')
+                        ->hidden(static fn (?Record $record): bool => $record?->key === 'p9'),
+                    Layout\Stack::make([TextColumn::make('secret')->sortable()->searchable(isIndividual: true)])->hidden(),
+                ])->records(static fn (): array => [
+                    'p7' => ['name' => 'Oak', 'owner' => 'Ada', 'status' => 'Open', 'notes' => 'Call', 'tasks' => 3],
+                    'p8' => ['name' => 'Pine', 'owner' => 'Grace', 'status' => 'Open', 'notes' => 'Email', 'tasks' => 2],
+                    'p9' => ['name' => 'Yew', 'owner' => 'Lin', 'status' => 'Closed', 'notes' => 'Private', 'tasks' => 1],
+                ])->recordUrl(static fn (Record $record): string => '/projects/' . $record->key),
+                Table::make()->key('mobile')->stackedOnMobile()->columns([
+                    TextColumn::make('name')->hiddenFrom('lg'),
+                    TextColumn::make('owner')->visibleFrom(static fn (?Record $record): ?string => $record?->key === 'p7' ? null : 'md'),
+                ])->records(static fn (): array => ['p7' => ['name' => 'Oak', 'owner' => 'Ada']]),
+            ]),
             Page::make('tables')->content([
                 Table::make()->key('recent')
                     ->columns([

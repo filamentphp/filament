@@ -952,6 +952,7 @@
     "filament-tables::table.actions.move_record_up.label": "Move :label up",
     "filament-tables::table.actions.open.label": "Open record",
     "filament-tables::table.actions.reorder_record.label": "Reorder item :key",
+    "filament-tables::table.actions.toggle_record_content.label": "Expand/collapse item :key",
     "filament-tables::table.bulk_actions.counts.completed": ":count completed",
     "filament-tables::table.bulk_actions.counts.failed": ":count failed",
     "filament-tables::table.bulk_actions.counts.rejected": ":count rejected",
