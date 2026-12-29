@@ -8,16 +8,20 @@ use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Concerns\InteractsWithSchemas;
 use Filament\Schemas\Contracts\HasSchemas;
 use Filament\Schemas\Schema;
+use Filament\Tests\Fixtures\Livewire\Livewire;
 use Filament\Tests\Fixtures\Models\Company;
 use Filament\Tests\Fixtures\Models\Post;
+use Filament\Tests\Fixtures\Models\PostWithStringKey;
 use Filament\Tests\Fixtures\Models\Team;
 use Filament\Tests\Fixtures\Models\User;
+use Filament\Tests\Fixtures\Models\UserWithStringKeyPosts;
 use Filament\Tests\Fixtures\Tables\CompaniesTable;
 use Filament\Tests\Fixtures\Tables\PostsTable;
 use Filament\Tests\Fixtures\Tables\TeamsTable;
 use Filament\Tests\Fixtures\Tables\UsersTable;
 use Filament\Tests\TestCase;
 use Illuminate\Contracts\View\View;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Facades\DB;
 use Livewire\Component;
 
@@ -355,6 +359,63 @@ describe('saving relationships', function (): void {
         expect($existingPost->fresh()->author_id)->toBeNull();
         expect($orphanPost->fresh()->author_id)->toBe($user->id);
     });
+
+    it('loads and saves a `HasMany` relationship by the key of the related model', function (bool $isEagerLoaded): void {
+        $user = UserWithStringKeyPosts::findOrFail(User::factory()->create()->getKey());
+        $existingPost = Post::factory()->create(['author_id' => $user->id, 'title' => 'Existing post']);
+        $orphanPost = Post::factory()->create(['author_id' => null, 'title' => 'Orphan post']);
+
+        if ($isEagerLoaded) {
+            $user->load('posts');
+        }
+
+        Schema::make(Livewire::make())
+            ->model($user)
+            ->statePath('data')
+            ->components([
+                $select = TableSelect::make('posts')
+                    ->relationship('posts')
+                    ->multiple(),
+            ])
+            ->fill([]);
+
+        expect($select->getState())->toBe(['Existing post']);
+
+        $select->state(['Orphan post']);
+        $select->saveStateToRelationship();
+
+        expect($existingPost->fresh()->author_id)->toBeNull()
+            ->and($orphanPost->fresh()->author_id)->toBe($user->id);
+    })->with(['lazy loaded' => false, 'eager loaded' => true]);
+
+    it('loads and saves a `HasOne` relationship by the key of the related model', function (bool $isEagerLoaded): void {
+        User::resolveRelationUsing('postWithStringKey', static fn (User $user): HasOne => $user->hasOne(PostWithStringKey::class, 'author_id'));
+
+        $user = User::factory()->create();
+        $existingPost = Post::factory()->create(['author_id' => $user->id, 'title' => 'Existing post']);
+        $orphanPost = Post::factory()->create(['author_id' => null, 'title' => 'Orphan post']);
+
+        if ($isEagerLoaded) {
+            $user->load('postWithStringKey');
+        }
+
+        Schema::make(Livewire::make())
+            ->model($user)
+            ->statePath('data')
+            ->components([
+                $select = TableSelect::make('postWithStringKey')
+                    ->relationship('postWithStringKey'),
+            ])
+            ->fill([]);
+
+        expect($select->getState())->toBe('Existing post');
+
+        $select->state('Orphan post');
+        $select->saveStateToRelationship();
+
+        expect($existingPost->fresh()->author_id)->toBeNull()
+            ->and($orphanPost->fresh()->author_id)->toBe($user->id);
+    })->with(['lazy loaded' => false, 'eager loaded' => true]);
 
     it('treats saving a `HasManyThrough` relationship as a no-op', function (): void {
         $team = Team::factory()->create();

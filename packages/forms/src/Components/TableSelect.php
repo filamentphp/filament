@@ -154,7 +154,7 @@ class TableSelect extends Field implements Contracts\HasNestedRecursiveValidatio
             if ($relationship instanceof HasMany) {
                 $this->state(
                     $relatedRecords
-                        ->pluck($relationship->getLocalKeyName())
+                        ->pluck($relationship->getRelated()->getKeyName())
                         ->all(),
                 );
 
@@ -164,7 +164,7 @@ class TableSelect extends Field implements Contracts\HasNestedRecursiveValidatio
             if ($relationship instanceof HasOne) {
                 $this->state(
                     $relatedRecords?->getAttribute(
-                        $relationship->getLocalKeyName(),
+                        $relationship->getRelated()->getKeyName(),
                     ),
                 );
 
@@ -221,7 +221,7 @@ class TableSelect extends Field implements Contracts\HasNestedRecursiveValidatio
 
             $this->state(
                 $relatedRecords
-                    ->pluck($relationship->getLocalKeyName())
+                    ->pluck($relationship->getRelated()->getKeyName())
                     ->all(),
             );
 
@@ -233,7 +233,7 @@ class TableSelect extends Field implements Contracts\HasNestedRecursiveValidatio
 
             $this->state(
                 $relatedModel?->getAttribute(
-                    $relationship->getLocalKeyName(),
+                    $relationship->getRelated()->getKeyName(),
                 ),
             );
 
@@ -268,7 +268,7 @@ class TableSelect extends Field implements Contracts\HasNestedRecursiveValidatio
                 $relationship = app(RelationshipJoiner::class)->getRelationshipWithoutConstraints(fn () => $this->getRelationship());
 
                 $relationship->getQuery()
-                    ->whereIn($relationship->getLocalKeyName(), Arr::wrap($state))
+                    ->whereKey(Arr::wrap($state))
                     ->update([
                         $relationship->getForeignKeyName() => $record->getAttribute($relationship->getLocalKeyName()),
                     ]);

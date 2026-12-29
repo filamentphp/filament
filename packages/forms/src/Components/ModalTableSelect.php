@@ -496,7 +496,7 @@ class ModalTableSelect extends Field implements Contracts\HasNestedRecursiveVali
             if ($relationship instanceof HasMany) {
                 $this->state(
                     $relatedRecords
-                        ->pluck($relationship->getLocalKeyName())
+                        ->pluck($relationship->getRelated()->getKeyName())
                         ->map(static fn ($key): string => strval($key))
                         ->all(),
                 );
@@ -507,7 +507,7 @@ class ModalTableSelect extends Field implements Contracts\HasNestedRecursiveVali
             if ($relationship instanceof HasOne) {
                 $this->state(
                     $relatedRecords?->getAttribute(
-                        $relationship->getLocalKeyName(),
+                        $relationship->getRelated()->getKeyName(),
                     ),
                 );
 
@@ -574,7 +574,7 @@ class ModalTableSelect extends Field implements Contracts\HasNestedRecursiveVali
                 //
                 // https://github.com/filamentphp/filament/issues/1111
                 $relatedRecords
-                    ->pluck($relationship->getLocalKeyName())
+                    ->pluck($relationship->getRelated()->getKeyName())
                     ->map(static fn ($key): string => strval($key))
                     ->all(),
             );
@@ -591,7 +591,7 @@ class ModalTableSelect extends Field implements Contracts\HasNestedRecursiveVali
 
             $this->state(
                 $relatedModel?->getAttribute(
-                    $relationship->getLocalKeyName(),
+                    $relationship->getRelated()->getKeyName(),
                 ),
             );
 
@@ -639,7 +639,7 @@ class ModalTableSelect extends Field implements Contracts\HasNestedRecursiveVali
             if (! empty($state)) {
                 $relationship = app(RelationshipJoiner::class)->getRelationshipWithoutConstraints(fn () => $this->getRelationship());
 
-                $query = $relationship->getQuery()->whereIn($relationship->getLocalKeyName(), Arr::wrap($state));
+                $query = $relationship->getQuery()->whereKey(Arr::wrap($state));
 
                 $this->modifyRelationshipQuery($query);
 
