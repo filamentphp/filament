@@ -217,7 +217,19 @@ The `image` node is reserved. Use the upload policy to resolve image URLs instea
 
 Modal drafts can preview and edit existing images only. When uploads are disabled, supply `fileAttachments.previews` with authorized URLs keyed by existing ID to avoid calling the upload endpoint. Keep the built-in renderer's `canCloneValue` when wrapping it so a repeater item can't copy another item's temporary upload.
 
-To display stored content in a custom component, use the backend's renderer and [sanitize the resulting HTML](custom-components#rendering-formatted-content) with `richContent: true`.
+To display stored content in a custom component, use the backend's renderer and [sanitize the resulting HTML](custom-components#rendering-formatted-content) with `richContent: true`. To keep a registered block's CSS classes and data attributes, use `applicationHtml: true` on the renderer's output instead. Never pass stored HTML directly to this option.
+
+### Registering custom blocks
+
+Supply `customBlocks` as an array of groups with a `label` and a `blocks` array. Use an empty label for ungrouped blocks. Each block has a stable `id`, a `label`, an `icon` name or `null`, and optionally an `action` naming a modal on the field.
+
+Add `customBlocks` to `toolbarButtons`. Set `activePanel: 'customBlocks'` to start with the panel open. `customBlocksGrid`, `searchableCustomBlocks`, `stickyPanels` and `minimalCustomBlockControls` default to `false`.
+
+The modal receives `{ mode: 'insert' | 'edit', config }` and returns the validated configuration object. Set `confirmationOnly: true` for a dialog that confirms insertion without offering an edit button. Without an action, the editor inserts the block immediately. Store only `{ type: 'customBlock', attrs: { id, config } }` in the document.
+
+Implement `getCustomBlockPreviewsForJs` as a read method. It receives `customBlocks`, a list of up to 100 `{ key, id, config }` objects. Return `{ key, label, preview, shouldApplyProseStylingToPreview }` for each available block, keeping the numeric key from the request. Use `null` for a label-only preview.
+
+Treat `config` as untrusted input. Only return preview HTML from a registered application renderer that escapes user values and checks access to any records it loads. Use `sanitizeRichContent(preview, { applicationHtml: true, links: false })` to keep the block's CSS classes without interactive links in the editor.
 
 ### Registering rich editor tools
 

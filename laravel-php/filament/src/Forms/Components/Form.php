@@ -77,6 +77,8 @@ class Form extends Component
     /** @var array{array<string, mixed>, array<string, mixed>} | null */
     protected ?array $openedFrom = null;
 
+    protected ?string $openingArgument = null;
+
     protected bool $shouldSubmitDirectly = false;
 
     /** @var (Closure(Context): (string | false | null)) | null */
@@ -194,6 +196,14 @@ class Form extends Component
     public function openFrom(array $original, array $draft): static
     {
         $this->openedFrom = [$original, $draft];
+
+        return $this;
+    }
+
+    /** @internal */
+    public function openFromArgument(string $name): static
+    {
+        $this->openingArgument = $name;
 
         return $this;
     }
@@ -467,9 +477,9 @@ class Form extends Component
     }
 
     /** @internal */
-    public function tree(Context $context, FormState $state, string $key, bool $isDisabled = false, bool $isBrowserInput = false): Tree
+    public function tree(Context $context, FormState $state, string $key, bool $isDisabled = false, bool $isBrowserInput = false, bool $isFilling = false): Tree
     {
-        return new Tree($this->getSchemaWithActions(), $context, $state, $key, $isDisabled, $this->getMaxItemsForProcessing($context), $isBrowserInput, $this->persistence === null ? null : $context->getSubjectScope(), direct: $this->shouldSubmitDirectly());
+        return new Tree($this->getSchemaWithActions(), $context, $state, $key, $isDisabled, $this->getMaxItemsForProcessing($context), $isBrowserInput, $this->persistence === null ? null : $context->getSubjectScope(), direct: $this->shouldSubmitDirectly(), isFilling: $isFilling);
     }
 
     /** @internal */
@@ -491,6 +501,18 @@ class Form extends Component
         $this->formHook?->__invoke('beforeFormFilled', $context);
         $state = $this->initialState($context, $key, $snapshot, filled: $this->opensFromStoredValues($context, $key, $snapshot) ? $this->openedFrom[0] : null);
         $this->formHook?->__invoke('afterFormFilled', $context->at($state));
+
+        if ($this->openingArgument !== null && ! $isDisabled) {
+            $input = $context->getArguments()[$this->openingArgument] ?? [];
+
+            if (! is_array($input) || ($input !== [] && array_is_list($input))) {
+                abort(422);
+            }
+
+            if ($input !== []) {
+                $state = $this->browserState($context, $key, array_filter($input, is_string(...), ARRAY_FILTER_USE_KEY), $state, fromArgument: true);
+            }
+        }
 
         if ($snapshot !== null && $context->editSnapshot !== null && $context->request->attributes->get('filament.savedForm') === $key && ! $context->editSnapshot->matchesOriginalSubject($snapshot)) {
             throw new AfterSaveException("Form [{$key}] resolved a different subject after saving.");
@@ -667,7 +689,7 @@ class Form extends Component
     }
 
     /**
-     * @param  array<array-key, mixed> | Closure(string, ?Field=, bool=): array{bool, mixed, writtenItems?: array<array-key, array{}>}  $source
+     * @param  array<array-key, mixed> | Closure(string, ?Field=, bool=): array{bool, mixed, writtenItems?: array<array-key, array{}>, argument?: FormState}  $source
      * @param  array<string, mixed>  $defaults
      * @param  array<string, true>  $restore
      */
@@ -675,6 +697,7 @@ class Form extends Component
     {
         $filled = [];
         $filledItems = [];
+        $argumentFields = [];
         $attributeCollections = [];
         $defaultCollections = [];
         $itemSources = new FormState;
@@ -682,16 +705,38 @@ class Form extends Component
         $editsDraft = $convert && $this->getSchema()->editsDraft;
 
         for ($pass = 0; $pass < 32; $pass++) {
-            $tree = $this->tree($context, $state, $key, isBrowserInput: $isBrowserInput);
+            $tree = $this->tree($context, $state, $key, isBrowserInput: $isBrowserInput, isFilling: true);
             $itemCount = $tree->getItemCount();
             $missing = [];
             $relationships = [];
             $replaced = [];
+            $reprojected = false;
+            $invalidCollection = false;
+            $pendingFixedRows = false;
+
+            // A field inside a fixed row can replace a provisional repeater with a select.
+            if (! $convert && count($tree->getCollectionPaths()) > 1) {
+                foreach ($tree->fieldsForFill() as $entry) {
+                    if ($state->has($entry->path) || $entry->isFromDynamicSchema()) {
+                        continue;
+                    }
+
+                    if ($entry->isCollectionField() || array_any($entry->ancestors, static fn (ResolvedComponent $ancestor): bool => $ancestor->component instanceof Item)) {
+                        $pendingFixedRows = true;
+
+                        break;
+                    }
+                }
+            }
 
             foreach ($tree->fieldsForFill() as $entry) {
+                if ($pendingFixedRows && $entry->isCollectionField() && $entry->isFromDynamicSchema() && ! $state->has($entry->path)) {
+                    continue;
+                }
+
                 if ($replaced !== [] && $this->hasAncestorPath($replaced, $entry->path)) {
-                    // Resolve the children again with the relationship's selectors and subjects.
-                    unset($filled[$entry->path], $filledItems[$entry->path], $attributeCollections[$entry->path], $defaults[$entry->path], $defaultCollections[$entry->path]);
+                    // Resolve children again after replacing their parent's rows.
+                    unset($filled[$entry->path], $filledItems[$entry->path], $argumentFields[$entry->path], $attributeCollections[$entry->path], $defaults[$entry->path], $defaultCollections[$entry->path]);
 
                     continue;
                 }
@@ -700,21 +745,33 @@ class Form extends Component
                 $field = $entry->component;
                 $fromFill = $filledItems !== [] && $this->hasAncestorPath($filledItems, $entry->path);
                 $filling = $convert || $fromFill;
+                $argument = $argumentFields[$entry->path] ?? null;
 
                 // A later schema pass can reveal a relationship where a plain repeater already supplied a value.
                 if (isset($attributeCollections[$entry->path]) && $field->getRelationship() !== null) {
                     $replaced[$entry->path] = true;
                     unset($filledItems[$entry->path], $attributeCollections[$entry->path], $defaults[$entry->path], $defaultCollections[$entry->path]);
-                } elseif ($filling ? isset($filled[$entry->path]) : $state->has($entry->path)) {
+                } elseif ($argument !== null && $field->getItemSchema() === null) {
+                    // A sibling can change how the same field converts its stored value, e.g. a multiple select.
+                    $value = $field->toBrowser($entry->context($context, $state), $argument['value']);
+                    $field->validateBrowserState($entry->path, $value);
+                    $argumentFields[$entry->path]['rows'] = null;
+
+                    if ($state->get($entry->path) !== $value) {
+                        $state->set($entry->path, $value);
+                        $reprojected = true;
+                    }
+
                     continue;
+                } elseif ($argument === null && ($filling ? isset($filled[$entry->path]) : $state->has($entry->path))) {
+                    // A list first read as repeater keys may be the selected values of a newly revealed select.
+                    if (! ($filled[$entry->path] ?? false) || $entry->isCollectionField()) {
+                        continue;
+                    }
                 }
 
                 // Place source values first, so defaults can read later filled fields.
                 $provided = [];
-
-                if ($entry->isCollectionField() && is_array($previous = $state->get($entry->path))) {
-                    $itemCount -= count($previous);
-                }
 
                 if ($filling && isset($replaced[$entry->path])) {
                     $has = false;
@@ -736,12 +793,46 @@ class Form extends Component
                         $has = $itemSources->has($entry->path);
                         $value = $itemSources->get($entry->path);
                     }
+                } elseif ($argument !== null) {
+                    $has = true;
+                    $value = $argument['value'];
                 } elseif ($source instanceof Closure) {
                     $provided = $source($entry->path, $field);
                     [$has, $value] = $provided;
                 } else {
                     $has = Arr::has($source, $entry->path);
                     $value = Arr::get($source, $entry->path);
+                }
+
+                if (isset($provided['argument'])) {
+                    $argument = $argumentFields[$entry->path] = ['source' => $provided['argument'], 'value' => $value, 'rows' => null];
+                }
+
+                if ($argument !== null && $entry->isCollectionField()) {
+                    $rows = $value === null || (is_array($value) && ($field->getMapItem() !== null || array_is_list($value)))
+                        ? $field->prepareItems($value ?? [])
+                        : null;
+
+                    if (! is_array($rows) || ! array_all($rows, static fn (mixed $row): bool => is_array($row) && ($row === [] || ! array_is_list($row)))) {
+                        // A sibling may still replace this repeater with a scalar field or a multiple select.
+                        $invalidCollection = true;
+
+                        continue;
+                    }
+
+                    if ($argument['rows'] === $rows) {
+                        continue;
+                    }
+
+                    // Expose only row keys to siblings. Each declared child reads its own edit.
+                    $argument['source']->set($entry->path, $rows);
+                    $argumentFields[$entry->path]['rows'] = $rows;
+                    $replaced[$entry->path] = true;
+                    $value = array_map(strval(...), array_keys($rows));
+                }
+
+                if ($entry->isCollectionField() && is_array($previous = $state->get($entry->path))) {
+                    $itemCount -= count($previous);
                 }
 
                 if (! $has && $this->persistence !== null) {
@@ -786,6 +877,16 @@ class Form extends Component
             }
 
             if ($missing === []) {
+                if ($reprojected) {
+                    continue;
+                }
+
+                if ($tree->itemLimitError !== null) {
+                    throw $tree->itemLimitError;
+                }
+
+                abort_if($invalidCollection, 422);
+
                 if ($convert) {
                     $changed = false;
 
@@ -834,6 +935,9 @@ class Form extends Component
                     if (! $editsDraft) {
                         $value = $field->fillValue($here, $value);
                     }
+                } elseif (isset($argumentFields[$entry->path]) && $field->getItemSchema() === null) {
+                    $value = $field->toBrowser($here, $value);
+                    $field->validateBrowserState($entry->path, $value);
                 } elseif ($field->getItemSchema() === null && $convertProtected !== null) {
                     $value = $convertProtected($entry->path, $field, $here, $value);
                 } elseif ($field->getItemSchema() !== null) {
@@ -850,7 +954,7 @@ class Form extends Component
                     }
                 }
 
-                $filled[$entry->path] = true;
+                $filled[$entry->path] = $has && ! $filling && $entry->isCollectionField();
 
                 if ($this->persistence !== null && $entry->isAttributeCollection()) {
                     $attributeCollections[$entry->path] = true;
@@ -967,7 +1071,7 @@ class Form extends Component
     }
 
     /** @param array<string, mixed> | FormState $input */
-    protected function browserState(Context $context, string $key, array | FormState $input, ?FormState &$initial): FormState
+    protected function browserState(Context $context, string $key, array | FormState $input, ?FormState &$initial, bool $fromArgument = false): FormState
     {
         $isBrowserInput = is_array($input) || $input instanceof HookState;
         $locked = [];
@@ -980,9 +1084,10 @@ class Form extends Component
         for ($pass = 0; $pass < 32; $pass++) {
             $revealed = [];
             $state = new FormState;
+            $argument = $fromArgument && is_array($input) ? new FormState($input) : null;
 
             // Read a field only when the schema declares it. A sibling's default may reveal a field a hook already set.
-            $source = function (string $path, ?Field $field = null, bool $onlyWrites = false) use ($context, $input, $locked, $restored, $projected, $loadedRoots, $derived, &$revealed, $state): array {
+            $source = function (string $path, ?Field $field = null, bool $onlyWrites = false) use ($context, $input, $argument, $locked, $restored, $projected, $loadedRoots, $derived, &$revealed, $state): array {
                 $isLocked = isset($locked[$path]) || $this->hasAncestorPath($locked, $path);
 
                 if ($isLocked && $field?->hasDerivedState() && array_key_exists($path, $derived)) {
@@ -993,7 +1098,15 @@ class Form extends Component
                 $inRevealedList = $revealed !== [] && $this->hasAncestorPath($revealed, $path);
                 $wasWritten = $values instanceof HookState && $values->wasWritten($path, $revealed);
 
-                $items = $values instanceof FormState && $field?->getItemSchema() !== null ? Items::normalize($values, $path, $field) : null;
+                $items = null;
+
+                if ($values instanceof FormState && $field?->getItemSchema() !== null) {
+                    // A sibling may still replace the repeater with a text input or a multiple select.
+                    $list = $values->get($path);
+                    $items = ($list === null || is_scalar($list) || Items::isKeyList($list))
+                        ? Items::browser($list)
+                        : Items::normalize($values, $path, $field);
+                }
 
                 if (
                     $values instanceof HookState && $items !== null &&
@@ -1031,6 +1144,10 @@ class Form extends Component
                 }
 
                 if (is_array($values)) {
+                    if ($argument !== null) {
+                        return $argument->has($path) ? [true, $argument->get($path), 'argument' => $argument] : [false, null];
+                    }
+
                     if ($field?->getItemIdentity() === 'type' && array_key_exists($path, $values)) {
                         // Only the key list, selectors and individual schema fields cross the wire, never whole items or their data.
                         $keys = $values[$path];
@@ -1105,7 +1222,7 @@ class Form extends Component
                 $nextDerived = $this->derivedValues($tree, $context, $state);
 
                 if ($nextDerived === $derived) {
-                    if (is_array($input)) {
+                    if (is_array($input) && ! $fromArgument) {
                         $this->validateBrowserState($tree, $state, $input);
                     }
 

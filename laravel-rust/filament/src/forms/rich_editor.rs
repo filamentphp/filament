@@ -1,5 +1,6 @@
 mod actions;
 mod color;
+mod custom_block;
 mod html;
 mod image;
 mod plugin;
@@ -17,9 +18,14 @@ use super::text_lengths::TextLengths;
 use super::{BoxFuture, Checkbox, Field, FieldBase, FieldName, Form, ResolvedField, TextInput};
 use crate::localization;
 use crate::props::{Prop, Props, non_empty};
+use crate::schemas::Method;
 use crate::upload::SaveFile;
 use crate::{Attributes, Context, Upload};
 pub use color::TextColor;
+use custom_block::{Blocks, Registrations};
+pub use custom_block::{
+    CustomBlock, CustomBlockData, RichContentCustomBlock, RichContentCustomBlocks,
+};
 pub use plugin::{RichContentPlugin, RichContentPlugins, TipTapExtension};
 pub use renderer::RichContentRenderer;
 use toolbar::{Change, Toolbar};
@@ -43,6 +49,12 @@ pub struct RichEditor {
     protocols: Option<Prop<Vec<String>>>,
     colors: Option<Prop<Vec<(String, TextColor)>>>,
     custom_colors: Option<Prop<bool>>,
+    blocks: Option<RichContentCustomBlocks>,
+    active_panel: Prop<Option<String>>,
+    sticky_panels: Prop<bool>,
+    grid: Prop<bool>,
+    searchable: Prop<bool>,
+    minimal: Prop<bool>,
     plugins: Vec<RichContentPlugins>,
     toolbar: Toolbar,
     min_height: Prop<Option<String>>,
@@ -71,6 +83,12 @@ impl RichEditor {
             protocols: None,
             colors: None,
             custom_colors: None,
+            blocks: None,
+            active_panel: Prop::fixed(None),
+            sticky_panels: false.into(),
+            grid: false.into(),
+            searchable: false.into(),
+            minimal: false.into(),
             plugins: Vec::new(),
             toolbar: Toolbar::default(),
             min_height: "10rem".into(),
@@ -274,6 +292,69 @@ impl RichEditor {
         self
     }
 
+    /// Overrides the shared blocks. A callback can return `None` to inherit them.
+    #[must_use]
+    pub fn custom_blocks(mut self, blocks: impl Into<RichContentCustomBlocks>) -> Self {
+        self.blocks = Some(blocks.into());
+        self
+    }
+
+    /// Inherits the shared blocks again.
+    #[must_use]
+    pub fn without_custom_blocks(mut self) -> Self {
+        self.blocks = None;
+        self
+    }
+
+    /// Opens a panel such as `customBlocks` when the editor loads.
+    #[must_use]
+    pub fn active_panel(mut self, panel: impl Into<Prop<Option<String>>>) -> Self {
+        self.active_panel = panel.into();
+        self
+    }
+
+    /// Starts with the panels closed.
+    #[must_use]
+    pub fn without_active_panel(mut self) -> Self {
+        self.active_panel = Prop::fixed(None);
+        self
+    }
+
+    /// Keeps the side panels in view when scrolling.
+    #[must_use]
+    pub fn sticky_panels(mut self, condition: impl Into<Prop<bool>>) -> Self {
+        self.sticky_panels = condition.into();
+        self
+    }
+
+    /// Displays the block picker as a grid instead of a list.
+    #[must_use]
+    pub fn custom_blocks_grid(mut self, condition: impl Into<Prop<bool>>) -> Self {
+        self.grid = condition.into();
+        self
+    }
+
+    /// Searches the picker by block and group label.
+    #[must_use]
+    pub fn searchable_custom_blocks(mut self, condition: impl Into<Prop<bool>>) -> Self {
+        self.searchable = condition.into();
+        self
+    }
+
+    /// Uses compact controls beside block previews.
+    #[must_use]
+    pub fn minimal_custom_block_controls(mut self, condition: impl Into<Prop<bool>>) -> Self {
+        self.minimal = condition.into();
+        self
+    }
+
+    fn registrations(&self) -> Registrations {
+        Registrations {
+            shared: self.content.blocks.clone(),
+            local: self.blocks.clone(),
+        }
+    }
+
     /// Replaces the toolbar and clears previous changes.
     #[must_use]
     pub fn toolbar_buttons(mut self, buttons: impl Into<Prop<Vec<ToolbarButton>>>) -> Self {
@@ -311,8 +392,10 @@ impl RichEditor {
         let attachments = !self.has_custom_toolbar_buttons()
             && self.upload_policy().is_some()
             && self.attachment_preference(context).await? != Some(false);
+        let blocks = !self.has_custom_toolbar_buttons()
+            && !self.registrations().resolve(context).await?.is_empty();
         self.toolbar
-            .contains(&buttons, context, &plugins, attachments)
+            .contains(&buttons, context, &plugins, attachments, blocks)
             .await
     }
 
@@ -471,21 +554,29 @@ impl Field for RichEditor {
         for plugin in &self.content.plugins {
             defaults.extend(plugin.editor_actions());
         }
-        if self
-            .plugins
-            .iter()
-            .any(|plugins| plugins.0.value().is_none())
+        let blocks = self.registrations();
+        if blocks.configured()
+            || self
+                .plugins
+                .iter()
+                .any(|plugins| plugins.0.value().is_none())
         {
             let registrations = self.plugins.clone();
             self.field.default_actions(move |context: Context| {
                 let mut defaults = defaults.clone();
                 let registrations = registrations.clone();
+                let blocks = blocks.clone();
                 async move {
                     for registration in registrations {
                         for plugin in registration.0.resolve(&context).await? {
                             defaults.extend(plugin.editor_actions());
                         }
                     }
+                    blocks
+                        .resolve(&context)
+                        .await?
+                        .actions(&context, &mut defaults)
+                        .await?;
                     Ok(defaults)
                 }
             });
@@ -503,6 +594,13 @@ impl Field for RichEditor {
     }
 
     fn validate(&self) -> Result<(), Vec<String>> {
+        let blocks = self
+            .blocks
+            .as_ref()
+            .and_then(|blocks| blocks.0.value())
+            .and_then(Option::as_ref)
+            .unwrap_or(&self.content.blocks);
+        blocks.validate().map_err(|error| vec![error.to_owned()])?;
         if self
             .file_attachments
             .as_ref()
@@ -531,6 +629,15 @@ impl Field for RichEditor {
         Ok(())
     }
 
+    fn methods(&self) -> BTreeMap<String, Method> {
+        let blocks = self.registrations();
+        if blocks.configured() {
+            BTreeMap::from([("getCustomBlockPreviewsForJs".to_owned(), blocks.previews())])
+        } else {
+            BTreeMap::new()
+        }
+    }
+
     fn upload_policy(&self) -> Option<&Upload> {
         self.upload.as_deref().or(self.content.upload.as_deref())
     }
@@ -555,10 +662,31 @@ impl Field for RichEditor {
             let settings = self.configuration(context).await?;
             let preference = self.attachment_preference(context).await?;
             let default_button = self.upload_policy().is_some() && preference != Some(false);
+            let blocks = self.registrations().resolve(context).await?;
             let (mut props, attach_files) = self
                 .toolbar
-                .props(context, &settings.plugins, default_button)
+                .props(
+                    context,
+                    &settings.plugins,
+                    default_button,
+                    !blocks.is_empty(),
+                )
                 .await?;
+            let groups = blocks.groups(context).await?;
+            if !groups.is_empty() {
+                props = props
+                    .insert("customBlocks", groups)
+                    .prop("activePanel", &self.active_panel, context)
+                    .await?
+                    .prop("stickyPanels", &self.sticky_panels, context)
+                    .await?
+                    .prop("customBlocksGrid", &self.grid, context)
+                    .await?
+                    .prop("searchableCustomBlocks", &self.searchable, context)
+                    .await?
+                    .prop("minimalCustomBlockControls", &self.minimal, context)
+                    .await?;
+            }
             if let Some(upload) = self.upload_policy() {
                 let mut attachments = json!({
                     "enabled": !context.is_mounted() && self.save_attachment.is_some() && preference.unwrap_or(attach_files),
@@ -746,6 +874,7 @@ pub struct RichContent {
     allowed: [bool; PROTOCOLS.len()],
     colors: Option<Arc<[(String, TextColor)]>>,
     custom_colors: bool,
+    blocks: Blocks,
     plugins: plugin::Plugins,
 }
 
@@ -759,6 +888,7 @@ impl RichContent {
             allowed: [true; PROTOCOLS.len()],
             colors: None,
             custom_colors: false,
+            blocks: Blocks::default(),
             plugins: Vec::new(),
         }
     }
@@ -816,6 +946,27 @@ impl RichContent {
     #[must_use]
     pub fn custom_text_colors(mut self, condition: bool) -> Self {
         self.custom_colors = condition;
+        self
+    }
+
+    /// Registers the blocks available in the editor and when displaying saved content.
+    ///
+    /// # Panics
+    /// Panics if the application registers an invalid or duplicate block ID.
+    #[must_use]
+    #[track_caller]
+    pub fn custom_blocks(
+        mut self,
+        blocks: impl IntoIterator<Item = impl Into<CustomBlock>>,
+    ) -> Self {
+        self.blocks = Blocks::new(blocks);
+        self
+    }
+
+    /// Removes all shared blocks.
+    #[must_use]
+    pub fn without_custom_blocks(mut self) -> Self {
+        self.blocks = Blocks::default();
         self
     }
 

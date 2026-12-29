@@ -154,8 +154,11 @@ class PluginExtensions
         return $safe ? ['attrs' => $safe] : [];
     }
 
-    /** @param array<string, string> $images */
-    public static function sanitize(Element $parent, RichContent $links, array $images = []): string
+    /**
+     * @param  array<string, string>  $images
+     * @param  array<string, string>  $blocks
+     */
+    public static function sanitize(Element $parent, RichContent $links, array $images = [], array $blocks = []): string
     {
         $html = '';
 
@@ -178,7 +181,13 @@ class PluginExtensions
                 continue;
             }
 
-            $content = self::sanitize($child, $links, $images);
+            if ($tag === 'div' && isset($blocks[$child->getAttribute('data-block') ?? ''])) {
+                $html .= $blocks[$child->getAttribute('data-block')];
+
+                continue;
+            }
+
+            $content = self::sanitize($child, $links, $images, $blocks);
 
             if (! in_array($tag, self::TAGS, true) || ($tag === 'a' && ! $links->allowsLink($child->getAttribute('href') ?? ''))) {
                 $html .= $content;

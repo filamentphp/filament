@@ -264,7 +264,7 @@ For HTML from the backend's [rich editor](custom-fields#reusing-the-rich-editor)
 
 Pass the renderer's output, never the stored document. Only the server can authorize attachment IDs. The browser keeps relative and HTTP(S) image URLs, alternative text and a display width, and includes alternative text in `plain`.
 
-For plugin output, the rich editor also supports `details`, `summary`, `aside`, `section`, `article`, `figure`, `figcaption`, `mark`, `small`, `ins`, `kbd`, `abbr`, `time`, `cite` and `q`. To keep your plugin's classes and data attributes, pass `applicationHtml: true` on the server renderer's output as `TextEntry` does. Treat the values of document attributes as untrusted data, even after filtering.
+For plugins and [custom blocks](custom-fields#registering-custom-blocks), the rich editor also supports `details`, `summary`, `aside`, `section`, `article`, `figure`, `figcaption`, `mark`, `small`, `ins`, `kbd`, `abbr`, `time`, `cite` and `q`. To keep classes and data attributes, pass `applicationHtml: true` on the server renderer's output as `TextEntry` does. Treat the values of document attributes as untrusted data, even after filtering.
 
 Your app must authorize the content, escape interpolated data and decide which destinations to allow.
 

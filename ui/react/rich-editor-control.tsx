@@ -1,5 +1,6 @@
 import {
     commands,
+    type CommandProps,
     Extension,
     flattenExtensions,
     getMarkRange,
@@ -7,7 +8,7 @@ import {
     type JSONContent,
 } from '@tiptap/core'
 import type { Schema } from '@tiptap/pm/model'
-import { EditorState, Plugin } from '@tiptap/pm/state'
+import { EditorState, NodeSelection, Plugin } from '@tiptap/pm/state'
 import { EditorContent, useEditor, useEditorState } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import {
@@ -21,6 +22,17 @@ import {
 import type { FormValue, RichEditorFieldProps } from '../core/contract'
 import type { useField } from './component-methods'
 import { attachmentSelection, useAttachments } from './rich-editor-attachments'
+import { BlockPanel } from './rich-editor-block-panel'
+import {
+    blockConfig,
+    BlockContext,
+    type CustomBlock,
+    customBlockExtension,
+    editBlock,
+    insertBlock,
+    isBlockId,
+    useCustomBlocks,
+} from './rich-editor-custom-block'
 import { formattingExtensions, paletteStyle } from './rich-editor-extensions'
 import {
     imageAlt,
@@ -52,6 +64,18 @@ function content(value: FormValue, schema: Schema): JSONContent {
             node.marks = node.marks.filter(({ type }) =>
                 Object.hasOwn(schema.marks, type),
             )
+        if (node.type === 'renderedCustomBlock') return []
+        if (node.type === 'customBlock') {
+            const { id, config } = node.attrs ?? {}
+            return isBlockId(id)
+                ? [
+                      {
+                          type: 'customBlock',
+                          attrs: { id, config: blockConfig(config) },
+                      },
+                  ]
+                : []
+        }
         if (node.type === 'image') {
             const { id, alt, width } = node.attrs ?? {}
             if (!isImageId(id)) return []
@@ -100,18 +124,21 @@ function canConvertToCode({ doc, selection }: EditorState) {
     })
 }
 
-function wouldJoinImageToCode(
-    { doc, selection }: EditorState,
-    forward: boolean,
-) {
-    const { $from, empty } = selection
-    if (
-        !empty ||
-        !$from.parent.isTextblock ||
-        $from.parentOffset !== (forward ? $from.parent.content.size : 0)
-    )
-        return false
-    const cut = doc.resolve(forward ? $from.after() : $from.before())
+function protectJoin({ state, commands }: CommandProps, forward: boolean) {
+    const { $from, empty } = state.selection
+    if (!empty) return false
+    let cut = $from
+    if ($from.parent.isTextblock) {
+        if ($from.parentOffset !== (forward ? $from.parent.content.size : 0))
+            return false
+        cut = state.doc.resolve(forward ? $from.after() : $from.before())
+    }
+    // ProseMirror otherwise deletes the adjacent atom as part of the join.
+    const block = forward ? cut.nodeAfter : cut.nodeBefore
+    if (block?.type.name === 'customBlock')
+        return commands.setNodeSelection(
+            forward ? cut.pos : cut.pos - block.nodeSize,
+        )
     return (
         cut.nodeBefore?.type.name === 'codeBlock' &&
         cut.nodeBefore.content.size > 0 &&
@@ -202,6 +229,12 @@ export function RichEditorControl(props: EditorProps) {
     // A late edit would keep the entire draft instead of the refill's permanent image IDs.
     const editable = showToolbar && !props.savingAttachments
     const surface = useSurface(props.componentKey)
+    const custom = useCustomBlocks(props.componentKey, props.customBlocks)
+    const [panelOpen, setPanelOpen] = useState<boolean>()
+    const showPanel =
+        editable &&
+        custom.blocks.size > 0 &&
+        (panelOpen ?? props.activePanel === 'customBlocks')
     const focusToolbar = useRef<(() => boolean) | null>(null)
     const canPasteImages = useRef(false)
     const colors = useRef(props.textColors)
@@ -280,14 +313,15 @@ export function RichEditorControl(props: EditorProps) {
                 return extension
             }),
             imageExtension(canPasteImages),
+            customBlockExtension,
             Extension.create({
                 name: 'richContent',
                 addCommands: () => ({
                     joinBackward: () => (props) =>
-                        wouldJoinImageToCode(props.state, false) ||
+                        protectJoin(props, false) ||
                         commands.joinBackward()(props),
                     joinForward: () => (props) =>
-                        wouldJoinImageToCode(props.state, true) ||
+                        protectJoin(props, true) ||
                         commands.joinForward()(props),
                 }),
                 addProseMirrorPlugins: () => [
@@ -437,6 +471,28 @@ export function RichEditorControl(props: EditorProps) {
             }
     }
 
+    const canOpen = (name: string) => field.hasMethods && surface.canOpen(name)
+    const available = (block: CustomBlock) =>
+        editable && (!block.action || canOpen(block.action))
+    const togglePanel = () => {
+        setPanelOpen(!showPanel)
+        if (showPanel) editor.commands.focus()
+    }
+    const editSelectedBlock = () => {
+        const { selection } = editor.state
+        if (
+            !editable ||
+            !(selection instanceof NodeSelection) ||
+            selection.node.type.name !== 'customBlock'
+        )
+            return false
+        const block = custom.blocks.get(selection.node.attrs.id)
+        if (!block?.action || block.confirmationOnly || !canOpen(block.action))
+            return false
+        editBlock(editor, open, block.action, selection.from)
+        return true
+    }
+
     const editImage = (trigger: HTMLElement | null) => {
         const image = selectedImage(editor.state.selection)
         if (
@@ -530,9 +586,9 @@ export function RichEditorControl(props: EditorProps) {
                     settings={props}
                     picker={picker}
                     focusToolbar={focusToolbar}
-                    canOpen={(name) =>
-                        field.hasMethods && surface.canOpen(name)
-                    }
+                    canOpen={canOpen}
+                    showPanel={showPanel}
+                    togglePanel={togglePanel}
                     open={open}
                     editMark={editMark}
                     editImage={editImage}
@@ -543,16 +599,45 @@ export function RichEditorControl(props: EditorProps) {
                 className="fi-fo-rich-editor-main"
                 style={palette}
                 onPasteCapture={(event) => {
-                    if (!event.clipboardData.files.length) return
+                    if (
+                        !event.clipboardData.files.length ||
+                        !editor.view.dom.contains(event.target as Node)
+                    )
+                        return
                     event.preventDefault()
                     event.stopPropagation()
                     picker?.choose(event.clipboardData.files)
                 }}
                 onDragOverCapture={(event) => {
-                    if (event.dataTransfer.types.includes('Files'))
+                    if (
+                        event.dataTransfer.types.includes('Files') ||
+                        event.dataTransfer.types.includes('customblock')
+                    )
                         event.preventDefault()
                 }}
                 onDropCapture={(event) => {
+                    if (event.dataTransfer.types.includes('customblock')) {
+                        event.preventDefault()
+                        event.stopPropagation()
+                        const block = custom.blocks.get(
+                            event.dataTransfer.getData('customBlock'),
+                        )
+                        if (
+                            !block ||
+                            !available(block) ||
+                            !editor.view.dom.contains(
+                                event.target as HTMLElement,
+                            )
+                        )
+                            return
+                        const position = editor.view.posAtCoords({
+                            left: event.clientX,
+                            top: event.clientY,
+                        })
+                        if (position)
+                            insertBlock(editor, open, block, position.pos)
+                        return
+                    }
                     if (
                         !event.dataTransfer.files.length ||
                         editor.view.dragging
@@ -560,6 +645,7 @@ export function RichEditorControl(props: EditorProps) {
                         return
                     event.preventDefault()
                     event.stopPropagation()
+                    if (!editor.view.dom.contains(event.target as Node)) return
                     const position = editor.view.posAtCoords({
                         left: event.clientX,
                         top: event.clientY,
@@ -570,47 +656,72 @@ export function RichEditorControl(props: EditorProps) {
                     )
                 }}
             >
-                <ImageContext.Provider value={images}>
-                    <EditorContent
-                        editor={editor}
-                        onKeyDown={(event) => {
-                            if (
-                                event.key === 'F2' &&
-                                !event.defaultPrevented &&
-                                !event.shiftKey &&
-                                !event.ctrlKey &&
-                                !event.altKey &&
-                                !event.metaKey &&
-                                editImage(null)
-                            )
-                                event.preventDefault()
-                            // Let TipTap handle Tab in tables and lists before leaving the field.
-                            if (event.key !== 'Tab' || event.defaultPrevented)
-                                return
-                            for (const { node: name } of props.floatingToolbars)
-                                editor.view.dispatch(
-                                    editor.state.tr.setMeta(
-                                        `floatingToolbar::${name}`,
-                                        'hide',
-                                    ),
+                <BlockContext.Provider
+                    value={{
+                        ...custom,
+                        editable,
+                        minimal: props.minimalCustomBlockControls,
+                        hasMethods: field.hasMethods,
+                        canOpen,
+                        open,
+                    }}
+                >
+                    <ImageContext.Provider value={images}>
+                        <EditorContent
+                            editor={editor}
+                            onKeyDown={(event) => {
+                                if (
+                                    event.key === 'F2' &&
+                                    !event.defaultPrevented &&
+                                    !event.shiftKey &&
+                                    !event.ctrlKey &&
+                                    !event.altKey &&
+                                    !event.metaKey &&
+                                    (editImage(null) || editSelectedBlock())
                                 )
-                        }}
-                        {...(disabled && props.maxHeight
-                            ? {
-                                  role: 'region',
-                                  'aria-label': props.label,
-                                  tabIndex: 0,
-                              }
-                            : {})}
-                        className="fi-fo-rich-editor-content fi-prose"
-                        data-max-height={props.maxHeight || undefined}
-                        data-placeholder={
-                            (empty ?? editor.isEmpty)
-                                ? props.placeholder
-                                : undefined
-                        }
+                                    event.preventDefault()
+                                // Let TipTap handle Tab in tables and lists before leaving the field.
+                                if (
+                                    event.key !== 'Tab' ||
+                                    event.defaultPrevented
+                                )
+                                    return
+                                for (const {
+                                    node: name,
+                                } of props.floatingToolbars)
+                                    editor.view.dispatch(
+                                        editor.state.tr.setMeta(
+                                            `floatingToolbar::${name}`,
+                                            'hide',
+                                        ),
+                                    )
+                            }}
+                            {...(disabled && props.maxHeight
+                                ? {
+                                      role: 'region',
+                                      'aria-label': props.label,
+                                      tabIndex: 0,
+                                  }
+                                : {})}
+                            className="fi-fo-rich-editor-content fi-prose"
+                            data-max-height={props.maxHeight || undefined}
+                            data-placeholder={
+                                (empty ?? editor.isEmpty)
+                                    ? props.placeholder
+                                    : undefined
+                            }
+                        />
+                    </ImageContext.Provider>
+                </BlockContext.Provider>
+                {showPanel && (
+                    <BlockPanel
+                        settings={props}
+                        focusOnOpen={!!panelOpen}
+                        close={togglePanel}
+                        available={available}
+                        insert={(block) => insertBlock(editor, open, block)}
                     />
-                </ImageContext.Provider>
+                )}
             </div>
         </>
     )

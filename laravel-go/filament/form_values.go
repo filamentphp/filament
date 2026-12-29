@@ -23,6 +23,32 @@ const resolveLimit = 32
 
 type fieldSource func(*formField, string) (any, bool, error)
 
+// A scalar opening argument needs representation conversion, not FillUsing.
+// Invalid rows stay empty until the draft determines the field at this path.
+type argumentValue struct {
+	value any
+	items func() (Items, error)
+	err   error
+}
+
+// A list may represent either values or item keys as the schema settles.
+// Keep its original declaration until we know which shape to submit.
+type draftEdit struct {
+	field        *formField
+	argument     *argumentValue
+	deferredRows int
+}
+
+func (d draftEdit) sameRows(field *formField) bool {
+	if d.field.ItemSchema() == nil || field.ItemSchema() == nil {
+		return d.field.ItemSchema() == nil && field.ItemSchema() == nil
+	}
+	key, value := d.field.MapItem()
+	nextKey, nextValue := field.MapItem()
+
+	return d.field.SimpleItem() == field.SimpleItem() && d.field.ItemIdentity() == field.ItemIdentity() && key == nextKey && value == nextValue
+}
+
 // Derived values are already in browser representation. Other locked fields
 // keep their original sources as their conversion settings settle.
 type protectedValues struct {
@@ -72,11 +98,35 @@ func (f *formSettings) fillMissing(ctx context.Context, key string, values *Form
 	var edited *FormState
 	plainLists := map[string]int{}
 	var filledItemPaths []string
+	var draftEdits map[string]draftEdit
+	if f.openingArgument != "" && !convert {
+		draftEdits = map[string]draftEdit{}
+	}
 
 	for pass := range resolveLimit {
-		resolved, err := f.tree(ctx, key, values)
+		resolved, err := f.treeForEdits(ctx, key, values, draftEdits)
 		if err != nil {
 			return nil, err
+		}
+
+		// A fixed list may contain the field that replaces a provisional
+		// repeater with a select. Give its rows the shared budget first,
+		// including when replaying the draft for a post-hook render.
+		fixedRowsPending := false
+		if !convert && f.persistence == nil {
+			for _, index := range resolved.fields() {
+				entry := &resolved.entries[index]
+				if entry.itemSchema() == nil {
+					continue
+				}
+				if entry.fromDynamicSchema {
+					if draftEdits == nil {
+						draftEdits = map[string]draftEdit{}
+					}
+				} else if _, present := getPath(values, entry.path); !present {
+					fixedRowsPending = true
+				}
+			}
 		}
 
 		if pass == 0 && browser == nil {
@@ -121,7 +171,8 @@ func (f *formSettings) fillMissing(ctx context.Context, key string, values *Form
 		}
 
 		var placed []missing
-		derivedChanged := false
+		stateChanged := false
+		var invalidRows error
 		reserved := 0
 		replaced := map[string]bool{}
 		seen := map[string]bool{}
@@ -129,6 +180,11 @@ func (f *formSettings) fillMissing(ctx context.Context, key string, values *Form
 		for _, index := range resolved.fields() {
 			index = resolved.collectionSource(index)
 			entry := &resolved.entries[index]
+			if fixedRowsPending && entry.fromDynamicSchema && entry.itemSchema() != nil {
+				if _, present := getPath(values, entry.path); !present {
+					continue
+				}
+			}
 			if seen[entry.path] || insidePaths(entry.path, replaced) {
 				continue
 			}
@@ -138,25 +194,51 @@ func (f *formSettings) fillMissing(ctx context.Context, key string, values *Form
 			var fromItems bool
 			if current, present := getPath(values, entry.path); present {
 				_, plain := plainLists[entry.path]
-				if !plain || entry.field.relationship == nil {
+				edit, supplied := draftEdits[entry.path]
+				sameRows := !supplied || edit.sameRows(entry.field)
+				if sameRows && edit.deferredRows > 0 {
+					// A later declaration may allow more rows at the same path.
+					check := resolved.itemCheck(ctx, entry.path, key, formMax, browser != nil)
+					if err := check(edit.deferredRows, *total); err != nil {
+						invalidRows = err
+						continue
+					}
+					sameRows = false
+				}
+				if sameRows && (!plain || entry.field.relationship == nil) {
+					// A sibling can change conversion settings. Reproject the
+					// original scalar, not a previous (possibly lossy) conversion.
+					if edit.argument != nil {
+						if edit.argument.err != nil {
+							invalidRows = edit.argument.err
+							continue
+						}
+						placed = append(placed, missing{index: index, value: edit.argument.value, ok: true})
+					}
 					// A schema callback can reveal a stricter field after this
 					// list was counted. Check it without adding the items again.
-					if items, ok := current.(Items); ok && len(resolved.fieldsAt(entry.path)) > 1 {
+					if items, ok := current.(Items); ok && (supplied || len(resolved.fieldsAt(entry.path)) > 1) {
 						check := resolved.itemCheck(ctx, entry.path, key, formMax, browser != nil)
 						if err := check(len(items), *total-len(items)); err != nil {
-							return nil, err
+							if !supplied {
+								return nil, err
+							}
+							// Re-read under the tighter budget before visiting children.
+							sameRows = false
 						}
 					}
 
-					continue
+					if sameRows {
+						continue
+					}
 				}
 
-				// A helper filled this path before the relationship appeared.
-				// Read the original input again for selectors or an explicit clear,
-				// and resolve children only after the mapped items are in place.
+				// Re-read a replaced field or a helper that filled this path before
+				// the relationship appeared, before resolving any children.
 				branch := func(path string) bool {
 					return path == entry.path || strings.HasPrefix(path, entry.path+".")
 				}
+				maps.DeleteFunc(draftEdits, func(path string, _ draftEdit) bool { return branch(path) })
 				for path, count := range plainLists {
 					if branch(path) {
 						*total -= count
@@ -168,11 +250,11 @@ func (f *formSettings) fillMissing(ctx context.Context, key string, values *Form
 			} else {
 				value, fromItems = getPath(filledItems, entry.path)
 			}
+			stateChanged = true
 			// A default or newly loaded collection can supply the item without
 			// consulting source. Its derived children still take precedence.
 			if derived, ok := protected.derivedValue(entry); ok {
 				values.Set(entry.path, derived)
-				derivedChanged = true
 
 				continue
 			}
@@ -215,8 +297,14 @@ func (f *formSettings) fillMissing(ctx context.Context, key string, values *Form
 				}
 			}
 			item := missing{index: index, value: value, ok: ok, fill: convert || fromItems, edits: edits}
+			if draftEdits != nil && ok && !item.fill {
+				argument, _ := value.(*argumentValue)
+				draftEdits[entry.path] = draftEdit{field: entry.field, argument: argument}
+				if argument != nil {
+					value, item.value = argument.value, argument.value
+				}
+			}
 			if ok {
-				values.Set(entry.path, value)
 				// Defaults must leave room for supplied siblings even when they come later.
 				if entry.itemSchema() != nil {
 					if items, ok := value.(Items); ok {
@@ -227,8 +315,30 @@ func (f *formSettings) fillMissing(ctx context.Context, key string, values *Form
 							return nil, err
 						}
 					}
+					if edit, supplied := draftEdits[entry.path]; supplied {
+						// Check nested edits and flat browser keys before expanding any
+						// rows. Never expose a provisional over-budget list to siblings.
+						check := resolved.itemCheck(ctx, entry.path, key, formMax, browser != nil)
+						if item.supplied > 0 && check(item.supplied, *total+reserved) != nil {
+							edit.deferredRows = item.supplied
+							value, item.supplied = Items{}, 0
+						} else if edit.argument != nil && edit.argument.items != nil {
+							items, err := edit.argument.items()
+							if _, invalid := errors.AsType[*wire.RequestError](err); invalid {
+								edit.argument = &argumentValue{err: err}
+							} else if err != nil {
+								return nil, err
+							} else {
+								edit.argument = nil
+							}
+							value, item.supplied = items, len(items)
+						}
+						draftEdits[entry.path] = edit
+						item.value = value
+					}
 					reserved += item.supplied
 				}
+				values.Set(entry.path, value)
 			}
 
 			placed = append(placed, item)
@@ -253,6 +363,12 @@ func (f *formSettings) fillMissing(ctx context.Context, key string, values *Form
 				value, err = field.defaultValue(here, state)
 			} else if item.fill {
 				value, err = field.fillValue(here, state, value)
+			} else if field.ItemSchema() == nil && draftEdits[entry.path].argument != nil {
+				value, err = field.toBrowser(here, state, value)
+				if err == nil {
+					err = field.ValidateBrowserState(ctx, entry.path, value)
+				}
+				stateChanged = stateChanged || !reflect.DeepEqual(value, values.Get(entry.path))
 			} else if field.ItemSchema() == nil && protected != nil {
 				if at, locked := protected.locked[entry.path]; locked && !at.defaulted {
 					value, err = field.toBrowser(here, state, at.value)
@@ -307,7 +423,7 @@ func (f *formSettings) fillMissing(ctx context.Context, key string, values *Form
 					return nil, err
 				}
 				*total += len(items)
-				if f.persistence != nil && field.relationship == nil {
+				if (f.persistence != nil || draftEdits != nil) && field.relationship == nil {
 					plainLists[entry.path] = len(items)
 				}
 			}
@@ -316,8 +432,11 @@ func (f *formSettings) fillMissing(ctx context.Context, key string, values *Form
 			state.Set(entry.path, cloneValue(value))
 		}
 
-		if derivedChanged || len(placed) > 0 {
+		if stateChanged {
 			continue
+		}
+		if invalidRows != nil {
+			return nil, invalidRows
 		}
 		if convert {
 			derived, err := resolved.derivedValues(ctx, values)
@@ -327,11 +446,11 @@ func (f *formSettings) fillMissing(ctx context.Context, key string, values *Form
 			for path, value := range derived {
 				if !reflect.DeepEqual(values.Get(path), value) {
 					values.Set(path, value)
-					derivedChanged = true
+					stateChanged = true
 				}
 			}
 		}
-		if !derivedChanged {
+		if !stateChanged {
 			return resolved, nil
 		}
 	}
@@ -749,6 +868,52 @@ func writtenCollection(value any) (any, error) {
 	return normalize(value)
 }
 
+// Submitted arguments nest rows, unlike the browser's flat state. Keep the
+// rows here so each descendant is read only once the schema declares it.
+func argumentSource(ctx context.Context, input map[string]any) fieldSource {
+	argument := NewFormState(input)
+	original := map[string]any{}
+
+	return func(field *formField, path string) (any, bool, error) {
+		value, exists := getPath(argument, path)
+		if !exists {
+			return nil, false, nil
+		}
+		// A sibling can replace a collection with a different row shape or
+		// a scalar. Only the nested lookup uses the prepared rows.
+		if _, prepared := value.(Items); prepared {
+			value = original[path]
+		}
+		if field.ItemSchema() == nil {
+			return &argumentValue{value: value}, true, nil
+		}
+		_, list := value.([]any)
+		_, object := value.(map[string]any)
+		if key, _ := field.MapItem(); value != nil && !list && (key == "" || !object) {
+			return &argumentValue{value: Items{}, err: badSurfaceArguments(ctx)}, true, nil
+		}
+		return &argumentValue{value: value, items: func() (Items, error) {
+			rows, err := field.FilledItems(value)
+			if err != nil {
+				return nil, err
+			}
+			if field.SimpleItem() == "" {
+				values, _ := rows.([]any)
+				for _, row := range values {
+					if _, ok := row.(map[string]any); !ok {
+						return Items{}, badSurfaceArguments(ctx)
+					}
+				}
+			}
+			items := keyedItems(rows, field.SimpleItem())
+			original[path] = value
+			argument.Set(path, items)
+
+			return field.itemSkeleton(items), nil
+		}}, true, nil
+	}
+}
+
 func (f *formSettings) submittedSource(ctx context.Context, input map[string]any, browser bool) fieldSource {
 	return func(field *formField, path string) (any, bool, error) {
 		value, ok := input[path]
@@ -763,27 +928,35 @@ func (f *formSettings) submittedSource(ctx context.Context, input map[string]any
 			return value, ok, nil
 		}
 		keys, isList := value.([]any)
-		items, _ := browserItems(keys).(Items)
-		// Dropping invalid or repeated keys from an owned list could turn
-		// malformed input into a request to delete the omitted records.
-		if browser && (identity == "type" || f.persistence != nil && field.relationship != nil) && (!isList || len(items) != len(keys)) {
-			return nil, false, wire.InvalidArguments(path, localization.Get(ctx, "filament-forms::validation.collection_keys"))
-		}
-		if !isList {
-			return value, true, nil
-		}
-		for index := range items {
-			item := join(path, items[index].Key)
-			selector := input[join(item, identity)]
-			if browser && identity == "type" {
-				name, _ := selector.(string)
-				_, wholeItem := input[item]
-				_, wholeData := input[join(item, field.ItemDataPath())]
-				if strings.TrimSpace(name) == "" || wholeItem || wholeData {
-					return nil, false, wire.InvalidArguments(item, localization.Get(ctx, "filament-forms::validation.builder.invalid_block"))
-				}
+		rows := func() (Items, error) {
+			items, _ := browserItems(keys).(Items)
+			// Dropping invalid or repeated keys from an owned list could turn
+			// malformed input into a request to delete the omitted records.
+			if browser && (identity == "type" || f.persistence != nil && field.relationship != nil) && (!isList || len(items) != len(keys)) {
+				return nil, wire.InvalidArguments(path, localization.Get(ctx, "filament-forms::validation.collection_keys"))
 			}
-			items[index].Values[identity] = cloneValue(selector)
+			for index := range items {
+				item := join(path, items[index].Key)
+				selector := input[join(item, identity)]
+				if browser && identity == "type" {
+					name, _ := selector.(string)
+					_, wholeItem := input[item]
+					_, wholeData := input[join(item, field.ItemDataPath())]
+					if strings.TrimSpace(name) == "" || wholeItem || wholeData {
+						return nil, wire.InvalidArguments(item, localization.Get(ctx, "filament-forms::validation.builder.invalid_block"))
+					}
+				}
+				items[index].Values[identity] = cloneValue(selector)
+			}
+
+			return items, nil
+		}
+		if f.openingArgument != "" && isList {
+			return &argumentValue{value: keys, items: rows}, true, nil
+		}
+		items, err := rows()
+		if !isList || err != nil {
+			return value, true, err
 		}
 
 		return items, true, nil

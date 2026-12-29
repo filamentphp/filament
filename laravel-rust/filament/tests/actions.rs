@@ -2,15 +2,20 @@
 
 mod common;
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use filament::IconSize;
-use filament::actions::{Action, ActionGroup, ActionGroupItem};
+use filament::actions::{Action, ActionFormModal, ActionGroup, ActionGroupItem};
 use filament::expression::{state, when};
-use filament::forms::{Form, Repeater, Select, TextInput};
+use filament::forms::{
+    Form, KeyValue, Repeater, RichContentRenderer, RichEditor, Select, TextInput,
+};
 use filament::schemas::{
     Badge, Breakpoint, Button, Component, CustomComponent, Dropdown, DropdownItem, IconButton,
     Link, Method, Modal, Section, Text, Trigger,
 };
-use filament::{Color, Context, Heroicon, Page, Panel, Schema, Size, Subject, Width};
+use filament::{Color, Context, Heroicon, Page, Panel, Schema, Size, Subject, Upload, Width};
 #[cfg(feature = "database")]
 use laravel::db;
 #[cfg(feature = "database")]
@@ -20,6 +25,7 @@ use laravel::testing::prelude::*;
 use laravel::validation::InvalidInput;
 use serde::Deserialize;
 use serde::de::IgnoredAny;
+use serde_json::Value;
 
 use common::{METHODS, PAGE, Submission, Submitted};
 
@@ -587,8 +593,599 @@ async fn mandatory_modals_never_evaluate_or_advertise_a_confirmation_condition()
 }
 
 #[laravel::test]
+async fn fields_can_distinguish_unavailable_immediate_confirmed_and_editable_actions() {
+    let app = common::form_app(Form::new("post").schema([Text::new(
+        |context: Context| async move {
+            let action = Action::new("insert")
+                .action(Method::write(|_, data: Value| async move { Ok(data) }))
+                .requires_confirmation(|_: Context| async { Ok(true) });
+            assert!(matches!(
+                action.action_form_modal(&context).await?,
+                ActionFormModal::Dialog { name, .. } if name == "insert"
+            ));
+            assert!(!action.has_action_schema());
+            let action = action.requires_confirmation(false);
+            assert!(matches!(
+                action.action_form_modal(&context).await?,
+                ActionFormModal::Immediate
+            ));
+            for unavailable in [
+                action.clone().authorize(false),
+                action.clone().hidden(true),
+                action.clone().disabled(true),
+            ] {
+                assert!(matches!(
+                    unavailable.action_form_modal(&context).await?,
+                    ActionFormModal::Unavailable
+                ));
+            }
+            let action = action.schema(Schema::default());
+            assert!(action.has_action_schema());
+            assert!(matches!(
+                action.action_form_modal(&context).await?,
+                ActionFormModal::Dialog { .. }
+            ));
+            let error = action
+                .validate_parent_form(true)
+                .action_form_modal(&context)
+                .await
+                .unwrap_err();
+            assert!(error.to_string().contains("validate_parent_form()"));
+            let error = Action::new("read")
+                .schema(Schema::default())
+                .action_form_modal(&context)
+                .await
+                .unwrap_err();
+            assert!(error.to_string().contains("writing action"));
+            Ok("Checked".to_owned())
+        },
+    )]));
+    app.get(PAGE)
+        .await
+        .assert_inertia()
+        .equals("page.schema.0.schema.0.props.content", "Checked");
+}
+
+#[laravel::test]
+async fn opening_arguments_are_nested_edits_not_trusted_form_fills() {
+    let action = Action::new("edit")
+        .fill_form::<(_, ())>(|_: Context| async { panic!("replaced loader") })
+        .fill_form_from_argument("config")
+        .modal(Modal::new().lazy(false))
+        .schema((
+            TextInput::new("heading")
+                .required(true)
+                .fill_using(|_, value| async move {
+                    assert_eq!(value, "");
+                    Ok(value)
+                }),
+            TextInput::new("owner")
+                .default("staff")
+                .disabled(true)
+                .submitted_when_disabled(true),
+            TextInput::new("secret")
+                .default("private")
+                .hidden(true)
+                .submitted_when_hidden(true),
+            Repeater::new("links")
+                .default_items(0)
+                .max_items_for_processing(1)
+                .schema((
+                    TextInput::new("label"),
+                    TextInput::new("source")
+                        .disabled(true)
+                        .default("site")
+                        .submitted_when_disabled(true),
+                    Repeater::new("tags").simple(TextInput::new("tag")),
+                )),
+            KeyValue::new("attributes"),
+            RichEditor::new("intro"),
+        ))
+        .action(Method::write(|_, data: Value| async move { Ok(data) }));
+    let app = common::form_app(Form::new("post").schema([action]));
+    let prepare = |config: Value| {
+        common::call(
+            "post.edit",
+            "prepareSurface",
+            json!({"surface":"modal", "mount":{"config": config}}),
+            json!({}),
+        )
+    };
+    let config = json!({"heading":"Old", "owner":"forged", "secret":"forged", "other":"unknown",
+        "links":[{"label":"Shop", "source":"forged", "tags":["new"]}], "attributes":{"title":"Home"}, "intro":"<p>Hello</p>"});
+    let response = app.post(METHODS).json(prepare(config.clone())).await;
+    let mut state = response.assert_ok().json()["result"]["schema"][0]["props"]["state"].clone();
+    assert_eq!(state["heading"], "Old");
+    assert_eq!(state["owner"], "staff");
+    assert!(state.get("secret").is_none() && state.get("other").is_none());
+    assert_eq!(state["links.0.label"], "Shop");
+    assert_eq!(state["links.0.source"], "site");
+    assert_eq!(state["links.0.tags.0.tag"], "new");
+    assert_eq!(state["attributes.0.key"], "title");
+    assert!(state["intro"]["document"].is_string());
+    state["heading"] = json!("Edited");
+    state["links.0.source"] = json!("forged");
+    state["secret"] = json!("forged");
+    let response = app
+        .post(METHODS)
+        .json(common::call(
+            "post.edit",
+            "applySurface",
+            json!({"surface":"modal", "key":"modal", "mount":{"config":config},
+        "request":{"component":"form", "method":"submit", "state":state, "arguments":{}}}),
+            json!({}),
+        ))
+        .await;
+    assert_eq!(
+        response.assert_ok().json()["result"]["result"],
+        json!({"heading":"Edited", "owner":"staff", "secret":"private",
+        "links":[{"label":"Shop", "source":"site", "tags":["new"]}], "attributes":{"title":"Home"}, "intro":"<p>Hello</p>"})
+    );
+    for invalid in [
+        json!("invalid"),
+        json!({"links":[{},{}]}),
+        json!({"links":[false]}),
+        json!({"links":{"forged":{}}}),
+    ] {
+        app.post(METHODS)
+            .json(prepare(invalid))
+            .await
+            .assert_status(422);
+    }
+}
+
+#[laravel::test]
+async fn opening_argument_rows_expose_only_their_keys_to_an_earlier_default() {
+    let action = Action::new("edit")
+        .fill_form_from_argument("config")
+        .schema((
+            TextInput::new("summary")
+                .default(|context: Context| async move { Ok(context.get("links").to_string()) }),
+            Repeater::new("links")
+                .default_items(0)
+                .schema([TextInput::new("source").disabled(true).default("site")]),
+        ))
+        .action(Method::write(|_, data: Value| async move { Ok(data) }));
+    let app = common::form_app(Form::new("post").schema([action]));
+    let config = json!({"links":[{"source":"forged", "unknown":"secret"}]});
+    let response = app
+        .post(METHODS)
+        .json(common::call(
+            "post.edit",
+            "prepareSurface",
+            json!({"surface":"modal", "mount":{"config":config}}),
+            json!({}),
+        ))
+        .await;
+    let state = &response.assert_ok().json()["result"]["schema"][0]["props"]["state"];
+    assert_eq!(state["summary"], r#"{"0":{}}"#);
+    assert_eq!(state["links.0.source"], "site");
+}
+
+#[laravel::test]
+async fn opening_arguments_use_the_field_selected_by_the_draft() {
+    let action = Action::new("edit")
+        .fill_form_from_argument("config")
+        .schema((
+            TextInput::new("format"),
+            Section::new("Post").schema(|context: Context| async move {
+                let body: Component = if context.get("format") == "rich" {
+                    RichEditor::new("body").into()
+                } else {
+                    TextInput::new("body").into()
+                };
+                Ok([
+                    body,
+                    Select::new("tags")
+                        .options([("a", "A"), ("b", "B")])
+                        .multiple(context.get("format") == "multi")
+                        .into(),
+                ])
+            }),
+        ))
+        .action(Method::write(|_, data: Value| async move { Ok(data) }));
+    let app = common::form_app(Form::new("post").schema([action]));
+    for (path, config) in [
+        ("body", json!({"format":"rich", "body":"<p>Draft</p>"})),
+        ("tags", json!({"format":"multi", "tags":["a", "b"]})),
+    ] {
+        let mut arguments = json!({"surface":"modal", "key":"modal", "mount":{"config":config}});
+        let response = app
+            .post(METHODS)
+            .json(common::call(
+                "post.edit",
+                "prepareSurface",
+                arguments.clone(),
+                json!({}),
+            ))
+            .await;
+        let state = &response.assert_ok().json()["result"]["schema"][0]["props"]["state"];
+        if path == "body" {
+            assert!(state["body"]["document"].is_string());
+            assert_eq!(
+                RichContentRenderer::new(state["body"].clone()).to_text(),
+                "Draft"
+            );
+        } else {
+            assert_eq!(state["tags"], config["tags"]);
+        }
+        arguments["request"] =
+            json!({"component":"form","method":"submit","arguments":{},"state":state});
+        let response = app
+            .post(METHODS)
+            .json(common::call(
+                "post.edit",
+                "applySurface",
+                arguments,
+                json!({}),
+            ))
+            .await;
+        assert_eq!(
+            response.assert_ok().json()["result"]["result"][path],
+            config[path]
+        );
+    }
+}
+
+#[laravel::test]
+async fn opening_arguments_keep_the_original_list_when_the_collection_schema_changes() {
+    let action = Action::new("edit")
+        .fill_form_from_argument("config")
+        .schema((
+            TextInput::new("format"),
+            Section::new("Post").schema(|context: Context| async move {
+                let tags: Component = match context.get_string("format").as_deref() {
+                    Some("select") => Select::new("tags")
+                        .options([("one", "One"), ("two", "Two")])
+                        .multiple(true)
+                        .into(),
+                    Some("alt") => Repeater::new("tags").simple(TextInput::new("name")).into(),
+                    Some("short") => Repeater::new("tags")
+                        .max_items_for_processing(1)
+                        .simple(TextInput::new("tag"))
+                        .into(),
+                    _ => Repeater::new("tags").simple(TextInput::new("tag")).into(),
+                };
+                Ok([tags])
+            }),
+        ))
+        .action(Method::write(|_, data: Value| async move { Ok(data) }));
+    let app = common::form_app(Form::new("post").schema([action]));
+    for format in ["plain", "alt", "select", "short"] {
+        let config = json!({"format":format,"tags":["two","one"]});
+        let mut arguments = json!({"surface":"modal", "key":"modal", "mount":{"config":config}});
+        let response = app
+            .post(METHODS)
+            .json(common::call(
+                "post.edit",
+                "prepareSurface",
+                arguments.clone(),
+                json!({}),
+            ))
+            .await;
+        if format == "short" {
+            response.assert_status(422);
+            arguments["request"] = json!({"component":"form","method":"submit","arguments":{},
+                "state":{"format":"short","tags":["0","1"],"tags.0.tag":"two","tags.1.tag":"one"}});
+            app.post(METHODS)
+                .json(common::call(
+                    "post.edit",
+                    "applySurface",
+                    arguments,
+                    json!({}),
+                ))
+                .await
+                .assert_status(422)
+                .assert_invalid(&["tags"]);
+            continue;
+        }
+        let state = &response.assert_ok().json()["result"]["schema"][0]["props"]["state"];
+        match format {
+            "select" => assert_eq!(state["tags"], config["tags"]),
+            "alt" => assert_eq!(state["tags.0.name"], "two"),
+            _ => assert_eq!(state["tags.0.tag"], "two"),
+        }
+        arguments["request"] =
+            json!({"component":"form","method":"submit","arguments":{},"state":state});
+        app.post(METHODS)
+            .json(common::call(
+                "post.edit",
+                "applySurface",
+                arguments.clone(),
+                json!({}),
+            ))
+            .await
+            .assert_ok()
+            .assert_json_path("result.result", config);
+        if format == "select" {
+            arguments["request"]["state"]["tags"] = json!(["unknown"]);
+            let response = app
+                .post(METHODS)
+                .json(common::call(
+                    "post.edit",
+                    "applySurface",
+                    arguments,
+                    json!({}),
+                ))
+                .await;
+            assert!(response.assert_ok().json()["result"]["errors"]["tags"].is_string());
+        }
+    }
+}
+
+#[laravel::test]
+async fn a_tighter_repeater_never_resolves_its_over_budget_item_schemas() {
+    for select in [false, true] {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let counter = calls.clone();
+        let submissions = Arc::new(AtomicUsize::new(0));
+        let writes = submissions.clone();
+        let action = Action::new("edit")
+            .fill_form_from_argument("config")
+            .schema((
+                TextInput::new("format"),
+                Section::new("Post").schema(move |context: Context| {
+                    let counter = counter.clone();
+                    async move {
+                        let tags = Repeater::new("tags").default_items(0);
+                        let field: Component = if context.get("format") == "short" {
+                            tags.max_items_for_processing(1)
+                                .schema(move |_: Context| {
+                                    counter.fetch_add(1, Ordering::Relaxed);
+                                    async { Ok([TextInput::new("name")]) }
+                                })
+                                .into()
+                        } else if select {
+                            Select::new("tags").multiple(true).into()
+                        } else {
+                            tags.schema([TextInput::new("name")]).into()
+                        };
+                        Ok([field])
+                    }
+                }),
+            ))
+            .action(Method::write(move |_, data: Value| {
+                writes.fetch_add(1, Ordering::Relaxed);
+                async move { Ok(data) }
+            }));
+        let app = common::form_app(Form::new("post").schema([action]));
+        let config = json!({"format":"short","tags":[{"name":"two"},{"name":"one"}]});
+        let mut arguments = json!({"surface":"modal", "key":"modal", "mount":{"config":config}});
+        let open = app
+            .post(METHODS)
+            .json(common::call(
+                "post.edit",
+                "prepareSurface",
+                arguments.clone(),
+                json!({}),
+            ))
+            .await;
+        let opening_calls = calls.swap(0, Ordering::Relaxed);
+        arguments["request"] = json!({"component":"form","method":"submit","arguments":{},
+        "state":{"format":"short","tags":["0","1"],"tags.0.name":"two","tags.1.name":"one"}});
+        let apply = app
+            .post(METHODS)
+            .json(common::call(
+                "post.edit",
+                "applySurface",
+                arguments,
+                json!({}),
+            ))
+            .await;
+        assert_eq!((opening_calls, calls.load(Ordering::Relaxed)), (0, 0));
+        open.assert_status(422).assert_invalid(&["tags"]);
+        apply.assert_status(422).assert_invalid(&["tags"]);
+        assert_eq!(submissions.load(Ordering::Relaxed), 0);
+
+        let config = json!({"format":"short","tags":[{"name":"one"}]});
+        let mut arguments = json!({"surface":"modal", "key":"modal", "mount":{"config":config}});
+        let response = app
+            .post(METHODS)
+            .json(common::call(
+                "post.edit",
+                "prepareSurface",
+                arguments.clone(),
+                json!({}),
+            ))
+            .await;
+        let state = &response.assert_ok().json()["result"]["schema"][0]["props"]["state"];
+        assert!(calls.load(Ordering::Relaxed) > 0);
+        arguments["request"] =
+            json!({"component":"form","method":"submit","arguments":{},"state":state});
+        app.post(METHODS)
+            .json(common::call(
+                "post.edit",
+                "applySurface",
+                arguments,
+                json!({}),
+            ))
+            .await
+            .assert_ok()
+            .assert_json_path("result.result", config);
+        assert_eq!(submissions.load(Ordering::Relaxed), 1);
+    }
+}
+
+#[laravel::test]
+async fn a_replaced_repeater_does_not_limit_an_opened_or_submitted_multiple_select() {
+    let action = Action::new("edit")
+        .fill_form_from_argument("config")
+        .schema((
+            TextInput::new("kind"),
+            Section::new("Format").schema(|context: Context| async move {
+                Ok((context.get("kind") == "post")
+                    .then(|| TextInput::new("format"))
+                    .into_iter()
+                    .collect::<Vec<_>>())
+            }),
+            Section::new("Post").schema(|context: Context| async move {
+                let tags: Component = if context.get("format") == "select" {
+                    Select::new("tags")
+                        .options([("one", "One"), ("two", "Two")])
+                        .multiple(true)
+                        .into()
+                } else {
+                    Repeater::new("tags")
+                        .max_items_for_processing(1)
+                        .default_items(0)
+                        .simple(
+                            TextInput::new("tag")
+                                .hidden(|_: Context| async { panic!("over-budget row expanded") }),
+                        )
+                        .into()
+                };
+                Ok([tags])
+            }),
+        ))
+        .action(Method::write(|_, data: Value| async move { Ok(data) }));
+    let app = common::form_app(Form::new("post").schema([action]));
+    for format in ["select", "rows"] {
+        let config = json!({"kind":"post","format":format, "tags":["two","one"]});
+        let mut arguments = json!({"surface":"modal", "key":"modal", "mount":{"config":config}});
+        let response = app
+            .post(METHODS)
+            .json(common::call(
+                "post.edit",
+                "prepareSurface",
+                arguments.clone(),
+                json!({}),
+            ))
+            .await;
+        let state = if format == "rows" {
+            response.assert_status(422);
+            config.clone()
+        } else {
+            let state = &response.assert_ok().json()["result"]["schema"][0]["props"]["state"];
+            assert_eq!(state["tags"], config["tags"]);
+            state.clone()
+        };
+        arguments["request"] =
+            json!({"component":"form","method":"submit","arguments":{},"state":state});
+        let result = app
+            .post(METHODS)
+            .json(common::call(
+                "post.edit",
+                "applySurface",
+                arguments,
+                json!({}),
+            ))
+            .await;
+        if format == "rows" {
+            result.assert_status(422);
+        } else {
+            result.assert_ok().assert_json_path("result.result", config);
+        }
+    }
+}
+
+#[laravel::test]
+async fn an_initial_repeater_checks_the_argument_shape_only_if_it_survives_the_draft() {
+    let action = Action::new("edit")
+        .fill_form_from_argument("config")
+        .schema((
+            TextInput::new("format"),
+            Section::new("Post").schema(|context: Context| async move {
+                let tags: Component = match context.get_string("format").as_deref() {
+                    Some("select") => Select::new("tags")
+                        .options([("one", "One"), ("two", "Two")])
+                        .multiple(true)
+                        .into(),
+                    Some("text") => TextInput::new("tags").into(),
+                    _ => Repeater::new("tags")
+                        .schema([TextInput::new("name")])
+                        .into(),
+                };
+                Ok([tags])
+            }),
+        ))
+        .action(Method::write(|_, data: Value| async move { Ok(data) }));
+    let app = common::form_app(Form::new("post").schema([action]));
+    for (format, tags) in [
+        ("select", json!(["two", "one"])),
+        ("text", json!("two, one")),
+        ("rows", json!(["two", "one"])),
+        ("rows", json!("two, one")),
+    ] {
+        let config = json!({"format":format, "tags":tags});
+        let mut arguments = json!({"surface":"modal", "key":"modal", "mount":{"config":config}});
+        let response = app
+            .post(METHODS)
+            .json(common::call(
+                "post.edit",
+                "prepareSurface",
+                arguments.clone(),
+                json!({}),
+            ))
+            .await;
+        if format == "rows" {
+            response.assert_status(422);
+            continue;
+        }
+        let state = &response.assert_ok().json()["result"]["schema"][0]["props"]["state"];
+        assert_eq!(state["tags"], tags);
+        arguments["request"] =
+            json!({"component":"form","method":"submit","arguments":{},"state":state});
+        app.post(METHODS)
+            .json(common::call(
+                "post.edit",
+                "applySurface",
+                arguments,
+                json!({}),
+            ))
+            .await
+            .assert_ok()
+            .assert_json_path("result.result", config);
+    }
+}
+
+#[laravel::test]
+async fn an_opening_argument_never_authorizes_a_file_reference() {
+    let action = Action::new("edit")
+        .fill_form_from_argument("config")
+        .schema([RichEditor::new("body")
+            .upload(Upload::new("photos").resolve_existing_using(|_, _| async { Ok(None) }))])
+        .action(Method::write(|_, _: Value| async { Ok(()) }));
+    let app = common::form_app(Form::new("post").schema([action]));
+    let mount = json!({"config":{"body":"<img data-id=\"private.png\">"}});
+    let response = app
+        .post(METHODS)
+        .json(common::call(
+            "post.edit",
+            "prepareSurface",
+            json!({"surface":"modal", "mount":mount}),
+            json!({}),
+        ))
+        .await;
+    response
+        .assert_ok()
+        .assert_json_missing_path("result.schema.0.schema.0.props.fileAttachments.previews");
+    let state = &response.json()["result"]["schema"][0]["props"]["state"];
+    assert!(
+        state["body"]["document"]
+            .as_str()
+            .unwrap()
+            .contains("private.png")
+    );
+    app.post(METHODS)
+        .json(common::call(
+            "post.edit",
+            "applySurface",
+            json!({"surface":"modal", "key":"modal", "mount":mount,
+        "request":{"component":"form", "method":"submit", "state":state, "arguments":{}}}),
+            json!({}),
+        ))
+        .await
+        .assert_ok()
+        .assert_json_path(
+            "result.errors.body",
+            "An image is unavailable. Remove or replace it and try again.",
+        );
+}
+
+#[laravel::test]
 async fn an_action_form_loads_from_the_opening_owner_before_field_transforms() {
     let action = Action::new("rename")
+        .fill_form_from_argument("config")
         .fill_form([("other", state("title"))])
         .fill_form(|context: Context| async move {
             assert_eq!(context.arguments()["suffix"], "copy");
@@ -2652,6 +3249,19 @@ async fn invalid_actions_and_fixed_surface_schemas_fail_startup() {
         Action::new("bad")
             .schema([Text::new("Body")])
             .fill_form(|_: Context| async { Ok(()) })
+            .into(),
+        Action::new("bad")
+            .fill_form_from_argument("config")
+            .schema([TextInput::new("heading")])
+            .into(),
+        Action::new("bad")
+            .fill_form_from_argument("config")
+            .action(Method::write(|_, _: Value| async { Ok(()) }))
+            .into(),
+        Action::new("bad")
+            .fill_form_from_argument(" ")
+            .schema([TextInput::new("heading")])
+            .action(Method::write(|_, _: Value| async { Ok(()) }))
             .into(),
         Action::new("bad").cancel_parent_actions("").into(),
         Action::new("bad").cancel_parent_actions_on_close("").into(),

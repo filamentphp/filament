@@ -338,6 +338,7 @@ impl Toolbar {
         context: &Context,
         plugins: &Plugins,
         attachments: bool,
+        blocks: bool,
     ) -> laravel::Result<Vec<Group>> {
         let buttons = match &self.buttons {
             Some(buttons) => buttons.resolve(context).await?,
@@ -355,11 +356,16 @@ impl Toolbar {
                 ["h2", "h3"].into(),
                 ["alignStart", "alignCenter", "alignEnd"].into(),
                 ["blockquote", "codeBlock", "bulletList", "orderedList"].into(),
-                if attachments {
-                    ["table", "attachFiles"].into()
-                } else {
-                    ["table"].into()
-                },
+                ToolbarButton::Group({
+                    let mut buttons = vec!["table".into()];
+                    if attachments {
+                        buttons.push("attachFiles".into());
+                    }
+                    if blocks {
+                        buttons.push("customBlocks".into());
+                    }
+                    buttons
+                }),
                 ["undo", "redo"].into(),
             ],
         };
@@ -401,8 +407,9 @@ impl Toolbar {
         context: &Context,
         plugins: &Plugins,
         attachments: bool,
+        blocks: bool,
     ) -> laravel::Result<bool> {
-        let enabled = names(&self.groups(context, plugins, attachments).await?);
+        let enabled = names(&self.groups(context, plugins, attachments, blocks).await?);
         Ok(buttons.iter().any(|button| enabled.contains(button)))
     }
 
@@ -411,8 +418,9 @@ impl Toolbar {
         context: &Context,
         plugins: &Plugins,
         attachments: bool,
+        blocks: bool,
     ) -> laravel::Result<(Props, bool)> {
-        let groups = self.groups(context, plugins, attachments).await?;
+        let groups = self.groups(context, plugins, attachments, blocks).await?;
         let has_attach_files =
             attachments && names(&groups).iter().any(|name| name == "attachFiles");
         let mut resolved: Vec<Vec<Value>> = Vec::new();

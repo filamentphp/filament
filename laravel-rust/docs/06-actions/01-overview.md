@@ -433,6 +433,29 @@ If the handler adds repeater items, check the parent's item limit **before writi
 
 Without an operation, `schema()` displays [read-only content](modals#showing-read-only-content). For multiple forms or persistence, [define the forms on the modal](modals#editing-an-isolated-draft-in-a-modal) instead of combining the two schemas.
 
+### Filling a form from an argument
+
+Use `fill_form_from_argument()` when the browser supplies an object of initial values, such as a [custom block's settings](../forms/rich-editor#using-custom-blocks). It requires an action with its own `schema()` and a writing handler. You can't use it on create, edit or view record forms.
+
+Pass the argument name, not its value:
+
+```rust
+use filament::actions::Action;
+use filament::forms::TextInput;
+use filament::schemas::Method;
+use serde_json::Value;
+
+Action::new("editBanner")
+    .fill_form_from_argument("config")
+    .schema([TextInput::new("heading")
+        .required(true)])
+    .action(Method::write(|_, data: Value| async move { Ok(data) }))
+```
+
+Filament treats the values as edits, including nested repeater rows. Server-hidden and disabled fields keep their server values. The form validates the edits on submit. Never return untrusted arguments from a `fill_form()` callback, which supplies trusted initial values.
+
+`fill_form_from_argument()` and `fill_form()` replace each other. Use `without_fill_form()` to clear the prefill.
+
 ## Sharing an action across interfaces
 
 To reuse a project rename in a modal and an import, pass an async function to `handler()` and register the action on the [resource](../resources/overview). For a button that only opens a dialog, keep the action in the page schema.

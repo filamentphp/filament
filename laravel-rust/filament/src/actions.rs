@@ -40,7 +40,7 @@ mod view_action;
 
 #[cfg(feature = "database")]
 pub use crate::persistence::model::{SaveData as CreateData, SaveData as EditData};
-pub use action::{Action, FormFill, ParentActions, ParentForm};
+pub use action::{Action, ActionFormModal, FormFill, ParentActions, ParentForm};
 #[cfg(feature = "database")]
 pub(crate) use action::{ActionExposure, HandlerKind, ResourceAbility};
 pub use action_group::{ActionGroup, ActionGroupItem};

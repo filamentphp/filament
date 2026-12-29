@@ -65,7 +65,7 @@ class ViewAction extends ResourceAction
 
     protected function resolveSurfaces(): array
     {
-        if ($this->hasOperation() || $this->using !== null || $this->requiresConfirmation) {
+        if ($this->hasOperation() || $this->using !== null || $this->requiresConfirmation || $this->fillFormFromArgument !== null) {
             throw new LogicException('A view action only displays a record.');
         }
 

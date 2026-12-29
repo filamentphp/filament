@@ -106,6 +106,16 @@ In `Field::configure()`, call `self.field.default_actions([("help", Modal::new()
 
 For modals that depend on form state, pass a callback that takes `Context` and returns a `BTreeMap<String, Modal>`. Filament resolves it when rendering the field and on each modal request.
 
+To embed a writing [action](../actions/overview), call `action.action_form_modal(&context).await?` inside that callback. Match the `filament::actions::ActionFormModal` it returns:
+
+- `Dialog { name, modal }`: register the dialog with `defaults.insert(name, *modal)`.
+- `Unavailable`: the action is unauthorized, hidden or disabled. Don't offer it to the user.
+- `Immediate`: the field can proceed without a dialog.
+
+For a `Dialog`, `action.has_action_schema()` distinguishes a form from a confirmation. It returns `true` for a declared `schema()`, even an empty one, and `false` for `requires_confirmation(true)` without a schema. For example, the [rich editor](rich-editor#configuring-the-block-form-and-preview) offers an edit button only for blocks with a form.
+
+An embedded action can't use `validate_parent_form(true)` because the field owns the dialog.
+
 ### Building the field from an attribute
 
 To build the field from a [record attribute](../resources/attributes), add a `from_attribute()` constructor that passes your `new()` to `filament::forms::from_attribute()`. The field gets the attribute's label and rules, and `base().attribute_case()` returns the attribute:

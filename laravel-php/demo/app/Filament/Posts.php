@@ -36,7 +36,7 @@ class Posts extends Page
                 $continuation = 'post_editor.' . $userId;
                 $selected = $request->session()->get($continuation);
                 $directory = "post-images/{$userId}";
-                $content = RichContent::make()->customTextColors()->upload(
+                $content = RichContent::make()->customTextColors()->customBlocks(['Editorial' => [QuoteBlock::class]])->upload(
                     Upload::make('post-images')
                         ->disk('local')
                         ->directory($directory)
@@ -59,6 +59,7 @@ class Posts extends Page
                                 ->richContent($content)
                                 ->saveUploadedFileAttachmentUsing(static fn (Context $context, string $reference): string => basename($context->upload()->store($reference)))
                                 ->resizableImages()
+                                ->searchableCustomBlocks()
                                 ->placeholder('Write your post…')
                                 ->stickyToolbar()
                                 ->toolbarButtons([
@@ -66,7 +67,7 @@ class Posts extends Page
                                     ['bold', 'italic', 'underline', 'textColor', 'link'],
                                     ['alignStart', 'alignCenter', 'alignEnd'],
                                     ['blockquote', 'bulletList', 'orderedList'],
-                                    ['details', 'grid', 'table', 'attachFiles'],
+                                    ['details', 'grid', 'table', 'attachFiles', 'customBlocks'],
                                     ['undo', 'redo'],
                                 ]),
                             Text::make(static fn (?Post $subject): string => $subject === null ? 'No post has been created yet.' : 'Editing post ' . $subject->id),

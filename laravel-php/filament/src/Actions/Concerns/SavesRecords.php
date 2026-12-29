@@ -129,6 +129,10 @@ trait SavesRecords
             throw new LogicException('Use `using()` to customize how the action saves the record.');
         }
 
+        if ($this->fillFormFromArgument !== null) {
+            throw new LogicException('`fillFormFromArgument()` requires an action form, not a record form.');
+        }
+
         $schema = $this->getActionSchema() ?? $this->resource()->getForm();
 
         if (! $schema instanceof Schema) {

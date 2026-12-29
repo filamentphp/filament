@@ -355,9 +355,119 @@ You can also set `linkProtocols()` on the field or renderer. Use `linkProtocols(
 
 <DynamicSetting language="php" methods="linkProtocols()" expressions="none" />
 
+## Using custom blocks
+
+Register a `RichContentCustomBlock` class on the shared content settings. Give the block a stable ID. Filament stores the ID and configuration, so changing the preview or the rendered HTML doesn't require updating existing documents.
+
+```php
+use Filament\Actions\Action;
+use Filament\Forms\Components\RichEditor;
+use Filament\Forms\Components\RichEditor\RichContent;
+use Filament\Forms\Components\RichEditor\RichContentCustomBlock;
+use Filament\Forms\Components\TextInput;
+use Filament\Infolists\Components\TextEntry;
+
+class HeroBlock extends RichContentCustomBlock
+{
+    public static function getId(): string
+    {
+        return 'hero';
+    }
+
+    public static function getIcon(): string
+    {
+        return 'heroicon-o-photo';
+    }
+
+    public static function configureEditorAction(Action $action): Action
+    {
+        return $action->schema([
+            TextInput::make('heading')
+                ->required()
+                ->maxLength(120),
+        ]);
+    }
+
+    public static function toPreviewHtml(array $config): string
+    {
+        return static::toHtml($config, []);
+    }
+
+    public static function toHtml(array $config, array $data): string
+    {
+        $heading = is_string($config['heading'] ?? null) ? $config['heading'] : 'Welcome';
+
+        return '<section class="hero"><h2>' . e($heading) . '</h2>' . e($data['siteName'] ?? '') . '</section>';
+    }
+}
+
+$content = RichContent::make()
+    ->customBlocks([
+        'Layout' => [
+            HeroBlock::class => static fn (): array => ['siteName' => config('app.name')],
+        ],
+    ]);
+
+RichEditor::make('body')
+    ->richContent($content);
+
+TextEntry::make('body')
+    ->richContent($content);
+
+$body = ['type' => 'doc', 'content' => [
+    ['type' => 'customBlock', 'attrs' => ['id' => 'hero', 'config' => ['heading' => 'Summer workshops']]],
+]];
+
+$html = $content->getRenderer($body)->toHtml();
+```
+
+> [!CAUTION]
+> Filament treats HTML returned by your registered block as application HTML. Treat `$config` as untrusted even after saving. Check types, escape text with `e()` or Blade's `{{ }}`, validate URLs and authorize any record lookups in both methods.
+
+Use the class as an array key to pass additional data to `toHtml()`. The editor doesn't receive this data. A closure supplies it when the renderer encounters the block. If you don't need extra data, use `customBlocks([HeroBlock::class])`.
+
+On the field or renderer, `customBlocks([])` disables the shared blocks and `customBlocks(null)` restores them. Blocks without a registered class stay in the document and produce no HTML. Only the field accepts a callback for the list of blocks:
+
+<DynamicSetting language="php" methods="customBlocks()" expressions="none" />
+
+### Configuring the block form and preview
+
+When a user selects or drags a block into the editor, Filament opens the [action form](../actions/overview#filling-a-form-from-an-argument) defined in `configureEditorAction()`. Users can edit the block even if its saved settings are empty.
+
+For a block without settings, return `$action->requiresConfirmation()` to ask before inserting it, or omit `configureEditorAction()` to insert it immediately. Neither option shows an edit button. [Embedded actions](custom-fields#providing-default-modals) can't use `validateParentForm()`.
+
+Override `getLabel()` to change the name derived from the ID, or `getPreviewLabel(array $config)` to give each instance its own label. `getIcon()` accepts a [registered icon name](../../../ui/docs/10-icons.md) or a string-backed enum.
+
+Without `toPreviewHtml()`, the editor shows the label alone. Return `true` from `shouldApplyProseStylingToPreview(array $config)` to use the editor's typography inside the preview.
+
+Previews keep the CSS classes on [supported elements](../../../ui/docs/03-custom-components.md#rendering-formatted-content), but show links and expandable sections as non-interactive content.
+
+### Customizing the blocks panel
+
+The **Blocks** button opens a list. If you set your own toolbar buttons, include `customBlocks`. Use group names as keys in `customBlocks()` as shown above. Ungrouped blocks appear first.
+
+After registering your blocks, you can customize how the editor shows them:
+
+```php
+use Filament\Forms\Components\RichEditor;
+
+RichEditor::make('body')
+    ->activePanel('customBlocks')
+    ->searchableCustomBlocks()
+    ->customBlocksGrid()
+    ->stickyPanels()
+    ->minimalCustomBlockControls();
+```
+
+`activePanel('customBlocks')` opens the panel on load. `searchableCustomBlocks()` matches block and group labels. `customBlocksGrid()` replaces the list with a grid, and `stickyPanels()` keeps the panel in view as you scroll.
+
+`minimalCustomBlockControls()` hides the visible header on blocks with previews. Pass `false` to turn off any of these switches or `activePanel(null)` to start with the panel closed.
+
+<DynamicSetting language="php" methods="activePanel() searchableCustomBlocks() customBlocksGrid() stickyPanels() minimalCustomBlockControls()" expressions="browser" />
+
 ## Validating the content
 
-`required()` rejects a document containing only empty paragraphs. Images, tables, grids, details, horizontal rules and plugin nodes count as content even without text.
+`required()` rejects a document containing only empty paragraphs. Images, tables, grids, details, horizontal rules, custom blocks and plugin nodes count as content even without text.
 
 `minLength()`, `maxLength()` and `length()` count the text, including image alternative text and line breaks, without counting formatting or the markup used to encode characters.
 
@@ -395,6 +505,30 @@ use Filament\Forms\Components\RichEditor\RichContentRenderer;
 $body = RichContentRenderer::make(
     '<h2>Studio hours</h2><p>We open at <strong>8 am</strong> on weekdays.</p><ul><li>Saturday: 10 am</li><li>Sunday: closed</li></ul>',
 )->toArray();
+```
+
+In a model factory, generate the settings that the [block form](#using-custom-blocks) accepts. For example, the `hero` block requires a heading of up to 120 characters:
+
+```php
+use App\Models\Post;
+use Illuminate\Database\Eloquent\Factories\Factory;
+
+/** @extends Factory<Post> */
+class PostFactory extends Factory
+{
+    public function definition(): array
+    {
+        $title = fake()->sentence(4);
+
+        return [
+            'title' => $title,
+            'body' => ['type' => 'doc', 'content' => [
+                ['type' => 'customBlock', 'attrs' => ['id' => 'hero', 'config' => ['heading' => $title]]],
+                ['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => fake()->paragraph()]]],
+            ]],
+        ];
+    }
+}
 ```
 
 ## Extending the rich editor

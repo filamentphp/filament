@@ -37,6 +37,7 @@ type modalSettings struct {
 	viewDetails                              func(*Context, *Schema) (*Schema, error)
 	actionSubject                            *Subject
 	fillUsing                                func(*Context) (any, error)
+	fillFromArgument                         string
 	footer                                   *Schema
 	extraFooterActions                       []ActionGroupItem
 	submitButton, cancelButton               func(label string) ActionGroupItem

@@ -19,6 +19,7 @@ type RichContent struct {
 	colors       []TextColor
 	customColors bool
 	plugins      []RichContentPlugin
+	blocks       customBlocks
 }
 
 // NewRichContent defaults to HTML and the supported link protocols.

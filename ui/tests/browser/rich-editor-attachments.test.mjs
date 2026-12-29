@@ -684,7 +684,9 @@ test('disabled fields and modal editors reject file transfers without disabling 
     await expect(
         dialog.getByRole('button', { name: 'Attach files' }),
     ).toHaveCount(0)
-    await expect(dialog.getByRole('button', { name: 'Edit image' })).toBeDisabled()
+    await expect(
+        dialog.getByRole('button', { name: 'Edit image' }),
+    ).toBeDisabled()
     await transfer(body, 'paste')
     await transfer(body, 'drop')
     await dialog.getByRole('button', { name: 'Bold' }).click()
@@ -709,7 +711,13 @@ test('repeater items with nested temporary images cannot be cloned', async (cont
             type: 'blockquote',
             content: [paragraph(image('tmp:pending'))],
         }),
-        'rows.second.body': documentValue(paragraph(image('stored'))),
+        'rows.second.body': documentValue(paragraph(image('stored')), {
+            type: 'customBlock',
+            attrs: {
+                id: 'other',
+                config: { nested: image('tmp:not-an-attachment') },
+            },
+        }),
     }
     const page = await schemaPage(
         context,

@@ -1,14 +1,61 @@
-use filament::forms::{Form, Repeater, RichContent, RichEditor, TextInput, ToolbarButtonGroup};
+use filament::actions::Action;
+use filament::forms::{
+    Form, Repeater, RichContent, RichContentCustomBlock, RichEditor, TextInput, Textarea,
+    ToolbarButtonGroup,
+};
 use filament::infolists::TextEntry;
 use filament::persistence::ModelPersistence;
 use filament::schemas::{Section, Text};
-use filament::{Context, Page, Subject, Upload};
+use filament::{Context, Heroicon, Page, Subject, Upload};
 use laravel::OrAbort;
 use laravel::auth::Authorizable;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::filament::signed_url;
 use crate::models::{Post, PostNote, PostPolicy, User};
+
+struct QuoteBlock;
+
+impl RichContentCustomBlock for QuoteBlock {
+    fn id(&self) -> &str {
+        "quote"
+    }
+
+    fn icon(&self) -> Option<String> {
+        Heroicon::OutlinedChatBubbleLeftRight.into()
+    }
+
+    fn configure_editor_action(&self, action: Action) -> Action {
+        action.schema((
+            Textarea::new("quote").required(true).max_length(500),
+            TextInput::new("author").required(true).max_length(100),
+        ))
+    }
+
+    fn to_preview_html(&self, config: &Value) -> Option<String> {
+        self.to_html(config, &json!({}))
+    }
+
+    fn should_apply_prose_styling_to_preview(&self, _: &Value) -> bool {
+        true
+    }
+
+    fn to_html(&self, config: &Value, _: &Value) -> Option<String> {
+        let text = |name: &str| {
+            config[name]
+                .as_str()
+                .unwrap_or_default()
+                .replace('&', "&amp;")
+                .replace('<', "&lt;")
+                .replace('>', "&gt;")
+        };
+        let quote = text("quote").replace('\n', "<br>\n");
+        let author = text("author");
+        Some(format!(
+            "<blockquote><p>{quote}</p><cite>{author}</cite></blockquote>"
+        ))
+    }
+}
 
 fn post_images(user_id: u64) -> Upload {
     Upload::new("post-images")
@@ -73,6 +120,7 @@ pub fn page() -> Page {
 
                 let content = RichContent::new()
                     .custom_text_colors(true)
+                    .custom_blocks([QuoteBlock.group("Editorial")])
                     .upload(post_images(user.id));
                 let style = ToolbarButtonGroup::new("Paragraph style")
                     .buttons(["paragraph", "h2", "h3", "h4"])
@@ -98,6 +146,7 @@ pub fn page() -> Page {
                                     },
                                 )
                                 .resizable_images(true)
+                                .searchable_custom_blocks(true)
                                 .placeholder("Write your post…")
                                 .sticky_toolbar(true)
                                 .toolbar_buttons(vec![
@@ -105,7 +154,8 @@ pub fn page() -> Page {
                                     ["bold", "italic", "underline", "textColor", "link"].into(),
                                     ["alignStart", "alignCenter", "alignEnd"].into(),
                                     ["blockquote", "bulletList", "orderedList"].into(),
-                                    ["details", "grid", "table", "attachFiles"].into(),
+                                    ["details", "grid", "table", "attachFiles", "customBlocks"]
+                                        .into(),
                                     ["undo", "redo"].into(),
                                 ]),
                             Text::new(|context: Context| async move {

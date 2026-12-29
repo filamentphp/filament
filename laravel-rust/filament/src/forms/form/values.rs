@@ -13,6 +13,7 @@ use crate::tree::Tree;
 #[derive(Clone, Copy)]
 pub(super) enum Input<'a> {
     Flat(&'a Map<String, Value>),
+    Argument(&'a FormState),
     State {
         state: &'a FormState,
         writes: &'a [StateWrite],
@@ -139,7 +140,9 @@ impl Input<'_> {
         match self {
             Self::Flat(input) => input.contains_key(path),
             Self::State { sent, .. } if reopened.contains(path) => sent.contains_key(path),
-            Self::State { state, .. } => get_path(&state.snapshot(), path).is_some(),
+            Self::Argument(state) | Self::State { state, .. } => {
+                get_path(&state.snapshot(), path).is_some()
+            }
         }
     }
 
@@ -176,6 +179,8 @@ impl Input<'_> {
             }
         }
         Ok(match self {
+            // Nested edits need field conversion after the item budget has been checked.
+            Self::Argument(_) => None,
             Self::State { state, .. } => {
                 // When the parent changed, the browser's list belongs to the old
                 // owner. Load the new owner's rows before applying child writes.
@@ -254,8 +259,15 @@ impl Form {
         let mut helpers = HashSet::new();
         let mut filled = Map::new();
         let mut filled_items = Vec::<String>::new();
+        let mut argument_fields = HashSet::new();
+        let mut submitted_collections = HashSet::new();
 
         for _ in 0..RESOLVE_LIMIT {
+            // Re-key nested edits from the original lists for this pass's item schemas.
+            let argument = match input {
+                Some(Input::Argument(state)) => Some(FormState::new(state.snapshot())),
+                _ => None,
+            };
             let state = FormState::new(values.clone());
             let tree = self.tree(context, key, &state).await?;
             // Resolve a live schema against the draft's controls, matching rows by
@@ -291,10 +303,21 @@ impl Form {
             // the source has them.
             let mut missing = Vec::new();
             let mut replaced = HashSet::new();
+            let mut collection_error = None;
             let mut total = 0_usize;
             let mut reserved = 0_usize;
+            let defer_dynamic_items = input.is_some() && tree.should_defer_dynamic_items();
 
             for (index, field, path) in tree.state_fields() {
+                // A fixed row's child can reveal the field that decides whether this is
+                // a collection. Don't spend its budget until those fields settle.
+                if defer_dynamic_items
+                    && tree.entries[index].from_dynamic_schema
+                    && field.item_schema().is_some()
+                    && get_path(values, path).is_none()
+                {
+                    continue;
+                }
                 // An earlier pass may have placed a helper's default or stripped the
                 // browser's selectors. Read the original source with the mapped field
                 // and resolve its children on the next pass, with their actual records.
@@ -304,7 +327,23 @@ impl Form {
                 if field.base().has_relationship() && helpers.remove(path) {
                     replaced.insert(path.to_owned());
                 }
-                if replaced.contains(path) || get_path(values, path).is_none() {
+                // A collection always has a keyed skeleton after conversion. A list left
+                // by a multiple select still needs the collection's budget and conversion.
+                if field.item_schema().is_some()
+                    && (argument_fields.remove(path)
+                        || (input.is_some() && get_path(values, path).is_some_and(Value::is_array)))
+                {
+                    replaced.insert(path.to_owned());
+                }
+                // A later scalar field must read the original submission, not the
+                // collection's row keys. Its normal browser validation still applies.
+                if field.item_schema().is_none() && submitted_collections.remove(path) {
+                    replaced.insert(path.to_owned());
+                }
+                if replaced.contains(path)
+                    || get_path(values, path).is_none()
+                    || (argument.is_some() && submitted_collections.contains(path))
+                {
                     let from_fill = filled_items.iter().any(|parent| inside(path, parent))
                         && !input.is_some_and(|input| input.wrote(path));
                     // View collections supply just the row positions. Read each child
@@ -323,6 +362,91 @@ impl Form {
                     } else {
                         source(&tree, index, field, path)?
                             .or_else(|| loaded.and_then(|values| get_path(values, path)).cloned())
+                    };
+                    let edit = argument
+                        .as_ref()
+                        .filter(|_| !from_fill && value.is_none())
+                        .and_then(|argument| get_path(&argument.snapshot(), path).cloned());
+                    let max = if field.item_schema().is_some() {
+                        tree.max_items_for_processing_at(context, path).await?
+                    } else {
+                        0
+                    };
+                    // A sibling can replace this collection with a scalar. Don't expand
+                    // over-budget rows or reject the draft until the schema settles.
+                    if field.item_schema().is_some()
+                        && input.is_some()
+                        && !from_fill
+                        && let Some(submitted) = edit.as_ref().or(value.as_ref())
+                    {
+                        let count = field.supplied_item_count(submitted);
+                        if let Err(error) = check_items(
+                            path,
+                            key,
+                            count,
+                            max,
+                            total + reserved + count,
+                            form_max,
+                            browser,
+                        ) {
+                            // Deferring a fresh projection doesn't release rows already
+                            // present in the draft for another collection to spend.
+                            if let Some(Value::Object(items)) = get_path(values, path) {
+                                total += items.len();
+                            }
+                            collection_error = Some(error);
+                            submitted_collections.insert(path.to_owned());
+                            replaced.insert(path.to_owned());
+                            continue;
+                        }
+                    }
+                    if field.item_schema().is_some()
+                        && matches!(input, Some(Input::Flat(_) | Input::State { .. }))
+                        && value.is_some()
+                    {
+                        submitted_collections.insert(path.to_owned());
+                    }
+                    let value = if let (Some(argument), Some(edit)) = (&argument, edit) {
+                        if field.item_schema().is_some() {
+                            let rows = if edit.is_null()
+                                || edit.is_array()
+                                || (field.map_item().is_some() && edit.is_object())
+                            {
+                                field.filled_items(edit)?
+                            } else {
+                                collection_error = Some(laravel::abort(422));
+                                Value::Null
+                            };
+                            let rows = if field.simple_item().is_none()
+                                && rows
+                                    .as_array()
+                                    .is_some_and(|rows| rows.iter().any(|row| !row.is_object()))
+                            {
+                                collection_error = Some(laravel::abort(422));
+                                Value::Null
+                            } else {
+                                rows
+                            };
+                            // Sibling defaults may see row membership and selectors, never
+                            // the raw child edits. Each child reads its own edit later.
+                            let rows = keyed(rows, field.simple_item());
+                            let skeleton = field.item_skeleton(&rows);
+                            argument.set(path, rows);
+                            if !submitted_collections.insert(path.to_owned())
+                                && let Some(current) = get_path(values, path)
+                                && field.item_skeleton(current) == skeleton
+                            {
+                                total += field.supplied_item_count(&skeleton);
+                                continue;
+                            }
+                            replaced.insert(path.to_owned());
+                            Some(skeleton)
+                        } else {
+                            argument_fields.insert(path.to_owned());
+                            Some(edit)
+                        }
+                    } else {
+                        value
                     };
                     let filling = convert || from_fill || value.is_none();
                     #[cfg(feature = "database")]
@@ -355,7 +479,7 @@ impl Form {
                         .as_ref()
                         .map_or(0, |value| field.supplied_item_count(value));
                     reserved += supplied;
-                    missing.push((index, field, path, filling, value, supplied));
+                    missing.push((index, field, path, filling, value, supplied, max));
                 } else if field.item_schema().is_some()
                     && let Some(Value::Object(items)) = get_path(values, path)
                 {
@@ -371,7 +495,30 @@ impl Form {
             }
 
             if missing.is_empty() {
-                check_shared_items(&tree, context, key, total, form_max, browser).await?;
+                // The draft can change a field's conversion, even without changing its
+                // kind (for example, a select becoming multiple). Use the original edits.
+                if let Some(argument) = &argument {
+                    let mut changed = false;
+                    for (index, field, path) in tree.state_fields() {
+                        if !argument_fields.contains(path) {
+                            continue;
+                        }
+                        let here = tree.at(context, index);
+                        let value = field.to_browser(&here, &state, argument.get(path)).await?;
+                        field.validate_browser_state(path, &value)?;
+                        if get_path(values, path) != Some(&value) {
+                            set_path(values, path, value);
+                            changed = true;
+                        }
+                    }
+                    if changed {
+                        continue;
+                    }
+                }
+                if let Some(error) = collection_error {
+                    return Err(error);
+                }
+                check_resolved_items(&tree, context, key, total, form_max, browser).await?;
                 if convert {
                     let mut changed = false;
                     for (path, value) in derived_values(&tree, context, &state).await? {
@@ -389,17 +536,12 @@ impl Form {
 
             let placed = FormState::new(values.clone());
 
-            for (index, field, path, filling, value, supplied) in missing {
+            for (index, field, path, filling, value, supplied, max) in missing {
                 reserved -= supplied;
                 let here = tree.at(context, index);
                 // Custom defaults already use their browser representation unless a fill
                 // callback transforms them, so preserve their existing conversion contract.
                 let normalize = filling && (value.is_some() || field.base().fill_using.is_some());
-                let max = if field.item_schema().is_some() {
-                    tree.max_items_for_processing_at(context, path).await?
-                } else {
-                    0
-                };
                 // Only defaults must leave room for raw supplied rows. Supplied rows
                 // themselves count after their fill callbacks may have reduced them.
                 let check_default = |count| {
@@ -431,7 +573,11 @@ impl Form {
                     set_path(&mut filled, path, value.clone());
                     filled_items.push(path.to_owned());
                 }
-                let value = if normalize && field.item_schema().is_none() {
+                let value = if argument_fields.contains(path) {
+                    let value = field.to_browser(&here, &placed, value).await?;
+                    field.validate_browser_state(path, &value)?;
+                    value
+                } else if normalize && field.item_schema().is_none() {
                     field
                         .filled_state(&here.with_state(placed.snapshot()), value)
                         .await?
@@ -1123,9 +1269,9 @@ async fn fill_value(
     }
 }
 
-/// A stricter sibling may have appeared since the rows were counted. Recheck the
-/// settled schema without counting the same rows toward the form's limit twice.
-async fn check_shared_items(
+/// A stricter field may have joined or replaced the one that first counted the rows.
+/// Check the settled schema without counting the same rows toward the form's limit twice.
+async fn check_resolved_items(
     tree: &Tree,
     context: &Context,
     key: &str,
@@ -1133,7 +1279,7 @@ async fn check_shared_items(
     form_max: usize,
     browser: bool,
 ) -> laravel::Result<()> {
-    for path in tree.shared_item_paths() {
+    for path in tree.item_paths_to_recheck() {
         if let Some(Value::Object(items)) = get_path(&tree.values, path) {
             let max = tree.max_items_for_processing_at(context, path).await?;
             check_items(path, key, items.len(), max, total, form_max, browser)?;

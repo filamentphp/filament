@@ -26,27 +26,29 @@ func posts() *filament.Page {
 			userID := strconv.FormatInt(models.CurrentUser(ctx).ID, 10)
 			continuation := "post_editor." + userID
 			directory := "post-images/" + userID
-			content := forms.NewRichContent().CustomTextColors(true).Upload(filament.NewUpload("post-images").
-				Disk("local").Directory(directory).MaxSize(2048).
-				ResolveExistingUsing(func(_ *filament.Context, reference string) (string, error) {
-					if !postImageID.MatchString(reference) {
-						return "", nil
-					}
+			content := forms.NewRichContent().CustomTextColors(true).
+				CustomBlocks([]forms.RichContentCustomBlock{forms.NewCustomBlock(QuoteBlock{}).Group("Editorial")}).
+				Upload(filament.NewUpload("post-images").
+					Disk("local").Directory(directory).MaxSize(2048).
+					ResolveExistingUsing(func(_ *filament.Context, reference string) (string, error) {
+						if !postImageID.MatchString(reference) {
+							return "", nil
+						}
 
-					return directory + "/" + reference, nil
-				}).
-				PreviewURLUsing(func(ctx *filament.Context, file filament.UploadFile) (string, error) {
-					link, err := file.Disk.TemporaryURL(ctx, file.Path, 5*time.Minute)
-					if err != nil {
-						return "", err
-					}
-					preview, err := url.Parse(link)
-					if err != nil {
-						return "", err
-					}
+						return directory + "/" + reference, nil
+					}).
+					PreviewURLUsing(func(ctx *filament.Context, file filament.UploadFile) (string, error) {
+						link, err := file.Disk.TemporaryURL(ctx, file.Path, 5*time.Minute)
+						if err != nil {
+							return "", err
+						}
+						preview, err := url.Parse(link)
+						if err != nil {
+							return "", err
+						}
 
-					return preview.RequestURI(), nil
-				}))
+						return preview.RequestURI(), nil
+					}))
 			persistence := filament.NewModelPersistence[models.Post]().
 				Value("user_id", func(ctx *filament.Context) (any, error) { return models.CurrentUser(ctx).ID, nil }).
 				AuthorizeUsing(func(ctx *filament.Context, operation filament.PersistenceOperation) error {
@@ -97,6 +99,7 @@ func posts() *filament.Page {
 								return path.Base(stored), nil
 							}).
 							ResizableImages(true).
+							SearchableCustomBlocks(true).
 							Placeholder("Write your post…").
 							StickyToolbar(true).
 							ToolbarButtons(forms.ToolbarButtons{
@@ -104,7 +107,7 @@ func posts() *filament.Page {
 								forms.Buttons("bold", "italic", "underline", "textColor", "link"),
 								forms.Buttons("alignStart", "alignCenter", "alignEnd"),
 								forms.Buttons("blockquote", "bulletList", "orderedList"),
-								forms.Buttons("details", "grid", "table", "attachFiles"),
+								forms.Buttons("details", "grid", "table", "attachFiles", "customBlocks"),
 								forms.Buttons("undo", "redo"),
 							}),
 						schemas.NewText("New post").Content(func(ctx *filament.Context) (string, error) {

@@ -245,6 +245,7 @@ type resolveMode struct {
 	dynamic         bool
 	ctx             context.Context
 	state           *FormState
+	draftEdits      map[string]draftEdit
 	entryScope      entryScope
 	// Descendants inherit this restriction until another form owns their state.
 	fieldRestriction error
@@ -946,7 +947,24 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 					items[position] = "*" + strconv.Itoa(position)
 				}
 			}
-			if mode.live {
+			if _, supplied := mode.draftEdits[here.path]; supplied {
+				// A sibling may have replaced a scalar or tightened the row limit.
+				// Leave the field for fillMissing to reproject or reject before
+				// resolving any item callbacks under the new declaration.
+				value, _ := getPath(mode.state, here.path)
+				rows, _ := value.(Items)
+				if len(rows) == 0 {
+					continue
+				}
+				limit, err := here.field.maxItemsForProcessing.resolve(t.contextFor(mode.ctx, index, nil), nil)
+				if err != nil {
+					return err
+				}
+				if len(rows) > limit {
+					continue
+				}
+				items = itemKeys(rows)
+			} else if mode.live {
 				// Items a callback set as a list or an object of their values
 				// get keys, so their fields find their values.
 				set, ok, err := setItems(component, mode.state.Get(here.path))

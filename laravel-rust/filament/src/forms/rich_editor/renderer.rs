@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::fmt::{self, Write as _};
 use std::sync::Arc;
 
@@ -7,7 +8,10 @@ use serde_json::{Deserializer, Value, json};
 
 use super::image::{self, Images};
 use super::plugin::Plugins;
-use super::{RichContent, RichContentPlugin, TextColor, TipTapExtension, color, html, plugin};
+use super::{
+    Blocks, CustomBlock, RichContent, RichContentPlugin, TextColor, TipTapExtension, color,
+    custom_block, html, plugin,
+};
 use crate::props::Prop;
 use crate::{Context, HtmlString};
 
@@ -27,7 +31,7 @@ pub(super) const MARKS: [(&str, &str); 11] = [
     ("highlight", "mark"),
     ("textColor", "span.color"),
 ];
-pub(super) const BLOCKS: [(&str, &str); 17] = [
+pub(super) const BLOCKS: [(&str, &str); 18] = [
     ("paragraph", "p"),
     ("blockquote", "blockquote"),
     ("bulletList", "ul"),
@@ -38,6 +42,7 @@ pub(super) const BLOCKS: [(&str, &str); 17] = [
     ("lead", "div.lead"),
     ("grid", "div.grid-layout"),
     ("gridColumn", "div.grid-layout-col"),
+    ("customBlock", "div.customBlock"),
     ("details", "details"),
     ("detailsSummary", "summary"),
     ("detailsContent", "div.detailsContent"),
@@ -56,6 +61,7 @@ pub struct RichContentRenderer {
     configuration: RichContent,
     protocols: Option<RichContent>,
     colors: Option<Vec<(String, TextColor)>>,
+    blocks: Option<Blocks>,
     plugins: Plugins,
     processors: Vec<Processor>,
 }
@@ -120,6 +126,27 @@ impl RichContentRenderer {
     #[must_use]
     pub fn without_text_colors(mut self) -> Self {
         self.colors = None;
+        self
+    }
+
+    /// Overrides the blocks used to render saved content.
+    ///
+    /// # Panics
+    /// Panics if the application registers an invalid or duplicate block ID.
+    #[must_use]
+    #[track_caller]
+    pub fn custom_blocks(
+        mut self,
+        blocks: impl IntoIterator<Item = impl Into<CustomBlock>>,
+    ) -> Self {
+        self.blocks = Some(Blocks::new(blocks));
+        self
+    }
+
+    /// Inherits the shared blocks again.
+    #[must_use]
+    pub fn without_custom_blocks(mut self) -> Self {
+        self.blocks = None;
         self
     }
 
@@ -262,6 +289,7 @@ pub(super) fn browser_document(value: &Value) -> Option<Value> {
 
 struct Format<'a> {
     links: &'a RichContent,
+    blocks: &'a Blocks,
     colors: &'a [(String, TextColor)],
     extensions: Vec<TipTapExtension>,
 }
@@ -271,6 +299,10 @@ impl<'a> Format<'a> {
         let mut plugins = renderer.configuration.plugins.clone();
         plugins.extend_from_slice(&renderer.plugins);
         Self {
+            blocks: renderer
+                .blocks
+                .as_ref()
+                .unwrap_or(&renderer.configuration.blocks),
             links: renderer
                 .protocols
                 .as_ref()
@@ -307,7 +339,7 @@ impl<'a> Format<'a> {
             Some("text") => node["text"]
                 .as_str()
                 .is_some_and(|text| !text.trim().is_empty()),
-            Some("table" | "grid" | "horizontalRule" | "details" | "image") => true,
+            Some("table" | "grid" | "horizontalRule" | "details" | "image" | "customBlock") => true,
             Some(name) if self.extension(name, false).is_some() => true,
             _ => contents(node).iter().any(|child| self.has_content(child)),
         }
@@ -328,11 +360,15 @@ impl<'a> Format<'a> {
         };
         let mut paragraph = Vec::new();
         let mut summary = false;
-        let accepts_inline = inline(kind) || self.extension(kind, false).is_some();
+        let inline_only = inline(kind);
+        let accepts_inline = inline_only || self.extension(kind, false).is_some();
         for child in source {
             let Some(mut name) = child["type"].as_str() else {
                 continue;
             };
+            if name == "renderedCustomBlock" || (name == "customBlock" && inline_only) {
+                continue;
+            }
             // Discard unusable images before they can create empty layout wrappers.
             let image = if name == "image" {
                 let Some(attrs) = image::attributes(&child["attrs"]) else {
@@ -404,7 +440,7 @@ impl<'a> Format<'a> {
                 ))
                 || (kind != "details" && name == "detailsContent")
                 || (self.extension(name, false).is_none()
-                    && (inline(kind)
+                    && (inline_only
                         || (name != "heading" && !BLOCKS.iter().any(|&(block, _)| name == block))))
             {
                 if !matches!(
@@ -424,6 +460,14 @@ impl<'a> Format<'a> {
     fn block(&self, name: &str, attrs: &Value, source: &[Value], depth: usize) -> Option<Value> {
         let mut node = json!({"type":name});
         match name {
+            "customBlock" => {
+                let id = attrs["id"]
+                    .as_str()
+                    .filter(|id| custom_block::valid_id(id))?;
+                node["attrs"]["id"] = id.into();
+                node["attrs"]["config"] = custom_block::configuration(&attrs["config"]);
+                return Some(node);
+            }
             "heading" => {
                 node["attrs"]["level"] = attrs["level"]
                     .as_u64()
@@ -589,16 +633,36 @@ impl<'a> Format<'a> {
 
     fn html(&self, document: &Value, mut images: Images) -> String {
         let mut output = String::new();
-        self.render(document, &mut images, &mut output);
+        let mut blocks = HashMap::new();
+        self.render(document, &mut images, &mut blocks, &mut output);
         if self.extensions.is_empty() {
             output
         } else {
-            html::sanitize(&output, self.links, &images.placeholders)
+            html::sanitize(&output, self.links, &images.placeholders, &blocks)
         }
     }
 
-    fn render(&self, node: &Value, images: &mut Images, output: &mut String) {
+    fn render(
+        &self,
+        node: &Value,
+        images: &mut Images,
+        blocks: &mut HashMap<String, String>,
+        output: &mut String,
+    ) {
         let kind = node["type"].as_str().unwrap_or_default();
+        if kind == "customBlock" {
+            if let Some(html) = self.blocks.html(&node["attrs"], images.storage) {
+                if self.extensions.is_empty() {
+                    output.push_str(&html);
+                } else {
+                    // Keep application HTML separate from raw plugin output until after filtering.
+                    let token = laravel::str::random(32);
+                    let _ = write!(output, r#"<div data-block="{token}"></div>"#);
+                    blocks.insert(token, html);
+                }
+            }
+            return;
+        }
         if matches!(kind, "text" | "hardBreak" | "image") {
             let mut content = String::new();
             if kind == "image" {
@@ -646,7 +710,7 @@ impl<'a> Format<'a> {
         if let Some(extension) = self.extension(kind, false) {
             let mut content = String::new();
             for child in contents(node) {
-                self.render(child, images, &mut content);
+                self.render(child, images, blocks, &mut content);
             }
             output.push_str(&render_extension(extension, node, &content));
             return;
@@ -684,7 +748,7 @@ impl<'a> Format<'a> {
             output.push_str("<tbody>");
         }
         for child in contents(node) {
-            self.render(child, images, output);
+            self.render(child, images, blocks, output);
         }
         if tag == "table" {
             output.push_str("</tbody>");

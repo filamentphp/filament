@@ -1102,6 +1102,8 @@ export interface ModalProps {
 export interface SurfaceContent {
     /** Server-resolved heading at the time the modal opens. */
     heading?: string
+    /** Submit label resolved with the opening arguments. */
+    submitActionLabel?: string
     schema: SchemaComponent[]
     schemaLayout?: SchemaLayout
     /** Opening-time browser-value overlays, by exact local form key and field state path. */
@@ -2089,6 +2091,21 @@ export interface RichEditorFieldProps extends FieldProps {
     minHeight: string | null
     maxHeight: string | null
     stickyToolbar: boolean
+    stickyPanels?: boolean
+    activePanel?: string | null
+    customBlocks?: {
+        label: string
+        blocks: {
+            id: string
+            label: string
+            icon: string | null
+            action?: string
+            confirmationOnly?: boolean
+        }[]
+    }[]
+    customBlocksGrid?: boolean
+    searchableCustomBlocks?: boolean
+    minimalCustomBlockControls?: boolean
     toolbarButtons: (string | ToolbarButtonGroup)[][]
     floatingToolbars: {
         node: string

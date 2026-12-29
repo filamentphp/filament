@@ -221,10 +221,15 @@ impl Surfaces {
                     if prepare {
                         let mut content =
                             surface.prepare(&owner, name, modal.footer_schema()).await?;
-                        if let Some(heading) = &modal.heading
-                            && !heading.is_local()
-                        {
-                            content["heading"] = heading.resolve(&owner).await?.into();
+                        for (key, setting) in [
+                            ("heading", &modal.heading),
+                            ("submitActionLabel", &modal.submit_action_label),
+                        ] {
+                            if let Some(setting) = setting
+                                && !setting.is_local()
+                            {
+                                content[key] = setting.resolve(&owner).await?.into();
+                            }
                         }
                         return Ok(content.into());
                     }

@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use filament::actions::{Action, ActionFailed, CreateAction};
+use filament::actions::{Action, ActionFailed, CreateAction, EditAction, ViewAction};
 use filament::expression::{state, value};
 use filament::forms::{Form, Repeater, TextInput};
 use filament::notifications::Notification;
@@ -307,6 +307,25 @@ async fn create_prefills_read_the_opening_parent_for_browser_bindings_and_server
         .await
         .assert_ok()
         .assert_json_path("result.schema.0.props.state.name", "Live draft");
+}
+
+#[laravel::test]
+async fn record_forms_reject_opening_argument_fills_at_startup() {
+    let resource =
+        projects().actions([&CreateAction::new(), &EditAction::new(), &ViewAction::new()]);
+    for name in ["create", "edit", "view"] {
+        let action = resource
+            .action(name)
+            .unwrap()
+            .fill_form_from_argument("config");
+        let app =
+            common::app([Panel::new("studio").pages([Page::new("projects").content([action])])]);
+        let error = app.boot().await.expect_err("unsupported record prefill");
+        assert!(
+            error.to_string().contains("fill_form_from_argument()"),
+            "{name}: {error}"
+        );
+    }
 }
 
 #[laravel::test]

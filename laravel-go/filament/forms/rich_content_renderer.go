@@ -23,6 +23,7 @@ type RichContentRenderer struct {
 	configuration *RichContent
 	protocols     []string
 	colors        *[]TextColor
+	blocks        *customBlocks
 	plugins       []RichContentPlugin
 	processors    []func(map[string]any)
 }
@@ -120,12 +121,15 @@ func (r *RichContentRenderer) parser() *richParser {
 	if r.colors != nil {
 		parser.configuration.colors = *r.colors
 	}
+	if r.blocks != nil {
+		parser.configuration.blocks = *r.blocks
+	}
 	for _, plugin := range slices.Concat(r.configuration.plugins, r.plugins) {
 		for _, extension := range plugin.TipTapGoExtensions() {
 			name := extension.Name
 			// Links and colors must always use the configured protocols and palette.
 			switch name {
-			case "", "doc", "text", "hardBreak", "heading", "link", "textColor":
+			case "", "doc", "text", "hardBreak", "heading", "link", "textColor", "customBlock", "renderedCustomBlock":
 				continue
 			}
 			if unsafeRichTag(name) || richTags[name] != "" && !(extension.Mark && slices.Contains(richMarks, name)) {
@@ -187,7 +191,7 @@ func (p *richParser) empty(node map[string]any) bool {
 	switch kind {
 	case "text":
 		return strings.TrimSpace(node["text"].(string)) == ""
-	case "table", "grid", "horizontalRule", "details", "image":
+	case "table", "grid", "horizontalRule", "details", "image", "customBlock":
 		return false
 	}
 	if extension, ok := p.extensions[kind]; ok && !extension.Mark {
@@ -216,6 +220,16 @@ func decodeRichDocument(state map[string]any) []any {
 
 	// Bound nesting before decoding. Each node adds an object and a content
 	// list, with room for marks and attributes at the leaf.
+	document := decodeRichObject(encoded, 2*maxRichDepth+10)
+	if document["type"] != "doc" {
+		return nil
+	}
+	children, _ := document["content"].([]any)
+
+	return children
+}
+
+func decodeRichObject(encoded string, limit int) map[string]any {
 	depth := 0
 	quoted := false
 	for index := 0; index < len(encoded); index++ {
@@ -229,7 +243,7 @@ func decodeRichDocument(state map[string]any) []any {
 		case '{', '[':
 			if !quoted {
 				depth++
-				if depth >= 2*maxRichDepth+10 {
+				if depth >= limit {
 					return nil
 				}
 			}
@@ -243,16 +257,14 @@ func decodeRichDocument(state map[string]any) []any {
 	decoder := json.NewDecoder(strings.NewReader(encoded))
 	decoder.UseNumber()
 	var document map[string]any
-	if err := decoder.Decode(&document); err != nil || document["type"] != "doc" {
+	if err := decoder.Decode(&document); err != nil {
 		return nil
 	}
 	if _, err := decoder.Token(); err != io.EOF {
 		return nil
 	}
 
-	children, _ := document["content"].([]any)
-
-	return children
+	return document
 }
 
 type richParser struct {
@@ -380,6 +392,17 @@ func (p *richParser) parseHTML(parent *html.Node, marks []map[string]any, depth 
 		}
 		if child.Type != html.ElementNode || unsafeRichTag(child.Data) {
 			continue
+		}
+		if child.DataAtom == atom.Div {
+			switch htmlAttribute(child, "data-type") {
+			case "renderedCustomBlock":
+				continue
+			case "customBlock":
+				nodes = append(nodes, map[string]any{"type": "customBlock", "attrs": map[string]any{
+					"id": htmlAttribute(child, "data-id"), "config": decodeRichObject(htmlAttribute(child, "data-config"), 64),
+				}})
+				continue
+			}
 		}
 
 		kind, attributes := p.parseExtension(child)
@@ -513,6 +536,19 @@ func (p *richParser) children(parent string, content any, depth int) []any {
 			continue
 		}
 		paragraph = nil
+		if kind == "renderedCustomBlock" {
+			continue
+		}
+		if kind == "customBlock" {
+			attributes, _ := child["attrs"].(map[string]any)
+			id, _ := attributes["id"].(string)
+			if inline || !validBlockID(id) {
+				continue
+			}
+			node["attrs"] = map[string]any{"id": id, "config": blockConfiguration(attributes["config"])}
+			nodes = append(nodes, node)
+			continue
+		}
 		extension, plugin := p.extensions[kind]
 		orphan := len(allowed) == 0 && (kind == "listItem" || kind == "tableRow" || kind == "tableHeader" || kind == "tableCell" || kind == "gridColumn")
 		if orphan || kind == "detailsContent" && parent != "details" || (!plugin || extension.Mark) && (inline || kind != "heading" && (richTags[kind] == "" || slices.Contains(richMarks, kind))) {
@@ -662,7 +698,7 @@ func (p *richParser) marks(value any) []any {
 
 func (p *richParser) render(document map[string]any, markup bool) string {
 	var output strings.Builder
-	var images map[string]string
+	var images, blocks map[string]string
 	var render func(*strings.Builder, map[string]any)
 	render = func(output *strings.Builder, node map[string]any) {
 		kind := node["type"].(string)
@@ -739,6 +775,19 @@ func (p *richParser) render(document map[string]any, markup bool) string {
 			}
 			attributes, _ := node["attrs"].(map[string]any)
 			switch kind {
+			case "customBlock":
+				html := p.customBlockHTML(attributes)
+				if len(p.extensions) != 0 && html != "" {
+					if blocks == nil {
+						blocks = make(map[string]string)
+					}
+					token := rand.Text()
+					blocks[token] = html
+					html = `<div data-block="` + token + `"></div>`
+				}
+				output.WriteString(html)
+
+				return
 			case "heading":
 				tag = "h" + strconv.Itoa(attributes["level"].(int))
 			case "horizontalRule":
@@ -774,7 +823,7 @@ func (p *richParser) render(document map[string]any, markup bool) string {
 	}
 	render(&output, document)
 	if markup && len(p.extensions) != 0 {
-		return p.sanitize(output.String(), images)
+		return p.sanitize(output.String(), images, blocks)
 	}
 
 	return output.String()

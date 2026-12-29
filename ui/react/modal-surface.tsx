@@ -172,7 +172,14 @@ export function ModalSurface({
                                 {!position?.first && navigation}
                                 <ButtonScopeContext.Provider
                                     value={{
-                                        modalLabels: props,
+                                        modalLabels:
+                                            content?.submitActionLabel == null
+                                                ? props
+                                                : {
+                                                      ...props,
+                                                      submitActionLabel:
+                                                          content.submitActionLabel,
+                                                  },
                                         modalActions,
                                         defaultFooter: definition.defaultFooter,
                                         submitBlocked,

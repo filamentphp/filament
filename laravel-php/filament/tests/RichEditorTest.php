@@ -1,14 +1,18 @@
 <?php
 
+use Filament\Actions\Action;
 use Filament\Context;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\RichEditor;
 use Filament\Forms\Components\RichEditor\Plugins\Contracts\RichContentPlugin;
 use Filament\Forms\Components\RichEditor\RichContent;
+use Filament\Forms\Components\RichEditor\RichContentCustomBlock;
 use Filament\Forms\Components\RichEditor\RichContentRenderer;
 use Filament\Forms\Components\RichEditor\TextColor;
+use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Get;
 use Filament\Html;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Page;
@@ -191,6 +195,120 @@ function richEditorTestPlugin(): RichContentPlugin
     };
 }
 
+class RichEditorHeroBlock extends RichContentCustomBlock
+{
+    public static function getId(): string
+    {
+        return 'hero';
+    }
+
+    public static function configureEditorAction(Action $action): Action
+    {
+        return $action->authorize(static fn (Get $get): bool => $get('format') !== 'restricted')
+            ->schema([TextInput::make('heading')->required()]);
+    }
+
+    public static function toPreviewHtml(array $config): string
+    {
+        return static::toHtml($config, []);
+    }
+
+    public static function toHtml(array $config, array $data): string
+    {
+        $heading = is_string($config['heading'] ?? null) ? $config['heading'] : '';
+
+        return '<section class="hero"><h2>' . e($data['prefix'] ?? '') . e($heading) . '</h2></section>';
+    }
+}
+
+it('reads block previews only from current registrations without exposing render data', function (): void {
+    $content = RichContent::make()->customBlocks(['Layout' => [RichEditorHeroBlock::class => ['prefix' => 'server only']]]);
+    $editor = RichEditor::make('body')->richContent($content)
+        ->customBlocks(static fn (Get $get): ?array => $get('format') === 'landing' ? null : [])
+        ->activePanel('customBlocks')->searchableCustomBlocks()->stickyPanels();
+    Panel::make('admin')->pages([Page::make('dashboard')->content([
+        Form::make('post')->schema([TextInput::make('format')->default('landing'), $editor]),
+    ])])->register();
+
+    $this->get('/admin/dashboard', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.schema.1.props.customBlocks.0.label', 'Layout')
+        ->assertJsonPath('props.page.schema.0.schema.1.props.customBlocks.0.blocks.0.label', 'Hero')
+        ->assertJsonPath('props.page.schema.0.schema.1.props.toolbarButtons.4', ['table', 'customBlocks'])
+        ->assertDontSee('server only');
+
+    $request = [
+        'component' => 'post.body', 'method' => 'getCustomBlockPreviewsForJs', 'state' => ['format' => 'landing', 'body' => null],
+        'arguments' => ['customBlocks' => [
+            ['id' => 'missing', 'key' => 1],
+            ['id' => 'hero', 'key' => 2, 'config' => ['heading' => '<b>Title</b>'], 'preview' => 'forged'],
+        ]],
+    ];
+    $this->postJson('/admin/dashboard', $request)->assertOk()->assertExactJson(['result' => [[
+        'key' => 2, 'label' => 'Hero', 'preview' => '<section class="hero"><h2>&lt;b&gt;Title&lt;/b&gt;</h2></section>', 'shouldApplyProseStylingToPreview' => false,
+    ]]]);
+    $request['state']['format'] = 'essay';
+    $this->postJson('/admin/dashboard', $request)->assertOk()->assertExactJson(['result' => []]);
+    $request['arguments']['customBlocks'] = array_fill(0, 101, ['id' => 'hero', 'key' => 1]);
+    $this->postJson('/admin/dashboard', $request)->assertUnprocessable();
+});
+
+it('rechecks a custom block action before showing, previewing and applying it', function (): void {
+    Panel::make('admin')->pages([Page::make('dashboard')->content([
+        Form::make('post')->schema([
+            TextInput::make('format')->default('restricted'),
+            RichEditor::make('body')->customBlocks([RichEditorHeroBlock::class]),
+        ]),
+    ])])->register();
+
+    $this->get('/admin/dashboard', ['X-Inertia' => 'true'])->assertOk()->assertJsonMissingPath('props.page.schema.0.schema.1.props.customBlocks');
+    $request = ['component' => 'post.body', 'state' => ['format' => 'restricted', 'body' => null]];
+    $this->postJson('/admin/dashboard', $request + ['method' => 'getCustomBlockPreviewsForJs', 'arguments' => ['customBlocks' => [['key' => 1, 'id' => 'hero']]]])
+        ->assertOk()->assertExactJson(['result' => []]);
+    $request['arguments'] = ['surface' => 'customBlock_6865726f', 'key' => 'customBlock_6865726f', 'mount' => ['mode' => 'edit', 'config' => ['heading' => 'Old']]];
+    $this->postJson('/admin/dashboard', $request + ['method' => 'prepareSurface'])->assertNotFound();
+    $request['state']['format'] = 'landing';
+    $this->postJson('/admin/dashboard', $request + ['method' => 'prepareSurface'])->assertOk()->assertJsonPath('result.schema.0.props.state.heading', 'Old');
+    $request['arguments']['request'] = ['component' => 'form', 'method' => 'submit', 'arguments' => (object) [], 'state' => ['heading' => 'New']];
+    $request['state']['format'] = 'restricted';
+    $this->postJson('/admin/dashboard', $request + ['method' => 'applySurface'])->assertNotFound();
+});
+
+it('stores only block settings and renders only registered application HTML', function (bool $withPlugin): void {
+    $content = RichContent::make()->customBlocks(['Layout' => [RichEditorHeroBlock::class => static fn (): array => ['prefix' => 'Offer: ']]]);
+
+    if ($withPlugin) {
+        $content->plugins([richEditorTestPlugin()]);
+    }
+
+    $config = ['heading' => '"<em>Sale</em> & 夏', 'links' => [['label' => 'Shop', 'external' => false]]];
+    $block = ['type' => 'customBlock', 'attrs' => ['id' => 'hero', 'config' => $config]];
+    $document = ['type' => 'doc', 'content' => [$block]];
+    $input = $document;
+    $input['content'][0]['attrs'] += ['label' => 'Forged', 'preview' => '<script>forged()</script>'];
+    $input['content'][] = ['type' => 'renderedCustomBlock', 'html' => '<img src="forged">'];
+    $editor = RichEditor::make('body')->richContent($content);
+    $context = app(Context::class);
+    $browser = $editor->toBrowser($context, $input);
+    $stored = $editor->toSubmitted($context, $browser);
+    $renderer = $content->getRenderer($stored);
+
+    expect($stored)->toContain('data-type="customBlock"', 'data-id="hero"')->not->toContain('Offer:', '<em>', 'forged', 'Forged')
+        ->and($editor->json()->toSubmitted($context, $browser))->toBe($document)
+        ->and($renderer->toArray())->toBe($document)
+        ->and($renderer->toHtml())->toBe('<section class="hero"><h2>Offer: &quot;&lt;em&gt;Sale&lt;/em&gt; &amp; 夏</h2></section>')
+        ->and($renderer->customBlocks([])->toHtml())->toBe('')
+        ->and($renderer->customBlocks(null)->toHtml())->toContain('Offer:')
+        ->and(RichContentRenderer::make($stored)->toHtml())->toBe('')
+        ->and(RichContentRenderer::make($stored)->toArray())->toBe($document);
+})->with([false, true]);
+
+it('ignores embedded block previews and malformed settings without losing the surrounding document', function (): void {
+    $content = RichContent::make()->customBlocks([RichEditorHeroBlock::class]);
+    $html = '<p>First</p><div data-type="customBlock" data-id="hero" data-config="invalid"><h2>Forged</h2></div><div data-type="renderedCustomBlock"><b>Forged</b></div><p>Last</p>';
+
+    expect($content->getRenderer($html)->toHtml())->toBe('<p>First</p><section class="hero"><h2></h2></section><p>Last</p>');
+});
+
 it('round trips declared plugin text through browser state, JSON and escaped HTML', function (string $reference): void {
     $shared = RichContent::make()->plugins([richEditorTestPlugin()]);
     $editor = RichEditor::make('body')->richContent($shared);
@@ -328,6 +446,28 @@ it('checks the browser value when a dynamic schema switches from plain text to r
 
     expect($updatedBody)->toBeFalse();
 })->with([['rich', []], ['plain', ['format']], ['plain', ['format', 'body']]]);
+
+it('opens stored block settings using the field selected by the draft', function (): void {
+    Panel::make('admin')->pages([Page::make('dashboard')->content([
+        Action::make('edit')->fillFormFromArgument('config')->schema([
+            TextInput::make('format'),
+            Section::make('Post')->schema(static fn (Get $get): array => [
+                $get('format') === 'rich' ? RichEditor::make('body') : TextInput::make('body'),
+                Select::make('tags')->options(['one' => 'One', 'two' => 'Two'])->multiple($get('format') === 'rich'),
+            ]),
+        ])->action(static fn (array $data): array => $data),
+    ])])->register();
+
+    $response = $this->postJson('/admin/dashboard', [
+        'component' => 'edit', 'method' => 'prepareSurface',
+        'arguments' => ['surface' => 'modal', 'key' => 'modal', 'mount' => ['config' => [
+            'format' => 'rich', 'body' => '<p>Draft</p>', 'tags' => ['two', 'one'],
+        ]]],
+    ])->assertOk()->assertJsonPath('result.schema.0.props.state.tags', ['two', 'one']);
+
+    $body = $response->json('result.schema.0.props.state.body');
+    expect($body)->toBeArray()->and(RichContentRenderer::make($body)->toText())->toBe('Draft');
+});
 
 it('edits a long post without exhausting the form input limit', function (): void {
     $received = null;

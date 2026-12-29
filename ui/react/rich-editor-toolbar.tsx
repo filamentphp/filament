@@ -46,6 +46,8 @@ interface FormattingProps {
     focusToolbar: React.RefObject<(() => boolean) | null>
     canOpen: (name: string) => boolean
     open: OpenTool
+    showPanel: boolean
+    togglePanel: () => void
     editImage: (trigger: HTMLElement | null) => void
     editMark: (name: 'link' | 'textColor', trigger: HTMLElement | null) => void
 }
@@ -57,7 +59,15 @@ interface Tool extends RichEditorTool {
 }
 
 function resolveTool(
-    { editor, settings, canOpen, open, editMark }: FormattingProps,
+    {
+        editor,
+        settings,
+        canOpen,
+        open,
+        editMark,
+        showPanel,
+        togglePanel,
+    }: FormattingProps,
     name: string,
     t: Translate,
 ): Tool | undefined {
@@ -112,6 +122,8 @@ function resolveTool(
     })
     const inTable = () => editor.isActive('table')
     switch (name) {
+        case 'customBlocks':
+            return toggle(togglePanel, showPanel)
         case 'bold':
             return toggle(() => chain().toggleBold().run())
         case 'italic':
@@ -608,6 +620,12 @@ export function Formatting(props: FormattingProps) {
     const tools = new Map<string, Tool | undefined>()
     function tool(name: string, optional = false): Tool[] {
         if (
+            name === 'customBlocks' &&
+            !settings.customBlocks?.some(({ blocks }) => blocks.length) &&
+            !settings.tools?.some((tool) => tool.name === name)
+        )
+            return []
+        if (
             name === 'attachFiles' &&
             !settings.tools?.some((tool) => tool.name === name)
         ) {
@@ -627,7 +645,9 @@ export function Formatting(props: FormattingProps) {
                 })
             buttons.push({
                 name: 'editImage',
-                label: t('filament-forms::components.rich_editor.tools.edit_image'),
+                label: t(
+                    'filament-forms::components.rich_editor.tools.edit_image',
+                ),
                 action: name,
                 disabled: !image || !props.canOpen(name),
                 run: props.editImage,

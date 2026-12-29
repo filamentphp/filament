@@ -534,6 +534,13 @@ abstract class Field extends Component implements RendersDisabledState
     public function fillValue(Context $context, mixed $value): mixed
     {
         $value = $this->fillUsing === null ? $value : $this->evaluate($this->fillUsing, $context, ['state' => $value, 'rawState' => $value]);
+
+        return $this->toFilledState($context, $this->prepareItems($value));
+    }
+
+    /** @internal */
+    public function prepareItems(mixed $value): mixed
+    {
         $value = $this->getFilledItems($value);
 
         if (($name = $this->getSimpleItem()) !== null) {
@@ -544,7 +551,7 @@ abstract class Field extends Component implements RendersDisabledState
             }
         }
 
-        return $this->toFilledState($context, $value);
+        return $value;
     }
 
     protected function toFilledState(Context $context, mixed $value): mixed

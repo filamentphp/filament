@@ -58,6 +58,8 @@ You may also use `paragraph`, `h1`, `h4`, `h5`, `h6`, `alignJustify`, `code`, `h
 
 An [image policy](#attaching-images) adds `attachFiles` next to `table` on the default toolbar. Users can edit existing images. To allow new uploads and replacements, configure `save_uploaded_file_attachment_using()` too.
 
+Registering [custom blocks](#using-custom-blocks) adds `customBlocks` to the same group.
+
 Grids support up to 12 columns; tables support up to 100 columns and 10,000 cells after expanding row and column spans. Importing a larger grid or table keeps its text as a plain paragraph instead of preserving the layout.
 
 To change only a few buttons, use `enable_toolbar_buttons()` and `disable_toolbar_buttons()`. Filament applies these changes in order, after resolving the toolbar and any plugin changes:
@@ -378,9 +380,117 @@ You can also set `link_protocols()` on the field or renderer. Use `without_link_
 
 <DynamicSetting language="rust" methods="link_protocols()" expressions="none" />
 
+## Using custom blocks
+
+Implement `RichContentCustomBlock` and register the block on your shared content settings. Give each block a stable, non-empty ID unique across all groups. Filament stores the ID and configuration, so changing the preview or rendered HTML doesn't require updating existing documents.
+
+```rust
+use filament::Heroicon;
+use filament::actions::Action;
+use filament::forms::{RichContent, RichContentCustomBlock, RichEditor, TextInput};
+use filament::infolists::TextEntry;
+use serde_json::{Value, json};
+
+struct HeroBlock;
+
+impl RichContentCustomBlock for HeroBlock {
+    fn id(&self) -> &str {
+        "hero"
+    }
+
+    fn icon(&self) -> Option<String> {
+        Heroicon::OutlinedPhoto.into()
+    }
+
+    fn configure_editor_action(&self, action: Action) -> Action {
+        action.schema([TextInput::new("heading")
+            .required(true)
+            .max_length(120)])
+    }
+
+    fn to_preview_html(&self, config: &Value) -> Option<String> {
+        self.to_html(config, &json!({}))
+    }
+
+    fn to_html(&self, config: &Value, data: &Value) -> Option<String> {
+        let escape_text = |text: &str| text
+            .replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;");
+        let heading = escape_text(config["heading"].as_str().unwrap_or("Welcome"));
+        let site = escape_text(data["siteName"].as_str().unwrap_or_default());
+
+        Some(format!(r#"<section class="hero"><h2>{heading}</h2>{site}</section>"#))
+    }
+}
+
+let content = RichContent::new()
+    .custom_blocks([HeroBlock
+        .group("Layout")
+        .data(|| json!({"siteName": "Workshop Studio"}))]);
+
+let editor = RichEditor::new("body")
+    .rich_content(&content);
+
+let entry = TextEntry::new("body")
+    .rich_content(&content);
+
+let body = json!({"type": "doc", "content": [
+    {"type": "customBlock", "attrs": {"id": "hero", "config": {"heading": "Summer workshops"}}}
+]});
+
+let html = content.renderer(body).to_html();
+```
+
+> [!CAUTION]
+> Filament trusts the application HTML returned by your registered block. Treat `config` as untrusted even after saving. Check types, escape text, validate URLs and authorize any record lookups in both methods.
+
+Use `custom_blocks([HeroBlock])` for a single block. To mix different block types, convert each to `CustomBlock`, for example `custom_blocks([CustomBlock::from(HeroBlock), QuoteBlock.into()])`.
+
+Pass a JSON value or a closure to `data()` to supply additional data to `to_html()`. The editor doesn't receive this data. The closure runs when the renderer encounters the block.
+
+On the field or renderer, `custom_blocks(Vec::<HeroBlock>::new())` disables the shared blocks and `without_custom_blocks()` restores them. Unregistered blocks stay in the document and produce no HTML. Only the field accepts a callback for the list of blocks. Return a vector, or `Ok(None::<Vec<HeroBlock>>)` to inherit the shared blocks.
+
+<DynamicSetting language="rust" methods="custom_blocks()" expressions="none" />
+
+### Configuring the block form and preview
+
+When a user selects or drags a block into the editor, the schema in `configure_editor_action()` opens an [action form](../actions/overview#filling-a-form-from-an-argument). Editing the block opens the same form even when its saved settings are empty.
+
+For a block without settings, return `action.requires_confirmation(true)` to ask before inserting it, or omit `configure_editor_action()` to insert it immediately. Neither option shows an edit button. [Embedded actions](custom-fields#providing-default-modals) can't use `validate_parent_form(true)`.
+
+Override `label()` to change the name derived from the ID, or `preview_label()` to give each instance its own label. Return a [registered icon name](../../../ui/docs/10-icons.md) from `icon()`.
+
+Without `to_preview_html()`, the editor shows the label alone. Return `true` from `should_apply_prose_styling_to_preview()` to use the editor's typography inside the preview.
+
+Previews keep the CSS classes on [supported elements](../../../ui/docs/03-custom-components.md#rendering-formatted-content), but show links and expandable sections as non-interactive content.
+
+### Customizing the blocks panel
+
+The **Blocks** button opens a list. If you set your own toolbar buttons, include `customBlocks`. Use `group()` to add a heading as shown above. Ungrouped blocks appear first.
+
+After registering your blocks, you can customize how the editor shows them:
+
+```rust
+use filament::forms::RichEditor;
+
+RichEditor::new("body")
+    .active_panel("customBlocks")
+    .searchable_custom_blocks(true)
+    .custom_blocks_grid(true)
+    .sticky_panels(true)
+    .minimal_custom_block_controls(true)
+```
+
+`active_panel("customBlocks")` opens the panel on load. `searchable_custom_blocks(true)` matches block and group labels. `custom_blocks_grid(true)` replaces the list with a grid, and `sticky_panels(true)` keeps the panel in view as you scroll.
+
+`minimal_custom_block_controls(true)` hides the visible header on blocks with previews. Pass `false` to turn off any of these switches or use `without_active_panel()` to start with the panel closed.
+
+<DynamicSetting language="rust" methods="active_panel() searchable_custom_blocks() custom_blocks_grid() sticky_panels() minimal_custom_block_controls()" expressions="browser" />
+
 ## Validating the content
 
-`required(true)` rejects a document containing only empty paragraphs. Images, tables, grids, details, horizontal rules and plugin nodes count as content even without text.
+`required(true)` rejects a document containing only empty paragraphs. Images, tables, grids, details, horizontal rules, custom blocks and plugin nodes count as content even without text.
 
 `min_length()`, `max_length()` and `length()` count the text, including image alternative text and line breaks, without counting formatting or the markup used to encode characters.
 
@@ -419,6 +529,20 @@ let body = RichContentRenderer::new(
     "<h2>Studio hours</h2><p>We open at <strong>8 am</strong> on weekdays.</p><ul><li>Saturday: 10 am</li><li>Sunday: closed</li></ul>",
 )
 .to_array();
+```
+
+In a model factory, generate the settings that the [block form](#using-custom-blocks) accepts. For example, call `post_body(fake)` from your factory's `definition()` to give the `hero` block a short heading:
+
+```rust
+use laravel::model::Faker;
+use serde_json::{Value, json};
+
+fn post_body(fake: &mut Faker) -> Value {
+    json!({"type": "doc", "content": [
+        {"type": "customBlock", "attrs": {"id": "hero", "config": {"heading": fake.words(4)}}},
+        {"type": "paragraph", "content": [{"type": "text", "text": fake.paragraph()}]}
+    ]})
+}
 ```
 
 ## Extending the rich editor

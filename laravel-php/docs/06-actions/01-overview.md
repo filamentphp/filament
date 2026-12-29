@@ -402,6 +402,28 @@ If the handler adds repeater items, check the parent's item limit **before writi
 
 Without an operation, `schema()` displays [read-only content](modals#showing-read-only-content). For multiple forms or persistence, [define the forms on the modal](modals#editing-an-isolated-draft-in-a-modal) instead of combining the two schemas.
 
+### Filling a form from an argument
+
+Use `fillFormFromArgument()` when the browser supplies an object of initial values, such as a [custom block's settings](../forms/rich-editor#using-custom-blocks). It requires an action with its own `schema()` and a writing handler. You can't use it on create, edit or view record forms.
+
+Pass the argument name, not its value:
+
+```php
+use Filament\Actions\Action;
+use Filament\Forms\Components\TextInput;
+
+Action::make('editBanner')
+    ->fillFormFromArgument('config')
+    ->schema([
+        TextInput::make('heading')->required(),
+    ])
+    ->action(static fn (array $data): array => $data);
+```
+
+Filament treats the values as edits, including nested repeater rows. Server-hidden and disabled fields keep their server values. The form validates the edits on submit. Never return untrusted arguments from a `fillForm()` callback, which supplies trusted initial values.
+
+`fillFormFromArgument()` and `fillForm()` replace each other. Pass `null` to clear the prefill.
+
 ## Sharing an action across interfaces
 
 To reuse a project rename in a modal and an import, return the action from `getActions()` on your [resource](../resources/overview) and pass an invokable class to `action()`. For a button that only opens a dialog, keep the action in the page schema.

@@ -56,6 +56,14 @@ const colorFields = [
 const dialogs = {
     link: { heading: 'Link', fields: linkFields },
     textColor: { heading: 'Text color', fields: colorFields },
+    photo: { heading: 'Insert the studio photo?', fields: [] },
+    announcement: {
+        heading: 'Announcement',
+        fields: [
+            textInput('heading', 'Heading', { autofocus: true }),
+            textInput('message', 'Message'),
+        ],
+    },
     attachFiles: {
         heading: 'Edit image',
         fields: [
@@ -71,20 +79,72 @@ const dialogs = {
 }
 
 const server: Server = ({ method, arguments: parameters }) => {
+    if (method === 'getCustomBlockPreviewsForJs') {
+        const blocks = parameters.customBlocks as {
+            key: number
+            id: string
+            config: Record<string, unknown>
+        }[]
+        return {
+            result: blocks.map(({ key, id, config }) => {
+                if (id === 'announcement') {
+                    const heading = document.createElement('h3')
+                    const message = document.createElement('p')
+                    heading.textContent =
+                        typeof config.heading === 'string'
+                            ? config.heading
+                            : 'Announcement'
+                    message.textContent =
+                        typeof config.message === 'string' ? config.message : ''
+                    return {
+                        key,
+                        label: 'Announcement',
+                        preview: heading.outerHTML + message.outerHTML,
+                        shouldApplyProseStylingToPreview: true,
+                    }
+                }
+                if (id === 'photo')
+                    return {
+                        key,
+                        label: 'Studio photo',
+                        preview: `<img src="${office}" alt="Studio buildings at sunset" width="320">`,
+                        shouldApplyProseStylingToPreview: true,
+                    }
+                return {
+                    key,
+                    label: 'Opening hours',
+                    preview: null,
+                    shouldApplyProseStylingToPreview: false,
+                }
+            }),
+        }
+    }
     const key = parameters.surface as keyof typeof dialogs
     if (!dialogs[key]) return { result: null }
     const { fields } = dialogs[key]
+    const mount = parameters.mount as MethodRequest['state']
+    const isBlock = key === 'announcement' || key === 'photo'
     if (method === 'prepareSurface')
         return {
             result: {
+                ...(isBlock && {
+                    submitActionLabel:
+                        mount.mode === 'edit' ? 'Save' : 'Insert',
+                }),
                 schema: [
-                    form(fields, parameters.mount as MethodRequest['state'], {
-                        key,
-                        submitActionLabel: null,
-                    }),
+                    form(
+                        fields,
+                        isBlock
+                            ? (mount.config as MethodRequest['state'])
+                            : mount,
+                        {
+                            key,
+                            submitActionLabel: null,
+                        },
+                    ),
                     slot('footer', [
                         button('Cancel', { close: true, color: 'gray' }),
-                        button('Apply', { submit: key }),
+                        button('Apply', { submit: key, modalLabel: 'submit' }),
                     ]),
                 ],
             },
@@ -185,6 +245,81 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 export const Playground: Story = {}
+export const CustomBlocks: Story = {
+    args: {
+        toolbarButtons: [
+            ['bold', 'italic', 'link'],
+            ['h2', 'h3'],
+            ['customBlocks'],
+            ['undo', 'redo'],
+        ],
+        customBlocks: [
+            {
+                label: '',
+                blocks: [
+                    {
+                        id: 'hours',
+                        label: 'Opening hours',
+                        icon: 'heroicon-o-clock',
+                    },
+                ],
+            },
+            {
+                label: 'Editorial',
+                blocks: [
+                    {
+                        id: 'announcement',
+                        label: 'Announcement',
+                        icon: 'heroicon-o-megaphone',
+                        action: 'announcement',
+                    },
+                    {
+                        id: 'photo',
+                        label: 'Studio photo',
+                        icon: 'heroicon-o-photo',
+                        action: 'photo',
+                        confirmationOnly: true,
+                    },
+                ],
+            },
+        ],
+        searchableCustomBlocks: true,
+        customBlocksGrid: true,
+        activePanel: 'customBlocks',
+        stickyPanels: true,
+        stickyToolbar: true,
+    },
+    render: (props) =>
+        editor(props, {
+            document: JSON.stringify({
+                type: 'doc',
+                content: [
+                    ...JSON.parse(body).content,
+                    {
+                        type: 'customBlock',
+                        attrs: {
+                            id: 'announcement',
+                            config: {
+                                heading: 'Open studio',
+                                message:
+                                    'Join us on Saturday for coffee and a tour.',
+                            },
+                        },
+                    },
+                    { type: 'customBlock', attrs: { id: 'hours', config: {} } },
+                    { type: 'paragraph' },
+                ],
+            }),
+        }),
+}
+export const MinimalBlockControls: Story = {
+    ...CustomBlocks,
+    args: {
+        ...CustomBlocks.args,
+        minimalCustomBlockControls: true,
+        customBlocksGrid: false,
+    },
+}
 export const Attachments: Story = {
     args: {
         toolbarButtons: [

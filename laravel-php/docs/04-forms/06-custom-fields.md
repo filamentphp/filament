@@ -100,6 +100,10 @@ Implement `Filament\Schemas\Contracts\HasDefaultActions` and return [modals](../
 
 Return only fixed definitions when `$context` is `null` during configuration. Filament resolves the modals again with the current form state when rendering the field and handling a modal request.
 
+To embed a writing [action](../actions/overview) in a field, pass the same `$context` to `$action->getActionFormModal($context)`. Return the resulting `Modal` under the action's key. With a request context, `false` means the action is hidden, disabled or unauthorized. `null` means the action needs no dialog.
+
+An embedded action can use `schema()` or `requiresConfirmation()`. Use `$action->hasActionSchema()` to distinguish a form from a confirmation dialog. You can't use `validateParentForm()` because the field owns the dialog.
+
 ### Validating the value
 
 If your field uses a distinct browser state format, return its name from `getBrowserStateFormat(): ?string`. Fields sharing a state path must return the same format. The default is `null`.

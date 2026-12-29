@@ -384,9 +384,132 @@ You can also set `LinkProtocols()` on the editor or renderer. Use `WithoutLinkPr
 
 <DynamicSetting language="go" methods="LinkProtocols()" expressions="none" />
 
+## Using custom blocks
+
+Register a `RichContentCustomBlock` on the shared content settings. Give the block a stable ID. Filament stores the ID and configuration, so changing the preview or the rendered HTML doesn't require updating existing documents.
+
+```go
+import (
+	"html"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/infolists"
+)
+
+type HeroBlock struct{}
+
+var _ forms.RichContentCustomBlock = HeroBlock{}
+
+func (HeroBlock) ID() string { return "hero" }
+
+func (HeroBlock) Icon() string { return filament.HeroiconOutlinedPhoto }
+
+func (HeroBlock) ConfigureEditorAction(action *actions.Action) *actions.Action {
+	return action.Schema([]filament.Component{
+		forms.NewTextInput("heading").
+			Required(true).
+			MaxLength(120),
+	})
+}
+
+func (b HeroBlock) ToPreviewHTML(config map[string]any) string {
+	return b.ToHTML(config, nil)
+}
+
+func (HeroBlock) ToHTML(config, data map[string]any) string {
+	heading, ok := config["heading"].(string)
+	if !ok {
+		heading = "Welcome"
+	}
+	siteName, _ := data["siteName"].(string)
+
+	return `<section class="hero"><h2>` + html.EscapeString(heading) + `</h2>` + html.EscapeString(siteName) + `</section>`
+}
+
+var content = forms.NewRichContent().
+	CustomBlocks([]forms.RichContentCustomBlock{HeroBlock{}})
+
+forms.NewRichEditor("body").
+	RichContent(content)
+
+infolists.NewTextEntry("body").
+	RichContent(content)
+
+var body = map[string]any{"type": "doc", "content": []any{
+	map[string]any{"type": "customBlock", "attrs": map[string]any{
+		"id": "hero", "config": map[string]any{"heading": "Summer workshops"},
+	}},
+}}
+
+var markup = content.Renderer(body).ToHTML()
+```
+
+> [!CAUTION]
+> Filament treats HTML returned by your registered block as application HTML. Treat `config` as untrusted even after saving. Check types, escape text with `html.EscapeString()`, validate URLs and authorize any record lookups in both methods.
+
+Use `NewCustomBlock()` to group a block or pass additional data to `ToHTML()`. The editor doesn't receive this data. `Data()` accepts a `map[string]any` or a function that supplies it when the renderer encounters the block:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/forms"
+
+func siteContent(hero forms.RichContentCustomBlock, siteName string) *forms.RichContent {
+	return forms.NewRichContent().
+		CustomBlocks([]forms.RichContentCustomBlock{
+			forms.NewCustomBlock(hero).
+				Group("Layout").
+				Data(func() map[string]any {
+					return map[string]any{"siteName": siteName}
+				}),
+		})
+}
+```
+
+On the field or renderer, `CustomBlocks([]forms.RichContentCustomBlock{})` disables the shared blocks and `WithoutCustomBlocks()` restores them. Unregistered blocks stay in the document and produce no HTML.
+
+Only the field accepts a callback for the list of blocks. Return `nil, nil` to inherit the shared blocks, or an empty slice to disable them:
+
+<DynamicSetting language="go" methods="CustomBlocks()" expressions="none" />
+
+### Configuring the block form and preview
+
+When a user selects or drags a block into the editor, Filament opens the [action form](../actions/overview#filling-a-form-from-an-argument) defined in `ConfigureEditorAction()`. Users can edit the block even if its saved settings are empty.
+
+For a block without settings, return `action.RequiresConfirmation(true)` to ask before inserting it, or omit `ConfigureEditorAction()` to insert it immediately. Neither option shows an edit button. [Embedded actions](custom-fields#providing-default-modals) can't use `ValidateParentForm(true)`.
+
+Implement `Label() string` to change the name derived from the ID, or `PreviewLabel(config map[string]any) string` to give each instance its own label. Return a [registered icon name](../../../ui/docs/10-icons.md) from `Icon() string`.
+
+Without `ToPreviewHTML()`, the editor shows the label alone. Return `true` from `ShouldApplyProseStylingToPreview(config map[string]any) bool` to use the editor's typography inside the preview.
+
+Previews keep the CSS classes on [supported elements](../../../ui/docs/03-custom-components.md#rendering-formatted-content), but show links and expandable sections as non-interactive content.
+
+### Customizing the blocks panel
+
+The **Blocks** button opens a list. If you set your own toolbar buttons, include `customBlocks`. Use `Group()` to organize blocks under headings. Ungrouped blocks appear first.
+
+After registering your blocks, you can customize how the editor shows them:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/forms"
+
+forms.NewRichEditor("body").
+	ActivePanel("customBlocks").
+	SearchableCustomBlocks(true).
+	CustomBlocksGrid(true).
+	StickyPanels(true).
+	MinimalCustomBlockControls(true)
+```
+
+`ActivePanel("customBlocks")` opens the panel on load. `SearchableCustomBlocks(true)` matches block and group labels. `CustomBlocksGrid(true)` replaces the list with a grid, and `StickyPanels(true)` keeps the panel in view as you scroll.
+
+`MinimalCustomBlockControls(true)` hides the visible header on blocks with previews. Pass `false` to turn off any of these switches or use `WithoutActivePanel()` to start with the panel closed.
+
+<DynamicSetting language="go" methods="ActivePanel() SearchableCustomBlocks() CustomBlocksGrid() StickyPanels() MinimalCustomBlockControls()" expressions="browser" />
+
 ## Validating the content
 
-`Required(true)` rejects a document containing only empty paragraphs. Images, tables, grids, details, horizontal rules and plugin nodes count as content even without text.
+`Required(true)` rejects a document containing only empty paragraphs. Images, tables, grids, details, horizontal rules, custom blocks and plugin nodes count as content even without text.
 
 `MinLength()`, `MaxLength()` and `Length()` count the text, including image alternative text and line breaks, without counting formatting or the markup used to encode characters.
 
@@ -424,6 +547,23 @@ import "github.com/filamentphp/filament-laravel-go/forms"
 var body = forms.NewRichContentRenderer(
 	"<h2>Studio hours</h2><p>We open at <strong>8 am</strong> on weekdays.</p><ul><li>Saturday: 10 am</li><li>Sunday: closed</li></ul>",
 ).ToArray()
+```
+
+In a model factory, generate the settings that the [block form](#using-custom-blocks) accepts. For example, call `postBody(fake)` from your `factory.New()` callback to give the `hero` block a short heading:
+
+```go
+import "go.laravel.com/factory"
+
+func postBody(fake *factory.Faker) map[string]any {
+	return map[string]any{"type": "doc", "content": []any{
+		map[string]any{"type": "customBlock", "attrs": map[string]any{
+			"id": "hero", "config": map[string]any{"heading": fake.Words(4)},
+		}},
+		map[string]any{"type": "paragraph", "content": []any{
+			map[string]any{"type": "text", "text": fake.Paragraph()},
+		}},
+	}}
+}
 ```
 
 ## Extending the rich editor

@@ -12,6 +12,7 @@ use Dom\Text;
 use Dom\XPath;
 use Filament\Context;
 use Filament\Forms\Components\RichEditor\Plugins\Contracts\RichContentPlugin;
+use Filament\Forms\Components\RichEditor\TipTapExtensions\CustomBlockExtension;
 use Filament\Forms\Components\RichEditor\TipTapExtensions\GridColumnExtension;
 use Filament\Forms\Components\RichEditor\TipTapExtensions\GridExtension;
 use Filament\Forms\Components\RichEditor\TipTapExtensions\ImageExtension;
@@ -67,6 +68,7 @@ class RichContentRenderer implements Htmlable
     private const array BLOCKS = [
         'paragraph' => 'p', 'blockquote' => 'blockquote', 'bulletList' => 'ul', 'orderedList' => 'ol', 'listItem' => 'li', 'codeBlock' => 'pre', 'horizontalRule' => 'hr',
         'lead' => 'div.lead', 'grid' => 'div.grid-layout', 'gridColumn' => 'div.grid-layout-col',
+        'customBlock' => 'div[data-type="customBlock"]',
         'details' => 'details', 'detailsSummary' => 'summary', 'detailsContent' => 'div[data-type="detailsContent"]',
         'table' => 'table', 'tableRow' => 'tr', 'tableCell' => 'td', 'tableHeader' => 'th',
     ];
@@ -83,6 +85,8 @@ class RichContentRenderer implements Htmlable
     protected ?RichContent $linkConfiguration = null;
 
     protected ?RichContent $colorConfiguration = null;
+
+    protected ?RichContent $blockConfiguration = null;
 
     /** @var list<RichContentPlugin> */
     protected array $plugins = [];
@@ -146,6 +150,20 @@ class RichContentRenderer implements Htmlable
         return ($this->colorConfiguration ?? $this->configuration)->getTextColors();
     }
 
+    /** @param array<array-key, class-string<RichContentCustomBlock> | array<mixed> | Closure> | null $blocks */
+    public function customBlocks(?array $blocks): static
+    {
+        $this->blockConfiguration = $blocks === null ? null : RichContent::make()->customBlocks($blocks);
+
+        return $this;
+    }
+
+    /** @param array<string, mixed> $config */
+    public function getCustomBlockHtml(string $id, array $config): ?string
+    {
+        return ($this->blockConfiguration ?? $this->configuration)->getCustomBlockHtml($id, $config);
+    }
+
     /** @param array<RichContentPlugin> $plugins */
     public function plugins(array $plugins): static
     {
@@ -180,14 +198,15 @@ class RichContentRenderer implements Htmlable
             app(LeadExtension::class), app(Details::class), app(DetailsSummary::class), app(DetailsContent::class),
             app(Table::class), app(TableCell::class), app(TableHeader::class), app(TableRow::class),
             app(GridExtension::class), app(GridColumnExtension::class),
+            app(CustomBlockExtension::class),
             app(TextAlign::class, ['options' => ['types' => ['heading', 'paragraph'], 'alignments' => self::ALIGNMENTS, 'defaultAlignment' => 'start']]),
             app(TextColorExtension::class, ['options' => ['textColors' => $this->getTextColors()]]),
         ];
 
         foreach ($this->getPlugins() as $plugin) {
             foreach ($plugin->getTipTapPhpExtensions() as $extension) {
-                // Only the attachment policy may supply image URLs.
-                if ($extension::$name === 'image') {
+                // Only registered renderers may supply block HTML and attachment URLs.
+                if (in_array($extension::$name, ['image', 'customBlock'], true)) {
                     continue;
                 }
 
@@ -228,6 +247,13 @@ class RichContentRenderer implements Htmlable
         }
 
         $sanitize = $this->getPlugins() || $this->nodeProcessors;
+        $blocks = array_find($extensions, static fn (Extension $extension): bool => $extension instanceof CustomBlockExtension);
+
+        if ($blocks instanceof CustomBlockExtension) {
+            $blocks->renderer = $forStorage ? null : $this;
+            $blocks->placeholders = $sanitize ? [] : null;
+        }
+
         $images = array_find($extensions, static fn (Extension $extension): bool => $extension instanceof ImageExtension);
 
         if ($images instanceof ImageExtension) {
@@ -252,7 +278,7 @@ class RichContentRenderer implements Htmlable
         // An extension may emit raw HTML, not just a TipTap tag specification.
         $body = $this->parseBody($html);
 
-        return $body ? PluginExtensions::sanitize($body, $this->linkConfiguration ?? $this->configuration, $images->placeholders ?? []) : '';
+        return $body ? PluginExtensions::sanitize($body, $this->linkConfiguration ?? $this->configuration, $images->placeholders ?? [], $blocks->placeholders ?? []) : '';
     }
 
     public function toText(): string
@@ -379,6 +405,20 @@ class RichContentRenderer implements Htmlable
             }
 
             $tag = $child->localName;
+
+            if ($tag === 'div' && $child->getAttribute('data-type') === 'renderedCustomBlock') {
+                continue;
+            }
+
+            if ($tag === 'div' && $child->getAttribute('data-type') === 'customBlock') {
+                $nodes[] = ['type' => 'customBlock', 'attrs' => [
+                    'id' => $child->getAttribute('data-id'),
+                    'config' => json_decode($child->getAttribute('data-config') ?? '', associative: true, depth: 64),
+                ]];
+
+                continue;
+            }
+
             $plugin = $parser?->parse($child, $plugins, $depth);
             $type = $plugin['type'] ?? match ($tag) {
                 'b' => 'bold', 'i' => 'italic', 'del', 'strike' => 'strike',
@@ -476,6 +516,10 @@ class RichContentRenderer implements Htmlable
 
         foreach ($children as $index => $child) {
             if (! is_array($child) || ! is_string($type = $child['type'] ?? null)) {
+                continue;
+            }
+
+            if ($type === 'renderedCustomBlock' || ($type === 'customBlock' && $inline)) {
                 continue;
             }
 
@@ -588,6 +632,16 @@ class RichContentRenderer implements Htmlable
         $node = ['type' => $type];
         $plugin = $plugins[$type] ?? null;
         $attributes = is_array($child['attrs'] ?? null) ? $child['attrs'] : [];
+
+        if ($type === 'customBlock') {
+            $id = $attributes['id'] ?? null;
+
+            if (! is_string($id) || ! CustomBlockExtension::isValidId($id)) {
+                return null;
+            }
+
+            return ['type' => $type, 'attrs' => ['id' => $id, 'config' => CustomBlockExtension::configuration($attributes['config'] ?? null)]];
+        }
 
         if ($type === 'heading') {
             $level = $attributes['level'] ?? null;

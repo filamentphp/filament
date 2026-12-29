@@ -9,6 +9,7 @@ use Filament\Forms\Components\Concerns\CanBeLengthConstrained;
 use Filament\Forms\Components\Concerns\HasPlaceholder;
 use Filament\Forms\Components\RichEditor\Actions\GridAction;
 use Filament\Forms\Components\RichEditor\Actions\TextColorAction;
+use Filament\Forms\Components\RichEditor\Concerns\HasCustomBlocks;
 use Filament\Forms\Components\RichEditor\Concerns\HasFileAttachments;
 use Filament\Forms\Components\RichEditor\Concerns\InteractsWithToolbarButtons;
 use Filament\Forms\Components\RichEditor\Plugins\Contracts\RichContentPlugin;
@@ -19,6 +20,7 @@ use Filament\Forms\Components\RichEditor\ToolbarButtonGroup;
 use Filament\Localization;
 use Filament\Schemas\Components\Modal;
 use Filament\Schemas\Contracts\HasDefaultActions;
+use Filament\Schemas\Method;
 use Filament\Width;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Validator;
@@ -27,6 +29,7 @@ use Illuminate\Validation\ValidationException;
 class RichEditor extends Field implements HasDefaultActions
 {
     use CanBeLengthConstrained;
+    use HasCustomBlocks;
     use HasFileAttachments;
     use HasPlaceholder;
     use InteractsWithToolbarButtons;
@@ -52,6 +55,12 @@ class RichEditor extends Field implements HasDefaultActions
 
     /** @var bool | Expression<bool> | Closure(mixed ...): bool */
     protected bool | Expression | Closure $hasStickyToolbar = false;
+
+    /** @var bool | Expression<bool> | Closure(mixed ...): bool */
+    protected bool | Expression | Closure $hasStickyPanels = false;
+
+    /** @var string | Expression<string | null> | Closure(mixed ...): ?string | null */
+    protected string | Expression | Closure | null $activePanel = null;
 
     /** @var array<string, string | TextColor> | Closure(mixed ...): (array<string, string | TextColor> | null) | null */
     protected array | Closure | null $textColors = null;
@@ -107,6 +116,11 @@ class RichEditor extends Field implements HasDefaultActions
         $content = $this->richContent === null ? RichContent::make() : clone $this->richContent;
         $protocols = $this->evaluate($this->linkProtocols, $context->inside(''));
         $colors = $this->evaluate($this->textColors, $context->inside(''));
+        $blocks = $this->evaluate($this->customBlocks, $context->inside(''));
+
+        if ($blocks !== null) {
+            $content->customBlocks($blocks);
+        }
 
         if ($protocols !== null) {
             $content->linkProtocols($protocols);
@@ -282,6 +296,32 @@ class RichEditor extends Field implements HasDefaultActions
         return $this->evaluateBoolean($this->hasStickyToolbar, $context, 'stickyToolbar');
     }
 
+    /** @param bool | Expression<bool> | Closure $condition */
+    public function stickyPanels(bool | Expression | Closure $condition = true): static
+    {
+        $this->hasStickyPanels = $condition;
+
+        return $this;
+    }
+
+    public function hasStickyPanels(Context $context): bool
+    {
+        return $this->evaluateBoolean($this->hasStickyPanels, $context, 'stickyPanels');
+    }
+
+    /** @param string | Expression<string | null> | Closure | null $panel */
+    public function activePanel(string | Expression | Closure | null $panel): static
+    {
+        $this->activePanel = $panel;
+
+        return $this;
+    }
+
+    public function getActivePanel(Context $context): ?string
+    {
+        return $context->prop('activePanel', $this->activePanel, $this);
+    }
+
     /** @param string | Expression<string> | Closure | null $loadingPlaceholder */
     public function loadingPlaceholder(string | Expression | Closure | null $loadingPlaceholder): static
     {
@@ -373,11 +413,29 @@ class RichEditor extends Field implements HasDefaultActions
         }];
     }
 
+    public function getMethods(): array
+    {
+        if ($this->customBlocks === null && ! $this->richContent?->getCustomBlocks()) {
+            return parent::getMethods();
+        }
+
+        return [...parent::getMethods(), 'getCustomBlockPreviewsForJs' => Method::make(function (Context $context, array $arguments): array {
+            $blocks = $arguments['customBlocks'] ?? null;
+
+            if (! is_array($blocks)) {
+                abort(422);
+            }
+
+            return $this->getCustomBlockPreviewsForJs($context, $blocks);
+        })];
+    }
+
     public function getProps(Context $context): array
     {
         $editor = $this->withResolvedToolbarSettings($context);
         $tools = $editor->getTools($context);
         $extensions = $editor->getTipTapJsExtensions($context);
+        $blocks = $editor->getCustomBlockProps($context);
         $buttons = $editor->getToolbarButtons($context);
         $serialize = static fn (array $buttons): array => array_map(
             static fn (mixed $button): mixed => $button instanceof ToolbarButtonGroup ? $button->getProps($context) : $button,
@@ -400,6 +458,8 @@ class RichEditor extends Field implements HasDefaultActions
             'toolbarButtons' => array_map($serialize, $buttons),
             'floatingToolbars' => $floatingToolbars,
             'textColors' => (object) $editor->getTextColorsForJs($context),
+            ...$blocks,
+            ...($blocks === [] ? [] : ['activePanel' => $this->getActivePanel($context), 'stickyPanels' => $this->hasStickyPanels($context)]),
             ...$editor->getFileAttachmentProps($context, $buttons),
             ...($tools === [] ? [] : ['tools' => array_map(static fn (RichEditorTool $tool): array => $tool->getProps($context), array_values($tools))]),
             ...($extensions === [] ? [] : ['extensions' => $extensions]),
@@ -413,12 +473,13 @@ class RichEditor extends Field implements HasDefaultActions
 
     protected function withResolvedToolbarSettings(Context $context): static
     {
-        if (! $this->hasDynamicPlugins() && ! ($this->hasFileAttachments instanceof Closure)) {
+        if (! $this->hasDynamicPlugins() && ! ($this->hasFileAttachments instanceof Closure) && ! ($this->customBlocks instanceof Closure)) {
             return $this;
         }
 
         $editor = clone $this;
         $editor->plugins = $this->getLocalPlugins($context);
+        $editor->customBlocks = $this->evaluate($this->customBlocks, $context->inside(''));
 
         if ($this->getUpload() !== null && $context->getAncestorDrafts() === []) {
             $editor->hasFileAttachments = $this->evaluate($this->hasFileAttachments, $context->inside(''));
@@ -480,6 +541,15 @@ class RichEditor extends Field implements HasDefaultActions
 
         foreach ($this->getPlugins($context) as $plugin) {
             $actions = [...$actions, ...$plugin->getEditorActions()];
+        }
+
+        foreach ($this->getCustomBlocks($context) as $block) {
+            $action = $this->getCustomBlockAction($block);
+            $modal = $action->getActionFormModal($context);
+
+            if ($modal instanceof Modal) {
+                $actions[$action->getKey()] = $modal;
+            }
         }
 
         return $actions;

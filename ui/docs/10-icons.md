@@ -256,6 +256,13 @@ The build fails if an alias is already defined. Components in your app pass icon
 | `forms::components.repeater.actions.delete` | `heroicon-m-trash` | Button to delete a repeater item |
 | `forms::components.repeater.actions.move-down` | `heroicon-m-arrow-down` | Button to move a repeater item down |
 | `forms::components.repeater.actions.move-up` | `heroicon-m-arrow-up` | Button to move a repeater item up |
+| `forms::components.rich-editor.panels.custom-block.delete-button` | `heroicon-m-trash` | Delete a custom block |
+| `forms::components.rich-editor.panels.custom-block.edit-button` | `heroicon-m-pencil-square` | Edit a custom block |
+| `forms::components.rich-editor.panels.custom-block.move-down-button` | `heroicon-m-arrow-down` | Move a custom block down |
+| `forms::components.rich-editor.panels.custom-block.move-up-button` | `heroicon-m-arrow-up` | Move a custom block up |
+| `forms::components.rich-editor.panels.custom-blocks.clear-search` | `heroicon-m-x-mark` | Clear the block search |
+| `forms::components.rich-editor.panels.custom-blocks.close-button` | `heroicon-m-x-mark` | Close the blocks panel |
+| `forms::components.rich-editor.panels.custom-blocks.search` | `heroicon-m-magnifying-glass` | Search for blocks |
 | `forms::components.rich-editor.toolbar.align-center` | `fi-o-align-center` | Rich editor `alignCenter` tool |
 | `forms::components.rich-editor.toolbar.align-end` | `fi-o-align-end` | Rich editor `alignEnd` tool |
 | `forms::components.rich-editor.toolbar.align-justify` | `fi-o-align-justify` | Rich editor `alignJustify` tool |
@@ -266,6 +273,7 @@ The build fails if an alias is already defined. Components in your app pass icon
 | `forms::components.rich-editor.toolbar.clear-formatting` | `fi-o-clear-formatting` | Rich editor `clearFormatting` tool |
 | `forms::components.rich-editor.toolbar.code` | `fi-o-code` | Rich editor `code` tool |
 | `forms::components.rich-editor.toolbar.code-block` | `fi-o-code-block` | Rich editor `codeBlock` tool |
+| `forms::components.rich-editor.toolbar.custom-blocks` | `heroicon-m-squares-plus` | Rich editor `customBlocks` tool |
 | `forms::components.rich-editor.toolbar.details` | `fi-o-details` | Rich editor `details` tool |
 | `forms::components.rich-editor.toolbar.grid` | `fi-o-columns` | Rich editor `grid` tool |
 | `forms::components.rich-editor.toolbar.grid-add-column-after` | `fi-o-table-add-column-after` | Rich editor `gridAddColumnAfter` tool |

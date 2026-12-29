@@ -81,7 +81,7 @@ trait InteractsWithToolbarButtons
             ['h2', 'h3'],
             ['alignStart', 'alignCenter', 'alignEnd'],
             ['blockquote', 'codeBlock', 'bulletList', 'orderedList'],
-            ['table', ...($showImages ? ['attachFiles'] : [])],
+            ['table', ...($showImages ? ['attachFiles'] : []), ...($this->getCustomBlocks($context) ? ['customBlocks'] : [])],
             ['undo', 'redo'],
         ];
     }

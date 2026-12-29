@@ -50,8 +50,9 @@ use filament::forms::builder::Block;
 use filament::forms::{
     BoxFuture, Builder, Checkbox, DatePicker, DateRangePicker, DateRangePreset, DateTimePicker,
     Field, FieldBase, FileUpload, FileUploadPanelLayout, Form, Hidden, InputType, KeyValue, Radio,
-    Repeater, ResolvedField, RichContent, RichEditor, RichEditorTool, Select, SelectOption,
-    SelectOptionPage, SelectOptions, TextColor, TextInput, Textarea, TimePicker, Toggle, ToolbarButtonGroup,
+    Repeater, ResolvedField, RichContent, RichContentCustomBlock, RichEditor, RichEditorTool, Select,
+    SelectOption, SelectOptionPage, SelectOptions, TextColor, TextInput, Textarea, TimePicker, Toggle,
+    ToolbarButtonGroup,
 };
 use filament::infolists::{RepeatableEntry, TextEntry};
 use filament::navigation::{NavigationGroup, NavigationItem};
@@ -75,6 +76,7 @@ use laravel::storage;
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use laravel::validation::{Field as RuleField, InvalidInput, Rule, RuleError, ValidationRule};
+use laravel_core::html::escape;
 use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -537,6 +539,7 @@ fn fixture() -> Panel {
         )]),
         rich_editor_formatting(),
         rich_editor_attachments(),
+        rich_editor_blocks(),
         field_bases(),
         field_slots(),
         field_wrapper(),
@@ -2362,6 +2365,65 @@ fn rich_editor_attachments() -> Page {
         TextEntry::new("preview")
             .rich_content(content)
             .state(r#"<img data-id="7" src="/fake" alt="Forest">"#),
+    ))
+}
+
+struct HeroBlock;
+
+impl RichContentCustomBlock for HeroBlock {
+    fn id(&self) -> &str {
+        "hero"
+    }
+
+    fn icon(&self) -> Option<String> {
+        Heroicon::OutlinedPhoto.into()
+    }
+
+    fn configure_editor_action(&self, action: Action) -> Action {
+        action.schema([
+            TextInput::new("heading").required(true),
+            TextInput::new("owner")
+                .default("staff")
+                .disabled(true)
+                .submitted_when_disabled(true),
+        ])
+    }
+
+    fn to_preview_html(&self, config: &Value) -> Option<String> {
+        self.to_html(config, &json!({}))
+    }
+
+    fn to_html(&self, config: &Value, _: &Value) -> Option<String> {
+        let heading = escape(config["heading"].as_str().unwrap_or_default());
+        Some(format!(r#"<h2 class="hero">{heading}</h2>"#))
+    }
+}
+
+struct DividerBlock;
+
+impl RichContentCustomBlock for DividerBlock {
+    fn id(&self) -> &str {
+        "divider"
+    }
+
+    fn configure_editor_action(&self, action: Action) -> Action {
+        action.requires_confirmation(true)
+    }
+}
+
+fn rich_editor_blocks() -> Page {
+    let content = RichContent::new()
+        .json(true)
+        .custom_blocks([HeroBlock.group("Layout"), DividerBlock.group("Layout")]);
+    Page::new("rich-editor-blocks").content((
+        recording("post", vec![RichEditor::new("body")
+            .rich_content(&content)
+            .custom_blocks_grid(true)
+            .searchable_custom_blocks(true)
+            .active_panel("customBlocks").into()]),
+        TextEntry::new("preview")
+            .rich_content(content)
+            .state(r#"<div data-type="customBlock" data-id="hero" data-config="{&quot;heading&quot;:&quot;Sale&quot;}">Forged</div>"#),
     ))
 }
 

@@ -1,3 +1,4 @@
+import type { JSONContent } from '@tiptap/core'
 import {
     type CSSProperties,
     lazy,
@@ -26,17 +27,16 @@ export function canCloneRichEditorValue(value: FormValue) {
     )
         return true
 
-    let temporary = false
-    JSON.parse(value.document, (_, node) => {
-        if (
-            node?.type === 'image' &&
-            typeof node.attrs?.id === 'string' &&
-            node.attrs.id.startsWith('tmp:')
+    function hasTemporaryImage(node: JSONContent): boolean {
+        if (node.type === 'customBlock') return false
+        return (
+            (node.type === 'image' &&
+                typeof node.attrs?.id === 'string' &&
+                node.attrs.id.startsWith('tmp:')) ||
+            !!node.content?.some(hasTemporaryImage)
         )
-            temporary = true
-        return node
-    })
-    return !temporary
+    }
+    return !hasTemporaryImage(JSON.parse(value.document))
 }
 
 export function RichEditorField(

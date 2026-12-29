@@ -97,7 +97,8 @@ type formSettings struct {
 	afterUpdated            func(ctx *Context) error
 
 	// openedFrom holds the stored baseline and draft a protected form opens with.
-	openedFrom *[2]map[string]any
+	openedFrom      *[2]map[string]any
+	openingArgument string
 	// A protected action form hands the reconciled values to its modal instead of saving them first.
 	submittedByAction bool
 }
@@ -678,13 +679,17 @@ func (f *formSettings) isViewForm() bool {
 // form whose absolute key is key. Two components with the same key, which
 // only a [ComponentBase.Schema] callback can make once the app started, fail the request.
 func (f *formSettings) tree(ctx context.Context, key string, state *FormState) (*tree, error) {
+	return f.treeForEdits(ctx, key, state, nil)
+}
+
+func (f *formSettings) treeForEdits(ctx context.Context, key string, state *FormState, edits map[string]draftEdit) (*tree, error) {
 	if resolved := memoOf(ctx).tree(key, state); resolved != nil {
 		resolved.forget()
 
 		return resolved, nil
 	}
 
-	mode := resolveMode{live: true, viewing: f.isViewForm(), direct: f.submitDirectly, ctx: ctx, state: state}
+	mode := resolveMode{live: true, viewing: f.isViewForm(), direct: f.submitDirectly, ctx: ctx, state: state, draftEdits: edits}
 	if f.persistence != nil {
 		mode.owner = ctx.(*Context).subject
 		mode.canRead = f.persistence.canRead
@@ -746,6 +751,21 @@ func (f *formSettings) render(ctx context.Context, key string, fill map[string]a
 	state, err := f.openingState(ctx, key, opened)
 	if err != nil {
 		return wireNode{}, err
+	}
+	if f.openingArgument != "" && !bound.where.disabled {
+		// Field conversions expect the same JSON numbers as a normal form fill.
+		input, err := wire.Object(bound.mount[f.openingArgument])
+		if err != nil {
+			return wireNode{}, badSurfaceArguments(ctx)
+		}
+		if len(input) > 0 {
+			// Keep only server values as the baseline for protected fields.
+			memoOf(ctx).keepFill(key, state)
+			state, err = f.restoreState(ctx, key, true, argumentSource(ctx, input))
+			if err != nil {
+				return wireNode{}, err
+			}
+		}
 	}
 
 	resolved, err := f.tree(ctx, key, state)

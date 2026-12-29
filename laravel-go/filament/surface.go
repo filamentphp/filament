@@ -133,10 +133,11 @@ func (s surfaceSet) render(ctx *Context) (map[string]modalDefinition, error) {
 }
 
 type surfaceContent struct {
-	Heading      *string                               `json:"heading,omitempty"`
-	Schema       []wireNode                            `json:"schema"`
-	SchemaLayout schemaLayout                          `json:"schemaLayout,omitzero"`
-	Fill         map[string]map[string]*expressionNode `json:"fill,omitempty"`
+	Heading           *string                               `json:"heading,omitempty"`
+	SubmitActionLabel *string                               `json:"submitActionLabel,omitempty"`
+	Schema            []wireNode                            `json:"schema"`
+	SchemaLayout      schemaLayout                          `json:"schemaLayout,omitzero"`
+	Fill              map[string]map[string]*expressionNode `json:"fill,omitempty"`
 }
 
 type footerActionReference struct {
@@ -179,6 +180,7 @@ func (m *modalSettings) resolve(schema *Schema, owner *Context, mode resolveMode
 				form.Subject(&subject)
 			}
 		}
+		form.openingArgument = m.fillFromArgument
 		body = NewSchema(form.SubmitAction(false))
 	}
 
@@ -329,16 +331,25 @@ func (m *modalSettings) prepare(ctx *Context, name string, mount map[string]any)
 		return nil, err
 	}
 	content := &surfaceContent{SchemaLayout: layout, Fill: map[string]map[string]*expressionNode{}}
-	// An eager definition already resolved its heading. A later mount needs
-	// the latest callback value, without overriding browser expressions.
-	if heading, ok := m.heading.(Prop[string]); mount != nil && ok && heading.hasCallback() && heading.expr == nil {
+	// Only refresh callbacks on mount, without overriding browser expressions.
+	if mount != nil {
 		owner := *ctx
 		owner.mount = mount
-		value, err := heading.Resolve(&owner)
-		if err != nil {
+		label := func(setting anyProp) (*string, error) {
+			prop, ok := setting.(Prop[string])
+			if !ok || !prop.hasCallback() || prop.expr != nil {
+				return nil, nil
+			}
+			value, err := prop.Resolve(&owner)
+
+			return &value, err
+		}
+		if content.Heading, err = label(m.heading); err != nil {
 			return nil, err
 		}
-		content.Heading = &value
+		if content.SubmitActionLabel, err = label(m.submitActionLabel); err != nil {
+			return nil, err
+		}
 	}
 	for _, key := range slices.Sorted(maps.Keys(m.fill)) {
 		index := resolved.indexOf(key)

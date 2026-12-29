@@ -98,7 +98,7 @@ pub struct Modal {
     pub(crate) heading: Option<Prop<String>>,
     pub(crate) default_submit_color: Option<Color>,
     description: Prop<String>,
-    submit_action_label: Option<Prop<String>>,
+    pub(super) submit_action_label: Option<Prop<String>>,
     cancel_action_label: Option<Prop<String>>,
     submit_action: DefaultAction,
     cancel_action: DefaultAction,

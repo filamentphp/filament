@@ -454,6 +454,34 @@ If the handler adds repeater items, check the parent's item limit **before writi
 
 Without an operation, `Schema()` displays [read-only content](modals#showing-read-only-content). For multiple forms or persistence, [define the forms on the modal](modals#editing-an-isolated-draft-in-a-modal) instead of combining the two schemas.
 
+### Filling a form from an argument
+
+Use `FillFormFromArgument()` when the browser supplies an object of initial values, such as a [custom block's settings](../forms/rich-editor#using-custom-blocks). It requires an action with its own `Schema()` and a writing handler. You can't use it on create, edit or view record forms.
+
+Pass the argument name, not its value:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
+
+actions.NewAction("editBanner").
+	FillFormFromArgument("config").
+	Schema([]filament.Component{
+		forms.NewTextInput("heading").
+			Required(true),
+	}).
+	Action(filament.NewWriteMethod(func(ctx *filament.Context, data map[string]any) (map[string]any, error) {
+		return data, nil
+	}))
+```
+
+Filament treats the values as edits, including nested repeater rows. Server-hidden and disabled fields keep their server values. The form validates the edits on submit. Never return untrusted arguments from a `FillForm()` callback, which supplies trusted initial values.
+
+`FillFormFromArgument()` and `FillForm()` replace each other. Use `WithoutFillForm()` to clear the prefill.
+
 ## Sharing an action across interfaces
 
 To reuse a project rename in a modal and an import, attach the operation with `Handler()` and register the action on the [resource](../resources/overview). For a button that only opens a dialog, keep the action in the page schema.

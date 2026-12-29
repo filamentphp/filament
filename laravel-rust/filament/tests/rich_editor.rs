@@ -11,12 +11,13 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use filament::actions::Action;
 use filament::expression::{state, when};
 use filament::forms::{
-    Form, RichContent, RichContentPlugin, RichContentRenderer, RichEditor, RichEditorTool,
-    TextColor, TextInput, Textarea, TipTapExtension, ToolbarButton, ToolbarButtonGroup,
+    CustomBlock, Form, RichContent, RichContentCustomBlock, RichContentPlugin, RichContentRenderer,
+    RichEditor, RichEditorTool, TextColor, TextInput, Textarea, TipTapExtension, ToolbarButton,
+    ToolbarButtonGroup,
 };
 use filament::infolists::TextEntry;
 use filament::schemas::{Component, Modal, Section, Text};
-use filament::{Context, Page, Panel, Upload};
+use filament::{Context, Page, Panel, Schema, Upload};
 use image::{DynamicImage, ImageFormat};
 use laravel::http::client::Attachment;
 #[cfg(feature = "database")]
@@ -24,6 +25,7 @@ use laravel::model::model;
 use laravel::storage;
 use laravel::stream::TryStreamExt;
 use laravel::testing::prelude::*;
+use laravel_core::html::escape;
 use serde_json::Value;
 
 use common::{METHODS, PAGE, Submission, Submitted};
@@ -324,6 +326,399 @@ async fn modal_drafts_preview_each_distinct_permitted_permanent_image_once() {
     }).await;
 }
 
+struct HeroBlock;
+
+impl RichContentCustomBlock for HeroBlock {
+    fn id(&self) -> &str {
+        "hero"
+    }
+
+    fn configure_editor_action(&self, action: Action) -> Action {
+        action
+            .authorize(|context: Context| async move { Ok(context.get("format") != "restricted") })
+            .disabled(state("format").is("disabled"))
+            .hidden(state("format").is("hidden"))
+            .schema([TextInput::new("heading").required(true)])
+    }
+
+    fn to_preview_html(&self, config: &Value) -> Option<String> {
+        self.to_html(config, &json!({}))
+    }
+
+    fn should_apply_prose_styling_to_preview(&self, config: &Value) -> bool {
+        config["prose"] == true
+    }
+
+    fn to_html(&self, config: &Value, data: &Value) -> Option<String> {
+        let heading = escape(config["heading"].as_str().unwrap_or_default());
+        let prefix = escape(data["prefix"].as_str().unwrap_or_default());
+        Some(format!(
+            r#"<section class="hero"><h2>{prefix}{heading}</h2></section>"#
+        ))
+    }
+}
+
+struct PageBreak;
+
+impl RichContentCustomBlock for PageBreak {
+    fn id(&self) -> &str {
+        "page-break"
+    }
+
+    fn configure_editor_action(&self, action: Action) -> Action {
+        action.requires_confirmation(state("format").is("print"))
+    }
+
+    fn preview_label(&self, _: &Value) -> String {
+        "Next page".to_owned()
+    }
+}
+
+#[laravel::test]
+async fn only_confirmation_dialogs_suppress_editing_and_the_condition_is_rechecked() {
+    struct EmptyForm;
+
+    impl RichContentCustomBlock for EmptyForm {
+        fn id(&self) -> &str {
+            "empty"
+        }
+
+        fn configure_editor_action(&self, action: Action) -> Action {
+            action
+                .requires_confirmation(false)
+                .schema(Schema::default())
+        }
+    }
+
+    let app = common::form_app(Form::new("post").schema((
+        TextInput::new("format").default("print"),
+        RichEditor::new("body").custom_blocks([CustomBlock::from(PageBreak), EmptyForm.into()]),
+    )));
+    let response = app.get(PAGE).await;
+    let page = response.assert_inertia();
+    let items = page
+        .prop("page.schema.0.schema.1.props.customBlocks.0.blocks")
+        .unwrap();
+    assert_eq!(items[0]["confirmationOnly"], true);
+    assert!(items[1].get("confirmationOnly").is_none());
+    for (item, mode) in [(&items[0], "insert"), (&items[1], "edit")] {
+        let name = item["action"].as_str().unwrap();
+        let open = json!({"surface":name, "key":name, "mount":{"mode":mode, "config":{}}});
+        let mut apply = open.clone();
+        apply["request"] = json!({"component":"form","method":"submit","arguments":{},"state":{}});
+        for (method, arguments) in [("prepareSurface", open), ("applySurface", apply)] {
+            for format in ["print", "web"] {
+                let response = app
+                    .post(METHODS)
+                    .json(common::call(
+                        "post.body",
+                        method,
+                        arguments.clone(),
+                        json!({"format":format}),
+                    ))
+                    .await;
+                if mode == "insert" && format == "web" {
+                    response.assert_status(404);
+                } else if method == "prepareSurface" {
+                    response.assert_ok().assert_json_path(
+                        "result.submitActionLabel",
+                        if mode == "insert" { "Insert" } else { "Save" },
+                    );
+                } else {
+                    response
+                        .assert_ok()
+                        .assert_json_path("result.result", json!({}));
+                }
+            }
+        }
+    }
+}
+
+#[laravel::test]
+async fn the_picker_groups_blocks_without_loading_display_data_or_opening_a_form_for_every_block() {
+    let content = RichContent::new().custom_blocks([
+        HeroBlock
+            .group("Layout")
+            .data(|| panic!("render data reached editor")),
+        PageBreak.into(),
+    ]);
+    let editor = RichEditor::new("body")
+        .rich_content(&content)
+        .custom_blocks(|context: Context| async move {
+            Ok((context.get("format") != "landing").then(Vec::<HeroBlock>::new))
+        })
+        .active_panel("customBlocks")
+        .without_active_panel()
+        .searchable_custom_blocks(true)
+        .searchable_custom_blocks(false)
+        .custom_blocks_grid(|_: Context| async { Ok(true) })
+        .sticky_panels(state("format").is("landing"))
+        .minimal_custom_block_controls(true);
+    let app = common::form_app(
+        Form::new("post").schema((
+            TextInput::new("format").default("landing"),
+            editor,
+            RichEditor::new("other")
+                .rich_content(&content)
+                .custom_blocks(Vec::<CustomBlock>::new()),
+            RichEditor::new("restored")
+                .custom_blocks([PageBreak])
+                .without_custom_blocks()
+                .rich_content(&content),
+        )),
+    );
+    let response = app.get(PAGE).await;
+    let page = response.assert_inertia();
+    let field = page.prop("page.schema.0.schema.1").unwrap();
+    let props = &field["props"];
+    assert_eq!(props["toolbarButtons"][4], json!(["table", "customBlocks"]));
+    assert_eq!(
+        props["customBlocks"][0],
+        json!({"label":"", "blocks":[{"id":"page-break","label":"Page Break","icon":null}]})
+    );
+    assert_eq!(props["customBlocks"][1]["label"], "Layout");
+    assert_eq!(
+        props["customBlocks"][1]["blocks"][0]["action"],
+        "customBlock_6865726f"
+    );
+    assert!(props["activePanel"].is_null());
+    assert_eq!(props["stickyPanels"], true);
+    assert_eq!(props["customBlocksGrid"], true);
+    assert_eq!(props["minimalCustomBlockControls"], true);
+    assert_eq!(props["searchableCustomBlocks"], false);
+    assert!(
+        field["surfaces"]
+            .get("customBlock_706167652d627265616b")
+            .is_none()
+    );
+    assert!(
+        page.prop("page.schema.0.schema.2.props.customBlocks")
+            .is_none()
+    );
+    page.equals(
+        "page.schema.0.schema.3.props.customBlocks.1.label",
+        "Layout",
+    );
+    for (format, expected) in [
+        (
+            "landing",
+            json!([
+                {"key":1,"label":"Next page","preview":null,"shouldApplyProseStylingToPreview":false},
+                {"key":2,"label":"Hero","preview":"<section class=\"hero\"><h2>&lt;b&gt;Title&lt;/b&gt;</h2></section>","shouldApplyProseStylingToPreview":true}
+            ]),
+        ),
+        ("essay", json!([])),
+    ] {
+        app.post(METHODS).json(common::call("post.body", "getCustomBlockPreviewsForJs", json!({"customBlocks":[
+            {"key":0,"id":"missing"}, {"key":1,"id":"page-break"}, {"key":2,"id":"hero","config":{"heading":"<b>Title</b>", "prose":true}, "preview":"forged"}
+        ]}),json!({"format":format}))).await.assert_ok().assert_json_path("result", expected);
+    }
+    let items = vec![json!({"key":1,"id":"hero"}); 101];
+    app.post(METHODS)
+        .json(common::call(
+            "post.body",
+            "getCustomBlockPreviewsForJs",
+            json!({"customBlocks":items}),
+            json!({"format":"landing"}),
+        ))
+        .await
+        .assert_status(422);
+}
+
+#[laravel::test]
+async fn block_availability_is_checked_on_each_preview_open_and_apply() {
+    let editor = RichEditor::new("body").custom_blocks(|context: Context| async move {
+        Ok(if context.get("format") == "essay" {
+            vec![]
+        } else {
+            vec![HeroBlock]
+        })
+    });
+    let app = common::app([Panel::new("admin")
+        .middleware(common::request_locale)
+        .pages([Page::new("settings").content([
+            Form::new("post").schema((TextInput::new("format").default("restricted"), editor))
+        ])])]);
+    let response = app.get(PAGE).await;
+    assert!(
+        response
+            .assert_inertia()
+            .prop("page.schema.0.schema.1.props.customBlocks")
+            .is_none()
+    );
+    let open = json!({"surface":"customBlock_6865726f","key":"customBlock_6865726f","mount":{"mode":"edit", "config":{"heading":"Old"}}});
+    let mut apply = open.clone();
+    apply["request"] =
+        json!({"component":"form","method":"submit","arguments":{},"state":{"heading":"New"}});
+    app.post(METHODS)
+        .header("X-Locale", "ar")
+        .json(common::call(
+            "post.body",
+            "prepareSurface",
+            open.clone(),
+            json!({"format":"landing"}),
+        ))
+        .await
+        .assert_ok()
+        .assert_json_path("result.submitActionLabel", "حفظ")
+        .assert_json_path("result.schema.0.props.state.heading", "Old");
+    for format in ["essay", "disabled", "restricted", "hidden"] {
+        let state = json!({"format":format});
+        app.post(METHODS)
+            .json(common::call(
+                "post.body",
+                "getCustomBlockPreviewsForJs",
+                json!({"customBlocks":[{"id":"hero","key":1}]}),
+                state.clone(),
+            ))
+            .await
+            .assert_ok()
+            .assert_json_path("result", json!([]));
+        for (method, arguments) in [("prepareSurface", &open), ("applySurface", &apply)] {
+            app.post(METHODS)
+                .json(common::call(
+                    "post.body",
+                    method,
+                    arguments.clone(),
+                    state.clone(),
+                ))
+                .await
+                .assert_status(404);
+        }
+    }
+    apply["request"]["state"]["heading"] = json!("");
+    let response = app
+        .post(METHODS)
+        .json(common::call(
+            "post.body",
+            "applySurface",
+            apply,
+            json!({"format":"landing"}),
+        ))
+        .await;
+    let result = &response.assert_ok().json()["result"];
+    assert!(result["errors"]["heading"].is_string());
+    assert!(result["result"].is_null());
+}
+
+#[laravel::test]
+async fn blocks_store_only_settings_and_render_only_registered_application_markup() {
+    let config =
+        json!({"heading":"\"<em>Sale</em> & 夏", "links":[{"label":"Shop", "external":false}]});
+    let document = json!({"type":"doc", "content":[{"type":"customBlock","attrs":{"id":"hero","config":config}}]});
+    let mut input = document.clone();
+    input["content"][0]["attrs"]["preview"] = json!("forged");
+    input["content"][0]["content"] = json!([{"type":"text", "text":"forged"}]);
+    input["content"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"type":"renderedCustomBlock","html":"<img src=forged>"}));
+    for content in [
+        RichContent::new(),
+        RichContent::new().plugins([CitationPlugin]),
+    ] {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let renders = calls.clone();
+        let content = content.custom_blocks([HeroBlock
+            .data(move || {
+                renders.fetch_add(1, Ordering::Relaxed);
+                json!({"prefix":"Offer: "})
+            })
+            .group("Layout")]);
+        let submitted = Submitted::default();
+        let app = common::form_app(
+            submitted.form().schema([
+                RichEditor::new("html")
+                    .required(true)
+                    .rich_content(&content),
+                RichEditor::new("json").json(true).rich_content(&content),
+            ]),
+        );
+        let state = json!({"document":input.to_string()});
+        app.post(METHODS)
+            .json(common::submit(json!({"html":state,"json":state})))
+            .await
+            .assert_submitted();
+        let values = submitted.get().unwrap();
+        assert_eq!(values["json"], document);
+        let html = values["html"].as_str().unwrap();
+        assert!(html.contains("data-type=\"customBlock\""));
+        assert!(!html.contains("Offer:") && !html.contains("<em>") && !html.contains("forged"));
+        let renderer = content.renderer(html);
+        assert_eq!(renderer.to_array(), document);
+        assert_eq!(renderer.to_text(), "");
+        assert_eq!(calls.load(Ordering::Relaxed), 0);
+        let rendered = r#"<section class="hero"><h2>Offer: &quot;&lt;em&gt;Sale&lt;/em&gt; &amp; 夏</h2></section>"#;
+        assert_eq!(renderer.to_html(), rendered);
+        assert_eq!(calls.load(Ordering::Relaxed), 1);
+        let disabled = renderer.custom_blocks(Vec::<HeroBlock>::new());
+        assert_eq!(disabled.to_html(), "");
+        assert_eq!(disabled.without_custom_blocks().to_html(), rendered);
+        let unknown = RichContentRenderer::new(html);
+        assert_eq!(unknown.to_array(), document);
+        assert_eq!(unknown.to_html(), "");
+        assert_eq!(
+            unknown
+                .custom_blocks([HeroBlock.data(json!({"prefix":"Offer: "}))])
+                .to_html(),
+            rendered
+        );
+    }
+}
+
+#[test]
+#[should_panic(expected = "each custom block needs a unique, non-empty ID")]
+fn shared_content_rejects_duplicate_block_registrations() {
+    let _ = RichContent::new().custom_blocks([HeroBlock.group("A"), HeroBlock.group("B")]);
+}
+
+#[test]
+#[should_panic(expected = "each custom block needs a unique, non-empty ID")]
+fn standalone_renderers_reject_invalid_block_registrations() {
+    struct InvalidBlock;
+
+    impl RichContentCustomBlock for InvalidBlock {
+        fn id(&self) -> &str {
+            " \n"
+        }
+    }
+
+    let _ = RichContentRenderer::new("").custom_blocks([InvalidBlock]);
+}
+
+#[test]
+fn malformed_block_attributes_and_imported_previews_do_not_replace_surrounding_content() {
+    let content = RichContent::new().custom_blocks([HeroBlock]);
+    let html = concat!(
+        "<p>First</p>",
+        r#"<div data-type="customBlock" data-id="hero" data-config="invalid"><h2>Forged</h2></div>"#,
+        r#"<div data-type="customBlock" data-id=" ">Bad</div>"#,
+        r#"<div data-type="renderedCustomBlock"><b>Forged</b></div>"#,
+        "<p>Last</p>",
+    );
+    assert_eq!(
+        content.renderer(html).to_html(),
+        r#"<p>First</p><section class="hero"><h2></h2></section><p>Last</p>"#
+    );
+}
+
+#[test]
+fn a_plugin_callout_can_contain_a_custom_block_but_a_paragraph_cannot() {
+    let content = RichContent::new()
+        .plugins([CitationPlugin])
+        .custom_blocks([HeroBlock]);
+    let hero = json!({"type":"customBlock", "attrs":{"id":"hero", "config":{"heading":"Sale"}}});
+    let document = json!({"type":"doc", "content":[{"type":"callout", "content":[hero]}]});
+    let html = r#"<figure><div data-type="customBlock" data-id="hero" data-config='{"heading":"Sale"}'></div></figure>"#;
+    assert_eq!(content.renderer(html).to_array(), document);
+    assert_eq!(
+        content.renderer(document).to_html(),
+        r#"<figure><section class="hero"><h2>Sale</h2></section></figure>"#
+    );
+    let paragraph = json!({"type":"doc", "content":[{"type":"paragraph", "content":[hero]}]});
+    assert_eq!(content.renderer(paragraph).to_html(), "<p></p>");
+}
+
 #[derive(Debug)]
 struct CitationPlugin;
 
@@ -335,6 +730,8 @@ impl RichContentPlugin for CitationPlugin {
     fn tiptap_rust_extensions(&self) -> Vec<TipTapExtension> {
         vec![
             TipTapExtension::highlight(),
+            TipTapExtension::node("callout", "figure"),
+            TipTapExtension::node("customBlock", "div").render_html_using(|_, _| "forged".to_owned()),
             TipTapExtension::node("image", "img").render_html_using(|_, _| "<img src='/untrusted'>".to_owned()),
             TipTapExtension::mark("bold", "strong").attributes(["data-weight", "onclick"]),
             TipTapExtension::mark("link", "a").attributes(["href", "data-extra"]),

@@ -444,6 +444,15 @@ return [
                     'heading' => 'تعديل الصورة',
                 ],
             ],
+            'close_panel' => ['label' => 'إغلاق اللوحة'],
+            'custom_block' => [
+                'modal' => [
+                    'actions' => [
+                        'insert' => ['label' => 'إدراج'],
+                        'save' => ['label' => 'حفظ'],
+                    ],
+                ],
+            ],
             'grid' => [
                 'modal' => [
                     'form' => [
@@ -543,6 +552,20 @@ return [
                 ],
             ],
         ],
+        'custom_blocks' => [
+            'actions' => [
+                'clear_search' => ['label' => 'مسح البحث'],
+                'delete' => ['label' => 'حذف الكتلة'],
+                'edit' => ['label' => 'تعديل الكتلة'],
+                'move_down' => ['label' => 'نقل الكتلة لأسفل'],
+                'move_up' => ['label' => 'نقل الكتلة لأعلى'],
+            ],
+            'no_search_results_message' => 'لا توجد كتل تطابق بحثك.',
+            'preview_failed' => 'تعذّر تحميل معاينة الكتلة.',
+            'search_label' => 'البحث في الكتل',
+            'search_prompt' => 'البحث في الكتل',
+            'unavailable' => 'الكتلة غير متاحة',
+        ],
         'details' => [
             'collapse' => 'طي محتوى التفاصيل',
             'expand' => 'توسيع محتوى التفاصيل',
@@ -564,6 +587,7 @@ return [
             'clear_formatting' => 'مسح التنسيق',
             'code' => 'شيفرة برمجية مضمنة',
             'code_block' => 'كتلة شيفرة برمجية',
+            'custom_blocks' => 'الكتل',
             'details' => 'التفاصيل',
             'edit_image' => 'تعديل الصورة',
             'grid' => 'إدراج شبكة',

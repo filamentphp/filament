@@ -2,10 +2,13 @@
 
 namespace Filament\Forms\Components\RichEditor;
 
+use Closure;
 use Filament\Context;
 use Filament\Forms\Components\RichEditor\Plugins\Contracts\RichContentPlugin;
+use Filament\Forms\Components\RichEditor\TipTapExtensions\CustomBlockExtension;
 use Filament\Upload;
 use Illuminate\Http\Exceptions\HttpResponseException;
+use LogicException;
 
 class RichContent
 {
@@ -25,6 +28,15 @@ class RichContent
 
     /** @var list<RichContentPlugin> */
     protected array $plugins = [];
+
+    /** @var array<string, class-string<RichContentCustomBlock>> */
+    protected array $customBlocks = [];
+
+    /** @var array<string, list<class-string<RichContentCustomBlock>>> */
+    protected array $groupedCustomBlocks = [];
+
+    /** @var array<string, array<mixed> | Closure> */
+    protected array $customBlockData = [];
 
     public static function make(): static
     {
@@ -112,6 +124,76 @@ class RichContent
     public function getPlugins(): array
     {
         return $this->plugins;
+    }
+
+    /** @param array<array-key, class-string<RichContentCustomBlock> | array<mixed> | Closure> | null $blocks */
+    public function customBlocks(?array $blocks): static
+    {
+        $this->customBlocks = $this->customBlockData = [];
+        $groups = ['' => []];
+
+        foreach ($blocks ?? [] as $key => $value) {
+            $grouped = is_array($value) && (! is_string($key) || ! is_a($key, RichContentCustomBlock::class, true));
+            $group = $grouped && is_string($key) ? $key : '';
+
+            foreach ($grouped ? $value : [$key => $value] as $name => $item) {
+                $block = is_string($name) ? $name : $item;
+
+                if (! is_string($block) || ! is_a($block, RichContentCustomBlock::class, true)) {
+                    throw new LogicException('Register a `RichContentCustomBlock` class.');
+                }
+
+                $id = $block::getId();
+
+                if (! CustomBlockExtension::isValidId($id) || isset($this->customBlocks[$id])) {
+                    throw new LogicException('Each custom block needs a unique, non-empty ID.');
+                }
+
+                $this->customBlocks[$id] = $block;
+                $groups[$group][] = $block;
+
+                if (is_string($name)) {
+                    if (! is_array($item) && ! $item instanceof Closure) {
+                        throw new LogicException('Pass an array or a closure for the custom block data.');
+                    }
+
+                    $this->customBlockData[$id] = $item;
+                }
+            }
+        }
+
+        $this->groupedCustomBlocks = array_filter($groups);
+
+        return $this;
+    }
+
+    /** @return array<string, class-string<RichContentCustomBlock>> */
+    public function getCustomBlocks(): array
+    {
+        return $this->customBlocks;
+    }
+
+    /** @return array<string, list<class-string<RichContentCustomBlock>>> */
+    public function getGroupedCustomBlocks(): array
+    {
+        return $this->groupedCustomBlocks;
+    }
+
+    /** @param array<string, mixed> $config */
+    public function getCustomBlockHtml(string $id, array $config): ?string
+    {
+        $block = $this->customBlocks[$id] ?? null;
+        $data = $this->customBlockData[$id] ?? [];
+
+        if ($data instanceof Closure) {
+            $data = $data() ?? [];
+        }
+
+        if (! is_array($data) || $data !== ($named = array_filter($data, is_string(...), ARRAY_FILTER_USE_KEY))) {
+            throw new LogicException('Custom block data must be a string-keyed array.');
+        }
+
+        return $block === null ? null : $block::toHtml($config, $named);
     }
 
     /** @param list<string> $protocols */

@@ -56,6 +56,8 @@ class Action extends ActionTrigger
     /** @var array<string, mixed> | Closure(mixed ...): array<string, mixed> | null */
     protected array | Closure | null $fillForm = null;
 
+    protected ?string $fillFormFromArgument = null;
+
     /** @var bool | Expression<bool> | Closure(mixed ...): bool | null */
     protected bool | Expression | Closure | null $requiresConfirmation = null;
 
@@ -330,10 +332,61 @@ class Action extends ActionTrigger
         return $this;
     }
 
+    public function hasActionSchema(): bool
+    {
+        return $this->actionSchema !== null;
+    }
+
+    public function getActionFormModal(?Context $context): Modal | false | null
+    {
+        if ($this->shouldValidateParentForm()) {
+            throw new LogicException('An embedded action cannot use validateParentForm().');
+        }
+
+        if ($context !== null && ($this->isHidden($context) || $this->isDisabled($context))) {
+            return false;
+        }
+
+        $action = $this;
+
+        if (! $this->hasActionSchema()) {
+            $requiresConfirmation = $context === null
+                ? $this->requiresConfirmation === true
+                : $this->evaluateBoolean($this->requiresConfirmation ?? false, $context, 'requiresConfirmation');
+
+            if (! $requiresConfirmation) {
+                return null;
+            }
+
+            $action = (clone $this)->schema([]);
+        }
+
+        if (! $action->action?->isWriting()) {
+            throw new LogicException('An embedded action form requires a writing action.');
+        }
+
+        $modal = $action->getSurfaces($context)['modal'] ?? null;
+
+        if (! $modal instanceof Modal) {
+            throw new LogicException('An embedded action form requires a modal.');
+        }
+
+        return $modal;
+    }
+
     /** @param array<string, mixed> | Closure | null $data */
     public function fillForm(array | Closure | null $data): static
     {
         $this->fillForm = $data;
+        $this->fillFormFromArgument = null;
+
+        return $this;
+    }
+
+    public function fillFormFromArgument(?string $name): static
+    {
+        $this->fillForm = null;
+        $this->fillFormFromArgument = $name;
 
         return $this;
     }
@@ -354,6 +407,10 @@ class Action extends ActionTrigger
 
         if ($this->fillForm !== null && ($this->actionSchema === null || ! $this->action?->isWriting())) {
             throw new LogicException('fillForm() requires an action schema and a writing action.');
+        }
+
+        if ($this->fillFormFromArgument !== null && (blank($this->fillFormFromArgument) || $this->actionSchema === null || ! $this->action?->isWriting())) {
+            throw new LogicException('fillFormFromArgument() requires an argument name, an action schema and a writing action.');
         }
 
         if (! $this->hasModal()) {
@@ -389,6 +446,7 @@ class Action extends ActionTrigger
                 $schema,
                 $this->fillForm,
                 $this->actionMethod(),
+                $this->fillFormFromArgument,
             );
         } elseif ($this->hasOperation()) {
             $modal = $modal->withOperation();

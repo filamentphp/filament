@@ -51,12 +51,13 @@ use crate::notifications::Notification;
 use crate::props::{Prop, Props, attributes, default_label, non_empty};
 #[cfg(feature = "database")]
 use crate::resources::pages::EditDestination;
-use crate::schemas::{
-    Component, ComponentSchema, CustomComponent, Method, MethodMode, ModalConfiguration, NodeProps,
-    RefreshForm, ResultSerializationError, Schema, Triggers, Wizard, WizardSteps,
-};
 #[cfg(feature = "database")]
-use crate::schemas::{Inner, Modal};
+use crate::schemas::Inner;
+use crate::schemas::{
+    Component, ComponentSchema, CustomComponent, Method, MethodMode, Modal, ModalConfiguration,
+    NodeProps, RefreshForm, Responsive, ResultSerializationError, Schema, Span, Triggers, Wizard,
+    WizardSteps,
+};
 use crate::tree::lock;
 use crate::{Color, Context};
 
@@ -393,7 +394,24 @@ where
 #[derive(Clone, Debug)]
 pub(super) enum Fill {
     Browser(BTreeMap<String, Operand>),
+    Argument(String),
     Server(Box<Form>),
+}
+
+/// The dialog decision for an action embedded in a field.
+#[derive(Clone, Debug)]
+pub enum ActionFormModal {
+    /// The action is unauthorized, hidden or disabled in this context.
+    Unavailable,
+    /// The field can proceed without opening a dialog.
+    Immediate,
+    /// The field should open a form or ask for confirmation.
+    Dialog {
+        /// The key to register in the field's default actions.
+        name: String,
+        /// The isolated modal with its submit handler.
+        modal: Box<Modal>,
+    },
 }
 
 #[derive(Clone, Debug)]
@@ -422,6 +440,9 @@ async fn render_feedback(
 impl Fill {
     pub(super) async fn view_data(&self, context: &Context) -> laravel::Result<Map<String, Value>> {
         match self {
+            Self::Argument(_) => Err(laravel::Error::msg(
+                "a view action cannot fill from an argument",
+            )),
             Self::Server(loader) => {
                 let load = loader.fill_using.as_ref().expect("action form loader");
                 let Value::Object(data) = load(context.clone()).await? else {
@@ -446,6 +467,7 @@ impl Fill {
         let persistence = form.persistence.as_mut().expect("action mapping");
         let fill = match fill {
             None => None,
+            Some(Self::Argument(_)) => unreachable!("record forms reject argument fills"),
             Some(Self::Server(loader)) => Some(loader.fill_using.expect("action form loader")),
             Some(Self::Browser(mut bindings)) => {
                 let creating = !form.protects_against_conflicts;
@@ -1080,14 +1102,18 @@ impl Action {
         context: &Context,
         record: &M,
     ) -> laravel::Result<bool> {
-        let context = context.clone().with_fresh_record(record.clone());
+        self.is_available(&context.clone().with_fresh_record(record.clone()))
+            .await
+    }
+
+    async fn is_available(&self, context: &Context) -> laravel::Result<bool> {
         if let Some(guard) = &self.component.authorized
-            && !guard.resolve(&context).await?
+            && !guard.resolve(context).await?
         {
             return Ok(false);
         }
-        Ok(!self.component.hidden.resolve(&context).await?
-            && !self.component.disabled.resolve(&context).await?)
+        Ok(!self.component.hidden.resolve(context).await?
+            && !self.component.disabled.resolve(context).await?)
     }
 
     #[cfg(feature = "database")]
@@ -1271,7 +1297,9 @@ impl Action {
         let mut link = self.clone();
         link.component.surfaces.take_modal();
         link.submit_form = None;
-        link.fill = None;
+        if !matches!(link.fill, Some(Fill::Argument(_))) {
+            link.fill = None;
+        }
         link.feedback.remove("successNotification");
         link.settings.success_redirect_url = None;
         Some(Arc::new(link))
@@ -1697,6 +1725,51 @@ impl Action {
         self
     }
 
+    /// Whether this action declares a schema, even an empty one. A confirmation alone doesn't.
+    #[must_use]
+    pub fn has_action_schema(&self) -> bool {
+        self.schema.is_some()
+    }
+
+    /// Resolves an embedded writing action for a field's default actions. Call this with
+    /// the current context on every request so an unavailable action can't be opened or applied.
+    pub async fn action_form_modal(&self, context: &Context) -> laravel::Result<ActionFormModal> {
+        if self.lifecycle.validate_parent {
+            return Err(laravel::Error::msg(
+                "an embedded action cannot use validate_parent_form()",
+            ));
+        }
+        if !self.is_available(context).await? {
+            return Ok(ActionFormModal::Unavailable);
+        }
+        let mut action = if self.has_action_schema() {
+            self.clone()
+        } else {
+            let Some(required) = &self.requires_confirmation else {
+                return Ok(ActionFormModal::Immediate);
+            };
+            if !required.resolve(context).await? {
+                return Ok(ActionFormModal::Immediate);
+            }
+            self.clone().schema(Schema::default())
+        };
+        if !matches!(&action.operation, Some(Operation::Call(method, _)) if method.mode.writes()) {
+            return Err(laravel::Error::msg(
+                "an embedded action form requires a writing action",
+            ));
+        }
+        action.configure().map_err(laravel::Error::msg)?;
+        let modal = action
+            .component
+            .surfaces
+            .take_modal()
+            .ok_or_else(|| laravel::Error::msg("an embedded action form requires a modal"))?;
+        Ok(ActionFormModal::Dialog {
+            name: action.name().to_owned(),
+            modal: Box::new(modal),
+        })
+    }
+
     /// Discards ancestor drafts without prompting after this action succeeds.
     #[must_use]
     pub fn cancel_parent_actions(mut self, target: impl Into<ParentActions>) -> Self {
@@ -1821,6 +1894,13 @@ impl Action {
         self
     }
 
+    /// Opens the form with untrusted edits from a named argument, not a trusted server fill.
+    #[must_use]
+    pub fn fill_form_from_argument(mut self, name: impl Into<String>) -> Self {
+        self.fill = Some(Fill::Argument(name.into()));
+        self
+    }
+
     /// Removes the initial form fill without changing the action schema.
     #[must_use]
     pub fn without_fill_form(mut self) -> Self {
@@ -1867,6 +1947,25 @@ impl Action {
             )
         {
             return Err("only an independent action can cancel parent actions on success");
+        }
+        #[cfg(feature = "database")]
+        if matches!(self.fill, Some(Fill::Argument(_)))
+            && (self.submit_form.is_some()
+                || self
+                    .prebuilt
+                    .as_ref()
+                    .is_some_and(|defaults| defaults.view.is_some()))
+        {
+            return Err("fill_form_from_argument() cannot fill a create, edit or view record form");
+        }
+        if let Some(Fill::Argument(name)) = &self.fill
+            && (name.trim().is_empty()
+                || self.schema.is_none()
+                || !matches!(&self.operation, Some(Operation::Call(method, _)) if method.mode.writes()))
+        {
+            return Err(
+                "fill_form_from_argument() requires an argument name, a schema and a writing action",
+            );
         }
         let has_form = self.schema.is_some();
         #[cfg(feature = "database")]
@@ -2220,6 +2319,12 @@ impl Action {
             }
             let form = match self.fill.take() {
                 Some(Fill::Server(form)) => *form,
+                Some(Fill::Argument(name)) => {
+                    modal.surface.lazy = Some(true);
+                    let mut form = Form::new("form");
+                    form.opening_argument = Some(name);
+                    form
+                }
                 bindings => {
                     if let Some(Fill::Browser(values)) = bindings
                         && !values.is_empty()

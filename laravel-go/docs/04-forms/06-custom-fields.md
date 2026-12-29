@@ -203,6 +203,10 @@ Implement `DefaultActions(ctx *filament.Context) (map[string]filament.Surface, e
 
 Return only fixed definitions when `ctx` is `nil` during startup. Filament resolves the modals again with the current form state when rendering the field and handling a modal request. An explicit `Surface()` with the same name takes precedence.
 
+To embed a writing [action](../actions/overview) in the field, call `modal, available, err := action.GetActionFormModal(ctx)` with the same context. Propagate any error. When `available` is `false`, the action is hidden, disabled or unauthorized. When `available` is `true` and `modal` is `nil`, the action needs no dialog. Otherwise, return the modal under `action.GetKey()`.
+
+An embedded action can use `Schema()` or `RequiresConfirmation(true)`. Use `action.HasActionSchema()` to distinguish a form from a confirmation dialog. You can't use `ValidateParentForm(true)` because the field owns the dialog.
+
 ### Linking existing records
 
 To [load and save links to existing records](persistence#linking-existing-records) instead of mapping your field's name to a column, implement `Association() *filament.Association`. Return the `Association()` of a [relationship select](select#integrating-with-a-model-relationship) configured with `AuthorizeOptionUsing()`.

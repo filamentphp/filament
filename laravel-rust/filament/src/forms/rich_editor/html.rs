@@ -113,6 +113,16 @@ fn children(
         let local: &str = &element.name.local;
         let tag = match local {
             "script" | "style" | "template" | "noscript" | "svg" | "math" => continue,
+            "div" if attributes["data-type"] == "renderedCustomBlock" => continue,
+            "div" if attributes["data-type"] == "customBlock" => {
+                let mut node = json!({"type":"customBlock", "attrs":{"id":attributes["data-id"]}});
+                node["attrs"]["config"] = attributes["data-config"]
+                    .as_str()
+                    .and_then(|value| serde_json::from_str(value).ok())
+                    .unwrap_or_default();
+                nodes.push(node);
+                continue;
+            }
             "img" => {
                 let image = json!({"type": "image", "attrs": {
                     "id": attributes["data-id"], "alt": attributes["alt"],
@@ -294,12 +304,13 @@ pub(super) fn sanitize(
     markup: &str,
     settings: &RichContent,
     images: &HashMap<String, String>,
+    blocks: &HashMap<String, String>,
 ) -> String {
     let mut output = String::new();
     if let Some(tree) = tree(markup)
         && let Some(root) = tree.root().first_child()
     {
-        sanitize_children(root, settings, images, 0, &mut output);
+        sanitize_children(root, settings, images, blocks, 0, &mut output);
     }
     output
 }
@@ -308,6 +319,7 @@ fn sanitize_children(
     parent: NodeRef<'_, Node>,
     settings: &RichContent,
     images: &HashMap<String, String>,
+    blocks: &HashMap<String, String>,
     depth: usize,
     output: &mut String,
 ) {
@@ -331,6 +343,14 @@ fn sanitize_children(
             continue;
         }
         let attrs = &element.attributes;
+        if tag == "div"
+            && let Some(block) = attrs["data-block"]
+                .as_str()
+                .and_then(|token| blocks.get(token))
+        {
+            output.push_str(block);
+            continue;
+        }
         if tag == "img" {
             if let Some(image) = attrs["data-image"]
                 .as_str()
@@ -395,7 +415,7 @@ fn sanitize_children(
                 .as_str()
                 .is_some_and(|href| settings.allows_link(href)))
         {
-            sanitize_children(child, settings, images, depth + 1, output);
+            sanitize_children(child, settings, images, blocks, depth + 1, output);
             continue;
         }
         let _ = write!(output, "<{tag}");
@@ -414,7 +434,7 @@ fn sanitize_children(
         }
         output.push('>');
         if !matches!(tag, "br" | "hr") {
-            sanitize_children(child, settings, images, depth + 1, output);
+            sanitize_children(child, settings, images, blocks, depth + 1, output);
             let _ = write!(output, "</{tag}>");
         }
     }

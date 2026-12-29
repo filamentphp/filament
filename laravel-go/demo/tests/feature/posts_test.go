@@ -52,6 +52,19 @@ func TestPostImagesArePrivateToTheirAuthor(t *testing.T) {
 	client.ActingAs(&other).WithHeader("X-Filament-Upload", "metadata").PostJSON(endpoint, lookup).AssertNotFound()
 }
 
+func TestPostQuotesRenderFromStoredSettings(t *testing.T) {
+	client := tests.New(t)
+	author := client.Create(factories.User)
+	browser := client.ActingAs(&author)
+	body := map[string]any{"document": `{"type":"doc","content":[{"type":"customBlock","attrs":{"id":"quote","config":{"quote":"A <note>","author":"May & Tom"},"preview":"Forged"}}]}`}
+	browser.PostJSON("/app/posts", map[string]any{
+		"component": "post", "method": "submit", "state": map[string]any{"headline": "Interview", "body": body, "notes": []string{}},
+	}).AssertOK().AssertJSONMissingPath("errors")
+	browser.Get("/app/posts").AssertOK().
+		AssertProp("page.schema.0.schema.0.schema.1.props.customBlocks.0.blocks.0.id", "quote").
+		AssertProp("page.schema.0.schema.0.schema.4.props.items.0.text.html", "<blockquote><p>A &lt;note&gt;</p><cite>May &amp; Tom</cite></blockquote>")
+}
+
 func TestCreatingAPostReplacesItsSubjectAndReauthorizesItOnTheNextRequest(t *testing.T) {
 	client := tests.New(t)
 	user := client.Create(factories.User)

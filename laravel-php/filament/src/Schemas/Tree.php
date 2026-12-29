@@ -60,6 +60,8 @@ class Tree
 
     protected int $itemCount = 0;
 
+    public LogicException | ValidationException | null $itemLimitError = null;
+
     public function getItemCount(): int
     {
         return $this->itemCount;
@@ -125,6 +127,7 @@ class Tree
         protected bool $requiresReadOnly = false,
         protected bool $direct = false,
         ?ResolvedComponent $parent = null,
+        private bool $isFilling = false,
     ) {
         $schema = Schema::from($components);
 
@@ -350,7 +353,19 @@ class Tree
 
                 $limit = $component->getMaxItemsForProcessing($entry->context($context, $state));
                 $this->maxItemsForProcessingByPath[$path] = min($this->maxItemsForProcessingByPath[$path] ?? $limit, $limit);
-                $this->checkItemCount($path, count($items), $this->itemCount - count($items));
+
+                try {
+                    $this->checkItemCount($path, count($items), $this->itemCount - count($items));
+                } catch (LogicException | ValidationException $exception) {
+                    if (! $this->isFilling || ! $entry->isFromDynamicSchema()) {
+                        throw $exception;
+                    }
+
+                    // A sibling may still replace this repeater. Never resolve excess rows in the meantime.
+                    $this->itemLimitError ??= $exception;
+
+                    continue;
+                }
 
                 $children = [];
                 $identity = $component->getItemIdentity();

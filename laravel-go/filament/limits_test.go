@@ -379,6 +379,73 @@ func TestARepeaterRevealedAfterFillingStillLimitsTheSharedList(t *testing.T) {
 	submit(client, state).AssertOK()
 }
 
+func TestAFormReleasesTheBudgetOfARepeaterReplacedByASelect(t *testing.T) {
+	fields := []filament.Component{
+		forms.NewTextInput("kind").Live(true),
+		schemas.NewSection("Format").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+			if ctx.String("kind") != "post" || ctx.String("notes.0.text") != "Draft" {
+				return nil, nil
+			}
+
+			return []filament.Component{forms.NewTextInput("format")}, nil
+		}),
+		schemas.NewSection("Post").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+			if ctx.String("format") == "select" {
+				return []filament.Component{forms.NewSelect("tags").Multiple(true).Options([][2]string{{"one", "One"}, {"two", "Two"}})}, nil
+			}
+
+			return []filament.Component{forms.NewRepeater("tags").DefaultItems(0).Simple(forms.NewTextInput("tag"))}, nil
+		}),
+		forms.NewRepeater("notes").DefaultItems(1).Schema([]filament.Component{forms.NewTextInput("text").Default("Draft")}),
+	}
+	for _, format := range []string{"select", "rows"} {
+		for _, supplied := range []bool{true, false} {
+			name := fmt.Sprintf("%s/supplied=%t", format, supplied)
+			state := map[string]any{"kind": "post", "format": format, "tags": []string{"two", "one"}}
+			config := map[string]any{"kind": "post", "format": format, "tags": state["tags"]}
+			notes := []map[string]any{{"text": "Draft"}}
+			if supplied {
+				state["notes"], state["notes.0.text"] = []string{"0"}, "Draft"
+				config["notes"] = notes
+			}
+			want := map[string]any{"kind": "post", "format": format, "tags": state["tags"], "notes": notes}
+			t.Run("form/"+name, func(t *testing.T) {
+				var submitted map[string]any
+				client := newRawInputPage(t, recordingForm(&submitted).MaxItemsForProcessing(2).Schema(fields))
+				live := client.PostJSON(methodsURL, update("kind", state))
+				response := submit(client, state)
+				if format == "rows" {
+					live.AssertUnprocessable().AssertInvalid("state")
+					response.AssertUnprocessable().AssertInvalid("state")
+					return
+				}
+				live.AssertOK().AssertJSONPath("schema.2.schema.0.props.multiple", true)
+				assertSubmitted(t, response)
+				assertJSONEqual(t, submitted, want)
+			})
+			t.Run("action/"+name, func(t *testing.T) {
+				// Action forms use the default budget. Leave room for two rows.
+				const occupied = filament.DefaultFormMaxItemsForProcessing - 2
+				other := forms.NewRepeater("other").MaxItemsForProcessing(occupied).DefaultItems(occupied).Submitted(false)
+				editor := filament.NewAction("edit").FillFormFromArgument("config").Schema(append([]filament.Component{other}, fields...)).
+					Action(filament.NewWriteMethod(func(_ *filament.Context, data map[string]any) (map[string]any, error) { return data, nil }))
+				client := newPage(t, editor)
+				arguments := map[string]any{"surface": "modal", "key": "modal", "mount": map[string]any{"config": config}}
+				open := client.PostJSON(methodsURL, call("edit", "prepareSurface", arguments, nil))
+				arguments["request"] = call("form", "submit", map[string]any{}, state)
+				apply := client.PostJSON(methodsURL, call("edit", "applySurface", arguments, nil))
+				if format == "rows" {
+					open.AssertUnprocessable()
+					apply.AssertUnprocessable()
+					return
+				}
+				open.AssertOK().AssertJSONPath("result.schema.0.props.state.tags", state["tags"])
+				apply.AssertOK().AssertJSONPath("result.result", want)
+			})
+		}
+	}
+}
+
 func TestARepeaterAtTheFormsMaxItemsForProcessingAddsAndDuplicatesNothing(t *testing.T) {
 	var submitted map[string]any
 

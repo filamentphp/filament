@@ -444,6 +444,15 @@ return [
                     'heading' => 'Edit image',
                 ],
             ],
+            'close_panel' => ['label' => 'Close panel'],
+            'custom_block' => [
+                'modal' => [
+                    'actions' => [
+                        'insert' => ['label' => 'Insert'],
+                        'save' => ['label' => 'Save'],
+                    ],
+                ],
+            ],
             'grid' => [
                 'modal' => [
                     'form' => [
@@ -543,6 +552,20 @@ return [
                 ],
             ],
         ],
+        'custom_blocks' => [
+            'actions' => [
+                'clear_search' => ['label' => 'Clear search'],
+                'delete' => ['label' => 'Delete block'],
+                'edit' => ['label' => 'Edit block'],
+                'move_down' => ['label' => 'Move block down'],
+                'move_up' => ['label' => 'Move block up'],
+            ],
+            'no_search_results_message' => 'No blocks match your search.',
+            'preview_failed' => 'Could not load the block preview.',
+            'search_label' => 'Search blocks',
+            'search_prompt' => 'Search blocks',
+            'unavailable' => 'Block unavailable',
+        ],
         'details' => [
             'collapse' => 'Collapse details content',
             'expand' => 'Expand details content',
@@ -564,6 +587,7 @@ return [
             'clear_formatting' => 'Clear formatting',
             'code' => 'Inline code',
             'code_block' => 'Code block',
+            'custom_blocks' => 'Blocks',
             'details' => 'Details',
             'edit_image' => 'Edit image',
             'grid' => 'Insert grid',

@@ -35,6 +35,7 @@ use Filament\Forms\Components\Radio;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\RichEditor;
 use Filament\Forms\Components\RichEditor\RichContent;
+use Filament\Forms\Components\RichEditor\RichContentCustomBlock;
 use Filament\Forms\Components\RichEditor\RichEditorTool;
 use Filament\Forms\Components\RichEditor\TextColor;
 use Filament\Forms\Components\RichEditor\ToolbarButtonGroup;
@@ -137,6 +138,52 @@ use Illuminate\Support\HtmlString;
 use Illuminate\Support\Traits\Localizable;
 use Illuminate\Validation\ValidationException;
 use Opis\JsonSchema\Validator;
+
+class ConformanceHeroBlock extends RichContentCustomBlock
+{
+    public static function getId(): string
+    {
+        return 'hero';
+    }
+
+    public static function getIcon(): string
+    {
+        return 'heroicon-o-photo';
+    }
+
+    public static function configureEditorAction(Action $action): Action
+    {
+        return $action->schema([
+            TextInput::make('heading')->required(),
+            TextInput::make('owner')->default('staff')->disabled()->submittedWhenDisabled(),
+        ]);
+    }
+
+    public static function toPreviewHtml(array $config): string
+    {
+        return static::toHtml($config, []);
+    }
+
+    public static function toHtml(array $config, array $data): string
+    {
+        $heading = is_string($config['heading'] ?? null) ? $config['heading'] : '';
+
+        return '<h2 class="hero">' . e($heading) . '</h2>';
+    }
+}
+
+class ConformanceDividerBlock extends RichContentCustomBlock
+{
+    public static function getId(): string
+    {
+        return 'divider';
+    }
+
+    public static function configureEditorAction(Action $action): Action
+    {
+        return $action->requiresConfirmation();
+    }
+}
 
 class ConformanceLocale
 {
@@ -1207,6 +1254,7 @@ class ConformanceFixture
             ]),
             static::richEditorFormattingPage(),
             static::richEditorAttachmentsPage(),
+            static::richEditorBlocksPage(),
             static::repeaterOperationsPage(),
             static::schemaLayoutPage(),
             static::gridPage(),
@@ -1416,6 +1464,18 @@ class ConformanceFixture
                     ->saveUploadedFileAttachmentUsing(static fn (): string => '7'),
             ])->submitUsing(static fn (): null => null),
             TextEntry::make('preview')->richContent($content)->state('<img data-id="7" src="/fake" alt="Forest">'),
+        ]);
+    }
+
+    protected static function richEditorBlocksPage(): Page
+    {
+        $content = RichContent::make()->json()->customBlocks(['Layout' => [ConformanceHeroBlock::class, ConformanceDividerBlock::class]]);
+
+        return Page::make('rich-editor-blocks')->content([
+            static::recordingForm('post', [
+                RichEditor::make('body')->richContent($content)->customBlocksGrid()->searchableCustomBlocks()->activePanel('customBlocks'),
+            ], []),
+            TextEntry::make('preview')->richContent($content)->state('<div data-type="customBlock" data-id="hero" data-config="{&quot;heading&quot;:&quot;Sale&quot;}">Forged</div>'),
         ]);
     }
 

@@ -18,12 +18,12 @@ use serde_json::{Map, Value, json};
 #[cfg(feature = "database")]
 use crate::Subject;
 use crate::context::{BrowserPaths, ItemScope, ItemSelector, ParentRepeater, PersistenceMode};
+#[cfg(feature = "database")]
+use crate::forms::SelectionKey;
 use crate::forms::{
     AfterStateUpdated, Field, Form, FormState, RESOLVE_LIMIT, ResolvedField, disabled_component,
-    item_keys, join, written_items,
+    get_path, item_keys, join, written_items,
 };
-#[cfg(feature = "database")]
-use crate::forms::{SelectionKey, get_path};
 use crate::infolists::{EntryScope, LazyLoadedState, LoadedState};
 use crate::page::ResourcePage;
 use crate::props::{Prop, Props, attributes};
@@ -122,7 +122,7 @@ pub(crate) struct Entry {
     /// Whether the components inside it come from a `schema()` callback.
     pub(crate) dynamic: bool,
     /// Whether an enclosing schema callback can replace this component.
-    from_dynamic_schema: bool,
+    pub(crate) from_dynamic_schema: bool,
     /// A restriction inherited by descendants until a new form starts.
     field_restriction: Option<&'static str>,
     #[cfg(feature = "database")]
@@ -887,11 +887,27 @@ impl Tree {
             .filter_map(|index| Some((*index, self.entries[*index].field()?)))
     }
 
+    #[cfg(feature = "database")]
     pub(crate) fn shared_item_paths(&self) -> impl Iterator<Item = &str> {
         self.items
             .keys()
             .map(String::as_str)
             .filter(|path| self.by_path[*path].len() > 1)
+    }
+
+    pub(crate) fn item_paths_to_recheck(&self) -> impl Iterator<Item = &str> {
+        self.items.keys().map(String::as_str).filter(|path| {
+            let indexes = &self.by_path[*path];
+            indexes.len() > 1 || self.entries[indexes[0]].from_dynamic_schema
+        })
+    }
+
+    pub(crate) fn should_defer_dynamic_items(&self) -> bool {
+        self.items.len() > 1
+            && self.state_fields().any(|(index, field, path)| {
+                (!self.entries[index].from_dynamic_schema || field.item_schema().is_none())
+                    && get_path(&self.values, path).is_none()
+            })
     }
 
     /// Every field sharing the rows must be able to hold them.
@@ -3723,6 +3739,18 @@ async fn walk_items(
         Mode::Static(_) => vec!["*".to_owned()],
         Mode::Live { state, .. } => live_items(field, state, &path.join("."))?,
     };
+    // A sibling can replace a collection with a stricter one. Don't resolve its rows
+    // over budget, but wait until the schema settles before rejecting the draft.
+    if let Mode::Live { context, .. } = mode
+        && entries[index].from_dynamic_schema
+        && !items.is_empty()
+        && items.len()
+            > field
+                .max_items_for_processing(&entries[index].context(context))
+                .await?
+    {
+        return Ok(());
+    }
     // An opt-in needs the same protected fields during fill, updates and submission.
     let hidden = dynamic
         && !items.is_empty()

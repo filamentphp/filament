@@ -637,6 +637,32 @@ it('caps nested browser items before resolving their schemas and resolves limits
     expect($resolutions)->toBe(0);
 });
 
+it('reserves the form budget for fixed rows that determine the schema', function (bool $sendNote): void {
+    $submitted = null;
+    Panel::make('admin')->pages([Page::make('settings')->content([
+        Form::make('form')->maxItemsForProcessing(2)->schema([
+            TextInput::make('kind'),
+            Section::make('Format')->schema(static fn (Get $get): array => $get('kind') === 'post' && filled($get('notes.0.text')) ? [TextInput::make('format')] : []),
+            Section::make('Post')->schema(static fn (Get $get): array => [
+                $get('format') === 'select'
+                    ? Select::make('tags')->multiple()->options(['one' => 'One', 'two' => 'Two'])
+                    : Repeater::make('tags')->defaultItems(0)->simple(TextInput::make('tag')),
+            ]),
+            Repeater::make('notes')->defaultItems(1)->schema([TextInput::make('text')->default('Draft')]),
+        ])->submitUsing(static function (array $data) use (&$submitted): void {
+            $submitted = $data;
+        }),
+    ])])->register();
+
+    $state = ['kind' => 'post', 'tags' => ['two', 'one']] + ($sendNote ? ['notes' => ['0'], 'notes.0.text' => 'Edited'] : []);
+    $request = ['component' => 'form', 'method' => 'submit'];
+    $this->postJson('/admin/settings', $request + ['state' => $state + ['format' => 'rows']])->assertUnprocessable()->assertInvalid('state');
+    expect($submitted)->toBeNull();
+    $this->postJson('/admin/settings', $request + ['state' => $state + ['format' => 'select']])->assertOk();
+    expect($submitted['tags'])->toBe(['two', 'one'])
+        ->and($submitted['notes'])->toBe([['text' => $sendNote ? 'Edited' : 'Draft']]);
+})->with([true, false]);
+
 it('counts shared rows once for the form limit on browser input and add', function (): void {
     Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('form')->maxItemsForProcessing(1)->schema([

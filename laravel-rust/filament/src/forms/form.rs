@@ -129,6 +129,7 @@ pub struct Form {
     pub(crate) protects_against_conflicts: bool,
     conflict_protection_set: bool,
     opened_from: Option<Arc<Opening>>,
+    pub(crate) opening_argument: Option<String>,
     pub(crate) hidden: Prop<bool>,
     pub(crate) grow: Option<Prop<bool>>,
     pub(crate) disabled: Prop<bool>,
@@ -177,6 +178,7 @@ impl Form {
             protects_against_conflicts: false,
             conflict_protection_set: false,
             opened_from: None,
+            opening_argument: None,
             hidden: Prop::fixed(false),
             grow: None,
             disabled: Prop::fixed(false),
@@ -916,6 +918,29 @@ impl Form {
         {
             hook(context.sharing(&state)).await?;
         }
+        let state = if opening
+            && let Some(name) = &self.opening_argument
+            && !context.disabled_outside()
+        {
+            match context.arguments().get(name) {
+                None | Some(Value::Null) => state,
+                Some(Value::Array(values)) if values.is_empty() => state,
+                Some(Value::Object(values)) if values.is_empty() => state,
+                Some(Value::Object(values)) => {
+                    context.memo().keep_fill(key, state.snapshot());
+                    self.submitted_state(
+                        context,
+                        key,
+                        Input::Argument(&FormState::new(values.clone())),
+                        true,
+                    )
+                    .await?
+                }
+                _ => return Err(laravel::abort(422)),
+            }
+        } else {
+            state
+        };
         let tree = self.tree(context, key, &state).await?;
         let displayed = Self::browser_flat(&tree, context, &state).await?;
         if let Some(snapshot) = &context.edit {

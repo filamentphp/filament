@@ -90,11 +90,15 @@ func (r *RichEditor) resolvePlugins(ctx *filament.Context) ([]RichContentPlugin,
 	return plugins, nil
 }
 
-// DefaultActions resolves plugin actions at render and dispatch. Startup
+// DefaultActions resolves plugin and block actions at render and dispatch. Startup
 // checks only the fixed declarations, before a form state exists.
 func (r *RichEditor) DefaultActions(ctx *filament.Context) (map[string]filament.Surface, error) {
 	plugins, err := r.resolvePlugins(ctx)
-	if err != nil || len(plugins) == 0 && r.uploadPolicy() == nil {
+	if err != nil {
+		return nil, err
+	}
+	blocks, err := r.resolveBlocks(ctx)
+	if err != nil || len(plugins) == 0 && r.uploadPolicy() == nil && len(blocks.order) == 0 {
 		return r.defaultActions, err
 	}
 	actions := maps.Clone(r.defaultActions)
@@ -103,6 +107,15 @@ func (r *RichEditor) DefaultActions(ctx *filament.Context) (map[string]filament.
 	}
 	for _, plugin := range plugins {
 		maps.Copy(actions, plugin.EditorActions())
+	}
+	for _, id := range blocks.order {
+		action, modal, available, err := blocks.byID[id].editorAction(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if available && modal != nil {
+			actions[action.GetKey()] = modal
+		}
 	}
 
 	return actions, nil
@@ -190,7 +203,7 @@ func (e TipTapExtension) render(node map[string]any, content string) string {
 }
 
 // Re-parse custom HTML rather than assuming a plugin emits only its declared tag.
-func (p *richParser) sanitize(markup string, images map[string]string) string {
+func (p *richParser) sanitize(markup string, images, blocks map[string]string) string {
 	body := parseRichBody(markup)
 	if body == nil {
 		return ""
@@ -210,6 +223,12 @@ func (p *richParser) sanitize(markup string, images map[string]string) string {
 			if tag == "img" {
 				output.WriteString(images[htmlAttribute(child, "data-image")])
 				continue
+			}
+			if tag == "div" && blocks != nil {
+				if block, ok := blocks[htmlAttribute(child, "data-block")]; ok {
+					output.WriteString(block)
+					continue
+				}
 			}
 			if !slices.Contains(richDisplayTags, tag) || tag == "a" && !p.configuration.AllowsLink(htmlAttribute(child, "href")) {
 				visit(child)

@@ -18,27 +18,33 @@ import (
 type RichEditor struct {
 	filament.FieldBase[*RichEditor]
 
-	content              *RichContent
-	upload               *filament.Upload
-	saveAttachment       func(*filament.Context, string) (string, error)
-	fileAttachments      *filament.Prop[bool]
-	resizableImages      filament.Prop[bool]
-	uploadingFileMessage *filament.Prop[string]
-	json                 *filament.Prop[bool]
-	protocols            *filament.Prop[[]string]
-	colors               *filament.Prop[[]TextColor]
-	customColors         *filament.Prop[bool]
-	minHeight, maxHeight filament.Prop[string]
-	stickyToolbar        filament.Prop[bool]
-	toolbar              filament.Prop[ToolbarButtons]
-	modifications        []toolbarModification
-	floating             filament.Prop[[]FloatingToolbar]
-	tools                []filament.Prop[[]*RichEditorTool]
-	plugins              []filament.Prop[[]RichContentPlugin]
-	defaultActions       map[string]filament.Surface
-	placeholder          filament.Prop[string]
-	loadingPlaceholder   filament.Prop[string]
-	lengths              fields.TextLengths[filament.Context, filament.Prop[int]]
+	content                    *RichContent
+	upload                     *filament.Upload
+	saveAttachment             func(*filament.Context, string) (string, error)
+	fileAttachments            *filament.Prop[bool]
+	resizableImages            filament.Prop[bool]
+	uploadingFileMessage       *filament.Prop[string]
+	json                       *filament.Prop[bool]
+	protocols                  *filament.Prop[[]string]
+	colors                     *filament.Prop[[]TextColor]
+	customColors               *filament.Prop[bool]
+	minHeight, maxHeight       filament.Prop[string]
+	stickyToolbar              filament.Prop[bool]
+	blocks                     *filament.Prop[[]RichContentCustomBlock]
+	activePanel                filament.Prop[string]
+	stickyPanels               filament.Prop[bool]
+	customBlocksGrid           filament.Prop[bool]
+	searchableCustomBlocks     filament.Prop[bool]
+	minimalCustomBlockControls filament.Prop[bool]
+	toolbar                    filament.Prop[ToolbarButtons]
+	modifications              []toolbarModification
+	floating                   filament.Prop[[]FloatingToolbar]
+	tools                      []filament.Prop[[]*RichEditorTool]
+	plugins                    []filament.Prop[[]RichContentPlugin]
+	defaultActions             map[string]filament.Surface
+	placeholder                filament.Prop[string]
+	loadingPlaceholder         filament.Prop[string]
+	lengths                    fields.TextLengths[filament.Context, filament.Prop[int]]
 }
 
 var _ filament.HasDefaultActions = (*RichEditor)(nil)
@@ -275,7 +281,11 @@ func (r *RichEditor) Props(ctx *filament.Context, field filament.ResolvedField) 
 	if err != nil {
 		return nil, err
 	}
-	buttons, canUpload, err := r.resolveToolbar(ctx, content.plugins)
+	blocks, err := r.resolveBlocks(ctx)
+	if err != nil {
+		return nil, err
+	}
+	buttons, canUpload, err := r.resolveToolbar(ctx, content.plugins, len(blocks.order) > 0)
 	if err != nil {
 		return nil, err
 	}
@@ -307,6 +317,9 @@ func (r *RichEditor) Props(ctx *filament.Context, field filament.ResolvedField) 
 		props["fileAttachments"] = attachments
 	}
 	if err := r.addTools(ctx, props, content.plugins); err != nil {
+		return nil, err
+	}
+	if err := r.addCustomBlocks(ctx, props, blocks); err != nil {
 		return nil, err
 	}
 

@@ -7054,6 +7054,10 @@
                     "type": "string",
                     "description": "Server-resolved heading at the time the modal opens."
                 },
+                "submitActionLabel": {
+                    "type": "string",
+                    "description": "Submit label resolved with the opening arguments."
+                },
                 "schema": {
                     "type": "array",
                     "items": {
@@ -14190,6 +14194,72 @@
                     ]
                 },
                 "stickyToolbar": {
+                    "type": "boolean"
+                },
+                "stickyPanels": {
+                    "type": "boolean"
+                },
+                "activePanel": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "customBlocks": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "label": {
+                                "type": "string"
+                            },
+                            "blocks": {
+                                "type": "array",
+                                "items": {
+                                    "type": "object",
+                                    "properties": {
+                                        "id": {
+                                            "type": "string"
+                                        },
+                                        "label": {
+                                            "type": "string"
+                                        },
+                                        "icon": {
+                                            "type": [
+                                                "string",
+                                                "null"
+                                            ]
+                                        },
+                                        "action": {
+                                            "type": "string"
+                                        },
+                                        "confirmationOnly": {
+                                            "type": "boolean"
+                                        }
+                                    },
+                                    "required": [
+                                        "id",
+                                        "label",
+                                        "icon"
+                                    ],
+                                    "additionalProperties": false
+                                }
+                            }
+                        },
+                        "required": [
+                            "label",
+                            "blocks"
+                        ],
+                        "additionalProperties": false
+                    }
+                },
+                "customBlocksGrid": {
+                    "type": "boolean"
+                },
+                "searchableCustomBlocks": {
+                    "type": "boolean"
+                },
+                "minimalCustomBlockControls": {
                     "type": "boolean"
                 },
                 "toolbarButtons": {
