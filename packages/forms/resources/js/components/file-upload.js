@@ -308,6 +308,12 @@ export default function fileUploadFormComponent({
                         return
                     }
 
+                    // Workaround: FilePond calls `setCustomValidity()` on file load
+                    // and removal even when `checkValidity` is disabled.
+                    if (isMultiple && !this.pond.checkValidity) {
+                        this.pond.labelInvalidField = ''
+                    }
+
                     const browser =
                         this.pond.element.querySelector('.filepond--browser')
 
