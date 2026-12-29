@@ -118,7 +118,7 @@ trait HasRecords
     }
 
     #[Unexposed]
-    public function getSelectedTableRecordsQueryForExport(): Builder
+    public function getTableQueryForBulkExport(): Builder
     {
         $shouldFilterTableQueryForExport = $this->shouldFilterTableQueryForExport;
 

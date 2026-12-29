@@ -24,7 +24,7 @@ use Livewire\Component;
  * @mixin Component
  *
  * @method array<string> getGroupedSelectableTableRecordKeys(?string $group)
- * @method Builder getSelectedTableRecordsQueryForExport()
+ * @method Builder getTableQueryForBulkExport()
  * @method array<array-key, array<string, mixed>> getTableSummarySelectedState(?Builder $query = null, ?Closure $modifyQueryUsing = null)
  * @method bool shouldRenderTrailingGroupedTableSummary(Model | array<string, mixed> | null $lastRecord)
  */
