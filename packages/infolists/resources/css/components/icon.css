@@ -7,6 +7,19 @@
 
     &.fi-in-icon-has-line-breaks {
         @apply flex-col;
+
+        &.fi-align-center,
+        &.fi-align-end {
+            @apply justify-start;
+        }
+
+        &.fi-align-center .fi-icon {
+            @apply mx-auto block;
+        }
+
+        &.fi-align-end .fi-icon {
+            @apply ms-auto block;
+        }
     }
 
     &.fi-align-start,
