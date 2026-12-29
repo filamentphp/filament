@@ -58,7 +58,9 @@ Repeater::new("contacts")
     })
 ```
 
-In the closure, `context.get()` reads fields inside the current item, and `context.item_key()` and `context.item_index()` return the item's key and position. Return a `Schema` to vary the columns or gap by item. Keep the closure read-only, since users choose the fields through browser state.
+In the closure, `context.get()` reads fields inside the current item, and `context.item_key()` and `context.item_index()` return the item's key and position. Keep the closure read-only, since users choose the fields through browser state.
+
+You may return a `Schema` to vary the columns or gap by item. To change only the layout, use [dynamic grid settings](../schemas/layouts#changing-the-grid-with-form-state).
 
 ## Setting default items
 
@@ -325,7 +327,7 @@ Repeater::new("qualifications")
 
 <DynamicSetting language="rust" methods="grid()" expressions="none" />
 
-This method accepts the same values as the [`columns()` method](../schemas/layouts#grid-system), so you may pass breakpoints such as `[(Breakpoint::Md, 2), (Breakpoint::Xl, 3)]`.
+You may pass a count or [breakpoint pairs](../schemas/layouts#grid-system) such as `[(Breakpoint::Md, 2), (Breakpoint::Xl, 3)]`.
 
 ## Adding a label to repeater items based on their content
 
@@ -608,6 +610,7 @@ In a fixed form, the browser adds, inserts, clones, deletes and reorders items w
 
 Filament falls back to requests for a repeater when an edit depends on the server:
 
+- Layout closures inside an item can require a request. Use grid expressions to change columns or placement in the browser.
 - A closure on `addable()`, `deletable()`, `cloneable()`, `reorderable()`, `item_label()` or `max_items()`, a customized button or an extra item action sends every edit to the server. Use [expressions](../schemas/expressions) to keep these settings in the browser.
 - A default closure or `fill_using()` on a field inside the items makes adding request the server, as does a `default_items()` closure or expression on a nested repeater.
 - A [custom field](custom-fields) without reusable rendering, a server search, a relationship or `fill_using()` on the repeater makes adding and cloning request the server.

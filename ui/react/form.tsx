@@ -45,6 +45,7 @@ import {
 } from './direct-submit'
 import { DisabledFieldsetContext } from './disclosure'
 import { FormFooter } from './footer-action'
+import { GridItemContext } from './grid'
 import { FormActionsContext, useFormActions } from './form-actions'
 import { FormReview } from './form-review'
 import {
@@ -669,6 +670,10 @@ export function Form({
     const unavailable = review?.reason === 'unavailable'
     const reviewing = needsReview(review)
     const [updatedSchema, setSchema] = useState(initialSchema)
+    const [updatedLayout, setLayout] = useState(layout)
+    const cell = useContext(GridItemContext)
+    const [placement, setPlacement] =
+        useState<MethodResponse['gridPlacement']>()
     const schema = submitDirectly ? initialSchema : updatedSchema
     const { modalFooter, ...content } = useMemo(() => {
         let header: SchemaComponent | undefined
@@ -767,6 +772,11 @@ export function Form({
     }
     const names = useMemo(() => fieldNames(schema), [schema])
     const shown = useMemo(() => shownValues(values, names), [values, names])
+    useLayoutEffect(() => {
+        if (!cell || detached) return
+        const current = placement === undefined ? cell.initial : placement
+        cell.update({ placement: current ?? {}, values: shown })
+    }, [cell, detached, placement, shown])
     const blocked =
         status === 'saving' ||
         !!submissionBlock ||
@@ -897,6 +907,12 @@ export function Form({
                         if (response) {
                             latestSurfaces.current = response.surfaces
                             setSurfaces(response.surfaces)
+                            if (response.schemaLayout !== undefined) {
+                                setLayout(response.schemaLayout ?? undefined)
+                            }
+                            if (response.gridPlacement !== undefined) {
+                                setPlacement(response.gridPlacement)
+                            }
                         }
                         if (response?.submitted) {
                             loadedSchemas.current.clear()
@@ -1492,7 +1508,7 @@ export function Form({
                     extraAttributes={extraAttributes}
                     element={element}
                     schema={schema}
-                    layout={layout}
+                    layout={updatedLayout}
                     saving={status === 'saving' && !submissionBlock}
                     status={
                         submissionBlock?.completed
@@ -1555,6 +1571,8 @@ export function Form({
                                     useFreshDefaults: requiresRequestId,
                                     state,
                                     schema: initialSchema,
+                                    schemaLayout: layout ?? null,
+                                    gridPlacement: cell?.initial ?? null,
                                     surfaces: initialSurfaces,
                                 },
                             )

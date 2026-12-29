@@ -4,6 +4,7 @@ import type { ColorMap } from '../core/colors'
 import type { CalloutProps } from '../core/contract'
 import { ownValue } from '../core/object'
 import { useColor } from './colors'
+import { useHeading } from './heading'
 import { hasIcon, Icon } from './icon'
 import { withAttributes } from './input-attributes'
 import { useInlineContent } from './rich-content'
@@ -44,7 +45,7 @@ const calloutColors: ColorMap = {
 export function Callout({
     heading,
     description,
-    headingLevel = 'h2',
+    headingLevel,
     status,
     color = status,
     icon,
@@ -58,9 +59,7 @@ export function Callout({
     const message = useInlineContent(description)
     const hasHeading = !!title.plain.trim()
     const hasDescription = !!message.plain.trim()
-    const Heading = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'].includes(headingLevel)
-        ? headingLevel
-        : 'h2'
+    const { Heading } = useHeading(headingLevel)
     const variant = status ? ownValue(statuses, status) : undefined
     const label = variant && (
         <span className="fi-sr-only">{t(variant.label)} </span>

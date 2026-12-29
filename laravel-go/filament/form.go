@@ -61,9 +61,9 @@ type formSettings struct {
 	surfaces                surfaceSet
 	key                     string
 	id                      Prop[string]
-	columnSpan              wireColumnSpan
+	placement               gridPlacement
 	schema                  *Schema
-	childLayout             schemaLayoutOverrides
+	childLayout             layoutSettings
 	header                  *slot
 	footer                  *slot
 	submitActionLabel       Prop[string]
@@ -315,8 +315,8 @@ func (f *formSettings) bound(ctx context.Context, key string) (*Context, error) 
 
 // ColumnSpan updates the form's span in its parent schema, as
 // [ComponentBase.ColumnSpan] does for other components.
-func (f *FormBase[Self]) ColumnSpan[V int | ColumnSpans](span V) Self {
-	f.columnSpan = columnSpan(f.columnSpan, span)
+func (f *FormBase[Self]) ColumnSpan[V spanSetting](span V) Self {
+	f.placement.span = f.placement.span.add("columnSpan", span)
 
 	return f.self
 }
@@ -326,23 +326,58 @@ func (f *FormBase[Self]) ColumnSpanFull() Self {
 	return f.ColumnSpan(ColumnSpans{"default": {Full: true}})
 }
 
+// ColumnStart sets the first grid column, counting from one.
+func (f *FormBase[Self]) ColumnStart[V columnSetting](start V) Self {
+	f.placement.start = f.placement.start.add("columnStart", start)
+
+	return f.self
+}
+
+// ColumnOrder changes visual order without changing keyboard or reading order.
+func (f *FormBase[Self]) ColumnOrder[V columnSetting](order V) Self {
+	f.placement.order = f.placement.order.add("columnOrder", order)
+
+	return f.self
+}
+
+// GridContainer makes the form a container for responsive grid queries.
+func (f *FormBase[Self]) GridContainer[V bool | func(*Context) (bool, error)](condition V) Self {
+	f.placement.container = NewProp[bool](condition)
+
+	return f.self
+}
+
 // Columns overrides [Schema.Columns] inside the form, even when Schema is set later.
-func (f *FormBase[Self]) Columns[V int | Columns](columns V) Self {
-	f.childLayout.columns = new(mergeColumns(f.childLayout.columns, columns))
+func (f *FormBase[Self]) Columns[V columnSetting](columns V) Self {
+	f.childLayout.columns = f.childLayout.columns.add("columns", columns)
 
 	return f.self
 }
 
 // Gap overrides [Schema.Gap] inside the form, independently of Columns.
-func (f *FormBase[Self]) Gap(gap bool) Self {
-	f.childLayout.gap = &gap
+func (f *FormBase[Self]) Gap[V spacingSetting](gap V) Self {
+	f.childLayout.gap = newSpacing(gap)
+
+	return f.self
+}
+
+// WithoutGap restores the form schema's gap setting.
+func (f *FormBase[Self]) WithoutGap() Self {
+	f.childLayout.gap = nil
 
 	return f.self
 }
 
 // Dense overrides [Schema.Dense] inside the form.
-func (f *FormBase[Self]) Dense(dense bool) Self {
-	f.childLayout.dense = &dense
+func (f *FormBase[Self]) Dense[V spacingSetting](dense V) Self {
+	f.childLayout.dense = newSpacing(dense)
+
+	return f.self
+}
+
+// WithoutDense restores the form schema's density setting.
+func (f *FormBase[Self]) WithoutDense() Self {
+	f.childLayout.dense = nil
 
 	return f.self
 }
@@ -749,12 +784,20 @@ func (f *formSettings) render(ctx context.Context, key string, fill map[string]a
 			return wireNode{}, err
 		}
 	}
+	placement, err := f.placement.resolve(settings)
+	if err != nil {
+		return wireNode{}, err
+	}
+	layout, err := f.childLayout.apply(f.schema).resolve(settings)
+	if err != nil {
+		return wireNode{}, err
+	}
 	surfaces, err := f.surfaces.render(settings)
 
 	return wireNode{
-		Type:       "form",
-		Key:        key,
-		ColumnSpan: f.columnSpan,
+		Type:              "form",
+		Key:               key,
+		wireGridPlacement: placement,
 		Props: formProps{
 			ExtraAttributes: attributes, State: held, EditBaseline: baseline, BaselineState: baselineState, Realtime: updates,
 			SubmitActionLabel: wire.TextOrNull(submitActionLabel), SubmitDirectly: f.submitDirectly,
@@ -763,7 +806,7 @@ func (f *formSettings) render(ctx context.Context, key string, fill map[string]a
 			LocalItems: f.localItems(ctx, resolved, children),
 		},
 		Schema:       children,
-		SchemaLayout: f.childLayout.apply(f.schema.wireLayout()),
+		SchemaLayout: layout,
 		Surfaces:     surfaces,
 	}, err
 }
@@ -1697,7 +1740,7 @@ func (f *formSettings) call(ctx context.Context, key string, request *methodRequ
 	}
 
 	if applied.render.any {
-		response.Schema, response.Nodes, err = f.renderAfter(ctx, key, held, applied.render)
+		err = f.renderAfter(ctx, key, held, applied.render, &response)
 	}
 
 	return response, true, err
@@ -2470,7 +2513,7 @@ func (f *formSettings) reload(ctx *Context, key string, reloaded *FormState, ori
 		return nil, err
 	}
 
-	schema, err := reloadedTree.renderRoots(ctx, reloaded)
+	schema, err := f.renderSchema(ctx, reloadedTree, reloaded, response)
 	if err != nil {
 		return nil, err
 	}
@@ -2489,17 +2532,60 @@ func (f *formSettings) reload(ctx *Context, key string, reloaded *FormState, ori
 	return &submittedForm{State: reloadedHeld, Schema: schema, EditBaseline: baseline, Realtime: updates}, err
 }
 
+func (f *formSettings) renderSchema(ctx context.Context, current *tree, state *FormState, response *methodResponse) ([]wireNode, error) {
+	schema, err := current.renderRoots(ctx, state)
+	if err != nil {
+		return nil, err
+	}
+
+	layout := f.childLayout.apply(f.schema)
+	updateLayout, updatePlacement := layout.hasCallbacks(), f.placement.hasCallbacks()
+	if !updateLayout && !updatePlacement {
+		return schema, nil
+	}
+
+	around := whereOf(ctx)
+	around.tree = current
+	settings := at(ctx, around, state)
+	if updatePlacement {
+		placement, err := f.placement.resolve(settings)
+		if err != nil {
+			return nil, err
+		}
+		response.GridPlacement = layoutUpdate(placement)
+	}
+	if updateLayout {
+		resolved, err := layout.resolve(settings)
+		if err != nil {
+			return nil, err
+		}
+		response.SchemaLayout = layoutUpdate(resolved)
+	}
+
+	return schema, nil
+}
+
+// Send null to clear an earlier override. Omission leaves it untouched.
+func layoutUpdate[T comparable](value T) **T {
+	var empty T
+	if value == empty {
+		return new(*T)
+	}
+
+	return new(&value)
+}
+
 // Render from the complete post-hook projection. A newly visible collection
 // may have unchanged item keys in neither the old schema nor the delta.
-func (f *formSettings) renderAfter(ctx context.Context, key string, held map[string]any, render rendering) ([]wireNode, map[string]wireNode, error) {
+func (f *formSettings) renderAfter(ctx context.Context, key string, held map[string]any, render rendering, response *methodResponse) error {
 	rendered, err := f.restoreState(ctx, key, false, f.submittedSource(ctx, held, false))
 	if err != nil {
-		return nil, nil, err
+		return err
 	}
 
 	renderedTree, err := f.tree(ctx, key, rendered)
 	if err != nil {
-		return nil, nil, err
+		return err
 	}
 
 	// Browser hints apply only to child schemas that still contain fields.
@@ -2507,7 +2593,7 @@ func (f *formSettings) renderAfter(ctx context.Context, key string, held map[str
 		for _, index := range renderedTree.fields() {
 			hidden, err := renderedTree.schemaHidden(ctx, index, rendered)
 			if err != nil {
-				return nil, nil, err
+				return err
 			}
 			if !hidden {
 				renderedTree.revealLazyAncestors(index, render.loadedSchemas)
@@ -2530,14 +2616,12 @@ func (f *formSettings) renderAfter(ctx context.Context, key string, held map[str
 	}
 
 	if !render.form && !slices.ContainsFunc(render.keys, func(key string) bool { return renderedTree.indexOf(key) < 0 }) {
-		nodes, err := renderedTree.renderKeys(ctx, render.keys, rendered)
-
-		return nil, nodes, err
+		response.Nodes, err = renderedTree.renderKeys(ctx, render.keys, rendered)
+	} else {
+		response.Schema, err = f.renderSchema(ctx, renderedTree, rendered, response)
 	}
 
-	schema, err := renderedTree.renderRoots(ctx, rendered)
-
-	return schema, nil, err
+	return err
 }
 
 // rendering is what a request renders again of a form. Everything in the

@@ -74,6 +74,8 @@ type Call = Pick<
         retain: string[]
         useFreshDefaults?: boolean
         surfaces?: MethodResponse['surfaces']
+        schemaLayout?: MethodResponse['schemaLayout']
+        gridPlacement?: MethodResponse['gridPlacement']
     }
 }
 
@@ -748,6 +750,8 @@ export class FormUpdates {
                         this.options.setValues(next, schema, {
                             result: response.result,
                             surfaces: response.surfaces,
+                            schemaLayout: response.schemaLayout,
+                            gridPlacement: response.gridPlacement,
                         })
                     } finally {
                         this.applying = undefined
@@ -1216,6 +1220,8 @@ export class FormUpdates {
                                     ...response.submitted,
                                     retain: repeat.retain,
                                     surfaces: response.surfaces,
+                                    schemaLayout: response.schemaLayout,
+                                    gridPlacement: response.gridPlacement,
                                 }
                               : repeat,
                           sent,
@@ -1328,6 +1334,8 @@ export class FormUpdates {
                         ...response,
                         submitted: { state: reloaded, schema: reset.schema },
                         surfaces: reset.surfaces,
+                        schemaLayout: reset.schemaLayout,
+                        gridPlacement: reset.gridPlacement,
                     }
                 } else if (protectedEdit) {
                     for (const { path, draft, saved } of unsavedEdits(

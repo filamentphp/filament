@@ -459,6 +459,7 @@ impl From<Entry> for Component {
 
             async move {
                 let mut props = settings.props(&mut context).await?;
+                props.entry_state.clone_from(&context.entry_state);
                 let extra = match extra {
                     NodeProps::Invalid(error) => return Err(laravel::Error::msg(error)),
                     NodeProps::Static(values) => Props::from(values),

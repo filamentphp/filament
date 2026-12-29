@@ -13,7 +13,8 @@ use crate::actions::Action;
 use crate::expression::Expression;
 use crate::props::{Prop, Props};
 use crate::schemas::{
-    Component, ComponentSchema, CustomComponent, Inner, Method, Responsive, TableColumn,
+    Component, ComponentSchema, CustomComponent, GridSetting, Inner, Method, Responsive,
+    TableColumn,
 };
 use crate::{Alignment, Attributes, Context, Schema};
 
@@ -199,16 +200,13 @@ impl Repeater {
     ///
     /// Panics for a zero count or an empty array.
     #[must_use]
-    pub fn columns(mut self, columns: impl Into<Responsive<usize>>) -> Self {
-        self.field
-            .item_columns
-            .get_or_insert_default()
-            .merge_columns(columns.into());
+    pub fn columns(mut self, columns: impl Into<GridSetting<usize>>) -> Self {
+        self.field.item_layout.columns.merge(columns.into());
         self
     }
 
-    /// Places the items in a grid with this many columns, accepting the same values as
-    /// [`Schema::columns`]. The items stack until it's set.
+    /// Places the items in a grid with a fixed count or breakpoint pairs.
+    /// The items stack until it's set.
     ///
     /// # Panics
     ///
@@ -219,21 +217,7 @@ impl Repeater {
         self
     }
 
-    /// Overrides whether components inside each item, not the items, have space between
-    /// them: `false` removes it.
-    #[must_use]
-    pub fn gap(mut self, gap: bool) -> Self {
-        self.field.item_spacing.gap = Some(gap);
-        self
-    }
-
-    /// Overrides whether the space between components inside each item, not between items,
-    /// is halved.
-    #[must_use]
-    pub fn dense(mut self, dense: bool) -> Self {
-        self.field.item_spacing.dense = Some(dense);
-        self
-    }
+    crate::component_builders!(@spacing self, self.field.item_layout);
 
     /// Displays the items in a table with one column per immediate child, including
     /// hidden components. A nonempty list or callback replaces [`Self::simple`].

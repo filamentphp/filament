@@ -16,9 +16,9 @@ import type {
     TableLayout,
     TableProps,
 } from '../core/contract'
+import { breakpoints, gridStyle } from './grid'
 import { Icon } from './icon'
 import { withAttributes } from './input-attributes'
-import { breakpoints, gridStyle } from './schema'
 import { useTranslations } from './translations'
 
 export function useTableColumnLayout(
@@ -167,7 +167,7 @@ export function RecordLayout({
                 <div
                     {...withAttributes(node.extraAttributes, {
                         className: groupClass(node),
-                        style: grid && gridStyle(grid),
+                        style: grid && gridStyle({ columns: grid }),
                     })}
                     data-columns={grid && ''}
                 >
@@ -186,11 +186,10 @@ export function RecordLayout({
                         ? 'fi-sc-item'
                         : 'fi-sc-item fi-growable'
                 }
-                data-span={columns && node.columnSpan && ''}
                 style={
                     columns &&
                     node.columnSpan &&
-                    gridStyle(columns, node.columnSpan)
+                    gridStyle({ columnSpan: node.columnSpan })
                 }
             >
                 {content}

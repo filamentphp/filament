@@ -29,7 +29,7 @@ export function RepeatableEntry({
     if (items.length && table?.length) {
         value = (
             <RepeatableTable label={entry.label} columns={table}>
-                <Schema schema={items} unwrapped />
+                <Schema schema={items} layout={layout} unwrapped />
             </RepeatableTable>
         )
     } else if (items.length) {

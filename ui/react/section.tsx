@@ -9,6 +9,7 @@ import {
     DisclosurePanel,
     DisclosureTrigger,
 } from './disclosure'
+import { RootHeadingLevel, useHeading } from './heading'
 import { hasIcon, Icon } from './icon'
 import { withAttributes } from './input-attributes'
 import { useInlineContent } from './rich-content'
@@ -61,7 +62,7 @@ export function Section({
     heading,
     description,
     label,
-    headingLevel = 'h2',
+    headingLevel,
     icon,
     iconColor,
     iconSize,
@@ -108,10 +109,7 @@ export function Section({
         hasDescription ||
         Boolean(afterHeader) ||
         showToggle
-    // Expressions can change props in the browser. Never use an arbitrary element name.
-    const Heading = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'].includes(headingLevel)
-        ? headingLevel
-        : 'h2'
+    const { Heading, level } = useHeading(hasHeading ? headingLevel : undefined)
     const modifiers = [
         'fi-section',
         !contained && 'fi-section-not-contained',
@@ -124,7 +122,7 @@ export function Section({
         secondary && 'fi-secondary',
     ]
 
-    return (
+    const content = (
         <div className="fi-sc-section">
             {hasLabel && (
                 <div className="fi-sc-section-label-ctn">
@@ -254,5 +252,11 @@ export function Section({
             </Disclosure>
             {slots.belowContent}
         </div>
+    )
+
+    return (
+        <RootHeadingLevel.Provider value={hasHeading ? level + 1 : level}>
+            {content}
+        </RootHeadingLevel.Provider>
     )
 }

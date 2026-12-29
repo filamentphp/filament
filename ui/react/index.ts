@@ -3,6 +3,7 @@
 export { sendNotification, closeNotification } from './notification-queue'
 export { NotificationContent, Notifications } from './notifications'
 export { TranslationProvider, useTranslations } from './translations'
+export { RootHeadingLevel, useHeading } from './heading'
 export { Agent, AgentScope } from './agent'
 export { AgentWorkspaceContext } from './agent-context'
 export type {
@@ -37,6 +38,9 @@ export type {
     PreparedProps,
     ColumnCount,
     ColumnSpan,
+    GridPlacement,
+    GridProps,
+    GridSetting,
     Expression,
     CustomSchemaComponent,
     DisclosureProps,

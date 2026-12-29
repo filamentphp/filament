@@ -25,6 +25,10 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Str;
 use LogicException;
 
+/**
+ * @phpstan-import-type Declarations from Columns
+ * @phpstan-import-type Responsive from Columns
+ */
 abstract class Component
 {
     use CanBeLazyLoaded;
@@ -134,8 +138,17 @@ abstract class Component
     /** @var string | Closure(mixed ...): (string | null) | null */
     protected string | Closure | null $id = null;
 
-    /** @var array<string, int | 'full'> */
+    /** @var Declarations */
     protected array $columnSpan = [];
+
+    /** @var Declarations */
+    protected array $columnStart = [];
+
+    /** @var Declarations */
+    protected array $columnOrder = [];
+
+    /** @var bool | Closure(mixed ...): bool */
+    protected bool | Closure $isGridContainer = false;
 
     /** @var bool | Expression<bool> | Closure(mixed ...): (bool | null) | null */
     protected bool | Expression | Closure | null $canGrow = null;
@@ -146,12 +159,12 @@ abstract class Component
     /** @var list<Component | string | Htmlable> | Schema | Closure(mixed ...): (list<Component | string | Htmlable> | Schema) */
     protected array | Schema | Closure $schema = [];
 
-    /** @var array<string, int> | null */
+    /** @var Declarations | null */
     protected ?array $columns = null;
 
-    protected ?bool $hasGap = null;
+    protected bool | Closure | null $hasGap = null;
 
-    protected ?bool $isDense = null;
+    protected bool | Closure | null $isDense = null;
 
     /** @var array<string, Slot> */
     protected array $slots = [];
@@ -550,10 +563,10 @@ abstract class Component
             && array_all($this->getMethods(), static fn (Method $method): bool => $method->isReading());
     }
 
-    /** @param array<string, int | 'full'> | int $span */
-    public function columnSpan(array | int $span): static
+    /** @param array<string, int | 'full' | Closure | null> | int | 'full' | Expression<mixed> | Closure | null $span */
+    public function columnSpan(array | int | string | Expression | Closure | null $span): static
     {
-        $this->columnSpan = Columns::merge($this->columnSpan, $span, allowFull: true);
+        $this->columnSpan = Columns::add($this->columnSpan, $span, 'columnSpan');
 
         return $this;
     }
@@ -563,10 +576,82 @@ abstract class Component
         return $this->columnSpan(['default' => 'full']);
     }
 
-    /** @return array<string, int | 'full'> */
-    public function getColumnSpan(): array
+    /** @return Responsive */
+    public function getColumnSpan(?Context $context = null): array
     {
-        return $this->columnSpan;
+        return Columns::resolve($this->columnSpan, 'columnSpan', $context, $this);
+    }
+
+    /** @param array<string, int | Closure | null> | int | Expression<mixed> | Closure | null $start */
+    public function columnStart(array | int | Expression | Closure | null $start): static
+    {
+        $this->columnStart = Columns::add($this->columnStart, $start, 'columnStart');
+
+        return $this;
+    }
+
+    /** @return Responsive */
+    public function getColumnStart(?Context $context = null): array
+    {
+        return Columns::resolve($this->columnStart, 'columnStart', $context, $this);
+    }
+
+    /** @param array<string, int | Closure | null> | int | Expression<mixed> | Closure | null $order */
+    public function columnOrder(array | int | Expression | Closure | null $order): static
+    {
+        $this->columnOrder = Columns::add($this->columnOrder, $order, 'columnOrder');
+
+        return $this;
+    }
+
+    /** @return Responsive */
+    public function getColumnOrder(?Context $context = null): array
+    {
+        return Columns::resolve($this->columnOrder, 'columnOrder', $context, $this);
+    }
+
+    public function gridContainer(bool | Closure $condition = true): static
+    {
+        $this->isGridContainer = $condition;
+
+        return $this;
+    }
+
+    public function isGridContainer(Context $context): bool
+    {
+        return is_bool($this->isGridContainer) ? $this->isGridContainer : $this->evaluateBoolean($this->isGridContainer, $context->inside(''), parameters: $context->layoutParameters);
+    }
+
+    protected function hasDynamicGridPlacement(bool $includeExpressions = false): bool
+    {
+        if ($this->isGridContainer instanceof Closure) {
+            return true;
+        }
+
+        foreach ([$this->columnSpan, $this->columnStart, $this->columnOrder] as $declarations) {
+            foreach ($declarations as $value) {
+                if ($value instanceof Closure || ($includeExpressions && $value instanceof Expression)) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * @internal
+     *
+     * @return array{columnSpan?: Responsive, columnStart?: Responsive, columnOrder?: Responsive, gridContainer?: true}
+     */
+    public function getGridProps(Context $context): array
+    {
+        return array_filter([
+            'columnSpan' => $this->getColumnSpan($context),
+            'columnStart' => $this->getColumnStart($context),
+            'columnOrder' => $this->getColumnOrder($context),
+            'gridContainer' => $this->isGridContainer($context),
+        ]);
     }
 
     /** @param bool | Expression<bool> | Closure | null $condition */
@@ -650,16 +735,16 @@ abstract class Component
         return $this;
     }
 
-    /** @param array<string, int> | int $columns */
-    public function columns(array | int $columns = 2): static
+    /** @param array<string, int | Closure | null> | int | Expression<mixed> | Closure | null $columns */
+    public function columns(array | int | Expression | Closure | null $columns = 2): static
     {
         $this->assertCanContainChildren();
-        $this->columns = Columns::merge($this->columns ?? [], $columns);
+        $this->columns = Columns::add($this->columns ?? [], $columns);
 
         return $this;
     }
 
-    public function gap(bool $condition = true): static
+    public function gap(bool | Closure | null $condition = true): static
     {
         $this->assertCanContainChildren();
         $this->hasGap = $condition;
@@ -667,7 +752,7 @@ abstract class Component
         return $this;
     }
 
-    public function dense(bool $condition = true): static
+    public function dense(bool | Closure | null $condition = true): static
     {
         $this->assertCanContainChildren();
         $this->isDense = $condition;
@@ -677,7 +762,7 @@ abstract class Component
 
     protected function assertCanContainChildren(Schema | Closure | null $schema = null): void
     {
-        if (static::CAN_CONTAIN_CHILDREN || ($schema instanceof Schema && $schema->getComponents() === [] && $schema->getLayoutProps() === [])) {
+        if (static::CAN_CONTAIN_CHILDREN || ($schema instanceof Schema && $schema->getComponents() === [] && ! $schema->hasLayout())) {
             return;
         }
 
@@ -704,7 +789,8 @@ abstract class Component
     /** @internal Whether existing keyed rows can change position without restoring protected state. */
     public function canMoveLocalItems(): bool
     {
-        return $this->hasVisibleItemState() && $this->isDisabled === false && $this->surfaces === [];
+        return $this->hasVisibleItemState() && $this->isDisabled === false && $this->surfaces === []
+            && ! $this->hasDynamicGridPlacement();
     }
 
     protected function hasFixedItemSettings(): bool

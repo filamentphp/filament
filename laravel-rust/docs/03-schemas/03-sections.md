@@ -47,7 +47,7 @@ Section::new("Cart")
 
 ## Setting the heading level
 
-You may change the section's heading level using `heading_level()`, from `HeadingLevel::H1` to `HeadingLevel::H6`. It's `h2` by default:
+The section inherits the [schema's heading level](layouts#setting-the-starting-heading-level). You may override it using `heading_level()`, from `HeadingLevel::H1` to `HeadingLevel::H6`:
 
 ```rust
 use filament::schemas::{HeadingLevel, Section};

@@ -13,6 +13,8 @@ mod dropdown_item;
 mod empty_state;
 mod fieldset;
 pub(crate) mod flex;
+mod grid;
+mod group;
 mod hint;
 mod icon;
 mod icon_button;
@@ -78,6 +80,8 @@ pub(crate) use empty_state::EmptyStateSource;
 pub use empty_state::{EmptyState, EmptyStateContent};
 pub use fieldset::Fieldset;
 pub use flex::Flex;
+pub use grid::Grid;
+pub use group::Group;
 #[doc(hidden)]
 pub use hint::Hint;
 pub use hint::IntoHintAction;
@@ -87,9 +91,10 @@ pub use icon_button::IconButton;
 pub use image::{Image, ImageDimension};
 pub use inbox::Inbox;
 pub use inbox_item::InboxItem;
-pub(crate) use layout::SchemaLayout;
-pub(crate) use layout::Spacing;
-pub use layout::{Breakpoint, Responsive, Span};
+#[doc(hidden)]
+pub use layout::GridPlacement;
+pub use layout::{Breakpoint, GridSetting, LayoutFlag, Responsive, Span};
+pub(crate) use layout::{Layout, SchemaLayout};
 pub use link::Link;
 pub(crate) use modal::DefaultAction;
 pub use modal::{FooterAction, Modal, ModalConfiguration};
@@ -175,7 +180,7 @@ pub struct Schema {
     pub(crate) name: Option<Arc<str>>,
     pub(crate) inputs: Option<Arc<SchemaInputs>>,
     pub(crate) components: Arc<Vec<Component>>,
-    pub(crate) layout: SchemaLayout,
+    pub(crate) layout: Layout,
     pub(crate) subject: Option<Subject>,
     pub(crate) lazy_loaded: Option<Arc<Prop<bool>>>,
     pub(crate) loading_placeholder: Option<Arc<Prop<Option<HtmlString>>>>,
@@ -226,7 +231,7 @@ impl Schema {
             name: None,
             inputs: None,
             components: Arc::new(components.into_iter().map(Into::into).collect()),
-            layout: SchemaLayout::default(),
+            layout: Layout::default(),
             subject: None,
             lazy_loaded: None,
             loading_placeholder: None,
@@ -264,25 +269,19 @@ impl Schema {
     ///
     /// Panics for a zero count or an empty array.
     #[must_use]
-    pub fn columns(mut self, columns: impl Into<Responsive<usize>>) -> Self {
-        self.layout.columns.merge_columns(columns.into());
+    pub fn columns(mut self, columns: impl Into<GridSetting<usize>>) -> Self {
+        self.layout.columns.merge(columns.into());
         self
     }
 
-    /// Sets whether the immediate children have space between them, independent of the column
-    /// counts: `false` removes it.
+    /// Starts headings in this schema at `level` (at least one). Above six they render as paragraphs.
     #[must_use]
-    pub fn gap(mut self, gap: bool) -> Self {
-        self.layout.spacing.gap = Some(gap);
+    pub fn root_heading_level(mut self, level: i32) -> Self {
+        self.layout.root_heading_level = Some(level.max(1));
         self
     }
 
-    /// Sets whether the space between the immediate children is halved.
-    #[must_use]
-    pub fn dense(mut self, dense: bool) -> Self {
-        self.layout.spacing.dense = Some(dense);
-        self
-    }
+    crate::component_builders!(@spacing self, self.layout);
 
     /// Binds a subject for the components in this schema. Entries read a JSON subject by
     /// name, starting here, unless this schema explicitly enables [`Self::from_state`].
@@ -427,7 +426,8 @@ where
 /// [`CustomComponent`](crate::schemas::CustomComponent) has, to `$type`: `key()`, `state_path()`,
 /// `lazy_loaded()`, `lazy_loading_placeholder()`, `without_lazy_loading_placeholder()`,
 /// `realtime()`, `poll()`, `without_polling()`, `subject_key()`, `without_subject_key()`,
-/// `column_span()`, `column_span_full()`, `schema()`, `columns()`, `gap()`, `after_state_updated()`,
+/// `column_span()`, `column_span_full()`, `column_start()`, `column_order()`, `grid_container()`,
+/// `schema()`, `columns()`, `gap()`, `without_gap()`, `dense()`, `without_dense()`, `after_state_updated()`,
 /// `id()`, `without_id()`, `extra_attributes()`, `merge_extra_attributes()`, `hidden()`, `visible()` and `disabled()`. `$type` keeps them in a `component` field holding a `CustomComponent`, and sets
 /// its props with [`CustomComponent::props`](crate::schemas::CustomComponent::props) when it
 /// converts into a [`Component`](crate::schemas::Component). They're inherent methods, so apps
@@ -656,23 +656,107 @@ macro_rules! component_builders {
                 self
             }
 
-            /// Updates the span in the parent schema, as
-            /// [`CustomComponent::column_span`]($crate::schemas::CustomComponent::column_span) does.
-            #[must_use]
-            pub fn column_span(
-                mut self,
-                span: impl Into<$crate::schemas::Responsive<$crate::schemas::Span>>,
-            ) -> Self {
-                self.component = self.component.column_span(span);
-                self
-            }
+            $crate::component_builders!(@placement);
+        }
+    };
+    (@placement) => {
+        /// Updates the span in the surrounding grid.
+        #[must_use]
+        pub fn column_span(mut self, span: impl Into<$crate::schemas::GridSetting<$crate::schemas::Span>>) -> Self {
+            self.component = self.component.column_span(span);
+            self
+        }
 
-            /// Spans the whole row by default, retaining larger breakpoints.
-            #[must_use]
-            pub fn column_span_full(mut self) -> Self {
-                self.component = self.component.column_span_full();
-                self
-            }
+        /// Spans the whole row by default, retaining larger breakpoints.
+        #[must_use]
+        pub fn column_span_full(mut self) -> Self {
+            self.component = self.component.column_span_full();
+            self
+        }
+
+        /// Sets the starting column in the surrounding grid.
+        #[must_use]
+        pub fn column_start(mut self, start: impl Into<$crate::schemas::GridSetting<usize>>) -> Self {
+            self.component = self.component.column_start(start);
+            self
+        }
+
+        /// Sets visual order without changing keyboard or reading order.
+        #[must_use]
+        pub fn column_order(mut self, order: impl Into<$crate::schemas::GridSetting<i32>>) -> Self {
+            self.component = self.component.column_order(order);
+            self
+        }
+
+        /// Uses this component's width for its descendants' container queries.
+        #[must_use]
+        pub fn grid_container(mut self, condition: impl Into<$crate::schemas::LayoutFlag>) -> Self {
+            self.component = self.component.grid_container(condition);
+            self
+        }
+    };
+    (@grid $this:ident, $placement:expr) => {
+        /// Updates the span in the surrounding grid with a count, breakpoint pairs, callback or expression.
+        #[must_use]
+        pub fn column_span(mut $this, span: impl Into<$crate::schemas::GridSetting<$crate::schemas::Span>>) -> Self {
+            $placement.span(span.into());
+            $this
+        }
+
+        /// Spans the whole row by default, retaining larger breakpoints.
+        #[must_use]
+        pub fn column_span_full(self) -> Self {
+            self.column_span([($crate::schemas::Breakpoint::Default, $crate::schemas::Span::Full)])
+        }
+
+        /// Sets the starting column in the surrounding grid.
+        #[must_use]
+        pub fn column_start(mut $this, start: impl Into<$crate::schemas::GridSetting<usize>>) -> Self {
+            $placement.start(start.into());
+            $this
+        }
+
+        /// Sets visual order without changing keyboard or reading order.
+        #[must_use]
+        pub fn column_order(mut $this, order: impl Into<$crate::schemas::GridSetting<i32>>) -> Self {
+            $placement.order(order.into());
+            $this
+        }
+
+        /// Uses this component's width for its descendants' container queries.
+        #[must_use]
+        pub fn grid_container(mut $this, condition: impl Into<$crate::schemas::LayoutFlag>) -> Self {
+            $placement.container(condition.into());
+            $this
+        }
+    };
+    (@spacing $this:ident, $layout:expr) => {
+        /// Sets whether the schema's immediate children have space between them: `false` removes it.
+        #[must_use]
+        pub fn gap(mut $this, gap: impl Into<$crate::schemas::LayoutFlag>) -> Self {
+            $layout.gap = Some(gap.into());
+            $this
+        }
+
+        /// Clears the gap setting, deferring to the schema or its default.
+        #[must_use]
+        pub fn without_gap(mut $this) -> Self {
+            $layout.gap = None;
+            $this
+        }
+
+        /// Sets whether the space between the schema's immediate children is halved.
+        #[must_use]
+        pub fn dense(mut $this, dense: impl Into<$crate::schemas::LayoutFlag>) -> Self {
+            $layout.dense = Some(dense.into());
+            $this
+        }
+
+        /// Clears the density setting, deferring to the schema or its default.
+        #[must_use]
+        pub fn without_dense(mut $this) -> Self {
+            $layout.dense = None;
+            $this
         }
     };
     (@display $type:ty) => {
@@ -699,7 +783,7 @@ macro_rules! component_builders {
             #[must_use]
             pub fn columns(
                 mut self,
-                columns: impl Into<$crate::schemas::Responsive<usize>>,
+                columns: impl Into<$crate::schemas::GridSetting<usize>>,
             ) -> Self {
                 self.component = self.component.columns(columns);
                 self
@@ -708,16 +792,30 @@ macro_rules! component_builders {
             /// Overrides whether the body schema's immediate children have space between them,
             /// as [`CustomComponent::gap`]($crate::schemas::CustomComponent::gap) does.
             #[must_use]
-            pub fn gap(mut self, gap: bool) -> Self {
+            pub fn gap(mut self, gap: impl Into<$crate::schemas::LayoutFlag>) -> Self {
                 self.component = self.component.gap(gap);
+                self
+            }
+
+            /// Uses the gap setting on the body schema.
+            #[must_use]
+            pub fn without_gap(mut self) -> Self {
+                self.component = self.component.without_gap();
                 self
             }
 
             /// Overrides whether the space between the body schema's immediate children is
             /// halved, as [`CustomComponent::dense`]($crate::schemas::CustomComponent::dense) does.
             #[must_use]
-            pub fn dense(mut self, dense: bool) -> Self {
+            pub fn dense(mut self, dense: impl Into<$crate::schemas::LayoutFlag>) -> Self {
                 self.component = self.component.dense(dense);
+                self
+            }
+
+            /// Uses the density setting on the body schema.
+            #[must_use]
+            pub fn without_dense(mut self) -> Self {
+                self.component = self.component.without_dense();
                 self
             }
 
@@ -883,7 +981,7 @@ pub struct CustomComponent {
     pub(crate) subject: Option<Subject>,
     pub(crate) kind: String,
     pub(crate) key: Option<String>,
-    pub(crate) column_span: Responsive<Span>,
+    pub(crate) placement: GridPlacement,
     /// The state path the components inside it nest their state under.
     pub(crate) state_path: Option<String>,
     pub(crate) props: NodeProps,
@@ -892,8 +990,7 @@ pub struct CustomComponent {
     pub(crate) schema: Prop<Schema>,
     pub(crate) display_items: Option<Arc<DisplayItems>>,
     pub(crate) record_actions: Option<Arc<RecordActionSchema>>,
-    pub(crate) columns: Option<Responsive<usize>>,
-    pub(crate) spacing: Spacing,
+    pub(crate) layout: Layout,
     pub(crate) slots: Vec<Component>,
     pub(crate) id: Option<Box<Prop<String>>>,
     /// Shared, so the attributes few components set don't grow every component.
@@ -1072,15 +1169,14 @@ impl CustomComponent {
             subject: None,
             kind: kind.into(),
             key: None,
-            column_span: Responsive::default(),
+            placement: GridPlacement::default(),
             state_path: None,
             props: props.into().0,
             supports_local_items: false,
             schema: Prop::fixed(Schema::default()),
             display_items: None,
             record_actions: None,
-            columns: None,
-            spacing: Spacing::default(),
+            layout: Layout::default(),
             slots: Vec::new(),
             id: None,
             extra_attributes: Arc::default(),
@@ -1152,8 +1248,7 @@ impl CustomComponent {
         });
         assert!(
             valid_slots
-                && self.columns.is_none()
-                && self.spacing == Spacing::default()
+                && self.layout.is_default()
                 && self.schema.value().is_some_and(
                     |schema| schema.components.is_empty() && schema.layout.is_default()
                 ),
@@ -1252,8 +1347,8 @@ impl CustomComponent {
 
     /// The span given to `column_span()`.
     #[must_use]
-    pub fn get_column_span(&self) -> &Responsive<Span> {
-        &self.column_span
+    pub fn get_column_span(&self) -> &GridSetting<Span> {
+        &self.placement.span
     }
 
     /// The components given to `schema()`, or `None` when a callback works them out.
@@ -1586,23 +1681,7 @@ impl CustomComponent {
         self
     }
 
-    /// Updates the span in the parent schema with a number for [`Breakpoint::Lg`]
-    /// or an array of `(Breakpoint, Span)` pairs.
-    ///
-    /// # Panics
-    ///
-    /// Panics for a zero count or an empty array.
-    #[must_use]
-    pub fn column_span(mut self, span: impl Into<Responsive<Span>>) -> Self {
-        self.column_span.merge(span.into());
-        self
-    }
-
-    /// Spans the whole row by default, retaining larger breakpoints.
-    #[must_use]
-    pub fn column_span_full(self) -> Self {
-        self.column_span([(Breakpoint::Default, Span::Full)])
-    }
+    crate::component_builders!(@grid self, self.placement);
 
     /// The state path the component nests its children under: its own, or for a singular
     /// relationship without one, the relationship's name, as `state_path()` documents.
@@ -1761,28 +1840,12 @@ impl CustomComponent {
     ///
     /// Panics for a zero count or an empty array.
     #[must_use]
-    pub fn columns(mut self, columns: impl Into<Responsive<usize>>) -> Self {
-        self.columns
-            .get_or_insert_default()
-            .merge_columns(columns.into());
+    pub fn columns(mut self, columns: impl Into<GridSetting<usize>>) -> Self {
+        self.layout.columns.merge(columns.into());
         self
     }
 
-    /// Overrides whether the body schema's immediate children, not its slots, have space
-    /// between them: `false` removes it.
-    #[must_use]
-    pub fn gap(mut self, gap: bool) -> Self {
-        self.spacing.gap = Some(gap);
-        self
-    }
-
-    /// Overrides whether the space between the body schema's immediate children, not its
-    /// slots, is halved.
-    #[must_use]
-    pub fn dense(mut self, dense: bool) -> Self {
-        self.spacing.dense = Some(dense);
-        self
-    }
+    crate::component_builders!(@spacing self, self.layout);
 
     /// Replaces a named child schema, accepting the same inputs as [`Self::schema`].
     /// The slot name adds a level to child keys and state paths. Slot callbacks read the
@@ -2220,8 +2283,8 @@ pub(crate) struct Node {
         skip_serializing_if = "SchemaLayout::is_default"
     )]
     pub(crate) schema_layout: SchemaLayout,
-    #[serde(rename = "columnSpan", skip_serializing_if = "Responsive::is_default")]
-    pub(crate) column_span: Responsive<Span>,
+    #[serde(flatten)]
+    pub(crate) grid: layout::GridProps,
 }
 
 impl Node {

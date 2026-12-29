@@ -123,6 +123,7 @@ A renderer receives the node's `props` and a `ComponentRendererContext` object. 
 - `schema`, its child nodes.
 - `key`, its absolute key, or `''` when it has none.
 - `layout`, its child schema's `SchemaLayout`.
+- `gridContainer`, whether descendants measure their breakpoints against this component. Filament applies `fi-grid-ctn` to the wrapper automatically. When rendering an unwrapped schema, apply it to your own container if `gridContainer` is true.
 - `slots`, its rendered [named slots](#rendering-named-slots).
 - `surfaces`, its [modal definitions](actions-and-modals#opening-a-modal-from-a-custom-component), if any.
 
@@ -152,6 +153,8 @@ registerComponents({
     ),
 })
 ```
+
+To follow the surrounding schema's heading level instead of always using `<h3>`, use [`useHeading()`](pages-and-schemas#nesting-headings-in-a-custom-layout).
 
 To wrap the children yourself, render `<Schema schema={schema} layout={layout} />` instead. Pass `list="ul"` or `list="ol"` to render each visible child in a `<li>`.
 

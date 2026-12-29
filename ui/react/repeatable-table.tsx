@@ -102,14 +102,19 @@ export function RepeatableTable({
 
 export function RepeatableItem({
     schema,
+    rootHeadingLevel,
     children,
 }: {
     schema: SchemaComponent[]
+    rootHeadingLevel?: number
     children: ReactNode
 }) {
     return useContext(TableColumns) ? (
         <tr>
-            <RepeatableTableCells schema={schema} />
+            <RepeatableTableCells
+                schema={schema}
+                rootHeadingLevel={rootHeadingLevel}
+            />
         </tr>
     ) : (
         children
@@ -119,8 +124,10 @@ export function RepeatableItem({
 /** Keeps hidden cells in column order without passing the layout to nested lists. */
 export function RepeatableTableCells({
     schema,
+    rootHeadingLevel,
 }: {
     schema: SchemaComponent[]
+    rootHeadingLevel?: number
 }) {
     const columns = useContext(TableColumns)
     const isVisible = useSchemaVisibility()
@@ -144,7 +151,7 @@ export function RepeatableTableCells({
                                 {column.label}
                             </span>
                         )}
-                        <Schema schema={[cell]} />
+                        <Schema schema={[cell]} layout={{ rootHeadingLevel }} />
                     </TableColumns.Provider>
                 )}
             </RepeatableTableCell>

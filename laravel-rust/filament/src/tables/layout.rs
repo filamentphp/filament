@@ -151,7 +151,7 @@ impl Placement {
             if let Some(bound) = bound
                 && let Some(from) = bound.resolve(context).await?
             {
-                result[name] = json!(from);
+                result[name] = viewport(from)?;
             }
         }
         Ok(())
@@ -234,7 +234,7 @@ macro_rules! column_layout_builders {
         /// Merges spans by breakpoint in a parent grid.
         #[must_use]
         pub fn column_span(mut self, span: impl Into<$crate::schemas::Responsive<$crate::schemas::Span>>) -> Self {
-            self.$($field.)*placement().column_span.merge(span.into());
+            self.$($field.)*placement().column_span.merge_spans(span.into());
             self
         }
 
@@ -349,7 +349,7 @@ impl Kind {
     async fn render(&self, context: &Context) -> laravel::Result<Value> {
         Ok(match self {
             Self::Split(from) => match from.resolve(context).await? {
-                Some(from) => json!({"type":"split", "from":from}),
+                Some(from) => json!({"type":"split", "from":viewport(from)?}),
                 None => json!({"type":"split"}),
             },
             Self::Panel => json!({"type":"panel"}),
@@ -358,6 +358,14 @@ impl Kind {
             Self::Stack(settings) => settings.render(context).await?,
         })
     }
+}
+
+fn viewport(from: Breakpoint) -> laravel::Result<Value> {
+    let value = json!(from);
+    if !Breakpoint::is_viewport(&value) {
+        return Err(laravel::Error::msg("expected a viewport breakpoint"));
+    }
+    Ok(value)
 }
 
 #[derive(Debug)]

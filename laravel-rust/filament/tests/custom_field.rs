@@ -152,6 +152,11 @@ fn form(submitted: &Submitted) -> Form {
         TextInput::new("summary"),
         Rating::new("bonus")
             .column_span_full()
+            .column_start(2)
+            .column_order(|context: Context| async move {
+                Ok(if context.get("scale") == "10" { -1 } else { 0 })
+            })
+            .grid_container(true)
             .hidden(|context: Context| async move {
                 Ok(context.get_string("scale").as_deref() != Some("10"))
             }),
@@ -188,6 +193,9 @@ async fn a_custom_field_renders_with_every_fields_props_and_its_own() {
         )
         .equals("page.schema.0.schema.3.hidden", true)
         .missing("page.schema.0.schema.3.columnSpan")
+        .missing("page.schema.0.schema.3.columnStart")
+        .missing("page.schema.0.schema.3.columnOrder")
+        .missing("page.schema.0.schema.3.gridContainer")
         .equals("page.schema.0.schema.3.props", json!({}));
 
     // Its own props follow the form's state, as Filament's fields' do.
@@ -196,6 +204,9 @@ async fn a_custom_field_renders_with_every_fields_props_and_its_own() {
         .await
         .assert_ok()
         .assert_json_path("schema.3.columnSpan", json!({ "default": "full" }))
+        .assert_json_path("schema.3.columnStart", json!({ "lg": 2 }))
+        .assert_json_path("schema.3.columnOrder", json!({ "lg": -1 }))
+        .assert_json_path("schema.3.gridContainer", true)
         .assert_json_path("schema.1.props.stars", 10);
 }
 

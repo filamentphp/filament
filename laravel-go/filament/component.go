@@ -24,9 +24,9 @@ type componentSettings struct {
 	id                     Prop[string]
 	statePath              string
 	statePathSet           bool
-	columnSpan             wireColumnSpan
+	placement              gridPlacement
 	schema                 Prop[*Schema]
-	childLayout            schemaLayoutOverrides
+	childLayout            layoutSettings
 	fieldRestriction       error
 	slots                  []*slot
 	slotLabel              *Prop[string]
@@ -292,8 +292,8 @@ func (c *ComponentBase[Self]) StatePath(path string) Self {
 // ColumnSpan updates the component's span in its parent schema. An int
 // sets a default of one and the given span from 64rem. [ColumnSpans] sets
 // individual breakpoints. Invalid spans and empty maps panic.
-func (c *ComponentBase[Self]) ColumnSpan[V int | ColumnSpans](span V) Self {
-	c.columnSpan = columnSpan(c.columnSpan, span)
+func (c *ComponentBase[Self]) ColumnSpan[V spanSetting](span V) Self {
+	c.placement.span = c.placement.span.add("columnSpan", span)
 
 	return c.self
 }
@@ -303,24 +303,59 @@ func (c *ComponentBase[Self]) ColumnSpanFull() Self {
 	return c.ColumnSpan(ColumnSpans{"default": {Full: true}})
 }
 
+// ColumnStart sets the first grid column, counting from one.
+func (c *ComponentBase[Self]) ColumnStart[V columnSetting](start V) Self {
+	c.placement.start = c.placement.start.add("columnStart", start)
+
+	return c.self
+}
+
+// ColumnOrder changes visual order without changing keyboard or reading order.
+func (c *ComponentBase[Self]) ColumnOrder[V columnSetting](order V) Self {
+	c.placement.order = c.placement.order.add("columnOrder", order)
+
+	return c.self
+}
+
+// GridContainer makes the component a container for responsive grid queries.
+func (c *ComponentBase[Self]) GridContainer[V bool | func(*Context) (bool, error)](condition V) Self {
+	c.placement.container = NewProp[bool](condition)
+
+	return c.self
+}
+
 // Columns overrides [Schema.Columns] for the immediate children, even when
 // Schema is set later or returns a schema from a callback. Slots are independent.
-func (c *ComponentBase[Self]) Columns[V int | Columns](columns V) Self {
-	c.childLayout.columns = new(mergeColumns(c.childLayout.columns, columns))
+func (c *ComponentBase[Self]) Columns[V columnSetting](columns V) Self {
+	c.childLayout.columns = c.childLayout.columns.add("columns", columns)
 
 	return c.self
 }
 
 // Gap overrides [Schema.Gap] for the immediate children, independently of Columns.
-func (c *ComponentBase[Self]) Gap(gap bool) Self {
-	c.childLayout.gap = &gap
+func (c *ComponentBase[Self]) Gap[V spacingSetting](gap V) Self {
+	c.childLayout.gap = newSpacing(gap)
+
+	return c.self
+}
+
+// WithoutGap restores the child schema's gap setting.
+func (c *ComponentBase[Self]) WithoutGap() Self {
+	c.childLayout.gap = nil
 
 	return c.self
 }
 
 // Dense overrides [Schema.Dense] for the immediate children.
-func (c *ComponentBase[Self]) Dense(dense bool) Self {
-	c.childLayout.dense = &dense
+func (c *ComponentBase[Self]) Dense[V spacingSetting](dense V) Self {
+	c.childLayout.dense = newSpacing(dense)
+
+	return c.self
+}
+
+// WithoutDense restores the child schema's density setting.
+func (c *ComponentBase[Self]) WithoutDense() Self {
+	c.childLayout.dense = nil
 
 	return c.self
 }
@@ -585,9 +620,9 @@ func (c *ComponentBase[Self]) Disabled[V bool | func(ctx *Context) (bool, error)
 func (c *ComponentBase[Self]) componentBase() *componentSettings {
 	if c.leaf != "" {
 		children, fixed := c.schema.Value()
-		if !fixed || c.childLayout != (schemaLayoutOverrides{}) ||
+		if !fixed || c.childLayout.configured() ||
 			slices.ContainsFunc(c.slots, func(child *slot) bool { return !slices.Contains(c.leafSlots, child.name) }) ||
-			(children != nil && (len(children.components) > 0 || len(children.layout.Columns) > 0 || !children.layout.IsZero())) {
+			(children != nil && (len(children.components) > 0 || children.layout.configured())) {
 			panic("filament: " + c.leaf + " cannot contain a schema")
 		}
 	}

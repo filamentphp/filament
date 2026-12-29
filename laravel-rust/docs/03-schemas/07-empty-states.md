@@ -86,7 +86,7 @@ EmptyState::new("No recent activity")
 
 ## Changing the heading level
 
-The heading defaults to `h2`. Use `heading_level()` to match the surrounding heading structure without changing the appearance:
+The heading inherits the [schema's heading level](layouts#setting-the-starting-heading-level). Use `heading_level()` to override it without changing the appearance:
 
 ```rust
 use filament::schemas::{EmptyState, HeadingLevel};

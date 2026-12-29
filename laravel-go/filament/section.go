@@ -16,7 +16,7 @@ type HeadingLevel string
 const (
 	// HeadingLevelH1 is a page's primary heading.
 	HeadingLevelH1 HeadingLevel = "h1"
-	// HeadingLevelH2 is a section heading, the default.
+	// HeadingLevelH2 is a second-level heading.
 	HeadingLevelH2 HeadingLevel = "h2"
 	// HeadingLevelH3 is a third-level heading.
 	HeadingLevelH3 HeadingLevel = "h3"
@@ -36,7 +36,7 @@ type Section struct {
 	heading          Prop[string]
 	description      Prop[string]
 	label            Prop[string]
-	headingLevel     Prop[HeadingLevel]
+	headingLevel     *Prop[HeadingLevel]
 	icon             Prop[string]
 	iconColor        Prop[Color]
 	iconSize         Prop[IconSize]
@@ -56,9 +56,8 @@ type Section struct {
 // [Expression], as [Section.Heading] takes. An empty heading is left out.
 func NewSection[V string | func(ctx *Context) (string, error) | Expression[string]](heading V) *Section {
 	section := &Section{
-		heading:      NewProp[string](heading),
-		headingLevel: NewProp[HeadingLevel](HeadingLevelH2),
-		contained:    NewProp[bool](true),
+		heading:   NewProp[string](heading),
+		contained: NewProp[bool](true),
 	}
 	section.ComponentBase = NewComponentBase(section)
 	slots.BindLabel(section, &section.label)
@@ -91,10 +90,10 @@ func (s *Section) Label[V string | func(ctx *Context) (string, error) | Expressi
 	return s
 }
 
-// HeadingLevel sets the semantic heading level, defaulting to HeadingLevelH2:
+// HeadingLevel overrides the inherited semantic heading level:
 // a level, a callback or an expression. This does not change its appearance.
 func (s *Section) HeadingLevel[V HeadingLevel | func(ctx *Context) (HeadingLevel, error) | Expression[HeadingLevel]](level V) *Section {
-	s.headingLevel = NewProp[HeadingLevel](level)
+	s.headingLevel = new(NewProp[HeadingLevel](level))
 
 	return s
 }
@@ -344,7 +343,7 @@ func (s *Section) Validate() error {
 
 // LocalItemSupport allows sections whose presentation the browser can resolve.
 func (s *Section) LocalItemSupport() LocalItemSupport {
-	if HasCallbacks(s.heading, s.description, s.label, s.headingLevel, s.icon,
+	if s.headingLevel != nil && s.headingLevel.hasCallback() || HasCallbacks(s.heading, s.description, s.label, s.icon,
 		s.iconColor, s.iconSize, s.aside, s.contentBefore, s.collapsible, s.collapsed,
 		s.persistCollapsed, s.compact, s.secondary, s.divided, s.contained) {
 		return LocalItemSupport{}
@@ -369,8 +368,8 @@ func (s *Section) Render(ctx *Context) (Node, error) {
 	if label, isFixed := s.label.Value(); !isFixed || label != "" {
 		props["label"] = MapProp(s.label, wire.TextOrNull)
 	}
-	if level, isFixed := s.headingLevel.Value(); !isFixed || level != HeadingLevelH2 {
-		prop, err := HeadingLevelProp(ctx, s.headingLevel, "section")
+	if s.headingLevel != nil {
+		prop, err := HeadingLevelProp(ctx, *s.headingLevel, "section")
 		if err != nil {
 			return Node{}, err
 		}

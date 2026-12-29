@@ -26,6 +26,7 @@ import {
 import { createPortal } from 'react-dom'
 
 import type { ModalProps } from '../core/contract'
+import { RootHeadingLevel } from './heading'
 import { Icon, hasIcon } from './icon'
 import { useLocalization } from './translations'
 
@@ -239,7 +240,11 @@ export function Modal({
                                     )}
                                 </div>
                             </div>
-                            {children}
+                            <RootHeadingLevel.Provider
+                                value={heading.trim() ? 3 : 2}
+                            >
+                                {children}
+                            </RootHeadingLevel.Provider>
                         </Content>
                     </>,
                     document.body,

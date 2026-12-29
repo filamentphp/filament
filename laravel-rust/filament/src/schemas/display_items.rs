@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use std::fmt::{self, Write};
 use std::sync::Arc;
 
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
 use super::{CustomComponent, Node, Responsive, SchemaLayout};
@@ -85,7 +85,10 @@ impl DisplayItems {
         // The owner's settings and `columns` read the collection, as in Laravel PHP.
         let mut collection_context = context.clone();
         collection_context.entry_state = Some(Arc::new(collection(&items)));
-        let props = component.props.resolve(collection_context.clone()).await?;
+        let mut props = component.props.resolve(collection_context.clone()).await?;
+        props
+            .entry_state
+            .clone_from(&collection_context.entry_state);
 
         if let Some(schema) = component.schema.value() {
             component.validate_item_schema(schema.components.len(), Some(&props.values))?;
@@ -108,30 +111,34 @@ impl DisplayItems {
         nodes.reserve(items.len());
         for (index, item) in items.into_iter().enumerate() {
             let identity = row_identity(&item, length);
-            let inside = item.context(context, index);
+            let mut inside = item.context(context, index);
             let schema = component.schema.resolve(&inside).await?;
             if entry.dynamic {
                 component.validate_item_schema(schema.components.len(), Some(&props.values))?;
             }
             let tree = row_tree(&keys, &prefix, &identity, &inside, &schema, context).await?;
+            let children = tree
+                .render_all(&tree.roots, &inside, inside.state())
+                .await?;
+            inside
+                .entry_state
+                .clone_from(&collection_context.entry_state);
             nodes.push(Node {
                 kind: self.kind.clone(),
                 key: Some(tree.root_keys.join(".")),
-                schema: tree
-                    .render_all(&tree.roots, &inside, inside.state())
-                    .await?,
+                schema: children,
                 schema_layout: schema
                     .layout
-                    .with_overrides(component.columns.as_ref(), component.spacing),
+                    .with_overrides(&component.layout, &inside, inside.state())
+                    .await?,
                 ..Node::default()
             });
         }
-        Ok((
-            props,
-            nodes,
-            SchemaLayout::default().with_overrides(Some(&grid), crate::schemas::Spacing::default()),
-            items_from,
-        ))
+        let mut layout = SchemaLayout::default();
+        if !grid.is_default() {
+            layout.columns = Some(json!(grid));
+        }
+        Ok((props, nodes, layout, items_from))
     }
 
     /// Resolves only the rows among `rows`, by the identity in their keys, for a request that

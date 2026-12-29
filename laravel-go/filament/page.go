@@ -344,6 +344,10 @@ func (p *Page) props(ctx context.Context, url string) (pageProps, error) {
 	if err != nil {
 		return pageProps{}, err
 	}
+	layout, err := p.content.wireLayout(at(ctx, where{tree: resolved}, state))
+	if err != nil {
+		return pageProps{}, err
+	}
 	title := p.localizedTitle(ctx)
 
 	props := pageProps{
@@ -353,7 +357,7 @@ func (p *Page) props(ctx context.Context, url string) (pageProps, error) {
 		Subheading:   p.subheading,
 		MethodsURL:   url,
 		Schema:       schema,
-		SchemaLayout: p.content.wireLayout(),
+		SchemaLayout: layout,
 	}
 	if len(schema) > len(p.content.children()) {
 		header := schema[len(schema)-1]
@@ -418,10 +422,12 @@ type methodResponse struct {
 	ValidatedPaths     []string                   `json:"validatedPaths,omitzero"`
 	EditBaseline       string                     `json:"editBaseline,omitempty"`
 	*submissionErrors
-	Conflict  *editConflict       `json:"conflict,omitempty"`
-	Submitted *submittedForm      `json:"submitted,omitempty"`
-	Schema    []wireNode          `json:"schema,omitzero"`
-	Nodes     map[string]wireNode `json:"nodes,omitempty"`
+	Conflict      *editConflict       `json:"conflict,omitempty"`
+	Submitted     *submittedForm      `json:"submitted,omitempty"`
+	Schema        []wireNode          `json:"schema,omitzero"`
+	SchemaLayout  **schemaLayout      `json:"schemaLayout,omitzero"`
+	GridPlacement **wireGridPlacement `json:"gridPlacement,omitzero"`
+	Nodes         map[string]wireNode `json:"nodes,omitempty"`
 }
 
 type submissionErrors struct {

@@ -77,6 +77,14 @@ async fn actions_reject_sizes_and_breakpoints_the_ui_cannot_draw() {
             Breakpoint::Default,
             Breakpoint::Md,
         ))),
+        Action::new("filter").trigger(Button::new().labeled_from(Breakpoint::ContainerMd)),
+        Action::new("filter")
+            .trigger(Button::new().labeled_from(|_| async { Ok(Breakpoint::FallbackMd) })),
+        Action::new("filter").trigger(Button::new().labeled_from(when(
+            state("compact").is(true),
+            Breakpoint::ContainerSm,
+            Breakpoint::Md,
+        ))),
         Action::new("filter")
             .icon("heroicon-funnel")
             .trigger(|trigger: Trigger| trigger.icon_size(IconSize::ExtraLarge)),
@@ -787,6 +795,14 @@ async fn default_footer_actions_and_groups_share_only_their_selected_drafts() {
             .extra_footer_actions([
                 ActionGroupItem::from(
                     Action::new("check")
+                        .column_span_full()
+                        .column_start(|context: Context| async move {
+                            Ok(if context.get("title") == "Draft" {
+                                2
+                            } else {
+                                1
+                            })
+                        })
                         .parent_form("missing")
                         .parent_form(true),
                 ),
@@ -812,12 +828,15 @@ async fn default_footer_actions_and_groups_share_only_their_selected_drafts() {
     let editor = &body[0]["schema"];
     assert_eq!(editor[1]["schema"][0]["key"], "editor.submitAction.submit");
     assert_eq!(editor[2]["schema"][0]["key"], "editor.modalFooter.check");
+    assert_eq!(editor[2]["schema"][0]["columnStart"], json!({"lg":2}));
     let group = &body[1]["schema"][0]["schema"][1]["schema"][0];
     assert_eq!(group["type"], "action-group");
     assert_eq!(group["schema"][0]["props"]["label"], "Other");
     let footer = &body[2]["schema"];
     assert_eq!(footer[0]["props"]["submit"], true);
     assert_eq!(footer[1]["props"]["form"], "editor");
+    assert!(footer[1].get("columnSpan").is_none());
+    assert!(footer[1].get("columnStart").is_none());
     assert_eq!(
         footer[2]["props"]["action"],
         "details.editor.modalFooter.tools"

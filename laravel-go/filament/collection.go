@@ -86,22 +86,36 @@ func NewCollectionBase[Self any](self Self, kind, name string) CollectionBase[Se
 
 // Columns overrides [Schema.Columns] inside each item, even when Schema is
 // set later or returns a schema from a callback.
-func (r *CollectionBase[Self]) Columns[V int | Columns](columns V) Self {
-	r.itemLayout.columns = new(mergeColumns(r.itemLayout.columns, columns))
+func (r *CollectionBase[Self]) Columns[V columnSetting](columns V) Self {
+	r.itemLayout.columns = r.itemLayout.columns.add("columns", columns)
 
 	return r.self
 }
 
 // Gap overrides [Schema.Gap] inside each item, independently of Columns.
-func (r *CollectionBase[Self]) Gap(gap bool) Self {
-	r.itemLayout.gap = &gap
+func (r *CollectionBase[Self]) Gap[V spacingSetting](gap V) Self {
+	r.itemLayout.gap = newSpacing(gap)
+
+	return r.self
+}
+
+// WithoutGap restores the item schema's gap setting.
+func (r *CollectionBase[Self]) WithoutGap() Self {
+	r.itemLayout.gap = nil
 
 	return r.self
 }
 
 // Dense overrides [Schema.Dense] inside each item.
-func (r *CollectionBase[Self]) Dense(dense bool) Self {
-	r.itemLayout.dense = &dense
+func (r *CollectionBase[Self]) Dense[V spacingSetting](dense V) Self {
+	r.itemLayout.dense = newSpacing(dense)
+
+	return r.self
+}
+
+// WithoutDense restores the item schema's density setting.
+func (r *CollectionBase[Self]) WithoutDense() Self {
+	r.itemLayout.dense = nil
 
 	return r.self
 }

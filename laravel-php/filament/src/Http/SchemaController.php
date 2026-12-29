@@ -99,7 +99,7 @@ class SchemaController
             'localization' => Localization::getProps(),
             'methodsUrl' => $url,
             'schema' => Schema::render($schema, $context),
-            ...$schema->getLayoutProps(),
+            ...$schema->getLayoutProps($context),
         ], headers: ['Cache-Control' => 'private, no-store']);
     }
 }

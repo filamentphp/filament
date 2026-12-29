@@ -13,7 +13,14 @@ class FooterAction extends Component
         ActionTrigger $action,
     ) {
         $this->key($action->getKey());
-        $this->columnSpan = $action->getColumnSpan();
+
+        // Only the local form has the state for the action's callbacks and expressions.
+        if (! $action->hasDynamicGridPlacement(includeExpressions: true)) {
+            $this->columnSpan = $action->columnSpan;
+            $this->columnStart = $action->columnStart;
+            $this->columnOrder = $action->columnOrder;
+            $this->isGridContainer = $action->isGridContainer;
+        }
     }
 
     public function getType(): string

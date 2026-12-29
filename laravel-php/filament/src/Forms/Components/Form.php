@@ -42,6 +42,7 @@ use Illuminate\Validation\ValidationRuleParser;
 use LogicException;
 use stdClass;
 
+/** @phpstan-import-type Layout from Schema */
 class Form extends Component
 {
     use CanLimitItemsForProcessing;
@@ -445,7 +446,7 @@ class Form extends Component
 
     /**
      * @param  list<string>  $fillPaths  Internal surface opening targets, validated against this preparation.
-     * @return array{props: array{state: object, editBaseline?: string, realtime?: array{channel: string, scope: string}, submitActionLabel: string | null, successNotification?: array<string, mixed>, failureNotification?: array<string, mixed>, submitDirectly?: true, localItems?: array<string, mixed>}, schema: list<array<string, mixed>>, surfaces?: object, schemaLayout?: array{columns?: array<string, int>, gap?: string, alignment?: string}}
+     * @return array{props: array{state: object, editBaseline?: string, realtime?: array{channel: string, scope: string}, submitActionLabel: string | null, successNotification?: array<string, mixed>, failureNotification?: array<string, mixed>, submitDirectly?: true, localItems?: array<string, mixed>}, schema: list<array<string, mixed>>, surfaces?: object, schemaLayout?: Layout, columnSpan?: array<array-key, mixed>, columnStart?: array<array-key, mixed>, columnOrder?: array<array-key, mixed>, gridContainer?: true}
      */
     public function render(Context $context, string $key, bool $isDisabled = false, array $fillPaths = [], bool $withLocalItems = true): array
     {
@@ -534,11 +535,14 @@ class Form extends Component
             $props += LocalItems::props($this->getSchemaWithActions(), $schema, $context->forItemTemplate(), $key, $this->getMaxItemsForProcessing($context), $collections);
         }
 
+        $layout = $settings->at($state);
+
         return [
+            ...$this->getGridProps($layout),
             'props' => $props,
             'schema' => $schema,
             ...($surfaces === [] ? [] : ['surfaces' => (object) $surfaces]),
-            ...$this->getSchema()->getLayoutProps(),
+            ...$this->getSchema()->getLayoutProps($layout, $this),
         ];
     }
 
@@ -1213,6 +1217,7 @@ class Form extends Component
                     'editBaseline' => $baseline,
                     'state' => (object) $tree->flat($context, $state),
                     'schema' => $tree->render($context, $state),
+                    ...$this->layoutUpdate($context, $state, $tree),
                     'surfaces' => (object) $this->renderOwnSurfaces($context, $state, $tree),
                 ];
             }
@@ -1648,7 +1653,11 @@ class Form extends Component
 
                 // A successful edit can itself remove access. A closing editor needs no new draft.
                 if ($closeAfterSubmit && $this->submitActionUsing !== null && $this->persistence !== null) {
-                    return [...$response, 'submitted' => ['state' => (object) [], 'schema' => []]];
+                    return [
+                        ...$response,
+                        'submitted' => ['state' => (object) [], 'schema' => []],
+                        ...$this->layoutUpdate($context, $browserState, $afterTree, rendered: []),
+                    ];
                 }
 
                 // A manual saver may either publish the saved subject or let the resolver read it back.
@@ -1665,6 +1674,7 @@ class Form extends Component
                     'schema' => $afterTree->render($context, $browserState),
                 ];
                 $response['submitted'] = ['state' => $rendered['props']['state'], 'schema' => $rendered['schema']];
+                $response += $this->layoutUpdate($context, $browserState, $afterTree, $reloadAfterSubmit ? $rendered : null);
 
                 if (isset($rendered['props']['editBaseline'])) {
                     $response['submitted']['editBaseline'] = $rendered['props']['editBaseline'];
@@ -2441,6 +2451,35 @@ class Form extends Component
     }
 
     /**
+     * @param  array{schemaLayout?: Layout, columnSpan?: array<array-key, mixed>, columnStart?: array<array-key, mixed>, columnOrder?: array<array-key, mixed>, gridContainer?: true} | null  $rendered
+     * @return array{schemaLayout?: Layout | null, gridPlacement?: array<string, mixed> | null}
+     */
+    private function layoutUpdate(Context $context, FormState $state, Tree $tree, ?array $rendered = null): array
+    {
+        $schema = $this->getSchema();
+        $layout = $schema->hasDynamicLayout();
+        $placement = $this->hasDynamicGridPlacement();
+
+        if (! $layout && ! $placement) {
+            return [];
+        }
+
+        // A refilled form already resolved its layout against the saved state, not the submitted draft.
+        if ($rendered === null) {
+            $settings = $context->at($state)->withExpressionValues(static fn (string $path): mixed => $tree->expressionValue($context, $state, $path));
+            $rendered = [
+                ...($placement ? $this->getGridProps($settings) : []),
+                ...($layout ? $schema->getLayoutProps($settings, $this) : []),
+            ];
+        }
+
+        return [
+            ...($layout ? ['schemaLayout' => $rendered['schemaLayout'] ?? null] : []),
+            ...($placement ? ['gridPlacement' => array_intersect_key($rendered, array_flip(['columnSpan', 'columnStart', 'columnOrder', 'gridContainer'])) ?: null] : []),
+        ];
+    }
+
+    /**
      * @param  list<string>  $updated
      * @param  list<string>  $loadedSchemas
      * @return array<string, mixed>
@@ -2512,7 +2551,7 @@ class Form extends Component
         }
 
         if ($full || $targets === []) {
-            return ['schema' => $tree->render($context, $state)];
+            return ['schema' => $tree->render($context, $state), ...$this->layoutUpdate($context, $state, $tree)];
         }
 
         $nodes = [];

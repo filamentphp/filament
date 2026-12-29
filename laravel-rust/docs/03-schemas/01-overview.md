@@ -254,7 +254,7 @@ Section::new("Billing")
 
 Make the fields it reads [`live()`](../forms/live-updates) to show the change at once.
 
-To vary the [layout](layouts#grid-system) with the form's state, return a `Schema` instead of the vector. Leave the setting you want to vary off the section itself.
+To change only the layout, use [dynamic grid settings](layouts#changing-the-grid-with-form-state). If your closure also changes the components, you may return a `Schema` instead of the vector. Settings on the section override those on the returned schema.
 
 Page and form schemas take fixed components only, so put a section inside them for components that change.
 

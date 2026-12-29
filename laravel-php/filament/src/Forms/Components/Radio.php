@@ -219,9 +219,13 @@ class Radio extends Field
         return $this->evaluateBoolean($this->hasCards, $context, 'cards');
     }
 
-    /** @param array<string, int> | int $columns */
-    public function columns(array | int $columns = 2): static
+    /** @param array<string, int | Closure | null> | int | Expression<mixed> | Closure | null $columns */
+    public function columns(array | int | Expression | Closure | null $columns = 2): static
     {
+        if (! is_array($columns) && ! is_int($columns)) {
+            throw new LogicException('Radio option columns must be fixed counts.');
+        }
+
         $this->optionColumns = Columns::merge($this->optionColumns, $columns);
 
         return $this;

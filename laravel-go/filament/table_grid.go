@@ -1,5 +1,7 @@
 package filament
 
+import "maps"
+
 // TableGrid lays out a row's children in responsive tracks.
 type TableGrid struct{ columnGroupBase[*TableGrid] }
 
@@ -13,7 +15,15 @@ func NewTableGrid[V int | Columns](columns V) *TableGrid {
 
 // Columns updates the given breakpoints, retaining the other counts.
 func (g *TableGrid) Columns[V int | Columns](columns V) *TableGrid {
-	g.layout.group.columns = mergeColumns(&g.layout.group.columns, columns)
+	next := NewColumns(columns)
+	if next == nil {
+		next = Columns{"lg": 1}
+	}
+	if g.layout.group.columns == nil {
+		g.layout.group.columns = next
+	} else {
+		maps.Copy(g.layout.group.columns, next)
+	}
 
 	return g
 }

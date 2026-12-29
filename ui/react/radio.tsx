@@ -5,9 +5,9 @@ import type { RadioFieldProps } from '../core/contract'
 import { ownValue, validationMessages } from '../core/object'
 import { useField } from './component-methods'
 import { FieldWrapper } from './field-wrapper'
+import { gridStyle } from './grid'
 import { withInputAttributes } from './input-attributes'
 import { OptionLabel } from './option-label'
-import { gridStyle } from './schema'
 import { distinctOptions, useReconcileOptions } from './select'
 
 /** A single choice in a schema form, shown as a list, inline or as cards. */
@@ -65,7 +65,7 @@ export function RadioField(
                     ...(columns && {
                         'data-columns': '',
                         style: {
-                            ...gridStyle(columns),
+                            ...gridStyle({ columns }),
                             '--option-count': options.length,
                         },
                     }),

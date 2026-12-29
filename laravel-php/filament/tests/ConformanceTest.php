@@ -70,6 +70,8 @@ use Filament\Schemas\Components\Dropdown;
 use Filament\Schemas\Components\EmptyState;
 use Filament\Schemas\Components\Fieldset;
 use Filament\Schemas\Components\Flex;
+use Filament\Schemas\Components\Grid;
+use Filament\Schemas\Components\Group as SchemaGroup;
 use Filament\Schemas\Components\Icon;
 use Filament\Schemas\Components\Image;
 use Filament\Schemas\Components\Inbox;
@@ -1130,6 +1132,7 @@ class ConformanceFixture
             ]),
             static::repeaterOperationsPage(),
             static::schemaLayoutPage(),
+            static::gridPage(),
             static::flexLayoutPage(),
             Page::make('repeater-simple-invalid')->content([
                 Form::make('form')->schema([
@@ -3180,6 +3183,36 @@ class ConformanceFixture
                     ])->columns(2),
                 ]),
             Form::make('other')->schema([TextInput::make('first')->default('Separate')]),
+        ]));
+    }
+
+    protected static function gridPage(): Page
+    {
+        $wide = Expression::state('mode')->is('wide');
+
+        return Page::make('grid')->content(Schema::make()->rootHeadingLevel(3)->components([
+            Form::make('profile')->columns(static fn (Get $get): int => $get('address.mode') === 'wide' ? 3 : 1)->schema([
+                SchemaGroup::make([
+                    TextInput::make('mode')->default('wide')->live()->partiallyRenderComponentsAfterStateUpdated(['fields']),
+                    Grid::make()->key('fields')
+                        ->gridContainer(static fn (Get $get): bool => $get('mode') === 'wide')
+                        ->columns(['@md' => 2, '!@md' => 2])
+                        ->columns(static fn (Get $get): int => $get('mode') === 'wide' ? 4 : 1)
+                        ->gap(static fn (Get $get): bool => $get('mode') === 'wide')->dense()
+                        ->schema([
+                            TextInput::make('city')->default('York')
+                                ->columnSpan(['sm' => 1])->columnSpan(Expression::when($wide, then: 2, otherwise: ['default' => 'full']))
+                                ->columnStart(static fn (Get $get): int => $get('mode') === 'wide' ? 2 : 1)
+                                ->columnOrder(['@md' => -1, '!@md' => 0]),
+                            app(ConformanceNode::class, ['type' => 'custom'])->key('summary')
+                                ->columnSpan(static fn (Get $get): int => $get('mode') === 'wide' ? 1 : 2)
+                                ->columnOrder(static fn (Get $get): int => $get('mode') === 'wide' ? 0 : -1)
+                                ->columns(Expression::when($wide, then: ['@lg' => 2], otherwise: 1))
+                                ->schema([Section::make('Address')->headingLevel(HeadingLevel::H2)]),
+                        ]),
+                ])->key('contact')->statePath('address')->extraAttributes(['data-group' => 'contact']),
+                Grid::make()->schema([Section::make('Notes')]),
+            ]),
         ]));
     }
 

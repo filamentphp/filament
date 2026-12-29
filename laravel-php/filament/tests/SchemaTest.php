@@ -15,6 +15,7 @@ use Filament\Forms\FormState;
 use Filament\Forms\Get;
 use Filament\Forms\Set;
 use Filament\IconSize;
+use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Page;
 use Filament\Panel;
@@ -24,6 +25,8 @@ use Filament\Schemas\Components\Callout;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\EmptyState;
 use Filament\Schemas\Components\Flex;
+use Filament\Schemas\Components\Grid;
+use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Icon;
 use Filament\Schemas\Components\Image;
 use Filament\Schemas\Components\Modal;
@@ -34,6 +37,7 @@ use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\UnorderedList;
 use Filament\Schemas\Contracts\HasDisplayItems;
 use Filament\Schemas\DisplayItems;
+use Filament\Schemas\HeadingLevel;
 use Filament\Schemas\Method;
 use Illuminate\Http\Request;
 use Illuminate\Support\HtmlString;
@@ -686,13 +690,220 @@ it('rejects invalid column counts and spans at configuration time', function (ar
     expect(fn () => Schema::make()->columns($value))->toThrow(LogicException::class);
     expect(fn () => Section::make()->columns($value))->toThrow(LogicException::class);
     expect(fn () => Section::make()->columnSpan($value))->toThrow(LogicException::class);
+    expect(fn () => Grid::make()->columnStart($value))->toThrow(LogicException::class);
 })->with([
     0, -1, [[]], [[2]], [['xs' => 2]], [['md' => 2, 'xl' => 0]], [['lg' => -1]],
-    [['sm' => '2']], [['sm' => true]], [['sm' => 1.5]], [['sm' => null]], [['sm' => 'auto']],
+    [['sm' => '2']], [['sm' => true]], [['sm' => 1.5]], [['sm' => 'auto']], [['@8xl' => 2]], [['!@xs' => 2]],
 ]);
 
 it('allows `full` only on spans', function (): void {
     expect(fn () => Schema::make()->columns(['md' => 'full']))->toThrow(LogicException::class);
+});
+
+it('replaces only the implicit `Grid` defaults and unsets individual breakpoints with `null`', function (): void {
+    $columns = ['@3xs' => 1, '@7xl' => 5, '!@2xl' => 4];
+    $grid = Grid::make(2)->columns($columns)->columnSpan('full')->columnStart(2)->columnOrder(-2);
+
+    expect(Grid::make()->getSchema()->getColumns())->toBe(['lg' => 2])
+        ->and(Grid::make()->columns($columns)->getSchema()->getColumns())->toBe($columns)
+        ->and(Grid::make()->schema(Schema::make()->columns($columns))->getSchema()->getColumns())->toBe($columns)
+        ->and(Grid::make(null)->getSchema()->getLayoutProps())->toBe([])
+        ->and($grid->getSchema()->getColumns())->toBe(['lg' => 2, ...$columns])
+        ->and($grid->columns(null)->getSchema()->getColumns())->toBe($columns)
+        ->and($grid->getColumnSpan())->toBe(['default' => 1, 'lg' => 'full'])
+        ->and($grid->columnSpan(['lg' => null])->columnSpanFull()->getColumnSpan())->toBe(['default' => 'full'])
+        ->and($grid->columnStart(null)->getColumnStart())->toBe([])
+        ->and($grid->columnOrder(['md' => 0, 'lg' => null])->getColumnOrder())->toBe(['md' => 0]);
+});
+
+it('resolves grid callbacks only on visible renders, in isolation and after filling later fields', function (): void {
+    $unused = static fn (): never => throw new LogicException('An unused setting ran.');
+    $calls = [];
+    $form = Form::make('edit')->columns(static fn (Get $get): int => $get('address.mode') === 'wide' ? 3 : 1)
+        ->columnOrder(static fn (Get $get): int => $get('address.mode') === 'wide' ? -1 : 1)
+        ->schema([
+            Group::make(static fn (): array => [
+                Grid::make()->hidden()->columns($unused)->columnSpan($unused)->columnStart($unused)->columnOrder($unused)->gridContainer($unused)->dense($unused),
+            ]),
+            Group::make([
+                app(StatusCard::class)->columns(['md' => $unused])->columns(['md' => static function (StatusCard $component, Get $get, Set $set) use (&$calls): int {
+                    $calls[] = [$component->getType(), $get('mode')];
+                    $set('mode', 'changed');
+
+                    return 2;
+                }])->columns(static fn (Get $get): int => $get('mode') === 'wide' ? 3 : 1)
+                    ->gap($unused)->gap(static fn (): ?bool => null)
+                    ->dense(static fn (Get $get): bool => $get('mode') === 'wide')
+                    ->gridContainer($unused)->gridContainer(false)
+                    ->schema(Schema::make()->columns($unused)->gap(static fn (Get $get): bool => $get('mode') === 'wide')->dense($unused)),
+                TextInput::make('mode')->default('wide')
+                    ->columnSpan(static fn (string $state): int => $state === 'wide' ? 2 : 1)
+                    ->columnStart(['@xs' => static fn (Get $get): int => $get('mode') === 'wide' ? 3 : 1])
+                    ->columnOrder(['lg' => static fn (): ?int => null]),
+            ])->statePath('address'),
+        ]);
+
+    Schema::validate([$form]);
+    expect($calls)->toBe([]);
+    $node = Schema::render([$form], new Context(Request::create('/')))[0];
+    [$card, $field] = $node['schema'][1]['schema'];
+
+    expect($calls)->toBe([['status-card', 'wide']])
+        ->and($node['columnOrder'])->toBe(['lg' => -1])
+        ->and($node['schemaLayout'])->toBe(['columns' => ['lg' => 3]])
+        ->and($node['schema'][0]['schema'][0]['hidden'])->toBeTrue()
+        ->and($card)->not->toHaveKey('gridContainer')
+        ->and($card['schemaLayout'])->toBe(['columns' => ['md' => 2, 'lg' => 3], 'gap' => 'compact'])
+        ->and($field['columnSpan'])->toBe(['default' => 1, 'lg' => 2])
+        ->and($field['columnStart'])->toBe(['@xs' => 3])
+        ->and($field)->not->toHaveKey('columnOrder');
+});
+
+it('updates the form grid once per full render and clears it when no settings remain', function (): void {
+    $calls = [];
+    Panel::make('admin')->pages([Page::make('settings')->content([
+        Form::make('profile')->columns(static function (Get $get) use (&$calls): ?int {
+            $calls[] = $get('mode');
+
+            return $get('mode') === 'wide' ? 3 : null;
+        })->schema(Schema::make()->gap(static fn (Get $get): bool => $get('mode') !== 'wide')->components([
+            TextInput::make('mode')->default('wide')->live(),
+            TextInput::make('name')->live()->partiallyRenderComponentsAfterStateUpdated(['mode']),
+        ]))->submitUsing(static fn () => null),
+        Form::make('fixed')->columns(2)->columnSpanFull()->gridContainer()->schema([TextInput::make('mode')->live()])->submitUsing(static fn () => null),
+    ])])->register();
+
+    $update = ['component' => 'profile', 'method' => 'afterStateUpdated', 'state' => ['mode' => 'normal', 'name' => 'Ada']];
+    $this->postJson('/admin/settings', [...$update, 'updated' => ['name'], 'old' => ['name' => '']])
+        ->assertOk()->assertJsonStructure(['nodes'])->assertJsonMissingPath('schemaLayout');
+    $this->postJson('/admin/settings', [...$update, 'updated' => ['mode'], 'old' => ['mode' => 'wide']])
+        ->assertOk()->assertJsonStructure(['schema', 'schemaLayout'])->assertJsonPath('schemaLayout', null);
+    $this->postJson('/admin/settings', [...$update, 'method' => 'submit'])
+        ->assertOk()->assertJsonPath('submitted.state.mode', 'wide')->assertJsonMissingPath('submitted.schemaLayout')
+        ->assertJsonPath('schemaLayout', ['columns' => ['lg' => 3], 'gap' => 'none']);
+
+    expect($calls)->toBe(['normal', 'wide']);
+
+    $this->postJson('/admin/settings', [...$update, 'component' => 'fixed', 'updated' => ['mode'], 'old' => ['mode' => 'wide']])
+        ->assertOk()->assertJsonStructure(['schema'])->assertJsonMissingPath('schemaLayout')->assertJsonMissingPath('gridPlacement');
+    $this->postJson('/admin/settings', [...$update, 'component' => 'fixed', 'method' => 'submit'])
+        ->assertOk()->assertJsonStructure(['submitted' => ['schema']])->assertJsonMissingPath('schemaLayout')->assertJsonMissingPath('gridPlacement');
+});
+
+it('replaces the complete form grid placement from its own draft or refilled state only on full renders', function (): void {
+    $calls = [];
+    Panel::make('admin')->pages([Page::make('settings')->content([
+        Form::make('profile')->columns(2)->columnOrder(0)
+            ->columnSpan(static function (Get $get) use (&$calls): int {
+                $calls[] = $get('mode');
+
+                return $get('mode') === 'wide' ? 2 : 1;
+            })->columnStart(['md' => static fn (Get $get): ?int => $get('mode') === 'wide' ? 2 : null])
+            ->gridContainer(static fn (Get $get): bool => $get('mode') === 'wide')
+            ->schema([
+                TextInput::make('mode')->default('wide')->live(),
+                TextInput::make('name')->live()->partiallyRenderComponentsAfterStateUpdated(['mode']),
+            ])->submitUsing(static fn () => null),
+        Form::make('other')->columnOrder(static fn (Get $get): ?int => $get('mode') === 'wide' ? -1 : null)
+            ->schema([TextInput::make('mode')->live()]),
+    ])])->register();
+
+    $update = ['component' => 'profile', 'method' => 'afterStateUpdated', 'state' => ['mode' => 'normal', 'name' => 'Ada']];
+    $this->postJson('/admin/settings', [...$update, 'updated' => ['name'], 'old' => ['name' => '']])
+        ->assertOk()->assertJsonStructure(['nodes'])->assertJsonMissingPath('gridPlacement');
+    $this->postJson('/admin/settings', [...$update, 'updated' => ['mode'], 'old' => ['mode' => 'wide']])
+        ->assertOk()->assertJsonMissingPath('schemaLayout')->assertJsonPath('gridPlacement', [
+            'columnSpan' => ['default' => 1, 'lg' => 1], 'columnOrder' => ['lg' => 0],
+        ]);
+    $this->postJson('/admin/settings', [...$update, 'method' => 'submit'])
+        ->assertOk()->assertJsonMissingPath('submitted.gridPlacement')->assertJsonPath('gridPlacement', [
+            'columnSpan' => ['default' => 1, 'lg' => 2], 'columnStart' => ['md' => 2], 'columnOrder' => ['lg' => 0], 'gridContainer' => true,
+        ]);
+    expect($calls)->toBe(['normal', 'wide']);
+
+    $this->postJson('/admin/settings', [...$update, 'component' => 'other', 'updated' => ['mode'], 'old' => ['mode' => 'wide']])
+        ->assertOk()->assertJsonStructure(['schema', 'gridPlacement'])->assertJsonPath('gridPlacement', null);
+});
+
+it('injects resolved entry and collection state into grid callbacks without resolving it twice', function (): void {
+    $calls = 0;
+    [$entry, $list] = Schema::render([
+        TextEntry::make('name')->state(static function () use (&$calls): string {
+            $calls++;
+
+            return 'Ada';
+        })->columnSpan(static fn (string $state): int => strlen($state))
+            ->gridContainer(static fn (string $state): bool => $state === 'Ada'),
+        RepeatableEntry::make('people')->state([['name' => 'Ada'], ['name' => 'Grace']])
+            ->columnOrder(static fn (array $state): int => count($state))
+            ->columns(static fn (Context $context, array $state): int => count($state) + $context->getItemIndex())
+            ->schema([TextEntry::make('name')]),
+    ], new Context(Request::create('/')));
+
+    expect($calls)->toBe(1)
+        ->and($entry['columnSpan'])->toBe(['default' => 1, 'lg' => 3])
+        ->and($entry['gridContainer'])->toBeTrue()
+        ->and($list['columnOrder'])->toBe(['lg' => 2])
+        ->and($list['schema'][1]['schemaLayout']['columns'])->toBe(['lg' => 3]);
+});
+
+it('keeps ordered grid expressions scoped to each row and never templates layout callbacks', function (): void {
+    $wide = Expression::state('mode')->is('wide');
+    $form = Form::make('edit')->schema([
+        Repeater::make('fixed')->defaultItems(0)->schema([Group::make([
+            Grid::make()->schema([TextInput::make('mode')])
+                ->columnOrder(Expression::when($wide, then: -1, otherwise: 0))->columnOrder(['md' => 2])
+                ->columnStart(Expression::switch(Expression::state('mode'), otherwise: 1, cases: [['wide', ['@sm' => 2]]])),
+        ])]),
+        Repeater::make('dynamic')->dense(static fn (Repeater $component, array $state): bool => $component->getName() === 'dynamic' && count($state) === 1)
+            ->schema(Schema::make()->columns(static fn (Get $get): int => $get('mode') === 'wide' ? 2 : 1)->components([
+                TextInput::make('mode')->default('wide'),
+            ])),
+        Repeater::make('placement')->defaultItems(0)->schema([
+            TextInput::make('city')->columnOrder(['md' => static fn (): never => throw new LogicException('Rendered a template.')]),
+        ]),
+    ]);
+    $node = $form->render(new Context(Request::create('/')), 'edit');
+    $local = $node['props']['localItems'];
+    $grid = $local['schema'][0]['schema'][0]['schema'][0]['schema'][0];
+
+    expect($local['fields']->fixed['mode'])->toBe('create')
+        ->and($local['fields']->dynamic['mode'])->toBe('server')
+        ->and($local['fields']->placement['mode'])->toBe('server')
+        ->and($node['schema'][1]['schema'][0]['schemaLayout'])->toBe(['columns' => ['lg' => 2], 'gap' => 'compact'])
+        ->and($grid['columnOrder'][0]['if'][0])->toBe($wide->toArray('fixed.__fi__'))
+        ->and($grid['columnOrder'][0]['if'][1]['value']->lg)->toBe(-1)
+        ->and($grid['columnOrder'][1])->toBe(['md' => 2])
+        ->and($grid['columnStart'][0]['switch'])->toBe(['state' => 'fixed.__fi__.mode'])
+        ->and($grid['columnStart'][0]['cases'][0][1]['value']->{'@sm'})->toBe(2)
+        ->and($grid['columnStart'][0]['otherwise']['value']->lg)->toBe(1);
+});
+
+it('validates every grid expression result at configuration and server values when rendered', function (): void {
+    $condition = Expression::state('mode')->is('wide');
+    $context = new Context(Request::create('/'));
+    $grid = Grid::make()->columnStart(static fn (): int => 0);
+
+    Schema::validate([$grid]);
+    expect(static fn () => Grid::make($condition))->toThrow(LogicException::class)
+        ->and(static fn () => Grid::make(Expression::when($condition, then: ['@md' => 0], otherwise: 2)))->toThrow(LogicException::class)
+        ->and(static fn () => Group::make()->columnOrder(['sm' => 'first']))->toThrow(LogicException::class)
+        ->and(static fn () => Schema::render([$grid], $context))->toThrow(LogicException::class)
+        ->and(static fn () => Repeater::make('rows')->grid(['@lg' => null]))->toThrow(LogicException::class);
+});
+
+it('omits inherited headings but sends explicit `HeadingLevel::H2` and clamps only the lower bound', function (): void {
+    $schema = Schema::make();
+    expect($schema->getRootHeadingLevel())->toBe(2)
+        ->and($schema->getLayoutProps())->toBe([])
+        ->and($schema->rootHeadingLevel(-1)->getLayoutProps())->toBe(['schemaLayout' => ['rootHeadingLevel' => 1]])
+        ->and($schema->rootHeadingLevel(7)->getLayoutProps())->toBe(['schemaLayout' => ['rootHeadingLevel' => 7]]);
+
+    foreach ([Section::make('Heading'), EmptyState::make('Heading'), Callout::make('Heading')] as $component) {
+        $context = new Context(Request::create('/'));
+        expect($component->getProps($context))->not->toHaveKey('headingLevel')
+            ->and($component->headingLevel(HeadingLevel::H2)->getProps($context)['headingLevel'])->toBe('h2');
+    }
 });
 
 it('isolates `grow()` callback writes from other presentation settings', function (): void {
@@ -1766,6 +1977,8 @@ it('retains the normalized browser draft when a surface stays open without refil
         Action::make('edit')->modal(Modal::make()->closeAfterSubmit(false)
             ->schema([
                 Form::make('editor')->submitActionLabel(null)
+                    ->dense(static fn (Get $get): bool => $get('title') === 'CHANGED')
+                    ->gridContainer(static fn (Get $get): bool => $get('title') === 'CHANGED')
                     ->fillUsing(static function () use (&$fills): array {
                         $fills++;
 
@@ -1795,6 +2008,8 @@ it('retains the normalized browser draft when a surface stays open without refil
     ];
     $this->postJson('/admin/dashboard', $request)->assertOk()->assertJsonPath('result.result', 'CHANGED')
         ->assertJsonPath('result.completion.close', false)->assertJsonPath('result.submitted.state.title', 'CHANGED')
+        ->assertJsonPath('result.schemaLayout.gap', 'compact')->assertJsonMissingPath('result.submitted.schemaLayout')
+        ->assertJsonPath('result.gridPlacement', ['gridContainer' => true])->assertJsonMissingPath('result.submitted.gridPlacement')
         ->assertJsonPath('result.submitted.schema.1.props.content', 'CHANGED')->assertJsonMissingPath('result.applied');
     expect($fills)->toBe(1);
 

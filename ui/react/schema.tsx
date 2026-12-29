@@ -1,7 +1,6 @@
 import {
     createContext,
     createRef,
-    type CSSProperties,
     type Dispatch,
     Fragment,
     type ReactNode,
@@ -15,9 +14,9 @@ import {
 } from 'react'
 
 import type {
-    ColumnSpan,
     ExtraAttributes,
     FormValue,
+    GridPlacement,
     Localization,
     ModalSurfaceDefinition,
     PreparedProps,
@@ -44,6 +43,7 @@ import {
     type ComponentRendererContext,
     getComponent,
     liveProps,
+    ownsPlacement,
     registerBuiltIns,
     retryRefresh,
     visibleWhenEmbedded,
@@ -54,6 +54,8 @@ import { Fieldset } from './fieldset'
 import { Image } from './image'
 import { Inbox, InboxItem } from './inbox'
 import { Flex } from './flex'
+import { Grid, gridStyle, LiveGridItem } from './grid'
+import { RootHeadingLevel } from './heading'
 import { Form, FormContext, LocalFieldContext, useFieldState } from './form'
 import type { SchemaMethods } from './data'
 import { FooterAction } from './footer-action'
@@ -126,6 +128,8 @@ export const builtInRenderers: {
         ) => <Center {...props}>{children}</Center>,
         { layoutOnly: true },
     ),
+    grid: Grid,
+    group: Grid,
     flex: Object.assign(
         (
             props: SchemaComponentProps['flex'],
@@ -175,8 +179,12 @@ export const builtInRenderers: {
         { layoutOnly: true, ownsSlots: true },
     ),
     'wizard-step': Object.assign(
-        ((props, { children, key }) => (
-            <WizardStep {...props} componentKey={key}>
+        ((props, { children, key, gridContainer }) => (
+            <WizardStep
+                {...props}
+                componentKey={key}
+                gridContainer={gridContainer}
+            >
                 {children}
             </WizardStep>
         )) satisfies ComponentRenderer<SchemaComponentProps['wizard-step']>,
@@ -223,8 +231,11 @@ export const builtInRenderers: {
     ) => <Presence {...props} componentKey={key} />,
     icon: (props: SchemaComponentProps['icon']) => <SchemaIcon {...props} />,
     image: (props: SchemaComponentProps['image']) => <Image {...props} />,
-    'footer-action': (props: SchemaComponentProps['footer-action']) => (
-        <FooterAction {...props} />
+    'footer-action': Object.assign(
+        (props: SchemaComponentProps['footer-action']) => (
+            <FooterAction {...props} />
+        ),
+        { [ownsPlacement]: true },
     ),
     'text-entry': (
         props: SchemaComponentProps['text-entry'],
@@ -256,8 +267,15 @@ export const builtInRenderers: {
     'repeatable-item': Object.assign(
         (
             _props: SchemaComponentProps['repeatable-item'],
-            { children, schema }: ComponentRendererContext,
-        ) => <RepeatableItem schema={schema}>{children}</RepeatableItem>,
+            { children, schema, layout }: ComponentRendererContext,
+        ) => (
+            <RepeatableItem
+                schema={schema}
+                rootHeadingLevel={layout?.rootHeadingLevel}
+            >
+                {children}
+            </RepeatableItem>
+        ),
         { hideWhenEmpty: true, scopesIds: true },
     ),
     'key-value-entry': (
@@ -345,7 +363,7 @@ export const builtInRenderers: {
                 surfaces={surfaces}
             />
         )) satisfies ComponentRenderer<SchemaComponentProps['form']>,
-        { ownsSurfaces: true, ownsSlots: true },
+        { ownsSurfaces: true, ownsSlots: true, [ownsPlacement]: true },
     ),
     'text-input': Object.assign(
         ((props, { slots }) => (
@@ -406,8 +424,13 @@ export const builtInRenderers: {
         { preserveEmptySlots: true },
     ),
     'repeater-item': Object.assign(
-        ((props, { children, schema, slots }) => (
-            <RepeaterItem {...props} schema={schema} slots={slots}>
+        ((props, { children, schema, layout, slots }) => (
+            <RepeaterItem
+                {...props}
+                schema={schema}
+                slots={slots}
+                rootHeadingLevel={layout?.rootHeadingLevel}
+            >
                 {children}
             </RepeaterItem>
         )) satisfies ComponentRenderer<SchemaComponentProps['repeater-item']>,
@@ -710,27 +733,6 @@ function prepareSchema(schema: SchemaComponent[], panel?: string) {
         }
     })
     return { items, registrations }
-}
-
-export const breakpoints = ['default', 'sm', 'md', 'lg', 'xl', '2xl'] as const
-
-// Carry the requested span forward, not the clamped span: the grid may grow again.
-export function gridStyle(
-    columns: SchemaLayout['columns'],
-    span?: ColumnSpan,
-): CSSProperties {
-    const style: Record<string, number> = {}
-    let count = 1
-    let requested: number | 'full' = 1
-
-    for (const breakpoint of breakpoints) {
-        count = columns?.[breakpoint] ?? count
-        requested = span?.[breakpoint] ?? requested
-        style[`--fi-sc-${breakpoint}`] =
-            !span || requested === 'full' ? count : Math.min(count, requested)
-    }
-
-    return style
 }
 
 /** Applies the same visibility rules to raw schema rows and ordinary components. */
@@ -1188,6 +1190,7 @@ function SchemaContent({
     const resolveProps = useSchemaProps()
     const panel = useContext(PanelIdContext)
     const anchors = useContext(RefreshAnchorsContext)
+    const inheritedLevel = useContext(RootHeadingLevel)
     const Root = list ?? 'div'
     const Item = list ? 'li' : 'div'
 
@@ -1246,11 +1249,12 @@ function SchemaContent({
                         ? validationMessages(ownValue(form.errors, group))
                         : []
 
-                return (
+                const cell = (placement: GridPlacement, state = values) => (
                     <Item
                         key={key}
                         className={[
                             'fi-sc-item',
+                            placement.gridContainer && 'fi-grid-ctn',
                             growable &&
                                 (component.growWhen
                                     ? evaluate(component.growWhen, values) ===
@@ -1260,11 +1264,9 @@ function SchemaContent({
                         ]
                             .filter(Boolean)
                             .join(' ')}
-                        data-span={component.columnSpan && ''}
                         data-fi-lazy-owner={component.lazyLoaded && ''}
                         style={
-                            component.columnSpan &&
-                            gridStyle(layout?.columns, component.columnSpan)
+                            growable ? undefined : gridStyle(placement, state)
                         }
                     >
                         {marker}
@@ -1279,6 +1281,14 @@ function SchemaContent({
                             </p>
                         ))}
                     </Item>
+                )
+
+                return render[ownsPlacement] ? (
+                    <LiveGridItem key={key} initial={component}>
+                        {cell}
+                    </LiveGridItem>
+                ) : (
+                    cell(component)
                 )
             }
 
@@ -1309,6 +1319,7 @@ function SchemaContent({
                 schema: body,
                 key: component.key ?? '',
                 layout: component.schemaLayout,
+                gridContainer: component.gridContainer,
                 slots,
                 surfaces: component.surfaces,
             }
@@ -1357,34 +1368,40 @@ function SchemaContent({
             {registrations.length > 0 && (
                 <Registrations registrations={registrations} />
             )}
-            {unwrapped ? (
-                <>
-                    {rendered}
-                    {children}
-                </>
-            ) : (
-                (children || rendered.some(Boolean)) && (
-                    <Root
-                        {...withAttributes(attributes, {
-                            className: [
-                                'fi-sc',
-                                actionsOnly && 'fi-ac',
-                                className,
-                            ]
-                                .filter(Boolean)
-                                .join(' '),
-                            'data-gap': layout?.gap,
-                            'data-alignment': layout?.alignment,
-                            'data-columns': layout?.columns && '',
-                            style: layout?.columns && gridStyle(layout.columns),
-                        })}
-                    >
-                        {submitFirst && extra}
+            <RootHeadingLevel.Provider
+                value={layout?.rootHeadingLevel ?? inheritedLevel}
+            >
+                {unwrapped ? (
+                    <>
                         {rendered}
-                        {!submitFirst && extra}
-                    </Root>
-                )
-            )}
+                        {children}
+                    </>
+                ) : (
+                    (children || rendered.some(Boolean)) && (
+                        <Root
+                            {...withAttributes(attributes, {
+                                className: [
+                                    'fi-sc',
+                                    actionsOnly && 'fi-ac',
+                                    className,
+                                ]
+                                    .filter(Boolean)
+                                    .join(' '),
+                                'data-gap': layout?.gap,
+                                'data-alignment': layout?.alignment,
+                                'data-columns': layout?.columns && '',
+                                style:
+                                    layout?.columns &&
+                                    gridStyle(layout, values),
+                            })}
+                        >
+                            {submitFirst && extra}
+                            {rendered}
+                            {!submitFirst && extra}
+                        </Root>
+                    )
+                )}
+            </RootHeadingLevel.Provider>
         </>
     )
 }

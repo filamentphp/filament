@@ -26,6 +26,16 @@ func TestSchemaLayoutRejectsInvalidSettings(t *testing.T) {
 		{"unknown span breakpoint", func() { newCard().ColumnSpan(filament.ColumnSpans{"xs": {Full: true}}) }},
 		{"empty span", func() { newCard().ColumnSpan(filament.ColumnSpans{"default": {}}) }},
 		{"conflicting span", func() { newCard().ColumnSpan(filament.ColumnSpans{"sm": {Count: 1, Full: true}}) }},
+		{"zero start", func() { schemas.NewGrid().ColumnStart(0) }},
+		{"invalid fallback", func() { forms.NewForm("profile").ColumnOrder(filament.Columns{"!@xs": -1}) }},
+		{"invalid reset", func() { newRating("score").ColumnStart(filament.WithoutBreakpoint("@8xl")) }},
+		{"nil grid callback", func() { schemas.NewGrid().Columns((func(*filament.Context) (int, error))(nil)) }},
+		{"unused expression branch", func() {
+			schemas.NewGrid().Columns(filament.When(filament.State("wide").IsTrue(), 0, 1))
+		}},
+		{"invalid switch case", func() {
+			newRating("score").ColumnSpan(filament.Switch(filament.State("mode"), 1, filament.Case("wide", -2)))
+		}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			defer func() {
@@ -186,7 +196,7 @@ func TestTextRejectsChildrenAndSchemaCallbacksWithoutRunningThem(t *testing.T) {
 func TestTextAcceptsEmptyFixedSchemas(t *testing.T) {
 	text := schemas.NewText("Base")
 	base := &text.ComponentBase
-	base.Schema(filament.NewSchema())
+	base.Schema(filament.NewSchema().Gap(true).Dense(false))
 	client := newPage(t,
 		schemas.NewText("Slice").Schema([]filament.Component{}),
 		schemas.NewText("Schema").Schema(filament.NewSchema()),

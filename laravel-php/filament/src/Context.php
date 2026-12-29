@@ -89,6 +89,13 @@ class Context
 
     protected ?ResolvedComponent $resolvedComponent = null;
 
+    /**
+     * @internal Resolved entry or collection state available to layout callbacks during this render.
+     *
+     * @var array{state?: mixed}
+     */
+    public array $layoutParameters = [];
+
     /** @var EntryScope | null */
     protected ?array $entryScope = null;
 
@@ -1151,6 +1158,7 @@ class Context
         $context->container = $container;
         $context->previous = $old;
         $context->expressions = [];
+        $context->layoutParameters = [];
 
         return $context;
     }

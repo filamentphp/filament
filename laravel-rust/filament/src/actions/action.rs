@@ -49,7 +49,7 @@ use crate::notifications::Notification;
 use crate::props::{Prop, Props, default_label, non_empty};
 use crate::schemas::{
     Component, ComponentSchema, CustomComponent, Method, MethodMode, ModalConfiguration, NodeProps,
-    RefreshForm, Responsive, ResultSerializationError, Schema, Span, Triggers, Wizard, WizardSteps,
+    RefreshForm, ResultSerializationError, Schema, Triggers, Wizard, WizardSteps,
 };
 #[cfg(feature = "database")]
 use crate::schemas::{Inner, Modal};
@@ -1365,19 +1365,7 @@ impl Action {
         self
     }
 
-    /// Sets the button's span in its parent schema.
-    #[must_use]
-    pub fn column_span(mut self, span: impl Into<Responsive<Span>>) -> Self {
-        self.component = self.component.column_span(span);
-        self
-    }
-
-    /// Spans the whole row by default, retaining larger breakpoints.
-    #[must_use]
-    pub fn column_span_full(mut self) -> Self {
-        self.component = self.component.column_span_full();
-        self
-    }
+    crate::component_builders!(@placement);
 
     /// Sets the visible label or icon button's accessible name.
     #[must_use]

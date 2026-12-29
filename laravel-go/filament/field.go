@@ -260,8 +260,8 @@ type fieldSettings struct {
 	kind                     string
 	name                     string
 	key                      string
-	columnSpan               wireColumnSpan
-	itemLayout               schemaLayoutOverrides
+	placement                gridPlacement
+	itemLayout               layoutSettings
 	label                    Prop[string]
 	hasLabel                 bool
 	helperText               Prop[string]
@@ -395,8 +395,8 @@ func (f *FieldBase[Self]) Key(key string) Self {
 
 // ColumnSpan updates the field's span in its parent schema, as
 // [ComponentBase.ColumnSpan] does for other components.
-func (f *FieldBase[Self]) ColumnSpan[V int | ColumnSpans](span V) Self {
-	f.columnSpan = columnSpan(f.columnSpan, span)
+func (f *FieldBase[Self]) ColumnSpan[V spanSetting](span V) Self {
+	f.placement.span = f.placement.span.add("columnSpan", span)
 
 	return f.self
 }
@@ -404,6 +404,27 @@ func (f *FieldBase[Self]) ColumnSpan[V int | ColumnSpans](span V) Self {
 // ColumnSpanFull spans every column by default, retaining larger breakpoints.
 func (f *FieldBase[Self]) ColumnSpanFull() Self {
 	return f.ColumnSpan(ColumnSpans{"default": {Full: true}})
+}
+
+// ColumnStart sets the first grid column, counting from one.
+func (f *FieldBase[Self]) ColumnStart[V columnSetting](start V) Self {
+	f.placement.start = f.placement.start.add("columnStart", start)
+
+	return f.self
+}
+
+// ColumnOrder changes visual order without changing keyboard or reading order.
+func (f *FieldBase[Self]) ColumnOrder[V columnSetting](order V) Self {
+	f.placement.order = f.placement.order.add("columnOrder", order)
+
+	return f.self
+}
+
+// GridContainer makes the field a container for responsive grid queries.
+func (f *FieldBase[Self]) GridContainer[V bool | func(*Context) (bool, error)](condition V) Self {
+	f.placement.container = NewProp[bool](condition)
+
+	return f.self
 }
 
 // Label sets the label shown above the field: a string, a callback

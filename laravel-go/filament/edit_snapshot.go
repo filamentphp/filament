@@ -1050,7 +1050,7 @@ func (f *formSettings) refreshEdit(ctx *Context, key string, draft *FormState, r
 		replaceProof(original.Parents, fresh.Parents, displayed)
 		replaceProof(original.Relationships, fresh.Relationships, displayed)
 	}
-	if response.Schema, err = current.renderRoots(ctx, state); err != nil {
+	if response.Schema, err = f.renderSchema(ctx, current, state, &response); err != nil {
 		return response, true, err
 	}
 	if response.Surfaces, err = f.surfaces.render(at(ctx, where{tree: current}, state)); err != nil {

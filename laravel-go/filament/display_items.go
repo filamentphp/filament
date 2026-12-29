@@ -124,9 +124,14 @@ func (t *tree) renderDisplayItems(ctx *Context, ownerIndex int, component Displa
 		if err != nil {
 			return nil, err
 		}
+		row.ctx.where.entryState = items.EntryState()
+		layout, err := base.childLayout.apply(row.schema).resolve(row.ctx)
+		if err != nil {
+			return nil, err
+		}
 		rows = append(rows, wireNode{
 			Type: kind, Key: row.key, Props: struct{}{},
-			SchemaLayout: base.childLayout.apply(row.schema.wireLayout()), Schema: children,
+			SchemaLayout: layout, Schema: children,
 		})
 	}
 

@@ -11,7 +11,7 @@ class Item extends Component
 {
     public function __construct(
         string $key,
-        protected Field $field,
+        public protected(set) Field $field,
         public int $index,
     ) {
         $this->key = $key;

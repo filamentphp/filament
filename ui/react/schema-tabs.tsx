@@ -480,7 +480,12 @@ export function SchemaTabs({
                     {...withAttributes(props.extraPanelAttributes, {
                         value,
                         keepMounted: true,
-                        className: 'fi-sc-tabs-tab',
+                        className: [
+                            'fi-sc-tabs-tab',
+                            node.gridContainer && 'fi-grid-ctn',
+                        ]
+                            .filter(Boolean)
+                            .join(' '),
                     })}
                     render={
                         <SchemaPanel
@@ -494,6 +499,7 @@ export function SchemaTabs({
                 >
                     <Schema
                         unwrapped
+                        layout={layout}
                         schema={[
                             layout?.columns && !node.schemaLayout?.columns
                                 ? {

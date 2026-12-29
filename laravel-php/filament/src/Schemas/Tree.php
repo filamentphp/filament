@@ -386,7 +386,12 @@ class Tree
 
             $entry->lazySchema = $children;
         }
-        $entry->schemaLayoutProps = $children->getLayoutProps();
+
+        // Discovery can run before later fields have been filled, or for hidden branches.
+        if ($children->hasLayout()) {
+            $entry->layoutSchema = $children;
+        }
+
         $childContext = $entry->isRecordAction()
             ? $bound
             : $children->scopeContext($bound, $entry->key . '/' . $entry->location, $path, $component instanceof Item ? $component : null);
@@ -1072,10 +1077,6 @@ class Tree
             $node['hiddenWhen'] = $hidden->toArray($entry->container);
         }
 
-        if (($span = $component->getColumnSpan()) !== []) {
-            $node['columnSpan'] = $span;
-        }
-
         $node += $component->getGrowthProps($here);
 
         if ($component->hasLazyLoadingConfiguration() && (! isset($node['key']) || ! $this->isReadOnly($entry))) {
@@ -1092,6 +1093,11 @@ class Tree
 
         if (! $loaded && $updates === null) {
             if ($deferred || $component->isLazyLoaded($here)) {
+                if ($component instanceof Entry) {
+                    $here->layoutParameters = ['state' => null];
+                }
+
+                $node += $component->getGridProps($here);
                 $node['lazyLoaded'] = ['target' => 'component'];
 
                 if (! $deferred && ($key = $component->getKey()) !== null && str_contains($key, '.')) {
@@ -1100,7 +1106,7 @@ class Tree
 
                 if ($deferred) {
                     $node['lazyLoaded']['entry'] = $component->getEntryLabelProps($here);
-                    $node += $entry->schemaLayoutProps;
+                    $node += $entry->layoutSchema?->getLayoutProps($here, $component) ?? [];
 
                     if ($entry->lazySchema?->isLazyLoaded($here)) {
                         $node['lazyLoaded'] += $this->lazySchemaFields($entry, $context, $state);
@@ -1179,9 +1185,11 @@ class Tree
         if ($component instanceof HasDisplayItems) {
             $display = $component->getDisplayItems($here);
             $itemType = $component->getItemType();
+            $here->layoutParameters = ['state' => $display->items];
         }
 
         $props = $display->props ?? $component->getProps($here);
+        $node += $component->getGridProps($here);
         $expressions = $here->getExpressions();
 
         if (isset($display->previewPath) && ($this->entryFields ?? $this)->templateFields !== null) {
@@ -1232,7 +1240,13 @@ class Tree
             $node['expressions'] = (object) $expressions;
         }
 
-        $node += $entry->schemaLayoutProps;
+        if ($entry->layoutSchema !== null) {
+            if ($component instanceof Item) {
+                $here->layoutParameters = ['state' => $here->get('../') ?? []];
+            }
+
+            $node += $entry->layoutSchema->getLayoutProps($here, $component instanceof Item ? $component->field : $component);
+        }
 
         $children = isset($node['lazyLoaded'])
             ? $this->renderSlots($entry, $context, $state, $formFill)
@@ -1245,11 +1259,12 @@ class Tree
 
             foreach ($this->displayRows($entry, $display, $here, $props) as [$tree, $itemContext, $schema]) {
                 $contents = $tree->render($itemContext, $itemContext->state);
+                $itemContext->layoutParameters = ['state' => $display->items];
                 $children[] = [
                     'type' => $itemType,
                     'key' => $tree->root,
                     'props' => (object) [],
-                    ...$schema->getLayoutProps(),
+                    ...$schema->getLayoutProps($itemContext, $component),
                     ...($contents === [] ? [] : ['schema' => $contents]),
                 ];
             }

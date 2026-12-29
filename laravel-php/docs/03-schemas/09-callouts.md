@@ -224,7 +224,7 @@ You can include functions in the array to return an action or a list of actions 
 
 ## Changing the heading level
 
-The heading defaults to `h2`. Use `headingLevel()` to match the surrounding heading structure without changing the appearance:
+The heading inherits the [schema's heading level](layouts#setting-the-starting-heading-level). Use `headingLevel()` to override it without changing the appearance:
 
 ```php
 use Filament\Schemas\Components\Callout;

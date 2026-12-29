@@ -25,8 +25,8 @@ class Section extends Component
     /** @var string | Expression<string | null> | Closure(mixed ...): (string | null) | null */
     protected string | Expression | Closure | null $label = null;
 
-    /** @var HeadingLevel | Expression<HeadingLevel | string> | Closure(mixed ...): HeadingLevel */
-    protected HeadingLevel | Expression | Closure $headingLevel = HeadingLevel::H2;
+    /** @var HeadingLevel | Expression<HeadingLevel | string> | Closure(mixed ...): HeadingLevel | null */
+    protected HeadingLevel | Expression | Closure | null $headingLevel = null;
 
     /** @var string | BackedEnum | Expression<string | BackedEnum | null> | Closure(mixed ...): (string | BackedEnum | null) | null */
     protected string | BackedEnum | Expression | Closure | null $iconColor = null;
@@ -301,13 +301,6 @@ class Section extends Component
 
     public function getProps(Context $context): array
     {
-        $headingLevel = $context->prop('headingLevel', $this->headingLevel, $this);
-        $headingLevel = $headingLevel instanceof HeadingLevel ? $headingLevel->value : $headingLevel;
-
-        if (HeadingLevel::tryFrom($headingLevel) === null) {
-            throw new LogicException("Unsupported section heading level [{$headingLevel}].");
-        }
-
         $heading = $context->prop('heading', $this->heading, $this);
         $description = $context->prop('description', $this->description, $this);
 
@@ -322,7 +315,14 @@ class Section extends Component
             $props['label'] = $label === '' ? null : $label;
         }
 
-        if ($this->headingLevel !== HeadingLevel::H2) {
+        if ($this->headingLevel !== null) {
+            $headingLevel = $context->prop('headingLevel', $this->headingLevel, $this);
+            $headingLevel = $headingLevel instanceof HeadingLevel ? $headingLevel->value : $headingLevel;
+
+            if (HeadingLevel::tryFrom($headingLevel) === null) {
+                throw new LogicException("Unsupported section heading level [{$headingLevel}].");
+            }
+
             $props['headingLevel'] = $headingLevel;
         }
 

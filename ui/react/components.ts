@@ -10,6 +10,7 @@ import type {
 export const visibleWhenEmbedded = Symbol('visibleWhenEmbedded')
 export const retryRefresh = Symbol('retryRefresh')
 export const liveProps = Symbol('liveProps')
+export const ownsPlacement = Symbol('ownsPlacement')
 
 export interface ComponentRendererContext {
     [retryRefresh]?: () => Promise<void>
@@ -18,6 +19,8 @@ export interface ComponentRendererContext {
     schema: SchemaComponent[]
     key: string
     layout?: SchemaLayout
+    /** Unwrapped renderers provide their own container for child queries. */
+    gridContainer?: boolean
     slots: Record<string, ReactNode>
     surfaces?: Record<string, ModalSurfaceDefinition>
 }
@@ -37,6 +40,8 @@ export type ComponentRenderer<Props = Record<string, unknown>> = ((
 ) => ReactNode) & {
     /** Mounts its surfaces inside its own state provider instead of the surrounding one. */
     ownsSurfaces?: boolean
+    /** The form state that controls the grid item lives inside the renderer. */
+    [ownsPlacement]?: boolean
     /** Keep slots in the raw schema when the renderer reconciles its own children. */
     ownsSlots?: boolean
     /** Hide this component when its body has no visible schema components. */

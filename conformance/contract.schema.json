@@ -710,8 +710,175 @@
                         "schemaLayout": {
                             "$ref": "#/definitions/SchemaLayout"
                         },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
                         "columnSpan": {
-                            "$ref": "#/definitions/ColumnSpan"
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
+                        },
+                        "grow": {
+                            "type": "boolean",
+                            "description": "Whether this child grows in a flex layout. Defaults to true."
+                        },
+                        "growWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "A boolean expression controlling growth in the surrounding flex layout."
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "props"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
+                            "const": "group"
+                        },
+                        "key": {
+                            "type": "string",
+                            "description": "The absolute key that addresses the component's methods and partial renders: the keys of the keyed components around it and its own, such as `settings.billing.city`. A field's own key is its name unless it sets one."
+                        },
+                        "hidden": {
+                            "type": "boolean",
+                            "const": false
+                        },
+                        "realtime": {
+                            "$ref": "#/definitions/RealtimeSubscription"
+                        },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
+                        },
+                        "lazyLoaded": {
+                            "$ref": "#/definitions/LazyLoading"
+                        },
+                        "hiddenWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
+                        },
+                        "itemsFrom": {
+                            "type": "string",
+                            "description": "In an item template only, the absolute path of the collection being previewed."
+                        },
+                        "props": {
+                            "$ref": "#/definitions/GridProps"
+                        },
+                        "expressions": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/Expression"
+                            },
+                            "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
+                        },
+                        "schema": {},
+                        "surfaces": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/ModalSurfaceDefinition"
+                            }
+                        },
+                        "schemaLayout": {
+                            "$ref": "#/definitions/SchemaLayout"
+                        },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
+                        "columnSpan": {
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
+                        },
+                        "grow": {
+                            "type": "boolean",
+                            "description": "Whether this child grows in a flex layout. Defaults to true."
+                        },
+                        "growWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "A boolean expression controlling growth in the surrounding flex layout."
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "props"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
+                            "const": "grid"
+                        },
+                        "key": {
+                            "type": "string",
+                            "description": "The absolute key that addresses the component's methods and partial renders: the keys of the keyed components around it and its own, such as `settings.billing.city`. A field's own key is its name unless it sets one."
+                        },
+                        "hidden": {
+                            "type": "boolean",
+                            "const": false
+                        },
+                        "realtime": {
+                            "$ref": "#/definitions/RealtimeSubscription"
+                        },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
+                        },
+                        "lazyLoaded": {
+                            "$ref": "#/definitions/LazyLoading"
+                        },
+                        "hiddenWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
+                        },
+                        "itemsFrom": {
+                            "type": "string",
+                            "description": "In an item template only, the absolute path of the collection being previewed."
+                        },
+                        "props": {
+                            "$ref": "#/definitions/GridProps"
+                        },
+                        "expressions": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/Expression"
+                            },
+                            "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
+                        },
+                        "schema": {},
+                        "surfaces": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/ModalSurfaceDefinition"
+                            }
+                        },
+                        "schemaLayout": {
+                            "$ref": "#/definitions/SchemaLayout"
+                        },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
+                        "columnSpan": {
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
                         },
                         "grow": {
                             "type": "boolean",
@@ -780,8 +947,17 @@
                         "schemaLayout": {
                             "$ref": "#/definitions/SchemaLayout"
                         },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
                         "columnSpan": {
-                            "$ref": "#/definitions/ColumnSpan"
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
                         },
                         "grow": {
                             "type": "boolean",
@@ -850,8 +1026,17 @@
                         "schemaLayout": {
                             "$ref": "#/definitions/SchemaLayout"
                         },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
                         "columnSpan": {
-                            "$ref": "#/definitions/ColumnSpan"
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
                         },
                         "grow": {
                             "type": "boolean",
@@ -920,8 +1105,17 @@
                         "schemaLayout": {
                             "$ref": "#/definitions/SchemaLayout"
                         },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
                         "columnSpan": {
-                            "$ref": "#/definitions/ColumnSpan"
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
                         },
                         "grow": {
                             "type": "boolean",
@@ -990,8 +1184,17 @@
                         "schemaLayout": {
                             "$ref": "#/definitions/SchemaLayout"
                         },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
                         "columnSpan": {
-                            "$ref": "#/definitions/ColumnSpan"
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
                         },
                         "grow": {
                             "type": "boolean",
@@ -1060,8 +1263,17 @@
                         "schemaLayout": {
                             "$ref": "#/definitions/SchemaLayout"
                         },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
                         "columnSpan": {
-                            "$ref": "#/definitions/ColumnSpan"
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
                         },
                         "grow": {
                             "type": "boolean",
@@ -1130,8 +1342,17 @@
                         "schemaLayout": {
                             "$ref": "#/definitions/SchemaLayout"
                         },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
                         "columnSpan": {
-                            "$ref": "#/definitions/ColumnSpan"
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
                         },
                         "grow": {
                             "type": "boolean",
@@ -1200,8 +1421,17 @@
                         "schemaLayout": {
                             "$ref": "#/definitions/SchemaLayout"
                         },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
                         "columnSpan": {
-                            "$ref": "#/definitions/ColumnSpan"
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
                         },
                         "grow": {
                             "type": "boolean",
@@ -1270,8 +1500,17 @@
                         "schemaLayout": {
                             "$ref": "#/definitions/SchemaLayout"
                         },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
                         "columnSpan": {
-                            "$ref": "#/definitions/ColumnSpan"
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
                         },
                         "grow": {
                             "type": "boolean",
@@ -1340,8 +1579,17 @@
                         "schemaLayout": {
                             "$ref": "#/definitions/SchemaLayout"
                         },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
                         "columnSpan": {
-                            "$ref": "#/definitions/ColumnSpan"
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
                         },
                         "grow": {
                             "type": "boolean",
@@ -1410,8 +1658,17 @@
                         "schemaLayout": {
                             "$ref": "#/definitions/SchemaLayout"
                         },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
                         "columnSpan": {
-                            "$ref": "#/definitions/ColumnSpan"
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
                         },
                         "grow": {
                             "type": "boolean",
@@ -1480,8 +1737,17 @@
                         "schemaLayout": {
                             "$ref": "#/definitions/SchemaLayout"
                         },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
                         "columnSpan": {
-                            "$ref": "#/definitions/ColumnSpan"
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
                         },
                         "grow": {
                             "type": "boolean",
@@ -1550,8 +1816,17 @@
                         "schemaLayout": {
                             "$ref": "#/definitions/SchemaLayout"
                         },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
                         "columnSpan": {
-                            "$ref": "#/definitions/ColumnSpan"
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
                         },
                         "grow": {
                             "type": "boolean",
@@ -1620,8 +1895,17 @@
                         "schemaLayout": {
                             "$ref": "#/definitions/SchemaLayout"
                         },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
                         "columnSpan": {
-                            "$ref": "#/definitions/ColumnSpan"
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
                         },
                         "grow": {
                             "type": "boolean",
@@ -1690,8 +1974,17 @@
                         "schemaLayout": {
                             "$ref": "#/definitions/SchemaLayout"
                         },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
                         "columnSpan": {
-                            "$ref": "#/definitions/ColumnSpan"
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
                         },
                         "grow": {
                             "type": "boolean",
@@ -1760,8 +2053,17 @@
                         "schemaLayout": {
                             "$ref": "#/definitions/SchemaLayout"
                         },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
                         "columnSpan": {
-                            "$ref": "#/definitions/ColumnSpan"
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
                         },
                         "grow": {
                             "type": "boolean",
@@ -1830,8 +2132,17 @@
                         "schemaLayout": {
                             "$ref": "#/definitions/SchemaLayout"
                         },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
                         "columnSpan": {
-                            "$ref": "#/definitions/ColumnSpan"
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
                         },
                         "grow": {
                             "type": "boolean",
@@ -1900,8 +2211,17 @@
                         "schemaLayout": {
                             "$ref": "#/definitions/SchemaLayout"
                         },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
                         "columnSpan": {
-                            "$ref": "#/definitions/ColumnSpan"
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
                         },
                         "grow": {
                             "type": "boolean",
@@ -1981,8 +2301,17 @@
                         "schemaLayout": {
                             "$ref": "#/definitions/SchemaLayout"
                         },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
                         "columnSpan": {
-                            "$ref": "#/definitions/ColumnSpan"
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
                         },
                         "grow": {
                             "type": "boolean",
@@ -2051,8 +2380,17 @@
                         "schemaLayout": {
                             "$ref": "#/definitions/SchemaLayout"
                         },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
                         "columnSpan": {
-                            "$ref": "#/definitions/ColumnSpan"
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
                         },
                         "grow": {
                             "type": "boolean",
@@ -2121,8 +2459,17 @@
                         "schemaLayout": {
                             "$ref": "#/definitions/SchemaLayout"
                         },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
                         "columnSpan": {
-                            "$ref": "#/definitions/ColumnSpan"
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
                         },
                         "grow": {
                             "type": "boolean",
@@ -2197,8 +2544,17 @@
                         "schemaLayout": {
                             "$ref": "#/definitions/SchemaLayout"
                         },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
                         "columnSpan": {
-                            "$ref": "#/definitions/ColumnSpan"
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
                         },
                         "grow": {
                             "type": "boolean",
@@ -2267,8 +2623,17 @@
                         "schemaLayout": {
                             "$ref": "#/definitions/SchemaLayout"
                         },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
                         "columnSpan": {
-                            "$ref": "#/definitions/ColumnSpan"
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
                         },
                         "grow": {
                             "type": "boolean",
@@ -2337,8 +2702,17 @@
                         "schemaLayout": {
                             "$ref": "#/definitions/SchemaLayout"
                         },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
                         "columnSpan": {
-                            "$ref": "#/definitions/ColumnSpan"
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
                         },
                         "grow": {
                             "type": "boolean",
@@ -2407,8 +2781,17 @@
                         "schemaLayout": {
                             "$ref": "#/definitions/SchemaLayout"
                         },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
                         "columnSpan": {
-                            "$ref": "#/definitions/ColumnSpan"
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
                         },
                         "grow": {
                             "type": "boolean",
@@ -2491,8 +2874,17 @@
                         "schemaLayout": {
                             "$ref": "#/definitions/SchemaLayout"
                         },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
                         "columnSpan": {
-                            "$ref": "#/definitions/ColumnSpan"
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
                         },
                         "grow": {
                             "type": "boolean",
@@ -2561,8 +2953,17 @@
                         "schemaLayout": {
                             "$ref": "#/definitions/SchemaLayout"
                         },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
                         "columnSpan": {
-                            "$ref": "#/definitions/ColumnSpan"
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
                         },
                         "grow": {
                             "type": "boolean",
@@ -2631,8 +3032,17 @@
                         "schemaLayout": {
                             "$ref": "#/definitions/SchemaLayout"
                         },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
                         "columnSpan": {
-                            "$ref": "#/definitions/ColumnSpan"
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
                         },
                         "grow": {
                             "type": "boolean",
@@ -2701,8 +3111,17 @@
                         "schemaLayout": {
                             "$ref": "#/definitions/SchemaLayout"
                         },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
                         "columnSpan": {
-                            "$ref": "#/definitions/ColumnSpan"
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
                         },
                         "grow": {
                             "type": "boolean",
@@ -2771,8 +3190,17 @@
                         "schemaLayout": {
                             "$ref": "#/definitions/SchemaLayout"
                         },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
                         "columnSpan": {
-                            "$ref": "#/definitions/ColumnSpan"
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
                         },
                         "grow": {
                             "type": "boolean",
@@ -2844,8 +3272,17 @@
                         "schemaLayout": {
                             "$ref": "#/definitions/SchemaLayout"
                         },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
                         "columnSpan": {
-                            "$ref": "#/definitions/ColumnSpan"
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
                         },
                         "grow": {
                             "type": "boolean",
@@ -2914,8 +3351,17 @@
                         "schemaLayout": {
                             "$ref": "#/definitions/SchemaLayout"
                         },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
                         "columnSpan": {
-                            "$ref": "#/definitions/ColumnSpan"
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
                         },
                         "grow": {
                             "type": "boolean",
@@ -2984,8 +3430,17 @@
                         "schemaLayout": {
                             "$ref": "#/definitions/SchemaLayout"
                         },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
                         "columnSpan": {
-                            "$ref": "#/definitions/ColumnSpan"
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
                         },
                         "grow": {
                             "type": "boolean",
@@ -3054,8 +3509,17 @@
                         "schemaLayout": {
                             "$ref": "#/definitions/SchemaLayout"
                         },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
                         "columnSpan": {
-                            "$ref": "#/definitions/ColumnSpan"
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
                         },
                         "grow": {
                             "type": "boolean",
@@ -3127,8 +3591,17 @@
                         "schemaLayout": {
                             "$ref": "#/definitions/SchemaLayout"
                         },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
                         "columnSpan": {
-                            "$ref": "#/definitions/ColumnSpan"
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
                         },
                         "grow": {
                             "type": "boolean",
@@ -3200,8 +3673,17 @@
                         "schemaLayout": {
                             "$ref": "#/definitions/SchemaLayout"
                         },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
                         "columnSpan": {
-                            "$ref": "#/definitions/ColumnSpan"
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
                         },
                         "grow": {
                             "type": "boolean",
@@ -3273,8 +3755,17 @@
                         "schemaLayout": {
                             "$ref": "#/definitions/SchemaLayout"
                         },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
                         "columnSpan": {
-                            "$ref": "#/definitions/ColumnSpan"
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
                         },
                         "grow": {
                             "type": "boolean",
@@ -3346,8 +3837,17 @@
                         "schemaLayout": {
                             "$ref": "#/definitions/SchemaLayout"
                         },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
                         "columnSpan": {
-                            "$ref": "#/definitions/ColumnSpan"
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
                         },
                         "grow": {
                             "type": "boolean",
@@ -3419,8 +3919,17 @@
                         "schemaLayout": {
                             "$ref": "#/definitions/SchemaLayout"
                         },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
                         "columnSpan": {
-                            "$ref": "#/definitions/ColumnSpan"
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
                         },
                         "grow": {
                             "type": "boolean",
@@ -3492,8 +4001,17 @@
                         "schemaLayout": {
                             "$ref": "#/definitions/SchemaLayout"
                         },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
                         "columnSpan": {
-                            "$ref": "#/definitions/ColumnSpan"
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
                         },
                         "grow": {
                             "type": "boolean",
@@ -3565,8 +4083,17 @@
                         "schemaLayout": {
                             "$ref": "#/definitions/SchemaLayout"
                         },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
                         "columnSpan": {
-                            "$ref": "#/definitions/ColumnSpan"
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
                         },
                         "grow": {
                             "type": "boolean",
@@ -3635,8 +4162,17 @@
                         "schemaLayout": {
                             "$ref": "#/definitions/SchemaLayout"
                         },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
                         "columnSpan": {
-                            "$ref": "#/definitions/ColumnSpan"
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
                         },
                         "grow": {
                             "type": "boolean",
@@ -3708,8 +4244,17 @@
                         "schemaLayout": {
                             "$ref": "#/definitions/SchemaLayout"
                         },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
                         "columnSpan": {
-                            "$ref": "#/definitions/ColumnSpan"
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
                         },
                         "grow": {
                             "type": "boolean",
@@ -3781,8 +4326,17 @@
                         "schemaLayout": {
                             "$ref": "#/definitions/SchemaLayout"
                         },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
                         "columnSpan": {
-                            "$ref": "#/definitions/ColumnSpan"
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
                         },
                         "grow": {
                             "type": "boolean",
@@ -3854,8 +4408,17 @@
                         "schemaLayout": {
                             "$ref": "#/definitions/SchemaLayout"
                         },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
                         "columnSpan": {
-                            "$ref": "#/definitions/ColumnSpan"
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
                         },
                         "grow": {
                             "type": "boolean",
@@ -3927,8 +4490,17 @@
                         "schemaLayout": {
                             "$ref": "#/definitions/SchemaLayout"
                         },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
                         "columnSpan": {
-                            "$ref": "#/definitions/ColumnSpan"
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
                         },
                         "grow": {
                             "type": "boolean",
@@ -4000,8 +4572,17 @@
                         "schemaLayout": {
                             "$ref": "#/definitions/SchemaLayout"
                         },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
                         "columnSpan": {
-                            "$ref": "#/definitions/ColumnSpan"
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
                         },
                         "grow": {
                             "type": "boolean",
@@ -4070,8 +4651,17 @@
                         "schemaLayout": {
                             "$ref": "#/definitions/SchemaLayout"
                         },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
                         "columnSpan": {
-                            "$ref": "#/definitions/ColumnSpan"
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
                         },
                         "grow": {
                             "type": "boolean",
@@ -4140,8 +4730,17 @@
                         "schemaLayout": {
                             "$ref": "#/definitions/SchemaLayout"
                         },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
                         "columnSpan": {
-                            "$ref": "#/definitions/ColumnSpan"
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
                         },
                         "grow": {
                             "type": "boolean",
@@ -4210,8 +4809,17 @@
                         "schemaLayout": {
                             "$ref": "#/definitions/SchemaLayout"
                         },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
                         "columnSpan": {
-                            "$ref": "#/definitions/ColumnSpan"
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
                         },
                         "grow": {
                             "type": "boolean",
@@ -4280,8 +4888,17 @@
                         "schemaLayout": {
                             "$ref": "#/definitions/SchemaLayout"
                         },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
                         "columnSpan": {
-                            "$ref": "#/definitions/ColumnSpan"
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
                         },
                         "grow": {
                             "type": "boolean",
@@ -4350,8 +4967,17 @@
                         "schemaLayout": {
                             "$ref": "#/definitions/SchemaLayout"
                         },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
                         "columnSpan": {
-                            "$ref": "#/definitions/ColumnSpan"
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
                         },
                         "grow": {
                             "type": "boolean",
@@ -4420,8 +5046,17 @@
                         "schemaLayout": {
                             "$ref": "#/definitions/SchemaLayout"
                         },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
                         "columnSpan": {
-                            "$ref": "#/definitions/ColumnSpan"
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
                         },
                         "grow": {
                             "type": "boolean",
@@ -4490,8 +5125,17 @@
                         "schemaLayout": {
                             "$ref": "#/definitions/SchemaLayout"
                         },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
                         "columnSpan": {
-                            "$ref": "#/definitions/ColumnSpan"
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
                         },
                         "grow": {
                             "type": "boolean",
@@ -4560,8 +5204,17 @@
                         "schemaLayout": {
                             "$ref": "#/definitions/SchemaLayout"
                         },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
                         "columnSpan": {
-                            "$ref": "#/definitions/ColumnSpan"
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
                         },
                         "grow": {
                             "type": "boolean",
@@ -4630,8 +5283,17 @@
                         "schemaLayout": {
                             "$ref": "#/definitions/SchemaLayout"
                         },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
                         "columnSpan": {
-                            "$ref": "#/definitions/ColumnSpan"
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
                         },
                         "grow": {
                             "type": "boolean",
@@ -4700,8 +5362,17 @@
                         "schemaLayout": {
                             "$ref": "#/definitions/SchemaLayout"
                         },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
                         "columnSpan": {
-                            "$ref": "#/definitions/ColumnSpan"
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
                         },
                         "grow": {
                             "type": "boolean",
@@ -4770,8 +5441,17 @@
                         "schemaLayout": {
                             "$ref": "#/definitions/SchemaLayout"
                         },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
                         "columnSpan": {
-                            "$ref": "#/definitions/ColumnSpan"
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
                         },
                         "grow": {
                             "type": "boolean",
@@ -4840,8 +5520,17 @@
                         "schemaLayout": {
                             "$ref": "#/definitions/SchemaLayout"
                         },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
                         "columnSpan": {
-                            "$ref": "#/definitions/ColumnSpan"
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
                         },
                         "grow": {
                             "type": "boolean",
@@ -4910,8 +5599,17 @@
                         "schemaLayout": {
                             "$ref": "#/definitions/SchemaLayout"
                         },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
                         "columnSpan": {
-                            "$ref": "#/definitions/ColumnSpan"
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
                         },
                         "grow": {
                             "type": "boolean",
@@ -4980,8 +5678,17 @@
                         "schemaLayout": {
                             "$ref": "#/definitions/SchemaLayout"
                         },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
                         "columnSpan": {
-                            "$ref": "#/definitions/ColumnSpan"
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
                         },
                         "grow": {
                             "type": "boolean",
@@ -5050,8 +5757,17 @@
                         "schemaLayout": {
                             "$ref": "#/definitions/SchemaLayout"
                         },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
                         "columnSpan": {
-                            "$ref": "#/definitions/ColumnSpan"
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
                         },
                         "grow": {
                             "type": "boolean",
@@ -5120,8 +5836,17 @@
                         "schemaLayout": {
                             "$ref": "#/definitions/SchemaLayout"
                         },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
                         "columnSpan": {
-                            "$ref": "#/definitions/ColumnSpan"
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
                         },
                         "grow": {
                             "type": "boolean",
@@ -5190,8 +5915,17 @@
                         "schemaLayout": {
                             "$ref": "#/definitions/SchemaLayout"
                         },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
                         "columnSpan": {
-                            "$ref": "#/definitions/ColumnSpan"
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
                         },
                         "grow": {
                             "type": "boolean",
@@ -5260,8 +5994,17 @@
                         "schemaLayout": {
                             "$ref": "#/definitions/SchemaLayout"
                         },
+                        "gridContainer": {
+                            "type": "boolean"
+                        },
                         "columnSpan": {
-                            "$ref": "#/definitions/ColumnSpan"
+                            "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                        },
+                        "columnStart": {
+                            "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                        },
+                        "columnOrder": {
+                            "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
                         },
                         "grow": {
                             "type": "boolean",
@@ -5831,7 +6574,7 @@
             "type": "object",
             "properties": {
                 "columns": {
-                    "$ref": "#/definitions/Responsive%3CColumnCount%3E"
+                    "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
                 },
                 "gap": {
                     "type": "string",
@@ -5848,11 +6591,35 @@
                         "end",
                         "between"
                     ]
+                },
+                "rootHeadingLevel": {
+                    "type": "integer"
                 }
             },
             "additionalProperties": false,
             "description": "The grid for a schema's immediate children.",
             "minProperties": 1
+        },
+        "GridSetting<ColumnCount>": {
+            "anyOf": [
+                {
+                    "$ref": "#/definitions/Responsive%3CColumnCount%3E"
+                },
+                {
+                    "type": "array",
+                    "items": {
+                        "anyOf": [
+                            {
+                                "$ref": "#/definitions/Responsive%3CColumnCount%3E"
+                            },
+                            {
+                                "$ref": "#/definitions/Expression"
+                            }
+                        ]
+                    }
+                }
+            ],
+            "description": "Expressions return breakpoint maps, applied in declaration order."
         },
         "Responsive<ColumnCount>": {
             "type": "object",
@@ -5874,10 +6641,64 @@
                 },
                 "2xl": {
                     "$ref": "#/definitions/ColumnCount"
+                },
+                "@3xs": {
+                    "$ref": "#/definitions/ColumnCount"
+                },
+                "@2xs": {
+                    "$ref": "#/definitions/ColumnCount"
+                },
+                "@xs": {
+                    "$ref": "#/definitions/ColumnCount"
+                },
+                "@sm": {
+                    "$ref": "#/definitions/ColumnCount"
+                },
+                "@md": {
+                    "$ref": "#/definitions/ColumnCount"
+                },
+                "@lg": {
+                    "$ref": "#/definitions/ColumnCount"
+                },
+                "@xl": {
+                    "$ref": "#/definitions/ColumnCount"
+                },
+                "@2xl": {
+                    "$ref": "#/definitions/ColumnCount"
+                },
+                "@3xl": {
+                    "$ref": "#/definitions/ColumnCount"
+                },
+                "@4xl": {
+                    "$ref": "#/definitions/ColumnCount"
+                },
+                "@5xl": {
+                    "$ref": "#/definitions/ColumnCount"
+                },
+                "@6xl": {
+                    "$ref": "#/definitions/ColumnCount"
+                },
+                "@7xl": {
+                    "$ref": "#/definitions/ColumnCount"
+                },
+                "!@sm": {
+                    "$ref": "#/definitions/ColumnCount"
+                },
+                "!@md": {
+                    "$ref": "#/definitions/ColumnCount"
+                },
+                "!@lg": {
+                    "$ref": "#/definitions/ColumnCount"
+                },
+                "!@xl": {
+                    "$ref": "#/definitions/ColumnCount"
+                },
+                "!@2xl": {
+                    "$ref": "#/definitions/ColumnCount"
                 }
             },
             "additionalProperties": false,
-            "description": "Each value applies from its viewport breakpoint until the next supplied value.",
+            "description": "Each value applies from its viewport or container breakpoint until the next supplied value.",
             "minProperties": 1
         },
         "ColumnCount": {
@@ -5885,8 +6706,26 @@
             "description": "A column count or numeric span.",
             "minimum": 1
         },
-        "ColumnSpan": {
-            "$ref": "#/definitions/Responsive%3C(ColumnCount%7C%22full%22)%3E"
+        "GridSetting<(ColumnCount|\"full\")>": {
+            "anyOf": [
+                {
+                    "$ref": "#/definitions/Responsive%3C(ColumnCount%7C%22full%22)%3E"
+                },
+                {
+                    "type": "array",
+                    "items": {
+                        "anyOf": [
+                            {
+                                "$ref": "#/definitions/Responsive%3C(ColumnCount%7C%22full%22)%3E"
+                            },
+                            {
+                                "$ref": "#/definitions/Expression"
+                            }
+                        ]
+                    }
+                }
+            ],
+            "description": "Expressions return breakpoint maps, applied in declaration order."
         },
         "Responsive<(ColumnCount|\"full\")>": {
             "type": "object",
@@ -5956,11 +6795,323 @@
                             "const": "full"
                         }
                     ]
+                },
+                "@3xs": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/ColumnCount"
+                        },
+                        {
+                            "type": "string",
+                            "const": "full"
+                        }
+                    ]
+                },
+                "@2xs": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/ColumnCount"
+                        },
+                        {
+                            "type": "string",
+                            "const": "full"
+                        }
+                    ]
+                },
+                "@xs": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/ColumnCount"
+                        },
+                        {
+                            "type": "string",
+                            "const": "full"
+                        }
+                    ]
+                },
+                "@sm": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/ColumnCount"
+                        },
+                        {
+                            "type": "string",
+                            "const": "full"
+                        }
+                    ]
+                },
+                "@md": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/ColumnCount"
+                        },
+                        {
+                            "type": "string",
+                            "const": "full"
+                        }
+                    ]
+                },
+                "@lg": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/ColumnCount"
+                        },
+                        {
+                            "type": "string",
+                            "const": "full"
+                        }
+                    ]
+                },
+                "@xl": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/ColumnCount"
+                        },
+                        {
+                            "type": "string",
+                            "const": "full"
+                        }
+                    ]
+                },
+                "@2xl": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/ColumnCount"
+                        },
+                        {
+                            "type": "string",
+                            "const": "full"
+                        }
+                    ]
+                },
+                "@3xl": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/ColumnCount"
+                        },
+                        {
+                            "type": "string",
+                            "const": "full"
+                        }
+                    ]
+                },
+                "@4xl": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/ColumnCount"
+                        },
+                        {
+                            "type": "string",
+                            "const": "full"
+                        }
+                    ]
+                },
+                "@5xl": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/ColumnCount"
+                        },
+                        {
+                            "type": "string",
+                            "const": "full"
+                        }
+                    ]
+                },
+                "@6xl": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/ColumnCount"
+                        },
+                        {
+                            "type": "string",
+                            "const": "full"
+                        }
+                    ]
+                },
+                "@7xl": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/ColumnCount"
+                        },
+                        {
+                            "type": "string",
+                            "const": "full"
+                        }
+                    ]
+                },
+                "!@sm": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/ColumnCount"
+                        },
+                        {
+                            "type": "string",
+                            "const": "full"
+                        }
+                    ]
+                },
+                "!@md": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/ColumnCount"
+                        },
+                        {
+                            "type": "string",
+                            "const": "full"
+                        }
+                    ]
+                },
+                "!@lg": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/ColumnCount"
+                        },
+                        {
+                            "type": "string",
+                            "const": "full"
+                        }
+                    ]
+                },
+                "!@xl": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/ColumnCount"
+                        },
+                        {
+                            "type": "string",
+                            "const": "full"
+                        }
+                    ]
+                },
+                "!@2xl": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/ColumnCount"
+                        },
+                        {
+                            "type": "string",
+                            "const": "full"
+                        }
+                    ]
                 }
             },
             "additionalProperties": false,
-            "description": "Each value applies from its viewport breakpoint until the next supplied value.",
+            "description": "Each value applies from its viewport or container breakpoint until the next supplied value.",
             "minProperties": 1
+        },
+        "GridSetting<ColumnOrder>": {
+            "anyOf": [
+                {
+                    "$ref": "#/definitions/Responsive%3CColumnOrder%3E"
+                },
+                {
+                    "type": "array",
+                    "items": {
+                        "anyOf": [
+                            {
+                                "$ref": "#/definitions/Responsive%3CColumnOrder%3E"
+                            },
+                            {
+                                "$ref": "#/definitions/Expression"
+                            }
+                        ]
+                    }
+                }
+            ],
+            "description": "Expressions return breakpoint maps, applied in declaration order."
+        },
+        "Responsive<ColumnOrder>": {
+            "type": "object",
+            "properties": {
+                "default": {
+                    "$ref": "#/definitions/ColumnOrder"
+                },
+                "sm": {
+                    "$ref": "#/definitions/ColumnOrder"
+                },
+                "md": {
+                    "$ref": "#/definitions/ColumnOrder"
+                },
+                "lg": {
+                    "$ref": "#/definitions/ColumnOrder"
+                },
+                "xl": {
+                    "$ref": "#/definitions/ColumnOrder"
+                },
+                "2xl": {
+                    "$ref": "#/definitions/ColumnOrder"
+                },
+                "@3xs": {
+                    "$ref": "#/definitions/ColumnOrder"
+                },
+                "@2xs": {
+                    "$ref": "#/definitions/ColumnOrder"
+                },
+                "@xs": {
+                    "$ref": "#/definitions/ColumnOrder"
+                },
+                "@sm": {
+                    "$ref": "#/definitions/ColumnOrder"
+                },
+                "@md": {
+                    "$ref": "#/definitions/ColumnOrder"
+                },
+                "@lg": {
+                    "$ref": "#/definitions/ColumnOrder"
+                },
+                "@xl": {
+                    "$ref": "#/definitions/ColumnOrder"
+                },
+                "@2xl": {
+                    "$ref": "#/definitions/ColumnOrder"
+                },
+                "@3xl": {
+                    "$ref": "#/definitions/ColumnOrder"
+                },
+                "@4xl": {
+                    "$ref": "#/definitions/ColumnOrder"
+                },
+                "@5xl": {
+                    "$ref": "#/definitions/ColumnOrder"
+                },
+                "@6xl": {
+                    "$ref": "#/definitions/ColumnOrder"
+                },
+                "@7xl": {
+                    "$ref": "#/definitions/ColumnOrder"
+                },
+                "!@sm": {
+                    "$ref": "#/definitions/ColumnOrder"
+                },
+                "!@md": {
+                    "$ref": "#/definitions/ColumnOrder"
+                },
+                "!@lg": {
+                    "$ref": "#/definitions/ColumnOrder"
+                },
+                "!@xl": {
+                    "$ref": "#/definitions/ColumnOrder"
+                },
+                "!@2xl": {
+                    "$ref": "#/definitions/ColumnOrder"
+                }
+            },
+            "additionalProperties": false,
+            "description": "Each value applies from its viewport or container breakpoint until the next supplied value.",
+            "minProperties": 1
+        },
+        "ColumnOrder": {
+            "type": "integer"
+        },
+        "GridProps": {
+            "type": "object",
+            "properties": {
+                "extraAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes"
+                }
+            },
+            "additionalProperties": false,
+            "description": "An unstyled group or grid. Its children use the shared schema layout."
         },
         "FlexProps": {
             "type": "object",
@@ -10393,6 +11544,9 @@
             ],
             "description": "Layout leaves refer to the same named columns used for sorting and editing."
         },
+        "ColumnSpan": {
+            "$ref": "#/definitions/Responsive%3C(ColumnCount%7C%22full%22)%3E"
+        },
         "TableColumnVisibility": {
             "type": "object",
             "properties": {
@@ -13369,6 +14523,8 @@
                     "not": {
                         "enum": [
                             "center",
+                            "group",
+                            "grid",
                             "flex",
                             "fieldset",
                             "tabs",
@@ -13483,8 +14639,17 @@
                 "schemaLayout": {
                     "$ref": "#/definitions/SchemaLayout"
                 },
+                "gridContainer": {
+                    "type": "boolean"
+                },
                 "columnSpan": {
-                    "$ref": "#/definitions/ColumnSpan"
+                    "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                },
+                "columnStart": {
+                    "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                },
+                "columnOrder": {
+                    "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
                 },
                 "grow": {
                     "type": "boolean"
@@ -13614,8 +14779,17 @@
                 "schemaLayout": {
                     "$ref": "#/definitions/SchemaLayout"
                 },
+                "gridContainer": {
+                    "type": "boolean"
+                },
                 "columnSpan": {
-                    "$ref": "#/definitions/ColumnSpan"
+                    "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                },
+                "columnStart": {
+                    "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                },
+                "columnOrder": {
+                    "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
                 },
                 "grow": {
                     "type": "boolean"
@@ -13911,6 +15085,24 @@
             ],
             "additionalProperties": false,
             "description": "Only the panel can exchange a whole-file upload ticket for a file."
+        },
+        "GridPlacement": {
+            "type": "object",
+            "properties": {
+                "gridContainer": {
+                    "type": "boolean"
+                },
+                "columnSpan": {
+                    "$ref": "#/definitions/GridSetting%3C(ColumnCount%7C%22full%22)%3E"
+                },
+                "columnStart": {
+                    "$ref": "#/definitions/GridSetting%3CColumnCount%3E"
+                },
+                "columnOrder": {
+                    "$ref": "#/definitions/GridSetting%3CColumnOrder%3E"
+                }
+            },
+            "additionalProperties": false
         },
         "Page": {
             "type": "object",
@@ -14405,6 +15597,12 @@
                 "center": {
                     "$ref": "#/definitions/CenterProps"
                 },
+                "group": {
+                    "$ref": "#/definitions/GridProps"
+                },
+                "grid": {
+                    "$ref": "#/definitions/GridProps"
+                },
                 "flex": {
                     "$ref": "#/definitions/FlexProps"
                 },
@@ -14670,6 +15868,8 @@
             },
             "required": [
                 "center",
+                "group",
+                "grid",
                 "flex",
                 "fieldset",
                 "tabs",
@@ -15041,6 +16241,28 @@
                         "$ref": "#/definitions/SchemaComponent"
                     },
                     "description": "The form's components, rendered again after the request changed fields."
+                },
+                "schemaLayout": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/SchemaLayout"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "description": "Replaces the form's layout on a full render or submission. `null` restores the defaults."
+                },
+                "gridPlacement": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/GridPlacement"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "description": "The form's position in its parent grid. `null` restores automatic placement."
                 },
                 "nodes": {
                     "type": "object",
@@ -15889,6 +17111,28 @@
                         "$ref": "#/definitions/SchemaComponent"
                     },
                     "description": "The form's components, rendered again after the request changed fields."
+                },
+                "schemaLayout": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/SchemaLayout"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "description": "Replaces the form's layout on a full render or submission. `null` restores the defaults."
+                },
+                "gridPlacement": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/GridPlacement"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "description": "The form's position in its parent grid. `null` restores automatic placement."
                 },
                 "nodes": {
                     "type": "object",

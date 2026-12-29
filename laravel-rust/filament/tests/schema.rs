@@ -7,12 +7,14 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use filament::expression::{state, when};
+use filament::actions::{Action, ActionGroup};
+use filament::expression::{case, state, switch, when};
 use filament::forms::{Form, Repeater, Select, TextInput};
-use filament::infolists::TextEntry;
+use filament::infolists::{RepeatableEntry, TextEntry};
 use filament::props::{Prop, Props};
 use filament::schemas::{
-    Breakpoint, Center, Component, CustomComponent, DisplayItem, DisplayItems, Section, Span, Text,
+    Breakpoint, Callout as SchemaCallout, Center, Component, CustomComponent, DisplayItem,
+    DisplayItems, EmptyState, Grid, GridSetting, Group, HeadingLevel, Section, Span, Text,
     UnorderedList,
 };
 use filament::{Context, Heroicon, HtmlString, IconSize, Page, Panel, Schema, Width};
@@ -698,6 +700,404 @@ async fn a_component_built_outside_the_crate_gets_the_shared_builders_and_sets_i
             "page.schema.0.schema.2",
             json!({ "type": "callout", "key": "settings.gone", "hidden": true, "props": {} }),
         );
+}
+
+#[laravel::test]
+async fn grid_defaults_yield_to_explicit_columns_and_heading_overrides_survive() {
+    let columns = [
+        (Breakpoint::ContainerThreeXs, 1),
+        (Breakpoint::ContainerSevenXl, 5),
+        (Breakpoint::FallbackTwoXl, 4),
+    ];
+    let app = app(Schema::new((
+        Grid::new().columns(columns),
+        Grid::new().schema(Schema::default().columns(columns)),
+        Grid::new()
+            .columns(2)
+            .columns(columns)
+            .column_start(2)
+            .column_order(-1),
+        Grid::new().columns(GridSetting::without(Breakpoint::Lg)),
+        Group::new(
+            Schema::new((
+                Section::new("Billing").heading_level(HeadingLevel::H2),
+                SchemaCallout::new("Ready").heading_level(HeadingLevel::H2),
+                EmptyState::new("No invoices").heading_level(HeadingLevel::H2),
+                Section::new("Shipping"),
+            ))
+            .root_heading_level(7),
+        ),
+        Action::new("save").column_span(Span::Full).column_order(0),
+        ActionGroup::new("more")
+            .column_start(2)
+            .grid_container(true),
+    ))
+    .root_heading_level(-1)
+    .columns(|_| async { Ok(3) }));
+
+    let columns = json!({"@3xs":1,"@7xl":5,"!@2xl":4});
+    app.get("/admin/home")
+        .await
+        .assert_inertia()
+        .equals(
+            "page.schemaLayout",
+            json!({"columns":{"lg":3},"rootHeadingLevel":1}),
+        )
+        .equals("page.schema.0.schemaLayout.columns", columns.clone())
+        .equals("page.schema.1.schemaLayout.columns", columns)
+        .equals(
+            "page.schema.2.schemaLayout.columns",
+            json!({"lg":2,"@3xs":1,"@7xl":5,"!@2xl":4}),
+        )
+        .equals("page.schema.2.columnStart", json!({"lg":2}))
+        .equals("page.schema.2.columnOrder", json!({"lg":-1}))
+        .missing("page.schema.3.schemaLayout")
+        .equals("page.schema.4.schemaLayout.rootHeadingLevel", 7)
+        .equals("page.schema.4.schema.0.props.headingLevel", "h2")
+        .equals("page.schema.4.schema.1.props.headingLevel", "h2")
+        .equals("page.schema.4.schema.2.props.headingLevel", "h2")
+        .missing("page.schema.4.schema.3.props.headingLevel")
+        .equals("page.schema.5.columnSpan", json!({"default":1,"lg":"full"}))
+        .equals("page.schema.5.columnOrder", json!({"lg":0}))
+        .equals("page.schema.6.columnStart", json!({"lg":2}))
+        .equals("page.schema.6.gridContainer", true);
+}
+
+#[laravel::test]
+async fn grid_callbacks_see_later_defaults_in_isolation_and_only_run_for_visible_settings() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let called = Arc::clone(&calls);
+    let app = common::form_app(
+        Form::new("settings")
+            .columns(|context: Context| async move {
+                Ok(if context.get("address.mode") == "wide" {
+                    3
+                } else {
+                    1
+                })
+            })
+            .column_order(|context: Context| async move {
+                Ok(if context.get("address.mode") == "wide" {
+                    -1
+                } else {
+                    0
+                })
+            })
+            .schema((
+                Group::new(|_| async {
+                    Ok([Grid::new().hidden(true).column_start(|_| async { Ok(0) })])
+                }),
+                Group::new((
+                    CustomComponent::new("card", ())
+                        .columns((Breakpoint::Md, |_| async { Ok(0) }))
+                        .columns((Breakpoint::Md, move |context: Context| {
+                            called.fetch_add(1, Ordering::SeqCst);
+                            async move {
+                                assert_eq!(context.get("mode"), "wide");
+                                context.set("mode", "changed");
+                                Ok(2)
+                            }
+                        }))
+                        .columns(|context: Context| async move {
+                            Ok(if context.get("mode") == "wide" { 3 } else { 1 })
+                        })
+                        .gap(|_| async { Ok(None) })
+                        .dense(|context: Context| async move { Ok(context.get("mode") == "wide") })
+                        .grid_container(|_| async {
+                            Err::<bool, _>(laravel::Error::msg("replaced flag"))
+                        })
+                        .grid_container(false)
+                        .schema(
+                            Schema::default()
+                                .columns(|_| async { Ok(0) })
+                                .gap(true)
+                                .dense(false),
+                        ),
+                    TextInput::new("mode").default("wide"),
+                ))
+                .state_path("address"),
+            )),
+    );
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+    app.get(PAGE)
+        .await
+        .assert_inertia()
+        .equals("page.schema.0.schemaLayout.columns", json!({"lg":3}))
+        .equals("page.schema.0.columnOrder", json!({"lg":-1}))
+        .equals("page.schema.0.schema.0.schema.0.hidden", true)
+        .missing("page.schema.0.schema.1.schema.0.gridContainer")
+        .equals(
+            "page.schema.0.schema.1.schema.0.schemaLayout",
+            json!({"columns":{"md":2,"lg":3},"gap":"compact"}),
+        );
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+}
+
+#[laravel::test]
+async fn grid_form_layout_follows_full_renders_and_the_refilled_draft_only_once() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let called = Arc::clone(&calls);
+    let placed = Arc::clone(&calls);
+    let app = common::form_app(
+        Submitted::default()
+            .form()
+            .grid_container(move |context: Context| {
+                placed.fetch_add(1, Ordering::SeqCst);
+                async move { Ok(context.get("mode") == "compact") }
+            })
+            .column_start((Breakpoint::Md, |context: Context| async move {
+                Ok((context.get("mode") == "compact").then_some(2))
+            }))
+            .schema(
+                Schema::new([
+                    TextInput::new("mode").default("compact").live(true),
+                    TextInput::new("name")
+                        .live(true)
+                        .partially_render_after_state_updated(true),
+                ])
+                .dense(move |context: Context| {
+                    called.fetch_add(1, Ordering::SeqCst);
+                    async move { Ok(context.get("mode") == "compact") }
+                }),
+            ),
+    );
+    let state = json!({"mode":"wide", "name":"Ada"});
+    app.post(METHODS)
+        .json(common::update("name", &state))
+        .await
+        .assert_ok()
+        .assert_json_missing_path("gridPlacement")
+        .assert_json_missing_path("schemaLayout");
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+    let response = app
+        .post(METHODS)
+        .json(common::update("mode", &state))
+        .await
+        .assert_ok()
+        .json();
+    assert_eq!(response.get("schemaLayout"), Some(&Value::Null));
+    assert_eq!(response.get("gridPlacement"), Some(&Value::Null));
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+    app.post(METHODS)
+        .json(common::submit(state))
+        .await
+        .assert_ok()
+        .assert_json_path("submitted.state.mode", "compact")
+        .assert_json_path("schemaLayout.gap", "compact")
+        .assert_json_path(
+            "gridPlacement",
+            json!({"columnStart":{"md":2},"gridContainer":true}),
+        )
+        .assert_json_missing_path("submitted.gridPlacement")
+        .assert_json_missing_path("submitted.schemaLayout");
+    assert_eq!(calls.load(Ordering::SeqCst), 4);
+}
+
+#[laravel::test]
+async fn grid_static_overrides_omit_the_layout_from_form_updates() {
+    let app = common::form_app(
+        Form::new("settings")
+            .columns(2)
+            .gap(false)
+            .column_span_full()
+            .schema(
+                Schema::new([TextInput::new("mode").live(true)])
+                    .columns(|_| async { Ok(0) })
+                    .dense(|_| async { Err::<bool, _>(laravel::Error::msg("no gap")) }),
+            ),
+    );
+    app.post(METHODS)
+        .json(common::update("mode", &json!({"mode":"wide"})))
+        .await
+        .assert_ok()
+        .assert_json_path("schema.0.key", "settings.mode")
+        .assert_json_missing_path("gridPlacement")
+        .assert_json_missing_path("schemaLayout");
+}
+
+#[laravel::test]
+async fn grid_rules_can_clear_a_breakpoint_without_losing_other_values() {
+    let app = common::form_app(
+        Form::new("settings").schema([
+            TextInput::new("mode").default("wide"),
+            TextInput::new("name")
+                .column_start(when(
+                    state("mode").is("wide"),
+                    [(Breakpoint::Md, Some(2))],
+                    [(Breakpoint::Md, None)],
+                ))
+                .column_span(switch(
+                    state("mode"),
+                    [(Breakpoint::Lg, None)],
+                    [case("wide", [(Breakpoint::Lg, Some(Span::Full))])],
+                ))
+                .column_order([(Breakpoint::Md, 3), (Breakpoint::Lg, 1)])
+                .column_order(|context: Context| async move {
+                    Ok([
+                        (Breakpoint::Md, None),
+                        (
+                            Breakpoint::Sm,
+                            (context.get("mode") == "wide").then_some(-1),
+                        ),
+                    ])
+                })
+                .column_order((Breakpoint::Lg, |_| async { Ok(None) })),
+        ]),
+    );
+    app.get(PAGE).await.assert_inertia()
+        .equals("page.schema.0.schema.1.columnStart", json!([
+            {"if":[{"eq":[{"state":"mode"},{"value":"wide"}]},{"value":{"md":2}},{"value":{"md":null}}]}
+        ]))
+        .equals("page.schema.0.schema.1.columnSpan", json!([
+            {"switch":{"state":"mode"},"cases":[["wide",{"value":{"lg":"full"}}]],"otherwise":{"value":{"lg":null}}}
+        ]))
+        .equals("page.schema.0.schema.1.columnOrder", json!({"sm":-1}));
+}
+
+#[laravel::test]
+async fn grid_spacing_can_defer_to_the_child_schema_again() {
+    let app = common::form_app(
+        Form::new("settings")
+            .gap(false)
+            .without_gap()
+            .dense(false)
+            .without_dense()
+            .schema(
+                Schema::new((
+                    Group::new(Schema::default().gap(false))
+                        .gap(true)
+                        .without_gap(),
+                    Repeater::new("people")
+                        .default_items(1)
+                        .gap(false)
+                        .without_gap()
+                        .dense(false)
+                        .without_dense()
+                        .schema(Schema::new([TextInput::new("name")]).dense(true)),
+                    Grid::new()
+                        .dense(|_| async { Ok(true) })
+                        .without_dense()
+                        .schema(
+                            Schema::default()
+                                .gap(false)
+                                .without_gap()
+                                .dense(true)
+                                .without_dense(),
+                        ),
+                ))
+                .dense(true),
+            ),
+    );
+    app.get(PAGE)
+        .await
+        .assert_inertia()
+        .equals("page.schema.0.schemaLayout.gap", "compact")
+        .equals("page.schema.0.schema.0.schemaLayout.gap", "none")
+        .equals(
+            "page.schema.0.schema.1.schema.0.schemaLayout.gap",
+            "compact",
+        )
+        .missing("page.schema.0.schema.2.schemaLayout.gap");
+}
+
+#[laravel::test]
+async fn grid_callbacks_reuse_the_resolved_entry_state_and_collection() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let called = Arc::clone(&calls);
+    let app = app((
+        TextEntry::new("name")
+            .state(move |_| {
+                called.fetch_add(1, Ordering::SeqCst);
+                async { Ok(json!("Ada")) }
+            })
+            .column_span(|context: Context| async move {
+                Ok(context.entry_state().as_str().unwrap().len())
+            })
+            .grid_container(|context: Context| async move { Ok(context.entry_state() == "Ada") }),
+        RepeatableEntry::new("people")
+            .state(json!([{"name":"Ada"}, {"name":"Grace"}]))
+            .column_order(|context: Context| async move {
+                Ok(if context.entry_state().is_null() {
+                    0
+                } else {
+                    2
+                })
+            })
+            .columns(|context: Context| async move {
+                Ok(context.entry_state().as_array().unwrap().len() + context.item_index().unwrap())
+            })
+            .schema([TextEntry::new("name")]),
+    ));
+    app.get("/admin/home")
+        .await
+        .assert_inertia()
+        .equals("page.schema.0.columnSpan", json!({"default":1,"lg":3}))
+        .equals("page.schema.0.gridContainer", true)
+        .equals("page.schema.1.columnOrder", json!({"lg":2}))
+        .equals(
+            "page.schema.1.schema.1.schemaLayout.columns",
+            json!({"lg":3}),
+        );
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+}
+
+#[laravel::test]
+async fn grid_expressions_keep_row_scope_and_order_while_callback_rows_stay_on_the_server() {
+    let app = common::form_app(
+        Form::new("settings").schema([
+            Repeater::new("fixed")
+                .default_items(0)
+                .schema([Group::new([Grid::new()
+                    .schema([TextInput::new("mode")])
+                    .column_order(1)
+                    .column_order(when(state("mode").is("wide"), -1, 0))
+                    .column_order(GridSetting::without(Breakpoint::Lg))
+                    .column_start(switch(
+                        state("mode"),
+                        [(Breakpoint::Lg, 1)],
+                        [case("wide", [(Breakpoint::ContainerSm, 2)])],
+                    ))
+                    .column_span(when(state("mode").is("wide"), 2, 1))])]),
+            Repeater::new("dynamic")
+                .default_items(1)
+                .dense(|_| async { Ok(true) })
+                .schema(
+                    Schema::new([TextInput::new("mode").default("wide")]).columns(
+                        |context: Context| async move {
+                            Ok(if context.get("mode") == "wide" { 2 } else { 1 })
+                        },
+                    ),
+                ),
+            Repeater::new("placement")
+                .default_items(0)
+                .schema([TextInput::new("city").column_start(|_| async { Ok(0) })]),
+        ]),
+    );
+    app.get(PAGE).await.assert_inertia()
+        .equals("page.schema.0.props.localItems.fields.fixed.mode", "create")
+        .equals("page.schema.0.props.localItems.fields.dynamic.mode", "server")
+        .equals("page.schema.0.props.localItems.fields.placement.mode", "server")
+        .equals("page.schema.0.schema.1.schema.0.schemaLayout", json!({"columns":{"lg":2},"gap":"compact"}))
+        .equals("page.schema.0.props.localItems.schema.0.schema.0.schema.0.schema.0.columnOrder", json!([
+            {"if":[{"eq":[{"state":"fixed.__fi__.mode"},{"value":"wide"}]},{"value":{"lg":-1}},{"value":{"lg":0}}]},
+            {"value":{"lg":null}}
+        ]))
+        .equals("page.schema.0.props.localItems.schema.0.schema.0.schema.0.schema.0.columnStart", json!([
+            {"switch":{"state":"fixed.__fi__.mode"},"cases":[["wide",{"value":{"@sm":2}}]],"otherwise":{"value":{"lg":1}}}
+        ]))
+        .equals("page.schema.0.props.localItems.schema.0.schema.0.schema.0.schema.0.columnSpan.0.if.1.value", json!({"default":1,"lg":2}));
+}
+
+#[test]
+#[should_panic(expected = "must be positive")]
+fn grid_expressions_reject_invalid_branches_at_registration() {
+    let _ = Grid::new().column_start(when(state("mode").is("wide"), 2, 0));
+}
+
+#[laravel::test]
+async fn invalid_grid_callback_results_fail_at_render_time() {
+    let app = app([Grid::new().column_start(|_| async { Ok(0) })]);
+    app.get("/admin/home").await.assert_server_error();
 }
 
 #[laravel::test]

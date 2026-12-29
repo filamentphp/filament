@@ -24,6 +24,7 @@ use Illuminate\Support\Str;
 use ReflectionMethod;
 use UnitEnum;
 
+/** @phpstan-import-type Layout from Schema */
 class Page
 {
     use EvaluatesResourceCallbacks;
@@ -488,7 +489,7 @@ class Page
         return $this instanceof SimplePage;
     }
 
-    /** @return array{title: string, simple?: true, heading: string, subheading?: string, header?: list<array<string, mixed>>, headerLayout?: array<string, mixed>, headerActions?: list<array<string, mixed>>, methodsUrl: string, schema: list<array<string, mixed>>, schemaLayout?: array{columns?: array<string, int>, gap?: string, alignment?: string}} */
+    /** @return array{title: string, simple?: true, heading: string, subheading?: string, header?: list<array<string, mixed>>, headerLayout?: Layout, headerActions?: list<array<string, mixed>>, methodsUrl: string, schema: list<array<string, mixed>>, schemaLayout?: Layout} */
     public function getProps(Context $context, string $url): array
     {
         [$content, $headerKey] = $this->pageSchemaWithHeader();
@@ -510,8 +511,10 @@ class Page
 
             $header[$headerKey] = $tree->render($context, $context->state, $entry);
 
-            if (isset($entry->schemaLayoutProps['schemaLayout'])) {
-                $header['headerLayout'] = $entry->schemaLayoutProps['schemaLayout'];
+            $layout = $entry->layoutSchema?->getLayoutProps($entry->context($context, $context->state), $entry->component);
+
+            if (isset($layout['schemaLayout'])) {
+                $header['headerLayout'] = $layout['schemaLayout'];
             }
         }
 
@@ -523,7 +526,7 @@ class Page
             ...$header,
             'methodsUrl' => $url,
             'schema' => $schema,
-            ...$content->getLayoutProps(),
+            ...$content->getLayoutProps($context),
         ];
     }
 }

@@ -110,7 +110,7 @@ type entry struct {
 	location     string
 	parent       int
 	children     []int
-	schemaLayout schemaLayout
+	schemaLayout layoutSettings
 	lazySchema   *Schema
 	entryScope   entryScope
 	// A callback anywhere above this component can replace it on a live update.
@@ -959,7 +959,7 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 					location:     location + "/" + item,
 					parent:       index,
 					dynamic:      !fixed,
-					schemaLayout: here.field.itemLayout.apply(schema.layout),
+					schemaLayout: here.field.itemLayout.apply(schema),
 				})
 				if t.entries[index].itemIndexes == nil {
 					t.entries[index].itemIndexes = make(map[string]int, len(items))
@@ -1087,7 +1087,8 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 			}
 
 			children = children.snapshot()
-			t.entries[index].schemaLayout = settings.childLayout.apply(children.layout)
+			// Layout callbacks need the settled state, including fields later in the schema.
+			t.entries[index].schemaLayout = settings.childLayout.apply(children)
 			if _, group := component.(interface{ actionGroup() }); group {
 				if settings.key == "" {
 					return errors.New("filament: an action group needs a key")

@@ -56,8 +56,8 @@ use filament::navigation::{NavigationGroup, NavigationItem};
 use filament::props::{Prop, Props};
 use filament::schemas::{
     Breakpoint, Button, Callout, Center, CollaborationCenter, Component, CustomComponent,
-    EmptyState, Flex, HeadingLevel, Icon, Image, Inbox, InboxItem, Method, Modal, Section, Span,
-    TableColumn, Text, Timeline, UnorderedList,
+    EmptyState, Flex, Grid, Group, HeadingLevel, Icon, Image, Inbox, InboxItem, Method, Modal,
+    Responsive, Section, Span, TableColumn, Text, Timeline, UnorderedList,
 };
 use filament::{
     Alignment, Color, Context, FontFamily, FontWeight, HasLabel, Heroicon, HtmlString,
@@ -230,6 +230,7 @@ fn fixture() -> Panel {
         ),
         combinations(),
         schema_layout(),
+        grid(),
         schema_images(),
         flex_layout(),
         dynamic_items(),
@@ -1065,6 +1066,72 @@ fn schema_layout() -> Page {
         ))
         .columns([(Breakpoint::Md, 2), (Breakpoint::Xl, 3)])
         .dense(true),
+    )
+}
+
+fn grid() -> Page {
+    let wide = state("mode").is("wide");
+    let fields = Grid::new()
+        .key("fields")
+        .grid_container(|context: Context| async move { Ok(context.get("mode") == "wide") })
+        .columns([(Breakpoint::ContainerMd, 2), (Breakpoint::FallbackMd, 2)])
+        .columns(
+            |context: Context| async move { Ok(if context.get("mode") == "wide" { 4 } else { 1 }) },
+        )
+        .gap(|context: Context| async move { Ok(context.get("mode") == "wide") })
+        .dense(true)
+        .schema((
+            TextInput::new("city")
+                .default("York")
+                .column_span([(Breakpoint::Sm, Span::Count(1))])
+                .column_span(when(
+                    wide.clone(),
+                    Responsive::<Span>::from(2),
+                    Responsive::from([(Breakpoint::Default, Span::Full)]),
+                ))
+                .column_start(|context: Context| async move {
+                    Ok(if context.get("mode") == "wide" { 2 } else { 1 })
+                })
+                .column_order([(Breakpoint::ContainerMd, -1), (Breakpoint::FallbackMd, 0)]),
+            CustomComponent::new("custom", ())
+                .key("summary")
+                .column_span(|context: Context| async move {
+                    Ok(if context.get("mode") == "wide" { 1 } else { 2 })
+                })
+                .column_order(|context: Context| async move {
+                    Ok(if context.get("mode") == "wide" { 0 } else { -1 })
+                })
+                .columns(when(
+                    wide,
+                    Responsive::from([(Breakpoint::ContainerLg, 2)]),
+                    Responsive::<usize>::from(1),
+                ))
+                .schema([Section::new("Address").heading_level(HeadingLevel::H2)]),
+        ));
+
+    Page::new("grid").content(
+        Schema::new([Form::new("profile")
+            .columns(|context: Context| async move {
+                Ok(if context.get("address.mode") == "wide" {
+                    3
+                } else {
+                    1
+                })
+            })
+            .schema((
+                Group::new((
+                    TextInput::new("mode")
+                        .default("wide")
+                        .live(true)
+                        .partially_render_components_after_state_updated(["fields"]),
+                    fields,
+                ))
+                .key("contact")
+                .state_path("address")
+                .extra_attributes([("data-group", "contact")]),
+                Grid::new().schema([Section::new("Notes")]),
+            ))])
+        .root_heading_level(3),
     )
 }
 

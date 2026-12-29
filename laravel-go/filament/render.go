@@ -36,7 +36,7 @@ type wireNode struct {
 	Expressions     map[string]*expressionNode `json:"expressions,omitempty"`
 	Schema          []wireNode                 `json:"schema,omitempty"`
 	SchemaLayout    schemaLayout               `json:"schemaLayout,omitzero"`
-	ColumnSpan      wireColumnSpan             `json:"columnSpan,omitempty"`
+	wireGridPlacement
 }
 
 // hiddenNode is a hidden component as the frontend receives it: in its
@@ -177,9 +177,9 @@ func (t *tree) render(ctx context.Context, index int, state *FormState, read *ta
 		return node, err
 	}
 
-	layout := entry.schemaLayout
 	var (
 		node            wireNode
+		itemColumns     Columns
 		hiddenWhen      *expressionNode
 		rows            []wireNode
 		updates         *realtimeSubscription
@@ -187,11 +187,13 @@ func (t *tree) render(ctx context.Context, index int, state *FormState, read *ta
 		pollingInterval int
 	)
 
+	layoutContext := here
 	switch component := entry.component.(type) {
 	case nil:
 		if node, err = t.renderItem(here, entry, state); err != nil {
 			return wireNode{}, err
 		}
+		here.where.container = with(entry.container, entry.item)
 	case Field:
 		if node, err = entry.field.render(at(here, here.where, state)); err != nil {
 			return wireNode{}, err
@@ -237,9 +239,15 @@ func (t *tree) render(ctx context.Context, index int, state *FormState, read *ta
 				}
 			}
 		} else if loading.Target == "component" {
-			node = wireNode{Key: cmp.Or(loading.key, entry.key), Type: component.Node().Type, Props: struct{}{}, HiddenWhen: flags.hiddenWhen, ColumnSpan: settings.columnSpan, LazyLoaded: loading}
+			node = wireNode{Key: cmp.Or(loading.key, entry.key), Type: component.Node().Type, Props: struct{}{}, HiddenWhen: flags.hiddenWhen, LazyLoaded: loading}
+			if node.wireGridPlacement, err = settings.placement.resolve(here); err != nil {
+				return wireNode{}, err
+			}
 			if err := node.resolveGrowth(here, settings.grow); err != nil || loading.Entry == nil {
 				return node, err
+			}
+			if node.SchemaLayout, err = entry.schemaLayout.resolve(here); err != nil {
+				return wireNode{}, err
 			}
 			// A deferred entry keeps its children, so the form still finds their fields.
 			children := entry.children
@@ -271,18 +279,23 @@ func (t *tree) render(ctx context.Context, index int, state *FormState, read *ta
 					return wireNode{}, fmt.Errorf("filament: cannot preview local items from %q", itemsFrom)
 				}
 			}
-			layout.Columns = items.Columns
+			itemColumns = items.Columns
 			rows, err = t.renderDisplayItems(here, index, display, items)
 			if err != nil {
 				return wireNode{}, err
 			}
 		}
 
-		if node, err = renderNode(component, at(here, here.where, copyState(state))); err != nil {
+		presentation := here.Clone()
+		if node, err = renderNode(component, presentation); err != nil {
 			return wireNode{}, err
 		}
+		// Reuse the entry's projection, never writes made by a custom renderer.
+		if presentation.where.entryState != nil {
+			layoutContext = at(here, here.where, state)
+			layoutContext.where.entryState = presentation.where.entryState
+		}
 		node.ItemsFrom = itemsFrom
-		node.ColumnSpan = settings.columnSpan
 		attributes, err := resolveAttributesWithID(at(here, here.where, state), settings.extraAttributes, settings.id)
 		if err != nil {
 			return wireNode{}, err
@@ -322,8 +335,13 @@ func (t *tree) render(ctx context.Context, index int, state *FormState, read *ta
 	var growth *Prop[bool]
 	if entry.field != nil {
 		growth = entry.field.grow
+		node.wireGridPlacement, err = entry.field.placement.resolve(here)
 	} else if settings := settingsOf(entry.component); settings != nil {
 		growth = settings.grow
+		node.wireGridPlacement, err = settings.placement.resolve(layoutContext)
+	}
+	if err != nil {
+		return wireNode{}, err
 	}
 	if err := node.resolveGrowth(here, growth); err != nil {
 		return wireNode{}, err
@@ -338,7 +356,12 @@ func (t *tree) render(ctx context.Context, index int, state *FormState, read *ta
 	node.Realtime = updates
 	node.LazyLoaded = loading
 	node.PollingInterval = pollingInterval
-	node.SchemaLayout = layout
+	if node.SchemaLayout, err = entry.schemaLayout.resolve(layoutContext); err != nil {
+		return wireNode{}, err
+	}
+	if len(itemColumns) > 0 {
+		node.SchemaLayout.Columns = itemColumns
+	}
 
 	if node.Surfaces, err = entry.surfaces.render(here); err != nil {
 		return wireNode{}, err
@@ -627,7 +650,7 @@ func (f *formField) render(ctx *Context) (wireNode, error) {
 		exprs = disabledExpressions(exprs, where.disabledWhen, f.disabled.exprAt(where.container))
 	}
 
-	return wireNode{Type: f.kind, Props: props, Expressions: exprs, HiddenWhen: hiddenWhen, ColumnSpan: f.columnSpan}, nil
+	return wireNode{Type: f.kind, Props: props, Expressions: exprs, HiddenWhen: hiddenWhen}, nil
 }
 
 func disabledExpressions(exprs map[string]*expressionNode, ancestors []*expressionNode, own *expressionNode) map[string]*expressionNode {

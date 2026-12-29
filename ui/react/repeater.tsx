@@ -42,7 +42,8 @@ import { type OperationOptions, OperationScopeContext } from './operation-scope'
 import { PanelIdContext } from './panel-id'
 import { ReorderAnimation, reorderHandle } from './reorder-list'
 import { RepeatableTable, RepeatableTableCells } from './repeatable-table'
-import { gridStyle, Schema } from './schema'
+import { gridStyle } from './grid'
+import { Schema } from './schema'
 import { useTranslations } from './translations'
 
 type FocusAfter = { deleted: string } | 'added'
@@ -390,7 +391,7 @@ export function RepeaterField({
                 ? 'fi-fo-table-repeater'
                 : 'fi-sc fi-fo-repeater-items',
             ...(grid && !table?.length
-                ? { 'data-columns': '', style: gridStyle(grid) }
+                ? { 'data-columns': '', style: gridStyle({ columns: grid }) }
                 : {}),
             children: ({
                 order,
@@ -655,10 +656,12 @@ export function RepeaterItem({
     cloneable,
     label: itemLabel,
     schema,
+    rootHeadingLevel,
     children,
     slots = {},
 }: RepeaterItemProps & {
     schema: SchemaComponent[]
+    rootHeadingLevel?: number
     children?: ReactNode
     slots?: Record<string, ReactNode>
 }) {
@@ -1049,7 +1052,10 @@ export function RepeaterItem({
             value={{ disabled, busy, arguments: identity, lifetime, isCurrent }}
         >
             {table?.length ? (
-                <RepeatableTableCells schema={schema} />
+                <RepeatableTableCells
+                    schema={schema}
+                    rootHeadingLevel={rootHeadingLevel}
+                />
             ) : (
                 children
             )}

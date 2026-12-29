@@ -3,6 +3,7 @@
 mod prop;
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use laravel::str::Str;
 use serde::Serialize;
@@ -47,6 +48,8 @@ pub(crate) fn browser_number(value: Value) -> Value {
 pub struct Props {
     pub(crate) values: Map<String, Value>,
     pub(crate) expressions: Map<String, Value>,
+    /// Keep the original state for layout callbacks without repeating an entry's resolver.
+    pub(crate) entry_state: Option<Arc<Value>>,
 }
 
 impl Props {
@@ -158,6 +161,7 @@ impl From<Map<String, Value>> for Props {
         Self {
             values,
             expressions: Map::new(),
+            entry_state: None,
         }
     }
 }

@@ -16,7 +16,7 @@ type columnLayoutSettings struct {
 	hidden                  Prop[bool]
 	visible, grow           *Prop[bool]
 	visibleFrom, hiddenFrom Prop[Breakpoint]
-	span                    wireColumnSpan
+	span                    map[string]any
 }
 
 type columnLayoutBase[Self any] struct {
@@ -95,7 +95,15 @@ func (c *columnLayoutBase[Self]) WithoutGrow() Self {
 
 // ColumnSpan updates this child's span in its parent grid.
 func (c *columnLayoutBase[Self]) ColumnSpan[V int | ColumnSpans](span V) Self {
-	c.layout.span = columnSpan(c.layout.span, span)
+	values, err := gridValues("columnSpan", span)
+	if err != nil {
+		panic(err)
+	}
+	if c.layout.span == nil {
+		c.layout.span = values
+	} else {
+		maps.Copy(c.layout.span, values)
+	}
 
 	return c.self
 }

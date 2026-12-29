@@ -178,6 +178,8 @@ After verification, the component follows a same-origin `redirectUrl` or reloads
 
 A form renders its `header` and `footer` slots outside the body grid, inside the same form. The footer's `schemaLayout` arranges its components and the submit button together, with the submit button last.
 
+On a full form update or submission, `schemaLayout` beside `schema` or `submitted` replaces the body layout. `gridPlacement` sets the form's position and query container in its parent grid. For either setting, `null` restores the defaults and omission keeps the current value. Partial updates replace only the requested nodes.
+
 A form renders a customized submit button from its `submitAction` slot through the registered `button` renderer. If the slot is absent, `submitActionLabel` supplies the default button's text or `null` removes it.
 
 Pressing Enter uses the primary action, including any confirmation. Hiding or disabling it prevents Enter from triggering an alternate action. Removing it lets Enter use the first action in schema order that submits the form.
@@ -391,11 +393,53 @@ export function Content({ page }: { page: Page }) {
 }
 ```
 
-`SchemaLayout` has `columns`, `gap` and `alignment`. `columns` is a `Responsive` map of column counts, such as `{ default: 1, md: 2 }`. `gap` is `compact` when the backend calls `dense()` (`dense(true)` in Laravel Rust, `Dense(true)` in Laravel Go), and `none` when it calls `gap(false)` (`Gap(false)` in Laravel Go). Omit it for normal spacing.
+Use `schemaLayout.columns` to arrange a schema's immediate children, for example `{ default: 1, md: 2 }`. Both `group` and `grid` render an unstyled child schema. Set `gap` to `compact` for half spacing or `none` for no gap. Omit it for normal spacing.
 
 `alignment` positions components in a row using `start`, `center`, `end` or `between`. To center a child schema on both axes, use the `center` component.
 
-Each child node may set `columnSpan`, such as `{ default: 'full', xl: 2 }`. `Responsive` maps take the breakpoints `default`, `sm` (40rem), `md` (48rem), `lg` (64rem), `xl` (80rem) and `2xl` (96rem). Each value applies until the next breakpoint you set.
+Each child node may set `columnSpan`, such as `{ default: 'full', xl: 2 }`, `columnStart` (from one) and `columnOrder` (lower numbers first). Keep the nodes in reading and keyboard order. Custom components get the same placement automatically.
+
+`Responsive` maps take the breakpoints `default`, `sm` (40rem), `md` (48rem), `lg` (64rem), `xl` (80rem) and `2xl` (96rem). Each value applies until the next breakpoint you set. Set `gridContainer: true` on a node to size descendants against its width using `@3xs` through `@7xl`, such as `{ '@md': 2 }` for two columns from 28rem.
+
+For columns and placement that follow form state, pass an array of maps and expressions that return maps. Later entries replace earlier values for the same breakpoint:
+
+```tsx
+import type { GridPlacement } from '@filament-hq/ui/react'
+
+export const email: GridPlacement = {
+    columnSpan: [
+        {
+            if: [
+                { state: 'email_only' },
+                { value: { default: 'full' } },
+                { value: { default: 1 } },
+            ],
+        },
+    ],
+}
+```
+
+### Nesting headings in a custom layout
+
+`schemaLayout.rootHeadingLevel` starts at 2. A titled section advances the level for its children, while a group or grid passes it through. In a custom layout, use `useHeading()` to select the heading tag and provide the next level to child schemas. Beyond `h6`, `Heading` renders a paragraph:
+
+```tsx
+import type { ReactNode } from 'react'
+import { RootHeadingLevel, useHeading } from '@filament-hq/ui/react'
+
+export function ContactDetails({ children }: { children: ReactNode }) {
+    const { Heading, level } = useHeading()
+
+    return (
+        <section>
+            <Heading>Contact details</Heading>
+            <RootHeadingLevel.Provider value={level + 1}>
+                {children}
+            </RootHeadingLevel.Provider>
+        </section>
+    )
+}
+```
 
 ### Embedding an interactive schema
 

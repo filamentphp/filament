@@ -2,8 +2,10 @@ import type {
     Expression,
     FormValue,
     LocalItems,
+    Responsive,
     SchemaComponent,
 } from '../core/contract'
+import { isGridExpression } from '../core/expression'
 import { ownValue } from '../core/object'
 
 /** A change to an ordered collection at an absolute field path. */
@@ -38,6 +40,15 @@ function scopedExpression(rule: Expression, scope: Scope): Expression {
             ? operands.map(bind)
             : bind(operands),
     } as Expression
+}
+
+function scopedGridSetting<Value>(
+    setting: (Responsive<Value> | Expression)[],
+    scope: Scope,
+) {
+    return setting.map((part) =>
+        isGridExpression(part) ? scopedExpression(part, scope) : part,
+    )
 }
 
 function inside(parent: Scope, from: string, to: string): Scope {
@@ -120,6 +131,29 @@ function updateSchema(
             }
             if (template.growWhen) {
                 node.growWhen = scopedExpression(template.growWhen, statePath)
+            }
+            if (Array.isArray(template.schemaLayout?.columns)) {
+                node.schemaLayout = {
+                    ...template.schemaLayout,
+                    columns: scopedGridSetting(
+                        template.schemaLayout.columns,
+                        statePath,
+                    ),
+                }
+            }
+            if (Array.isArray(template.columnSpan)) {
+                node.columnSpan = scopedGridSetting(
+                    template.columnSpan,
+                    statePath,
+                )
+            }
+            for (const setting of ['columnStart', 'columnOrder'] as const) {
+                if (Array.isArray(template[setting])) {
+                    node[setting] = scopedGridSetting(
+                        template[setting],
+                        statePath,
+                    )
+                }
             }
             if (template.expressions) {
                 node.expressions = Object.fromEntries(

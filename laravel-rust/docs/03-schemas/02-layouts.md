@@ -203,6 +203,23 @@ You may also use `align_start()`, `align_center()`, `align_end()`, `align_betwee
 
 <DynamicSetting language="rust" methods="alignment() vertical_alignment()" expressions="browser" />
 
+## Grouping components without a box
+
+Use `Group` to apply settings to several components without adding a visible box. For example, use `state_path()` to nest the fields under `address`:
+
+```rust
+use filament::forms::TextInput;
+use filament::schemas::Group;
+
+Group::new([
+    TextInput::new("city"),
+    TextInput::new("country"),
+])
+    .state_path("address")
+```
+
+Without `state_path()`, the fields keep their original paths. Neither `Group` nor `Grid` creates a form or saves data on its own.
+
 ## Grid system
 
 Sections, unordered lists, forms, repeaters and custom components arrange their children in columns with `columns()`. With `columns(2)`, these fields sit side by side from 64rem wide and stack on narrower screens:
@@ -225,6 +242,23 @@ Nested schemas and named slots have their own layouts. On a repeater, `columns()
 To set a page's layout, or reuse one, set `columns()` and `gap()` on a `filament::Schema`, such as `Schema::new([...]).columns(2)`, and pass it to `content()` or `schema()`. A schema doesn't add a key or state path, and it inherits its [subject](../forms/subjects) unless you set `subject()` on it.
 
 A setting on the component overrides the same setting on its `Schema`, so `columns(1)` on a section forces one column but keeps the schema's gap.
+
+### Adding a grid without a box
+
+Use `Grid` to arrange components in columns without a section heading or border. `Grid::new()` defaults to two columns from `Lg`. Setting columns on the grid or its schema replaces that default:
+
+```rust
+use filament::forms::TextInput;
+use filament::schemas::{Breakpoint, Grid};
+
+Grid::new()
+    .columns([(Breakpoint::Md, 2), (Breakpoint::Xl, 3)])
+    .schema([
+        TextInput::new("city"),
+        TextInput::new("region"),
+        TextInput::new("country"),
+    ])
+```
 
 ### Grid column spans
 
@@ -257,10 +291,162 @@ The breakpoints are `Breakpoint::Default` for all widths, `Sm` for 40rem, `Md` f
 
 Repeated calls on the same component or schema update only the breakpoints you set. `columns(2)` sets `Lg`, while `column_span(2)` sets `Default` to one and `Lg` to two.
 
-`column_span_full()` only changes `Default`. For example, `.column_span(2).column_span_full()` spans the whole row below `Lg` and two columns from `Lg`.
+`column_span_full()` only changes `Default`. For example, `.column_span(2).column_span_full()` spans the whole row below `Lg` and two columns from `Lg`. To span one column below `Lg` and the whole row from `Lg`, use `column_span(Span::Full)`.
+
+### Setting the starting column and visual order
+
+Use `column_start()` to count columns from the start of the row, beginning at one. Use `column_order()` to place lower numbers first. The default order is zero:
+
+```rust
+use filament::forms::TextInput;
+use filament::schemas::{Breakpoint, Grid};
+
+Grid::new()
+    .columns(3)
+    .schema([
+        TextInput::new("email")
+            .column_start(2)
+            .column_span(2),
+        TextInput::new("name")
+            .column_order([(Breakpoint::Lg, -1)]),
+    ])
+```
+
+Keep the schema in a logical reading order. Visual order does not change screen reader or keyboard navigation order.
+
+Starts and spans fit within the available columns. A single number applies from `Lg`. Use `filament::schemas::GridSetting::without()` to remove a breakpoint's value, for example `column_start(GridSetting::without(Breakpoint::Md))`.
+
+### Changing the grid with form state
+
+Use an [expression](expressions) to expand a field when its neighbour disappears. Custom fields support the same layout settings as built-in fields:
+
+```rust
+use filament::expression::{state, when};
+use filament::forms::{Checkbox, TextInput};
+use filament::schemas::{Breakpoint, Grid, Span};
+
+let email_only = state("email_only").is_true();
+
+Grid::new()
+    .schema((
+        Checkbox::new("email_only")
+            .column_span_full(),
+        TextInput::new("email")
+            .column_span(when(
+                email_only.clone(),
+                [(Breakpoint::Default, Span::Full)],
+                [(Breakpoint::Default, Span::Count(1))],
+            )),
+        TextInput::new("phone")
+            .hidden(email_only),
+    ))
+```
+
+Callbacks may return a number or breakpoint pairs. A number uses the same breakpoints as a fixed value. You may also use a callback at a single breakpoint:
+
+```rust
+use filament::Context;
+use filament::forms::{Checkbox, Form, TextInput};
+use filament::schemas::Breakpoint;
+
+Form::new("contact")
+    .columns((Breakpoint::Md, |context: Context| async move {
+        Ok(if context.get("email_only") == true { 1 } else { 2 })
+    }))
+    .schema((
+        Checkbox::new("email_only")
+            .live(true)
+            .column_span_full(),
+        TextInput::new("email"),
+        TextInput::new("phone")
+            .hidden(|context: Context| async move { Ok(context.get("email_only") == true) }),
+    ))
+```
+
+Make the fields a callback reads `live(true)` to update the layout immediately. Callbacks for the form's own columns, spacing and placement run on a full form render, not when only individual components refresh.
+
+To clear a breakpoint from a callback or expression, return `None` for that breakpoint. This field starts in the second column from `Md` only when `wide` is checked:
+
+```rust
+use filament::expression::{state, when};
+use filament::forms::TextInput;
+use filament::schemas::Breakpoint;
+
+TextInput::new("email")
+    .column_start(when(
+        state("wide").is_true(),
+        [(Breakpoint::Md, Some(2))],
+        [(Breakpoint::Md, None)],
+    ))
+```
+
+Use `Responsive::from()` for expression branches with different numbers of breakpoints:
+
+```rust
+use filament::expression::{state, when};
+use filament::schemas::{Breakpoint, Grid, Responsive};
+
+Grid::new()
+    .columns(when(
+        state("wide").is_true(),
+        Responsive::from([(Breakpoint::Md, 2), (Breakpoint::Xl, 3)]),
+        Responsive::<usize>::from(1),
+    ))
+```
+
+<DynamicSetting language="rust" methods="columns() column_span() column_start() column_order()" expressions="browser" />
+
+### Using container queries
+
+Use `grid_container(true)` to measure the available width of a component instead of the screen. Use `Container` breakpoints to measure the nearest container:
+
+```rust
+use filament::forms::TextInput;
+use filament::schemas::{Breakpoint, Grid};
+
+Grid::new()
+    .columns([(Breakpoint::ContainerMd, 2)])
+    .grid_container(true)
+    .schema([
+        TextInput::new("first_name"),
+        TextInput::new("last_name"),
+    ])
+```
+
+Container breakpoints are `ContainerThreeXs` (16rem), `ContainerTwoXs` (18rem), `ContainerXs` (20rem), `ContainerSm` (24rem), `ContainerMd` (28rem), `ContainerLg` (32rem), `ContainerXl` (36rem), `ContainerTwoXl` (42rem), `ContainerThreeXl` (48rem), `ContainerFourXl` (56rem), `ContainerFiveXl` (64rem), `ContainerSixXl` (72rem) and `ContainerSevenXl` (80rem). Matching container breakpoints take precedence over screen breakpoints.
+
+Use `FallbackSm`, `FallbackMd`, `FallbackLg`, `FallbackXl` and `FallbackTwoXl` for screen breakpoints that apply only in browsers without container queries. Use `grid_container(false)` to stop measuring this component.
+
+Container and fallback breakpoints apply to grids, not to `Flex::from()` or `Button::labeled_from()`.
+
+<DynamicSetting language="rust" methods="grid_container()" expressions="none" />
 
 ## Controlling spacing between components
 
 To halve the spacing between components, use `dense(true)`. To remove it, use `gap(false)`.
 
-Columns, spans and gaps take fixed values. To change them with the form's state, return a `Schema` from a [schema callback](overview#working-out-components-from-the-forms-state).
+Use `dense(false)` to restore normal spacing and `gap(true)` to restore a removed gap.
+
+Use `without_gap()` or `without_dense()` to remove an override and use the child schema's setting again. A callback may return `Ok(None)` to do the same.
+
+<DynamicSetting language="rust" methods="dense() gap()" expressions="none" />
+
+## Setting the starting heading level
+
+Headings start at `h2`. Use `root_heading_level()` when embedding a schema under another heading:
+
+```rust
+use filament::Schema;
+use filament::schemas::Section;
+
+Schema::new([
+    Section::new("Account")
+        .schema([
+            Section::new("Billing")
+                .schema(["No invoices yet."]),
+        ]),
+])
+    .root_heading_level(3)
+```
+
+Here, Account uses `h3` and Billing uses `h4`. Only sections with a heading advance the level. Groups, grids and untitled sections pass it through unchanged. Levels start at one, and headings beyond `h6` render as paragraphs.

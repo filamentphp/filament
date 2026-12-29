@@ -1,5 +1,12 @@
-import type { Expression, FormValue } from './contract'
+import type { Expression, FormValue, Responsive } from './contract'
 import { ownValue } from './object'
+
+/** Grid declarations contain fixed maps, literal resets and conditional maps. */
+export function isGridExpression(
+    value: Responsive<unknown> | Expression,
+): value is Expression {
+    return 'if' in value || 'switch' in value || 'value' in value
+}
 
 /**
  * The value of `expression` for a form's `values`, flat by state path, as the

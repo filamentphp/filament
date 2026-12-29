@@ -17,8 +17,8 @@ use super::{
 use crate::props::{Prop, Props, attributes, default_label, non_empty};
 use crate::schemas::Modal;
 use crate::schemas::{
-    Component, CustomComponent, Hint, Inner, Method, Node, Responsive, Schema, SchemaLayout,
-    Spacing, Span, Surfaces, TableColumn,
+    Component, CustomComponent, GridPlacement, Hint, Inner, Layout, Method, Node, Schema, Surfaces,
+    TableColumn,
 };
 use crate::tree::{Inherited, OwnFlags, Resolution};
 use crate::{Attribute, Attributes, Context, Subject, Upload};
@@ -536,10 +536,8 @@ pub struct FieldBase {
     #[doc(hidden)]
     pub key: Option<String>,
     #[doc(hidden)]
-    pub column_span: Responsive<Span>,
-    pub(crate) item_columns: Option<Responsive<usize>>,
-    #[doc(hidden)]
-    pub(crate) item_spacing: Spacing,
+    pub placement: GridPlacement,
+    pub(crate) item_layout: Layout,
     #[doc(hidden)]
     pub label: Prop<String>,
     pub(super) has_explicit_label: bool,
@@ -899,9 +897,8 @@ impl FieldBase {
             label: Prop::fixed(default_label(&name.name)),
             has_explicit_label: false,
             key: None,
-            column_span: Responsive::default(),
-            item_columns: None,
-            item_spacing: Spacing::default(),
+            placement: GridPlacement::default(),
+            item_layout: Layout::default(),
             name: name.name,
             helper_text: Prop::fixed(String::new()),
             required: Prop::fixed(false),
@@ -1601,19 +1598,7 @@ impl dyn Field {
             kind: base.kind.clone(),
             key,
             hidden: true,
-            hidden_when: None,
-            grow: None,
-            grow_when: None,
-            realtime: None,
-            polling_interval: None,
-            lazy_loaded: None,
-            items_from: None,
-            props: Map::new(),
-            surfaces: Map::new(),
-            expressions: Map::new(),
-            schema: Vec::new(),
-            schema_layout: SchemaLayout::default(),
-            column_span: Responsive::default(),
+            ..Node::default()
         };
 
         if inherited.renders_hidden || own.hidden && own.hidden_when.is_none() {
@@ -1691,7 +1676,7 @@ impl dyn Field {
         props.extend(shared);
         node.hidden = false;
         node.hidden_when.clone_from(&own.hidden_when);
-        node.column_span.clone_from(&base.column_span);
+        node.grid = base.placement.resolve(context, state).await?;
         node.props = props.values;
         node.expressions = props.expressions;
 

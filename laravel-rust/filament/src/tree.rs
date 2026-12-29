@@ -30,8 +30,8 @@ use crate::props::{Prop, Props, attributes};
 use crate::realtime::{Realtime, Subscription};
 use crate::schemas::display_items;
 use crate::schemas::{
-    Component, CustomComponent, Inner, Method, MethodMode, Node, NodeProps, SchemaLayout, Surface,
-    Surfaces, polling_milliseconds,
+    Component, CustomComponent, Inner, Layout, Method, MethodMode, Node, NodeProps, SchemaLayout,
+    Surface, Surfaces, polling_milliseconds,
 };
 use crate::subject::{Scope, Subjects};
 use crate::support::state::{LazyLoadedStateGroup, sha256_hex};
@@ -111,8 +111,8 @@ pub(crate) struct Entry {
     pub(crate) location: String,
     pub(crate) parent: Option<usize>,
     pub(crate) children: Vec<usize>,
-    /// Presentation resolved together with these children, never by rendering them again.
-    schema_layout: SchemaLayout,
+    /// Retain the resolved schema's settings, but only evaluate them when rendered.
+    schema_layout: Layout,
     lazy_schema: Option<Box<Schema>>,
     /// Whether the components inside it come from a `schema()` callback.
     pub(crate) dynamic: bool,
@@ -155,7 +155,7 @@ impl Entry {
             location,
             parent,
             children: Vec::new(),
-            schema_layout: SchemaLayout::default(),
+            schema_layout: Layout::default(),
             lazy_schema: None,
             dynamic: false,
             from_dynamic_schema: false,
@@ -1571,10 +1571,10 @@ impl Tree {
             expressions: props.expressions,
             props: props.values,
             schema: self.render_all(&entry.children, context, state).await?,
-            schema_layout: entry.schema_layout.with_overrides(
-                field.base().item_columns.as_ref(),
-                field.base().item_spacing,
-            ),
+            schema_layout: entry
+                .schema_layout
+                .with_overrides(&field.base().item_layout, &inside, state)
+                .await?,
             ..Node::default()
         })
     }
@@ -2035,6 +2035,10 @@ impl Tree {
                 ));
             }
             loading["entry"] = lazy.label(metadata).await?;
+            result.schema_layout = entry
+                .schema_layout
+                .with_overrides(&node.layout, at, state)
+                .await?;
             if let Some(group) = lazy.group() {
                 loading["group"] = json!(group.identifier(metadata).await?);
                 // A grouped entry in a display row only loads for this record.
@@ -2226,7 +2230,6 @@ impl Tree {
                     hidden_when: own.hidden_when.take(),
                     // Actions keep their natural width in a flex layout unless they opt in to growth.
                     grow: node.is_action.then_some(false),
-                    column_span: node.column_span.clone(),
                     ..Node::default()
                 }
                 .with_growth(node.grow.as_ref(), &at, state)
@@ -2238,6 +2241,7 @@ impl Tree {
                         .render_placeholder(node, index, &at, context, state, &mut result)
                         .await?
                     {
+                        result.grid = node.placement.resolve(&at, state).await?;
                         return Ok(result);
                     }
                 } else if loaded_state.is_none()
@@ -2259,16 +2263,19 @@ impl Tree {
                         .await?;
                 }
                 at.lazy_loaded_state = loaded_state;
+                let entry_state = at.entry_state.clone();
                 let (mut props, schema, schema_layout, items_from) = self
                     .render_content(
                         node,
                         index,
-                        &at,
+                        &mut at,
                         context,
                         state,
                         result.lazy_loaded.is_some(),
                     )
                     .await?;
+                result.grid = node.placement.resolve(&at, state).await?;
+                at.entry_state = entry_state;
                 let attributes =
                     attributes(&node.extra_attributes, node.id.as_deref(), &at, state).await?;
                 if !attributes.is_empty() {
@@ -2368,7 +2375,7 @@ impl Tree {
         &self,
         node: &CustomComponent,
         index: usize,
-        at: &Context,
+        at: &mut Context,
         context: &Context,
         state: &FormState,
         slots_only: bool,
@@ -2384,13 +2391,17 @@ impl Tree {
         };
         let schema = self.render_all(children, context, state).await?;
         if let Some(items) = &node.display_items {
-            let at = self.display_items_context(index, context, state);
-            return items.render(node, entry, &at, schema).await;
+            let inside = self.display_items_context(index, context, state);
+            let content = items.render(node, entry, &inside, schema).await?;
+            at.entry_state.clone_from(&content.0.entry_state);
+            return Ok(content);
         }
         let props = node.props.resolve(at.with_state(state.snapshot())).await?;
+        at.entry_state.clone_from(&props.entry_state);
         let layout = entry
             .schema_layout
-            .with_overrides(node.columns.as_ref(), node.spacing);
+            .with_overrides(&node.layout, at, state)
+            .await?;
         Ok((props, schema, layout, None))
     }
 }

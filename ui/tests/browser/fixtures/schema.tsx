@@ -191,9 +191,6 @@ const summary: ComponentRenderer = (_props, { schema }) => (
 )
 summary.layoutOnly = true
 
-const group: ComponentRenderer = (_props, { children }) => <div>{children}</div>
-group.hideWhenEmpty = true
-
 const orderedList: ComponentRenderer = (_props, { schema, layout }) => (
     <Schema schema={schema} layout={layout} list="ol" />
 )
@@ -210,7 +207,6 @@ registerComponents({
     rating: (props: RatingFieldProps, { slots }) => (
         <RatingField {...props} slots={slots} />
     ),
-    group,
     'ordered-list': orderedList,
     'direct-list': ({ items }: { items: SchemaComponent[] }) => (
         <UnorderedList schema={items} size={null} />

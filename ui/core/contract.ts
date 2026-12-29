@@ -209,21 +209,63 @@ export interface UploadTicket extends UploadDestination {
 export type ColumnCount = number
 
 /**
- * Each value applies from its viewport breakpoint until the next supplied value.
+ * Each value applies from its viewport or container breakpoint until the next supplied value.
  * @minProperties 1
  */
 export type Responsive<Value> = Partial<
-    Record<'default' | 'sm' | 'md' | 'lg' | 'xl' | '2xl', Value>
+    Record<
+        | 'default'
+        | 'sm'
+        | 'md'
+        | 'lg'
+        | 'xl'
+        | '2xl'
+        | '@3xs'
+        | '@2xs'
+        | '@xs'
+        | '@sm'
+        | '@md'
+        | '@lg'
+        | '@xl'
+        | '@2xl'
+        | '@3xl'
+        | '@4xl'
+        | '@5xl'
+        | '@6xl'
+        | '@7xl'
+        | '!@sm'
+        | '!@md'
+        | '!@lg'
+        | '!@xl'
+        | '!@2xl',
+        Value
+    >
 >
+
+/** Expressions return breakpoint maps, applied in declaration order. */
+export type GridSetting<Value> =
+    Responsive<Value> | (Responsive<Value> | Expression)[]
+
+/** @asType integer */
+export type ColumnOrder = number
+
+export interface GridPlacement {
+    gridContainer?: boolean
+    columnSpan?: GridSetting<ColumnCount | 'full'>
+    columnStart?: GridSetting<ColumnCount>
+    columnOrder?: GridSetting<ColumnOrder>
+}
 
 /**
  * The grid for a schema's immediate children.
  * @minProperties 1
  */
 export interface SchemaLayout {
-    columns?: Responsive<ColumnCount>
+    columns?: GridSetting<ColumnCount>
     gap?: 'compact' | 'none'
     alignment?: 'start' | 'center' | 'end' | 'between'
+    /** @asType integer */
+    rootHeadingLevel?: number
 }
 
 export type ColumnSpan = Responsive<ColumnCount | 'full'>
@@ -394,6 +436,8 @@ export interface DataOptionLabelsResponse {
  */
 export interface SchemaComponentProps {
     center: CenterProps
+    group: GridProps
+    grid: GridProps
     flex: FlexProps
     fieldset: FieldsetProps
     tabs: TabsProps
@@ -528,7 +572,10 @@ export type BuiltInSchemaComponent = {
         schema?: SchemaComponent[]
         surfaces?: Record<string, ModalSurfaceDefinition>
         schemaLayout?: SchemaLayout
-        columnSpan?: ColumnSpan
+        gridContainer?: boolean
+        columnSpan?: GridPlacement['columnSpan']
+        columnStart?: GridPlacement['columnStart']
+        columnOrder?: GridPlacement['columnOrder']
         /** Whether this child grows in a flex layout. Defaults to true. */
         grow?: boolean
         /** A boolean expression controlling growth in the surrounding flex layout. */
@@ -555,7 +602,10 @@ export interface CustomSchemaComponent {
     schema?: SchemaComponent[]
     surfaces?: Record<string, ModalSurfaceDefinition>
     schemaLayout?: SchemaLayout
-    columnSpan?: ColumnSpan
+    gridContainer?: boolean
+    columnSpan?: GridPlacement['columnSpan']
+    columnStart?: GridPlacement['columnStart']
+    columnOrder?: GridPlacement['columnOrder']
     grow?: boolean
     growWhen?: Expression
 }
@@ -726,6 +776,10 @@ export interface MethodResponse<Result = unknown> {
     }
     /** The form's components, rendered again after the request changed fields. */
     schema?: SchemaComponent[]
+    /** Replaces the form's layout on a full render or submission. `null` restores the defaults. */
+    schemaLayout?: SchemaLayout | null
+    /** The form's position in its parent grid. `null` restores automatic placement. */
+    gridPlacement?: GridPlacement | null
     /** Only some of the form's components, rendered again, by key. */
     nodes?: Record<string, SchemaComponent>
     /** Replaces this form's own surface definitions on a processed write; omission means empty. */
@@ -734,6 +788,11 @@ export interface MethodResponse<Result = unknown> {
 
 /** A semantic HTML heading level. */
 export type HeadingLevel = 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6'
+
+/** An unstyled group or grid. Its children use the shared schema layout. */
+export interface GridProps {
+    extraAttributes?: ExtraAttributes
+}
 
 /** A child schema centered in the available space. */
 export interface CenterProps {

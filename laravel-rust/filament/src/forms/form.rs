@@ -40,8 +40,9 @@ use crate::persistence::{EditConflict, PersistentForm};
 use crate::props::{Prop, attributes, non_empty};
 use crate::realtime::{Realtime, Subscription};
 use crate::schemas::{
-    Breakpoint, Component, CustomComponent, DefaultAction, Dispatch, FooterAction, Inner, Method,
-    MethodMode, MethodResponse, Modal, Node, Responsive, ResultSerializationError, Span, Surfaces,
+    Component, CustomComponent, DefaultAction, Dispatch, FooterAction, GridPlacement, GridSetting,
+    Inner, Layout, Method, MethodMode, MethodResponse, Modal, Node, ResultSerializationError,
+    Surfaces,
 };
 use crate::tree::{self, Mode, Tree};
 use crate::upload::UploadMove;
@@ -97,9 +98,8 @@ pub struct Form {
     pub(crate) header: Option<Component>,
     pub(crate) footer: Option<Component>,
     pub(crate) surfaces: Surfaces,
-    columns: Option<Responsive<usize>>,
-    spacing: crate::schemas::Spacing,
-    column_span: Responsive<Span>,
+    layout: Layout,
+    placement: GridPlacement,
     submit_action_label: Prop<String>,
     submit_action: DefaultAction,
     success_notification: Feedback,
@@ -141,9 +141,8 @@ impl Form {
             header: None,
             footer: None,
             surfaces: Surfaces::default(),
-            columns: None,
-            spacing: crate::schemas::Spacing::default(),
-            column_span: Responsive::default(),
+            layout: Layout::default(),
+            placement: GridPlacement::default(),
             submit_action_label: Prop::translated(
                 "filament-forms::components.form.actions.save.label",
             ),
@@ -607,45 +606,14 @@ impl Form {
     ///
     /// Panics for a zero count or an empty array.
     #[must_use]
-    pub fn columns(mut self, columns: impl Into<Responsive<usize>>) -> Self {
-        self.columns
-            .get_or_insert_default()
-            .merge_columns(columns.into());
+    pub fn columns(mut self, columns: impl Into<GridSetting<usize>>) -> Self {
+        self.layout.columns.merge(columns.into());
         self
     }
 
-    /// Overrides whether the form schema's immediate children have space between them:
-    /// `false` removes it.
-    #[must_use]
-    pub fn gap(mut self, gap: bool) -> Self {
-        self.spacing.gap = Some(gap);
-        self
-    }
+    crate::component_builders!(@spacing self, self.layout);
 
-    /// Overrides whether the space between the form schema's immediate children is halved.
-    #[must_use]
-    pub fn dense(mut self, dense: bool) -> Self {
-        self.spacing.dense = Some(dense);
-        self
-    }
-
-    /// Updates the form's span in its parent schema with a number for [`Breakpoint::Lg`]
-    /// or an array of `(Breakpoint, Span)` pairs.
-    ///
-    /// # Panics
-    ///
-    /// Panics for a zero count or an empty array.
-    #[must_use]
-    pub fn column_span(mut self, span: impl Into<Responsive<Span>>) -> Self {
-        self.column_span.merge(span.into());
-        self
-    }
-
-    /// Spans the whole row by default, retaining larger breakpoints.
-    #[must_use]
-    pub fn column_span_full(self) -> Self {
-        self.column_span([(Breakpoint::Default, Span::Full)])
-    }
+    crate::component_builders!(@grid self, self.placement);
 
     /// Sets the most items the form's fields with items, such as nested repeaters, hold together
     /// from a request, [`DEFAULT_FORM_MAX_ITEMS_FOR_PROCESSING`] until it's set: a number, or a closure that
@@ -1014,8 +982,9 @@ impl Form {
             schema_layout: self
                 .schema
                 .layout
-                .with_overrides(self.columns.as_ref(), self.spacing),
-            column_span: self.column_span.clone(),
+                .with_overrides(&self.layout, &root, &state)
+                .await?,
+            grid: self.placement.resolve(&root, &state).await?,
             ..Node::default()
         })
     }
@@ -2239,6 +2208,8 @@ impl Form {
             "schema": settled.render_all(&settled.roots, &context, &state).await?,
             "surfaces": {},
         });
+        self.render_layout(&mut response, &settled, &context, &state)
+            .await?;
         self.render_surfaces(&mut response, &settled, &context, &state)
             .await?;
         Ok(Some(response))
@@ -3000,6 +2971,12 @@ impl Form {
         #[cfg(feature = "database")]
         if close == Some(true) && self.action.is_some() && self.protects_against_conflicts {
             response["submitted"] = json!({"state":{}, "schema":[]});
+            if !self.schema.layout.is_local_with_overrides(&self.layout) {
+                response["schemaLayout"] = Value::Null;
+            }
+            if !self.placement.is_local() {
+                response["gridPlacement"] = Value::Null;
+            }
             return Ok(());
         }
         // The saved record can change which attributes the next draft may read.
@@ -3037,11 +3014,51 @@ impl Form {
             "state": displayed,
             "schema": tree.render_all(&tree.roots, context, &reloaded).await?,
         });
+        self.render_layout(response, &tree, context, &reloaded)
+            .await?;
         if let Some(proof) = proof {
             response["submitted"]["editBaseline"] = proof.into();
             if let Some(subscription) = self.subscription(context, key).await? {
                 response["submitted"]["realtime"] = json!(subscription);
             }
+        }
+        Ok(())
+    }
+
+    async fn render_layout(
+        &self,
+        response: &mut Value,
+        tree: &Tree,
+        context: &Context,
+        state: &FormState,
+    ) -> laravel::Result<()> {
+        let render_layout = !self.schema.layout.is_local_with_overrides(&self.layout);
+        let render_placement = !self.placement.is_local();
+        if !render_layout && !render_placement {
+            return Ok(());
+        }
+
+        let root = tree.root(context);
+        // Omission keeps previous settings, so explicitly clear ones that no longer apply.
+        if render_layout {
+            let layout = self
+                .schema
+                .layout
+                .with_overrides(&self.layout, &root, state)
+                .await?;
+            response["schemaLayout"] = if layout.is_default() {
+                Value::Null
+            } else {
+                json!(layout)
+            };
+        }
+        if render_placement {
+            let placement = self.placement.resolve(&root, state).await?;
+            response["gridPlacement"] = if placement.is_default() {
+                Value::Null
+            } else {
+                json!(placement)
+            };
         }
         Ok(())
     }
@@ -3129,6 +3146,8 @@ impl Form {
                     .map_err(|error| {
                         laravel::Error::msg(format!("the form doesn't serialize to JSON: {error}"))
                     })?;
+            self.render_layout(response, &tree, context, &rendered)
+                .await?;
         }
 
         Ok(())
@@ -3242,9 +3261,8 @@ impl fmt::Debug for Form {
             .field("schema", &self.schema)
             .field("header", &self.header)
             .field("footer", &self.footer)
-            .field("columns", &self.columns)
-            .field("spacing", &self.spacing)
-            .field("column_span", &self.column_span)
+            .field("layout", &self.layout)
+            .field("placement", &self.placement)
             .field("submit_action_label", &self.submit_action_label)
             .field("submit_action", &self.submit_action)
             .field("success_notification", &self.success_notification)

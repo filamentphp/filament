@@ -1,6 +1,6 @@
 use serde_json::json;
 
-use super::{Breakpoint, Component, ComponentSchema, CustomComponent};
+use super::{Breakpoint, Component, ComponentSchema, CustomComponent, trigger};
 use crate::props::{Prop, Props};
 use crate::{Alignment, Context, VerticalAlignment};
 
@@ -35,7 +35,7 @@ impl<const TOOLBAR: bool> FlexLayout<TOOLBAR> {
         }
     }
 
-    /// Sets the breakpoint from which children share a row.
+    /// Sets the viewport breakpoint from which children share a row.
     #[must_use]
     pub fn from(mut self, breakpoint: impl Into<Prop<Breakpoint>>) -> Self {
         self.from = breakpoint.into();
@@ -136,6 +136,7 @@ impl<const TOOLBAR: bool> From<FlexLayout<TOOLBAR>> for Component {
 
         if let (Some(from), Some(alignment), Some(vertical_alignment)) =
             (from.value(), alignment.value(), vertical_alignment.value())
+            && Breakpoint::is_viewport(&json!(from))
         {
             return component
                 .props(json!({
@@ -151,9 +152,9 @@ impl<const TOOLBAR: bool> From<FlexLayout<TOOLBAR>> for Component {
                 let (from, alignment, vertical_alignment) =
                     (from.clone(), alignment.clone(), vertical_alignment.clone());
                 async move {
-                    Props::new()
-                        .prop("from", &from, &context)
-                        .await?
+                    let props = Props::new().prop("from", &from, &context).await?;
+                    trigger::check(&props, "from", Some(&from), &Breakpoint::is_viewport, false)?;
+                    props
                         .prop("alignment", &alignment, &context)
                         .await?
                         .prop("verticalAlignment", &vertical_alignment, &context)

@@ -19,11 +19,6 @@ const densityFactors = new Map([
 
 // UI SDK supplies positioning values and React supplies component configuration.
 function suppliedAtRuntime(file, name) {
-    if (
-        file === 'schema.css' &&
-        /^--fi-sc-(default|sm|md|lg|xl|2xl)$/.test(name)
-    )
-        return true
     if (name === '--line-clamp') return file === 'entry.css'
     if (name === '--fi-textarea-rows') return file === 'textarea.css'
     if (name === '--fi-chart-color') return file === 'chart.css'
@@ -181,9 +176,9 @@ test('core CSS resolves its variables and matches the public theme guide', () =>
 test('optional foundations need standalone fallbacks, but Filament references must always resolve', () => {
     assert.deepEqual(
         checkTheme({
-            'schema.css':
-                '.grid { width: var(--fi-sc-lg); gap: var(--spacing, .25rem); }',
-            'component.css': `.item { color: var(--fi-typo, red); width: var(--fi-sc-lg);
+            'textarea.css':
+                '.input { grid-row: var(--fi-textarea-rows); gap: var(--spacing, .25rem); }',
+            'component.css': `.item { color: var(--fi-typo, red); grid-row: var(--fi-textarea-rows);
             font-weight: var(--font-weight-medium); max-width: var(--container-lg);
             @apply bg-[var(--color-red-500)]; content: 'var(--ignored)';
             color: var(--color-fi-text); }`,
@@ -192,7 +187,7 @@ test('optional foundations need standalone fallbacks, but Filament references mu
         }),
         [
             'component.css:1: undefined --fi-typo',
-            'component.css:1: undefined --fi-sc-lg',
+            'component.css:1: undefined --fi-textarea-rows',
             'component.css:2: undefined --font-weight-medium',
             'component.css:2: undefined --container-lg',
             'component.css:3: undefined --color-red-500',

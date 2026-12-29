@@ -209,7 +209,7 @@ impl Definition {
             schema: tree
                 .render_all(&tree.roots, context, context.state())
                 .await?,
-            schema_layout: schema.layout,
+            schema_layout: schema.layout.resolve(context).await?,
         };
         Ok(([("cache-control", "private, no-store")], Json(props)).into_response())
     }

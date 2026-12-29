@@ -168,7 +168,7 @@ func (a *ActionBase[Self]) Validate() error {
 
 func (c *componentSettings) validateActionSettings() error {
 	switch {
-	case c.childLayout != (schemaLayoutOverrides{}):
+	case c.childLayout.configured():
 		return errors.New("actions and action groups cannot set Columns, Gap or Dense")
 	case c.statePathSet:
 		return errors.New("actions and action groups cannot set StatePath")

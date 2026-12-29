@@ -113,7 +113,7 @@ Radio::new("feedback")
 
 ## Arranging options in columns
 
-Use [`columns()`](../schemas/layouts#grid-system) to arrange options in a responsive grid. By default, the options run down each column. Use `grid_direction(GridDirection::Row)` to list them across each row instead:
+Use [`columns()`](../schemas/layouts#grid-system) with a fixed count or breakpoint pairs to arrange options in a responsive grid. By default, the options run down each column. Use `grid_direction(GridDirection::Row)` to list them across each row instead:
 
 ```rust
 use filament::forms::Radio;

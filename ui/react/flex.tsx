@@ -17,7 +17,10 @@ export function Flex({
     return (
         <Schema
             schema={schema}
-            layout={layout?.gap ? { gap: layout.gap } : undefined}
+            layout={{
+                gap: layout?.gap,
+                rootHeadingLevel: layout?.rootHeadingLevel,
+            }}
             attributes={extraAttributes}
             growable
             className={[

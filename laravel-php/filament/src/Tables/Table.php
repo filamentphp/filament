@@ -5,6 +5,7 @@ namespace Filament\Tables;
 use Closure;
 use Filament\Color;
 use Filament\Context;
+use Filament\Expression;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
@@ -231,8 +232,8 @@ class Table extends Component
         return $this;
     }
 
-    /** @param list<Column | Layout> | array<string, int> | int $columns */
-    public function columns(array | int $columns = 2): static
+    /** @param list<Column | Layout> | array<string, int | Closure | null> | int | Expression<mixed> | Closure | null $columns */
+    public function columns(array | int | Expression | Closure | null $columns = 2): static
     {
         if (! is_array($columns)) {
             throw new LogicException('Expected a list of table columns.');

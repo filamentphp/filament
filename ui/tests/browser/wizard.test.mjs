@@ -308,7 +308,8 @@ test('a repeated field error stays on the step that Next validated', async (cont
 
 test('a hidden submit slot suppresses the default and Enter only invokes a submit action', async (context) => {
     const component = wizard('settings', { startStep: 2 })
-    component.schemaLayout = { columns: { default: 2 } }
+    component.schemaLayout = { columns: { '@sm': 2 } }
+    component.schema[3].gridContainer = true
     const empty = { eq: [{ state: 'owner' }, { value: '' }] }
     component.schema[0].schema[0].expressions = { disabled: empty }
     component.schema.push({
@@ -349,7 +350,7 @@ test('a hidden submit slot suppresses the default and Enter only invokes a submi
     await expect(page.getByRole('button', { name: 'Save' })).toHaveCount(0)
     await expect(
         page.getByRole('group', { name: 'Access' }).locator('[data-columns]'),
-    ).toHaveCSS('--fi-sc-default', '2')
+    ).toHaveCSS('grid-template-columns', /^\S+px \S+px$/)
     await owner.fill('Ada')
     await expect(details).toBeEnabled()
     await expect(page.getByRole('button', { name: 'Create' })).toBeVisible()

@@ -659,6 +659,28 @@ test('`RepeaterField` edits an empty list and its preview locally and submits on
     })
     const template = members(['__fi__'])
     const path = 'members.__fi__.name'
+    const isPrivate = { eq: [{ state: path }, { value: 'Private' }] }
+    template.schema[0].schemaLayout = {
+        columns: [
+            {
+                if: [
+                    isPrivate,
+                    { value: { default: 3 } },
+                    { value: { default: 2 } },
+                ],
+            },
+        ],
+        gap: 'none',
+    }
+    template.schema[0].schema[0].columnSpan = [
+        {
+            if: [
+                isPrivate,
+                { value: { default: 2 } },
+                { value: { default: 1 } },
+            ],
+        },
+    ]
     const preview = {
         type: 'repeatable-entry',
         props: { label: 'Directory', placeholder: 'Nobody', contained: false },
@@ -702,12 +724,7 @@ test('`RepeaterField` edits an empty list and its preview locally and submits on
                                             label: 'Person',
                                             hiddenLabel: true,
                                         },
-                                        hiddenWhen: {
-                                            eq: [
-                                                { state: path },
-                                                { value: 'Private' },
-                                            ],
-                                        },
+                                        hiddenWhen: isPrivate,
                                         expressions: {
                                             state: {
                                                 switch: { state: path },
@@ -741,8 +758,13 @@ test('`RepeaterField` edits an empty list and its preview locally and submits on
     await button('Add to members').click()
     await expect(names.first()).toBeFocused()
     await expect(names.first()).toHaveValue('New')
+    const halfWidth = (await names.first().boundingBox()).width
     await names.first().fill('Private')
     await expect(page.getByText('Nobody')).toBeVisible()
+    expect((await names.first().boundingBox()).width).toBeCloseTo(
+        (halfWidth * 4) / 3,
+        1,
+    )
     await names.first().fill('Ada')
     await button('Clone item 1').click()
     await expect(names.nth(1)).toHaveValue('Ada')

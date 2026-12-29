@@ -233,6 +233,26 @@ Use `Contained(true)` to restore the border.
 
 Like other containers, fieldsets support [state paths](overview#nesting-state), visibility, disabling, [schema callbacks](overview#working-out-components-from-the-forms-state) and [relationships](../forms/persistence#saving-owned-relationships).
 
+## Grouping components without a box
+
+Use `Group` to apply settings to several components without adding a visible box. For example, use `StatePath()` to nest the fields under `address`:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+schemas.NewGroup([]filament.Component{
+	forms.NewTextInput("city"),
+	forms.NewTextInput("country"),
+}).
+	StatePath("address")
+```
+
+Without `StatePath()`, the fields keep their original paths. Neither `Group` nor `Grid` creates a form or saves data on its own.
+
 ## Grid system
 
 Sections, unordered lists, forms, repeaters and custom components arrange their children in columns with `Columns()`. With `Columns(2)`, these fields sit side by side from 64rem wide and stack on narrower screens:
@@ -258,6 +278,26 @@ Nested schemas and named slots have their own layouts. On a repeater, `Columns()
 To set a page's layout, or reuse one, set `Columns()` and `Gap()` on a `*filament.Schema`, such as `filament.NewSchema(components...).Columns(2)`, and pass it to `Content()` or `Schema()`. A schema doesn't add a key or state path, and it inherits its [subject](../forms/subjects) unless you set `Subject()` on it.
 
 A setting on the component overrides the same setting on its `Schema`, so `Columns(1)` on a section forces one column but keeps the schema's gap.
+
+### Adding a grid without a box
+
+Use `Grid` to arrange components in columns without a section heading or border. `schemas.NewGrid()` defaults to two columns from `lg`. Setting columns on the grid or its schema replaces that default:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+schemas.NewGrid().
+	Columns(filament.Columns{"md": 2, "xl": 3}).
+	Schema([]filament.Component{
+		forms.NewTextInput("city"),
+		forms.NewTextInput("region"),
+		forms.NewTextInput("country"),
+	})
+```
 
 ### Grid column spans
 
@@ -290,14 +330,162 @@ forms.NewForm("contact").
 
 The breakpoints are `default` for all widths, `sm` for 40rem, `md` for 48rem, `lg` for 64rem, `xl` for 80rem and `2xl` for 96rem, and each value applies until a larger breakpoint overrides it. A single number, such as `ColumnSpan(2)`, applies from `lg`, with one column below it.
 
-Each `filament.ColumnSpans` entry sets either `Count` or `Full`, not both.
+Each `filament.ColumnSpans` entry sets either `Count` or `Full`, not both. To span every column from `lg` only, use `ColumnSpan(filament.ColumnSpan{Full: true})`.
 
 Repeated calls on the same component or schema update only the breakpoints you set. `Columns(2)` sets `lg`, while `ColumnSpan(2)` sets `default` to one and `lg` to two.
 
 `ColumnSpanFull()` only changes `default`. For example, `.ColumnSpan(2).ColumnSpanFull()` spans the whole row below `lg` and two columns from `lg`.
 
+### Setting the starting column and visual order
+
+Use `ColumnStart()` to count columns from the start of the row, beginning at one. Use `ColumnOrder()` to place lower numbers first. The default order is zero:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+schemas.NewGrid().
+	Columns(3).
+	Schema([]filament.Component{
+		forms.NewTextInput("email").
+			ColumnStart(2).
+			ColumnSpan(2),
+		forms.NewTextInput("name").
+			ColumnOrder(-1),
+	})
+```
+
+Keep the schema in a logical reading order. Visual order does not change screen reader or keyboard navigation order.
+
+Starts and spans fit within the available columns. A single number applies from `lg`. Use `filament.Columns` to set individual breakpoints, or `filament.WithoutBreakpoint()` to remove a value, for example `ColumnStart(filament.WithoutBreakpoint("md"))`.
+
+### Changing the grid with form state
+
+Use an [expression](expressions) to expand a field when its neighbour disappears. Custom fields support the same layout settings as built-in fields:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+var emailOnly = filament.State("email_only").IsTrue()
+
+schemas.NewGrid().
+	Schema([]filament.Component{
+		forms.NewCheckbox("email_only").
+			ColumnSpanFull(),
+		forms.NewTextInput("email").
+			ColumnSpan(filament.When(
+				emailOnly,
+				filament.ColumnSpans{"default": {Full: true}},
+				filament.ColumnSpans{"default": {Count: 1}},
+			)),
+		forms.NewTextInput("phone").
+			Hidden(emailOnly),
+	})
+```
+
+Callbacks may return an `int` or `filament.Columns`, followed by an `error`. For `ColumnSpan()`, return an `int`, `filament.ColumnSpan` or `filament.ColumnSpans`. A single value uses the same breakpoints as a fixed value.
+
+Use `Live(true)` on the fields a callback reads to update the layout immediately. Callbacks for the form's own placement, columns and spacing run on a full form render, not a partial update.
+
+<DynamicSetting language="go" methods="Columns() ColumnSpan() ColumnStart() ColumnOrder()" expressions="browser" />
+
+### Clearing a breakpoint conditionally
+
+Use `filament.NullableColumns` or `filament.NullableColumnSpans` to return `nil` at a breakpoint from a callback or expression. For a single value, use `*int` or `*filament.ColumnSpan`:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
+
+forms.NewTextInput("email").
+	ColumnStart(filament.When(
+		filament.State("wide").IsTrue(),
+		filament.NullableColumns{"md": new(2)},
+		filament.NullableColumns{"md": nil},
+	))
+```
+
+To set a callback at one breakpoint, use `filament.ColumnCallbacks` or `filament.ColumnSpanCallbacks`. Setting that breakpoint again replaces the callback without running it:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+schemas.NewGrid().
+	Columns(filament.ColumnCallbacks{
+		"md": func(ctx *filament.Context) (*int, error) {
+			if ctx.String("mode") == "wide" {
+				return new(3), nil
+			}
+
+			return nil, nil
+		},
+	})
+```
+
+### Using container queries
+
+Use `GridContainer(true)` to measure the available width of a component instead of the screen. Prefix breakpoints with `@` to use the nearest container:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+schemas.NewGrid().
+	Columns(filament.Columns{"@md": 2}).
+	GridContainer(true).
+	Schema([]filament.Component{
+		forms.NewTextInput("first_name"),
+		forms.NewTextInput("last_name"),
+	})
+```
+
+Container breakpoints are `@3xs` (16rem), `@2xs` (18rem), `@xs` (20rem), `@sm` (24rem), `@md` (28rem), `@lg` (32rem), `@xl` (36rem), `@2xl` (42rem), `@3xl` (48rem), `@4xl` (56rem), `@5xl` (64rem), `@6xl` (72rem) and `@7xl` (80rem). Matching container breakpoints take precedence over screen breakpoints.
+
+Use `!@sm` through `!@2xl` for screen breakpoints that apply only in browsers without container queries. Use `GridContainer(false)` to stop measuring this component.
+
+<DynamicSetting language="go" methods="GridContainer()" expressions="none" />
+
 ## Controlling spacing between components
 
 To halve the spacing between components, use `Dense(true)`. To remove it, use `Gap(false)`.
 
-Columns, spans and gaps take fixed values. To change them with the form's state, return a `*filament.Schema` from a [schema callback](overview#working-out-components-from-the-forms-state).
+Use `Dense(false)` to restore normal spacing and `Gap(true)` to restore a removed gap. On a component, form or repeater, use `WithoutDense()` and `WithoutGap()` to inherit the child schema's settings instead. A callback returning `(*bool, error)` may also return `nil, nil` to inherit the setting.
+
+<DynamicSetting language="go" methods="Dense() Gap()" expressions="none" />
+
+## Setting the starting heading level
+
+Headings start at `h2`. Use `RootHeadingLevel()` when embedding a schema under another heading:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+filament.NewSchema(
+	schemas.NewSection("Account").
+		Schema([]filament.Component{
+			schemas.NewSection("Billing").
+				Schema([]string{"No invoices yet."}),
+		}),
+).
+	RootHeadingLevel(3)
+```
+
+Here, Account uses `h3` and Billing uses `h4`. Only sections with a heading advance the level. Groups, grids and untitled sections pass it through unchanged. Levels start at one, and headings beyond `h6` render as paragraphs.

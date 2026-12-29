@@ -63,7 +63,7 @@ Pass an empty value, such as `""`, to clear these settings.
 
 ## Setting the heading level
 
-You may change the section's heading level using `HeadingLevel()`, from `schemas.HeadingLevelH1` to `schemas.HeadingLevelH6`. It's `h2` by default:
+The section inherits the [schema's heading level](layouts#setting-the-starting-heading-level). You may override it using `HeadingLevel()`, from `schemas.HeadingLevelH1` to `schemas.HeadingLevelH6`:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/schemas"

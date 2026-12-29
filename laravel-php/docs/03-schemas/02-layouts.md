@@ -214,6 +214,23 @@ You may also use `alignStart()`, `alignCenter()`, `alignEnd()`, `alignBetween()`
 
 <DynamicSetting language="php" methods="alignment() verticalAlignment()" expressions="browser" />
 
+## Grouping components without a box
+
+Use `Group` to apply settings to several components without adding a visible box. For example, use `statePath()` to nest the fields under `address`:
+
+```php
+use Filament\Forms\Components\TextInput;
+use Filament\Schemas\Components\Group;
+
+Group::make([
+    TextInput::make('city'),
+    TextInput::make('country'),
+])
+    ->statePath('address');
+```
+
+Without `statePath()`, the fields keep their original paths. Neither `Group` nor `Grid` creates a form or saves data on its own.
+
 ## Grid system
 
 Sections, unordered lists, forms, repeaters and custom components arrange their children in columns with `columns()`. With `columns(2)`, these fields sit side by side from 64rem wide and stack on narrower screens:
@@ -238,6 +255,22 @@ Nested schemas and named slots have their own layouts. On a repeater, `columns()
 To set a page's layout, or reuse one, set `columns()` and `gap()` on a `Filament\Schema`, such as `Schema::make()->columns(2)->components([...])`, and pass it to `content()` or `schema()`. A schema doesn't add a key or state path, and it inherits its [subject](../forms/subjects) unless you set `subject()` on it.
 
 A setting on the component overrides the same setting on its `Schema`, so `columns(1)` on a section forces one column but keeps the schema's gap.
+
+### Adding a grid without a box
+
+Use `Grid` to arrange components in columns without a section heading or border. `Grid::make()` defaults to two columns from `lg`. Setting columns on the grid or its schema replaces that default:
+
+```php
+use Filament\Forms\Components\TextInput;
+use Filament\Schemas\Components\Grid;
+
+Grid::make(['md' => 2, 'xl' => 3])
+    ->schema([
+        TextInput::make('city'),
+        TextInput::make('region'),
+        TextInput::make('country'),
+    ]);
+```
 
 ### Grid column spans
 
@@ -267,10 +300,112 @@ The breakpoints are `default` for all widths, `sm` for 40rem, `md` for 48rem, `l
 
 Repeated calls on the same component or schema update only the breakpoints you set. `columns(2)` sets `lg`, while `columnSpan(2)` sets `default` to one and `lg` to two.
 
-`columnSpanFull()` only changes `default`. For example, `->columnSpan(2)->columnSpanFull()` spans the whole row below `lg` and two columns from `lg`.
+`columnSpanFull()` only changes `default`. For example, `->columnSpan(2)->columnSpanFull()` spans the whole row below `lg` and two columns from `lg`. To span one column below `lg` and the whole row from `lg`, use `columnSpan('full')`.
+
+### Setting the starting column and visual order
+
+Use `columnStart()` to count columns from the start of the row, beginning at one. Use `columnOrder()` to place lower numbers first. The default order is zero:
+
+```php
+use Filament\Forms\Components\TextInput;
+use Filament\Schemas\Components\Grid;
+
+Grid::make(3)
+    ->schema([
+        TextInput::make('email')
+            ->columnStart(2)
+            ->columnSpan(2),
+        TextInput::make('name')
+            ->columnOrder(['lg' => -1]),
+    ]);
+```
+
+Keep the schema in a logical reading order. Visual order does not change screen reader or keyboard navigation order.
+
+Starts and spans fit within the available columns. A single number applies from `lg`. Set a breakpoint to `null` to remove its value, for example `columnStart(['md' => null])`.
+
+### Changing the grid with form state
+
+Use an [expression](expressions) to expand a field when its neighbour disappears. Custom fields support the same layout settings as built-in fields:
+
+```php
+use Filament\Expression;
+use Filament\Forms\Components\Checkbox;
+use Filament\Forms\Components\TextInput;
+use Filament\Schemas\Components\Grid;
+
+$emailOnly = Expression::state('email_only')->is(true);
+
+Grid::make()
+    ->schema([
+        Checkbox::make('email_only')
+            ->columnSpanFull(),
+        TextInput::make('email')
+            ->columnSpan(Expression::when(
+                $emailOnly,
+                then: ['default' => 'full'],
+                otherwise: ['default' => 1],
+            )),
+        TextInput::make('phone')
+            ->hidden($emailOnly),
+    ]);
+```
+
+Callbacks may return a number or a breakpoint map. You may also use a callback at a single breakpoint, such as `columns(['md' => fn (Get $get): int => $get('email_only') ? 1 : 2])` with `Filament\Forms\Get`. A number uses the same breakpoints as a fixed value.
+
+To clear a breakpoint conditionally, return a map such as `['md' => null]` from a callback or an expression branch.
+
+Make the fields a callback reads `live()` to update the layout immediately. Callbacks for the form's own placement, columns and spacing run on a full form render, not a partial update.
+
+<DynamicSetting language="php" methods="columns() columnSpan() columnStart() columnOrder()" expressions="browser" />
+
+### Using container queries
+
+Use `gridContainer()` to measure the available width of a component instead of the screen. Prefix breakpoints with `@` to use the nearest container:
+
+```php
+use Filament\Forms\Components\TextInput;
+use Filament\Schemas\Components\Grid;
+
+Grid::make(['@md' => 2])
+    ->gridContainer()
+    ->schema([
+        TextInput::make('first_name'),
+        TextInput::make('last_name'),
+    ]);
+```
+
+Container breakpoints are `@3xs` (16rem), `@2xs` (18rem), `@xs` (20rem), `@sm` (24rem), `@md` (28rem), `@lg` (32rem), `@xl` (36rem), `@2xl` (42rem), `@3xl` (48rem), `@4xl` (56rem), `@5xl` (64rem), `@6xl` (72rem) and `@7xl` (80rem). Matching container breakpoints take precedence over screen breakpoints.
+
+Use `!@sm` through `!@2xl` for screen breakpoints that apply only in browsers without container queries. Use `gridContainer(false)` to stop measuring this component.
+
+<DynamicSetting language="php" methods="gridContainer()" expressions="none" />
 
 ## Controlling spacing between components
 
 To halve the spacing between components, use `dense()`. To remove it, use `gap(false)`.
 
-Columns, spans and gaps take fixed values. To change them with the form's state, return a `Schema` from a [schema callback](overview#working-out-components-from-the-forms-state).
+Use `dense(false)` to restore normal spacing and `gap()` to restore a removed gap. Passing `null` clears the override.
+
+<DynamicSetting language="php" methods="dense() gap()" expressions="none" />
+
+## Setting the starting heading level
+
+Headings start at `h2`. Use `rootHeadingLevel()` when embedding a schema under another heading:
+
+```php
+use Filament\Schema;
+use Filament\Schemas\Components\Section;
+
+Schema::make()
+    ->rootHeadingLevel(3)
+    ->components([
+        Section::make('Account')
+            ->schema([
+                Section::make('Billing')
+                    ->schema(['No invoices yet.']),
+            ]),
+    ]);
+```
+
+Here, Account uses `h3` and Billing uses `h4`. Only sections with a heading advance the level. Groups, grids and untitled sections pass it through unchanged. Levels start at one, and headings beyond `h6` render as paragraphs.

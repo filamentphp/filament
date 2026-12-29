@@ -56,7 +56,7 @@ Section::make('Cart')
 
 ## Setting the heading level
 
-You may change the section's heading level using `headingLevel()`, from `HeadingLevel::H1` to `HeadingLevel::H6`. It's `h2` by default:
+The section inherits the [schema's heading level](layouts#setting-the-starting-heading-level). You may override it using `headingLevel()`, from `HeadingLevel::H1` to `HeadingLevel::H6`:
 
 ```php
 use Filament\Schemas\Components\Section;

@@ -43,7 +43,8 @@
                                     "type": "section",
                                     "props": {
                                         "heading": "Reset",
-                                        "description": null
+                                        "description": null,
+                                        "headingLevel": "h2"
                                     }
                                 },
                                 {

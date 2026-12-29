@@ -590,7 +590,7 @@ impl Page {
             header,
             header_actions,
             header_layout,
-            schema_layout: self.schema.layout.clone(),
+            schema_layout: self.schema.layout.resolve(context).await?,
             error_notifications: None,
         })
     }

@@ -61,7 +61,6 @@ import { ColumnManager, columnState, type ColumnState } from './column-manager'
 import { useComponentColor } from './colors'
 import { useComponentMethod } from './component-methods'
 import { CellContext, useEditableRow } from './editable-column'
-import { EmptyStateHeadingContext } from './empty-state'
 import {
     ErrorNotificationsContext,
     notifyRequestFailure,
@@ -3330,9 +3329,16 @@ export function Table({
                                 isVisible(slot) && slot.schema?.some(isVisible),
                         ) && (
                             <div className="fi-ta-empty-state" role="status">
-                                <EmptyStateHeadingContext value={nestedHeading}>
-                                    <Schema schema={emptyState} unwrapped />
-                                </EmptyStateHeadingContext>
+                                <Schema
+                                    schema={emptyState}
+                                    layout={{
+                                        rootHeadingLevel:
+                                            nestedHeading === 'p'
+                                                ? 7
+                                                : Number(nestedHeading[1]),
+                                    }}
+                                    unwrapped
+                                />
                             </div>
                         )}
                 </TableLayout>

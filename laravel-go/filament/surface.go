@@ -170,7 +170,9 @@ func (m *modalSettings) resolve(schema *Schema, owner *Context, mode resolveMode
 		bound[key] = append(bound[key], action)
 		reference := &footerActionReference{form: key}
 		reference.ComponentBase = NewComponentBase(reference)
-		reference.columnSpan = action.componentBase().columnSpan
+		if placement := action.componentBase().placement; !placement.hasCallbacks() {
+			reference.placement = placement
+		}
 		footer.components[index] = reference.Key(action.componentBase().key)
 	}
 	body.components = append(body.components, footerSlot("footer", footer))
@@ -246,12 +248,12 @@ func (w where) surfaceOwnerKey() string {
 	return key
 }
 
-func (m *modalSettings) mount(ctx *Context, name string, mount map[string]any) (*Context, *tree, schemaLayout, error) {
+func (m *modalSettings) mount(ctx *Context, name string, mount map[string]any) (*Context, *tree, *Schema, error) {
 	owner := *ctx
 	owner.mount = mount
 	schema, err := m.schema.Resolve(&owner)
 	if err != nil {
-		return nil, nil, schemaLayout{}, err
+		return nil, nil, nil, err
 	}
 	local := newContext(withMemo(ctx.Context), nil)
 	memo := memoOf(local)
@@ -263,34 +265,38 @@ func (m *modalSettings) mount(ctx *Context, name string, mount map[string]any) (
 	targets := memoOf(ctx).formTargets
 	resolved, err := m.resolve(schema, &owner, resolveMode{live: true, protectsEditors: targets != nil && targets.protectsEditors, ctx: local, state: local.State})
 	if err != nil {
-		return nil, nil, schemaLayout{}, err
+		return nil, nil, nil, err
 	}
 	if len(resolved.fields()) != 0 {
-		return nil, nil, schemaLayout{}, errors.New("filament: surface fields must belong to an explicit form")
+		return nil, nil, nil, errors.New("filament: surface fields must belong to an explicit form")
 	}
 	if index := resolved.indexOf(m.applyForm); m.apply != nil && (index < 0 || resolved.entries[index].form() == nil) {
-		return nil, nil, schemaLayout{}, errors.New("filament: ApplyUsing must address a local form")
+		return nil, nil, nil, errors.New("filament: ApplyUsing must address a local form")
 	}
 	if m.viewDetails != nil {
 		for index := range resolved.entries {
 			if form := resolved.entries[index].form(); form != nil {
 				if form.subject.value == nil || form.subject.value.view == nil {
-					return nil, nil, schemaLayout{}, errors.New("filament: a view action cannot contain a separate form")
+					return nil, nil, nil, errors.New("filament: a view action cannot contain a separate form")
 				}
 
-				return local, resolved, schemaLayout{}, nil
+				return local, resolved, nil, nil
 			}
 		}
 	}
 	if m.hasActionForm {
-		return local, resolved, schemaLayout{}, nil
+		return local, resolved, nil, nil
 	}
 
-	return local, resolved, schema.wireLayout(), nil
+	return local, resolved, schema, nil
 }
 
 func (m *modalSettings) prepare(ctx *Context, name string, mount map[string]any) (*surfaceContent, error) {
-	local, resolved, layout, err := m.mount(ctx, name, mount)
+	local, resolved, schema, err := m.mount(ctx, name, mount)
+	if err != nil {
+		return nil, err
+	}
+	layout, err := schema.wireLayout(local)
 	if err != nil {
 		return nil, err
 	}

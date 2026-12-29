@@ -9,7 +9,7 @@
 
 /// Adds the builder methods that every field has to the [`Field`] type `$field`, which keeps
 /// what they set in its [`FieldBase`]: `key()`, `id()`, `without_id()`, `default()`, `column_span()`, `column_span_full()`,
-/// `label()`, `helper_text()`, `required()`,
+/// `column_start()`, `column_order()`, `grid_container()`, `label()`, `helper_text()`, `required()`,
 /// `disabled()`, `hidden()`, `visible()`, `submitted()`, `fill_using()`, `submit_using()`,
 /// `after_state_updated()`, `live()`, the partial renders, `max_items_for_processing()`, `validated()`, `rules()`,
 /// `validation_attribute()`, `validation_messages()`, the hint, label and attribute settings, and
@@ -92,26 +92,7 @@ macro_rules! field_builders {
                 self
             }
 
-            /// Updates the field's span in its parent schema with a number for `Lg`
-            /// or an array of `(Breakpoint, Span)` pairs.
-            ///
-            /// # Panics
-            ///
-            /// Panics for a zero count or an empty array.
-            #[must_use]
-            pub fn column_span(
-                mut self,
-                span: impl Into<$crate::schemas::Responsive<$crate::schemas::Span>>,
-            ) -> Self {
-                $crate::forms::Field::base_mut(&mut self).column_span.merge(span.into());
-                self
-            }
-
-            /// Spans the whole row by default, retaining larger breakpoints.
-            #[must_use]
-            pub fn column_span_full(self) -> Self {
-                self.column_span([($crate::schemas::Breakpoint::Default, $crate::schemas::Span::Full)])
-            }
+            $crate::component_builders!(@grid self, $crate::forms::Field::base_mut(&mut self).placement);
 
             /// Sets the label shown above the field: text, a closure that works it out from the
             /// [`Context`]($crate::Context) each time the form renders, such as from another

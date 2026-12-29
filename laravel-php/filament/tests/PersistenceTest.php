@@ -21,6 +21,8 @@ use Filament\Persistence\ModelPersistence;
 use Filament\Persistence\Operation;
 use Filament\Schema as FilamentSchema;
 use Filament\Schemas\Components\Fieldset;
+use Filament\Schemas\Components\Grid;
+use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Modal;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
@@ -450,6 +452,19 @@ it('checks nested edits by record identity across a reorder and rejects a destru
     $this->postJson('/admin/persistence', [...persistenceEdit($form), 'state' => ['title' => 'Mine', 'comments' => []]])
         ->assertOk()->assertJsonPath('conflict.reason', 'structure');
     expect($post->fresh()->title)->toBe('Original')->and($reply->fresh()->body)->toBe('Another edit');
+});
+
+it('renders the form grid on edit refresh from the merged draft', function (): void {
+    $post = PersistedPost::create(['title' => 'Original']);
+    registerPersistenceForm(Form::make('form')->subject(static fn (): PersistedPost => $post->fresh())->persistence(postMapping())
+        ->columnStart(['md' => static fn (Get $get): int => $get('title') === 'Published' ? 2 : 1])
+        ->schema(FilamentSchema::make()->gap(static fn (Get $get): bool => $get('title') !== 'Published')->components([TextInput::make('title')])));
+    $form = loadPersistenceForm();
+    $post->update(['title' => 'Published']);
+
+    $this->postJson('/admin/persistence', [...persistenceEdit($form), 'method' => 'filament:refreshForm', 'state' => $form['state']])
+        ->assertOk()->assertJsonPath('state.title', 'Published')->assertJsonPath('schemaLayout.gap', 'none')
+        ->assertJsonPath('gridPlacement.columnStart.md', 2);
 });
 
 it('adopts an untouched relationship before comparing an intentional deletion', function (): void {
@@ -2260,7 +2275,7 @@ it('rejects model operations as relationships before invoking them', function (s
 it('keeps explicit singular relationship state paths independent of setter order', function (bool $pathFirst, string $layout): void {
     $post = PersistedPost::create(['title' => 'Post']);
     $post->metadata()->create(['summary' => 'Loaded']);
-    $component = $layout::make('Metadata')->key('details')->schema([TextInput::make('summary')]);
+    $component = $layout::make()->key('details')->schema([TextInput::make('summary')]);
 
     if ($pathFirst) {
         $component->statePath('details')->relationship('metadata');
@@ -2272,7 +2287,7 @@ it('keeps explicit singular relationship state paths independent of setter order
     expect($form['state'])->toMatchArray(['details.summary' => 'Loaded'])->not->toHaveKey('metadata.summary');
     $this->postJson('/admin/persistence', [...persistenceEdit($form), 'state' => ['details.summary' => 'Changed']])->assertOk();
     expect($post->metadata()->sole()->summary)->toBe('Changed');
-})->with([true, false])->with([Section::class, Fieldset::class]);
+})->with([true, false])->with([Section::class, Fieldset::class, Group::class, Grid::class]);
 
 it('rejects an explicitly empty relationship state path', function (): void {
     expect(fn () => registerPersistenceForm(Form::make('form')->subject(PersistedPost::class)->persistence(postMapping())->schema([

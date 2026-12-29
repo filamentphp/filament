@@ -7,7 +7,7 @@ use serde_json::{Map, Value, json};
 
 use super::Modal;
 use super::{
-    Component, CustomComponent, Inner, Method, MethodMode, MethodResponse, Schema, SchemaLayout,
+    Component, CustomComponent, Inner, Layout, Method, MethodMode, MethodResponse, Schema,
 };
 use crate::actions::ParentForm;
 use crate::expression::Operand;
@@ -311,13 +311,16 @@ impl Surface {
                 .push(component.clone());
             // At startup walk the real declarations even if a callback supplies the form.
             if matches!(mode, Mode::Live { .. }) {
-                *component = CustomComponent::new(
+                let mut proxy = CustomComponent::new(
                     "footer-action",
                     json!({"form":form, "action":format!("{form}.modalFooter.{name}")}),
                 )
-                .key(name)
-                .column_span(node.column_span.clone())
-                .into();
+                .key(name);
+                // Only the real action has access to its form's filled state.
+                if node.placement.is_local() {
+                    proxy.placement.clone_from(&node.placement);
+                }
+                *component = proxy.into();
             }
         }
         let footer = CustomComponent::new("slot", json!({"slot":"footer"}))
@@ -371,7 +374,7 @@ impl Surface {
         owner: &Context,
         mounted: &mut Context,
         footer: Schema,
-    ) -> laravel::Result<(Tree, SchemaLayout)> {
+    ) -> laravel::Result<(Tree, Layout)> {
         let schema = self.schema.resolve(owner).await?;
         let layout = schema.layout.clone();
         let tree = self
@@ -436,6 +439,7 @@ impl Surface {
             .render_all(&tree.roots, &mounted, mounted.state())
             .await?;
         let mut content = json!({"schema":schema});
+        let layout = layout.resolve(&mounted).await?;
         if !layout.is_default() {
             content["schemaLayout"] = json!(layout);
         }
