@@ -159,9 +159,7 @@ export function BlockPanel({
         >
             <section className="fi-fo-rich-editor-panel" aria-label={heading}>
                 <div className="fi-fo-rich-editor-panel-header">
-                    <h2 className="fi-fo-rich-editor-panel-heading">
-                        {heading}
-                    </h2>
+                    <p className="fi-fo-rich-editor-panel-heading">{heading}</p>
                     <div className="fi-fo-rich-editor-panel-close-btn-ctn">
                         {withTooltip(
                             <Button
@@ -225,11 +223,13 @@ export function BlockPanel({
                     {groups.map(({ label, blocks }) => (
                         <Fragment key={label}>
                             {label && (
-                                <h3 className="fi-fo-rich-editor-custom-blocks-group-header">
+                                <p className="fi-fo-rich-editor-custom-blocks-group-header">
                                     {label}
-                                </h3>
+                                </p>
                             )}
                             <div
+                                role={label ? 'group' : undefined}
+                                aria-label={label || undefined}
                                 className={[
                                     'fi-fo-rich-editor-custom-blocks-list',
                                     customBlocksGrid &&
@@ -275,16 +275,15 @@ export function BlockPanel({
                             </div>
                         </Fragment>
                     ))}
-                    {!groups.length && (
-                        <p
-                            className="fi-fo-rich-editor-custom-blocks-no-results"
-                            role="status"
-                        >
-                            {t(
-                                'filament-forms::components.rich_editor.custom_blocks.no_search_results_message',
-                            )}
-                        </p>
-                    )}
+                    <div role="status">
+                        {!groups.length && (
+                            <p className="fi-fo-rich-editor-custom-blocks-no-results">
+                                {t(
+                                    'filament-forms::components.rich_editor.custom_blocks.no_search_results_message',
+                                )}
+                            </p>
+                        )}
+                    </div>
                 </div>
             </section>
         </div>
