@@ -407,6 +407,60 @@ Once the changes are available, call `realtime::broadcast_change_for_key("shipme
 
 Filament combines nearby changes and refreshes on reconnect. If the connection drops or a refresh fails temporarily, users see an [out-of-date notice](../schemas/realtime#recovering-missed-updates) and can choose **Try again** without losing the previous results. Filament removes the list if access is refused.
 
+## Adding a heading and description
+
+Use `heading()` to name the table and `description()` to add supporting text. The heading defaults to an `h2`. If the table sits inside a section with an `h2`, use `heading_level()` to make it an `h3`:
+
+```rust
+use filament::schemas::HeadingLevel;
+use filament::tables::Table;
+
+Table::new()
+    .heading("Open tasks")
+    .description("Tasks awaiting review.")
+    .heading_level(HeadingLevel::H3)
+```
+
+<DynamicSetting language="rust" methods="heading() description() heading_level()" expressions="browser" />
+
+Use `without_heading()` or `without_description()` to remove the corresponding setting.
+
+You may also add [actions to the header or toolbar](actions#adding-actions-to-the-header).
+
+## Replacing the header and footer
+
+Use `header()` to replace everything above the records, or `footer()` to replace the pagination area below them. Each accepts a schema of ordinary components and table controls. Use `Toolbar` to arrange controls in a row:
+
+```rust
+use filament::actions::Action;
+use filament::schemas::Text;
+use filament::tables::{HeaderActions, Heading, Pagination, Search, Table, Toolbar};
+
+Table::new()
+    .heading("Open tasks")
+    .searchable(["name"])
+    .header_actions([Action::new("create")
+        .url("/tasks/create")])
+    .header([
+        Toolbar::new((
+            Heading::new(),
+            HeaderActions::new(),
+        ))
+            .align_between(),
+        Toolbar::new([Search::new()]),
+    ])
+    .footer((
+        Text::new("Only open tasks are listed."),
+        Pagination::new(),
+    ))
+```
+
+<DynamicSetting language="rust" methods="header() footer()" expressions="none" />
+
+If the table is inside a form, use an action with a modal form to collect input. The header and footer can't contain a nested form or fields bound to the surrounding form.
+
+`Heading` includes the description. You may also place `ToolbarActions`, `SelectionIndicator`, `Grouping`, `Sorting`, `FilterIndicators` and `ColumnManager` from `filament::tables`. Each control appears only when the table can use it. Pass `filament::Schema::default()` to hide an area or call `without_header()` or `without_footer()` to restore its default layout.
+
 ## Customizing headings
 
 Filament generates each column heading from its name. For example, `tasks_count` becomes “Tasks count” and `owner.name` uses the relationship name, “Owner”.

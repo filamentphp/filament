@@ -8,6 +8,7 @@ import (
 	"github.com/filamentphp/filament-laravel-go/filters"
 	"github.com/filamentphp/filament-laravel-go/forms"
 	"github.com/filamentphp/filament-laravel-go/infolists"
+	"github.com/filamentphp/filament-laravel-go/schemas"
 	"github.com/filamentphp/filament-laravel-go/tables"
 	"go.laravel.com/pagination"
 	"go.laravel.com/validation"
@@ -78,6 +79,44 @@ func approvalConformancePage() *filament.Page {
 		).Records(func(*filament.Context, filament.ListOptions) ([]filament.Record, error) {
 			return reports, nil
 		}),
+	))
+}
+
+func tableHeaderConformancePage() *filament.Page {
+	create := actions.NewAction("create").Schema([]filament.Component{forms.NewTextInput("name").Required(true)}).
+		Action(filament.NewWriteMethod(func(ctx *filament.Context, data map[string]string) (string, error) {
+			if ctx.TableFilters() != nil {
+				return "Unexpected filters", nil
+			}
+
+			return data["name"], nil
+		}))
+	refresh := actions.NewAction("refresh").AccessTableFilters(true).
+		Action(filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (any, error) {
+			if status := ctx.TableFilters()["status"]; status != nil {
+				return status, nil
+			}
+
+			return "all", nil
+		}))
+
+	return filament.NewPage("table-header").Content(filament.NewSchema(
+		tables.NewTable().Key("tasks").Heading("Open tasks").HeadingLevel(filament.HeadingLevelH3).
+			Description(func(*filament.Context) (string, error) { return "Tasks awaiting review.", nil }).
+			Columns(tables.NewTextColumn("name"), tables.NewTextColumn("status")).
+			Records(func(*filament.Context, filament.ListOptions) ([]filament.Record, error) {
+				return []filament.Record{{Key: "t7", Attributes: map[string]any{"name": "Oak", "status": "open"}}}, nil
+			}).
+			Filters([]filament.ListFilter{filters.NewSelectFilter("status").Options([][2]string{{"open", "Open"}, {"closed", "Closed"}})}).
+			HeaderActions(create).HeaderActionsPosition(filament.HeaderActionsPositionBottom).
+			ToolbarActions(actions.NewActionGroup("tools").Actions([]filament.Component{refresh})).
+			Header(func(*filament.Context) ([]filament.Component, error) {
+				return []filament.Component{
+					tables.NewToolbar(tables.NewHeading(), tables.NewHeaderActions()).AlignBetween(),
+					schemas.NewText("Review queue"),
+				}, nil
+			}).
+			Footer(filament.NewSchema(tables.NewToolbar(tables.NewToolbarActions(), tables.NewPagination()))),
 	))
 }
 

@@ -1,16 +1,18 @@
-import { type ReactNode, useId } from 'react'
+import { createContext, type ReactNode, useContext, useId } from 'react'
 
-import type { EmptyStateProps } from '../core/contract'
+import type { EmptyStateProps, HeadingLevel } from '../core/contract'
 import { badgeColors } from './badge'
 import { useColor } from './colors'
 import { hasIcon, Icon } from './icon'
 import { withAttributes } from './input-attributes'
 import { useInlineContent } from './rich-content'
 
+export const EmptyStateHeadingContext = createContext<HeadingLevel | 'p'>('h2')
+
 export function EmptyState({
     heading,
     description,
-    headingLevel = 'h2',
+    headingLevel,
     icon,
     iconColor,
     iconSize,
@@ -24,9 +26,11 @@ export function EmptyState({
     const title = useInlineContent(heading)
     const message = useInlineContent(description)
     const iconReference = useColor(iconColor ?? 'primary', badgeColors)
-    const Heading = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'].includes(headingLevel)
-        ? headingLevel
-        : 'h2'
+    const defaultHeading = useContext(EmptyStateHeadingContext)
+    const Heading =
+        headingLevel && /^h[1-6]$/.test(headingLevel)
+            ? headingLevel
+            : defaultHeading
 
     return (
         <div

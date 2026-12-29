@@ -114,6 +114,7 @@ type ActionBase[Self any] struct {
 	authorize, before, after                        func(*Context) error
 	limits                                          []rate.Limit
 	transaction, validateParent                     bool
+	accessTableFilters                              Prop[bool]
 	enabledOwnerRequired                            bool
 	label                                           anyProp
 	modalLabel                                      string

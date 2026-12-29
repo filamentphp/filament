@@ -171,8 +171,15 @@ func (p *TestPage) form() *form {
 }
 
 func components(schema []*node, state map[string]any, hidden bool) iter.Seq[*node] {
+	return walkComponents(schema, state, hidden, false)
+}
+
+func walkComponents(schema []*node, state map[string]any, hidden, stopAtTables bool) iter.Seq[*node] {
 	return func(yield func(*node) bool) {
 		for _, source := range schema {
+			if stopAtTables && source.Type == "table" {
+				continue
+			}
 			component := *source
 			component.Hidden = hidden || source.Hidden || source.HiddenWhen != nil && evaluate(source.HiddenWhen, state) == true
 			if len(source.Expressions) != 0 {
@@ -185,7 +192,7 @@ func components(schema []*node, state map[string]any, hidden bool) iter.Seq[*nod
 				return
 			}
 			if component.Type != "form" {
-				for child := range components(component.Schema, state, component.Hidden) {
+				for child := range walkComponents(component.Schema, state, component.Hidden, stopAtTables) {
 					if !yield(child) {
 						return
 					}

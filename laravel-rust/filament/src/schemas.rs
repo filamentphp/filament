@@ -12,7 +12,7 @@ mod dropdown;
 mod dropdown_item;
 mod empty_state;
 mod fieldset;
-mod flex;
+pub(crate) mod flex;
 mod hint;
 mod icon;
 mod icon_button;
@@ -60,9 +60,7 @@ use crate::infolists::EntryScope;
 use crate::props::{IntoProps, Prop, Props};
 #[cfg(feature = "database")]
 use crate::realtime::ListSubscription;
-#[cfg(feature = "database")]
-use crate::subject::Instance;
-use crate::tables::RecordActionSchema;
+use crate::tables::{ActionTable, RecordActionSchema};
 use crate::tree::lock;
 use crate::{Alignment, Context, HtmlString, Subject, Upload};
 
@@ -879,8 +877,7 @@ pub struct CustomComponent {
     /// Resource lists exposed by this table. `None` denotes the default list.
     #[cfg(feature = "database")]
     pub(crate) resource_reads: Arc<[(String, Option<String>)]>,
-    #[cfg(feature = "database")]
-    pub(crate) table: Option<Instance>,
+    pub(crate) table: Option<Arc<dyn ActionTable>>,
     #[cfg(feature = "agents")]
     pub(crate) table_controls: Option<Arc<Prop<Value>>>,
     pub(crate) subject: Option<Subject>,
@@ -973,10 +970,20 @@ impl CustomComponent {
             .is_some_and(|action| action.menu.is_some())
     }
 
-    /// Whether this is the slot holding a table's toolbar actions.
     #[cfg(feature = "database")]
-    pub(crate) fn is_toolbar_slot(&self) -> bool {
-        self.kind == "slot" && self.key.as_deref() == Some("toolbarActions")
+    pub(crate) fn is_bulk_action(&self) -> bool {
+        self.action.as_ref().is_some_and(|action| {
+            action.bulk.is_some() || action.file.as_ref().is_some_and(|file| file.bulk)
+        })
+    }
+
+    /// Whether this slot holds actions that can access their owning table.
+    pub(crate) fn is_table_action_slot(&self) -> bool {
+        self.kind == "slot"
+            && matches!(
+                self.key.as_deref(),
+                Some("headerActions" | "toolbarActions" | "header" | "footer")
+            )
     }
 
     pub(crate) fn parent_form(&self) -> Option<&ParentForm> {
@@ -1059,7 +1066,6 @@ impl CustomComponent {
             list_subscription: None,
             #[cfg(feature = "database")]
             resource_reads: Arc::default(),
-            #[cfg(feature = "database")]
             table: None,
             #[cfg(feature = "agents")]
             table_controls: None,
@@ -1865,7 +1871,7 @@ pub(crate) type RenderFn = Arc<dyn Fn(Context) -> CallbackFuture<Props> + Send +
 pub(crate) type MethodFn =
     Arc<dyn Fn(Context, Map<String, Value>) -> CallbackFuture<MethodResponse> + Send + Sync>;
 
-type MethodSchema = fn(&str, &Value) -> Option<&'static str>;
+type MethodSchema = fn(&str, &Value, &str) -> Option<&'static str>;
 
 pub(crate) struct MethodResponse {
     pub(crate) result: Value,

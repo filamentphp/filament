@@ -57,9 +57,28 @@ interface SubmissionBlock {
     requestId?: string
 }
 
+// One action may have triggers in both the table header and footer.
+class Dialogs {
+    private triggers = new Map<string, Dialog[]>()
+
+    get(key: string) {
+        return this.triggers.get(key)?.at(-1)
+    }
+
+    register(key: string, dialog: Dialog) {
+        const entries = this.triggers.get(key) ?? []
+        entries.push(dialog)
+        this.triggers.set(key, entries)
+        return () => {
+            entries.splice(entries.indexOf(dialog), 1)
+            if (!entries.length) this.triggers.delete(key)
+        }
+    }
+}
+
 interface Targets {
     actions: {
-        dialogs: Map<string, Dialog>
+        dialogs: Dialogs
         openedFromUrl: Set<string>
         version: number
         replace: (transition: Transition) => void
@@ -163,7 +182,7 @@ export function FormTargets({
     const parent = surrounding?.actions
     const [transition, replace] = useState<Transition | null>(null)
     const [actions] = useState(() => ({
-        dialogs: new Map<string, Dialog>(),
+        dialogs: new Dialogs(),
         openedFromUrl: new Set<string>(),
         version: 0,
         replace,

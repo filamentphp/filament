@@ -9,9 +9,11 @@ import type {
 
 export const visibleWhenEmbedded = Symbol('visibleWhenEmbedded')
 export const retryRefresh = Symbol('retryRefresh')
+export const liveProps = Symbol('liveProps')
 
 export interface ComponentRendererContext {
     [retryRefresh]?: () => Promise<void>
+    [liveProps]?: Record<string, unknown>
     children: ReactNode
     schema: SchemaComponent[]
     key: string

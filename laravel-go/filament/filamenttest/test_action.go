@@ -37,7 +37,7 @@ func (a *TestAction) SchemaComponent[V string | bool](component V, schema ...str
 	return a
 }
 
-// Table scopes the action to the current table's toolbar or to a row on the
+// Table scopes the action to the current table's header, toolbar or footer, or to a row on the
 // current page, identified by its model, record or key.
 func (a *TestAction) Table(record ...any) *TestAction {
 	if len(record) > 1 {
@@ -189,14 +189,14 @@ func (p *TestPage) findAction(target *TestAction) *button {
 	if target.table || target.bulk {
 		table = p.currentTable()
 		sources = []*form{table.owner}
-		if target.bulk || target.record != nil {
-			// The enclosing form may replace this table before the action finishes.
-			selection = tableSelection(table.Props)
-			selection["component"] = table.Key
-			if target.record != nil {
-				selection["key"] = p.tableRecordKey(target.record)
-				delete(selection, "selection")
-			}
+		// The enclosing form may replace this table before the action finishes.
+		selection = tableSelection(table.Props)
+		selection["component"] = table.Key
+		if !target.bulk {
+			delete(selection, "selection")
+		}
+		if target.record != nil {
+			selection["key"] = p.tableRecordKey(target.record)
 		}
 	} else {
 		sources = slices.AppendSeq(sources, maps.Values(p.forms))

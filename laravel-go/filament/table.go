@@ -49,6 +49,10 @@ type Table struct {
 	fixedEmptyState  bool
 	emptyHeading     *Prop[string]
 
+	heading, description  any // Prop[string] or Prop[HTMLString]
+	headingLevel          Prop[HeadingLevel]
+	headerActionsPosition Prop[HeaderActionsPosition]
+
 	columnManager           *Prop[bool]
 	reorderableColumns      Prop[bool]
 	deferColumnManager      Prop[bool]
@@ -69,12 +73,24 @@ type tableList struct {
 func NewTable() *Table {
 	table := &Table{embeddable: fixed(true), deferColumnManager: fixed(true), persistColumnsInSession: fixed(true)}
 	table.clearWhenFiltered = fixed(true)
+	table.headingLevel = fixed(HeadingLevelH2)
+	table.headerActionsPosition = fixed(HeaderActionsPositionAdaptive)
 	table.WithoutSearchPlaceholder().WithoutSearchDebounce()
-	table.ComponentBase = NewLeafComponentBase(table, "a table", "emptyState", "toolbarActions")
+	table.ComponentBase = NewLeafComponentBase(table, "a table", "emptyState", "headerActions", "toolbarActions", "header", "footer")
 	table.ComponentBase.Key("table")
-	table.fieldRestriction = errors.New("filament: a table's empty state cannot contain fields bound to the surrounding form")
+	table.fieldRestriction = errors.New("filament: a table's header, footer or empty state cannot contain fields bound to the surrounding form")
 
 	return table.WithoutEmptyState()
+}
+
+// Slot keeps the empty state and action lists ahead of the custom layouts.
+func (t *Table) Slot[V SlotContent](name string, content V) *Table {
+	t.ComponentBase.Slot(name, content)
+	slices.SortStableFunc(t.slots, func(left, right *slot) int {
+		return slices.Index(t.leafSlots, left.name) - slices.Index(t.leafSlots, right.name)
+	})
+
+	return t
 }
 
 // Embeddable controls access to the resource's default table outside its pages.
@@ -388,7 +404,7 @@ func (t *Table) Validate() error {
 	if (t.query == nil) == (t.records == nil) || len(t.columns) == 0 {
 		return errors.New("filament: a table needs columns and either a query or custom records")
 	}
-	if t.hasToolbar && t.resource == nil {
+	if t.resource == nil && t.hasBulkActions(nil) {
 		return errors.New("filament: bulk actions require a resource table")
 	}
 	t = t.withStandaloneList()
@@ -425,6 +441,7 @@ const (
 	openRecord
 	resolveRecord
 	resolveBulk
+	resolveActionFilters
 	refreshRecord
 )
 
@@ -496,10 +513,6 @@ func (t *Table) clone() *Table {
 }
 
 func (t *Table) emptyStateSchema(ctx *Context) ([]Component, error) {
-	if t.statePath != "" {
-		// The slot is inside StatePath, but both callbacks belong to the table.
-		ctx.where.container, _ = relativeScope(ctx.where.container, nil, "../")
-	}
 	configure, heading := t.emptyState, t.emptyHeading
 	state := NewEmptyState(localization.Get(ctx, "filament-tables::table.empty.heading", "model", cmp.Or(t.pluralModelLabel, localization.Get(ctx, "filament-tables::table.default_plural_model_label")))).Icon("tables::empty-state").IconColor(ColorGray).Contained(false)
 	if heading != nil {
@@ -651,7 +664,14 @@ func (t *Table) selectedRecords(ctx *Context, arguments tableArguments, operatio
 		table: t, tab: tab,
 		sortColumns:  t.columns,
 		controls:     rendering || operation == resolveBulk,
+		controlsOnly: operation == resolveActionFilters,
 		withSubjects: operation == refreshRecord || (rendering || operation == resolveRecord) && len(t.recordActions) > 0,
+	}
+	if read.controls && t.hasBulkActions(ctx) {
+		if t.resource == nil {
+			return nil, errors.New("filament: bulk actions require a resource table")
+		}
+		read.bulkActions = true
 	}
 	if rendering {
 		read.arguments = &arguments
@@ -675,6 +695,9 @@ func (t *Table) selectedRecords(ctx *Context, arguments tableArguments, operatio
 	}
 	if err != nil {
 		return nil, err
+	}
+	if read.controlsOnly {
+		return &selectedTablePage{selection: selection}, nil
 	}
 	if page == nil {
 		return nil, errors.New("filament: expected a table page, not nil")
@@ -733,6 +756,16 @@ func (t *Table) read(ctx *Context, arguments tableArguments, operation tableRead
 	if err != nil {
 		return nil, err
 	}
+	if err := t.headerProps(ctx, props); err != nil {
+		return nil, err
+	}
+	if operation == getRecords {
+		// Method results bypass the component renderer. The schema already owns the expressions.
+		props, _, err = resolveProps(ctx, props)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if tab := selected.selection.tab; tab != nil {
 		tabs := make([]map[string]any, len(t.tabs))
 		for index, item := range t.tabs {
@@ -743,14 +776,15 @@ func (t *Table) read(ctx *Context, arguments tableArguments, operation tableRead
 		}
 		props["tabs"], props["activeTab"] = tabs, tab.key
 	}
-	if operation == getRecords && len(selected.rows) == 0 {
+	if operation == getRecords {
 		// The draft may have changed since the table's schema last rendered.
 		resolved := ctx.where.tree
-		for _, index := range resolved.entries[resolved.indexOf(ctx.where.key)].children {
-			if child, ok := resolved.entries[index].component.(*slot); ok && child.name == "emptyState" {
-				props["emptyState"], err = resolved.renderAll(ctx, []int{index}, ctx.State)
-				break
-			}
+		slots := resolved.entries[resolved.indexOf(ctx.where.key)].children
+		if len(selected.rows) == 0 && len(slots) > 0 {
+			props["emptyState"], err = resolved.renderAll(ctx, slots[:1], ctx.State)
+		}
+		if err == nil && len(slots) > 1 {
+			props["layoutSlots"], err = resolved.renderAll(ctx, slots[1:], ctx.State)
 		}
 	}
 	if err == nil && arguments.ColumnManager != nil {
@@ -1041,7 +1075,7 @@ func (t *Table) props(ctx *Context, arguments tableArguments, selected *selected
 	if selection.options.Cursor != "" {
 		props["cursor"] = selection.options.Cursor
 	}
-	if t.hasToolbar {
+	if selection.tableRecords != nil {
 		if err := t.selectionControls(ctx, arguments, selected, records, props); err != nil {
 			return nil, err
 		}

@@ -199,7 +199,7 @@ type snapshot struct {
 type result struct {
 	snapshot
 	bulk          *bulkResult
-	refreshRow    bool
+	refreshTable  bool
 	Result        json.RawMessage  `json:"result"`
 	Notifications []map[string]any `json:"notifications"`
 	Outcome       string           `json:"outcome"`
@@ -239,7 +239,7 @@ func (p *TestPage) call(mounted *mountedAction, current *form, table map[string]
 		arguments = map[string]any{}
 	}
 	body := map[string]any{"component": key, "method": method, "arguments": arguments, "state": map[string]any{}}
-	if table["key"] != nil || table["selection"] != nil {
+	if table != nil {
 		body["table"] = table
 	}
 	if current != nil {
@@ -279,13 +279,13 @@ func (p *TestPage) call(mounted *mountedAction, current *form, table map[string]
 			p.fail("decoding response for %q: %v", key, err)
 		}
 		response.bulk = owner.bulk
-		response.refreshRow = owner.refreshRow
+		response.refreshTable = owner.refreshTable
 	}
 	if response.Result == nil {
 		p.fail("no method result for %q", key)
 	}
-	if table["key"] != nil {
-		response.refreshRow = mode == write && (method == "action" || method == "applySurface") && response.Schema == nil
+	if table != nil && table["selection"] == nil {
+		response.refreshTable = mode == write && (method == "action" || method == "applySurface") && response.Schema == nil
 	} else if table != nil && (method == "action" || method == "applySurface") {
 		var surface struct {
 			Result bulkResult `json:"result"`

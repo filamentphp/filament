@@ -19,7 +19,7 @@ type BulkActionHandler interface {
 	bulkAction() *BulkAction
 }
 
-// BulkAction places a registered record handler on a resource table's toolbar.
+// BulkAction places a registered record handler on a resource table.
 type BulkAction struct {
 	ActionBase[*BulkAction]
 	template                *Action
@@ -76,7 +76,7 @@ func (h *recordHandler[T, Input, Result]) bulkAction() *BulkAction {
 	}))
 	action.isRegistered = func(ctx *Context) bool {
 		table, _ := owningTable(ctx)
-		if table == nil {
+		if table == nil || table.list == nil {
 			return false
 		}
 		resource, err := registeredResource[T](ctx, table.list.slug)
@@ -89,26 +89,9 @@ func (h *recordHandler[T, Input, Result]) bulkAction() *BulkAction {
 }
 
 type selectionSettings struct {
-	hasToolbar                  bool
 	selectable                  func(*Context, Record) (bool, error)
 	maximum                     *Prop[int]
 	pageOnly, clearWhenFiltered Prop[bool]
-}
-
-// ToolbarActions replaces the resource table's toolbar actions and groups.
-func (t *Table) ToolbarActions(actions ...ActionGroupItem) *Table {
-	t.hasToolbar = len(actions) > 0
-	if !t.hasToolbar {
-		t.withoutSlot("toolbarActions")
-
-		return t
-	}
-	components := make([]Component, len(actions))
-	for index, action := range actions {
-		components[index] = action
-	}
-
-	return t.Slot("toolbarActions", components)
 }
 
 // CheckIfRecordIsSelectableUsing checks the displayed attributes before selection and execution.
@@ -214,27 +197,88 @@ func (s *tableSource[T]) collectTargets(ctx context.Context, page *selectedTable
 	return selection.targets, err
 }
 
-// Only an ancestor toolbar can supply the resource; the browser's key just confirms the placement.
+// Check fixed children at registration. On a request, reuse the resolved tree
+// so dynamic layouts and groups run only once and cannot change between checks.
+func (t *Table) hasBulkActions(ctx *Context) bool {
+	if ctx != nil && ctx.where.tree != nil {
+		resolved := ctx.where.tree
+		if index := resolved.indexOf(ctx.where.key); index >= 0 {
+			return containsBulkActions(resolved.entries[index].children, func(index int) (Component, []int) {
+				entry := &resolved.entries[index]
+
+				return entry.component, entry.children
+			})
+		}
+	}
+	for _, slot := range t.slots {
+		if slot.isTableActions() && containsBulkActions(slot.schema.value.children(), func(component Component) (Component, []Component) {
+			if settings := settingsOf(component); settings != nil {
+				return component, settings.schema.value.children()
+			}
+
+			return component, nil
+		}) {
+			return true
+		}
+	}
+
+	return false
+}
+
+func containsBulkActions[N any](nodes []N, resolve func(N) (Component, []N)) bool {
+	for _, node := range nodes {
+		component, children := resolve(node)
+		switch action := component.(type) {
+		case *BulkAction:
+			return true
+		case *Action:
+			if action.export != nil && action.export.bulk {
+				return true
+			}
+			continue
+		case *Table, actionComponent:
+			continue
+		case *slot:
+			if action.name == "emptyState" {
+				continue
+			}
+		}
+		if containsBulkActions(children, resolve) {
+			return true
+		}
+	}
+
+	return false
+}
+
+func (s *slot) isTableActions() bool {
+	return s.name == "headerActions" || s.name == "toolbarActions" || s.name == "header" || s.name == "footer"
+}
+
+// Only an ancestor table can supply filters or records; the browser's key just confirms the placement.
 func owningTable(ctx *Context) (*Table, int) {
 	resolved := ctx.where.tree
-	table, index := resolved.toolbarTable(resolved.indexOf(ctx.where.key))
-	if table == nil || resolved.entries[index].key != memoOf(ctx).method.Table["component"] {
+	memo := memoOf(ctx)
+	if resolved == nil || memo == nil || memo.method == nil {
+		return nil, -1
+	}
+	table, index := resolved.actionTable(resolved.indexOf(ctx.where.key))
+	if table == nil || resolved.entries[index].key != memo.method.Table["component"] {
 		return nil, -1
 	}
 
 	return table, index
 }
 
-func (t *tree) toolbarTable(index int) (*Table, int) {
-	for ; index >= 0; index = t.entries[index].parent {
+func (t *tree) actionTable(index int) (*Table, int) {
+	for ; index >= 0 && t.entries[index].parent >= 0; index = t.entries[index].parent {
 		entry := &t.entries[index]
-		if slot, ok := entry.component.(*slot); ok && slot.name == "toolbarActions" && entry.parent >= 0 {
-			parent := &t.entries[entry.parent]
-			if table, ok := parent.component.(*Table); ok && table.hasToolbar && table.list != nil {
-				return table, entry.parent
+		if table, ok := t.entries[entry.parent].component.(*Table); ok {
+			if slot, ok := entry.component.(*slot); !ok || !slot.isTableActions() {
+				break
 			}
 
-			break
+			return table, entry.parent
 		}
 	}
 

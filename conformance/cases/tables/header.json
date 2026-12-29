@@ -1,0 +1,215 @@
+{
+    "description": "A standalone table uses shared actions without a row. Only an opted-in handler receives validated filters from its own table.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/table-header",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "type": "table",
+                                    "key": "tasks",
+                                    "props": {
+                                        "$etc": true,
+                                        "heading": "Open tasks",
+                                        "headingLevel": "h3",
+                                        "description": "Tasks awaiting review.",
+                                        "headerActionsPosition": "bottom"
+                                    },
+                                    "schema": [
+                                        "$any",
+                                        {
+                                            "$etc": true,
+                                            "props": {
+                                                "slot": "headerActions"
+                                            },
+                                            "schema": [
+                                                {
+                                                    "$etc": true,
+                                                    "key": "tasks.headerActions.create",
+                                                    "props": {
+                                                        "$etc": true,
+                                                        "surface": "modal"
+                                                    }
+                                                }
+                                            ]
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "props": {
+                                                "slot": "toolbarActions"
+                                            },
+                                            "schema": [
+                                                {
+                                                    "$etc": true,
+                                                    "type": "action-group",
+                                                    "schema": [
+                                                        {
+                                                            "$etc": true,
+                                                            "key": "tasks.toolbarActions.tools.refresh"
+                                                        }
+                                                    ]
+                                                }
+                                            ]
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "props": { "slot": "header" },
+                                            "schema": [
+                                                {
+                                                    "$etc": true,
+                                                    "type": "table-toolbar",
+                                                    "props": {
+                                                        "$etc": true,
+                                                        "alignment": "between"
+                                                    },
+                                                    "schema": [
+                                                        {
+                                                            "$etc": true,
+                                                            "type": "table-heading"
+                                                        },
+                                                        {
+                                                            "$etc": true,
+                                                            "type": "table-header-actions"
+                                                        }
+                                                    ]
+                                                },
+                                                { "$etc": true, "type": "text" }
+                                            ]
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "props": { "slot": "footer" },
+                                            "schema": [
+                                                {
+                                                    "$etc": true,
+                                                    "type": "table-toolbar",
+                                                    "schema": [
+                                                        {
+                                                            "$etc": true,
+                                                            "type": "table-toolbar-actions"
+                                                        },
+                                                        {
+                                                            "$etc": true,
+                                                            "type": "table-pagination"
+                                                        }
+                                                    ]
+                                                }
+                                            ]
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/table-header",
+                "json": { "component": "tasks", "method": "getRecords", "arguments": {} }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": {
+                        "$etc": true,
+                        "layoutSlots": [
+                            { "$etc": true, "props": { "slot": "headerActions" } },
+                            { "$etc": true, "props": { "slot": "toolbarActions" } },
+                            { "$etc": true, "props": { "slot": "header" } },
+                            { "$etc": true, "props": { "slot": "footer" } }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/table-header",
+                "json": {
+                    "component": "tasks.headerActions.create",
+                    "method": "applySurface",
+                    "table": {
+                        "component": "tasks",
+                        "filters": { "status": "open" }
+                    },
+                    "arguments": {
+                        "surface": "modal",
+                        "key": "modal",
+                        "request": {
+                            "component": "form",
+                            "method": "submit",
+                            "arguments": {},
+                            "state": { "name": "Pine" }
+                        }
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": { "result": { "$etc": true, "result": "Pine" } }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/table-header",
+                "json": {
+                    "component": "tasks.toolbarActions.tools.refresh",
+                    "method": "action",
+                    "table": {
+                        "component": "tasks",
+                        "filters": { "status": "closed" }
+                    },
+                    "arguments": { "tableFilters": { "status": "open" } }
+                }
+            },
+            "response": { "status": 200, "json": { "result": "closed" } }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/table-header",
+                "json": {
+                    "component": "tasks.toolbarActions.tools.refresh",
+                    "method": "action",
+                    "table": {
+                        "component": "tasks",
+                        "filters": { "status": "unknown" }
+                    }
+                }
+            },
+            "response": { "status": 422 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/table-header",
+                "json": {
+                    "component": "tasks.toolbarActions.tools.refresh",
+                    "method": "action",
+                    "table": {
+                        "component": "other",
+                        "filters": { "status": "open" }
+                    }
+                }
+            },
+            "response": { "status": 404 }
+        }
+    ]
+}

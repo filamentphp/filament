@@ -246,7 +246,7 @@ export function revealInvalidFields(
 interface FormContextValue {
     /** Changes when a successful submission reloads the form's input. */
     resetVersion: number
-    beginSlotRead: () => (slot?: SchemaComponent) => void
+    beginSlotRead: () => (slots?: SchemaComponent[]) => void
     /** Returns whether the form still had `expected` to replace. */
     installSchemaNode: (
         node: SchemaComponent,
@@ -1352,13 +1352,13 @@ export function Form({
                     // A partial render may target a child that only appears in the incoming slot.
                     const patches: Record<string, SchemaComponent>[] = []
                     slotReads.current.add(patches)
-                    return (slot) => {
+                    return (slots) => {
                         slotReads.current.delete(patches)
-                        if (!slot?.key) return
-                        let content = [slot]
+                        if (!slots?.length) return
+                        let content = slots
                         for (const nodes of patches)
                             content = replaceNodes(content, nodes)
-                        installSchemaNode(content[0])
+                        for (const slot of content) installSchemaNode(slot)
                     }
                 },
                 currentValues,

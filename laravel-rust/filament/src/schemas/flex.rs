@@ -5,8 +5,14 @@ use crate::props::{Prop, Props};
 use crate::{Alignment, Context, VerticalAlignment};
 
 /// Arranges ordinary child components in a responsive flex layout.
+pub type Flex = FlexLayout<false>;
+
+/// Arranges table controls and ordinary schema components in a responsive row.
+pub type Toolbar = FlexLayout<true>;
+
+/// The shared layout for a flex container or table toolbar.
 #[derive(Clone, Debug)]
-pub struct Flex {
+pub struct FlexLayout<const TOOLBAR: bool> {
     component: CustomComponent,
     from: Prop<Breakpoint>,
     alignment: Prop<Alignment>,
@@ -14,13 +20,15 @@ pub struct Flex {
 }
 
 crate::component_builders!(Flex);
+crate::component_builders!(Toolbar);
 
-impl Flex {
+impl<const TOOLBAR: bool> FlexLayout<TOOLBAR> {
     /// Creates a flex layout from fixed components or a schema callback.
     #[must_use]
     pub fn new<Kind>(schema: impl Into<ComponentSchema<Kind>>) -> Self {
         Self {
-            component: CustomComponent::new("flex", ()).schema(schema),
+            component: CustomComponent::new(if TOOLBAR { "table-toolbar" } else { "flex" }, ())
+                .schema(schema),
             from: Breakpoint::Default.into(),
             alignment: Alignment::Start.into(),
             vertical_alignment: VerticalAlignment::Start.into(),
@@ -115,9 +123,9 @@ impl Flex {
     }
 }
 
-impl From<Flex> for Component {
-    fn from(flex: Flex) -> Self {
-        let Flex {
+impl<const TOOLBAR: bool> From<FlexLayout<TOOLBAR>> for Component {
+    fn from(flex: FlexLayout<TOOLBAR>) -> Self {
+        let FlexLayout {
             mut component,
             from,
             alignment,

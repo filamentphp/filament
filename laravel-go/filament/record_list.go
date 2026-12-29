@@ -544,6 +544,7 @@ type listRead struct {
 	sortColumns   []Column
 	controls      bool
 	controlsOnly  bool // Resolve the filters, sorts and their forms without reading records.
+	bulkActions   bool
 	withSubjects  bool
 	unpaginated   bool
 	describe      bool
@@ -616,7 +617,7 @@ func (r *RecordList) resolve(ctx context.Context, request ListOptions, fields ma
 			return nil, err
 		}
 	}
-	if read.controls && read.table != nil && read.table.hasToolbar {
+	if read.bulkActions || read.unpaginated {
 		selection.activeFilters = map[string]listCondition{}
 		read.activeFilters = selection.activeFilters
 		read.describe = true

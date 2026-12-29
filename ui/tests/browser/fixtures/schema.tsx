@@ -17,6 +17,7 @@ import {
     LoadingIndicator,
     Pagination,
     type Localization,
+    openAction,
     registerChartPlugin,
     registerComponents,
     Schema,
@@ -46,9 +47,11 @@ declare global {
         chartPlugin?: Parameters<typeof registerChartPlugin>[0]
         realtime?: Realtime
         entryRenders?: EntryProps[]
+        openAction: typeof openAction
     }
 }
 
+window.openAction = openAction
 configureRealtime(window.realtime)
 if (window.chartPlugin) registerChartPlugin(window.chartPlugin)
 

@@ -351,6 +351,53 @@ func TestPageHelpersTargetTheRenderedRecordThroughoutAnActionDialogAndRefreshThe
 	})
 }
 
+func TestPageHelpersRunGroupedHeaderAndToolbarActionsAndRefreshTheFilteredTable(t *testing.T) {
+	var projects []filament.Record
+	create := actions.NewAction("create").Schema([]filament.Component{forms.NewTextInput("name").Required(true)}).
+		AccessTableFilters(func(*filament.Context) (bool, error) { return true, nil }).
+		Before(func(ctx *filament.Context) error {
+			delete(ctx.TableFilters(), "active")
+
+			return nil
+		}).
+		Action(filament.NewWriteMethod(func(ctx *filament.Context, data map[string]any) (any, error) {
+			assertJSONEqual(t, ctx.TableFilters(), map[string]any{"active": true})
+			projects = []filament.Record{{Key: "p7", Attributes: data}}
+
+			return nil, nil
+		}))
+	clear := actions.NewAction("clear").AccessTableFilters(true).AccessTableFilters(false).
+		Action(filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (string, error) {
+			if ctx.TableFilters() != nil {
+				t.Errorf("got filters %v after opting out", ctx.TableFilters())
+			}
+			projects = nil
+
+			return "cleared", nil
+		}))
+	table := tables.NewTable().Key("projects").Columns(tables.NewTextColumn("name")).
+		Filters([]filament.ListFilter{filters.NewFilter("active")}).
+		Records(func(_ *filament.Context, options filament.ListOptions) ([]filament.Record, error) {
+			if options.Filters["active"] != true {
+				return nil, nil
+			}
+
+			return projects, nil
+		}).
+		ToolbarActions(actions.NewAction("removed")).ToolbarActions().PushToolbarActions(clear).
+		HeaderActions(actions.NewAction("old")).HeaderActions(actions.NewAction("help")).
+		PushHeaderActions(actions.NewActionGroup("tools").Actions([]filament.Component{create}))
+	client := newPage(t, table)
+	filamenttest.Page(t, client, editPage).FilterTable("active").
+		AssertActionDoesNotExist(filamenttest.NewTestAction("removed").Table()).
+		AssertActionDoesNotExist(filamenttest.NewTestAction("old").Table()).
+		AssertActionExists(filamenttest.NewTestAction("help").Table()).
+		CallAction(filamenttest.NewTestAction("create").Table(), map[string]any{"name": "Oak"}).
+		AssertActionOutcome("success").AssertTableColumnStateSet("name", "Oak", "p7").
+		CallAction(filamenttest.NewTestAction("clear").Table(), nil, map[string]any{"tableFilters": map[string]any{"active": false}}).
+		AssertCountTableRecords(0).Response.AssertJSONPath("result", "cleared")
+}
+
 func TestPageHelpersCallGroupedBulkActionsOnRecordsSelectedAcrossPages(t *testing.T) {
 	archive := actions.NewAction("archive").RecordHandler(func(ctx context.Context, record *project) (int64, error) {
 		if err := auth.Allow(record.ID != 2 && record.ID != 4); err != nil {

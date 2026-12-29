@@ -105,7 +105,7 @@ trait TestsActions
                 continue;
             }
             $nodes = isset($actions)
-                ? $this->components($actions, $form === null ? [] : $this->shown($form))
+                ? $this->components($actions, $form === null ? [] : $this->shown($form), stopAtTables: true)
                 : ($form === null ? $this->components($this->schema, []) : $this->nodes($form));
             $scope = is_string($component) && $form !== null ? $this->path($component, $this->forms[$form]) : $component;
 
@@ -509,7 +509,7 @@ trait TestsActions
             return;
         }
 
-        if (isset($button['table']) && ! isset($button['table']['key'])) {
+        if (isset($button['table']['selection'])) {
             $owner = $mounted && $this->mountedAction !== null ? $this->mountedAction['owner'] : $this;
             $result = $owner->finishBulkAction($button['table'], $result);
         }
@@ -593,7 +593,7 @@ trait TestsActions
             $this->notifyAction($props, 'failure', $message !== '' ? $message : null);
         }
 
-        if (isset($button['table']) && ($mounted || isset($result['replacement']))) {
+        if ((isset($button['table']['key']) || isset($button['table']['selection'])) && ($mounted || isset($result['replacement']))) {
             $owner = $mounted && $this->mountedAction !== null ? $this->mountedAction['owner'] : $this;
             $table = $owner->findTable($button['table']['component']);
             $current = isset($button['table']['key'])
@@ -632,7 +632,7 @@ trait TestsActions
         if ($replacement !== null) {
             $key = substr($button['key'], 0, -strlen($button['name'])) . $replacement['action'];
             $next = $this->findAction(TestAction::make($key)
-                ->table($button['table']['key'] ?? null)
+                ->table($button['table']['key'] ?? (isset($button['table']) ? true : null))
                 ->bulk(isset($button['table']['selection']))
                 ->arguments($replacement['arguments'] ?? []));
 

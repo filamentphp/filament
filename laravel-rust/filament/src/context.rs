@@ -23,9 +23,7 @@ use crate::panel::tenancy::Verified;
 use crate::persistence::edit::EditSnapshot;
 use crate::schemas::Trigger;
 use crate::subject::{Replacement, Scope};
-use crate::tables::RecordActionRequest;
-#[cfg(feature = "database")]
-use crate::tables::TableRequest;
+use crate::tables::{RecordActionRequest, TableRequest};
 use crate::tree::{Inherited, Memo, lock};
 use crate::upload::UploadTarget;
 
@@ -220,7 +218,9 @@ pub struct Context {
     pub(crate) component_key: Option<Arc<str>>,
     pub(crate) table_definition_key: Option<Arc<str>>,
     #[cfg(feature = "database")]
+    pub(crate) table_has_bulk_actions: bool,
     pub(crate) table: Option<Arc<TableRequest>>,
+    pub(crate) table_filters: Option<Arc<Map<String, Value>>>,
     pub(crate) record_action: Option<Arc<RecordActionRequest>>,
     pub(crate) record_action_parent: Option<Arc<Inherited>>,
     pub(crate) form_key: Option<Arc<str>>,
@@ -356,7 +356,9 @@ impl Context {
             component_key: None,
             table_definition_key: None,
             #[cfg(feature = "database")]
+            table_has_bulk_actions: false,
             table: None,
+            table_filters: None,
             record_action: None,
             record_action_parent: None,
             form_key: None,
@@ -526,6 +528,12 @@ impl Context {
     #[must_use]
     pub fn parent_data(&self) -> Option<&Value> {
         self.parent_data.as_deref()
+    }
+
+    /// Validated, applied filters for a header or toolbar action that opted in with `access_table_filters(true)`.
+    #[must_use]
+    pub fn table_filters(&self) -> Option<&Map<String, Value>> {
+        self.table_filters.as_deref()
     }
 
     /// The explicit form's result during an owner handoff, otherwise `null`.

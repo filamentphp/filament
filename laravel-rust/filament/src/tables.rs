@@ -3,26 +3,33 @@
 mod aggregate;
 mod checkbox_column;
 mod column;
+mod controls;
 mod editable_column;
 mod group;
+mod header;
 mod record_actions;
 mod search;
 mod table;
 mod text_column;
 
 pub use crate::schemas::EmptyStateContent;
+pub use crate::schemas::flex::Toolbar;
 pub use checkbox_column::CheckboxColumn;
 #[cfg(feature = "database")]
 pub(crate) use column::Cell;
 pub use column::{Column, ColumnState, IntoColumns, IntoSortable};
+pub use controls::{
+    ColumnManager, FilterIndicators, Grouping, HeaderActions, Heading, Pagination, Search,
+    SelectionIndicator, Sorting, ToolbarActions,
+};
 pub use group::{Group, RecordGroup};
+pub use header::HeaderActionsPosition;
 #[cfg(feature = "database")]
 pub use laravel::db::Direction;
 pub use record_actions::RecordActionsPosition;
 pub(crate) use record_actions::{RecordActionRequest, RecordActionSchema};
 pub use search::{IntoSearchable, IntoTableSearchable};
-#[cfg(feature = "database")]
-pub(crate) use table::TableRequest;
+pub(crate) use table::{ActionTable, TableRequest};
 #[cfg(feature = "database")]
 pub(crate) use table::{Caller, ResolveAccess};
 pub use table::{ListOptions, Records, Table};

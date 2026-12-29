@@ -12,7 +12,7 @@ use filament::forms::{Checkbox, Form, TextInput};
 use filament::resources::Record;
 use filament::resources::filters::{Filter, Indicator};
 use filament::schemas::{Method, Modal};
-use filament::tables::{Column, Table, TextColumn};
+use filament::tables::{Column, HeaderActions, Table, TextColumn, Toolbar, ToolbarActions};
 use filament::testing::{TestAction, page};
 use filament::{Context, Page, Panel};
 use laravel::pagination::Paginator;
@@ -21,6 +21,98 @@ use serde::de::IgnoredAny;
 use serde_json::Value;
 
 use common::PAGE;
+
+#[laravel::test]
+async fn header_and_toolbar_actions_refresh_the_filtered_table_without_a_row() {
+    let projects = Arc::new(Mutex::new(Vec::new()));
+    let creating = Arc::clone(&projects);
+    let listed = Arc::clone(&projects);
+    let create = Action::new("create")
+        .schema([TextInput::new("name").required(true)])
+        .access_table_filters(|_: Context| async { Ok(true) })
+        .action(Method::write(move |context, data: Value| {
+            let projects = Arc::clone(&creating);
+            async move {
+                assert!(context.subject::<Record<String>>()?.is_none());
+                assert_eq!(context.table_filters().unwrap()["active"], true);
+                projects.lock().unwrap().push(Record::new(
+                    "p7".to_owned(),
+                    [("name", data["name"].clone())],
+                ));
+                Ok(())
+            }
+        }));
+    let clearing = Arc::clone(&projects);
+    let clear = Action::new("clear")
+        .access_table_filters(true)
+        .access_table_filters(false)
+        .action(Method::write(move |context, _: IgnoredAny| {
+            let projects = Arc::clone(&clearing);
+            async move {
+                assert!(context.table_filters().is_none());
+                projects.lock().unwrap().clear();
+                Ok(())
+            }
+        }));
+    let tasks = Table::new()
+        .key("tasks")
+        .columns([TextColumn::new("name")])
+        .records(|_, _| async { Ok(Vec::new()) })
+        .header_actions([Action::new("assign")])
+        .header((HeaderActions::new(), ToolbarActions::new()));
+    let table = Table::new()
+        .key("projects")
+        .columns([TextColumn::new("name")])
+        .filters([Filter::new("active")])
+        .records(move |_, options| {
+            let projects = Arc::clone(&projects);
+            async move {
+                if options.filters.get("active") == Some(&Value::Bool(true)) {
+                    Ok(projects.lock().unwrap().clone())
+                } else {
+                    Ok(Vec::new())
+                }
+            }
+        })
+        .header_actions([Action::new("removed")])
+        .without_header_actions()
+        .push_header_actions([Action::new("unplacedHeader")])
+        .toolbar_actions([Action::new("unplaced")])
+        .header((tasks, Toolbar::new([ActionGroup::new("tools").actions([create])])))
+        .footer(move |_: Context| {
+            let actions = if listed.lock().unwrap().is_empty() {
+                vec![]
+            } else {
+                vec![Toolbar::new([clear.clone()])]
+            };
+            async move { Ok(actions) }
+        });
+    let app = common::app([Panel::new("admin").pages([Page::new("settings").content([table])])]);
+    page(&app, PAGE)
+        .await
+        .table("projects.header.tasks")
+        .assert_action_exists(TestAction::new("assign").on_table())
+        .table("projects")
+        .filter_table("active", true)
+        .await
+        .assert_action_does_not_exist(TestAction::new("removed").on_table())
+        .assert_action_does_not_exist(TestAction::new("unplacedHeader").on_table())
+        .assert_action_does_not_exist(TestAction::new("unplaced").on_table())
+        .assert_action_does_not_exist(TestAction::new("assign").on_table())
+        .assert_action_does_not_exist(TestAction::new("clear").on_table())
+        .call_action_with_data(TestAction::new("create").on_table(), json!({"name": "Oak"}))
+        .await
+        .assert_action_outcome("success")
+        .assert_table_column_state_set("name", "Oak", "p7")
+        .call_action(
+            TestAction::new("clear")
+                .on_table()
+                .arguments(json!({"tableFilters": {"active": false}})),
+        )
+        .await
+        .assert_action_outcome("success")
+        .assert_count_table_records(0);
+}
 
 #[laravel::test]
 async fn record_actions_target_the_rendered_key_throughout_a_dialog_and_refresh_the_table() {

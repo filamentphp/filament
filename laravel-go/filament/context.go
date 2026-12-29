@@ -35,6 +35,7 @@ type Context struct {
 
 	mount             map[string]any
 	parentData        *FormState
+	tableFilters      map[string]any
 	itemState         func(path string, validate bool) (map[string]any, error)
 	recordAction      *recordActionTarget
 	validateSchema    func(key string) error
@@ -126,6 +127,14 @@ func (c *Context) ParentData() map[string]any {
 	}
 
 	return c.parentData.All()
+}
+
+// TableFilters returns a copy of the table's validated, applied filters, or
+// nil when the action didn't request access through AccessTableFilters.
+func (c *Context) TableFilters() map[string]any {
+	filters, _ := cloneValue(c.tableFilters).(map[string]any)
+
+	return filters
 }
 
 // AncestorDrafts returns copies of the unvalidated state of earlier surface

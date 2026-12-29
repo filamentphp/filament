@@ -151,6 +151,20 @@ page($this, '/workspace/north/projects')
     ->assertTableColumnStateSet('name', 'Launch', record: 11);
 ```
 
+## Testing header and toolbar actions
+
+Call `table()` without a record to target a [header or toolbar action](../tables/actions#adding-actions-to-the-header), including actions in a [custom header or footer](../tables/overview#replacing-the-header-and-footer):
+
+```php
+use Filament\Actions\Testing\TestAction;
+
+use function Filament\Testing\page;
+
+page($this, '/workspace/north/projects')
+    ->callAction(TestAction::make('create')->table(), data: ['name' => 'Launch'])
+    ->assertActionOutcome('success');
+```
+
 ## Testing bulk actions
 
 Use `selectTableRecords()` to select records on the current page, then [call the action](testing-actions) with `table()->bulk()`:

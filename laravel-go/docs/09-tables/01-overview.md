@@ -424,6 +424,69 @@ Once the changes are available, call `realtime.BroadcastChange(ctx, "shipments.7
 
 Filament combines nearby changes and refreshes on reconnect. If the connection drops or a refresh fails temporarily, users see an [out-of-date notice](../schemas/realtime#recovering-missed-updates) and can choose **Try again** without losing the previous results. Filament removes the list if access is refused.
 
+## Adding a heading and description
+
+Use `Heading()` to name the table and `Description()` to add supporting text. The heading defaults to an `h2`. If the table sits inside a section with an `h2`, use `HeadingLevel()` to make it an `h3`:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go/schemas"
+	"github.com/filamentphp/filament-laravel-go/tables"
+)
+
+tables.NewTable().
+	Heading("Open tasks").
+	Description("Tasks awaiting review.").
+	HeadingLevel(schemas.HeadingLevelH3)
+```
+
+<DynamicSetting language="go" methods="Heading() Description() HeadingLevel()" expressions="browser" />
+
+Use `WithoutHeading()` or `WithoutDescription()` to remove an inherited heading or description.
+
+You may also add [actions to the header or toolbar](actions#adding-actions-to-the-header).
+
+## Replacing the header and footer
+
+Use `Header()` to replace everything above the records, or `Footer()` to replace the pagination area below them. Each accepts a schema of ordinary components and table controls. Use `NewToolbar()` to arrange controls in a row:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+	"github.com/filamentphp/filament-laravel-go/tables"
+)
+
+tables.NewTable().
+	Heading("Open tasks").
+	Searchable([]string{"name"}).
+	HeaderActions(
+		actions.NewAction("create").
+			URL("/tasks/create"),
+	).
+	Header(filament.NewSchema(
+		tables.NewToolbar(
+			tables.NewHeading(),
+			tables.NewHeaderActions(),
+		).
+			AlignBetween(),
+		tables.NewToolbar(tables.NewSearch()),
+	)).
+	Footer(filament.NewSchema(
+		schemas.NewText("Only open tasks are listed."),
+		tables.NewPagination(),
+	))
+```
+
+<DynamicSetting language="go" methods="Header() Footer()" expressions="none" />
+
+If the table is inside a form, use an action with a modal form to collect input. The header and footer can't contain a nested form or fields bound to the surrounding form.
+
+`NewHeading()` includes the description. You may also place `NewToolbarActions()`, `NewSelectionIndicator()`, `NewGrouping()`, `NewSorting()`, `NewFilterIndicators()` and `NewColumnManager()` from `tables`. Each control appears only when the table can use it.
+
+Pass `filament.NewSchema()` to hide an area. Use `WithoutHeader()` or `WithoutFooter()` to restore its default layout.
+
 ## Customizing headings
 
 Filament generates each column heading from its name. For example, `tasks_count` becomes “Tasks count” and `owner.name` uses the relationship name, “Owner”.

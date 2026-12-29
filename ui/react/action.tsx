@@ -789,7 +789,7 @@ export function Action({
     })
     useLayoutEffect(() => {
         if (!dialogs || !surface || !componentKey) return
-        dialogs.set(address, {
+        return dialogs.register(address, {
             canExecute,
             canApply: () => !latest.current.blocked,
             open: (trigger, mount, transition) => {
@@ -798,9 +798,6 @@ export function Action({
                 return opener.current(trigger, mount, !!transition)
             },
         })
-        return () => {
-            dialogs.delete(address)
-        }
     }, [dialogs, surface, componentKey, address, operation.lifetime])
     useEffect(() => {
         if (!surface || unavailable || !componentKey || !targets) return

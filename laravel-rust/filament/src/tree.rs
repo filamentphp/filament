@@ -33,11 +33,8 @@ use crate::schemas::{
     Component, CustomComponent, Inner, Method, MethodMode, Node, NodeProps, SchemaLayout, Surface,
     Surfaces, polling_milliseconds,
 };
-#[cfg(feature = "database")]
-use crate::subject::Instance;
 use crate::subject::{Scope, Subjects};
 use crate::support::state::{LazyLoadedStateGroup, sha256_hex};
-#[cfg(feature = "database")]
 use crate::tables::TableRequest;
 use crate::upload::UploadTarget;
 use crate::{Context, Schema, Upload};
@@ -123,6 +120,8 @@ pub(crate) struct Entry {
     from_dynamic_schema: bool,
     /// A restriction inherited by descendants until a new form starts.
     field_restriction: Option<&'static str>,
+    #[cfg(feature = "database")]
+    table_has_bulk_actions: bool,
     /// Whether this collection or one around it could opt into submission while hidden.
     pub(crate) may_submit_when_hidden: bool,
     // Construction lacks settled item paths, so final withholding evaluates
@@ -161,9 +160,35 @@ impl Entry {
             dynamic: false,
             from_dynamic_schema: false,
             field_restriction: None,
+            #[cfg(feature = "database")]
+            table_has_bulk_actions: false,
             may_submit_when_hidden: false,
             hidden_by_closure: None,
         }
+    }
+
+    /// The nearest table must own the slot. A browser key cannot choose a different table.
+    fn action_table(entries: &[Self], mut child: usize) -> Option<(usize, &CustomComponent)> {
+        while let Some(parent) = entries[child].parent {
+            if let Some(Inner::Node(node)) = entries[parent]
+                .component
+                .as_ref()
+                .map(|component| &*component.0)
+                && node.table.is_some()
+            {
+                let placed = entries[child].component.as_ref()?;
+                return node
+                    .slots
+                    .iter()
+                    .any(|slot| {
+                        Arc::ptr_eq(&slot.0, &placed.0)
+                            && matches!(&*slot.0, Inner::Node(slot) if slot.is_table_action_slot())
+                    })
+                    .then_some((parent, node));
+            }
+            child = parent;
+        }
+        None
     }
 
     fn context(&self, context: &Context) -> Context {
@@ -593,6 +618,10 @@ impl Tree {
             Some(Inner::Node(node)) if node.kind == "table" => {
                 // Preferences belong to the definition, but a cursor belongs to one item.
                 context.table_definition_key = self.definition_key(index).map(Arc::from);
+                #[cfg(feature = "database")]
+                {
+                    context.table_has_bulk_actions = entry.table_has_bulk_actions;
+                }
                 entry.key.as_deref()
             }
             // A timeline link cannot reconstruct a mounted surface or browser item keys.
@@ -653,44 +682,21 @@ impl Tree {
         index: usize,
         table: Option<Map<String, Value>>,
     ) -> Context {
-        #[cfg(feature = "database")]
         if let Some(input) = table
-            && let Some((owner, table)) = self.toolbar_table(index)
+            && let Some((owner, node)) = Entry::action_table(&self.entries, index)
+            && let Some(table) = &node.table
         {
             let mut called = self.at(context, index);
             called.table = Some(Arc::new(TableRequest {
                 table: Arc::clone(table),
                 context: self.at(context, owner),
+                #[cfg(feature = "database")]
                 action: self.entries[index].key.as_deref().map(Arc::from),
                 input,
             }));
             return called;
         }
-        #[cfg(not(feature = "database"))]
-        let _ = table;
         self.at(context, index)
-    }
-
-    /// The table whose toolbar holds the action `index`, directly or through action groups.
-    /// The browser's key never chooses the owner, and no other part of a table runs a bulk
-    /// action.
-    #[cfg(feature = "database")]
-    fn toolbar_table(&self, index: usize) -> Option<(usize, &Instance)> {
-        let node = |index: usize| match &*self.entries[index].component.as_ref()?.0 {
-            Inner::Node(node) => Some(node),
-            _ => None,
-        };
-        let mut ancestors = self.ancestors(index).into_iter();
-        let slot = ancestors
-            .find(|&parent| !node(parent).is_some_and(CustomComponent::is_action_group))?;
-        let owner = ancestors.next()?;
-        let table = node(owner)?;
-        let placed = self.entries[slot].component.as_ref()?;
-        let is_toolbar = table.slots.iter().any(|slot| {
-            Arc::ptr_eq(&slot.0, &placed.0)
-                && matches!(&*slot.0, Inner::Node(slot) if slot.is_toolbar_slot())
-        });
-        Some((owner, table.table.as_ref().filter(|_| is_toolbar)?))
     }
 
     /// Whether the action or action group `index` is drawn in a dropdown menu: its group draws
@@ -1463,18 +1469,24 @@ impl Tree {
     ) -> laravel::Result<()> {
         if let Some(entry) = index.map(|index| &self.entries[index])
             && let Some(Inner::Node(node)) = entry.component.as_ref().map(|component| &*component.0)
-            && let Some(key) = node.method_schema.and_then(|schema| schema(method, result))
+            && let Some(schema) = node.method_schema
         {
-            let slots = entry
-                .children
-                .iter()
-                .copied()
-                .filter(|&child| {
-                    matches!(self.entries[child].component.as_ref().map(|component| &*component.0),
-                    Some(Inner::Node(slot)) if slot.key.as_deref() == Some(key))
-                })
-                .collect::<Vec<_>>();
-            result[key] = serde_json::to_value(self.render_all(&slots, context, state).await?)?;
+            let mut slots = std::collections::BTreeMap::new();
+            for &child in &entry.children {
+                if let Some(Inner::Node(slot)) = self.entries[child]
+                    .component
+                    .as_ref()
+                    .map(|component| &*component.0)
+                    && let Some(name) = slot.key.as_deref()
+                    && let Some(key) = schema(method, result, name)
+                {
+                    slots.entry(key).or_insert_with(Vec::new).push(child);
+                }
+            }
+            for (key, children) in slots {
+                result[key] =
+                    serde_json::to_value(self.render_all(&children, context, state).await?)?;
+            }
         }
         Ok(())
     }
@@ -3158,6 +3170,17 @@ async fn walk_node(
             ..here
         },
     );
+
+    // Resolve selection from the actual schema, including callback-provided toolbars.
+    #[cfg(feature = "database")]
+    if node.is_bulk_action()
+        && let Some((owner, table)) = Entry::action_table(entries, index)
+    {
+        if table.resource_reads.is_empty() {
+            return Err(laravel::Error::msg("bulk actions require a resource table"));
+        }
+        entries[owner].table_has_bulk_actions = true;
+    }
 
     let parent = Some(index);
     let mut inherited = entries[index].defaults.clone();

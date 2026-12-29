@@ -53,6 +53,13 @@ func (a *ActionBase[Self]) ValidateParentForm(validate bool) Self {
 	return a.self
 }
 
+// AccessTableFilters makes validated filters available to a header or toolbar action.
+func (a *ActionBase[Self]) AccessTableFilters[V bool | func(*Context) (bool, error)](condition V) Self {
+	a.accessTableFilters = NewProp[bool](condition)
+
+	return a.self
+}
+
 // Before runs after validation and before the action handler.
 func (a *ActionBase[Self]) Before(before func(ctx *Context) error) Self {
 	a.before = before
@@ -114,6 +121,16 @@ func (a *ActionBase[Self]) checkExecution(ctx *Context) error {
 	}
 	if _, approving := ctx.mount["approvalId"]; approving && a.approvals == nil {
 		return errApprovalNotRequired(ctx)
+	}
+	access, err := a.accessTableFilters.Resolve(ctx)
+	if err != nil {
+		return err
+	}
+	if access {
+		ctx.tableFilters, err = resolveTableFilters(ctx)
+		if err != nil {
+			return err
+		}
 	}
 	if len(a.limits) > 0 {
 		request := ctx.Request()

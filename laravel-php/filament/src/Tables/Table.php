@@ -36,6 +36,7 @@ use Filament\Tables\Columns\EditableColumn;
 use Filament\Tables\Concerns\CanGroupRecords;
 use Filament\Tables\Concerns\CanSearchRecords;
 use Filament\Tables\Concerns\HasBulkActions;
+use Filament\Tables\Concerns\HasHeader;
 use Filament\Tables\Concerns\HasRecordActions;
 use Filament\Tables\Enums\PaginationMode;
 use Illuminate\Contracts\Pagination\CursorPaginator;
@@ -52,6 +53,7 @@ class Table extends Component
     use CanGroupRecords;
     use CanSearchRecords;
     use HasBulkActions;
+    use HasHeader;
     use HasRecordActions;
     use ReadsModels;
 
@@ -107,6 +109,7 @@ class Table extends Component
     {
         parent::__clone();
 
+        $this->headerActions = array_map(static fn ($action) => $action->copyForConfiguration(), $this->headerActions);
         $this->toolbarActions = array_map(static fn ($action) => $action->copyForConfiguration(), $this->toolbarActions);
         $this->recordActions = array_map(static fn ($action) => $action->copyForConfiguration(), $this->recordActions);
 
@@ -400,11 +403,15 @@ class Table extends Component
             default => fn (Context $context): array => [$this->getEmptyState($context->forComponent($this))],
         })];
 
+        if ($this->headerActions !== []) {
+            $slots[] = app(Slot::class, ['name' => 'headerActions', 'owner' => $this, 'allowsFields' => false])->schema($this->headerActions);
+        }
+
         if ($this->toolbarActions !== []) {
             $slots[] = app(Slot::class, ['name' => 'toolbarActions', 'owner' => $this, 'allowsFields' => false])->schema($this->toolbarActions);
         }
 
-        return $slots;
+        return [...$slots, ...parent::getSlots()];
     }
 
     public function getEmptyState(Context $context): Component
@@ -482,7 +489,7 @@ class Table extends Component
             throw new LogicException('A table needs columns and either a query or custom records.');
         }
 
-        if ($this->toolbarActions && $this->resourceSlug === null) {
+        if ($this->resourceSlug === null && $this->hasBulkActions($this->getSlots())) {
             throw new LogicException('Bulk actions require a resource table.');
         }
     }
@@ -495,8 +502,16 @@ class Table extends Component
             'getRecords' => Method::make(function (Context $context, array $arguments): array {
                 $result = $this->read($context, $arguments);
 
-                if ($result['records'] === []) {
-                    $result['emptyState'] = array_slice($context->renderChildren(), 0, 1);
+                if ($result['records'] === [] || count($context->getChildComponents()) > 1) {
+                    $slots = $context->renderChildren();
+
+                    if ($result['records'] === []) {
+                        $result['emptyState'] = array_slice($slots, 0, 1);
+                    }
+
+                    if (count($slots) > 1) {
+                        $result['layoutSlots'] = array_slice($slots, 1);
+                    }
                 }
 
                 return $result;
@@ -518,6 +533,10 @@ class Table extends Component
 
     public function getProps(Context $context): array
     {
+        if ($this->resourceSlug === null && $this->hasBulkActions($context->getChildComponents(), $context)) {
+            throw new LogicException('Bulk actions require a resource table.');
+        }
+
         return $this->read($context, []);
     }
 
@@ -550,6 +569,24 @@ class Table extends Component
         $context->wireRequest = (object) ['arguments' => $context->wireRequest->table ?? null];
 
         return $context;
+    }
+
+    /**
+     * @internal
+     *
+     * @return array<string, mixed>
+     */
+    public function resolveTableFilters(Context $context): array
+    {
+        $table = json_decode(json_encode($context->wireRequest->table ?? null, JSON_THROW_ON_ERROR), true, flags: JSON_THROW_ON_ERROR);
+
+        if (! is_array($table) || array_key_exists('key', $table) || array_key_exists('selection', $table)) {
+            abort(404);
+        }
+
+        $context = $this->tableActionContext($context->forComponent($this), $table);
+
+        return $this->selectedRecords($context, $table, controlsOnly: true)[2]->values;
     }
 
     /**
@@ -724,7 +761,7 @@ class Table extends Component
             assert($manager instanceof ColumnManager);
             $columns = array_values($manager->visible);
             $actions = $this->getRecordActions();
-            [, $checkboxes] = $this->toolbarActions === [] ? [[], []] : $this->selectionControls($context, [], [$key => $records[$key]], $pagination, $selection, $resource, $query, $activeTab);
+            [, $checkboxes] = $query === null ? [[], []] : $this->selectionControls($context, [], [$key => $records[$key]], $pagination, $selection, $resource, $query, $activeTab);
 
             return [
                 'columns' => array_map(static fn (Column $column): string => $column->getName(), $columns),
@@ -759,7 +796,7 @@ class Table extends Component
             }
         }
 
-        [$controls, $checkboxes] = $controlsOnly || ($this->toolbarActions === []) ? [[], []] : $this->selectionControls($context, $arguments, $records, $pagination, $selection, $resource, $query, $activeTab);
+        [$controls, $checkboxes] = $query === null ? [[], []] : $this->selectionControls($context, $arguments, $records, $pagination, $selection, $resource, $query, $activeTab);
         $search = $selection->search;
 
         $tabs = [];
@@ -769,6 +806,7 @@ class Table extends Component
         }
 
         $result = [
+            ...$this->headerProps($context),
             ...$tabs === [] ? [] : ['tabs' => $tabs, 'activeTab' => $activeTab],
             ...$controls,
             ...$manager->props === null ? [] : ['columnManager' => $manager->props],
@@ -1087,7 +1125,7 @@ class Table extends Component
 
             $position = $inputs->resolveCursor([$query->getModel()::class, ...$scope], $page, $cursor);
             $this->applyListFilters($query, $inputs, true);
-            $source = ! $opening && $resource !== null && $this->toolbarActions !== [] ? clone $query : null;
+            $source = ! $opening && $resource !== null && $this->hasBulkActions($context->getChildComponents(), $context) ? clone $query : null;
             $models = [];
 
             if ($withSubjects || $manager?->hasEditableColumns) {

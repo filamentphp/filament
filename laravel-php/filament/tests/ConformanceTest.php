@@ -93,9 +93,15 @@ use Filament\Size;
 use Filament\SlideOverPosition;
 use Filament\Support\Exceptions\Halt;
 use Filament\Support\State\LazyLoadedStateGroup;
+use Filament\Tables\Actions\HeaderActionsPosition;
 use Filament\Tables\Columns\CheckboxColumn;
 use Filament\Tables\Columns\Column;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Components\HeaderActions;
+use Filament\Tables\Components\Heading;
+use Filament\Tables\Components\Pagination;
+use Filament\Tables\Components\Toolbar;
+use Filament\Tables\Components\ToolbarActions;
 use Filament\Tables\Grouping\Group;
 use Filament\Tables\Table;
 use Filament\TextSize;
@@ -740,6 +746,27 @@ class ConformanceFixture
                     Radio::make('delivery')->options(ShippingStatus::class),
                     Select::make('status')->options(ShippingStatus::class),
                 ]),
+            ]),
+            Page::make('table-header')->content([
+                Table::make()->key('tasks')
+                    ->heading('Open tasks')->headingLevel(HeadingLevel::H3)
+                    ->description(static fn (): string => 'Tasks awaiting review.')
+                    ->columns([TextColumn::make('name'), TextColumn::make('status')])
+                    ->records(static fn (): array => ['t7' => ['name' => 'Oak', 'status' => 'open']])
+                    ->filters([SelectFilter::make('status')->options(['open' => 'Open', 'closed' => 'Closed'])])
+                    ->headerActions([
+                        Action::make('create')->schema([TextInput::make('name')->required()])
+                            ->action(static fn (array $data, ?array $tableFilters = null): string => $tableFilters === null ? $data['name'] : 'Unexpected filters'),
+                    ], position: HeaderActionsPosition::Bottom)
+                    ->toolbarActions(ActionGroup::make('tools')->actions([
+                        Action::make('refresh')->accessTableFilters()
+                            ->action(static fn (array $tableFilters): string => $tableFilters['status'] ?? 'all'),
+                    ]))
+                    ->header(static fn (): array => [
+                        Toolbar::make([Heading::make(), HeaderActions::make()])->alignBetween(),
+                        Text::make('Review queue'),
+                    ])
+                    ->footer([Toolbar::make([ToolbarActions::make(), Pagination::make()])]),
             ]),
             Page::make('record-actions')->content([
                 Table::make()->key('projects')

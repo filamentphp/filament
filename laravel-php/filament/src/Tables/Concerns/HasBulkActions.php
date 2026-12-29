@@ -4,7 +4,8 @@ namespace Filament\Tables\Concerns;
 
 use Closure;
 use Filament\Actions\Action;
-use Filament\Actions\ActionGroup;
+use Filament\Actions\BulkAction;
+use Filament\Actions\ExportBulkAction;
 use Filament\Context;
 use Filament\Localization;
 use Filament\Resources\InvalidSelection;
@@ -12,6 +13,9 @@ use Filament\Resources\ListSelection;
 use Filament\Resources\Record;
 use Filament\Resources\RecordSelection;
 use Filament\Resources\Resource;
+use Filament\Schemas\Components\Component;
+use Filament\Schemas\ResolvedComponent;
+use Filament\Schemas\Slot;
 use Filament\Tables\TableSelection;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -20,9 +24,6 @@ use LogicException;
 
 trait HasBulkActions
 {
-    /** @var list<Action|ActionGroup> */
-    protected array $toolbarActions = [];
-
     protected ?Closure $checkIfRecordIsSelectableUsing = null;
 
     protected int | Closure | null $maxSelectableRecords = null;
@@ -31,12 +32,31 @@ trait HasBulkActions
 
     protected bool | Closure $shouldDeselectAllRecordsWhenFiltered = true;
 
-    /** @param list<Action|ActionGroup>|ActionGroup $actions */
-    public function toolbarActions(array | ActionGroup $actions): static
+    /** @param list<Component | ResolvedComponent> $nodes */
+    private function hasBulkActions(array $nodes, ?Context $context = null): bool
     {
-        $this->toolbarActions = $actions instanceof ActionGroup ? [$actions] : $actions;
+        foreach ($nodes as $node) {
+            $component = $node instanceof ResolvedComponent ? $node->component : $node;
 
-        return $this;
+            if ($component instanceof BulkAction || $component instanceof ExportBulkAction) {
+                return true;
+            }
+
+            if (($component instanceof Slot && $component->getKey() === 'emptyState') || $component instanceof self || $component instanceof Action) {
+                continue;
+            }
+
+            // At registration only fixed children are known. At runtime reuse the resolved groups.
+            $children = $node instanceof ResolvedComponent && $context !== null
+                ? $context->withResolvedComponent($node)->getChildComponents()
+                : $component->getSchema()->getComponents();
+
+            if ($this->hasBulkActions($children, $context)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public function checkIfRecordIsSelectableUsing(?Closure $callback): static

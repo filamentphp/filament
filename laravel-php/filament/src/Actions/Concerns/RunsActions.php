@@ -40,6 +40,8 @@ trait RunsActions
 
     protected bool $validatesParentForm = false;
 
+    protected bool | Closure $canAccessTableFilters = false;
+
     protected ?ActionInterrupted $feedback = null;
 
     protected ?ActionReceipt $formReceipt = null;
@@ -117,6 +119,13 @@ trait RunsActions
     public function shouldValidateParentForm(): bool
     {
         return $this->validatesParentForm;
+    }
+
+    public function accessTableFilters(bool | Closure $condition = true): static
+    {
+        $this->canAccessTableFilters = $condition;
+
+        return $this;
     }
 
     public function before(?Closure $callback): static
@@ -260,6 +269,11 @@ trait RunsActions
         $action->replacement = null;
         $action->feedback = null;
         $parameters = ['action' => $action, 'data' => $data, 'parentData' => $context->getParentData()];
+
+        if ($context->evaluateBoolean($this->canAccessTableFilters, $action, parameters: $parameters)) {
+            $parameters['tableFilters'] = $context->getTable()->resolveTableFilters($context);
+        }
+
         $maxAttempts = $this->rateLimit instanceof Closure ? $action->evaluate($this->rateLimit, $context->inside(''), $parameters) : $this->rateLimit;
 
         if ($maxAttempts !== null) {

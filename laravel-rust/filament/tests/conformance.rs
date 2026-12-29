@@ -462,6 +462,7 @@ fn fixture() -> Panel {
         tables::live_tasks(),
         tables::enum_presentation(),
         tables::page(),
+        tables::header(),
         tables::record_actions(),
         tables::approvals(),
         timeline::page(),

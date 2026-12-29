@@ -1029,6 +1029,12 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 						return err
 					}
 					if !hidden || resolvesHiddenItem(component) {
+						// A table's area callbacks read the table's own scope, before its StatePath.
+						if position < len(slots) && parent >= 0 {
+							if _, table := t.entries[parent].component.(*Table); table {
+								place.container = t.entries[parent].container
+							}
+						}
 						callback := at(mode.ctx, place, nil)
 						if _, action := component.(ActionGroupItem); action {
 							callback.itemKey, callback.itemIndex = t.actionItem(parent)

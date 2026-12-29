@@ -11,7 +11,9 @@ use serde_json::Value;
 use super::handle::UiHandler;
 use super::{Action, ActionGroupItem, ActionHandle};
 use crate::props::Prop;
-use crate::schemas::{ComponentSchema, Method, ModalConfiguration, Trigger, TriggerConfiguration};
+use crate::schemas::{
+    Component, ComponentSchema, Method, ModalConfiguration, Trigger, TriggerConfiguration,
+};
 use crate::tables::Table;
 use crate::{Color, Context};
 
@@ -255,5 +257,11 @@ impl From<BulkAction> for ActionGroupItem {
             .action
             .bind_bulk(action.method, action.deselect)
             .into()
+    }
+}
+
+impl From<BulkAction> for Component {
+    fn from(action: BulkAction) -> Self {
+        ActionGroupItem::from(action).into_component()
     }
 }

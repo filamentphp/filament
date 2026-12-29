@@ -431,6 +431,18 @@ export interface SchemaComponentProps {
     'repeatable-item': Record<string, never>
     'key-value-entry': KeyValueEntryProps
     table: TableProps
+    'table-toolbar': FlexProps
+    'table-heading': Record<string, never>
+    'table-header-actions': Record<string, never>
+    'table-toolbar-actions': Record<string, never>
+    'table-selection-indicator': Record<string, never>
+    'table-search': Record<string, never>
+    'table-grouping': Record<string, never>
+    'table-sorting': Record<string, never>
+    'table-filters': TableFiltersProps
+    'table-filter-indicators': Record<string, never>
+    'table-column-manager': Record<string, never>
+    'table-pagination': Record<string, never>
     'text-column': TextColumnProps
     'checkbox-column': CheckboxColumnProps
     'unordered-list': UnorderedListProps
@@ -1336,9 +1348,17 @@ export interface BulkActionResult {
     deselectRecordsAfterCompletion: boolean
 }
 
+export interface TableFiltersProps {
+    layout?: 'dropdown'
+}
+
 /** One page of a `table`, also returned by its `getRecords` method. */
 export type TableProps = Pagination & {
     extraAttributes?: ExtraAttributes
+    heading?: TextContent
+    description?: TextContent
+    headingLevel?: HeadingLevel
+    headerActionsPosition?: 'adaptive' | 'bottom'
     activeTab?: string
     tabs?: {
         key: string
@@ -1436,6 +1456,8 @@ export type TableProps = Pagination & {
     paginationPageOptions: number[]
     /** On an empty `getRecords` response, the slot rendered against the current form state. */
     emptyState?: SchemaComponent[]
+    /** Header, footer and action slots refreshed with the records. */
+    layoutSlots?: SchemaComponent[]
     hasRecordUrl: boolean
 }
 

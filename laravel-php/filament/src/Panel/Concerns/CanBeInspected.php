@@ -188,7 +188,7 @@ trait CanBeInspected
             }
 
             foreach ($component->getSlots() as $slot) {
-                $owner = $component instanceof Table && $slot->getKey() === 'toolbarActions' ? $component->getResourceSlug() : null;
+                $owner = $component instanceof Table && in_array($slot->getKey(), ['headerActions', 'toolbarActions', 'header', 'footer'], true) ? $component->getResourceSlug() : null;
                 $this->findPlacements([$slot], $page, $placements, $owner);
             }
 

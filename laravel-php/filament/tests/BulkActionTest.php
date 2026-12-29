@@ -312,6 +312,16 @@ it('rejects bulk actions on standalone tables at registration', function (): voi
     ])])->register();
 })->throws(LogicException::class, 'Bulk actions require a resource table.');
 
+it('rejects a bulk action when a standalone table resolves a dynamic group', function (): void {
+    $this->withoutExceptionHandling();
+    Panel::make('admin')->pages([Page::make('overview')->content([
+        Table::make()->query(Project::query())->columns([TextColumn::make('status')])
+            ->headerActions(ActionGroup::make('tools')->actions(static fn (): array => [BulkAction::make('archive')])),
+    ])])->register();
+
+    $this->get('/admin/overview', ['X-Inertia' => 'true']);
+})->throws(LogicException::class, 'Bulk actions require a resource table.');
+
 it('does not allow replacing the registered handler on a bulk placement', function (): void {
     BulkAction::make('archive')->action(static fn () => null);
 })->throws(LogicException::class, 'Register the record handler on the resource');

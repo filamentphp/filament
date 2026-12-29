@@ -5,9 +5,10 @@ use filament::forms::{Form, Radio, Select, TextInput};
 use filament::infolists::TextEntry;
 use filament::resources::filters::SelectFilter;
 use filament::resources::{AttributeName, Record, RecordList};
-use filament::schemas::Method;
+use filament::schemas::{HeadingLevel, Method, Text};
 use filament::tables::{
-    CheckboxColumn, Column, Direction, Group, RecordActionsPosition, Table, TextColumn,
+    CheckboxColumn, Column, Direction, Group, HeaderActions, HeaderActionsPosition, Heading,
+    Pagination, RecordActionsPosition, Table, TextColumn, Toolbar, ToolbarActions,
 };
 use filament::{Attribute, Attributes, Color, Context, HasLabel, Page};
 use laravel::pagination::Paginator;
@@ -204,6 +205,48 @@ pub(super) fn approvals() -> Page {
             let records = reports.lock().unwrap().clone();
             async move { Ok(records) }
         })])
+}
+
+pub(super) fn header() -> Page {
+    let create = Action::new("create")
+        .schema([TextInput::new("name").required(true)])
+        .action(Method::write(|context, data: Value| async move {
+            assert!(context.table_filters().is_none());
+            Ok(data["name"].clone())
+        }));
+    let refresh = Action::new("refresh")
+        .access_table_filters(true)
+        .action(Method::write(|context, _: IgnoredAny| async move {
+            Ok(context
+                .table_filters()
+                .unwrap()
+                .get("status")
+                .cloned()
+                .unwrap_or_else(|| json!("all")))
+        }));
+    Page::new("table-header").content([Table::new()
+        .key("tasks")
+        .heading("Open tasks")
+        .heading_level(HeadingLevel::H3)
+        .description(|_: Context| async { Ok("Tasks awaiting review.".to_owned()) })
+        .columns([TextColumn::new("name"), TextColumn::new("status")])
+        .records(|_, _| async {
+            Ok(vec![Record::new(
+                "t7".to_owned(),
+                [("name", "Oak".into()), ("status", "open".into())],
+            )])
+        })
+        .filters([SelectFilter::new("status").options([("open", "Open"), ("closed", "Closed")])])
+        .header_actions([create])
+        .header_actions_position(HeaderActionsPosition::Bottom)
+        .toolbar_actions([ActionGroup::new("tools").actions([refresh])])
+        .header(|_: Context| async {
+            Ok((
+                Toolbar::new((Heading::new(), HeaderActions::new())).align_between(),
+                Text::new("Review queue"),
+            ))
+        })
+        .footer([Toolbar::new((ToolbarActions::new(), Pagination::new()))])])
 }
 
 pub(super) fn record_actions() -> Page {

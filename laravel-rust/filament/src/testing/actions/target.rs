@@ -53,6 +53,7 @@ pub struct TestAction {
     pub(in crate::testing) name: String,
     component: SchemaComponent,
     schema: Option<String>,
+    on_table: bool,
     record: Option<String>,
     bulk: bool,
     arguments: Map<String, Value>,
@@ -66,6 +67,7 @@ impl TestAction {
             name: name.into(),
             component: SchemaComponent::InForm(false),
             schema: None,
+            on_table: false,
             record: None,
             bulk: false,
             arguments: Map::new(),
@@ -85,14 +87,23 @@ impl TestAction {
         self
     }
 
+    /// Targets a header or toolbar action without a record.
+    pub fn on_table(mut self) -> Self {
+        self.on_table = true;
+        self.record = None;
+        self
+    }
+
     /// Targets the action on the row with this record key on the current table page.
     pub fn table(mut self, record: impl Display) -> Self {
+        self.on_table = true;
         self.record = Some(record.to_string());
         self
     }
 
-    /// Targets a bulk action in the selected table's toolbar.
+    /// Targets a bulk action in the selected table's header or toolbar.
     pub fn bulk(mut self) -> Self {
+        self.on_table = true;
         self.bulk = true;
         self
     }
@@ -141,6 +152,7 @@ impl fmt::Debug for TestAction {
             .field("name", &self.name)
             .field("component", &self.component)
             .field("schema", &self.schema)
+            .field("on_table", &self.on_table)
             .field("record", &self.record)
             .field("bulk", &self.bulk)
             .field("arguments", &self.arguments)
@@ -185,6 +197,7 @@ impl ActionPath {
                 .zip(buttons.skip(offset))
                 .all(|(target, button)| {
                     target.bulk == button.bulk
+                        && target.on_table == button.table.is_some()
                         && target.record.as_deref()
                             == button
                                 .table
@@ -233,13 +246,13 @@ impl<C: MakesHttpRequests> TestPage<'_, C> {
             "page did not load: {}",
             self.response.status()
         );
-        if target.bulk || target.record.is_some() {
+        if target.on_table {
             assert!(
                 !target.bulk || target.record.is_none(),
                 "a bulk action cannot target one record"
             );
-            let (actions, form, table) = self.table_action_source(target.record.as_deref());
-            return Self::find_button(target, components(actions, form), Some(&table));
+            let (actions, table) = self.table_action_source(target.record.as_deref(), target.bulk);
+            return Self::find_button(target, actions, Some(&table));
         }
         let nodes = components(&self.scope.schema, None)
             .chain(self.scope.forms.iter().flat_map(Form::components));
@@ -260,7 +273,7 @@ impl<C: MakesHttpRequests> TestPage<'_, C> {
             let Some(key) = node["key"].as_str() else {
                 continue;
             };
-            // Redacted toolbar buttons keep their key but not the bulk flag.
+            // Redacted table buttons keep their key but not the bulk flag.
             let redacted = component.hidden && node["props"].as_object().is_some_and(Map::is_empty);
             if !redacted && (node["props"]["bulk"] == true) != target.bulk {
                 continue;

@@ -448,6 +448,8 @@ func (p *TestPage) recordAction(button *button, response *result, mounted bool) 
 			target.Table(record)
 		} else if button.table["selection"] != nil {
 			target.Table().Bulk()
+		} else if button.table != nil {
+			target.Table()
 		}
 		next := p.findAction(target)
 		if next != nil && !next.Hidden && next.Props["disabled"] != true && next.modal != nil {

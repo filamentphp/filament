@@ -17,6 +17,7 @@ use Illuminate\Testing\Assert;
  *
  * @phpstan-type TableProps array{
  *     records:list<array{key:string, cells:list<Node>, recordActions?:list<Node>}>,
+ *     emptyState?:list<Node>, layoutSlots?:list<Node>,
  *     recordSelection?:array{token:string},
  *     columns:list<array{name:string, label:string, sortable:bool, individuallySearchable?:bool}>,
  *     searchable?:bool, search?:string, columnSearches?:array<string,string>,
@@ -150,7 +151,7 @@ trait TestsTables
         if ($keys === []) {
             $selection['selection'] = null;
         } else {
-            $toolbar = $this->components($this->tableToolbar($table), $table['form'] === null ? [] : $this->shown($table['form']));
+            $toolbar = $this->components($this->tableActionSlots($table), $table['form'] === null ? [] : $this->shown($table['form']), stopAtTables: true);
             Assert::assertTrue(array_any(iterator_to_array($toolbar, false), static fn (array $node): bool => ($node['props']['bulk'] ?? false)
                 && ! ($node['hidden'] ?? false) && ! ($node['props']['hiddenTrigger'] ?? false)), 'This table has no visible bulk actions.');
             $selection['select'] = $keys;
@@ -163,12 +164,28 @@ trait TestsTables
      * @param  RenderedTable  $table
      * @return list<Node>
      */
-    protected function tableToolbar(array $table): array
+    protected function tableActionSlots(array $table): array
     {
         /** @var list<Node> $slots */
         $slots = $table['node']['schema'] ?? [];
+        $areas = array_filter($slots, static fn (array $slot): bool => in_array($slot['props']['slot'] ?? null, ['header', 'footer'], true));
+        $custom = array_any($areas, static fn (array $slot): bool => $slot['props']['slot'] === 'header');
+        $placed = [];
 
-        return array_values(array_filter($slots, static fn (array $slot): bool => ($slot['props']['slot'] ?? null) === 'toolbarActions'));
+        if ($custom) {
+            foreach ($this->components(array_values($areas), $table['form'] === null ? [] : $this->shown($table['form']), stopAtTables: true) as $node) {
+                if (! ($node['hidden'] ?? false)) {
+                    $placed[$node['type']] = true;
+                }
+            }
+        }
+
+        return array_values(array_filter($slots, static fn (array $slot): bool => match ($slot['props']['slot'] ?? null) {
+            'header', 'footer' => true,
+            'headerActions' => ! $custom || isset($placed['table-header-actions']),
+            'toolbarActions' => ! $custom || isset($placed['table-toolbar-actions']),
+            default => false,
+        }));
     }
 
     /** @return array{list<Node>, TableAction|null, ?string} */
@@ -179,12 +196,15 @@ trait TestsTables
         $context = [...$this->tableSelection($table['props']), 'component' => $table['key']];
         $context['filters'] = (object) $context['filters'];
 
+        if (! $target->isBulk()) {
+            unset($context['selection']);
+        }
+
         if (is_bool($record) || $record === null) {
-            return [$this->tableToolbar($table), $target->isBulk() ? $context : null, $table['form']];
+            return [$this->tableActionSlots($table), $context, $table['form']];
         }
 
         Assert::assertFalse($target->isBulk(), 'A bulk action cannot target one record.');
-        unset($context['selection']);
         $context['key'] = $this->tableRecordKey($record);
 
         foreach ($table['props']['records'] as $row) {
@@ -476,7 +496,11 @@ trait TestsTables
             }
         }
 
-        $updated = [$table['key'] => [...$table['node'], 'props' => $result]];
+        $updated = [$table['key'] => [
+            ...$table['node'],
+            'props' => $result,
+            'schema' => [...($result['emptyState'] ?? []), ...($result['layoutSlots'] ?? [])],
+        ]];
 
         if ($form === null) {
             $this->schema = $this->replaceNodes($this->schema, $updated);

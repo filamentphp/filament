@@ -194,7 +194,7 @@ func (t *Table) refreshEditedRecord(ctx *Context, arguments tableArguments, key 
 	if err != nil {
 		return nil, err
 	}
-	if t.hasToolbar {
+	if selected.selection.tableRecords != nil {
 		available, err := selected.selection.tableRecords.collectTargets(ctx, selected, false, 0)
 		if err != nil {
 			return nil, err

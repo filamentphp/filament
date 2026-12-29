@@ -113,6 +113,8 @@ pub fn resource_and_page() -> (Arc<Resource<Product, User>>, Page) {
             .actions([&correct, &export, &selected])
             .table(|table| {
                 table
+                    .heading("Product inventory")
+                    .description("Review prices and stock levels.")
                     .columns([
                         TextColumn::new(Product::name).sortable(true),
                         TextColumn::from_attribute(ProductAttribute::Price).format_state_using(
@@ -129,12 +131,12 @@ pub fn resource_and_page() -> (Arc<Resource<Product, User>>, Page) {
             }),
     );
 
-    let table = products.get_table().toolbar_actions([
-        products.action("export").expect("registered export action"),
-        products
+    let table = products
+        .get_table()
+        .header_actions([products.action("export").expect("registered export action")])
+        .toolbar_actions([products
             .action("exportSelected")
-            .expect("registered selected export action"),
-    ]);
+            .expect("registered selected export action")]);
     let page = Page::new("products").content((table, Section::new(|context: Context| async move {
         Ok(context.subject::<Product>()?.or_abort(404)?.name.clone())
     })

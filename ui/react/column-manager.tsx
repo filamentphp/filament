@@ -9,7 +9,7 @@ import {
 import { createParts, usePart, usePrimitive } from '@ui-sdk/react/primitive'
 import { useLayoutEffect, useRef, useState } from 'react'
 
-import type { TableProps } from '../core/contract'
+import type { HeadingLevel, TableProps } from '../core/contract'
 import { reorderList } from '../core/reorder-list'
 import { Button } from './button'
 import { CheckboxMark } from './checkbox'
@@ -39,10 +39,12 @@ export function columnState(manager?: Manager): ColumnState | undefined {
 
 export function ColumnManager({
     manager,
+    heading: Heading,
     loading,
     apply,
 }: {
     manager: Manager
+    heading: HeadingLevel | 'p'
     loading: boolean
     apply: (change: ColumnState | null) => Promise<boolean | undefined>
 }) {
@@ -242,7 +244,10 @@ export function ColumnManager({
             >
                 <div className="fi-ta-col-manager">
                     <div className="fi-ta-col-manager-header">
-                        <PopoverTitle className="fi-ta-col-manager-heading">
+                        <PopoverTitle
+                            className="fi-ta-col-manager-heading"
+                            render={<Heading />}
+                        >
                             {t('filament-tables::table.column_manager.heading')}
                         </PopoverTitle>
                         <Button

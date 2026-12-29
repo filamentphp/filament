@@ -15,12 +15,14 @@ use filament::query_builder::{
 };
 use filament::resources::Record;
 use filament::resources::filters::{Filter, Indicator, QueryBuilder, SelectFilter};
-use filament::schemas::{EmptyState, Method, Section, Text};
+use filament::schemas::{EmptyState, HeadingLevel, Method, Section, Text};
 use filament::tables::{
-    CheckboxColumn, Column, Direction, RecordActionsPosition, Table, TextColumn,
+    CheckboxColumn, Column, ColumnManager, Direction, FilterIndicators, Grouping,
+    HeaderActionsPosition, RecordActionsPosition, Search, SelectionIndicator, Sorting, Table,
+    TextColumn, Toolbar,
 };
 use filament::{
-    Alignment, Attribute, Attributes, Color, Context, HtmlString, Page, Panel, Subject,
+    Alignment, Attribute, Attributes, Color, Context, HtmlString, Page, Panel, Schema, Subject,
 };
 use laravel::Enum;
 use laravel::auth::Access;
@@ -239,6 +241,144 @@ async fn checkbox_column_refresh_failures_do_not_invite_a_second_save() {
             .assert_status(500);
         assert_eq!(writes.load(Ordering::Relaxed), 1);
     }
+}
+
+#[laravel::test]
+async fn header_settings_follow_the_form_and_reset_independently_of_the_actions() {
+    let table = |key| {
+        Table::new()
+            .key(key)
+            .columns([TextColumn::new("name")])
+            .records(|_, _| async { Ok(Vec::new()) })
+            .heading(when(state("active").is_true(), "Active", "All"))
+            .description(|_: Context| async { Ok(HtmlString::new("<b>Projects</b>")) })
+            .heading_level(when(
+                state("active").is_true(),
+                HeadingLevel::H3,
+                HeadingLevel::H2,
+            ))
+            .header_actions_position(|_: Context| async { Ok(HeaderActionsPosition::Bottom) })
+            .header_actions([Action::new("create")])
+            .push_header_actions([Action::new("invite")])
+            .header("Discarded")
+            .header([
+                Toolbar::new((
+                    Search::new(),
+                    Sorting::new(),
+                    Grouping::new(),
+                    ColumnManager::new().grow(false),
+                ))
+                .align_end(),
+                Toolbar::new((FilterIndicators::new(), SelectionIndicator::new())),
+            ])
+            .footer(Schema::default())
+            .toolbar_actions([Action::new("discarded")])
+            .toolbar_actions([Action::new("refresh")])
+    };
+    let app = common::form_app(
+        Form::new("settings").schema((
+            Checkbox::new("active").default(true),
+            table("projects"),
+            table("removed")
+                .without_heading()
+                .without_description()
+                .heading_level(HeadingLevel::H2)
+                .without_header_actions_position()
+                .without_header_actions()
+                .without_header()
+                .without_footer()
+                .without_toolbar_actions(),
+        )),
+    );
+    let page = app.get(common::PAGE).await.assert_ok().assert_inertia();
+    let projects = page.prop("page.schema.0.schema.1").unwrap();
+    assert_eq!(projects["props"]["heading"], "Active");
+    assert_eq!(projects["props"]["description"]["plain"], "Projects");
+    assert_eq!(projects["props"]["headingLevel"], "h3");
+    assert!(projects["expressions"]["heading"].is_object());
+    assert!(projects["expressions"]["headingLevel"].is_object());
+    assert_eq!(projects["props"]["headerActionsPosition"], "bottom");
+    assert_eq!(projects["schema"][0]["props"]["slot"], "emptyState");
+    assert_eq!(
+        projects["schema"][1]["schema"][1]["key"],
+        "settings.projects.headerActions.invite"
+    );
+    assert_eq!(
+        projects["schema"][2]["schema"][0]["key"],
+        "settings.projects.toolbarActions.refresh"
+    );
+    let rows = &projects["schema"][3]["schema"];
+    assert_eq!(rows[0]["props"]["alignment"], "end");
+    assert_eq!(rows[0]["schema"][3]["type"], "table-column-manager");
+    assert_eq!(rows[1]["schema"][1]["type"], "table-selection-indicator");
+    assert_eq!(projects["schema"][4]["props"]["slot"], "footer");
+    let removed = page.prop("page.schema.0.schema.2").unwrap();
+    assert_eq!(removed["schema"].as_array().unwrap().len(), 1);
+    for name in [
+        "heading",
+        "description",
+        "headingLevel",
+        "headerActionsPosition",
+    ] {
+        assert!(removed["props"].get(name).is_none());
+    }
+    app.post(common::PAGE)
+        .json(common::call(
+            "settings.projects",
+            "getRecords",
+            json!({}),
+            json!({"active": false}),
+        ))
+        .await
+        .assert_ok()
+        .assert_json_path("result.heading", "All")
+        .assert_json_path("result.headingLevel", "h2");
+}
+
+#[laravel::test]
+async fn header_actions_only_validate_filters_on_opt_in_and_never_load_rows() {
+    let action = |name| {
+        Action::new(name).action(Method::write(|context, _: IgnoredAny| async move {
+            Ok(context.table_filters().cloned())
+        }))
+    };
+    let table = Table::new()
+        .columns([TextColumn::new("name")])
+        .filters([Filter::new("cost").form([TextInput::new("from").integer()])])
+        .records(|_, _| async {
+            Err::<Vec<Record<String>>, _>(laravel::Error::msg("unexpected records provider call"))
+        })
+        .header_actions([
+            action("refresh").access_table_filters(true),
+            action("clear"),
+        ]);
+    let app = common::app([Panel::new("admin").pages([Page::new("settings").content([table])])]);
+    let call = |name: &str, table: Value| {
+        app.post(common::PAGE).json(json!({
+            "component": format!("table.headerActions.{name}"), "method": "action", "table": table,
+            "arguments": {"tableFilters": {"cost": {"from": 10}}}
+        }))
+    };
+    call(
+        "refresh",
+        json!({"component":"table", "filters":{"cost":{"from":"20"}}}),
+    )
+    .await
+    .assert_ok()
+    .assert_json_path("result", json!({"cost":{"from":20}}));
+    call(
+        "clear",
+        json!({"component":"table", "filters":{"cost":{"from":"invalid"}}}),
+    )
+    .await
+    .assert_ok()
+    .assert_json_path("result", Value::Null);
+    call(
+        "refresh",
+        json!({"component":"table", "selection":"forged"}),
+    )
+    .await
+    .assert_not_found();
 }
 
 #[laravel::test]

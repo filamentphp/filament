@@ -191,9 +191,93 @@ Table::new()
 
 Authorize the destination independently.
 
+## Adding actions to the header
+
+Use `header_actions()` to put actions or [action groups](#grouping-actions) beside the [table heading](overview#adding-a-heading-and-description). These actions run without a row. After a successful write, Filament refreshes the current page with its sort order and applied filters.
+
+```rust
+use filament::Context;
+use filament::actions::Action;
+use filament::forms::TextInput;
+use filament::schemas::Method;
+use filament::tables::Table;
+use laravel::OrAbort;
+use serde::Deserialize;
+
+use crate::models::{Project, User};
+
+#[derive(Deserialize)]
+struct NewProject {
+    name: String,
+}
+
+Table::new()
+    .heading("Projects")
+    .header_actions([Action::new("create")
+        .label("New project")
+        .authorize(|context: Context| async move {
+            Ok(context.request().user::<User>().await?.is_some_and(|user| user.editor))
+        })
+        .schema([TextInput::new("name")
+            .required(true)])
+        .action(Method::write(|context, data: NewProject| async move {
+            let user = context.request().user::<User>().await?.or_abort(401)?;
+
+            Project::create()
+                .organization_id(user.organization_id)
+                .name(data.name)
+                .await?;
+
+            Ok(())
+        }))])
+```
+
+On narrow tables, actions wrap below the heading. Use `header_actions_position()` to keep them below it at every width:
+
+```rust
+use filament::tables::{HeaderActionsPosition, Table};
+
+Table::new()
+    .header_actions_position(HeaderActionsPosition::Bottom)
+```
+
+<DynamicSetting language="rust" methods="header_actions_position()" expressions="none" />
+
+Use `without_header_actions_position()` to restore `HeaderActionsPosition::Adaptive`.
+
+## Adding actions to the toolbar
+
+Use `toolbar_actions()` to put actions or groups alongside the table controls. To use the validated, applied filters in an action that runs without a record or selection, call `access_table_filters(true)` and read `context.table_filters()`. Unapplied edits don't affect the action:
+
+```rust
+use filament::actions::Action;
+use filament::schemas::Method;
+use filament::tables::Table;
+use laravel::cache;
+use serde::de::IgnoredAny;
+use serde_json::Value;
+
+Table::new()
+    .toolbar_actions([Action::new("refreshTotals")
+        .access_table_filters(true)
+        .action(Method::write(|context, _: IgnoredAny| async move {
+            let status = context.table_filters()
+                .and_then(|filters| filters.get("status"))
+                .and_then(Value::as_str)
+                .unwrap_or("all");
+            cache::forget(&format!("project-totals:{status}")).await?;
+
+            Ok(())
+        }))])
+```
+
+<DynamicSetting language="rust" methods="access_table_filters()" expressions="none" />
+
+Calling `header_actions()` or `toolbar_actions()` again replaces that list. Use `push_header_actions()` or `push_toolbar_actions()` to append actions instead. Use `without_header_actions()` or `without_toolbar_actions()` to remove the corresponding list.
+
 ## Running bulk actions
 
-Use `toolbar_actions()` to place a `BulkAction` on a [resource table](overview#displaying-a-resource-table). Pass the [record action](../actions/overview#running-an-action-on-selected-records) registered on the resource to `BulkAction::new()`:
+Use `toolbar_actions()` or `header_actions()` to place a `BulkAction` on a [resource table](overview#displaying-a-resource-table). Pass the [record action](../actions/overview#running-an-action-on-selected-records) registered on the resource to `BulkAction::new()`:
 
 ```rust
 use filament::actions::{Action, BulkAction};

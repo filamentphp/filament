@@ -49,8 +49,8 @@ type resolvedExportColumn struct {
 
 func (r *Resource[T]) resolveExport(ctx *Context, settings *exportSettings, stored *exportInput) (*resolvedExport[T], error) {
 	tree := ctx.where.tree
-	table, index := tree.toolbarTable(tree.indexOf(ctx.where.key))
-	if table == nil || table.list.slug != r.slug {
+	table, index := tree.actionTable(tree.indexOf(ctx.where.key))
+	if table == nil || table.list == nil || table.list.slug != r.slug {
 		return nil, auth.DenyAsNotFound()
 	}
 	component := tree.entries[index].key

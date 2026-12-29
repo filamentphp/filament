@@ -10,6 +10,7 @@ use std::sync::Arc;
 #[cfg(feature = "database")]
 use std::sync::Weak;
 
+use laravel::OrAbort;
 #[cfg(feature = "database")]
 use laravel::auth::Authenticatable;
 #[cfg(feature = "database")]
@@ -61,6 +62,7 @@ struct Lifecycle {
     after: Option<Method>,
     limit: Option<(Prop<String>, Limit)>,
     validate_parent: bool,
+    access_table_filters: Option<Prop<bool>>,
     #[cfg(feature = "database")]
     transaction: bool,
     #[cfg(feature = "database")]
@@ -104,6 +106,13 @@ impl Lifecycle {
                     } else {
                         arguments
                     };
+                    if let Some(access) = &lifecycle.access_table_filters
+                        && access.resolve(&context).await?
+                    {
+                        let request = context.table.as_ref().or_abort(404)?;
+                        context.table_filters =
+                            Some(Arc::new(request.table.filters(request).await?));
+                    }
                     if let Some((key, limit)) = &lifecycle.limit {
                         rate_limit::attempt(&key.resolve(&context).await?, *limit).await??;
                     }
@@ -1265,6 +1274,21 @@ impl Action {
         self
     }
 
+    /// Makes the owning table's validated filters available through [`Context::table_filters`].
+    ///
+    /// # Panics
+    /// Panics for a form expression. Use a fixed flag or a context callback.
+    #[must_use]
+    pub fn access_table_filters(mut self, condition: impl Into<Prop<bool>>) -> Self {
+        let condition = condition.into();
+        assert!(
+            !condition.is_expression(),
+            "table filter access does not support form expressions"
+        );
+        self.lifecycle.access_table_filters = Some(condition);
+        self
+    }
+
     /// Runs both hooks and the action in a transaction on the default connection.
     #[cfg(feature = "database")]
     #[must_use]
@@ -1713,17 +1737,6 @@ impl Action {
         Ok(())
     }
 
-    #[cfg(feature = "database")]
-    fn is_bulk(&self) -> bool {
-        matches!(self.operation, Some(Operation::Call(_, Call::Bulk(_))))
-            || self
-                .component
-                .action
-                .as_ref()
-                .and_then(|node| node.file.as_ref())
-                .is_some_and(|file| file.bulk)
-    }
-
     fn configure(&mut self) -> Result<Props, &'static str> {
         self.validate()?;
         #[cfg(feature = "database")]
@@ -1740,7 +1753,7 @@ impl Action {
         }
         #[cfg(feature = "database")]
         {
-            if self.is_bulk() {
+            if self.component.is_bulk_action() {
                 props = props.insert("bulk", true);
             }
             if matches!(self.operation, Some(Operation::Call(_, Call::Shared(_))))

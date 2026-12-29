@@ -5,7 +5,7 @@ use laravel::testing::MakesHttpRequests;
 use serde_json::{Value, json};
 
 use super::form::validation_errors;
-use super::schema::{components, field_names};
+use super::schema::{Component, components, field_names, table_components};
 use super::{Form, Mode, Scope, TestPage};
 use crate::resources::AttributeName;
 use crate::tables::Direction;
@@ -94,13 +94,36 @@ impl<'a> Table<'a> {
         Some(table)
     }
 
-    fn toolbar(&self) -> &'a [Value] {
-        self.node["schema"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .find(|slot| slot["props"]["slot"] == "toolbarActions")
-            .map_or(&[], std::slice::from_ref)
+    fn actions(&self, record: Option<&str>) -> impl Iterator<Item = Component<'a>> + use<'a> {
+        let nodes = match record {
+            Some(key) => &self.record(key)["recordActions"],
+            None => &self.node["schema"],
+        };
+        let row = record.is_some();
+        let form = self.form;
+        let nodes = nodes.as_array().map_or(&[][..], Vec::as_slice);
+        let custom = !row && nodes.iter().any(|slot| slot["props"]["slot"] == "header");
+        let placed = move |kind: &str| {
+            !custom
+                || nodes
+                    .iter()
+                    .filter(|slot| {
+                        matches!(slot["props"]["slot"].as_str(), Some("header" | "footer"))
+                    })
+                    .flat_map(|slot| table_components(slot, form))
+                    .any(|component| !component.hidden && component.node["type"] == kind)
+        };
+        nodes
+            .iter()
+            .filter(move |node| {
+                row || match node["props"]["slot"].as_str() {
+                    Some("header" | "footer") => true,
+                    Some("headerActions") => placed("table-header-actions"),
+                    Some("toolbarActions") => placed("table-toolbar-actions"),
+                    _ => false,
+                }
+            })
+            .flat_map(move |node| table_components(node, form))
     }
 
     fn records(&self) -> &'a [Value] {
@@ -191,6 +214,7 @@ impl<'a> Table<'a> {
 pub(super) struct TableAction {
     component: String,
     pub record: Option<String>,
+    pub bulk: bool,
     selection: Value,
 }
 
@@ -204,21 +228,21 @@ impl TableAction {
                 .records()
                 .iter()
                 .any(|record| record["key"] == key.as_str()),
-            None => table.props["recordSelection"]["token"].as_str() == self.token(),
+            None => !self.bulk || table.props["recordSelection"]["token"].as_str() == self.token(),
         }
     }
 
     pub fn token(&self) -> Option<&str> {
-        self.selection["selection"]
-            .as_str()
-            .filter(|_| self.record.is_none())
+        self.selection["selection"].as_str().filter(|_| self.bulk)
     }
 
     pub fn request(&self) -> Value {
         let mut table = self.selection.clone();
         table["component"] = self.component.as_str().into();
-        if let Some(key) = &self.record {
+        if !self.bulk {
             table.as_object_mut().unwrap().remove("selection");
+        }
+        if let Some(key) = &self.record {
             table["key"] = key.as_str().into();
         }
         table
@@ -230,7 +254,7 @@ impl TableAction {
             "applySurface" => &response["result"],
             _ => return None,
         };
-        if self.record.is_some() {
+        if !self.bulk {
             // A form render already supplies the rows or queues a read with the applied settings.
             if response["schema"].is_array()
                 || action.get("result").is_none()
@@ -247,7 +271,7 @@ impl TableAction {
             return None;
         }
         let mut arguments = self.selection.clone();
-        if self.record.is_none() && action["result"]["deselectRecordsAfterCompletion"] != false {
+        if self.bulk && action["result"]["deselectRecordsAfterCompletion"] != false {
             arguments.as_object_mut().unwrap().remove("selection");
         }
         Some((self.component.clone(), arguments))
@@ -281,20 +305,16 @@ impl<C: MakesHttpRequests> TestPage<'_, C> {
     pub(super) fn table_action_source(
         &self,
         record: Option<&str>,
-    ) -> (&[Value], Option<&Form>, TableAction) {
+        bulk: bool,
+    ) -> (impl Iterator<Item = Component<'_>>, TableAction) {
         let table = self.current_table();
-        let nodes = match record {
-            Some(key) => table.record(key)["recordActions"]
-                .as_array()
-                .map_or(&[][..], Vec::as_slice),
-            None => table.toolbar(),
-        };
         let context = TableAction {
             component: table.key.to_owned(),
             record: record.map(str::to_owned),
+            bulk,
             selection: selection(table.props),
         };
-        (nodes, table.form, context)
+        (table.actions(record), context)
     }
 
     /// Adds keys from the current page to the selection, or clears it for an empty list.
@@ -309,7 +329,7 @@ impl<C: MakesHttpRequests> TestPage<'_, C> {
             arguments.as_object_mut().unwrap().remove("selection");
         } else {
             assert!(
-                components(table.toolbar(), table.form).any(|component| {
+                table.actions(None).any(|component| {
                     !component.hidden
                         && component.node["props"]["bulk"] == true
                         && component.node["props"]["hiddenTrigger"] != true
@@ -836,11 +856,18 @@ impl<C: MakesHttpRequests> TestPage<'_, C> {
             }
             None => &mut scope.schema,
         };
-        let props = table_props_mut(schema, key).expect("rendered table");
-        if keep_drafts && let Some(drafts) = props.get_mut("filterDrafts") {
+        let node = table_node_mut(schema, key).expect("rendered table");
+        if keep_drafts && let Some(drafts) = node["props"].get_mut("filterDrafts") {
             result["filterDrafts"] = drafts.take();
         }
-        *props = result;
+        let mut slots = Vec::new();
+        for name in ["emptyState", "layoutSlots"] {
+            if let Some(Value::Array(children)) = result.as_object_mut().unwrap().remove(name) {
+                slots.extend(children);
+            }
+        }
+        node["schema"] = Value::Array(slots);
+        node["props"] = result;
     }
 
     pub(super) async fn refresh_tables(
@@ -931,11 +958,11 @@ fn selection(props: &Value) -> Value {
     arguments
 }
 
-fn table_props_mut<'a>(schema: &'a mut [Value], key: &str) -> Option<&'a mut Value> {
+fn table_node_mut<'a>(schema: &'a mut [Value], key: &str) -> Option<&'a mut Value> {
     schema.iter_mut().find_map(|node| {
         if node["type"] == "table" && node["key"] == key {
-            return node.get_mut("props");
+            return Some(node);
         }
-        table_props_mut(node.get_mut("schema")?.as_array_mut()?, key)
+        table_node_mut(node.get_mut("schema")?.as_array_mut()?, key)
     })
 }

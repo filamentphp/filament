@@ -51,6 +51,21 @@ pub(super) fn components<'a>(
     schema: &'a [Value],
     form: Option<&'a Form>,
 ) -> impl Iterator<Item = Component<'a>> {
+    walk_components(schema, form, false)
+}
+
+pub(super) fn table_components<'a>(
+    node: &'a Value,
+    form: Option<&'a Form>,
+) -> impl Iterator<Item = Component<'a>> {
+    walk_components(std::slice::from_ref(node), form, true)
+}
+
+fn walk_components<'a>(
+    schema: &'a [Value],
+    form: Option<&'a Form>,
+    stop_at_tables: bool,
+) -> impl Iterator<Item = Component<'a>> {
     let mut stack = vec![(schema.iter(), false)];
     std::iter::from_fn(move || {
         loop {
@@ -59,6 +74,9 @@ pub(super) fn components<'a>(
                 stack.pop();
                 continue;
             };
+            if stop_at_tables && node["type"] == "table" {
+                continue;
+            }
             let hidden = *parent_hidden
                 || node["hidden"] == true
                 || node

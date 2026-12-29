@@ -358,8 +358,8 @@ func (s *inspectionPlacements) walk(resolved *tree, page string) {
 				s.addAction(*component.lookup, page, component)
 			}
 		case *BulkAction:
-			table, _ := resolved.toolbarTable(index)
-			if table == nil || component.template == nil {
+			table, _ := resolved.actionTable(index)
+			if table == nil || table.list == nil || component.template == nil {
 				break
 			}
 			resource := s.panel.resources[table.list.slug]

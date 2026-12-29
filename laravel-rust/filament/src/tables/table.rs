@@ -6,6 +6,7 @@ mod selection;
 use std::any::Any;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
+use std::mem;
 use std::ops::Deref;
 use std::sync::Arc;
 
@@ -27,13 +28,14 @@ use url::form_urlencoded;
 
 use super::column::Cell;
 use super::editable_column::{EditableColumn, Row, after_save_error};
+use super::header::Header;
 use super::record_actions::{RecordActionSchema, RecordActions};
 use super::search::TableSearch;
 use super::{Column, Direction, IntoColumns, PaginationMode};
 use crate::forms::{BoxFuture, CallbackFuture, Form};
 #[cfg(feature = "database")]
 use crate::inspection;
-use crate::props::{Prop, default_label};
+use crate::props::{Prop, Props, default_label};
 use crate::resources::filters::{BaseFilter, Filters, SelectFilter};
 #[cfg(feature = "database")]
 use crate::resources::pages::{ListTab, ListTabs};
@@ -54,8 +56,6 @@ use crate::schemas::{
 use crate::{Color, Context, Subject};
 use column_manager::ColumnManager;
 use grouping::GroupingSettings;
-#[cfg(feature = "database")]
-pub(crate) use selection::TableRequest;
 #[cfg(feature = "database")]
 use selection::{Changes, Controls, SelectionSettings};
 
@@ -325,6 +325,7 @@ pub struct Table<A = Context> {
     pub(crate) access: Option<ResolveAccess<A>>,
     pub(super) records: Option<Load>,
     url: Option<RecordUrl>,
+    pub(super) header: Header,
     pub(super) record_actions: RecordActions,
     empty_state: EmptyStateSettings,
     #[cfg(feature = "database")]
@@ -366,6 +367,7 @@ impl<A> Table<A> {
             access: None,
             records: None,
             url: None,
+            header: Header::default(),
             record_actions: RecordActions::default(),
             empty_state: EmptyStateSettings::default(),
             #[cfg(feature = "database")]
@@ -1009,23 +1011,43 @@ impl<A> Table<A> {
         }))
     }
 
-    async fn read(&self, context: &Context, mut arguments: Arguments) -> laravel::Result<Value>
+    async fn read(&self, context: &Context, mut arguments: Arguments) -> laravel::Result<Props>
     where
         A: Send + Sync + 'static,
     {
         let caller = self.caller(context).await?;
-        arguments.rendering = !arguments.opening_url;
-        let mut selection = self.select(context, &caller, &mut arguments).await?;
-        let display = Display::new(self);
-        if let Some(index) = arguments.selected(&selection.records.rows)? {
-            return display
-                .open(context, selection.records.rows.swap_remove(index))
-                .await;
-        }
-        if arguments.opening_url {
+        arguments.rendering = true;
+        arguments.key = None;
+        let selection = self.select(context, &caller, &mut arguments).await?;
+        arguments.selected(&selection.records.rows)?;
+        let Value::Object(props) = Display::new(self)
+            .render(context, &caller, arguments, selection)
+            .await?
+        else {
+            unreachable!("table props are an object")
+        };
+        self.header.props(context, Props::from(props)).await
+    }
+
+    async fn open_record(
+        &self,
+        context: &Context,
+        mut arguments: Arguments,
+    ) -> laravel::Result<Value>
+    where
+        A: Send + Sync + 'static,
+    {
+        if arguments.key.as_deref().is_none_or(str::is_empty) {
             return Err(laravel::abort(404));
         }
-        display.render(context, &caller, arguments, selection).await
+        arguments.direction()?;
+        arguments.opening_url = true;
+        let caller = self.caller(context).await?;
+        let mut selection = self.select(context, &caller, &mut arguments).await?;
+        let index = arguments.selected(&selection.records.rows)?.or_abort(404)?;
+        Display::new(self)
+            .open(context, selection.records.rows.swap_remove(index))
+            .await
     }
 
     async fn resolve_record(
@@ -1284,7 +1306,7 @@ impl<A> Table<A> {
                 &layers,
                 &Display::new(self).cells,
                 &manager.visible,
-                !self.selection.actions.is_empty() && self.selection.check.is_some(),
+                context.table_has_bulk_actions && self.selection.check.is_some(),
             )
             .await?;
         }
@@ -1333,7 +1355,7 @@ impl<A> Table<A> {
             .await?;
         let controls = if !arguments.controls_only
             && arguments.key.is_none()
-            && !self.selection.actions.is_empty()
+            && context.table_has_bulk_actions
         {
             Some(
                 self.selection_controls(context, access, arguments, tab, &page, &query)
@@ -1358,8 +1380,8 @@ impl<A> Table<A> {
                     arguments.key.as_deref(),
                     editing,
                     (matches!(arguments.edit, Some(ColumnEdit::Refresh))
-                        && !self.selection.actions.is_empty())
-                    .then_some((&query, self.selection.check.as_ref())),
+                        && context.table_has_bulk_actions)
+                        .then_some((&query, self.selection.check.as_ref())),
                 )
                 .await?,
             )
@@ -1405,6 +1427,64 @@ impl<A> fmt::Debug for Table<A> {
     }
 }
 
+pub(crate) trait ActionTable: Any + Send + Sync + fmt::Debug {
+    fn filters<'a>(&'a self, request: &'a TableRequest) -> BoxFuture<'a, Map<String, Value>>;
+}
+
+impl<A: Send + Sync + 'static> ActionTable for Table<A> {
+    fn filters<'a>(&'a self, request: &'a TableRequest) -> BoxFuture<'a, Map<String, Value>> {
+        Box::pin(async move {
+            request.validate_owner()?;
+            if request.input.contains_key("selection") {
+                return Err(laravel::abort(404));
+            }
+            let mut arguments: Arguments =
+                serde_json::from_value(Value::Object(request.input.clone()))
+                    .map_err(|_| invalid_selection_input("arguments"))?;
+            arguments.direction().map_err(selection_error)?;
+            arguments.controls_only = true;
+            let context = request.context.with_arguments(request.input.clone());
+            let caller = self.caller(&context).await?;
+            let selection = self
+                .select(&context, &caller, &mut arguments)
+                .await
+                .map_err(selection_error)?;
+            Ok(selection.list.values)
+        })
+    }
+}
+
+#[derive(Debug)]
+pub(crate) struct TableRequest {
+    pub(crate) table: Arc<dyn ActionTable>,
+    pub(crate) context: Context,
+    #[cfg(feature = "database")]
+    pub(crate) action: Option<Arc<str>>,
+    pub(crate) input: Map<String, Value>,
+}
+
+impl TableRequest {
+    fn validate_owner(&self) -> laravel::Result<()> {
+        if self.input.contains_key("key")
+            || self
+                .input
+                .get("component")
+                .and_then(Value::as_str)
+                .or_abort(404)?
+                != self.context.component_key.as_deref().or_abort(404)?
+        {
+            return Err(laravel::abort(404));
+        }
+        Ok(())
+    }
+
+    #[cfg(feature = "database")]
+    fn owner<A: 'static>(&self) -> laravel::Result<&Table<A>> {
+        self.validate_owner()?;
+        (&*self.table as &dyn Any).downcast_ref().or_abort(404)
+    }
+}
+
 impl<A: Send + Sync + 'static> From<Table<A>> for Component {
     fn from(table: Table<A>) -> Self {
         #[cfg(feature = "database")]
@@ -1416,13 +1496,23 @@ impl<A: Send + Sync + 'static> From<Table<A>> for Component {
             "a table needs columns and either a query or custom records"
         );
         let mut component = table.component.clone();
+        let areas = mem::take(&mut component.slots);
         component.key.get_or_insert_with(|| "table".to_owned());
-        component.field_restriction = Some("a table empty state");
-        component.method_schema = Some(|method, result| {
-            (method == "getRecords" && result["records"].as_array().is_some_and(Vec::is_empty))
-                .then_some("emptyState")
+        component.field_restriction = Some("a table header, footer or empty state");
+        component.method_schema = Some(|method, result, slot| {
+            if method != "getRecords" {
+                return None;
+            }
+            match slot {
+                "emptyState" => result["records"]
+                    .as_array()
+                    .is_some_and(Vec::is_empty)
+                    .then_some("emptyState"),
+                _ => Some("layoutSlots"),
+            }
         });
         let table = Arc::new(table);
+        component.table = Some(table.clone());
         if table.has_editable_columns() {
             let source = Arc::clone(&table);
             let mut edit = Method::new(move |context, arguments| {
@@ -1449,15 +1539,15 @@ impl<A: Send + Sync + 'static> From<Table<A>> for Component {
                 async move { Ok([table.resolve_empty_state(&context).await?]) }
             })
         };
-        #[cfg(feature = "database")]
-        if !table.selection.actions.is_empty() {
-            assert!(
-                !component.resource_reads.is_empty(),
-                "bulk actions require a resource table"
-            );
-            component.table = Some(table.clone());
-            component = component.slot("toolbarActions", table.selection.actions.clone());
+        for (name, actions) in [
+            ("headerActions", &table.header.actions),
+            ("toolbarActions", &table.header.toolbar),
+        ] {
+            if !actions.is_empty() {
+                component = component.slot(name, actions.clone());
+            }
         }
+        component.slots.extend(areas);
         #[cfg(feature = "agents")]
         {
             // Revalidate reads and suggestions against authorized controls without loading rows.
@@ -1474,6 +1564,7 @@ impl<A: Send + Sync + 'static> From<Table<A>> for Component {
                             },
                         )
                         .await
+                        .map(|props| Value::Object(props.values))
                 }
             })));
         }
@@ -1482,28 +1573,33 @@ impl<A: Send + Sync + 'static> From<Table<A>> for Component {
             let table = Arc::clone(&initial);
             async move { table.read(&context, Arguments::default()).await }
         });
-        for method in ["getRecords", "openRecord"] {
-            let table = Arc::clone(&table);
-            component =
-                component.method(method, move |context: Context, mut arguments: Arguments| {
-                    let table = Arc::clone(&table);
-                    async move {
-                        if method == "openRecord" {
-                            arguments.opening_url = true;
-                            if arguments.key.as_deref().is_none_or(str::is_empty) {
-                                return Err(laravel::abort(404));
-                            }
-                        } else {
-                            arguments.key = None;
-                        }
-                        arguments.direction().map_err(selection_error)?;
-                        table
-                            .read(&context, arguments)
-                            .await
-                            .map_err(selection_error)
-                    }
-                });
-        }
+        let records = Arc::clone(&table);
+        component = component.method(
+            "getRecords",
+            move |context: Context, arguments: Arguments| {
+                let table = Arc::clone(&records);
+                async move {
+                    arguments.direction().map_err(selection_error)?;
+                    table
+                        .read(&context, arguments)
+                        .await
+                        .map(|props| props.values)
+                        .map_err(selection_error)
+                }
+            },
+        );
+        component = component.method(
+            "openRecord",
+            move |context: Context, arguments: Arguments| {
+                let table = Arc::clone(&table);
+                async move {
+                    table
+                        .open_record(&context, arguments)
+                        .await
+                        .map_err(selection_error)
+                }
+            },
+        );
         component.into()
     }
 }
@@ -1652,7 +1748,11 @@ impl Arguments {
     /// The last remaining page when a list read past its end, as after rows were removed.
     fn last_page(&self, empty: bool, total: Option<u64>, size: u64) -> Option<u64> {
         let last = total.unwrap_or_default().div_ceil(size).max(1);
-        (self.key.is_none() && empty && (self.page > last || self.cursor.is_some())).then_some(last)
+        (!self.controls_only
+            && self.key.is_none()
+            && empty
+            && (self.page > last || self.cursor.is_some()))
+        .then_some(last)
     }
 
     fn direction(&self) -> laravel::Result<Direction> {

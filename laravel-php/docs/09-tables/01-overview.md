@@ -356,6 +356,64 @@ Once the changes are available, call `FilamentRealtime::broadcastChange('shipmen
 
 Filament combines nearby changes and refreshes on reconnect. If the connection drops or a refresh fails temporarily, users see an [out-of-date notice](../schemas/realtime#recovering-missed-updates) and can choose **Try again** without losing the previous results. Filament removes the list if access is refused.
 
+## Adding a heading and description
+
+Use `heading()` to name the table and `description()` to add supporting text. The heading defaults to an `h2`. If the table sits inside a section with an `h2`, use `headingLevel()` to make it an `h3`:
+
+```php
+use Filament\Schemas\HeadingLevel;
+use Filament\Tables\Table;
+
+Table::make()
+    ->heading('Open tasks')
+    ->description('Tasks awaiting review.')
+    ->headingLevel(HeadingLevel::H3);
+```
+
+<DynamicSetting language="php" methods="heading() description() headingLevel()" expressions="browser" />
+
+You may also add [actions to the header or toolbar](actions#adding-actions-to-the-header).
+
+## Replacing the header and footer
+
+Use `header()` to replace everything above the records, or `footer()` to replace the pagination area below them. Each accepts a schema of ordinary components and table controls. Use `Toolbar` to arrange controls in a row:
+
+```php
+use Filament\Actions\Action;
+use Filament\Schemas\Components\Text;
+use Filament\Tables\Components\HeaderActions;
+use Filament\Tables\Components\Heading;
+use Filament\Tables\Components\Pagination;
+use Filament\Tables\Components\Search;
+use Filament\Tables\Components\Toolbar;
+use Filament\Tables\Table;
+
+Table::make()
+    ->heading('Open tasks')
+    ->searchable(['name'])
+    ->headerActions([
+        Action::make('create')
+            ->url('/tasks/create'),
+    ])
+    ->header([
+        Toolbar::make([
+            Heading::make(),
+            HeaderActions::make(),
+        ])->alignBetween(),
+        Toolbar::make([Search::make()]),
+    ])
+    ->footer([
+        Text::make('Only open tasks are listed.'),
+        Pagination::make(),
+    ]);
+```
+
+<DynamicSetting language="php" methods="header() footer()" expressions="none" />
+
+If the table is inside a form, use an action with a modal form to collect input. The header and footer can't contain a nested form or fields bound to the surrounding form.
+
+`Heading` includes the description. You may also place `ToolbarActions`, `SelectionIndicator`, `Grouping`, `Sorting`, `FilterIndicators` and `ColumnManager` from `Filament\Tables\Components`. Each control appears only when the table can use it. Pass `[]` to hide an area or `null` to restore its default layout.
+
 ## Customizing headings
 
 Filament generates each column heading from its name. For example, `tasks_count` becomes “Tasks count” and `owner.name` uses the relationship name, “Owner”.

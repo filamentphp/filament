@@ -43,6 +43,7 @@ import {
     type ComponentRenderer,
     type ComponentRendererContext,
     getComponent,
+    liveProps,
     registerBuiltIns,
     retryRefresh,
     visibleWhenEmbedded,
@@ -88,6 +89,7 @@ import { convertSelectValue, SelectField } from './select'
 import { SimpleHeader } from './simple-header'
 import { MethodTransportContext, RefreshScopeContext } from './surface-context'
 import { Table, TextColumn } from './table'
+import { tableControls } from './table-layout'
 import { Text } from './text'
 import { convertTextInputValue, TextInputField } from './text-input'
 import { TextareaField } from './textarea'
@@ -267,15 +269,23 @@ export const builtInRenderers: {
         </KeyValueEntry>
     ),
     table: Object.assign(
-        ((props, { key, schema, [retryRefresh]: retry }) => (
+        ((props, { key, schema, [retryRefresh]: retry, [liveProps]: live }) => (
             <Table
                 initial={props}
+                live={live}
                 componentKey={key}
                 schema={schema}
                 retry={retry}
             />
         )) satisfies ComponentRenderer<SchemaComponentProps['table']>,
         { ownsSlots: true, [retryRefresh]: true },
+    ),
+    ...tableControls,
+    'table-toolbar': Object.assign(
+        ((props, { schema, layout }) => (
+            <Flex {...props} schema={schema} layout={layout} toolbar />
+        )) satisfies ComponentRenderer<SchemaComponentProps['table-toolbar']>,
+        { layoutOnly: true, hideWhenEmpty: true },
     ),
     'text-column': (props) => <TextColumn {...props} />,
     'checkbox-column': (props) => <CheckboxColumn {...props} />,
@@ -615,7 +625,7 @@ const separatedLayouts = new WeakMap<
 
 // A registration must survive its last visible sibling leaving a menu, list or
 // disclosure. Keep it in the nearest state scope, outside the layout it opens from.
-function prepareSchema(schema: SchemaComponent[], panel?: string) {
+function separateRegistrations(schema: SchemaComponent[], panel?: string) {
     const inherited = separatedLayouts.get(schema)
     const anchors = inherited ?? new Map<Node, SurfaceAnchor>()
     const registrations: {
@@ -655,6 +665,25 @@ function prepareSchema(schema: SchemaComponent[], panel?: string) {
         return remaining ?? nodes
     }
     const visible = inherited ? schema : separate(schema)
+    return { visible, registrations, anchors }
+}
+
+export function useActionLayout(schema: SchemaComponent[]) {
+    const panel = useContext(PanelIdContext)
+    const { visible, registrations, anchors } = separateRegistrations(
+        schema,
+        panel,
+    )
+    const actions = visible.slice()
+    separatedLayouts.set(actions, anchors)
+    return { actions, owners: <Registrations registrations={registrations} /> }
+}
+
+function prepareSchema(schema: SchemaComponent[], panel?: string) {
+    const { visible, registrations, anchors } = separateRegistrations(
+        schema,
+        panel,
+    )
     const keys = renderKeys(visible)
     const items = visible.map((component, index) => {
         const body: SchemaComponent[] = []
@@ -1158,7 +1187,6 @@ function SchemaContent({
     const isVisible = useSchemaVisibility()
     const resolveProps = useSchemaProps()
     const panel = useContext(PanelIdContext)
-    const scope = useContext(OperationScopeContext)
     const anchors = useContext(RefreshAnchorsContext)
     const Root = list ?? 'div'
     const Item = list ? 'li' : 'div'
@@ -1274,6 +1302,7 @@ function SchemaContent({
             const retry = (component as Node)[retryRefresh]
             const context: ComponentRendererContext = {
                 [retryRefresh]: retry,
+                [liveProps]: component.expressions,
                 children: (render.hideWhenEmpty || body.some(isVisible)) && (
                     <Schema schema={body} layout={component.schemaLayout} />
                 ),
@@ -1325,46 +1354,9 @@ function SchemaContent({
 
     return (
         <>
-            {registrations.map(({ node, parents, render, anchor }) => {
-                if (
-                    !isVisible(node) ||
-                    parents.some(
-                        (parent) =>
-                            parent.hiddenWhen &&
-                            evaluate(parent.hiddenWhen, values) === true,
-                    )
-                )
-                    return null
-                const disabled =
-                    scope.disabled ||
-                    parents.some((parent) =>
-                        parent.expressions?.disabled
-                            ? evaluate(parent.expressions.disabled, values) ===
-                              true
-                            : 'disabled' in parent.props &&
-                              parent.props.disabled === true,
-                    )
-                return (
-                    <OperationScopeContext.Provider
-                        key={node.key}
-                        value={disabled ? { ...scope, disabled } : scope}
-                    >
-                        <SurfaceOwner
-                            componentKey={node.key ?? ''}
-                            definitions={node.surfaces ?? noSurfaces}
-                            anchor={anchor}
-                        >
-                            {render?.(resolveProps(node), {
-                                children: null,
-                                schema: [],
-                                key: node.key ?? '',
-                                slots: {},
-                                surfaces: node.surfaces,
-                            })}
-                        </SurfaceOwner>
-                    </OperationScopeContext.Provider>
-                )
-            })}
+            {registrations.length > 0 && (
+                <Registrations registrations={registrations} />
+            )}
             {unwrapped ? (
                 <>
                     {rendered}
@@ -1395,6 +1387,54 @@ function SchemaContent({
             )}
         </>
     )
+}
+
+function Registrations({
+    registrations,
+}: Pick<ReturnType<typeof separateRegistrations>, 'registrations'>) {
+    const scope = useContext(OperationScopeContext)
+    const values = useFieldState()?.shownValues ?? noValues
+    const isVisible = useSchemaVisibility()
+    const resolveProps = useSchemaProps()
+    return registrations.map(({ node, parents, render, anchor }) => {
+        if (
+            !isVisible(node) ||
+            parents.some(
+                (parent) =>
+                    parent.hiddenWhen &&
+                    evaluate(parent.hiddenWhen, values) === true,
+            )
+        )
+            return null
+        const disabled =
+            scope.disabled ||
+            parents.some((parent) =>
+                parent.expressions?.disabled
+                    ? evaluate(parent.expressions.disabled, values) === true
+                    : 'disabled' in parent.props &&
+                      parent.props.disabled === true,
+            )
+        return (
+            <OperationScopeContext.Provider
+                key={node.key}
+                value={disabled ? { ...scope, disabled } : scope}
+            >
+                <SurfaceOwner
+                    componentKey={node.key ?? ''}
+                    definitions={node.surfaces ?? noSurfaces}
+                    anchor={anchor}
+                >
+                    {render?.(resolveProps(node), {
+                        children: null,
+                        schema: [],
+                        key: node.key ?? '',
+                        slots: {},
+                        surfaces: node.surfaces,
+                    })}
+                </SurfaceOwner>
+            </OperationScopeContext.Provider>
+        )
+    })
 }
 
 function SubjectSubscription({

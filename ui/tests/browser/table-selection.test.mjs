@@ -496,6 +496,31 @@ test('selection and bulk actions use applied searches even after a failed edit',
     })
 })
 
+test('a hidden ordinary action cannot keep an empty mixed toolbar visible', async (context) => {
+    const hidden = {
+        type: 'button',
+        key: 'projects.toolbarActions.create',
+        hidden: true,
+        props: {},
+    }
+    const example = fixture({ actions: [hidden, archive] })
+    example.node.props.filters = []
+    const page = await schemaPage(context, [example.node], (request) => {
+        const response = example.respond(request)
+        response.result.filters = []
+        return response
+    })
+    const header = page.locator('.fi-ta-header-ctn')
+    await expect(page.getByRole('table')).toBeVisible()
+    await expect(header).toHaveCount(0)
+    await page.getByRole('checkbox', { name: 'Select record oak/2' }).click()
+    await expect(
+        header.getByRole('button', { name: 'Bulk actions' }),
+    ).toBeVisible()
+    await page.getByRole('button', { name: 'Clear selection' }).click()
+    await expect(header).toHaveCount(0)
+})
+
 test('only visible bulk actions enable selection and empty bulk groups disappear without hiding ordinary actions', async (context) => {
     const ordinary = button(
         'projects.toolbarActions.create',

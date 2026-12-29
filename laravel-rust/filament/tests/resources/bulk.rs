@@ -10,7 +10,7 @@ use filament::query_builder::TextConstraint;
 use filament::resources::filters::{BaseFilter, Filter, QueryBuilder, SelectFilter, TextFilter};
 use filament::resources::{Attribute, Record, RecordList, Resource};
 use filament::schemas::{Method, Modal, Trigger};
-use filament::tables::{PaginationMode, TextColumn};
+use filament::tables::{PaginationMode, TextColumn, Toolbar, ToolbarActions};
 use filament::testing::{TestAction, acting_as, page};
 use filament::{Context, Page, Panel};
 use laravel::cache::{self, MemoryStore, Store};
@@ -79,6 +79,7 @@ async fn page_tests_call_grouped_bulk_actions_on_records_selected_across_pages()
 -> laravel::Result<()> {
     let archive = Action::new("archive").record_handler(archive_selected);
     let projects = scoped_projects().actions([&archive]).table(move |table| {
+        let bulk = BulkAction::new(&archive);
         table
             .columns([TextColumn::new(Project::status)
                 .searchable(true)
@@ -88,7 +89,22 @@ async fn page_tests_call_grouped_bulk_actions_on_records_selected_across_pages()
             .record_actions([Action::new("inspect").action(Method::write(
                 |context, _: Value| async move { Ok(context.subject::<Project>()?.unwrap().id) },
             ))])
-            .toolbar_actions([ActionGroup::new("bulk").actions([BulkAction::new(&archive)])])
+            .header(move |_: Context| {
+                let bulk = bulk.clone();
+                async move {
+                    Ok([Toolbar::new((
+                        ActionGroup::new("bulk").actions([bulk]),
+                        ToolbarActions::new(),
+                    ))])
+                }
+            })
+            .toolbar_actions([Action::new("refresh").access_table_filters(true).action(
+                Method::write(|context, _: Value| async move {
+                    assert_eq!(context.table_filters().unwrap()["status"], "open");
+                    assert!(context.subject::<Project>()?.is_none());
+                    Ok(())
+                }),
+            )])
     });
     let settings =
         Page::new("settings").content([projects.get_table(), projects.get_table().key("other")]);
@@ -120,6 +136,10 @@ async fn page_tests_call_grouped_bulk_actions_on_records_selected_across_pages()
         .next_table_page()
         .await
         .call_action(TestAction::new("inspect").table(3))
+        .await
+        .assert_action_outcome("success")
+        .assert_action_visible(&archive)
+        .call_action(TestAction::new("refresh").on_table())
         .await
         .assert_action_outcome("success")
         .assert_action_visible(&archive)

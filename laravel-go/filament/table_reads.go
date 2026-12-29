@@ -269,7 +269,7 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 	if err != nil {
 		return nil, nil, err
 	}
-	if resource != nil && table.hasToolbar && read.controls {
+	if resource != nil && (read.bulkActions || read.unpaginated) {
 		// Capture the mounted table's actual predicates, before the cursor or page bounds.
 		if read.unpaginated {
 			selection.tableRecords = newTableSource(ctx, table, resource, selection, query)

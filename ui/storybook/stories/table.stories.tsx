@@ -260,6 +260,106 @@ type Story = StoryObj<typeof meta>
 /** Sorting, filters and pagination request pages from the story's in-memory server. */
 export const Default: Story = {}
 
+function projectHeader(
+    position: 'adaptive' | 'bottom',
+    areas: SchemaComponent[] = [],
+): Story {
+    const content = (selection: Selection): TableProps => ({
+        ...page(selection),
+        heading: 'Project schedule',
+        headingLevel: 'h2',
+        description: 'Review project owners, progress and open tasks.',
+        headerActionsPosition: position,
+        groups: [{ id: 'owner', label: 'Owner' }],
+        grouping: selection.grouping ?? '',
+        groupingDirection: selection.groupingDirection,
+        sorts: [{ name: 'statusThenName', label: 'Status then name' }],
+    })
+
+    return {
+        parameters: {
+            server: ((request) =>
+                request.method === 'getRecords'
+                    ? {
+                          result: content(
+                              request.arguments as unknown as Selection,
+                          ),
+                      }
+                    : server(request)) satisfies Server,
+        },
+        render: () => (
+            <SchemaStory
+                wide
+                schema={[
+                    table(content({ ...firstPage, perPage: 5 }), [
+                        noResults,
+                        slot('headerActions', [
+                            confirmedButton(
+                                'Send schedule',
+                                'send',
+                                {
+                                    heading: 'Send project schedule?',
+                                    description:
+                                        'Email the current schedule to project owners.',
+                                    submitActionLabel: 'Send schedule',
+                                },
+                                { icon: 'heroicon-paper-airplane' },
+                            ),
+                        ]),
+                        slot('toolbarActions', [
+                            button(
+                                'Refresh totals',
+                                {
+                                    color: 'gray',
+                                    icon: 'heroicon-arrow-path',
+                                    action: { method: 'action', writing: true },
+                                },
+                                { key: 'projects.toolbarActions.refresh' },
+                            ),
+                        ]),
+                        ...areas,
+                    ]),
+                ]}
+            />
+        ),
+    }
+}
+
+export const Header: Story = projectHeader('adaptive')
+export const HeaderActionsBelow: Story = projectHeader('bottom')
+
+function toolbar(...schema: SchemaComponent[]) {
+    return component(
+        'table-toolbar',
+        { from: 'default', alignment: 'between', verticalAlignment: 'center' },
+        { schema },
+    )
+}
+
+export const CustomHeader: Story = projectHeader('adaptive', [
+    slot('header', [
+        toolbar(
+            component('table-heading', {}),
+            component('table-header-actions', {}),
+        ),
+        toolbar(
+            component('table-search', {}),
+            component('table-grouping', {}),
+            component('table-sorting', {}),
+            component('table-filters', { layout: 'dropdown' }, { grow: false }),
+            component('table-column-manager', {}),
+        ),
+        component('table-selection-indicator', {}),
+        component('table-filter-indicators', {}),
+    ]),
+    slot('footer', [
+        toolbar(
+            component('table-toolbar-actions', {}),
+            component('table-pagination', {}),
+        ),
+    ]),
+])
+
 const reports = [
     {
         key: '1042',

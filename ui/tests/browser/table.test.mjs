@@ -1,7 +1,12 @@
 import { test } from 'node:test'
 import { expect } from 'playwright/test'
 
-import { repeater } from './fixtures/repeater.mjs'
+import {
+    modalButton,
+    repeater,
+    surfaceContent,
+    surfaceField,
+} from './fixtures/repeater.mjs'
 import { checkAccessibility, schemaPage } from './schema-page.mjs'
 
 function record(key, name, status) {
@@ -69,6 +74,304 @@ const table = {
         },
     ],
 }
+
+test('a table header names the table and its modal refreshes the displayed page without applying filter drafts', async (context) => {
+    const selection = { page: 2, perPage: 1, sort: 'name', direction: 'desc' }
+    const props = {
+        ...table.props,
+        ...selection,
+        heading: 'Open projects',
+        headingLevel: 'h3',
+        description: 'Ready for review.',
+        appliedFilters: { status: 'open' },
+    }
+    const create = modalButton('projects.headerActions.create', {
+        label: 'New project',
+    })
+    const schema = [
+        ...table.schema,
+        { type: 'slot', props: { slot: 'headerActions' }, schema: [create] },
+    ]
+    const calls = []
+    const page = await schemaPage(
+        context,
+        [{ ...table, props, schema }],
+        (request) => {
+            calls.push(request)
+            if (request.method === 'prepareSurface')
+                return { result: surfaceContent({}, [surfaceField()]) }
+            if (request.method === 'applySurface')
+                return {
+                    result: {
+                        result: null,
+                        submitted: {
+                            state: request.arguments.request.state,
+                            schema: [surfaceField()],
+                        },
+                        completion: { close: true },
+                    },
+                }
+            return {
+                result: { ...props, records: [record('42', 'Pine', 'open')] },
+            }
+        },
+    )
+    await expect(
+        page.getByRole('heading', { level: 3, name: 'Open projects' }),
+    ).toBeVisible()
+    await expect(
+        page.getByRole('table', { name: 'Open projects' }),
+    ).toHaveAccessibleDescription('Ready for review.')
+    const filters = page.getByRole('button', { name: 'Filters', exact: true })
+    await filters.click()
+    await expect(
+        page.getByRole('heading', { name: 'Filters', level: 4 }),
+    ).toBeVisible()
+    await page.getByLabel('Project name').fill('Unfinished')
+    await page.keyboard.press('Escape')
+    await page.getByRole('button', { name: 'New project' }).click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByLabel('Member name').fill('Pine')
+    await dialog.getByRole('button', { name: 'Apply' }).click()
+    await expect(page.getByRole('cell', { name: 'Pine' })).toBeVisible()
+    const displayed = { ...selection, filters: props.appliedFilters }
+    for (const request of calls.slice(0, 2)) {
+        expect(request.table).toEqual({ component: 'projects', ...displayed })
+    }
+    expect(calls.map(({ method }) => method)).toEqual([
+        'prepareSurface',
+        'applySurface',
+        'getRecords',
+    ])
+    expect(calls[2].arguments).toEqual(displayed)
+    await filters.click()
+    await expect(page.getByLabel('Project name')).toHaveValue('Unfinished')
+})
+
+test('table schemas place controls around the records and omit unavailable rows', async (context) => {
+    const toolbar = (...schema) => ({
+        type: 'table-toolbar',
+        props: {
+            from: 'default',
+            alignment: 'between',
+            verticalAlignment: 'center',
+        },
+        schema,
+    })
+    const props = {
+        ...table.props,
+        heading: 'Review queue',
+        groups,
+        grouping: '',
+    }
+    const schema = [
+        ...table.schema,
+        {
+            type: 'slot',
+            props: { slot: 'header' },
+            schema: [
+                toolbar({ type: 'table-heading', props: {} }),
+                { type: 'table-toolbar', props: toolbar().props },
+                toolbar({ type: 'table-column-manager', props: {} }),
+                toolbar({
+                    type: 'table-filters',
+                    props: { layout: 'dropdown' },
+                }),
+            ],
+        },
+        {
+            type: 'slot',
+            props: { slot: 'footer' },
+            schema: [
+                toolbar(
+                    { type: 'table-grouping', props: {} },
+                    {
+                        type: 'button',
+                        key: 'projects.footer.refresh',
+                        props: {
+                            label: 'Refresh',
+                            action: { method: 'action', writing: true },
+                        },
+                    },
+                    { type: 'table-pagination', props: {} },
+                ),
+            ],
+        },
+    ]
+    const calls = []
+    const page = await schemaPage(
+        context,
+        [{ ...table, props, schema, columnSpan: { default: 'full' } }],
+        (request) => {
+            calls.push(request)
+            if (request.method === 'getRecords' && calls.length === 1) {
+                const { grouping, groupingDirection } = request.arguments
+                return { result: { ...props, grouping, groupingDirection } }
+            }
+            return {
+                result:
+                    request.method === 'action'
+                        ? null
+                        : {
+                              ...props,
+                              records: [record('2', 'Pine', 'open')],
+                              layoutSlots: [
+                                  {
+                                      type: 'slot',
+                                      props: { slot: 'header' },
+                                      schema: [
+                                          {
+                                              type: 'text',
+                                              props: {
+                                                  content: '1 project left',
+                                              },
+                                          },
+                                      ],
+                                  },
+                                  { type: 'slot', props: { slot: 'footer' } },
+                              ],
+                          },
+            }
+        },
+    )
+    await expect(
+        page.getByRole('table', { name: 'Review queue' }),
+    ).toBeVisible()
+    await expect(
+        page.locator('.fi-ta-header-ctn .fi-ta-header-toolbar'),
+    ).toHaveCount(2)
+    await expect(
+        page.getByRole('button', { name: 'Filters', exact: true }),
+    ).toHaveCount(1)
+    await expect(page.locator('.fi-ta-footer .fi-pagination')).toBeVisible()
+    await expect(page.locator('.fi-pagination')).toHaveCount(1)
+    await expect(page.locator('.fi-ta-grouping-settings')).toHaveCount(1)
+    const groupBy = page
+        .locator('.fi-ta-footer')
+        .getByRole('combobox', { name: 'Group by' })
+    await groupBy.click()
+    await page.getByRole('option', { name: 'Owner' }).click()
+    await expect(groupBy).toHaveText('Owner')
+    await page.getByRole('button', { name: 'Refresh' }).click()
+    await expect(page.getByRole('cell', { name: 'Pine' })).toBeVisible()
+    await expect(page.getByText('1 project left')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Refresh' })).toHaveCount(0)
+    await expect(page.locator('.fi-ta-footer')).toHaveCount(0)
+    await expect(page.locator('.fi-ta-grouping-settings')).toHaveCount(0)
+    expect(calls[1].table).toMatchObject({
+        component: 'projects',
+        grouping: 'owner.name',
+    })
+    expect(calls[2].arguments.grouping).toBe('owner.name')
+    expect(calls.map(({ method }) => method)).toEqual([
+        'getRecords',
+        'action',
+        'getRecords',
+    ])
+})
+
+test('clearing search without a search field can remove a duplicate action without disabling the original', async (context) => {
+    const editor = modalButton('projects.headerActions.edit')
+    editor.surfaces.modal.content = surfaceContent({ name: 'Ada' }, [
+        surfaceField(),
+    ])
+    const slots = [
+        { type: 'slot', props: { slot: 'headerActions' }, schema: [editor] },
+        {
+            type: 'slot',
+            props: { slot: 'header' },
+            schema: [
+                { type: 'table-header-actions', props: {} },
+                { type: 'table-filter-indicators', props: {} },
+            ],
+        },
+    ]
+    const footer = {
+        type: 'slot',
+        props: { slot: 'footer' },
+        schema: [{ type: 'table-header-actions', props: {} }],
+    }
+    const props = { ...table.props, searchable: true, filters: [] }
+    const page = await schemaPage(
+        context,
+        [
+            {
+                ...table,
+                props: { ...props, search: 'Oak' },
+                schema: [...slots, footer],
+            },
+        ],
+        ({ arguments: selection }) => ({
+            result: { ...props, search: selection.search, layoutSlots: slots },
+        }),
+    )
+    const edit = page.getByRole('button', { name: 'Edit' })
+    await expect(edit).toHaveCount(2)
+    const remove = page.getByRole('button', { name: 'Remove search: Oak' })
+    await remove.click()
+    await expect(remove).toHaveCount(0)
+    await expect(edit).toHaveCount(1)
+    await page.evaluate(() => window.openAction('projects.headerActions.edit'))
+    await expect(
+        page.getByRole('dialog').getByLabel('Member name'),
+    ).toHaveValue('Ada')
+})
+
+for (const custom of [false, true])
+    test(`a hidden table trigger can open its modal without showing an empty ${custom ? 'custom' : 'default'} header`, async (context) => {
+        const editor = modalButton('projects.headerActions.tools.edit')
+        editor.props.hiddenTrigger = true
+        editor.surfaces.modal.content = surfaceContent({ name: 'Ada' }, [
+            surfaceField(),
+        ])
+        const page = await schemaPage(context, [
+            {
+                ...table,
+                props: { ...table.props, filters: [] },
+                schema: [
+                    {
+                        type: 'slot',
+                        props: { slot: 'headerActions' },
+                        schema: [
+                            {
+                                type: 'action-group',
+                                props: { label: 'Tools' },
+                                schema: [editor],
+                            },
+                        ],
+                    },
+                    ...(custom
+                        ? [
+                              {
+                                  type: 'slot',
+                                  props: { slot: 'header' },
+                                  schema: [
+                                      {
+                                          type: 'table-toolbar',
+                                          props: {},
+                                          schema: [
+                                              {
+                                                  type: 'table-header-actions',
+                                                  props: {},
+                                              },
+                                          ],
+                                      },
+                                  ],
+                              },
+                          ]
+                        : []),
+                ],
+            },
+        ])
+        await expect(page.getByRole('table')).toBeVisible()
+        await expect(page.locator('.fi-ta-header-ctn')).toHaveCount(0)
+        await page.evaluate(() =>
+            window.openAction('projects.headerActions.tools.edit'),
+        )
+        await expect(
+            page.getByRole('dialog').getByLabel('Member name'),
+        ).toHaveValue('Ada')
+    })
 
 test('a grouped row action refreshes the displayed selection without applying a filter draft', async (context) => {
     const key = 'projects.recordActions-303037.more.archive'
@@ -1848,7 +2151,11 @@ test('table filters use local fields, apply explicitly and stay out of the enclo
                             type: 'text',
                         },
                     },
-                    { ...table, key: 'settings.projects' },
+                    {
+                        ...table,
+                        key: 'settings.projects',
+                        expressions: { heading: { state: 'name' } },
+                    },
                 ],
             },
         ],
@@ -1860,7 +2167,13 @@ test('table filters use local fields, apply explicitly and stay out of the enclo
             emptyState[0].schema[0].props.heading = `No matches for ${request.state.name}`
             return {
                 result: request.arguments.filters?.name
-                    ? { ...table.props, records: [], total: 0, emptyState }
+                    ? {
+                          ...table.props,
+                          records: [],
+                          total: 0,
+                          emptyState,
+                          description: `Filtered for ${request.state.name}`,
+                      }
                     : table.props,
             }
         },
@@ -1889,6 +2202,10 @@ test('table filters use local fields, apply explicitly and stay out of the enclo
     const empty = page.getByRole('region', { name: 'No matches for Design' })
     await expect(empty).toHaveAccessibleDescription('Try changing the filters.')
     await expect(empty.locator('svg')).toBeVisible()
+    await expect(empty.getByRole('heading', { level: 3 })).toBeVisible()
+    await expect(
+        page.getByRole('table', { name: 'Design' }),
+    ).toHaveAccessibleDescription('Filtered for Design')
     await checkAccessibility(page)
     await expect(filters).toBeFocused()
     await expect(page.getByRole('navigation')).toHaveCount(0)
@@ -1913,6 +2230,7 @@ test('table filters use local fields, apply explicitly and stay out of the enclo
     await name.clear()
     await apply.click()
     await expect(page.getByText('Oak')).toBeVisible()
+    await expect(page.getByText('Filtered for Design')).toHaveCount(0)
     await expect(empty).toHaveCount(0)
     expect(calls[1].arguments.filters).toEqual({})
 

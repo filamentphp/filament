@@ -345,7 +345,7 @@ class Context
 
         foreach (array_reverse($this->resolvedComponent->ancestors ?? []) as $ancestor) {
             if ($ancestor->component instanceof Table) {
-                abort_unless($child instanceof Slot && $child->getKey() === 'toolbarActions' && $table instanceof stdClass && $ancestor->key === ($table->component ?? null), 404);
+                abort_unless($child instanceof Slot && in_array($child->getKey(), ['headerActions', 'toolbarActions', 'header', 'footer'], true) && $table instanceof stdClass && $ancestor->key === ($table->component ?? null), 404);
 
                 return $ancestor->component;
             }
@@ -353,7 +353,7 @@ class Context
             $child = $ancestor->component;
         }
 
-        throw new LogicException('A bulk action needs a table.');
+        throw new LogicException('This action needs a table.');
     }
 
     public function validateSchema(string $key): void
