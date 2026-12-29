@@ -998,6 +998,27 @@ describe('loading relationships', function (): void {
             });
     });
 
+    it('loads state from a `HasOneThrough` relationship', function (bool $isMultiple): void {
+        Team::factory()->count(2)->create();
+
+        $team = Team::factory()->create();
+        $author = User::factory()->create(['team_id' => $team->id]);
+        $post = Post::factory()->create(['author_id' => $author->id]);
+
+        Schema::make(Livewire::make())
+            ->model($post)
+            ->statePath('data')
+            ->components([
+                $select = ModalTableSelect::make('teamThroughAuthor')
+                    ->relationship('teamThroughAuthor', 'name')
+                    ->tableConfiguration(TeamsTable::class)
+                    ->multiple($isMultiple),
+            ])
+            ->fill([]);
+
+        expect($select->getState())->toEqual($isMultiple ? [$team->id] : $team->id);
+    })->with(['single' => false, 'multiple' => true]);
+
     it('applies `modifyQueryUsing()` inside `getSelectedRecord()`', function (): void {
         $teams = Team::factory()->count(2)->create();
         $user = User::factory()->create(['team_id' => $teams->first()->id]);

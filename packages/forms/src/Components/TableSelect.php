@@ -131,11 +131,15 @@ class TableSelect extends Field implements Contracts\HasNestedRecursiveValidatio
                 ($relationship instanceof BelongsToMany) ||
                 ($relationship instanceof HasOneOrManyThrough)
             ) {
+                // A `HasOneThrough` relationship returns a single record.
+                $relatedKeys = Collection::wrap($relatedRecords)
+                    ->pluck(($relationship instanceof BelongsToMany) ? $relationship->getRelatedKeyName() : $relationship->getRelated()->getKeyName())
+                    ->map(static fn ($key): string => strval($key));
+
                 $this->state(
-                    $relatedRecords
-                        ->pluck(($relationship instanceof BelongsToMany) ? $relationship->getRelatedKeyName() : $relationship->getRelated()->getKeyName())
-                        ->map(static fn ($key): string => strval($key))
-                        ->all(),
+                    $this->isMultiple()
+                        ? $relatedKeys->all()
+                        : $relatedKeys->first(),
                 );
 
                 return;
@@ -185,18 +189,21 @@ class TableSelect extends Field implements Contracts\HasNestedRecursiveValidatio
             ($relationship instanceof BelongsToMany) ||
             ($relationship instanceof HasOneOrManyThrough)
         ) {
-            /** @var Collection $relatedRecords */
-            $relatedRecords = $relationship->getResults();
+            // A `HasOneThrough` relationship returns a single record.
+            $relatedRecords = Collection::wrap($relationship->getResults());
+
+            // Cast the related keys to a string, otherwise
+            // JavaScript can't handle deselection.
+            //
+            // https://github.com/filamentphp/filament/issues/1111
+            $relatedKeys = $relatedRecords
+                ->pluck(($relationship instanceof BelongsToMany) ? $relationship->getRelatedKeyName() : $relationship->getRelated()->getKeyName())
+                ->map(static fn ($key): string => strval($key));
 
             $this->state(
-                // Cast the related keys to a string, otherwise
-                // JavaScript can't handle deselection.
-                //
-                // https://github.com/filamentphp/filament/issues/1111
-                $relatedRecords
-                    ->pluck(($relationship instanceof BelongsToMany) ? $relationship->getRelatedKeyName() : $relationship->getRelated()->getKeyName())
-                    ->map(static fn ($key): string => strval($key))
-                    ->all(),
+                $this->isMultiple()
+                    ? $relatedKeys->all()
+                    : $relatedKeys->first(),
             );
 
             return;

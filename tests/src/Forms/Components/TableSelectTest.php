@@ -8,6 +8,7 @@ use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Concerns\InteractsWithSchemas;
 use Filament\Schemas\Contracts\HasSchemas;
 use Filament\Schemas\Schema;
+use Filament\Tests\Fixtures\Livewire\Livewire;
 use Filament\Tests\Fixtures\Models\Company;
 use Filament\Tests\Fixtures\Models\Post;
 use Filament\Tests\Fixtures\Models\Team;
@@ -237,6 +238,27 @@ describe('loading relationships', function (): void {
                 return [];
             });
     });
+
+    it('loads state from a `HasOneThrough` relationship', function (bool $isMultiple): void {
+        Team::factory()->count(2)->create();
+
+        $team = Team::factory()->create();
+        $author = User::factory()->create(['team_id' => $team->id]);
+        $post = Post::factory()->create(['author_id' => $author->id]);
+
+        Schema::make(Livewire::make())
+            ->model($post)
+            ->statePath('data')
+            ->components([
+                $select = TableSelect::make('teamThroughAuthor')
+                    ->relationship('teamThroughAuthor')
+                    ->tableConfiguration(TeamsTable::class)
+                    ->multiple($isMultiple),
+            ])
+            ->fill([]);
+
+        expect($select->getState())->toEqual($isMultiple ? [$team->id] : $team->id);
+    })->with(['single' => false, 'multiple' => true]);
 
     it('loads state from a `BelongsToThrough` relationship', function (): void {
         $company = Company::factory()->create();
