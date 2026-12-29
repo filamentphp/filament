@@ -203,14 +203,17 @@ async fn related<M: Model + Serialize, R: Relation<M>>(
             .add_select([db::col("filament_items.*")])
     } else {
         let items = many(context, parent, relation, indices.keys().cloned())?;
+        // Without an order, MySQL can return each record's related values in join order.
+        let order = |table: &str| db::col(format!("{table}.{}", R::Related::META.key.name())).asc();
         match calculations {
             Some(query) => query
                 .left_join(
                     db::sub(items, "filament_items"),
                     key.expr().eq(db::col("filament_items.filament_parent")),
                 )
-                .add_select([db::col("filament_items.*")]),
-            None => items,
+                .add_select([db::col("filament_items.*")])
+                .order_by(order("filament_items")),
+            None => items.order_by(order(R::Related::META.table)),
         }
     };
     let mut models = vec![Vec::new(); parents.len()];
