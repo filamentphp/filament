@@ -1021,6 +1021,57 @@ async fn domain_panels_redirect_to_the_saved_tenant_and_keep_resource_indexes()
     Ok(())
 }
 
+#[laravel::test]
+async fn global_search_scopes_records_and_links_to_the_current_tenant() -> laravel::Result<()> {
+    let resources = ["projects", "catalogue"].map(|slug| {
+        Resource::<_, User>::new(Project::query)
+            .slug(slug)
+            .scope_to_tenant(slug == "projects")
+            .attributes([Attribute::new(Project::id).searchable(true)])
+            .globally_searchable(true)
+            .pages([("view", Page::route("/{record}"))])
+    });
+    let app = app([panel().resources(resources)]);
+    app.scope(seed_projects).await?;
+    for (tenant, keys) in [("north", vec![11, 13]), ("south", vec![12])] {
+        let user = member();
+        let url = methods_url(&app, &format!("/app/{tenant}/dashboard")).await;
+        let body = app
+            .post(url)
+            .acting_as(&user)
+            .json(common::call(
+                "filament:globalSearch",
+                "getResults",
+                json!({"search":"1"}),
+                json!({}),
+            ))
+            .await
+            .assert_ok()
+            .json();
+        let groups = &body["result"];
+        let urls: Value = groups[0]["results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|result| result["url"].clone())
+            .collect();
+        assert_eq!(
+            urls,
+            keys.iter()
+                .map(|key| json!(format!("/app/{tenant}/projects/{key}")))
+                .collect::<Value>()
+        );
+        let titles: Value = groups[1]["results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|result| result["title"].clone())
+            .collect();
+        assert_eq!(titles, json!(["11", "12", "13"]));
+    }
+    Ok(())
+}
+
 fn resource_pages_app() -> Application {
     let projects = || {
         Resource::<_, User>::new(Project::query)

@@ -998,7 +998,11 @@ fn label(record: &Record<String>, title: Option<&str>) -> String {
 }
 
 /// The record title, or the key when the title is missing, blank or not text or a number.
-fn title_label(attributes: &Map<String, Value>, title: Option<&str>, key: &str) -> String {
+pub(super) fn title_label(
+    attributes: &Map<String, Value>,
+    title: Option<&str>,
+    key: &str,
+) -> String {
     match title.and_then(|title| attributes.get(title)) {
         Some(Value::String(text)) if !text.is_empty() => text.clone(),
         Some(Value::Number(number)) => number.to_string(),

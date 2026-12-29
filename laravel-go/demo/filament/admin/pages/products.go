@@ -29,6 +29,11 @@ func Products(products *filament.Resource[models.Product]) *filament.Page {
 		if err != nil {
 			return nil, err
 		}
+		if params := ctx.Request().URL.Query(); params.Has("product") {
+			record, err := query.Find(ctx, params.Get("product"))
+
+			return &record, err
+		}
 		record, err := query.WhereEq("name", "Oak desk lamp").First(ctx)
 
 		return &record, err

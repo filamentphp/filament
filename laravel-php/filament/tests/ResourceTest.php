@@ -46,6 +46,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Database\Query\Grammars\SqlServerGrammar;
 use Illuminate\Foundation\Auth\User;
@@ -76,9 +77,19 @@ class Project extends Model
         return $this->belongsTo(Organization::class);
     }
 
+    public function organizationWithProjects(): BelongsTo
+    {
+        return $this->organization()->with('projects');
+    }
+
     public function tasks(): HasMany
     {
         return $this->hasMany(Task::class);
+    }
+
+    public function firstTask(): HasOne
+    {
+        return $this->hasOne(Task::class)->orderBy('id');
     }
 
     public function editors(): BelongsToMany
@@ -105,6 +116,11 @@ class ArchivableProject extends Project
 class Organization extends Model
 {
     protected $casts = ['name' => 'string'];
+
+    public function projects(): HasMany
+    {
+        return $this->hasMany(Project::class);
+    }
 }
 
 class Task extends Model {}
@@ -114,6 +130,7 @@ enum ProjectSummary: string implements HasAttribute
     case Titles = 'tasks.title';
     case Count = 'tasks_count';
     case Organization = 'organization.name';
+    case Budget = 'budget';
 
     public function getAttribute(): AttributeDefinition
     {
@@ -191,6 +208,144 @@ beforeEach(function (): void {
     $this->cases = json_decode(file_get_contents(__DIR__ . '/../../../conformance/reads.json'), true, flags: JSON_THROW_ON_ERROR);
     DB::statement('create table projects (id integer primary key, organization_id integer, active boolean, name text, status text, budget integer)');
     DB::table('projects')->insert($this->cases['projects']);
+});
+
+it('groups global search results using readable attributes, related values and bounded resource queries', function (): void {
+    $cases = json_decode(file_get_contents(__DIR__ . '/../../../conformance/global-search.json'), true, flags: JSON_THROW_ON_ERROR);
+    $cases['request']['state'] = (object) [];
+    DB::statement('create table organizations (id integer primary key, name text)');
+    DB::table('organizations')->insert([['id' => 7, 'name' => 'North'], ['id' => 9, 'name' => 'South']]);
+    $projects = ProjectResource::make()->globallySearchable()->recordTitleAttribute('name')
+        ->modifyQueryUsing(static fn (Builder $query) => $query->where('organization_id', 7))
+        ->authorizeRecordUsing(static fn (Project $record): bool => $record->status !== 'closed')
+        ->attributes([Attribute::make('name')->searchable(), Attribute::make('status'), Attribute::make('organization.name')->searchable(), Attribute::make('budget')->searchable()->readable(false)])
+        ->relationships(['organization'])->globalSearchResultsLimit(2)
+        ->globalSearchResultDetails(['Status' => 'status', 'Budget' => 'budget'])
+        ->pages(['view' => ResourcePage::route('/{record}'), 'edit' => ResourcePage::route('/{record}/edit')]);
+    $catalogue = ProjectResource::make()->slug('catalogue')->pluralModelLabel('catalogue')->globallySearchable()
+        ->attributes([Attribute::make('name'), Attribute::make('status')->searchable()])
+        ->globallySearchableAttributes(['name'])->globalSearchSort(-1)->globalSearchResultsLimit(1)
+        ->globalSearchResultTitle(static fn (Record $record): string => "Item {$record->key}")
+        ->globalSearchResultUrl(static fn (Record $record): ?string => $record->key === 1 ? '/items/1' : null);
+    $panel = Panel::make('staff')->globalSearchKeyBindings(['command+k', 'ctrl+k'])->globalSearchDebounce(static fn (): int => 250)
+        ->resources([$projects, $catalogue])->pages([Page::make('home')]);
+    $panel->register();
+    $this->get('/staff/home', ['X-Inertia' => 'true'])->assertOk()->assertJsonPath('props.panel.globalSearch', $cases['panel']);
+    $this->postJson('/staff/home', $cases['request'])->assertOk()->assertExactJson(['result' => $cases['groups']]);
+
+    foreach ($cases['queries'] as $case) {
+        $groups = $panel->getGlobalSearchResults($case['search']);
+        expect(array_column(array_merge(...array_column($groups, 'results')), 'url'))->toBe($case['urls']);
+    }
+
+    $this->postJson('/staff/home', array_replace($cases['request'], ['arguments' => ['search' => str_repeat('x', 1001)]]))->assertUnprocessable();
+    $panel->globalSearch(false);
+    $this->postJson('/staff/home', $cases['request'])->assertNotFound();
+    expect($panel->getGlobalSearchResults('Oak'))->toBe([]);
+    $panel->globalSearch();
+    $catalogue->globallySearchable(false);
+    $projects->attributes([Attribute::make('name')->searchable(), Attribute::fromAttribute(ProjectSummary::Budget)->searchable()]);
+    $matches = $panel->getGlobalSearchResults('Oak')[0]['results'];
+    expect(array_column($matches, 'url'))->toBe(['/staff/projects/1', '/staff/projects/5'])
+        ->and($matches[0]['details'])->toBe([])
+        ->and($matches[1]['details'])->toBe([['label' => 'Budget', 'value' => '30']])
+        ->and($panel->getGlobalSearchResults('Oak 60'))->toBe([]);
+
+    DB::statement("alter table projects add column due datetime default '2026-10-12 09:30:00'");
+    Project::retrieved(static fn (Project $record) => $record->mergeCasts(['active' => 'boolean', 'status' => ProjectStatus::class, 'due' => 'datetime']));
+    $projects->attributes([Attribute::make('name')->searchable(), Attribute::make('status'), Attribute::make('active'), Attribute::make('due')])
+        ->globalSearchResultDetails(['Status' => 'status', 'Active' => 'active', 'Due' => 'due']);
+    expect($panel->getGlobalSearchResults('Elm')[0]['results'][0]['details'])->toBe([
+        ['label' => 'Status', 'value' => 'In progress'],
+        ['label' => 'Active', 'value' => 'false'],
+        ['label' => 'Due', 'value' => '2026-10-12 09:30:00'],
+    ]);
+
+    $projects->authorizeResourceUsing(static fn (): bool => false);
+    expect($panel->getGlobalSearchResults('Oak'))->toBe([]);
+});
+
+it('bounds global search before loading records and batches related details', function (): void {
+    DB::statement('create table organizations (id integer primary key, name text)');
+    DB::table('organizations')->insert(['id' => 7, 'name' => 'North']);
+    DB::table('projects')->insert(array_fill(0, 51, ['organization_id' => 7, 'name' => 'Pine']));
+    $projects = ProjectResource::make()->globallySearchable()->relationships(['organizationWithProjects'])
+        ->attributes([Attribute::make('name')->searchable(), Attribute::make('organizationWithProjects.name')])
+        ->globalSearchResultDetails(['Organization' => 'organizationWithProjects.name'])
+        ->pages(['view' => ResourcePage::route('/{record}')]);
+    $panel = Panel::make('staff')->resources([$projects]);
+    $panel->register();
+    $this->get('/staff/dashboard', ['X-Inertia' => 'true'])->assertOk();
+
+    DB::enableQueryLog();
+
+    foreach (['Fir' => 1, 'Pine' => 50] as $term => $count) {
+        DB::flushQueryLog();
+        $results = $panel->getGlobalSearchResults($term)[0]['results'];
+        expect($results)->toHaveCount($count)
+            ->and($results[$count - 1]['details'])->toBe([['label' => 'Organization', 'value' => 'North']])
+            ->and(DB::getQueryLog())->toHaveCount(2);
+    }
+
+    Organization::retrieved(static fn (Organization $organization) => $organization->makeHidden('name'));
+    $projects->globallySearchableAttributes(['name', 'organizationWithProjects.name']);
+    expect($panel->getGlobalSearchResults('North'))->toBe([])
+        ->and($panel->getGlobalSearchResults('Fir')[0]['results'][0]['details'])->toBe([]);
+
+    DB::statement('create table tasks (id integer primary key, project_id integer, title text)');
+    DB::table('tasks')->insert(array_fill(0, 100, ['project_id' => 1, 'title' => 'Design']));
+    DB::table('tasks')->insert(['project_id' => 1, 'title' => 'Deploy']);
+    $loaded = 0;
+    Task::retrieved(static function () use (&$loaded): void {
+        $loaded++;
+    });
+    $projects->relationships(['tasks', 'firstTask'])->attributes([Attribute::make('tasks.title'), Attribute::make('firstTask.title')])
+        ->globallySearchableAttributes(['tasks.title'])->globalSearchResultsLimit(1)
+        ->globalSearchResultDetails(['First task' => 'firstTask.title']);
+    expect($panel->getGlobalSearchResults('Deploy')[0]['results'][0]['details'])->toBe([['label' => 'First task', 'value' => 'Design']])
+        ->and($loaded)->toBe(1);
+});
+
+it('checks page and edit access before returning a global search destination', function (): void {
+    $projects = ProjectResource::make()->attributes([Attribute::make('name')->searchable()])->globallySearchable()
+        ->authorizeEditUsing(static fn (Project $record): bool => $record->budget === 30 && request()->route('record') === '5')
+        ->pages([
+            'view' => ResourcePage::route('/{record}')->authorizeAccess(static fn (): Response => request()->route('record') === '1' ? Response::allow() : Response::deny()),
+            'edit' => ResourcePage::route('/{record}/edit'),
+        ]);
+    $other = ProjectResource::make()->slug('other')->pages(['view' => ResourcePage::route('/{record}')->authorizeAccess(Response::deny())]);
+    $panel = Panel::make('staff')->resources([$projects, $other])->pages([
+        Page::make('dashboard'),
+        Page::make('reports')->authorizeAccess(static fn (): Response => request()->query('project') === '5' ? Response::allow() : Response::deny()),
+    ]);
+    $panel->register();
+
+    foreach (['/staff/dashboard', '/staff/projects/1'] as $origin) {
+        $this->get($origin, ['X-Inertia' => 'true'])->assertOk();
+        expect(array_column($panel->getGlobalSearchResults('Oak')[0]['results'], 'url'))->toBe(['/staff/projects/1', '/staff/projects/5/edit']);
+    }
+
+    $projects->globalSearchResultUrl(static fn (Record $record): string => "/staff/projects/{$record->key}");
+    expect(array_column($panel->getGlobalSearchResults('Oak')[0]['results'], 'url'))->toBe(['/staff/projects/1']);
+    $projects->globalSearchResultUrl(static fn (Record $record): string => "/staff/reports?project={$record->key}");
+    expect(array_column($panel->getGlobalSearchResults('Oak')[0]['results'], 'url'))->toBe(['/staff/reports?project=5']);
+    $projects->globalSearchResultUrl(static fn (Record $record): string => "/staff/projects/{$record->key}/edit");
+    expect(array_column($panel->getGlobalSearchResults('Oak')[0]['results'], 'url'))->toBe(['/staff/projects/5/edit']);
+    $projects->globalSearchResultUrl('/staff/projects/1/edit');
+    expect($panel->getGlobalSearchResults('Oak'))->toBe([]);
+    $projects->globalSearchResultUrl('/staff/other/7');
+    expect($panel->getGlobalSearchResults('Oak'))->toBe([]);
+
+    $this->get('/staff/dashboard', ['X-Inertia' => 'true'])->assertOk();
+    $projects->globalSearchResultUrl('reports');
+    expect($panel->getGlobalSearchResults('Oak'))->toBe([]);
+    $projects->globalSearchResultUrl('https://example.net/staff/reports');
+    expect($panel->getGlobalSearchResults('Fir')[0]['results'][0]['url'])->toBe('https://example.net/staff/reports');
+
+    $projects->globalSearchResultUrl(null)
+        ->authorizeRecordUsing(static fn (): bool => ! request()->routeIs('*.view'))
+        ->authorizeEditUsing(static fn (Project $record): bool => $record->getKey() === 1);
+    expect(array_column($panel->getGlobalSearchResults('Oak')[0]['results'], 'url'))->toBe(['/staff/projects/1/edit']);
 });
 
 it('reads projects for each panel and caller without a page', function (): void {
@@ -1595,6 +1750,19 @@ it('keeps eager loads from `getEloquentQuery()` for policies and accessors', fun
     $page = $projects->paginate(perPage: 5);
     expect($page->pluck('attributes.organization_name')->all())->toBe(['North', 'South', 'North', 'North', 'North'])
         ->and(DB::getQueryLog())->toHaveCount(3);
+
+    $projects->slug('projects')->globallySearchable()
+        ->attributes([Attribute::make('name')->searchable(), Attribute::make('organization_name')])
+        ->globalSearchResultDetails(['Organization' => 'organization_name'])
+        ->pages(['view' => ResourcePage::route('/{record}')]);
+    $panel = Panel::make('staff')->resources([$projects]);
+    $panel->register();
+    $this->get('/staff/dashboard', ['X-Inertia' => 'true'])->assertOk();
+    DB::flushQueryLog();
+    $results = $panel->getGlobalSearchResults('Oak')[0]['results'];
+    expect($results)->toHaveCount(3)
+        ->and($results[0]['details'])->toBe([['label' => 'Organization', 'value' => 'North']])
+        ->and(DB::getQueryLog())->toHaveCount(2);
 });
 
 it('keeps model fields for policies and accessors alongside selected expressions', function (): void {
@@ -1632,6 +1800,12 @@ it('keeps aliased selections in their original scope for lookups and lists', fun
     $projects->list(RecordList::make()->paginated([2])->paginationMode(PaginationMode::Cursor));
     $cursor = $projects->paginate()->nextCursor()->encode();
     expect($projects->paginate(cursor: $cursor)->pluck('key')->all())->toBe([5, 6]);
+
+    $projects->globallySearchable()->globallySearchableAttributes(['name'])->pages(['view' => ResourcePage::route('/{record}')]);
+    $panel = Panel::make('staff')->resources([$projects]);
+    $panel->register();
+    $this->get('/staff/dashboard', ['X-Inertia' => 'true'])->assertOk();
+    expect(array_column($panel->getGlobalSearchResults('Oak')[0]['results'], 'url'))->toBe(['/staff/projects/1', '/staff/projects/5', '/staff/projects/8']);
 });
 
 it('avoids a trailing `order by` inside SQL Server derived selections', function (): void {

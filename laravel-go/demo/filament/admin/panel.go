@@ -27,6 +27,7 @@ func Panel(documents *filament.Upload, projectsPage *filament.Page, projectResou
 
 	return filament.NewPanel("admin").
 		BrandName("Admin").
+		GlobalSearchKeyBindings("command+k", "ctrl+k").
 		SidebarCollapsibleOnDesktop(true).
 		DatabaseNotifications(true).
 		Login[models.User]().

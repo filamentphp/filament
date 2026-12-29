@@ -38,6 +38,7 @@ class Resource
     use Concerns\EvaluatesResourceCallbacks;
     use Concerns\HasApi;
     use Concerns\HasDataSource;
+    use Concerns\HasGlobalSearch;
     use Concerns\HasLabels;
     use Concerns\HasNavigation;
     use Concerns\HasPages;

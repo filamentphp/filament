@@ -156,6 +156,17 @@ it('previews the submitted email unless preparing another invitation', function 
     ])->assertOk()->assertJsonPath('result.schema.0.props.content', 'Prepared for ' . $email);
 });
 
+it('opens the product selected in global search', function (): void {
+    $url = $this->postJson('/admin/dashboard', [
+        'component' => 'filament:globalSearch', 'method' => 'getResults', 'arguments' => ['search' => 'desk'],
+    ])->assertOk()
+        ->assertJsonPath('result.0.results.1.title', 'Felt desk mat')
+        ->assertJsonPath('result.0.results.1.details.0.value', '0')
+        ->json('result.0.results.1.url');
+
+    expect(data_get($this->get($url)->assertOk()->viewData('page'), 'props.page.schema.1.props.heading'))->toBe('Felt desk mat');
+});
+
 it('applies a product correction with a decimal price and zero stock', function (): void {
     $correct = function (string $component, string $surface, string $form, array $mount, ?array $state = null): void {
         $opened = $this->postJson('/admin/products', [

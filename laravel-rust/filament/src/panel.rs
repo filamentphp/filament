@@ -1,6 +1,8 @@
 pub mod auth;
 mod embedding;
 #[cfg(feature = "database")]
+mod global_search;
+#[cfg(feature = "database")]
 pub(crate) mod inspection;
 #[cfg(feature = "database")]
 mod json_api;
@@ -162,6 +164,8 @@ impl Panel {
                 embeddable_schemas: Vec::new(),
                 #[cfg(feature = "database")]
                 resources: Vec::new(),
+                #[cfg(feature = "database")]
+                global_search: global_search::Settings::default(),
                 #[cfg(feature = "database")]
                 tenancy: None,
                 #[cfg(feature = "database")]
@@ -620,6 +624,8 @@ pub(crate) struct Settings {
     #[cfg(feature = "database")]
     pub(crate) resources: Vec<Registration>,
     #[cfg(feature = "database")]
+    global_search: global_search::Settings,
+    #[cfg(feature = "database")]
     tenancy: Option<tenancy::Tenancy>,
     #[cfg(feature = "database")]
     tenant_routes: tenancy::TenantRoutes,
@@ -816,6 +822,13 @@ impl Settings {
             database_notifications: match &mailbox {
                 Some(mailbox) => Some(mailbox.props().await?),
                 None => None,
+            },
+            #[cfg(feature = "database")]
+            global_search: match current {
+                Some(page) if context.has_global_search(page).await? => {
+                    Some(self.global_search.props(context).await?)
+                }
+                _ => None,
             },
             #[cfg(feature = "agents")]
             agent: match current {
@@ -1198,7 +1211,11 @@ impl Context {
 
     fn page_context(mut request: Request, panel: Arc<Settings>, page: &Page) -> Self {
         #[cfg(feature = "database")]
-        if request.extension::<Participant>().is_some()
+        if (request.extension::<Participant>().is_some()
+            || panel
+                .resources
+                .iter()
+                .any(|resource| resource.global_search.is_some()))
             && panel
                 .pages
                 .iter()
@@ -1572,6 +1589,14 @@ async fn dispatch(
             return broadcast::respond(context, input).await.map(Some);
         }
         (broadcast::COMPONENT, _) => return Err(laravel::abort(404)),
+        #[cfg(feature = "database")]
+        ("filament:globalSearch", Dispatch::Page) => {
+            return Box::pin(global_search::respond(context, page, input))
+                .await
+                .map(Some);
+        }
+        #[cfg(feature = "database")]
+        ("filament:globalSearch", _) => return Err(laravel::abort(404)),
         #[cfg(feature = "agents")]
         ("filament:agent", Dispatch::Page) => {
             return Box::pin(Conversations::respond(context, page, input))
@@ -1707,6 +1732,9 @@ struct PanelProps {
     #[cfg(feature = "database")]
     #[serde(skip_serializing_if = "Option::is_none")]
     database_notifications: Option<Value>,
+    #[cfg(feature = "database")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    global_search: Option<Value>,
     #[cfg(feature = "agents")]
     #[serde(skip_serializing_if = "Option::is_none")]
     agent: Option<Value>,

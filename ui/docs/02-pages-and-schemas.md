@@ -89,6 +89,26 @@ registerTenantMenu('admin', WorkspaceMenu)
 
 `searchable` enables local filtering of the tenant list. `before` is a schema of URL actions above the list, and `groups` contains one schema per group below it. These actions have the same restrictions as panel actions.
 
+### Placing global search
+
+The panel layout shows global search in the topbar with either sidebar or top navigation. In a custom layout, pass the panel's shortcuts and debounce delay to `GlobalSearch` with the current page's method URL:
+
+```tsx
+import { GlobalSearch, type Panel, type Page } from '@filament-hq/ui/react'
+
+export function Search({ panel, page }: { panel: Panel; page: Page }) {
+    if (!panel.globalSearch) return null
+
+    return (
+        <GlobalSearch
+            key={page.methodsUrl}
+            {...panel.globalSearch}
+            methodsUrl={page.methodsUrl}
+        />
+    )
+}
+```
+
 ### Placing the database notifications trigger
 
 The panel layout shows the notification bell in the topbar. In a custom layout, wrap the page in `Notifications` to receive [live pop-ups](12-notifications.md#receiving-broadcast-notifications), and place `DatabaseNotifications` where you want the bell:

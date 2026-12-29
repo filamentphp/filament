@@ -558,6 +558,18 @@ impl<M: Model, A: 'static> Resource<M, A> {
             .unwrap_or_else(|| self.pages.label.plural())
     }
 
+    pub(super) fn title_case_plural_label(&self) -> String {
+        let mut label = self.plural_label();
+        if self.pages.title_case {
+            label = label
+                .split(' ')
+                .map(Str::upper_first)
+                .collect::<Vec<_>>()
+                .join(" ");
+        }
+        label
+    }
+
     pub(super) fn register_pages(&self) -> Vec<Arc<Page>> {
         if self.pages.routes.is_empty() {
             return Vec::new();
@@ -567,14 +579,7 @@ impl<M: Model, A: 'static> Resource<M, A> {
             "invalid resource page slug [{}]",
             self.slug
         );
-        let mut label = self.plural_label();
-        if self.pages.title_case {
-            label = label
-                .split(' ')
-                .map(Str::upper_first)
-                .collect::<Vec<_>>()
-                .join(" ");
-        }
+        let label = self.title_case_plural_label();
         let defaults = self.pages.defaults.clone().title(&label);
         let index_url = self.page_url("index", false);
         let create = self

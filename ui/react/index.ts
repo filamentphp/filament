@@ -185,6 +185,8 @@ export {
 export { Icon, type IconProps, hasIcon, isIconAlias } from './icon'
 export type { IconAlias, IconAliases } from '../core/icon-aliases'
 export { Modal } from './modal'
+export { GlobalSearch } from './global-search'
+export type { GlobalSearchProps, GlobalSearchGroup } from '../core/contract'
 export { DatabaseNotifications } from './database-notifications'
 export type {
     DatabaseNotificationsProps,

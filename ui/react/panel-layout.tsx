@@ -5,6 +5,7 @@ import type { Page, Panel } from '../core/contract'
 import { ButtonScopeContext } from './action'
 import { DatabaseNotifications } from './database-notifications'
 import { Dropdown } from './dropdown'
+import { GlobalSearch } from './global-search'
 import { Icon } from './icon'
 import {
     isNavigationItemActive,
@@ -202,10 +203,18 @@ export function PanelLayout({ panel, page, children }: PanelLayoutProps) {
                                 })}
                             </ul>
                         )}
-                    {(panel.agent ||
+                    {(panel.globalSearch ||
+                        panel.agent ||
                         panel.databaseNotifications ||
                         !!panel.actions?.length) && (
                         <div className="fi-topbar-end">
+                            {panel.globalSearch && (
+                                <GlobalSearch
+                                    key={page.methodsUrl}
+                                    {...panel.globalSearch}
+                                    methodsUrl={page.methodsUrl}
+                                />
+                            )}
                             {panel.agent && (
                                 <Schema
                                     unwrapped

@@ -6,8 +6,8 @@ use filament::actions::{
 };
 use filament::forms::TextInput;
 use filament::infolists::TextEntry;
-use filament::resources::Resource;
 use filament::resources::filters::Filter;
+use filament::resources::{Record, Resource};
 use filament::schemas::{Section, Timeline};
 use filament::tables::TextColumn;
 use filament::{Attribute, Attributes, Context, Page, Subject};
@@ -18,6 +18,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::models::{Product, User};
+
+#[laravel::query]
+struct Selection {
+    product: Option<String>,
+}
 
 #[derive(Clone, Copy, Serialize, Deserialize, laravel::Enum)]
 enum ProductAttribute {
@@ -110,6 +115,13 @@ pub fn resource_and_page() -> (Arc<Resource<Product, User>>, Page) {
     let products = Arc::new(
         Resource::new(Product::query)
             .attributes(ProductAttribute::VARIANTS)
+            .globally_searchable(true)
+            .record_title_attribute(Product::name)
+            .globally_searchable_attributes([Product::name])
+            .global_search_result_details([("In stock", Product::stock)])
+            .global_search_result_url(|_: &User, record: &Record<u64>| {
+                Some(format!("/admin/products?product={}", record.key))
+            })
             .actions([&correct, &export, &selected])
             .table(|table| {
                 table
@@ -143,11 +155,11 @@ pub fn resource_and_page() -> (Arc<Resource<Product, User>>, Page) {
     .key("product")
     .subject(
         Subject::of::<Product>().resolve_using(|context| async move {
-            context
-                .new_query::<Product>()?
-                .filter(Product::name.eq("Oak desk lamp"))
-                .first_or_fail()
-                .await
+            let products = context.new_query::<Product>()?;
+            match context.request().query::<Selection>().await?.product {
+                Some(id) => products.find_or_fail(id.parse::<u64>().ok().or_abort(404)?).await,
+                None => products.filter(Product::name.eq("Oak desk lamp")).first_or_fail().await,
+            }
         }),
     )
     .description("Staff can request corrections. Price managers can review requests or make corrections directly.")

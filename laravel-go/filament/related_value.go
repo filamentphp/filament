@@ -74,13 +74,19 @@ func (p *relatedProjection) target[T any](ctx *Context, resource *Resource[T], n
 			value.field = p.reads.field(path, attribute)
 		}
 	}
-	read := value.field.related
-	if read == nil {
+	if value.field.related == nil {
 		return nil, nil
 	}
-	value.query = sync.OnceValues(func() (*db.Query, error) {
+	value.correlate[T](ctx, condition)
+
+	return value, nil
+}
+
+func (v *relatedValue) correlate[T any](ctx *Context, condition any) {
+	read := v.field.related
+	v.query = sync.OnceValues(func() (*db.Query, error) {
 		columns := []string{read.remote.Column}
-		if column := value.field.Column; column != "" && column != read.remote.Column {
+		if column := v.field.Column; column != "" && column != read.remote.Column {
 			columns = append(columns, column)
 		}
 		rows, err := read.query(ctx, read, columns, condition)
@@ -94,8 +100,6 @@ func (p *relatedProjection) target[T any](ctx *Context, resource *Resource[T], n
 		// tenantquery:allow db.TableSub: Alias the tenant-scoped rows before correlating, including for self-relations.
 		return db.TableSub(rows, "filament_related").WhereColumn("filament_related."+remote, "=", modelTable[T]()+"."+read.local.Column), nil
 	})
-
-	return value, nil
 }
 
 func (v *relatedValue) scalar() (*db.Query, error) {

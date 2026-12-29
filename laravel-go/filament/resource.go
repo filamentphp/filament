@@ -44,6 +44,7 @@ type ResourceReader interface {
 	apiReader() ResourceReader
 	resourceDataSource() DataSource
 	recordTitleAttribute() string
+	prepareGlobalSearch(context.Context) (*globalSearchResource, error)
 	readData(ctx context.Context, source DataSource, request dataRequest) (any, error)
 	apiActions() actionRegistry
 	checkReadIdentifiers(location) []error
@@ -109,6 +110,7 @@ type Resource[T any] struct {
 	api                 API
 	titleAttribute      string
 	dataSource          DataSource
+	globalSearch        resourceGlobalSearch
 }
 
 // NewResource starts with an unscoped query and a default list, returning keys only.
@@ -125,6 +127,7 @@ func NewResource[T any]() *Resource[T] {
 		list:                NewRecordList(),
 		api:                 *NewAPI().Enabled(false),
 		dataSource:          *NewDataSource().Enabled(false),
+		globalSearch:        resourceGlobalSearch{limit: 50, split: true},
 	}
 }
 

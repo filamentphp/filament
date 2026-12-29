@@ -13,6 +13,8 @@ mod data_source;
 mod display;
 pub mod filters;
 #[cfg(feature = "database")]
+pub(crate) mod global_search;
+#[cfg(feature = "database")]
 mod inspection;
 #[cfg(feature = "database")]
 pub mod pages;
@@ -294,6 +296,7 @@ pub struct Resource<M: Model, A> {
     version: Option<Version<M, A>>,
     api: Option<api::Exposure<M, A>>,
     record_title_attribute: Option<AttributeName>,
+    global_search: global_search::Settings<A, M::Key>,
     data_source: Option<data_source::Exposure<M, A>>,
 }
 
@@ -336,6 +339,7 @@ impl<M: Model, A> Resource<M, A> {
             version: None,
             api: None,
             record_title_attribute: None,
+            global_search: global_search::Settings::default(),
             data_source: None,
         }
     }
@@ -1412,6 +1416,7 @@ pub(crate) struct Registration {
     pub(crate) register_list: fn(&Realtime, &Settings, &str),
     pub(crate) pages: Vec<Arc<Page>>,
     pub(crate) panels: pages::Panels,
+    pub(crate) global_search: Option<global_search::Search>,
     pub(crate) definition: Arc<dyn api::Definition>,
     pub(crate) is_scoped_to_tenant: bool,
     pub(crate) tenant_scope: Option<(TypeId, Instance)>,
@@ -1452,6 +1457,7 @@ impl<T> RegisteredResource<T> {
                 },
                 pages: resource.register_pages(),
                 panels: Arc::clone(&resource.pages.panels),
+                global_search: resource.global_search.search,
                 is_scoped_to_tenant: resource.is_scoped_to_tenant,
                 tenant_scope: scope.map(|scope| (TypeId::of::<M>(), scope)),
                 definition: resource,

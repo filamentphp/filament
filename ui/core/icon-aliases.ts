@@ -87,6 +87,7 @@ export const iconAliases = {
     'panels::auth.multi-factor.app.actions.set-up': 'heroicon-m-lock-closed',
     'panels::auth.multi-factor.email.actions.disable': 'heroicon-m-lock-open',
     'panels::auth.multi-factor.email.actions.set-up': 'heroicon-m-lock-closed',
+    'panels::global-search.field': 'heroicon-m-magnifying-glass',
     'panels::sidebar.collapse-button': 'heroicon-o-chevron-left',
     'panels::sidebar.collapse-button.rtl': 'heroicon-o-chevron-right',
     'panels::sidebar.expand-button': 'heroicon-o-chevron-right',

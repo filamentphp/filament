@@ -26,7 +26,9 @@ class Products extends Page
             $this->products->getTable(),
             Section::make(static fn (Product $subject): string => $subject->name)
                 ->key('product')
-                ->subject(static fn (Context $context): Product => $context->newQuery(Product::class)->where('name', 'Oak desk lamp')->firstOrFail())
+                ->subject(static fn (Context $context): Product => $context->request->has('product')
+                    ? $context->newQuery(Product::class)->findOrFail($context->request->integer('product'))
+                    : $context->newQuery(Product::class)->where('name', 'Oak desk lamp')->firstOrFail())
                 ->description('Staff can request corrections. Price managers can review requests or make corrections directly.')
                 ->schema([
                     TextEntry::make('price')->prefix('£'),

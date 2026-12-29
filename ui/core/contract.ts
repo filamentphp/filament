@@ -102,6 +102,21 @@ export interface DatabaseNotificationList {
     hasMore: boolean
 }
 
+export interface GlobalSearchProps {
+    keyBindings: string[]
+    debounce: number
+}
+
+export interface GlobalSearchGroup {
+    resource: string
+    label: string
+    results: {
+        title: string
+        url: string
+        details: { label: string; value: string }[]
+    }[]
+}
+
 /** The panel a page belongs to, sent as the `panel` prop. */
 export interface Panel {
     id: string
@@ -110,6 +125,7 @@ export interface Panel {
     notifications?: NotificationSettings
     databaseNotifications?: DatabaseNotificationsProps
     broadcastNotifications?: RealtimeSubscription
+    globalSearch?: GlobalSearchProps
     agent?: AgentProps
     /** Actions in the top bar or below a simple page. */
     actions?: SchemaComponent[]

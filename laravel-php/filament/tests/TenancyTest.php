@@ -493,6 +493,28 @@ it('rechecks the tenant before showing or reversing history for a previously loa
     expect($project->fresh()->sponsor_id)->toBe(2);
 });
 
+it('scopes global search results and links to the current tenant unless reads are shared', function (): void {
+    DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer)');
+    DB::table('projects')->insert($this->tenancy['projects']);
+    $resources = [];
+
+    foreach (['projects', 'catalogue'] as $slug) {
+        $resources[] = Resource::make(Project::class)->slug($slug)->scopeToTenant($slug === 'projects')
+            ->attributes([Attribute::make('id')->searchable()])->globallySearchable()
+            ->pages(['view' => ResourcePage::route('/{record}')]);
+    }
+
+    Panel::make('app')->tenant(Organization::class, 'slug')->resources($resources)->register();
+    $request = ['component' => 'filament:globalSearch', 'method' => 'getResults', 'arguments' => ['search' => '1']];
+
+    foreach (['north' => [11, 13], 'south' => [12]] as $tenant => $keys) {
+        $url = $this->get("/app/{$tenant}/dashboard", ['X-Inertia' => 'true'])->assertOk()->json('props.page.methodsUrl');
+        $groups = $this->postJson($url, $request)->assertOk()->json('result');
+        expect(array_column($groups[0]['results'], 'url'))->toBe(array_map(static fn (int $key): string => "/app/{$tenant}/projects/{$key}", $keys))
+            ->and(array_column($groups[1]['results'], 'title'))->toBe(['11', '12', '13']);
+    }
+});
+
 it('serves the registered resource pages and rechecks access on every request', function (): void {
     $cases = json_decode(file_get_contents(__DIR__ . '/../../../conformance/resource-pages.json'), true, flags: JSON_THROW_ON_ERROR);
     DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer)');

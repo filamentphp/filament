@@ -743,7 +743,7 @@ pub(crate) struct DisplayPlan<'a, M: Model> {
     relationships: Relationships<M>,
     paths: Vec<(&'static str, &'static str, &'static str)>,
     /// Check search targets without a record and related paths against the root record.
-    cases: BTreeMap<&'static str, Arc<crate::Attribute>>,
+    pub(super) cases: BTreeMap<&'static str, Arc<crate::Attribute>>,
     column_cases: BTreeMap<&'static str, &'a crate::Attribute>,
     pub(super) related_columns: BTreeSet<&'static str>,
     aggregates: Vec<(&'static str, &'a Aggregate)>,
@@ -1203,6 +1203,42 @@ impl<'a, M: Model + Serialize> DisplayPlan<'a, M> {
             }
         }
         Ok(())
+    }
+
+    pub(super) fn global_search<A>(
+        context: &'a Context,
+        resource: &Resource<M, A>,
+        access: &A,
+        paths: impl Iterator<Item = (&'static str, Option<Arc<crate::Attribute>>)>,
+    ) -> Self {
+        let mut plan = Self::empty(context);
+        plan.relationships = resource.allowed_relationships(access);
+        for (path, case) in paths {
+            let Some(relation) = plan.relationships.for_path(path) else {
+                continue;
+            };
+            let (relationship, column) = path.split_once('.').expect("related path");
+            // Collections can match in SQL but have no bounded projection per result.
+            if relation.holds_one {
+                plan.paths.push((path, relationship, column));
+            }
+            // A search must never scan the whole resource to verify Serde visibility.
+            if relation.queryable && !case.as_ref().is_some_and(|case| case.restricts_view()) {
+                plan.targets.insert(
+                    path.to_owned(),
+                    RelatedTarget {
+                        relationship,
+                        column: Some(column),
+                        aggregate: None,
+                        query: OnceLock::new(),
+                    },
+                );
+            }
+            if let Some(case) = case {
+                plan.cases.insert(path, case);
+            }
+        }
+        plan
     }
 
     /// Keeps the `visible` fields and loads the related values that `load` accepts. Each path

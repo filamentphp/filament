@@ -50,10 +50,16 @@ func (s *resolvedList) resolveSearch(ctx context.Context, read listRead) error {
 		if err := read.table.searchTargets(ctx, search, read); err != nil {
 			return err
 		}
-	} else if err := s.definition.searchTargets(ctx, search, s.fields, read.searchable); err != nil {
+	} else if err := s.definition.searchTargets(ctx, search, s.fields, read); err != nil {
 		return err
 	}
 	options.SearchColumns = slices.Clone(search.global.columns)
+
+	return s.resolveSearchTerms(ctx)
+}
+
+func (s *resolvedList) resolveSearchTerms(ctx context.Context) error {
+	options, search := &s.options, &s.search
 	if options.Search == nil && len(options.ColumnSearches) == 0 {
 		return nil
 	}
@@ -101,11 +107,12 @@ func (s *resolvedList) resolveSearch(ctx context.Context, read listRead) error {
 	return nil
 }
 
-func (r *RecordList) searchTargets(ctx context.Context, search *listSearch, fields map[string]resourceField, allowed []string) error {
+func (r *RecordList) searchTargets(ctx context.Context, search *listSearch, fields map[string]resourceField, read listRead) error {
+	search.related = read.related
 	available := func(name string) bool {
 		field, ok := fields[name]
 
-		return ok && field.related == nil && !strings.Contains(name, ".")
+		return ok && (field.related == nil && !strings.Contains(name, ".") || read.related[name] != nil)
 	}
 	for _, name := range r.individual {
 		if available(name) {
@@ -117,7 +124,7 @@ func (r *RecordList) searchTargets(ctx context.Context, search *listSearch, fiel
 		columns = orderedFields(fields)
 	}
 	for _, name := range columns {
-		if !available(name) || allowed != nil && !slices.Contains(allowed, name) {
+		if !available(name) || read.searchable != nil && !slices.Contains(read.searchable, name) {
 			continue
 		}
 		if r.searchable == nil {

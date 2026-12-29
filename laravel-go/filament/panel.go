@@ -46,6 +46,7 @@ type Panel struct {
 	errorNotifications       errorNotifications
 	databaseNotifications    Prop[bool]
 	broadcasting             Prop[bool]
+	globalSearch             panelGlobalSearch
 	agent                    *Agent
 	participantChecks        map[participantAudience]*participantAuthorization
 	viteTheme                string
@@ -113,6 +114,7 @@ func NewPanel(id string) *Panel {
 		multiFactor:                 multiFactorSettings{prefix: "multi-factor-authentication", setupSlug: "set-up"},
 		revealablePasswords:         fixed(true),
 		collapsibleNavigationGroups: fixed(true),
+		globalSearch:                panelGlobalSearch{enabled: true, debounce: fixed(defaultGlobalSearchDebounce)},
 	}
 }
 
@@ -639,6 +641,7 @@ type panelProps struct {
 	Notifications          notificationSettings       `json:"notifications,omitzero"`
 	DatabaseNotifications  *databaseNotificationProps `json:"databaseNotifications,omitempty"`
 	BroadcastNotifications *realtimeSubscription      `json:"broadcastNotifications,omitempty"`
+	GlobalSearch           *globalSearchProps         `json:"globalSearch,omitempty"`
 	Agent                  *agentProps                `json:"agent,omitempty"`
 	Actions                []wireNode                 `json:"actions,omitempty"`
 
@@ -678,6 +681,12 @@ func (p *Panel) renderPage(r *web.Request, page *Page, view pageView) *web.Respo
 			return web.Fail(err)
 		}
 		if !view.current.simple {
+			if slices.Contains(p.pages, page) {
+				panel.GlobalSearch, err = p.globalSearchProps(ctx)
+				if err != nil {
+					return web.Fail(err)
+				}
+			}
 			panel.TopNavigation, err = p.topNavigation.resolve(ctx, nil)
 			if err != nil {
 				return web.Fail(err)
@@ -1053,6 +1062,14 @@ func (p *Panel) callMethod(page *Page, afterSubmit web.Handler) web.Handler {
 		body.loadedSchemas, ok = parseLoadedSchemas(body.LoadedSchemas)
 		if !ok {
 			return web.Fail(wire.InvalidArguments("loadedSchemas", localization.Get(r.Context(), "filament-schemas::validation.loaded_schemas")))
+		}
+
+		if body.Component == "filament:globalSearch" {
+			if body.Method != "getResults" || page.simple || !slices.Contains(p.pages, page) {
+				return localization.Abort(r.Context(), http.StatusNotFound)
+			}
+
+			return p.callGlobalSearch(p.withMemo(r, page), &body)
 		}
 
 		if body.Component == "filament:agent" {

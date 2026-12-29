@@ -2060,7 +2060,7 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
 }
 
 #[cfg(feature = "database")]
-fn scoped_models<M: Model>(
+pub(super) fn scoped_models<M: Model>(
     scope: &Builder<M>,
     mode: PaginationMode,
 ) -> laravel::Result<Builder<M>> {

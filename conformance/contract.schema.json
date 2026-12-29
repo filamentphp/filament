@@ -581,6 +581,81 @@
             ],
             "additionalProperties": false
         },
+        "GlobalSearchProps": {
+            "type": "object",
+            "properties": {
+                "keyBindings": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "debounce": {
+                    "type": "number"
+                }
+            },
+            "required": [
+                "keyBindings",
+                "debounce"
+            ],
+            "additionalProperties": false
+        },
+        "GlobalSearchGroup": {
+            "type": "object",
+            "properties": {
+                "resource": {
+                    "type": "string"
+                },
+                "label": {
+                    "type": "string"
+                },
+                "results": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "title": {
+                                "type": "string"
+                            },
+                            "url": {
+                                "type": "string"
+                            },
+                            "details": {
+                                "type": "array",
+                                "items": {
+                                    "type": "object",
+                                    "properties": {
+                                        "label": {
+                                            "type": "string"
+                                        },
+                                        "value": {
+                                            "type": "string"
+                                        }
+                                    },
+                                    "required": [
+                                        "label",
+                                        "value"
+                                    ],
+                                    "additionalProperties": false
+                                }
+                            }
+                        },
+                        "required": [
+                            "title",
+                            "url",
+                            "details"
+                        ],
+                        "additionalProperties": false
+                    }
+                }
+            },
+            "required": [
+                "resource",
+                "label",
+                "results"
+            ],
+            "additionalProperties": false
+        },
         "Panel": {
             "type": "object",
             "properties": {
@@ -601,6 +676,9 @@
                 },
                 "broadcastNotifications": {
                     "$ref": "#/definitions/RealtimeSubscription"
+                },
+                "globalSearch": {
+                    "$ref": "#/definitions/GlobalSearchProps"
                 },
                 "agent": {
                     "$ref": "#/definitions/AgentProps"

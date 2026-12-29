@@ -143,6 +143,14 @@ pub(crate) struct PageLocation {
 }
 
 impl PageLocation {
+    pub(crate) fn destination(page: &Page, record: &str, query: Option<&str>) -> Self {
+        Self {
+            page: page.slug().to_owned(),
+            record: page.slug().contains("{record}").then(|| record.to_owned()),
+            query: query.map(str::to_owned),
+        }
+    }
+
     pub(crate) fn capture(context: &Context) -> Option<Self> {
         let request = context.request();
         Some(Self {

@@ -23,6 +23,7 @@ use Filament\Panel\Concerns\CanBeInspected;
 use Filament\Panel\Concerns\HasAuth;
 use Filament\Panel\Concerns\HasDataSources;
 use Filament\Panel\Concerns\HasErrorNotifications;
+use Filament\Panel\Concerns\HasGlobalSearch;
 use Filament\Panel\Concerns\HasMultiFactorAuthentication;
 use Filament\Panel\Concerns\HasNotifications;
 use Filament\Panel\Concerns\HasPlugins;
@@ -55,6 +56,7 @@ class Panel
     use HasAuth;
     use HasDataSources;
     use HasErrorNotifications;
+    use HasGlobalSearch;
     use HasMultiFactorAuthentication;
     use HasNotifications;
     use HasPlugins;
@@ -610,6 +612,10 @@ class Panel
 
         if (! $page->isSimple() && ($subscription = $this->getBroadcastNotifications($context))) {
             $panel['broadcastNotifications'] = $subscription;
+        }
+
+        if (! $page->isSimple() && $request->route('filamentPage') && $this->isGlobalSearchEnabled()) {
+            $panel['globalSearch'] = ['keyBindings' => $this->getGlobalSearchKeyBindings(), 'debounce' => $this->getGlobalSearchDebounce($context)];
         }
 
         if ($conversations = $this->getAgentConversations($context, $page)) {

@@ -12,6 +12,7 @@ use Filament\Notifications\Notification;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Persistence\AfterSaveException;
+use Filament\Resources\InvalidSelection;
 use Filament\Schemas\Tree;
 use Illuminate\Container\Attributes\RouteParameter;
 use Illuminate\Http\JsonResponse;
@@ -164,6 +165,22 @@ class MethodController
 
         // Associative decoding loses the distinction between an empty object and an explicit empty list.
         $context->wireRequest = $body;
+
+        if ($decoded['component'] === 'filament:globalSearch') {
+            $panel = Panel::fromRequest($request);
+            abort_unless($decoded['method'] === 'getResults' && $request->route('filamentPage') && ! $page->isSimple() && $panel->isGlobalSearchEnabled(), 404);
+            $search = $decoded['arguments']['search'] ?? null;
+
+            if (! is_string($search)) {
+                abort(422);
+            }
+
+            try {
+                return response()->json(['result' => $panel->getGlobalSearchResults($search)]);
+            } catch (InvalidSelection) {
+                abort(422);
+            }
+        }
 
         if ($decoded['component'] === 'filament:agent') {
             abort_if($readOnly, 403);

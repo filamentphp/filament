@@ -9,6 +9,29 @@ import (
 	"app/tests"
 )
 
+func TestGlobalSearchOpensTheSelectedProduct(t *testing.T) {
+	client := tests.New(t)
+	client.Seed("admin")
+	client.Post("/admin/login", url.Values{"email": {"admin@example.com"}, "password": {"password"}}).AssertAuthenticated()
+	client.Get("/admin/products").AssertOK().AssertProp("panel.globalSearch.keyBindings", []string{"command+k", "ctrl+k"})
+	search := client.PostJSON("/admin/products", map[string]any{
+		"component": "filament:globalSearch", "method": "getResults", "arguments": map[string]any{"search": "desk"},
+	}).AssertOK().AssertJSONPath("result.0.resource", "products").
+		AssertJSONPath("result.0.results.0.title", "Oak desk lamp").
+		AssertJSONPath("result.0.results.0.details.0.value", "24").
+		AssertJSONPath("result.0.results.1.title", "Felt desk mat").
+		AssertJSONPath("result.0.results.1.details.0.value", "0")
+	destination := search.JSON[struct {
+		Result []struct {
+			Results []struct {
+				URL string `json:"url"`
+			} `json:"results"`
+		} `json:"result"`
+	}]().Result[0].Results[1].URL
+	client.Get(destination).AssertOK().AssertProp("page.schema.1.props.heading", "Felt desk mat")
+	client.Get("/admin/products?product=missing").AssertNotFound()
+}
+
 func TestProductCorrectionsApplyADecimalPriceAndWholeStock(t *testing.T) {
 	const page = "/admin/products"
 	client := tests.New(t)

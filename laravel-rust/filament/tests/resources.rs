@@ -19,6 +19,8 @@ mod data_sources;
 mod display;
 #[path = "resources/edit.rs"]
 mod edit;
+#[path = "resources/global_search.rs"]
+mod global_search;
 #[path = "resources/receipts.rs"]
 mod receipts;
 #[path = "resources/view.rs"]
